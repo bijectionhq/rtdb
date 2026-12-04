@@ -3,7 +3,7 @@
 usage: stalerefs.py [--meta META] [--repo REPO] (--print | --count | --check)
 
 Scans the tracked files under SCOPES, except the dated records under ARCHIVE_ROOTS (the same roots
-verification/rtdb/check_retired_names.py treats as history), which cite the tree as it stood when they were written.
+verification/rtdb/check_retired_names.py treats as history) and deregistered Verus harnesses, which cite the tree as it stood when they were written.
 A reference is stale when it does not resolve:
   path     a token whose first segment is a top-level entry of the repository (`rust/crates/log/src/head.rs`,
            `dev/doc/gc.allium`), or `crates/...` (read as `rust/crates/...`), or a `./` or `../` link resolved from
@@ -35,7 +35,14 @@ DECLARED = re.compile(rf'\b(?:fn|struct|enum|trait|type|const|static|mod|union|m
 
 def tracked(repo):
     out = subprocess.run(['git', 'ls-files', '-z', '--'] + SCOPES, cwd=repo, capture_output=True, check=True).stdout
-    return sorted(p for p in out.decode().split('\0') if p and TEXT.search(p) and not p.startswith(ARCHIVE_ROOTS))
+    files = [p for p in out.decode().split('\0') if p and TEXT.search(p) and not p.startswith(ARCHIVE_ROOTS)]
+    area_prefix = 'verification/verus/'
+    archives = {
+        os.path.dirname(p) + '/' for p in files
+        if p.startswith(area_prefix) and p.endswith('/proof.rs')
+        and p.count('/') == 3 and not os.path.isfile(os.path.join(repo, os.path.dirname(p), 'area.json'))
+    }
+    return sorted(p for p in files if not p.startswith(tuple(archives)))
 
 
 def crate_index(crates):

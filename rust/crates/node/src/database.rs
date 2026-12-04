@@ -116,7 +116,6 @@ pub(crate) struct DatabaseFactory {
     pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
-    pub world_constraints: Option<Arc<dyn rtdb_tx::WorldConstraintArchive>>,
     pub accelerators: Arc<[Arc<dyn rtdb_query::ScanAccelerator>]>,
     /// Whether the node's artefacts read entity history, so that resolved writes record their events' origins.
     pub write_event_origins: bool,
@@ -134,11 +133,9 @@ impl DatabaseFactory {
             decision_clock: self.decision_clock.clone(),
             write_event_origins: self.write_event_origins,
             owned_witness_scope: None,
-            world_constraints: self.world_constraints.clone(),
             database: name.clone(), storage: Arc::clone(&storage), memory,
             query_options: self.options.query.clone(),
             scan_accelerators: Arc::clone(&self.accelerators),
-            path_extension: Some(Arc::new(rtdb_spatial::SpatialPathExtension)),
             cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
             execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
         let fragment_origin = rtdb_query::FragmentOrigin { database: driver.database_id() };

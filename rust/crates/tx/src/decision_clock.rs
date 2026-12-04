@@ -3,7 +3,7 @@ use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp, TxId, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
-use crate::OwnedClockSlot;
+use crate::FundedClockSlot;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecisionObservation {
@@ -49,7 +49,7 @@ impl DecisionObservation {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderedClockEvidence {
     pub observation: DecisionObservation,
-    pub slot: Option<OwnedClockSlot>,
+    pub slot: Option<FundedClockSlot>,
 }
 
 impl OrderedClockEvidence {
@@ -82,7 +82,7 @@ impl OrderedClockEvidence {
                 {
                     return Err(invalid_observation());
                 }
-                Some(OwnedClockSlot { through, reading, issued, funded: flag == 2 })
+                Some(FundedClockSlot { through, reading, issued, funded: flag == 2 })
             }
             _ => return Err(invalid_observation()),
         };
@@ -201,7 +201,7 @@ mod tests {
     fn retained_slot_keeps_the_original_target_and_cut() {
         let observation = DecisionObservation { domain: [7; 16], epoch: 3, sequence: 8, instant: Timestamp(1_200_000) };
         let issued = DecisionObservation { sequence: 6, instant: Timestamp(100), ..observation };
-        let slot = OwnedClockSlot { through: TxId(5), reading: Timestamp(1_000_000), issued, funded: true };
+        let slot = FundedClockSlot { through: TxId(5), reading: Timestamp(1_000_000), issued, funded: true };
         let original = OrderedClockEvidence { observation, slot: Some(slot) };
         let bytes = original.encode();
         assert_eq!(OrderedClockEvidence::decode(&bytes, TxId(6)).unwrap(), original);

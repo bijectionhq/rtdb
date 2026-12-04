@@ -89,13 +89,7 @@ impl VectorAccelerator {
         let (Some(probe), Some(limit)) = (request.constants.constant(probe).await?, request.constants.constant(limit).await?) else { return Ok(None) };
         let Some(limit) = row_count(&limit) else { return Ok(None) };
         let table = &scan.table.name.table;
-        let definition = if table.is_owned_event_data() {
-            let catalog = CatalogSnapshot::new(request.database, BTreeMap::from([(request.database.to_owned(), request.read.clone())]), false)?;
-            let context = QueryContext::new(catalog, Arc::clone(request.memory), request.current_time, "UTC", QueryOptions::default(), request.cancellation)?;
-            definition::owned_definition(context, table, column).await?
-        } else {
-            definition::sql_definition_for(request, table, column).await?
-        };
+        let definition = definition::sql_definition_for(request, table, column).await?;
         let Some(definition) = definition else { return Ok(None) };
         let Some(probe) = UnitProbe::from_value(&probe, definition.dimensions, request.memory)? else { return Ok(None) };
         Ok(Some(Asked { definition, probe, limit }))

@@ -6,8 +6,6 @@ use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Va
 use rtdb_java_date::Instant;
 use crate::{AdmittedDatabase, CatalogSnapshot, QueryContext, invalid, read_capture::DatabaseCapture};
 
-mod retained_position;
-
 #[async_trait::async_trait]
 pub trait SnapshotAdmission: Send + Sync {
     async fn reopen(&self, token: &str, current: &QueryContext) -> Result<SqlSnapshotView>;
@@ -244,80 +242,10 @@ impl QueryContext {
         self.with_wire_cut(system_time, current_time)
     }
 
-    /// The system cut an owned read holds: its one partition's cap.
-    /// A receiver-clocked read keeps its query clock apart from this cut.
-    pub fn owned_held_cut(&self) -> Option<Timestamp> {
-        let database = self.catalog.database(&self.catalog.default_database).ok()?;
-        let [snapshot] = database.partitions.as_slice() else { return None; };
-        snapshot.system_time_cap()
-    }
 
-    /// Reuses the captured store generation and lease while lowering one owned read's system cap.
-    pub fn with_owned_system_cut(
-        &self, system_time: Timestamp, cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<Arc<Self>> {
-        self.check_cancelled()?;
-        let original = self.catalog.database(&self.catalog.default_database)?;
-        let [snapshot] = original.partitions.as_slice() else {
-            return Err(invalid("owned-system-cut", "An owned historical read requires one partition"));
-        };
-        if snapshot.system_time_cap().is_none_or(|present| system_time > present) {
-            return Err(invalid("owned-system-cut", "An owned historical read cannot raise the system cap"));
-        }
-        let times = TimeBasis { databases: BTreeMap::from([
-            (self.catalog.default_database.clone(), vec![Some(system_time.into())]),
-        ]) };
-        let charge = self.memory.reserve(basis_bound(&times)?.checked_add(catalog_bound(&self.catalog)?)
-            .ok_or_else(size_error)?)?;
-        let mut context = (*self).clone();
-        let default_database = context.catalog.default_database.clone();
-        let database = context.catalog.database_capture_mut(&default_database).map(DatabaseCapture::snapshot_mut)
-            .ok_or_else(|| invalid("owned-system-cut", "An owned historical read requires its captured database"))?;
-        database.partitions[0] = snapshot.clone().with_system_time_cap(Some(system_time))?;
-        context.current_time = system_time.into();
-        context.cancellation = cancellation.child_token();
-        context.read_basis = Some(Arc::new(ReadBasis {
-            token: None,
-            admitted_token: None,
-            times: Some(times), token_basis: None, snapshot_time: Some(system_time), clock_fallback: system_time.into(),
-            _reservation: charge,
-        }));
-        Ok(Arc::new(context))
-    }
 
-    /// Narrows an owned archive read to the selected original publication.
-    pub fn with_owned_transaction_cut(
-        &self, through: TransactionKey, cancellation: &tokio_util::sync::CancellationToken,
-    ) -> Result<Arc<Self>> {
-        self.with_owned_system_cut(through.system_time, cancellation)?
-            .with_owned_position_cut(through.tx_id)
-    }
 
-    /// The exact position already admitted for an owned archive view.
-    pub fn owned_position_cut(&self) -> Option<TxId> {
-        self.catalog.owned_transaction_cut
-    }
 
-    /// Probes a prefix of the captured history without inventing a SQL time for its endpoint.
-    pub fn with_owned_position_cut(mut self: Arc<Self>, through: TxId) -> Result<Arc<Self>> {
-        self.check_cancelled()?;
-        let original = self.catalog.database(&self.catalog.default_database)?;
-        let [snapshot] = original.partitions.as_slice() else {
-            return Err(invalid("owned-transaction-cut", "An owned publication requires one captured partition"));
-        };
-        let Some(position) = retained_position::admit(
-            snapshot.tx_basis().map(|basis| basis.tx_id.0),
-            self.catalog.owned_transaction_cut.map(|cut| cut.0),
-            through.0,
-        ) else {
-            return Err(invalid("owned-transaction-cut", "The requested publication is above its captured cut"));
-        };
-        let context = Arc::make_mut(&mut self);
-        context.catalog.owned_transaction_cut = Some(TxId(position));
-        context.catalog.fragmenter = None;
-        context.accelerators = Default::default();
-        Ok(self)
-    }
 
     pub(crate) fn apply_settings(self: Arc<Self>, settings: &QuerySettings, parameters: rtdb_expr::Parameters<'_>) -> Result<Arc<Self>> {
         self.check_cancelled()?;

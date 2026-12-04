@@ -7,31 +7,24 @@ use rtdb_types::{
 };
 
 use crate::{
-    QueryContext, RuntimeSchema, owned_relation::open_owned_table_point, owned_row_revision,
+    QueryContext, range_evidence::{evidence_row_revision, open_evidence_point},
 };
-
-pub struct HostedControlPoint {
-    pub row: Option<(OwnedBatch, Timestamp)>,
-    pub schema: Arc<RuntimeSchema>,
-    pub receipt_tx_id: Option<i64>,
-}
 
 /// Exhaust one exact ordinary control cell over its installed epoch interval.
 /// A new table is not an absence until the installed catalog covers it.
-pub async fn read_hosted_control_point(
+pub async fn read_funded_control_point(
     context: Arc<QueryContext>,
     table: TableRef,
     id: &EntityId,
     include_payload: bool,
-) -> Result<HostedControlPoint> {
+) -> Result<Option<(OwnedBatch, Timestamp)>> {
     if table.schema != "public"
-        || !table.table.starts_with("bj_")
-        || table.table.contains('-')
+        || !matches!(table.table.as_str(), "bj_installation" | "bj_fact_root_admission" | rtdb_types::FUNDED_RECEIPTS_TABLE)
         || !matches!(id, EntityId::String(text) if !text.is_empty() && text.len() <= 4096)
     {
         return Err(Anomaly::incorrect(
-            "rtdb.hosted/control",
-            "Invalid hosted control point",
+            "rtdb.clock/funded-control",
+            "Invalid funded control point",
         ));
     }
     let catalog = QualifiedTable {
@@ -40,13 +33,7 @@ pub async fn read_hosted_control_point(
     };
     let table_binding = context.catalog.table(&catalog)?.ok_or_else(unavailable)?;
     let mut columns = vec!["_valid_from", "_valid_to"];
-    let stamped_receipt = include_payload && (table.table == rtdb_types::HOSTED_ROOT_RECEIPTS_TABLE
-        || table.table == "bj_rtdb_restore_hold" || table.table == "bj_rtdb_restore_transactions");
-    if stamped_receipt {
-        columns.push(rtdb_types::HOSTED_RECEIPT_TX_ID);
-    }
     if include_payload {
-        columns.push(rtdb_types::OWNED_EVENT_POSITION_COLUMN);
         for name in table_binding
             .columns
             .keys()
@@ -59,19 +46,16 @@ pub async fn read_hosted_control_point(
         }
     }
     let valid = Interval::new(Timestamp(0), Timestamp::MAX)?;
-    let mut cursor = open_owned_table_point(
+    let mut cursor = open_evidence_point(
         context.clone(),
         table,
         id,
         Some(valid),
-        Some(&columns),
-        false,
+        &columns,
     )
     .await?
     .ok_or_else(unavailable)?;
-    let schema = cursor.retained_runtime_schema();
     let mut row = None;
-    let mut receipt_tx_id = None;
     while let Some(batch) = cursor.next_batch().await? {
         let data = batch.batch();
         if data.num_rows() == 0 {
@@ -98,20 +82,17 @@ pub async fn read_hosted_control_point(
         {
             return Err(unavailable());
         }
-        let revision = owned_row_revision(data, 0, id, &context.memory)?;
-        if stamped_receipt {
-            receipt_tx_id = Some(crate::owned_receipt_transaction(data, 0)?.0);
-        }
+        let revision = evidence_row_revision(data, 0, id, &context.memory)?;
         row = Some((batch, revision));
     }
     context.check_cancelled()?;
-    Ok(HostedControlPoint { row, schema, receipt_tx_id })
+    Ok(row)
 }
 
 fn unavailable() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Forbidden,
-        "rtdb.hosted/control-scope",
-        "The installed hosted control does not cover one complete epoch slice",
+        "rtdb.clock/funded-control-scope",
+        "The installed funded control does not cover one complete epoch slice",
     )
 }

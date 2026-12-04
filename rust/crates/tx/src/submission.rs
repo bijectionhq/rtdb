@@ -323,9 +323,6 @@ fn expand(
         ..sql_options.clone()
     };
     let Some(plan) = rtdb_sql::prepare_static_in(sql, &SubmissionCatalog(database), &prepare, scope.memory_budget())? else { return Ok(None); };
-    if plan.table.table.schema == "xt" && plan.table.table.table == crate::hosted_control::HOSTED_CAPACITY_DECLARATIONS {
-        return Ok(None);
-    }
     fn resolve_only(expr: &rtdb_plan::Expr) -> bool {
         expr.requires_current_time() || expr.is_volatile() || rtdb_expr::requires_pg_catalog(expr)
     }

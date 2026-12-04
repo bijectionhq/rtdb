@@ -1,7 +1,7 @@
 use crate::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{borrow::Cow, fmt, str::FromStr};
+use std::{fmt, str::FromStr};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Iid(pub [u8; 16]);
@@ -451,210 +451,6 @@ fn encoding_parts(bound: &[u8]) -> (u8, &[u8]) {
     }
 }
 
-/// Homogeneous key order of a private identity page, including an empty first bound.
-#[derive(Clone, Debug)]
-pub enum OwnedIdentityScan<'a> {
-    Text(Option<Cow<'a, str>>),
-    Binary(Option<Cow<'a, [u8]>>),
-    Unbounded,
-}
-
-impl<'a> OwnedIdentityScan<'a> {
-    pub fn text(after: Option<&'a str>) -> Self { Self::Text(after.map(Cow::Borrowed)) }
-
-    pub fn binary(after: Option<&'a [u8]>) -> Self { Self::Binary(after.map(Cow::Borrowed)) }
-
-    #[cfg(feature = "arrow")]
-    pub fn bound(&self) -> Option<crate::Value> {
-        match self {
-            Self::Text(after) => after.as_deref().map(|key| crate::Value::Utf8(key.to_owned())),
-            Self::Binary(after) => after.as_deref().map(|key| crate::Value::Binary(key.to_vec())),
-            Self::Unbounded => None,
-        }
-    }
-
-    pub fn accepts(&self, ty: &crate::LogicalType) -> bool {
-        use crate::{LogicalType, ScalarType};
-        match ty {
-            LogicalType::Null | LogicalType::Nothing => true,
-            LogicalType::Maybe(inner) | LogicalType::RunEndEncoded { value: inner, .. } => self.accepts(inner),
-            LogicalType::Scalar(ScalarType::Utf8) => !matches!(self, Self::Binary(_)),
-            LogicalType::Scalar(ScalarType::Binary) => !matches!(self, Self::Text(_)),
-            _ => false,
-        }
-    }
-
-    pub fn seek(id: &'a EntityId) -> Result<Self> {
-        match id {
-            EntityId::String(text) => Ok(Self::text(Some(text))),
-            EntityId::Binary(bytes) => Ok(Self::binary(Some(bytes))),
-            _ => Err(Anomaly::incorrect("rtdb.owned/identity-page", "An identity page requires Utf8 or Binary keys")),
-        }
-    }
-
-    pub fn into_owned(self) -> OwnedIdentityScan<'static> {
-        match self {
-            Self::Text(after) => OwnedIdentityScan::Text(after.map(|key| Cow::Owned(key.into_owned()))),
-            Self::Binary(after) => OwnedIdentityScan::Binary(after.map(|key| Cow::Owned(key.into_owned()))),
-            Self::Unbounded => OwnedIdentityScan::Unbounded,
-        }
-    }
-}
-
-pub const SHARED_COLUMN_CARRIERS: &str = "fact_unit_shared_column_carriers";
-pub const ROOT_ROW_CARRIERS: &str = "fact_protected_row_carriers";
-pub const SEALED_SEARCH_UNIT_ROWS: &str = "fact_sealed_search_unit_rows_binary";
-
-/// Decode an inventory key in the exact held unit's Binary prefix.
-pub fn sealed_search_inventory_row<'a>(alias: &[u8; 32], key: &'a [u8]) -> Option<(&'a str, &'a [u8])> {
-    let (&length, key) = key.strip_prefix(alias)?.split_first()?;
-    let (relation, address) = key.split_at_checked(usize::from(length))?;
-    let relation = std::str::from_utf8(relation).ok()?;
-    if relation.len() > 96 || !relation.starts_with("fact_") || !relation.ends_with("_search")
-        || !relation.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
-    {
-        return None;
-    }
-    if !is_rank_row_address(address) { return None; }
-    Some((relation, address))
-}
-
-/// A rank identity may refer to a clear row with a protected field.
-pub fn is_rank_row_address(image: &[u8]) -> bool {
-    let Some(mut payload) = image.get(17..).and_then(|payload| payload.strip_suffix(&[0, 1])) else { return false; };
-    if image[0] != RootRowCarrier::REFERENCE || payload.is_empty() {
-        return false;
-    }
-    if payload[0] == 0 { return RootRowCarrier::parse(image).is_some(); }
-    while let Some((&byte, rest)) = payload.split_first() {
-        if byte == 0 {
-            let Some(escaped) = rest.strip_prefix(&[255]) else { return false; };
-            payload = escaped;
-        } else {
-            payload = rest;
-        }
-    }
-    true
-}
-
-#[cfg(test)]
-#[test]
-fn sealed_inventory_binds_alias_relation_and_raw_address() {
-    let alias = [7; 32];
-    let relation = b"fact_label_search";
-    let raw_address = [&[11][..], &[8; 16], &[9, b'x', 0, 255, 0, 1]].concat();
-    let key = [&alias[..], &[relation.len() as u8], relation, &raw_address].concat();
-    assert_eq!(sealed_search_inventory_row(&alias, &key), Some(("fact_label_search", raw_address.as_slice())));
-    assert!(sealed_search_inventory_row(&[8; 32], &key).is_none());
-    assert!(sealed_search_inventory_row(&alias, &key[..key.len() - 1]).is_none());
-    let mut malformed = key;
-    malformed[32] += 1;
-    assert!(sealed_search_inventory_row(&alias, &malformed).is_none());
-}
-
-/// The opaque ordered address used by the hosted protected Root row carrier.
-#[derive(Clone, Copy)]
-pub struct RootRowCarrier<'a>(&'a [u8]);
-
-impl<'a> RootRowCarrier<'a> {
-    const REFERENCE: u8 = 11;
-    const MARKER: [u8; 2] = [0, 255];
-    const END: [u8; 2] = [0, 1];
-    const MAX_IMAGE: usize = 17 + 2 * (3 + 4096 + 32 + 4096) + 2;
-
-    pub fn parse(image: &'a [u8]) -> Option<Self> {
-        let mut payload = image.get(17..)?.strip_suffix(&Self::END)?.strip_prefix(&Self::MARKER)?;
-        if image.len() > Self::MAX_IMAGE || image[0] != Self::REFERENCE { return None; }
-        let mut at = 1;
-        let mut partition = 0;
-        let mut database_id = false;
-        while let Some((&byte, rest)) = payload.split_first() {
-            payload = if byte == 0 { rest.strip_prefix(&[255])? } else { rest };
-            if at <= 2 { partition = partition * 256 + usize::from(byte); }
-            else if (3 + partition..3 + partition + 32).contains(&at) { database_id |= byte != 0; }
-            at += 1;
-        }
-        let width = at.checked_sub(3 + partition + 32)?;
-        (partition <= 4096 && database_id && matches!(width, 32 | 64 | 128 | 256 | 512 | 1024 | 2048 | 4096))
-            .then_some(Self(image))
-    }
-
-    pub fn table_prefix(table: &[u8; 16]) -> [u8; 19] {
-        let mut prefix = [0; 19];
-        prefix[0] = Self::REFERENCE;
-        prefix[1..17].copy_from_slice(table);
-        prefix[17..].copy_from_slice(&Self::MARKER);
-        prefix
-    }
-
-    pub fn assertion_key(self) -> Vec<u8> { self.log_key(1) }
-    pub fn retirement_key(self) -> Vec<u8> { self.log_key(0) }
-
-    pub fn is_assertion_key(id: &'a [u8]) -> bool {
-        id.strip_prefix(&[1]).and_then(Self::parse).is_some()
-    }
-
-    fn log_key(self, tag: u8) -> Vec<u8> {
-        let mut id = Vec::with_capacity(1 + self.0.len());
-        id.push(tag);
-        id.extend_from_slice(self.0);
-        id
-    }
-
-    /// The existing textual name of the durable custody control for this row.
-    pub fn fence_name(self) -> String {
-        use fmt::Write;
-        let mut id = String::with_capacity(4 + 2 * self.0.len());
-        id.push_str("row/");
-        for byte in self.0 { write!(&mut id, "{byte:02x}").expect("writing to a string"); }
-        id
-    }
-
-    /// Recover the ordered address bound by a named custody record.
-    pub fn decode_named_address(text: &str) -> Option<Vec<u8>> {
-        fn nibble(digit: u8) -> Option<u8> {
-            match digit {
-                b'0'..=b'9' => Some(digit - b'0'),
-                b'a'..=b'f' => Some(digit - b'a' + 10),
-                _ => None,
-            }
-        }
-        if text.len() > 2 * Self::MAX_IMAGE || !text.len().is_multiple_of(2) { return None; }
-        let address: Vec<_> = text.as_bytes().as_chunks::<2>().0.iter()
-            .map(|[high, low]| Some(16 * nibble(*high)? + nibble(*low)?))
-            .collect::<Option<_>>()?;
-        RootRowCarrier::parse(&address)?;
-        Some(address)
-    }
-}
-
-const SHARED_COLUMN_CARRIER_PREFIX_WIDTH: usize = 5 + 16 + 32 + 16 + 1 + 16 + 16 + 4;
-
-#[derive(Clone, Copy, Debug)]
-pub struct SharedColumnCarrierPrefix<'a>(&'a [u8; SHARED_COLUMN_CARRIER_PREFIX_WIDTH]);
-
-impl<'a> SharedColumnCarrierPrefix<'a> {
-    pub const WIDTH: usize = SHARED_COLUMN_CARRIER_PREFIX_WIDTH;
-    pub const ID_WIDTH: usize = Self::WIDTH + 4096;
-
-    pub fn parse(bytes: &'a [u8]) -> Option<Self> {
-        let bytes = <&[u8; SHARED_COLUMN_CARRIER_PREFIX_WIDTH]>::try_from(bytes).ok()?;
-        bytes.starts_with(b"BFCP2").then_some(Self(bytes))
-    }
-
-    pub fn as_bytes(self) -> &'a [u8] { self.0 }
-
-    pub fn contains(self, id: &[u8]) -> bool {
-        id.len() == Self::ID_WIDTH && id.starts_with(self.0)
-    }
-
-    pub fn of_identity(id: &'a [u8]) -> Option<Self> {
-        let (prefix, payload) = id.split_at_checked(Self::WIDTH)?;
-        if payload.len() != Self::ID_WIDTH - Self::WIDTH { return None; }
-        Self::parse(prefix)
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct TableRef {
     pub schema: String,
@@ -694,355 +490,47 @@ impl TableRef {
     pub fn schema_and_table(&self) -> String { format!("{}/{}", self.schema, self.table) }
 }
 
-const OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
-const OWNED_SCHEMA_V1: &str = "rtdb_owned_v1";
-const OWNED_PATH_CATALOG: &str = ".ordered-paths";
-const OWNED_SEARCH_CATALOG: &str = ".search-paths";
-const OWNED_SPATIAL_CATALOG: &str = ".spatial-paths";
-const OWNED_VECTOR_CATALOG: &str = ".vector-paths";
-const OWNED_RELATION_CATALOG: &str = ".relation-schemas";
-const OWNED_ADOPTED_CATALOG: &str = ".adopted-relations";
-const OWNED_RETIRED_CATALOG: &str = ".retired-relations";
-pub const OWNED_ATTEMPT_RELATION: &str = "fact_attempts";
-pub const OWNED_ROOT_PUBLICATION_RELATION: &str = "fact_publications";
-pub const OWNED_PUBLIC_ROOT_VERSIONS_RELATION: &str = "fact_public_root_versions";
-pub const HOSTED_ROOT_RECEIPTS_TABLE: &str = "bj_fact_root_receipts";
-pub const HOSTED_RECEIPT_TX_ID: &str = "_rtdb_receipt_tx_id";
-const OWNED_WORLD_CLOCKS: &str = ".world-clocks";
-const OWNED_WORLD_CATALOG: &str = ".worlds";
-const OWNED_WORLD_PREFIX: &str = ".world-";
-const OWNED_UNIQUE_PREFIX: &str = ".unique-";
-const OWNED_CAPACITY_PREFIX: &str = ".capacity-";
-const OWNED_FIXED_RANGE_PREFIX: &str = ".fixed-range-";
-const OWNED_PURGE_PREFIX: &str = ".purges-";
-const OWNED_LIFETIME_PREFIX: &str = ".lifetime-";
-const OWNED_PURGE_FLOOR_PREFIX: &str = ".purge-floors-";
-const OWNED_CHANGE_PREFIX: &str = ".changes-";
+const RETIRED_OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
+pub const FUNDED_RECEIPTS_TABLE: &str = "bj_fact_root_receipts";
 
-/// A native relation provisioned in the authenticated principal's namespace.
+/// Names the historical relation named by an authenticated durable range.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct OwnedRelation(String);
+pub struct RangeRelation(String);
 
-impl OwnedRelation {
+impl RangeRelation {
     pub fn new(name: impl Into<String>) -> Result<Self> {
         let name = name.into();
-        if !Self::valid_name(&name) {
-            return Err(Anomaly::incorrect("rtdb.owned/invalid-relation", "Owned relation must be a nonempty lower-case name of at most 96 bytes"));
+        if name.is_empty() || name.len() > 96
+            || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-'))
+        {
+            return Err(Anomaly::incorrect("rtdb.owned/invalid-relation", "A durable range requires a nonempty lower-case relation name of at most 96 bytes"));
         }
         Ok(Self(name))
     }
 
-    fn valid_name(name: &str) -> bool {
-        !name.is_empty() && name.len() <= 96 && name.bytes().all(|byte| {
-            byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'_' | b'-')
-        })
-    }
-
     pub fn name(&self) -> &str { &self.0 }
 
-    pub fn is_root_data(&self) -> bool {
-        self.world().is_none() && !self.is_world_catalog()
-            && !matches!(self.name(), OWNED_ATTEMPT_RELATION | OWNED_ROOT_PUBLICATION_RELATION | OWNED_PUBLIC_ROOT_VERSIONS_RELATION)
-    }
+    pub fn table(&self, owner: &str) -> TableRef { self.evidence_table(owner, "") }
 
-    pub fn is_world_custody_control(&self) -> bool {
-        let name = self.0.strip_prefix(OWNED_WORLD_PREFIX)
-            .and_then(|scoped| scoped.split_once('.')).map_or(self.name(), |(_, relation)| relation);
-        matches!(name,
-            "fact_unit_fences" | "fact_unit_column_payloads" | "fact_row_probe_floors"
-            | "fact_row_legal_holds" | "fact_row_publications" | "fact_sealed_search_erasures")
-    }
+    pub fn fixed_range_table(&self, owner: &str) -> TableRef { self.evidence_table(owner, ".fixed-range-") }
 
-    pub fn table(&self, owner: &str) -> TableRef { self.table_of(&OwnerNamespace::of(owner)) }
+    pub fn change_log(&self, owner: &str) -> TableRef { self.evidence_table(owner, ".changes-") }
 
-    /// The data table under an owner namespace read back from a physical table name.
-    pub fn table_of(&self, owner: &OwnerNamespace) -> TableRef { owner.table(&self.0) }
-
-    /// Names the obsolete owner-wide marker only to reject pre-cutover history.
-    pub fn obsolete_purge_table(owner: &str) -> TableRef { owned_table(owner, ".purges") }
-
-    pub fn lifetime_table(&self, owner: &str) -> TableRef {
-        owned_table(owner, &format!("{OWNED_LIFETIME_PREFIX}{}", self.0))
-    }
-
-    pub fn purge_table(&self, owner: &str) -> TableRef { owned_table(owner, &format!("{OWNED_PURGE_PREFIX}{}", self.0)) }
-
-    pub fn purge_floor_table(&self, owner: &str) -> TableRef {
-        owned_table(owner, &format!("{OWNED_PURGE_FLOOR_PREFIX}{}", self.0))
-    }
-
-
-    pub fn fixed_range_table(&self, owner: &str) -> TableRef { owned_table(owner, &format!("{OWNED_FIXED_RANGE_PREFIX}{}", self.0)) }
-
-    pub fn capacity_table(&self, owner: &str) -> TableRef { owned_table(owner, &format!("{OWNED_CAPACITY_PREFIX}{}", self.0)) }
-
-    pub fn unique_table(&self, owner: &str) -> TableRef { owned_table(owner, &format!("{OWNED_UNIQUE_PREFIX}{}", self.0)) }
-
-    pub fn path_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_PATH_CATALOG) }
-
-    pub fn search_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_SEARCH_CATALOG) }
-    pub fn spatial_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_SPATIAL_CATALOG) }
-    /// The principal's approximate vector paths (vector.allium: VectorIndexDefinition).
-    pub fn vector_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_VECTOR_CATALOG) }
-
-    pub fn relation_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_RELATION_CATALOG) }
-
-    /// The principal's retired relations, each fenced against later writes and declarations.
-    pub fn retired_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_RETIRED_CATALOG) }
-
-    #[doc(hidden)]
-    pub fn adopted_catalog(owner: &str) -> TableRef { owned_table(owner, OWNED_ADOPTED_CATALOG) }
-
-    /// Every physical table this Root relation owns in the namespace of `namespace`, an owned table of the same principal.
-    /// World overlays and their logs stay outside: a world's own retirement reclaims them.
-    pub fn physical_tables(&self, namespace: &TableRef) -> Option<Vec<TableRef>> {
-        if !self.is_root_data() || !namespace.supported_owned_name() { return None; }
-        let (owner, _) = namespace.table.split_once('-')?;
-        let name = self.name();
-        Some([
-            name.to_owned(),
-            format!("{OWNED_CHANGE_PREFIX}{name}"),
-            format!("{OWNED_UNIQUE_PREFIX}{name}"),
-            format!("{OWNED_CAPACITY_PREFIX}{name}"),
-            format!("{OWNED_FIXED_RANGE_PREFIX}{name}"),
-            format!("{OWNED_PURGE_PREFIX}{name}"),
-            format!("{OWNED_PURGE_FLOOR_PREFIX}{name}"),
-            format!("{OWNED_LIFETIME_PREFIX}{name}"),
-        ].into_iter().map(|table| TableRef::new(OWNED_SCHEMA_V1, format!("{owner}-{table}"))).collect())
-    }
-
-    pub fn world_clock_table(owner: &str) -> TableRef { owned_table(owner, OWNED_WORLD_CLOCKS) }
-
-    pub fn world_catalog() -> Self { Self(OWNED_WORLD_CATALOG.into()) }
-
-    /// Physical log table; the reserved name cannot become an owned relation request.
-    #[cfg(feature = "arrow")]
-    pub fn change_log(&self, owner: &str) -> Result<TableRef> {
-        if self.is_world_catalog() { return Err(crate::owned_world_unavailable()); }
-        Self::from_source(self.name().to_owned())?;
-        Ok(Self(format!("{OWNED_CHANGE_PREFIX}{}", self.name())).table(owner))
-    }
-
-    pub fn in_world(&self, world: Iid) -> Result<Self> {
-        Self::new(self.name())?;
-        Ok(Self(format!("{OWNED_WORLD_PREFIX}{world}.{}", self.name())))
-    }
-
-    pub fn is_world_catalog(&self) -> bool { self.0 == OWNED_WORLD_CATALOG }
-
-    pub fn world(&self) -> Option<Iid> {
-        let (world, _) = self.0.strip_prefix(OWNED_WORLD_PREFIX)?.split_once('.')?;
-        world.parse().ok()
-    }
-
-    pub fn root_relation(&self) -> Option<Self> {
-        let (_, relation) = self.0.strip_prefix(OWNED_WORLD_PREFIX)?.split_once('.')?;
-        Self::new(relation).ok()
-    }
-
-    /// The ordered source log carries internal relation addresses.
-    pub fn from_source(name: String) -> Result<Self> {
-        if name == OWNED_WORLD_CATALOG { return Ok(Self(name)); }
-        if let Some((world, relation)) = name.strip_prefix(OWNED_WORLD_PREFIX).and_then(|rest| rest.split_once('.')) {
-            let id: Iid = world.parse()?;
-            let scoped = Self::new(relation)?.in_world(id)?;
-            if scoped.0 == name { return Ok(scoped); }
-        }
-        Self::new(name)
-    }
-
-}
-
-fn owned_table(owner: &str, name: &str) -> TableRef { OwnerNamespace::of(owner).table(name) }
-
-/// The digest of an owner name that prefixes each of its physical owned tables.
-/// Distinct from the owner name, so a namespace read back from a table can't be hashed again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OwnerNamespace([u8; 32]);
-
-impl OwnerNamespace {
-    pub fn of(owner: &str) -> Self { Self(Sha256::digest(owner.as_bytes()).into()) }
-
-    /// The namespace prefixing an owned physical table name, or `None` when the prefix is not 64 lowercase hex digits.
-    pub fn of_table(table: &TableRef) -> Option<Self> {
-        let (prefix, _) = table.table.split_once('-')?;
-        if prefix.len() != 64 || !prefix.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')) { return None; }
-        let mut digest = [0; 32];
-        for (byte, digits) in digest.iter_mut().zip(prefix.as_bytes().as_chunks::<2>().0) {
-            *byte = u8::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?;
-        }
-        Some(Self(digest))
-    }
-
-    fn table(&self, name: &str) -> TableRef {
-        let mut physical = String::with_capacity(65 + name.len());
-        for byte in self.0 {
+    fn evidence_table(&self, owner: &str, prefix: &str) -> TableRef {
+        let mut physical = String::with_capacity(65 + prefix.len() + self.0.len());
+        for byte in Sha256::digest(owner.as_bytes()) {
             use fmt::Write;
             write!(&mut physical, "{byte:02x}").expect("writing to a string cannot fail");
         }
         physical.push('-');
-        physical.push_str(name);
-        TableRef::new(OWNED_SCHEMA_V1, physical)
+        physical.push_str(prefix);
+        physical.push_str(&self.0);
+        TableRef::new("rtdb_owned_v1", physical)
     }
 }
 
 impl TableRef {
-    pub fn owned_schema(schema: &str) -> bool { schema.starts_with(OWNED_SCHEMA_PREFIX) }
-
-    pub fn owned_world_scope(&self) -> (bool, Option<Iid>) {
-        let Some((_, name)) = self.table.split_once('-') else { return (false, None); };
-        if self.schema != OWNED_SCHEMA_V1 { return (false, None); }
-        let addressed = name.strip_prefix(OWNED_CHANGE_PREFIX).unwrap_or(name);
-        let world = addressed.strip_prefix(OWNED_WORLD_PREFIX)
-            .and_then(|rest| rest.split_once('.')).and_then(|(world, _)| world.parse().ok());
-        (name == OWNED_WORLD_CATALOG, world)
-    }
-
-    /// The protected storage name after its already validated owner namespace.
-    pub fn owned_storage_name(&self) -> Option<&str> {
-        self.supported_owned_name().then(|| self.table.split_once('-').map(|(_, name)| name)).flatten()
-    }
-
-    pub fn is_owned_lifetime_replica_table(name: &str) -> bool {
-        name.split_once('/').is_some_and(|(schema, table)|
-            Self::owned_schema(schema) && Self::new(schema, table).owned_lifetime_relation().is_some())
-    }
-
-    pub fn owned_lifetime_relation(&self) -> Option<&str> {
-        self.owned_storage_name()?.strip_prefix(OWNED_LIFETIME_PREFIX)
-    }
-
-    pub fn owned_lifetime_schema_catalog(&self) -> Option<Self> {
-        self.owned_lifetime_relation()?;
-        let (namespace, _) = self.table.split_once('-')?;
-        Some(Self::new(OWNED_SCHEMA_V1, format!("{namespace}-{OWNED_RELATION_CATALOG}")))
-    }
-
-    /// Maps logical data and its log to the exact original relation.
-    pub fn owned_effect_relation_name(&self) -> Option<&str> {
-        let name = self.owned_storage_name()?;
-        let relation = name.strip_prefix(OWNED_CHANGE_PREFIX).unwrap_or(name);
-        OwnedRelation::from_source(relation.to_owned()).ok()
-            .filter(|relation| !relation.is_world_catalog()).map(|_| relation)
-    }
-
-    /// The Root relation in the same owner namespace as this actual world table.
-    pub fn owned_world_root_table(&self) -> Option<Self> {
-        let name = self.owned_storage_name()?;
-        let relation = OwnedRelation::from_source(name.to_owned()).ok()?.root_relation()?;
-        let (owner, _) = self.table.split_once('-')?;
-        Some(Self::new(OWNED_SCHEMA_V1, format!("{owner}-{}", relation.name())))
-    }
-
-    /// Identifies purge metadata with the same owner and Root relation as the erased row.
-    pub fn owned_purge_relation(&self) -> Option<(&str, bool)> {
-        let name = self.owned_storage_name()?;
-        name.strip_prefix(OWNED_PURGE_FLOOR_PREFIX).map(|relation| (relation, true))
-            .or_else(|| name.strip_prefix(OWNED_PURGE_PREFIX).map(|relation| (relation, false)))
-    }
-
-    pub fn is_owned_change_log(&self) -> bool {
-        self.owned_storage_name().is_some_and(|name| name.starts_with(OWNED_CHANGE_PREFIX))
-    }
-
-    pub fn is_owned_world_clock_table(&self) -> bool {
-        self.owned_storage_name() == Some(OWNED_WORLD_CLOCKS)
-    }
-
-    pub fn is_owned_path_catalog(&self) -> bool {
-        self.table.split_once('-').is_some_and(|(_, name)| name == OWNED_PATH_CATALOG)
-            && self.supported_owned_name()
-    }
-
-    pub fn is_owned_search_catalog(&self) -> bool {
-        self.table.split_once('-').is_some_and(|(_, name)| name == OWNED_SEARCH_CATALOG)
-            && self.supported_owned_name()
-    }
-
-    pub fn is_owned_relation_catalog(&self) -> bool {
-        self.owned_storage_name() == Some(OWNED_RELATION_CATALOG)
-    }
-
-    pub fn is_owned_retired_catalog(&self) -> bool {
-        self.owned_storage_name() == Some(OWNED_RETIRED_CATALOG)
-    }
-
-    /// The approximate vector path catalog in the same owner namespace as this owned table.
-    pub fn owned_vector_catalog(&self) -> Option<Self> {
-        self.owned_storage_name()?;
-        let (namespace, _) = self.table.split_once('-')?;
-        Some(Self::new(OWNED_SCHEMA_V1, format!("{namespace}-{OWNED_VECTOR_CATALOG}")))
-    }
-
-    /// The world catalog in the same owner namespace as this owned table.
-    pub fn owned_world_catalog(&self) -> Option<Self> {
-        self.owned_storage_name()?;
-        let (namespace, _) = self.table.split_once('-')?;
-        Some(Self::new(OWNED_SCHEMA_V1, format!("{namespace}-{OWNED_WORLD_CATALOG}")))
-    }
-
-    /// Identifies derived Root writes with the same owner and source relation.
-    pub fn owned_root_constraint_relation(&self) -> Option<&str> {
-        let name = self.owned_storage_name()?;
-        name.strip_prefix(OWNED_UNIQUE_PREFIX).or_else(|| name.strip_prefix(OWNED_CAPACITY_PREFIX))
-    }
-
-    pub fn is_owned_spatial_catalog(&self) -> bool {
-        self.table.split_once('-').is_some_and(|(_, name)| name == OWNED_SPATIAL_CATALOG)
-            && self.supported_owned_name()
-    }
-
-    pub fn is_owned_vector_catalog(&self) -> bool {
-        self.table.split_once('-').is_some_and(|(_, name)| name == OWNED_VECTOR_CATALOG)
-            && self.supported_owned_name()
-    }
-
-    pub fn is_owned_unique_table(&self) -> bool {
-        self.table.split_once('-').is_some_and(|(_, name)| name.starts_with(OWNED_UNIQUE_PREFIX)) && self.supported_owned_name()
-    }
-
-    /// True only for ordinary owned relations within this protected catalog's namespace.
-    pub fn owns_path_target(&self, target: &Self) -> bool {
-        self.owns_path_target_parts(&target.schema, &target.table)
-    }
-
-    pub fn owns_path_target_parts(&self, schema: &str, table: &str) -> bool {
-        (self.is_owned_path_catalog() || self.is_owned_search_catalog() || self.is_owned_spatial_catalog() || self.is_owned_vector_catalog())
-            && schema == OWNED_SCHEMA_V1
-            && table.split_once('-').is_some_and(|(owner, logical)| owner == &self.table[..64] && OwnedRelation::valid_name(logical))
-    }
-
-    /// A principal's logical data relation or its world overlay. Protected
-    /// metadata tables use ordinary IID events and are outside this lane.
-    pub fn is_owned_event_data(&self) -> bool {
-        self.schema == OWNED_SCHEMA_V1
-            && self.table.split_once('-').is_some_and(|(owner, name)| {
-                owner.len() == 64 && owner.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                    && OwnedRelation::from_source(name.to_owned()).is_ok_and(|relation| !relation.is_world_catalog())
-            })
-    }
-
-    pub fn is_owned_world_topology(&self) -> bool {
-        self.supported_owned_name() && self.table.split_once('-').is_some_and(|(_, name)|
-            matches!(name, OWNED_WORLD_CATALOG | OWNED_WORLD_CLOCKS))
-    }
-
-    pub fn supported_owned_name(&self) -> bool {
-        self.schema == OWNED_SCHEMA_V1
-            && self.table.split_once('-').is_some_and(|(owner, name)| {
-                owner.len() == 64 && owner.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                    && (matches!(name, OWNED_PATH_CATALOG | OWNED_SEARCH_CATALOG | OWNED_SPATIAL_CATALOG | OWNED_VECTOR_CATALOG | OWNED_RELATION_CATALOG | OWNED_RETIRED_CATALOG | OWNED_ADOPTED_CATALOG | OWNED_WORLD_CLOCKS)
-                        || name.strip_prefix(OWNED_LIFETIME_PREFIX).is_some_and(|relation| OwnedRelation::new(relation).is_ok())
-                        || name.strip_prefix(OWNED_PURGE_FLOOR_PREFIX).is_some_and(|relation| OwnedRelation::new(relation).is_ok())
-                        || name.strip_prefix(OWNED_PURGE_PREFIX).is_some_and(|relation| OwnedRelation::new(relation).is_ok())
-                        || name.strip_prefix(OWNED_UNIQUE_PREFIX).is_some_and(|relation| OwnedRelation::new(relation).is_ok())
-                        || name.strip_prefix(OWNED_CAPACITY_PREFIX).is_some_and(|logical| OwnedRelation::new(logical).is_ok())
-                        || name.strip_prefix(OWNED_FIXED_RANGE_PREFIX).is_some_and(|logical| OwnedRelation::new(logical).is_ok())
-                        || name.strip_prefix(OWNED_CHANGE_PREFIX).is_some_and(|logical|
-                            OwnedRelation::from_source(logical.into()).is_ok_and(|relation| !relation.is_world_catalog()))
-                        || OwnedRelation::from_source(name.into()).is_ok())
-            })
-    }
+    pub fn retired_owned_schema(schema: &str) -> bool { schema.starts_with(RETIRED_OWNED_SCHEMA_PREFIX) }
 }
 
 impl fmt::Display for TableRef {
@@ -1055,14 +543,6 @@ mod iid_tests {
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 
-    #[test]
-    fn a_namespace_read_back_from_a_purge_floor_table_names_the_owners_data_table() {
-        let relation = OwnedRelation::new("fact_docs_search").unwrap();
-        let namespace = OwnerNamespace::of_table(&relation.purge_floor_table("owner")).unwrap();
-        assert_eq!(namespace, OwnerNamespace::of("owner"));
-        assert_eq!(relation.table_of(&namespace), relation.table("owner"));
-        assert_eq!(OwnerNamespace::of_table(&TableRef::new(OWNED_SCHEMA_V1, "owner-fact_docs_search")), None);
-    }
 
     #[test]
     fn the_same_id_in_two_tables_has_two_iids() {

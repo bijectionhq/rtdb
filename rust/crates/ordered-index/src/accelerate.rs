@@ -28,16 +28,15 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    Definition, OwnedProjection, definitions,
-    key::{Atom, AtomRef, Bucket, Family, family, owned_family},
-    maintenance::{cancelled, open_index, read_root, source_frontier, source_rows},
+    Definition, definitions,
+    key::{Atom, AtomRef, Bucket, Family, family},
+    maintenance::{cancelled, open_index, read_root, source_frontier},
     postings::{Kind, Tuple},
-    tree::{Cursor, Hit, KeyRef, Measure, MeasureDomain, Root, Tree, cardinality_overflow},
+    tree::{Cursor, Hit, KeyRef, Root, Tree},
 };
 
 const BATCH_ROWS: usize = 128;
 const MAX_CANDIDATES: usize = 16_384;
-const MAX_OWNED_REPLAY_ROWS: i64 = 4_096;
 
 pub struct OrderedIndexAccelerator;
 
@@ -725,7 +724,6 @@ async fn use_index(
         predicates,
         distinct,
         last: None,
-        identity_slot: None,
     };
     if let (Some(projection), Some(top)) = (projection, top) {
         let seek = CoveredSeek {
@@ -747,405 +745,16 @@ async fn use_index(
     }))
 }
 
-async fn covered_root(
-    context: &rtdb_query::QueryContext,
-    snapshot: &rtdb_index::Snapshot,
-    storage: &Arc<rtdb_storage::cache::BufferPool>,
-    definition: &Definition,
-    present: Timestamp,
-) -> Result<(Tree, Root)> {
-    let (pages, checkpoint) = open_index(storage, snapshot, definition, &context.memory).await?;
-    let durable_rows = source_rows(snapshot, &definition.table);
-    let covered_rows = checkpoint
-        .as_ref()
-        .map_or(0, |checkpoint| checkpoint.source_rows);
-    let frontier = snapshot.relation_event_frontier(&definition.table)?;
-    if covered_rows > durable_rows || frontier - covered_rows > MAX_OWNED_REPLAY_ROWS {
-        return Err(super::uncovered_owned_range());
-    }
-    let scope = checkpoint.as_ref().map_or(0, |checkpoint| checkpoint.scope);
-    let tree = Tree::new(storage, &pages, &context.memory, scope).await?;
-    let root = read_root(
-        &tree,
-        definition,
-        snapshot,
-        checkpoint,
-        present,
-        &context.cancellation,
-    )
-    .await?
-    .ok_or_else(super::uncovered_owned_range)?;
-    Ok((tree, root))
-}
-
-pub(super) async fn owned_page(
-    context: &rtdb_query::QueryContext,
-    snapshot: &rtdb_index::Snapshot,
-    storage: &Arc<rtdb_storage::cache::BufferPool>,
-    definition: &Definition,
-    projection: OwnedProjection,
-    bounds: RowBounds<'_>,
-    valid_at: Option<Timestamp>,
-    cover_until: Option<Timestamp>,
-) -> Result<(super::OwnedRangePage, Option<Timestamp>)> {
-    let OwnedProjection { fields, empty } = projection;
-    let positions: Vec<_> = (0..fields.len()).collect();
-    let covered =
-        Covered::bind(&fields, definition, &positions)?.ok_or_else(super::uncovered_owned_range)?;
-    let (range, reverse, limit) = bounds.bind(&fields, &context.memory)?;
-    if !(1..=BATCH_ROWS).contains(&limit) {
-        return Err(rtdb_types::Anomaly::incorrect(
-            "rtdb.owned/range-limit",
-            "Owned range limit must be between 1 and 128",
-        ));
-    }
-
-    let present = context.owned_held_cut().ok_or_else(super::uncovered_owned_range)?;
-    let valid_at = valid_at.unwrap_or(present);
-    valid_at.next()?;
-    if cover_until.is_some_and(|until| until <= valid_at) {
-        return Err(super::uncovered_owned_range());
-    }
-    if empty {
-        return Ok((super::OwnedRangePage { schema: covered.schema, batch: None }, cover_until));
-    }
-    let (tree, root) = covered_root(context, snapshot, storage, definition, present).await?;
-    let covered_until = match cover_until {
-        Some(until) => Some(range_clock_cutoff(
-            &tree, &root, &range, valid_at, until, &context.cancellation,
-        ).await?),
-        None => None,
-    };
-    let scan = PostingScan::open(
-        tree, root, valid_at, range, reverse, definition.columns.len(), &context.cancellation,
-    ).await?;
-    let schema = Arc::clone(&covered.schema);
-    let mut seek = CoveredSeek {
-        state: Some(CoveredState {
-            projection: covered,
-            postings: MatchingPostings {
-                scan,
-                predicates: Vec::new(),
-                distinct: None,
-                last: None,
-                identity_slot: Some(definition.columns.iter().position(|name| name == "_id")
-                    .ok_or_else(super::uncovered_owned_range)?),
-            },
-            skip: 0,
-            remaining: limit,
-        }),
-        sliced_rows: 0,
-        gathered_rows: 0,
-    };
-    let batch = seek.next_batch().await?;
-    Ok((super::OwnedRangePage { schema, batch }, covered_until))
-}
-
-async fn range_clock_cutoff(
-    tree: &Tree,
-    root: &Root,
-    range: &Range<impl BoundAtom + Sync>,
-    valid_at: Timestamp,
-    until: Timestamp,
-    cancellation: &CancellationToken,
-) -> Result<Timestamp> {
-    use super::domain::offset;
-
-    let mut end = offset(until.0);
-    for bucket in Bucket::at(valid_at) {
-        if cancellation.is_cancelled() { return Err(cancelled()); }
-        let next_start = u128::from(bucket.start) + (1u128 << bucket.level);
-        if next_start >= end {
-            continue;
-        }
-        let mut current = Cursor::new(root.clone(), false);
-        if next(&mut current, tree, range, bucket, 0, false).await?.is_some() {
-            end = next_start;
-            continue;
-        }
-
-        // Jump over keys outside the range within each occupied bucket.
-        // Starting with every level's next bucket covers future insertions,
-        // including those invisible at the sampled instant.
-        let mut start = next_start;
-        while start < end {
-            if cancellation.is_cancelled() { return Err(cancelled()); }
-            let mut cursor = Cursor::new(root.clone(), false);
-            let first = cursor.next(tree, |key| match key {
-                KeyRef::Posting(found, ..) if found.level < bucket.level
-                    || (found.level == bucket.level && u128::from(found.start) < start) => Ordering::Less,
-                KeyRef::Posting(found, ..) if found.level == bucket.level
-                    && u128::from(found.start) < end => Ordering::Equal,
-                _ => Ordering::Greater,
-            }).await?;
-            let Some(first) = first else { break; };
-            let KeyRef::Posting(found, _, _) = first.key() else {
-                return Err(super::uncovered_owned_range());
-            };
-            let mut candidate = Cursor::new(root.clone(), false);
-            if next(&mut candidate, tree, range, found, 0, false).await?.is_some() {
-                end = u128::from(found.start);
-                break;
-            }
-            start = u128::from(found.start) + (1u128 << found.level);
-        }
-    }
-    Ok(Timestamp((end as i128 + i64::MIN as i128) as i64))
-}
-
-pub(super) async fn owned_count(
-    context: &rtdb_query::QueryContext,
-    snapshot: &rtdb_index::Snapshot,
-    storage: &Arc<rtdb_storage::cache::BufferPool>,
-    definition: &Definition,
-    projection: OwnedProjection,
-    request: super::OwnedCountRequest<'_>,
-    lifetime: Option<i64>,
-    domain: Option<MeasureDomain>,
-) -> Result<super::OwnedRangeCount> {
-    let OwnedProjection { fields, empty } = projection;
-    let measured = domain.is_some();
-    let decimal = match domain {
-        Some(MeasureDomain::Decimal128(precision, scale)) => Some((precision, scale)),
-        _ => None,
-    };
-    let measure_position = fields.len().checked_sub(2);
-    if let Some((precision, scale)) = decimal {
-        if measure_position.and_then(|position| owned_family(&fields[position].data_type))
-            != Some(Family::Decimal128(precision, scale))
-        {
-            return Err(super::uncovered_owned_range());
-        }
-    }
-    let positions: Vec<_> = (0..fields.len())
-        .filter(|position| decimal.is_none() || Some(*position) != measure_position).collect();
-    Covered::bind(&fields, definition, &positions)?.ok_or_else(super::uncovered_owned_range)?;
-    let mut range = Range::default();
-    compound_bound(&mut range, &fields, request.lower, true, false, &context.memory)?;
-    compound_bound(&mut range, &fields, request.upper, false, true, &context.memory)?;
-    request.valid_at.next()?;
-    let present = context.owned_held_cut().ok_or_else(super::uncovered_owned_range)?;
-    if lifetime.is_some() && request.valid_at != present {
-        return Err(super::uncovered_owned_range());
-    }
-    if empty {
-        return Ok(super::OwnedRangeCount {
-            count: 0,
-            sum: (domain == Some(MeasureDomain::Int64)).then_some(0),
-            decimal_sum: decimal.map(|(_, scale)| super::OwnedDecimalSum { coefficient: [0; 32], scale }),
-            present, valid_at: request.valid_at, expiry: None,
-        });
-    }
-    let (tree, root) = covered_root(context, snapshot, storage, definition, present).await?;
-    let (count, measure) = rank_owned_range(
-        &tree, &root, &range, request.valid_at, &context.cancellation, measured,
-    ).await?;
-    if measured && measure.count != count {
-        return Err(super::uncovered_owned_range());
-    }
-    let (sum, decimal_sum) = match domain {
-        Some(MeasureDomain::Int64) => (
-            Some(measure.coefficient(MeasureDomain::Int64)?.to_i128().ok_or_else(cardinality_overflow)?), None,
-        ),
-        Some(expected @ MeasureDomain::Decimal128(_, scale)) => (
-            None, Some(super::OwnedDecimalSum { coefficient: measure.coefficient(expected)?.to_be_bytes(), scale }),
-        ),
-        None => (None, None),
-        _ => return Err(super::uncovered_owned_range()),
-    };
-    let expiry = if let Some(duration) = lifetime.filter(|_| count != 0) {
-        let mut live = present.0;
-        let mut expired = live.checked_add(duration).filter(|until| *until > live && *until < i64::MAX)
-            .ok_or_else(super::uncovered_owned_range)?;
-        // Every posting in this system root started at its immutable
-        // acceptance, no later than present. At present + duration all
-        // of them have expired. Probe only this root's valid-time ranks.
-        while expired - live > 1 {
-            context.check_cancelled()?;
-            let middle = live + (expired - live) / 2;
-            match rank_owned_range(&tree, &root, &range, Timestamp(middle), &context.cancellation, false).await?.0 {
-                current if current == count => live = middle,
-                current if current < count => expired = middle,
-                _ => return Err(super::uncovered_owned_range()),
-            }
-        }
-        Some(Timestamp(expired))
-    } else {
-        None
-    };
-    Ok(super::OwnedRangeCount { count, sum, decimal_sum, present, valid_at: request.valid_at, expiry })
-}
-
-async fn rank_owned_range(
-    tree: &Tree, root: &Root, range: &Range<AtomRef<'_>>, valid_at: Timestamp,
-    cancellation: &CancellationToken, measured: bool,
-) -> Result<(u64, Measure)> {
-    let mut count = 0u64;
-    let mut measure = Measure::default();
-    for bucket in Bucket::at(valid_at) {
-        let compare = |key: KeyRef<'_>| match key {
-            KeyRef::Posting(found, tuple, _) => {
-                found.cmp(&bucket).then_with(|| range.position(tuple))
-            }
-            KeyRef::Row(_) | KeyRef::Revision(_) => Ordering::Greater,
-        };
-        let (lower, lower_measure) = tree
-            .rank_and_measure(
-                root,
-                |key| compare(key) == Ordering::Less,
-                cancellation,
-                measured,
-            )
-            .await?;
-        let (upper, upper_measure) = tree
-            .rank_and_measure(
-                root,
-                |key| compare(key) != Ordering::Greater,
-                cancellation,
-                measured,
-            )
-            .await?;
-        let bucket_count = upper
-            .checked_sub(lower)
-            .ok_or_else(|| super::format_error("Ordered count ranks are inconsistent"))?;
-        count = count
-            .checked_add(bucket_count)
-            .ok_or_else(cardinality_overflow)?;
-        measure = measure.checked_add(upper_measure.checked_sub(lower_measure)?)?;
-    }
-    Ok((count, measure))
-}
-
-pub enum RowBounds<'a> {
-    Leading {
-        lower: Option<&'a rtdb_types::Value>,
-        upper: Option<&'a rtdb_types::Value>,
-        limit: usize,
-    },
-    Compound(super::OwnedRangeRequest<'a>),
-}
-
-pub(super) fn invalid_bound() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::incorrect(
-        "rtdb.owned/range-bound",
-        "Owned range bound does not match its declared path key",
-    )
-}
-
-fn bound_atom<'a>(field: &Field, value: &'a rtdb_types::Value) -> Result<AtomRef<'a>> {
-    admit_bound_atom(field, AtomRef::of(value).ok_or_else(invalid_bound)?)
-}
-
-fn admit_bound_atom<'a>(field: &Field, atom: AtomRef<'a>) -> Result<AtomRef<'a>> {
-    let expected = owned_family(&field.data_type).ok_or_else(invalid_bound)?;
-    if atom.family() == Some(expected)
-        || (matches!(atom, AtomRef::Null) && field.name != "_id" && field.data_type.nullable())
-    {
-        Ok(atom)
-    } else {
-        Err(invalid_bound())
-    }
-}
-
-fn compound_bound<'a>(
-    range: &mut Range<AtomRef<'a>>,
-    fields: &[Field],
-    key: Option<super::OwnedKeyBound<'a>>,
-    lower: bool,
-    strict: bool,
-    memory: &Arc<MemoryBudget>,
-) -> Result<()> {
-    let Some(key) = key else {
-        return Ok(());
-    };
-    use super::OwnedKeyBound;
-    let width = match key {
-        OwnedKeyBound::Values(key) => key.len(),
-        OwnedKeyBound::Arrow { .. } => key.arrow_cell().and_then(|cell| cell.structure()).ok_or_else(invalid_bound)?.len(),
-    };
-    if width != fields.len() {
-        return Err(invalid_bound());
-    }
-    let cell = |field: &Field| match key {
-        OwnedKeyBound::Values(key) => {
-            let value = key.get(&field.name).ok_or_else(invalid_bound)?;
-            if !field.data_type.legs().contains(&value.logical_type()) { return Err(invalid_bound()); }
-            bound_atom(field, value)
-        }
-        OwnedKeyBound::Arrow { .. } => {
-            let cell = key.arrow_field(&field.name).ok_or_else(invalid_bound)?;
-            if !field.data_type.legs().contains(&cell.logical_type()?) { return Err(invalid_bound()); }
-            let atom = AtomRef::from_arrow(cell.field, cell.array, cell.row).map_err(|_| invalid_bound())?;
-            if !atom.is_bound() { return Err(invalid_bound()); }
-            admit_bound_atom(field, atom)
-        }
-    };
-    fields.iter().try_for_each(|field| cell(field).map(drop))?;
-    let allocation = memory.reserve(
-        width.saturating_mul(size_of::<AtomRef<'_>>())
-            .saturating_add(4 * size_of::<CursorBound<AtomRef<'_>>>()),
-    )?;
-    let mut key = Vec::with_capacity(width);
-    for field in fields {
-        key.push(cell(field)?);
-    }
-    range.cursors.push(CursorBound { key, lower, strict, _allocation: Some(allocation) });
-    Ok(())
-}
-
-impl<'a> RowBounds<'a> {
-    pub(super) fn identity_bounds(&self) -> [Option<super::OwnedKeyBound<'a>>; 3] {
-        match self {
-            Self::Leading { .. } => [None; 3],
-            Self::Compound(request) => [request.lower, request.upper, request.after],
-        }
-    }
-
-    fn bind(self, fields: &[Field], memory: &Arc<MemoryBudget>) -> Result<(Range<AtomRef<'a>>, bool, usize)> {
-        let mut range = Range::default();
-        match self {
-            Self::Leading {
-                lower,
-                upper,
-                limit,
-            } => {
-                let leading = fields.first().ok_or_else(invalid_bound)?;
-                range.lower = lower
-                    .map(|value| bound_atom(leading, value))
-                    .transpose()?
-                    .map(|atom| (atom, false));
-                range.upper = upper
-                    .map(|value| bound_atom(leading, value))
-                    .transpose()?
-                    .map(|atom| (atom, true));
-                Ok((range, false, limit))
-            }
-            Self::Compound(request) => {
-                for (key, lower, strict) in [
-                    (request.lower, true, false),
-                    (request.upper, false, true),
-                    (request.after, !request.descending, true),
-                ] {
-                    compound_bound(&mut range, fields, key, lower, strict, memory)?;
-                }
-                Ok((range, request.descending, request.limit))
-            }
-        }
-    }
-}
-
 struct MatchingPostings<T = Atom> {
     scan: PostingScan<T>,
     predicates: Vec<Predicate>,
     distinct: Option<DistinctPrefix>,
     last: Option<Head>,
-    identity_slot: Option<usize>,
 }
 
 impl<T: BoundAtom + Send + Sync> MatchingPostings<T> {
     async fn next(&mut self) -> Result<Option<Head>> {
         while let Some(head) = self.scan.next().await? {
-            if let Some(slot) = self.identity_slot { head.require_identity(slot)?; }
             if !self
                 .predicates
                 .iter()
@@ -1862,19 +1471,6 @@ impl Head {
         address
     }
 
-    fn require_identity(&self, slot: usize) -> Result<()> {
-        use rtdb_columnar::EntityIdRef;
-        let key = self.address().key;
-        let matches = match (EntityIdRef::from_handle_bytes(key)?, self.tuple().cell(slot)) {
-            (EntityIdRef::String(id), AtomRef::Text(value)) => id == value,
-            (EntityIdRef::Binary(id), AtomRef::Binary(value)) => id == value,
-            (EntityIdRef::Integer(id), AtomRef::Integer(value)) => i128::from(id) == value,
-            (EntityIdRef::Uuid(id), AtomRef::Uuid(value)) => id == value,
-            _ => false,
-        };
-        if !matches { return Err(super::uncovered_owned_range()); }
-        Ok(())
-    }
 
     fn tuple(&self) -> Tuple<'_> {
         let KeyRef::Posting(_, tuple, _) = self.hit.key() else {
@@ -1964,96 +1560,9 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 
-    #[tokio::test]
-    async fn vacant_range_covers_future_matching_activation_and_expiry() -> Result<()> {
-        use rtdb_storage::{MemoryStore, cache::BufferPool};
 
-        use super::super::{postings::KeyRow, tree::{Address, Item, Key}};
 
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let memory = MemoryBudget::new(16 << 20);
-        let tree = Tree::new(&storage, &crate::pack::PackPages::empty(), &memory, 0).await?;
-        let mut edits = Vec::new();
-        for (key, from, to) in [(1, 0, 16), (2, 16, 24), (3, 8, 16)] {
-            for bucket in Bucket::cover(rtdb_types::Interval::new(Timestamp(from), Timestamp(to))?) {
-                edits.push((Key::Posting {
-                    bucket,
-                    tuple: KeyRow::Fence(Arc::from([Atom::Integer(key)])),
-                    address: Address::new(Iid([key as u8; 16]), bytes::Bytes::new()),
-                }, Some(Item::Posting)));
-            }
-        }
-        edits.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
-        let root = tree.edit(None, edits).await?;
-        let range = Range {
-            prefix: vec![Atom::Integer(2)],
-            ..Range::default()
-        };
-        let cancellation = CancellationToken::new();
-        for (reading, expected) in [(0, 16), (16, 24), (24, 32)] {
-            assert_eq!(range_clock_cutoff(
-                &tree, &root, &range, Timestamp(reading), Timestamp(32), &cancellation,
-            ).await?, Timestamp(expected));
-        }
-        Ok(())
-    }
 
-    fn path_field(name: &str, data_type: LogicalType) -> Field {
-        Field {
-            id: ColumnId(0), name: name.into(), qualifier: None,
-            qualified_only: false, unnamed: false, data_type,
-        }
-    }
-
-    #[test]
-    fn sliced_arrow_selectors_keep_full_key_types_and_descending_strictness() {
-        let array: ArrayRef = Arc::new(StructArray::try_from(vec![
-            ("_id", Arc::new(StringArray::from(vec!["outside", "target"])) as ArrayRef),
-            ("day", Arc::new(Date64Array::from(vec![0, -1])) as ArrayRef),
-        ]).unwrap());
-        let array = array.slice(1, 1);
-        let field = Arc::new(arrow_schema::Field::new("bound", array.data_type().clone(), true));
-        let bound = crate::OwnedKeyBound::Arrow { field: &field, array: &array, row: 0 }.retained();
-        let fields = [
-            path_field("day", LogicalType::Scalar(ScalarType::DateMilli)),
-            path_field("_id", LogicalType::Scalar(ScalarType::Utf8)),
-        ];
-        let request = crate::OwnedRangeRequest {
-            lower: Some(bound.borrowed()), upper: None, after: Some(bound.borrowed()),
-            descending: true, limit: 13,
-        };
-        let (range, reverse, limit) = RowBounds::Compound(request).bind(&fields, &MemoryBudget::new(4096)).unwrap();
-        assert!(reverse);
-        assert_eq!(limit, 13);
-        assert_eq!(range.cursors.len(), 2);
-        assert!(range.cursors[0].lower && !range.cursors[0].strict);
-        assert!(!range.cursors[1].lower && range.cursors[1].strict);
-        let identity = bound.borrowed().arrow_field("_id").unwrap().utf8().unwrap();
-        for bound in range.cursors {
-            assert_eq!(bound.key, [AtomRef::Day(-1), AtomRef::Text("target")]);
-            let AtomRef::Text(text) = bound.key[1] else { unreachable!() };
-            assert_eq!(text.as_ptr(), identity.as_ptr());
-        }
-        let mismatched = [path_field("day", LogicalType::Scalar(ScalarType::DateDay)), fields[1].clone()];
-        let mut range = Range::default();
-        let failure = compound_bound(&mut range, &mismatched, Some(bound.borrowed()), true, false, &MemoryBudget::new(4096)).unwrap_err();
-        assert_eq!(failure.code, "rtdb.owned/range-bound");
-    }
-
-    #[test]
-    fn arrow_compound_float_bounds_refuse_both_zero_signs_and_nan() {
-        let array: ArrayRef = Arc::new(StructArray::try_from(vec![
-            ("rating", Arc::new(Float64Array::from(vec![0.0, -0.0, f64::NAN, 1.0])) as ArrayRef),
-        ]).unwrap());
-        let field = Arc::new(arrow_schema::Field::new("bound", array.data_type().clone(), false));
-        let fields = [path_field("rating", LogicalType::Scalar(ScalarType::F64))];
-        for row in 0..4 {
-            let selector = crate::OwnedKeyBound::Arrow { field: &field, array: &array, row };
-            let mut range = Range::default();
-            let result = compound_bound(&mut range, &fields, Some(selector), true, false, &MemoryBudget::new(4096));
-            assert_eq!(result.is_ok(), row == 3);
-        }
-    }
 
     #[test]
     fn unsigned_postings_match_sql_order_and_preserve_covered_bits() {

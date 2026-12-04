@@ -302,7 +302,7 @@ impl ReplicaFrame {
         Self::decode_body(body)
     }
 
-    fn decode_body(body: impl prost::bytes::Buf) -> Result<Self> {
+    fn decode_body(body: impl prost::bytes::Buf + Clone) -> Result<Self> {
         let (term, sequence, message) = prost_port::decode_replica_buf(body)?;
         decoder_leaves::check_stage(&message)?;
         let (term, term_sequence) = decoder::replica_coordinates(term, sequence)?;

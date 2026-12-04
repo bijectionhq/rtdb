@@ -47,9 +47,6 @@ impl WriterBatch {
 
     pub async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> {
         let operation = operation.into_operation();
-        if operation.is_owned() {
-            return Err(Anomaly::unsupported("rtdb.multi/owned-relations", "Owned relations are not served by a database's writer"));
-        }
         if !matches!(operation, TxOp::Sql { .. } | TxOp::SqlBytes { .. } | TxOp::InsertDocs { .. } | TxOp::PutDocs { .. }
             | TxOp::PutArrowDocs { .. } | TxOp::WriteArrowDocs { .. } | TxOp::PatchDocs { .. } | TxOp::DeleteDocs { .. }
             | TxOp::EraseDocs { .. })

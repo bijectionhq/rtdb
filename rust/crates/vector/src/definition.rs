@@ -5,7 +5,6 @@ use std::sync::Arc;
 use arrow_array::{Float32Array, Float64Array, RecordBatch};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, estimate_read_value_bytes, read_execution_value};
 use rtdb_format::keys::ArtefactId;
-use rtdb_index::Snapshot;
 use rtdb_index::artefact::ArtefactDefinition;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_types::{Anomaly, ListKind, LogicalType, Result, ScalarType, TableRef, Value};
@@ -412,105 +411,6 @@ fn catalog_partition(cell: ArrowCell<'_>) -> Result<Vec<Cow<'_, str>>> {
     }
 }
 
-/// Every owner's approximate vector paths in `read`, for the artefact lane.
-pub(crate) async fn owned_definitions_in(
-    database: &str, read: DatabaseSnapshot, memory: Arc<MemoryBudget>, now: impl Into<Instant>,
-    cancellation: &CancellationToken,
-) -> Result<Definitions> {
-    let mut catalog_allocation = memory.reserve(0)?;
-    let mut catalogs = Vec::<TableRef>::new();
-    for table in read.partitions().iter().flat_map(Snapshot::table_names).filter(|table| table.is_owned_vector_catalog()) {
-        let bytes = table.schema.len().saturating_add(table.table.len());
-        admit_growth(&mut catalogs, bytes, Arc::get_mut(&mut catalog_allocation).expect("catalog inventory owns its allocation"))?;
-        catalogs.push(table.clone());
-    }
-    let mut definitions = Definitions::new(&memory)?;
-    if catalogs.is_empty() { return Ok(definitions); }
-    catalogs.sort_unstable();
-    catalogs.dedup();
-    let catalog = CatalogSnapshot::new(database, BTreeMap::from([(database.to_owned(), read)]), false)?;
-    let context = QueryContext::new(catalog, Arc::clone(&memory), now, "UTC", QueryOptions::default(), cancellation)?;
-    for catalog in &catalogs {
-        visit_owned_catalog(Arc::clone(&context), catalog, |row| definitions.push(row.own(&memory)?)).await?;
-    }
-    Ok(definitions)
-}
-
-/// The approximate vector path over `column` of an owned relation, from its owner's catalog.
-pub async fn owned_definition(context: Arc<QueryContext>, table: &TableRef, column: &str) -> Result<Option<CatalogDefinition>> {
-    let Some(catalog) = table.owned_vector_catalog() else { return Ok(None) };
-    let memory = Arc::clone(&context.memory);
-    let mut found = None;
-    visit_owned_catalog(context, &catalog, |row| {
-        if found.is_none() && row.schema == table.schema.as_str() && row.table == table.table.as_str() && row.column == column {
-            found = Some(row.own(&memory)?);
-        }
-        Ok(())
-    }).await?;
-    Ok(found)
-}
-
-struct OwnedRow<'a> {
-    name: &'a str,
-    schema: &'a str,
-    table: &'a str,
-    column: &'a str,
-    dimensions: usize,
-    approximate: Approximate,
-    generation: i64,
-    ordinal: u32,
-}
-
-impl OwnedRow<'_> {
-    fn own(self, memory: &Arc<MemoryBudget>) -> Result<CatalogDefinition> {
-        let bytes = [self.name, self.schema, self.table, self.column].into_iter()
-            .fold(128usize, |bytes, field| bytes.saturating_add(field.len()));
-        let allocation = memory.reserve(bytes)?;
-        let definition = VectorDefinition {
-            name: self.name.to_owned(), ordinal: self.ordinal, table: TableRef::new(self.schema, self.table), column: self.column.to_owned(),
-            partition: Vec::new(), dimensions: self.dimensions, approximate: self.approximate, generation: self.generation,
-        };
-        Ok(CatalogDefinition { definition, _allocation: allocation })
-    }
-}
-
-async fn visit_owned_catalog(
-    context: Arc<QueryContext>, catalog: &TableRef, mut visit: impl FnMut(OwnedRow<'_>) -> Result<()>,
-) -> Result<()> {
-    let memory = Arc::clone(&context.memory);
-    let ordinal_context = Arc::clone(&context);
-    let Some(mut cursor) = rtdb_query::open_owned_path_catalog(context, catalog, None).await? else { return Ok(()) };
-    while let Some(batch) = cursor.next_batch().await? {
-        let batch = batch.batch();
-        for row in 0..batch.num_rows() {
-            let cell = |name| ArrowCell::named(batch, name, row);
-            let text = |name| cell(name).and_then(ArrowCell::utf8).ok_or_else(|| malformed(name));
-            let mut columns = cell("columns").and_then(ArrowCell::list).ok_or_else(|| malformed("columns"))?;
-            let column = columns.next().and_then(|cell| cell.utf8()).ok_or_else(|| malformed("columns"))?;
-            if columns.next().is_some() { return Err(malformed("columns")); }
-            let schema = text("schema_name")?;
-            let table = text("table_name")?;
-            if !catalog.owns_path_target_parts(schema, table) { return Err(malformed("table_name")); }
-            let recall = cell("recall").ok_or_else(|| malformed("recall"))?;
-            let recall = catalog_recall(recall, false, Some(&memory))?;
-            let dimensions = cell("dimensions").and_then(ArrowCell::int64)
-                .and_then(|dimensions| usize::try_from(dimensions).ok()).filter(|dimensions| *dimensions > 0).ok_or_else(|| malformed("dimensions"))?;
-            visit(OwnedRow {
-                name: text("_id")?, schema, table, column, dimensions,
-                approximate: Approximate::new(Method::Ivf, recall)?,
-                generation: cell("version").and_then(ArrowCell::int64).ok_or_else(|| malformed("version"))?,
-                ordinal: {
-                    let id = text("_id")?;
-                    let version = cell("version").and_then(ArrowCell::int64).ok_or_else(|| malformed("version"))?;
-                    let key = rtdb_index::DefinitionKey { scope: catalog.schema.clone(), id: id.to_owned(), version };
-                    rtdb_query::definition_ordinal(&ordinal_context, &key)?.ok_or_else(|| malformed("ordinal"))?
-                },
-            })?;
-        }
-    }
-    Ok(())
-}
-
 fn malformed(column: &str) -> Anomaly {
     Anomaly::fault("rtdb.vector/malformed-definition", format!("Malformed vector index definition in {column}"))
 }
@@ -568,17 +468,6 @@ mod tests {
         assert_eq!(catalog_recall(ArrowCell::named(&batch, "recall", 0).unwrap(), false, None), Err(malformed("recall")));
     }
 
-    #[test]
-    fn path_target_authority_validates_borrowed_namespace_and_ordinary_name() {
-        let relation = rtdb_types::OwnedRelation::new("documents").unwrap();
-        let target = relation.table("owner");
-        let foreign = relation.table("other");
-        let catalog = target.owned_vector_catalog().unwrap();
-        assert!(catalog.owns_path_target_parts(&target.schema, &target.table));
-        assert!(!catalog.owns_path_target_parts(&foreign.schema, &foreign.table));
-        assert!(!catalog.owns_path_target_parts(&target.schema, &catalog.table));
-        assert!(!catalog.owns_path_target_parts("public", &target.table));
-    }
 
     #[test]
     fn partition_decode_error_precedes_non_text_validation() {

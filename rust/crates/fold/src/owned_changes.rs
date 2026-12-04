@@ -2,8 +2,6 @@ use std::num::NonZeroU32;
 
 use rtdb_types::{Anomaly, EntityId, Interval, Result, StructFields, Timestamp, Value};
 
-pub const OWNED_CHANGE_GROUP_BYTES: usize = 1024 * 1024;
-pub const OWNED_CHANGE_PAGE_BYTES: usize = 8 * OWNED_CHANGE_GROUP_BYTES;
 pub const OWNED_CHANGE_PAGE_GROUPS: usize = 128;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,32 +133,26 @@ impl OwnedChange {
     }
 }
 
-pub fn expired_lifetime_interval(created: Timestamp, expiry: Timestamp) -> Result<Interval> {
-    if created.0 <= 0 || expiry <= created || expiry == Timestamp::MAX {
-        return Err(change_feed_uncovered());
-    }
-    Interval::new(created, expiry).map_err(|_| change_feed_uncovered())
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnedEntityRegion {
+pub struct EntityRegion {
     pub id: EntityId,
     pub valid: Interval,
 }
 
-impl OwnedEntityRegion {
+impl EntityRegion {
     pub fn intersects(&self, touch: &OwnedChange) -> bool {
         self.id == touch.id && self.valid.intersects(touch.valid)
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum OwnedRangeEvidence {
+pub enum RangeEvidence {
     FixedPath(crate::FixedRangeEvidence),
-    Entity { anchor: i64, region: OwnedEntityRegion },
+    Entity { anchor: i64, region: EntityRegion },
 }
 
-impl OwnedRangeEvidence {
+impl RangeEvidence {
     pub fn retained_bytes(&self) -> usize {
         match self {
             Self::FixedPath(fixed) => fixed.retained_bytes(),
@@ -169,12 +161,6 @@ impl OwnedRangeEvidence {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnedChangeGroup {
-    pub revision: u64,
-    pub system_time: Timestamp,
-    pub touches: Vec<OwnedChange>,
-}
 
 pub fn change_feed_uncovered() -> Anomaly {
     Anomaly::new(
@@ -256,4 +242,11 @@ mod tests {
             assert_eq!(OwnedChange::from_owned_value(value.clone()).unwrap_err().code, OwnedChange::from_value(&value).unwrap_err().code);
         }
     }
+}
+
+pub fn expired_lifetime_interval(created: Timestamp, expiry: Timestamp) -> Result<Interval> {
+    if created.0 <= 0 || expiry <= created || expiry == Timestamp::MAX {
+        return Err(change_feed_uncovered());
+    }
+    Interval::new(created, expiry).map_err(|_| change_feed_uncovered())
 }

@@ -34,7 +34,7 @@ impl RecordedTree {
 
     pub(super) async fn open(&self, runtime: &crate::SearchRuntime, request: &ScanRequest<'_>, definition: &SearchDefinition) -> Result<Arc<TreeFile>> {
         self.opened.get_or_try_init(|| async {
-            let entry = request.snapshot.table_entry(&definition.table).ok_or_else(uncovered_owned_search)?;
+            let entry = request.snapshot.table_entry(&definition.table).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.search/coverage", "Search table missing from the captured catalog"))?;
             let identity = crate::file::artefact_identity(entry.slug.as_str(), &self.pack.owner, &self.pack.artefact_id, definition.version);
             match runtime.tree_file(request.storage, &self.pack.key, &self.pack.locator, &definition.columns, &identity, definition.version, false).await {
                 Ok(file) => Ok(file),
@@ -280,7 +280,7 @@ impl<'a> PartitionRankSource<'a> {
         -> Result<Option<Box<Self>>> {
         let RankedQuery { definition, column, column_id, matching, scorer, ascending_id, limit } = query;
         if !request.bounds.valid_time.is_point() || !request.bounds.system_time.is_point()
-            || definition.table.is_owned_event_data() || TableRef::owned_schema(&definition.table.schema) {
+            || TableRef::retired_owned_schema(&definition.table.schema) {
             return Ok(None);
         }
         let Some(column_index) = definition.columns.iter().position(|indexed| indexed == column) else { return Ok(None); };
@@ -453,7 +453,7 @@ impl RankSource for PartitionRankSource<'_> {
                 nominations.extend(iids.into_iter().map(Nomination::unknown));
             }
             Task::OpenLogical(index) => {
-                let table = request.snapshot.table_entry(&definition.table).ok_or_else(uncovered_owned_search)?;
+                let table = request.snapshot.table_entry(&definition.table).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.search/coverage", "Search table missing from the captured catalog"))?;
                 let opened = async {
                     let file = runtime.logical_file(request.storage, &table.slug, self.logical[index], &definition.columns).await?;
                     TreeRanked::open(file, self.column_index, &self.matching, &self.ranking, request.bounds, self.order, request.memory).await

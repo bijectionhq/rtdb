@@ -522,7 +522,7 @@ rule mark_through_live {
 ------------------------------------------------------------
 
 rule RetireTable {
-    -- Applied on every node from a replicated TablesRetired record (gc.allium: RetireDueTables).
+    -- Applied on every node from a catalog table retirement.
     -- A retired relation's table supersedes its tries with no successor: no compaction output replaces them and no reader selects them again.
     -- A table already retired keeps its first retirement time, so a repeated record changes nothing.
     -- A table the catalog does not yet hold is recorded too, so the tries a later flush cut gives it arrive as garbage.

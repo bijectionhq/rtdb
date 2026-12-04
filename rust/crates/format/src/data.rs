@@ -370,7 +370,6 @@ pub struct PutTextColumn<'a> {
     batch: &'a EventBatch,
     position: Option<usize>,
     strings: Option<&'a StringArray>,
-    owned: bool,
     logical: std::cell::OnceCell<&'a LogicalType>,
 }
 
@@ -399,11 +398,7 @@ impl<'a> PutTextColumn<'a> {
         }
         let field = &put.array.fields()[position];
         let array = put.array.column(position).as_ref();
-        if self.owned {
-            rtdb_columnar::owned_text_cell(logical, field, array, put.offset)
-        } else {
-            rtdb_columnar::text_cell(logical, field, array, put.offset)
-        }
+        rtdb_columnar::text_cell(logical, field, array, put.offset)
     }
 }
 
@@ -427,20 +422,13 @@ impl<'a> EventRef<'a> {
 
     /// Borrows ordinary UTF-8 cells from a validated put document.
     pub fn put_text(&self, name: &str) -> Result<PutText<'a>> {
-        self.put_search_text(name, false)
-    }
 
-    pub fn put_search_text(&self, name: &str, owned: bool) -> Result<PutText<'a>> {
         let Some(put) = self.put else { return Ok(PutText::Missing); };
         let Some(position) = put.position(name) else { return Ok(PutText::Missing); };
         let logical = put.field_type(position)?;
         let field = &put.array.fields()[position];
         let array = put.array.column(position).as_ref();
-        if owned {
-            rtdb_columnar::owned_text_cell(logical, field, array, put.offset)
-        } else {
-            rtdb_columnar::text_cell(logical, field, array, put.offset)
-        }
+        rtdb_columnar::text_cell(logical, field, array, put.offset)
     }
 
     pub fn document_allocation_bound(&self) -> Result<usize> {
@@ -610,10 +598,7 @@ impl EventBatch {
     }
 
     pub fn put_text_column(&self, name: &str) -> PutTextColumn<'_> {
-        self.put_search_text_column(name, false)
-    }
 
-    pub fn put_search_text_column(&self, name: &str, owned: bool) -> PutTextColumn<'_> {
         let field = self.operations().ok().and_then(|operations| {
             let DataType::Union(fields, _) = operations.data_type() else { return None; };
             let (id, _) = fields.iter().find(|(_, field)| field.name() == "put")?;
@@ -621,7 +606,7 @@ impl EventBatch {
         });
         let position = field.and_then(|array| array.fields().iter().position(|field| field.name() == name));
         let strings = field.zip(position).and_then(|(array, position)| array.column(position).as_any().downcast_ref::<StringArray>());
-        PutTextColumn { batch: self, position, strings, owned, logical: Default::default() }
+        PutTextColumn { batch: self, position, strings, logical: Default::default() }
     }
 
     pub fn arrow(&self) -> &RecordBatch { &self.batch }
@@ -1217,11 +1202,6 @@ pub fn funded_put_batch(documents: ArrayRef, headers: &[EventHeader], memory: &A
     put_batch(documents, headers, None, None, true, memory)
 }
 
-/// Stages governed puts with their complete entity keys alongside the Arrow documents.
-pub fn keyed_put_batch(documents: ArrayRef, headers: &[EventHeader], keys: BinaryArray, source_bytes: Option<usize>, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-    if keys.len() != headers.len() || keys.null_count() != 0 { return Err(invalid("Governed puts require one complete key per header")); }
-    put_batch(documents, headers, Some(keys), source_bytes, false, memory)
-}
 
 fn put_batch(
     documents: ArrayRef, headers: &[EventHeader], keys: Option<BinaryArray>, source_bytes: Option<usize>,
@@ -1505,19 +1485,6 @@ pub fn entity_key_field() -> Field {
     Field::new(ENTITY_KEY_FIELD, DataType::Binary, false)
 }
 
-/// Keep one topology file schema even for pages containing only readmission rows.
-pub fn with_topology_commit_positions(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-    let schema = batch.batch().schema_ref();
-    if schema.index_of(COMMIT_POSITION_FIELD).is_ok() {
-        return Ok(batch);
-    }
-    let rows = batch.batch().num_rows();
-    let reservation = memory.reserve(rows.checked_mul(4).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(event_size)?)?;
-    let column = UInt32Array::from(vec![0; rows]);
-    let index = schema.index_of(EVENT_ORIGIN_FIELD).or_else(|_| schema.index_of(EVENT_POSITION_FIELD))
-        .unwrap_or(batch.batch().num_columns());
-    batch.with_inserted_column(index, commit_position_field(), Arc::new(column), reservation)
-}
 
 pub fn commit_position_field() -> Field {
     Field::new(COMMIT_POSITION_FIELD, DataType::UInt32, false)

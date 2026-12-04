@@ -12,7 +12,7 @@ mod passthrough;
 mod publication;
 pub use passthrough::{Passthrough, Register};
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
-pub use delivery::{DeliveryDeadline, DeliveryIo, InheritedRootRankCut, InheritedRootRankProof, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, RootRankAuthority, RootRankSelection, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
+pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, drain_unit_delivery, PLAINTEXT_DELIVERY_WINDOW};
 pub(crate) use classic::LOG_SEAL_OVERHEAD;
 pub use classic::{ClassicKeyVault, ClassicObjectKeys, LocalErasureCustody, LocalErasureEnrollment, open_local_enrollment, KAFKA_LOG_SEAL_OVERHEAD, KafkaFrameKeys, KafkaPrefixRetirement};
 

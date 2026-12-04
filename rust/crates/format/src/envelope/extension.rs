@@ -25,13 +25,12 @@ pub fn tx_uses_extension(tx: &Tx) -> bool {
         || tx.placed_attempt_seed.is_some() || tx.direct_placed_commit.is_some()
 }
 
-/// A replica record XTDB would otherwise skip or misapply: a table retirement,
-/// a resolved transaction or no-op carrying an RTDB-only field or writing an RTDB-only table,
+/// Replica records carrying RTDB-only fields or writing RTDB-only tables need extension framing.
+/// This also covers
 /// the deletion of a trie of a later naming epoch, of an RTDB-only table or of an L0 trie,
 /// or an offload bound to an object publication.
 pub fn replica_uses_extension(body: &ReplicaBody) -> bool {
     match body {
-        ReplicaBody::TablesRetired(_) => true,
         ReplicaBody::ResolvedTx(tx) => resolved_uses_extension(tx),
         ReplicaBody::NoOp(noop) => noop.placed_slot_reservation.is_some() || noop.serving_record.is_some(),
         ReplicaBody::TriesDeleted(deleted) => deleted.table_name.as_deref().is_some_and(rtdb_only_table)
@@ -59,7 +58,7 @@ fn rtdb_only_table(name: &str) -> bool {
     rtdb_only_table_ref(&TableRef::new(schema, table))
 }
 
-/// The engine's transaction-metadata tables and the owned (rtdb.v1) schemas.
+/// Transaction-metadata tables and retired RTDB-only namespaces.
 fn rtdb_only_table_ref(table: &TableRef) -> bool {
-    table.stores_expiring_transaction_metadata() || TableRef::owned_schema(&table.schema)
+    table.stores_expiring_transaction_metadata() || TableRef::retired_owned_schema(&table.schema)
 }

@@ -4,7 +4,12 @@ description: The ADBC surface XTDB supports, in-process and over FlightSQL, with
 ---
 
 <details>
-<summary>Changelog (last updated v2.2.1)</summary>
+<summary>Changelog</summary>
+
+RTDB format 87 removes owned relations, worlds, overlays, and hosted Root controls.
+
+: The removal includes the native and Flight SQL APIs for owned reads, writes, search and spatial paths, and world feeds and proposal settlement.
+  RTDB refuses histories written in the previous format.
 
 v2.2.1: DML and `SET` run when a FlightSQL client sends them as a query
 

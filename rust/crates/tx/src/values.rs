@@ -6,7 +6,7 @@ use std::{borrow::Cow, ops::Deref, sync::Arc};
 use arrow_array::{Array, ArrayRef, ArrowPrimitiveType, ListArray, PrimitiveArray, RecordBatch, StructArray, cast::AsArray, types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type}};
 use arrow_schema::{DataType, Field, Fields, Schema, SchemaRef};
 use bytes::Bytes;
-use rtdb_columnar::{ArrowCell, ColumnReader, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
+use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Timestamp, TransactionKey, TxId, Value};
 
 pub(crate) mod arguments;
@@ -205,22 +205,10 @@ pub struct ArrowDocuments {
 #[derive(Clone, Debug)]
 enum DocumentInput {
     Arrow,
-    OwnedRows(OwnedRowLayout),
-    OwnedArrow(Arc<OwnedFieldPresence>),
     SubmittedRows(Documents),
 }
 
-#[derive(Clone, Debug)]
-pub(crate) enum OwnedRowLayout {
-    Upload,
-    Recorded(Arc<OwnedFieldPresence>),
-}
 
-#[derive(Debug)]
-pub(crate) struct OwnedFieldPresence {
-    pub(crate) fields: Vec<BTreeSet<String>>,
-    _reservation: Arc<MemoryReservation>,
-}
 
 #[derive(Clone, Copy)]
 pub(crate) enum IngestMode { External, Mutation }
@@ -454,81 +442,16 @@ impl ArrowDocuments {
         Ok(Some(Self { array: StructArray::from(batch.clone()), layout, source_bytes: None, input: DocumentInput::Arrow }))
     }
 
-    /// Retains compatible legacy document columns with complete entity IDs.
-    /// `None` lets the caller use the legacy row reader.
-    pub fn from_owned_row_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_row_payload(batch, memory, owned_row_arrow_field)
-    }
 
-    /// Retains readable Root upload layouts while keeping the legacy source and receipt encoding.
-    pub fn from_root_row_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_row_payload(batch, memory, |field| {
-            root_row_arrow_field(field) || field.extension_type_name() == Some("uri")
-                && field.data_type() == &DataType::Utf8 && !field.is_nullable() && compatible_document_metadata(field)
-        })
-    }
 
-    fn from_row_payload(
-        batch: &OwnedBatch, memory: &Arc<MemoryBudget>, compatible: fn(&arrow_schema::Field) -> bool,
-    ) -> Result<Option<Self>> {
-        let source = batch.batch();
-        let fields = source.schema_ref().fields();
-        if source.num_rows() == 0 || fields.iter().any(|field| {
-            !owned_row_field_name(field.name()) || !compatible(field)
-        })
-            || fields.iter().map(|field| field.name()).collect::<BTreeSet<_>>().len() != fields.len()
-        {
-            return Ok(None);
-        }
-        let array = StructArray::from(source.clone());
-        let layout = DecodedDocumentLayout::new(fields, memory)?;
-        let documents = Self { array, layout, source_bytes: None, input: DocumentInput::Arrow };
-        if !(0..documents.row_count()).all(|row| documents.owned_id_ref(row).is_ok()) {
-            return Ok(None);
-        }
-        for (field, column) in fields.iter().zip(source.columns()) {
-            let logical = documents.column_type(field.name()).expect("upload layout covers its fields");
-            if (0..source.num_rows()).any(|row| !valid_argument_union_cell(field, column.as_ref(), row)) {
-                return Ok(None);
-            }
-            if logical != &LogicalType::Nothing
-                && rtdb_columnar::validate_readable_column(field, column.as_ref(), logical, memory).is_err()
-            {
-                return Ok(None);
-            }
-        }
-        Ok(Some(Self { input: DocumentInput::OwnedRows(OwnedRowLayout::Upload), ..documents }))
-    }
 
     /// Combines ordered document pages into the payload of one source operation.
     pub fn coalesce_pages(pages: Vec<Self>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         crate::source::coalesce_arrow_documents(pages, memory)
     }
 
-    pub(crate) fn owned_id(&self, row: usize) -> Result<EntityId> {
-        self.owned_id_ref(row).map(rtdb_columnar::EntityIdRef::into_owned)
-    }
 
-    pub(crate) fn owned_id_ref(&self, row: usize) -> Result<rtdb_columnar::EntityIdRef<'_>> {
-        let (field, column) = self.array.fields().iter().zip(self.array.columns())
-            .find(|(field, _)| field.name() == "_id")
-            .ok_or_else(|| Anomaly::incorrect("rtdb.owned/missing-id", "Owned row has no _id"))?;
-        rtdb_columnar::read_owned_entity_id(field, column.as_ref(), row)
-    }
 
-    pub(crate) fn select_owned_fields(&self, names: &BTreeSet<String>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let (fields, columns): (Vec<_>, Vec<_>) = self.array.fields().iter().zip(self.array.columns())
-            .filter(|(field, _)| names.contains(field.name()))
-            .map(|(field, column)| (Arc::clone(field), Arc::clone(column))).unzip();
-        if fields.len() != names.len() {
-            return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence names an unknown column"));
-        }
-        let fields = Fields::from(fields);
-        let layout = DecodedDocumentLayout::new(&fields, memory)?;
-        let array = StructArray::try_new_with_length(fields, columns, None, self.array.len())
-            .map_err(|error| Anomaly::incorrect("rtdb.tx/document-schema", error.to_string()))?;
-        Ok(Self { array, layout, source_bytes: self.source_bytes, input: DocumentInput::Arrow })
-    }
 
     pub fn row_count(&self) -> usize { self.array.len() }
     pub(crate) fn array(&self) -> &StructArray { &self.array }
@@ -537,72 +460,11 @@ impl ArrowDocuments {
     pub(crate) fn declared_types(&self) -> &StructFields<LogicalType> { &self.layout.types }
     pub(crate) fn source_bytes(&self) -> Option<usize> { self.source_bytes }
 
-    pub(crate) fn owned_row_layout(&self) -> Option<&OwnedRowLayout> {
-        match &self.input {
-            DocumentInput::OwnedRows(presence) => Some(presence),
-            _ => None,
-        }
-    }
 
-    pub(crate) fn recorded_owned_fields(&self) -> Option<&[BTreeSet<String>]> {
-        match &self.input {
-            DocumentInput::OwnedRows(OwnedRowLayout::Recorded(presence)) | DocumentInput::OwnedArrow(presence) => Some(&presence.fields),
-            _ => None,
-        }
-    }
 
-    pub(crate) fn with_owned_field_presence(
-        mut self, fields: Vec<BTreeSet<String>>, arrow_payload: bool, memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        if fields.len() != self.row_count() {
-            return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence must cover every row"));
-        }
-        let mut bytes = 128usize;
-        for names in &fields {
-            bytes = bytes.checked_add(128).ok_or_else(overflow)?;
-            for name in names {
-                if !self.layout.types.contains_key(name) {
-                    return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence names an unknown column"));
-                }
-                bytes = bytes.checked_add(name.capacity() + 128).ok_or_else(overflow)?;
-            }
-        }
-        let presence = Arc::new(OwnedFieldPresence { fields, _reservation: memory.reserve(bytes)? });
-        self.input = if arrow_payload {
-            DocumentInput::OwnedArrow(presence)
-        } else {
-            DocumentInput::OwnedRows(OwnedRowLayout::Recorded(presence))
-        };
-        Ok(self)
-    }
 
-    pub(crate) fn read_owned_row_layout(&self, memory: &Arc<MemoryBudget>) -> Result<Documents> {
-        match self.owned_row_layout().expect("owned row layout records its presence") {
-            OwnedRowLayout::Recorded(presence) => Documents::read_arrow_with_presence(&self.array, Arc::clone(&self.layout), true, Some(&presence.fields), memory),
-            OwnedRowLayout::Upload => {
-                let rows = Documents::read_arrow(&self.array, Arc::clone(&self.layout), false, memory)?;
-                let rows = Arc::into_inner(rows.0).expect("the uploaded row batch owns its rows");
-                Documents::with_column_order(rows.rows, self.columns().to_vec(), memory)
-            }
-        }
-    }
 
-    pub(crate) fn row_layout_cell_is_present(&self, cell: rtdb_columnar::ArrowCell<'_>) -> Result<bool> {
-        match self.owned_row_layout().expect("owned row layout records its presence") {
-            OwnedRowLayout::Upload => Ok(true),
-            OwnedRowLayout::Recorded(presence) => Ok(presence.fields[cell.row].contains(cell.field.name())),
-        }
-    }
 
-    pub(crate) fn row_layout_cell(&self, name: &str, row: usize) -> Result<Option<rtdb_columnar::ArrowCell<'_>>> {
-        for (field, array) in self.array.fields().iter().zip(self.array.columns()) {
-            if field.name() == name {
-                let cell = rtdb_columnar::ArrowCell { field, array: array.as_ref(), row };
-                return Ok(self.row_layout_cell_is_present(cell)?.then_some(cell));
-            }
-        }
-        Ok(None)
-    }
 
     #[cfg(test)]
     pub(crate) fn to_rows(&self, omit_nulls: bool, memory: &Arc<MemoryBudget>) -> Result<Documents> {
@@ -797,17 +659,8 @@ pub(crate) fn float_vector_field(field: &arrow_schema::Field) -> bool {
     }
 }
 
-pub(crate) fn owned_row_field_name(name: &str) -> bool {
-    !name.starts_with('_') || matches!(name, "_id" | "_fn" | "_valid_from" | "_valid_to")
-}
 
-pub(crate) fn owned_row_arrow_field(field: &arrow_schema::Field) -> bool {
-    row_arrow_field(field, false)
-}
 
-pub(crate) fn root_row_arrow_field(field: &arrow_schema::Field) -> bool {
-    row_arrow_field(field, true)
-}
 
 fn row_arrow_field(field: &arrow_schema::Field, root: bool) -> bool {
     let compatible = |field: &arrow_schema::Field| row_arrow_field(field, root);
@@ -1249,49 +1102,26 @@ impl EntityIds {
     pub fn ids(&self) -> &[EntityId] { &self.ids }
 }
 
-pub(crate) enum MetadataErasureUnit<'a> {
+pub(crate) enum MetadataErasureUnit {
     Table { table: TableRef, id: EntityId },
-    Owned { relation: rtdb_types::OwnedRelation, id: MetadataOwnedId<'a> },
+
 }
 
-pub(crate) enum MetadataOwnedId<'a> {
-    Borrowed(EntityIdRef<'a>),
-    Scalar(EntityId),
-}
 
-impl MetadataOwnedId<'_> {
-    pub(crate) fn as_ref(&self) -> EntityIdRef<'_> {
-        match self {
-            Self::Borrowed(id) => *id,
-            Self::Scalar(id) => EntityIdRef::from(id),
-        }
-    }
-}
 
-impl<'a> MetadataErasureUnit<'a> {
-    fn parse(value: &'a Value) -> Result<Option<Self>> {
+impl MetadataErasureUnit {
+    fn parse(value: &Value) -> Result<Option<Self>> {
         let Value::Struct(metadata) = value else { return Ok(None); };
         let Some(target) = metadata.get("rtdb_erasure_unit_v1") else { return Ok(None); };
         let invalid = || Anomaly::incorrect("rtdb.tx/metadata-erasure-unit",
-            "Metadata erasure requires one table or owned relation and an exact entity ID");
+            "Metadata erasure requires one table and an exact entity ID");
         let Value::Struct(fields) = target else { return Err(invalid()); };
         if fields.len() != 2 { return Err(invalid()); }
         let id = fields.get("id").ok_or_else(invalid)?;
-        let target = (fields.get("table"), fields.get("owned_relation"));
-        if let (None, Some(Value::Utf8(relation))) = target {
-            let id = match id {
-                Value::Binary(bytes) => MetadataOwnedId::Borrowed(EntityIdRef::Binary(bytes)),
-                Value::Utf8(text) => MetadataOwnedId::Borrowed(EntityIdRef::String(text)),
-                Value::Keyword(keyword) => MetadataOwnedId::Borrowed(EntityIdRef::Keyword(keyword.as_str())),
-                id => MetadataOwnedId::Scalar(id.entity_id()?),
-            };
-            let relation = rtdb_types::OwnedRelation::new(relation)?;
-            if !relation.is_root_data() { return Err(invalid()); }
-            return Ok(Some(Self::Owned { relation, id }));
-        }
+        let target = fields.get("table");
         let id = id.entity_id()?;
         let unit = match target {
-            (Some(Value::Utf8(table)), None) => {
+            Some(Value::Utf8(table)) => {
                 let table = TableRef::parse(table)?;
                 if crate::source::is_reserved_write_schema(&table.schema) { return Err(invalid()); }
                 Self::Table { table, id }
@@ -1314,7 +1144,7 @@ impl UserMetadata {
     }
     pub fn value(&self) -> &Value { &self.value }
 
-    pub(crate) fn erasure_unit(&self) -> Result<Option<MetadataErasureUnit<'_>>> { MetadataErasureUnit::parse(self.value()) }
+    pub(crate) fn erasure_unit(&self) -> Result<Option<MetadataErasureUnit>> { MetadataErasureUnit::parse(self.value()) }
 }
 
 #[derive(Clone, Debug)]
@@ -1641,100 +1471,13 @@ fn schema_bytes(types: &[LogicalType]) -> Result<usize> {
     types.iter().try_fold(256usize, |bytes, ty| bytes.checked_add(rtdb_columnar::estimate_builder_bytes(ty, &[])?).ok_or_else(overflow))
 }
 
-pub const SIBLING_PIN_MARGIN_MICROS: i64 = 60_000_000;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OwnedForkRoot {
-    None,
-    Writes,
-    WritesAdvance,
-    WritesRenewal,
-    WritesSibling,
-    Controls,
-    ProposalControls,
-    ProposalWrites,
-    ProposalHold,
-    ProposalShorten,
-}
 
-/// A finite Root interval containing at least one offset from acceptance.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct OwnedRelativePeriod {
-    start: OwnedPeriodBound,
-    end: OwnedPeriodBound,
-}
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum OwnedPeriodBound {
-    Fixed(Timestamp),
-    Offset(i64),
-}
-
-impl OwnedPeriodBound {
-    fn from_fields(fixed: Option<Timestamp>, offset: Option<Timestamp>) -> Option<Self> {
-        match (fixed, offset) {
-            (Some(fixed), None) => Some(Self::Fixed(fixed)),
-            (None, Some(offset)) => Some(Self::Offset(offset.0)),
-            _ => None,
-        }
-    }
-
-    fn fields(self) -> (Option<Timestamp>, Option<i64>) {
-        match self {
-            Self::Fixed(fixed) => (Some(fixed), None),
-            Self::Offset(offset) => (None, Some(offset)),
-        }
-    }
-
-    fn at(self, ordered: Timestamp) -> Option<Timestamp> {
-        match self {
-            Self::Fixed(fixed) => Some(fixed),
-            Self::Offset(offset) => ordered.0.checked_add(offset).map(Timestamp),
-        }
-    }
-}
-
-impl OwnedRelativePeriod {
-    pub fn from_fields(
-        from: Option<Timestamp>,
-        to: Option<Timestamp>,
-        from_offset: Option<Timestamp>,
-        to_offset: Option<Timestamp>,
-    ) -> Option<Self> {
-        let start = OwnedPeriodBound::from_fields(from, from_offset)?;
-        let end = OwnedPeriodBound::from_fields(to, to_offset)?;
-        match (start, end) {
-            (OwnedPeriodBound::Fixed(_), OwnedPeriodBound::Fixed(_)) => return None,
-            (OwnedPeriodBound::Offset(from), OwnedPeriodBound::Offset(to)) if from >= to => return None,
-            _ => {},
-        }
-        Some(Self { start, end })
-    }
-
-    pub(crate) fn fields(self) -> (Option<Timestamp>, Option<Timestamp>, Option<i64>, Option<i64>) {
-        let (from, from_offset) = self.start.fields();
-        let (to, to_offset) = self.end.fields();
-        (from, to, from_offset, to_offset)
-    }
-
-    pub(crate) fn at(self, ordered: Timestamp) -> Option<(Timestamp, Timestamp)> {
-        let from = self.start.at(ordered)?;
-        let to = self.end.at(ordered)?;
-        (from < to).then_some((from, to))
-    }
-}
-
-#[derive(Clone, Debug)]
-pub enum OwnedPeriodEffect {
-    Create(Documents),
-    Replace(Documents),
-    Arrow { documents: ArrowDocuments, create_only: bool },
-    Delete(EntityId),
-}
 
 /// A temporal target from a held live clock, anchored to an ordered data cut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OwnedClockSlot {
+pub struct FundedClockSlot {
     pub through: TxId,
     pub reading: Timestamp,
     pub issued: crate::DecisionObservation,
@@ -1746,7 +1489,7 @@ pub enum ArrowDocumentWrite { Put, Insert, Patch }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
-pub enum OwnedFootprintGrantOp {
+pub enum FootprintGrantOp {
     DebitOnConflict {
         work_key: String,
         work_age: u64,
@@ -1775,7 +1518,7 @@ pub enum OwnedFootprintGrantOp {
     },
 }
 
-impl OwnedFootprintGrantOp {
+impl FootprintGrantOp {
     pub fn retained_bytes(&self) -> usize {
         match self {
             Self::DebitOnConflict { work_key, .. }
@@ -1799,75 +1542,14 @@ impl OwnedFootprintGrantOp {
 pub enum TxOp {
     Sql { sql: String, args: Option<SqlArguments> },
     SqlBytes { sql: String, arg_bytes: RetainedBytes },
-    OwnedDeclareFixedRange { relation: rtdb_types::OwnedRelation, rule: rtdb_fold::FixedRangeRule },
-    /// Compare one declared Binary prefix counter at ordered present, after this commit's writes.
-    OwnedCheckCapacity { relation: rtdb_types::OwnedRelation, column: String, prefix: Vec<u8>, at_most: i64 },
-    OwnedDeclareCapacity { relation: rtdb_types::OwnedRelation, column: String, prefix_bytes: i64, cap: i64, when: Vec<u8> },
-    OwnedDeclareUniquePath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, column: String },
-    /// A clear-text search path whose files and queries tokenise with `analyzer`.
-    OwnedDeclareSearchPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, column: String, analyzer: rtdb_plan::Analyzer },
-    OwnedDeclareRelation { relation: rtdb_types::OwnedRelation, schema: rtdb_fold::OwnedSchema },
-    OwnedDropSpatialPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation },
-    /// Fence a Root relation against later writes and declarations at this transaction.
-    /// Collection reclaims its storage once `retain_micros` has passed and no live world names it.
-    OwnedRetireRelation { relation: rtdb_types::OwnedRelation, retain_micros: i64 },
-    #[doc(hidden)]
-    OwnedAdoptRelation {
-        source: rtdb_types::OwnedRelation, destination: rtdb_types::OwnedRelation,
-        retain_micros: i64,
-    },
-    OwnedDeclareSpatialPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, columns: Vec<String> },
-    OwnedDeclareEncodedSpatialPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, columns: Vec<String>, encoding: rtdb_types::SpatialGeometryEncoding },
-    OwnedRequireSpatialPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, columns: Vec<String>, encoding: rtdb_types::SpatialGeometryEncoding },
-    OwnedDeclarePath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, columns: Vec<String> },
-    /// An approximate vector path over one clear list column of a Root relation (vector.allium: VectorIndexDefinition).
-    OwnedDeclareVectorPath { relation: rtdb_types::OwnedRelation, name: rtdb_types::OwnedRelation, column: String, dimensions: i64, recall: f64 },
-    HostedControl(crate::HostedControlWrite),
-    HostedConstraintRefusal,
-    OwnedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_types::TimedLogCutoff> },
-    OwnedClockSlot { slot: OwnedClockSlot },
-    OwnedFootprintGrant(OwnedFootprintGrantOp),
-    OwnedCheckWorldScope { scope: rtdb_format::PlacedAttemptScope, clock: Option<rtdb_fold::WorldClockLimit> },
-    OwnedForkWorld {
-        record: StructFields<Value>, previous: Option<rtdb_types::Iid>, sibling: Option<rtdb_types::Iid>,
-        overlay_source: Option<(rtdb_types::Iid, rtdb_types::Iid)>,
-        attempt: String, fingerprint: [u8; 32], root: OwnedForkRoot,
-    },
-    OwnedPublishRoot { attempt: String, fingerprint: [u8; 32] },
-    OwnedPublishWorld { world: rtdb_types::Iid, parent_pin: rtdb_types::Iid, attempt: String, fingerprint: [u8; 32], expected: Option<Timestamp>, advance_to: Option<Timestamp>, drop_world: bool, settlement_pin: Option<rtdb_types::Iid>, land_root: Option<rtdb_types::Iid>, delete_root: Option<rtdb_types::Iid> },
-    OwnedCheckWorldPurge { relation: rtdb_types::OwnedRelation, pin: rtdb_types::Iid, frontier: i64, local_frontier: Option<i64> },
-    OwnedCheckRange {
-        relation: rtdb_types::OwnedRelation, basis: rtdb_types::TransactionKey,
+    FundedControl(crate::FundedControl),
+    FundedDeadline { until: Timestamp, recheck_at_staging: bool, log_before: Option<rtdb_types::TimedLogCutoff> },
+    FundedClockSlot { slot: FundedClockSlot },
+    FootprintGrant(FootprintGrantOp),
+    CheckDurableRange {
+        relation: rtdb_types::RangeRelation, basis: rtdb_types::TransactionKey,
         scope: rtdb_format::PlacedAttemptScope, frontier: i64, until: Timestamp,
-        region: Option<Arc<rtdb_fold::OwnedRangeEvidence>>,
-        /// After the frontier moved, accept changes that leave what the reader revealed unchanged.
-        revealed: Option<rtdb_types::OwnedRevealed>,
-    },
-    /// Revalidate one point. With `revealed`, the reader's revealed projection
-    /// (or absence) must be unchanged and constant over its clock interval;
-    /// the version is only the fast path. Without it, the version must match.
-    OwnedCheck {
-        relation: rtdb_types::OwnedRelation, id: EntityId, valid_at: Timestamp,
-        expected: Option<rtdb_types::OwnedPointVersion>, revealed: Option<rtdb_types::OwnedRevealed>,
-    },
-    OwnedErase { relation: rtdb_types::OwnedRelation, id: EntityId },
-    OwnedReplayResidue {
-        relation: rtdb_types::OwnedRelation, id: EntityId, origin: rtdb_types::EventOrigin,
-        valid: rtdb_types::Interval,
-    },
-    /// Apply one live nomination and order the same relation's replay floor.
-    OwnedSweepExpired {
-        relation: rtdb_types::OwnedRelation, id: EntityId, created: Timestamp,
-        expiry: Timestamp, scope: rtdb_format::PlacedAttemptScope,
-    },
-    OwnedDelete { relation: rtdb_types::OwnedRelation, id: EntityId, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    OwnedArrowDocs { relation: rtdb_types::OwnedRelation, documents: ArrowDocuments, create_only: bool, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    OwnedReplaceDocs { relation: rtdb_types::OwnedRelation, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    OwnedInsertDocs { relation: rtdb_types::OwnedRelation, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
-    /// Resolve the finite bounds at this Root transaction's ordered reading.
-    OwnedRelativePeriod {
-        relation: rtdb_types::OwnedRelation, effect: OwnedPeriodEffect,
-        period: OwnedRelativePeriod,
+        region: Option<Arc<rtdb_fold::RangeEvidence>>,
     },
     InsertDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
     PutDocs { table: TableRef, documents: Documents, valid_from: Option<Timestamp>, valid_to: Option<Timestamp> },
@@ -1879,24 +1561,9 @@ pub enum TxOp {
 }
 
 impl TxOp {
-    pub fn owned_deadline(until: Timestamp) -> Self {
-        Self::OwnedDeadline { until, recheck_at_staging: false, log_before: None }
-    }
-
-    pub fn is_single_unbounded_root_document(&self, create_only: bool) -> bool {
-        match self {
-            Self::OwnedInsertDocs { relation, documents, valid_from: None, valid_to: None } =>
-                create_only && relation.is_root_data() && documents.rows().len() == 1,
-            Self::OwnedReplaceDocs { relation, documents, valid_from: None, valid_to: None } =>
-                !create_only && relation.is_root_data() && documents.rows().len() == 1,
-            Self::OwnedArrowDocs { relation, documents, valid_from: None, valid_to: None, create_only: create } =>
-                *create == create_only && relation.is_root_data() && documents.row_count() == 1,
-            _ => false,
-        }
-    }
-
-    pub fn is_owned(&self) -> bool {
-        matches!(self, Self::HostedConstraintRefusal | Self::HostedControl(_) | Self::OwnedDeclareFixedRange { .. } | Self::OwnedDeclareCapacity { .. } | Self::OwnedCheckCapacity { .. } | Self::OwnedDeclareUniquePath { .. } | Self::OwnedDeclareRelation { .. } | Self::OwnedDeclareSearchPath { .. } | Self::OwnedDropSpatialPath { .. } | Self::OwnedRetireRelation { .. } | Self::OwnedAdoptRelation { .. } | Self::OwnedDeclareSpatialPath { .. } | Self::OwnedDeclareEncodedSpatialPath { .. } | Self::OwnedRequireSpatialPath { .. } | Self::OwnedDeclarePath { .. } | Self::OwnedDeclareVectorPath { .. } | Self::OwnedDeadline { .. } | Self::OwnedClockSlot { .. } | Self::OwnedFootprintGrant(_) | Self::OwnedCheckWorldScope { .. } | Self::OwnedCheckWorldPurge { .. } | Self::OwnedForkWorld { .. } | Self::OwnedPublishRoot { .. } | Self::OwnedPublishWorld { .. } | Self::OwnedCheckRange { .. } | Self::OwnedCheck { .. } | Self::OwnedErase { .. } | Self::OwnedReplayResidue { .. } | Self::OwnedSweepExpired { .. } | Self::OwnedDelete { .. } | Self::OwnedArrowDocs { .. } | Self::OwnedReplaceDocs { .. } | Self::OwnedInsertDocs { .. } | Self::OwnedRelativePeriod { .. })
+    pub(crate) fn requires_source_order(&self) -> bool {
+        matches!(self, Self::FundedControl(_) | Self::FundedDeadline { .. } | Self::FundedClockSlot { .. }
+            | Self::FootprintGrant(_) | Self::CheckDurableRange { .. })
     }
 }
 

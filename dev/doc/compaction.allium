@@ -166,8 +166,6 @@ entity CompactionJob {
 -- Their order holds only within their page, and the recency split separates them into different files.
 -- Within one IID and system time, an ordinary put or delete contributes only valid-time points outside all higher-priority command intervals.
 -- These fragments are disjoint and preserve the winning command at every valid-time point.
--- Owned landing assertions retain their valid-time intervals and commit positions.
--- A redacted owned event retains its original origin, system position and full valid-time interval.
 -- A governed page with canonical coordinates carries the complete entity key and origin with each piece.
 -- Its authenticated event ordinal orders events at the same system time.
 -- The redacted event participates in the ceiling at that position and preserves older history outside its effect.
@@ -202,7 +200,6 @@ entity CompactionJob {
 -- The recency bound guides layout and scan selection and may depend on the end of valid time.
 -- Erase markers, and the events that share an erase marker's entity key and system time, are never dropped: the read-time mask needs a marker until every file holding an earlier event of its entity has been rewritten, which the marker floor already decides.
 -- A delete or tombstone is subject to the same full supersession test as any version.
--- Positioned history, owned event data and world topology are planned with no horizon.
 -- An output the horizon empties is not published.
 --
 -- A file a custody revocation taints is taken by any job, which masks the revoked groups its inputs may hold; one above level 0 that no job takes is rewritten alone at its own level and partition under the next epoch of its trie key (trie-cat `RevokeCustodyGroup`).

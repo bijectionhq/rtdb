@@ -174,8 +174,8 @@ pub enum DefinitionEvent {
 impl TableCatalog {
     pub fn from_schema(entries: impl IntoIterator<Item = TableEntry>, tables: BTreeMap<TableRef, TableMeta>) -> Result<Self> {
         let entries: BTreeMap<_, _> = entries.into_iter().map(|entry| (entry.table.clone(), entry)).collect();
-        if entries.keys().any(|table| TableRef::owned_schema(&table.schema) && !table.supported_owned_name()) {
-            return Err(invalid("Unknown owned relation policy or invalid owned relation name in the catalog schema"));
+        if entries.keys().any(|table| TableRef::retired_owned_schema(&table.schema)) {
+            return Err(invalid("Retired owned relations cannot be installed in the catalog schema"));
         }
         if tables.keys().any(|table| !entries.contains_key(table)) {
             return Err(invalid("Table statistics name a table the registry does not hold"));
@@ -339,8 +339,8 @@ impl TableCatalog {
             .collect::<BTreeSet<_>>().into_iter().map(|table| (table.schema_and_table(), table)).collect();
         if fresh.is_empty() { return Ok(self.clone()); }
         // `from_schema` refuses these at install, so the registry never gives one an oid.
-        if let Some((_, unsupported)) = fresh.iter().find(|(_, table)| TableRef::owned_schema(&table.schema) && !table.supported_owned_name()) {
-            return Err(invalid(format!("Unknown owned relation policy or invalid owned relation name {unsupported}")));
+        if let Some((_, unsupported)) = fresh.iter().find(|(_, table)| TableRef::retired_owned_schema(&table.schema)) {
+            return Err(invalid(format!("Retired owned relation {unsupported} cannot be registered")));
         }
         sort_relation_names(&mut fresh);
         let mut next = self.clone();

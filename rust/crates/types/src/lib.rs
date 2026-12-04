@@ -36,14 +36,14 @@ pub mod transit_value;
 pub use text_fingerprint::text_pair_fingerprint;
 #[cfg(any(test, feature = "test-key"))]
 pub use id::TestLineageSecret;
-pub use id::{PLACED_ATTEMPT_OUTCOME_TABLE, HOSTED_RECEIPT_TX_ID, HOSTED_ROOT_RECEIPTS_TABLE, OWNED_ATTEMPT_RELATION, OWNED_PUBLIC_ROOT_VERSIONS_RELATION, OWNED_ROOT_PUBLICATION_RELATION, ROOT_ROW_CARRIERS, SEALED_SEARCH_UNIT_ROWS, SHARED_COLUMN_CARRIERS, EntityId, Iid, LineageKeys, Keyword, LineageSecret, LineageSecrets, ObjectNameKey, OwnedIdentityScan, OwnedRelation, OwnerNamespace, RootRowCarrier, SharedColumnCarrierPrefix, StatsSeed, TableIids, TableRef, TypedRange, INVALID_TYPED_RANGE, is_rank_row_address, sealed_search_inventory_row};
+pub use id::{PLACED_ATTEMPT_OUTCOME_TABLE, FUNDED_RECEIPTS_TABLE, EntityId, Iid, LineageKeys, Keyword, LineageSecret, LineageSecrets, ObjectNameKey, RangeRelation, StatsSeed, TableIids, TableRef, TypedRange, INVALID_TYPED_RANGE};
 pub use ordered::{OrderedSet, StructFields, StructFieldsIter};
-pub use logical::{IntervalUnit, ListKind, LogicalType, OWNED_FACT_TEXT_VALUE, RunEndWidth, ScalarType, TimeUnit};
+pub use logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit};
 pub use type_edn::{TypeForm, function_type_mismatch};
 pub use position::*;
 pub use term::{Term, TermSequence};
 pub use pg::{PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
-pub use time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, OWNED_EVENT_POSITION_COLUMN, OwnedPointVersion, OwnedRevealed, EventHeader, EventOp, EventOrigin, EventPosition, Interval, RowVersion, TemporalBounds, TimedLogCutoff};
+pub use time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN, EventHeader, EventOp, EventOrigin, EventPosition, Interval, RowVersion, TemporalBounds, TimedLogCutoff};
 #[cfg(feature = "arrow")]
 pub use list_value::{FloatComponent, FloatListSlice, ListBuilder, ListValue, ListView};
 #[cfg(feature = "arrow")]
@@ -61,7 +61,6 @@ mod spatial_geometry;
 pub use spatial_geometry::SpatialGeometryEncoding;
 
 pub use rtdb_base::{
-    owned_world_unavailable,
     Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause,
     PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, UNKNOWN_TABLE, ADAPTER_FENCED,
 };

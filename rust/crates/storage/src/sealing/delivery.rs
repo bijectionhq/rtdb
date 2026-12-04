@@ -91,7 +91,6 @@ impl DeliveryDeadline {
 tokio::task_local! {
     static PLAINTEXT_VIEWS: Arc<[Arc<PlaintextView>]>;
     static ANSWER_HANDOFF: Handoff;
-    static INHERITED_ROOT_RANK: InheritedRootRankCut;
 }
 
 struct Unit {
@@ -108,47 +107,9 @@ pub trait PlaintextReleaseCheck: Send + Sync {
     async fn require_current(&self) -> rtdb_types::Result<()>;
 }
 
-/// A protected Root member selected at the rank's held cut.
-pub struct RootRankSelection<'a> {
-    pub family: uuid::Uuid,
-    pub assertion: rtdb_format::AssertionId,
-    pub stage: [u8; 40],
-    pub target: rtdb_format::RootLandingTarget,
-    pub link_digest: [u8; 32],
-    pub payload_digest: [u8; 32],
-    pub publication: u64,
-    pub ordinal: NonZeroU64,
-    pub relation: &'a str,
-    pub selector: &'a [u8],
-    pub inherited: Option<InheritedRootRankProof>,
-}
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct InheritedRootRankCut {
-    pub world: rtdb_types::Iid,
-    pub pin: rtdb_types::Iid,
-    pub basis: rtdb_types::TransactionKey,
-    pub registration: rtdb_types::OwnedPointVersion,
-    pub writer: rtdb_format::PlacedAttemptScope,
-    pub database_id: u64,
-    pub log_epoch: i32,
-    pub storage_generation: Option<uuid::Uuid>,
-    pub until: rtdb_types::Timestamp,
-}
 
-pub struct InheritedRootRankProof {
-    pub cut: InheritedRootRankCut,
-    pub valid: rtdb_types::Timestamp,
-    pub carrier: rtdb_types::OwnedPointVersion,
-    pub db_log: rtdb_types::OwnedPointVersion,
-    pub rank: rtdb_types::OwnedPointVersion,
-    pub allocation: Arc<MemoryReservation>,
-}
 
-#[async_trait::async_trait]
-pub trait RootRankAuthority: Send + Sync {
-    async fn require_derivative(&self, selected: RootRankSelection<'_>) -> rtdb_types::Result<()>;
-}
 
 /// A conservative inventory of the exact keys and checks for an execution's answer.
 pub struct PlaintextView {
@@ -157,15 +118,8 @@ pub struct PlaintextView {
     certified_reads: Mutex<BTreeMap<[u8; 16], (Arc<CertifiedRead>, Arc<MemoryReservation>)>>,
     protected_cuts: Mutex<Vec<ProtectedCut>>,
     release_checks: Mutex<BTreeMap<[u8; 32], Arc<CheckedRelease>>>,
-    rank: Mutex<Option<RankInventory>>,
 }
 
-#[derive(Default)]
-struct RankInventory {
-    entries: BTreeMap<Vec<u8>, Arc<MemoryReservation>>,
-    carrier_reads: usize,
-    root_authority: Option<Arc<dyn RootRankAuthority>>,
-}
 
 struct CheckedRelease {
     owner: Arc<dyn PlaintextReleaseCheck>,
@@ -187,7 +141,6 @@ impl PlaintextView {
             certified_reads: Mutex::new(BTreeMap::new()),
             protected_cuts: Mutex::new(Vec::new()),
             release_checks: Mutex::new(BTreeMap::new()),
-            rank: Mutex::new(None),
         })
     }
 
@@ -213,97 +166,16 @@ impl PlaintextView {
         }
     }
 
-    pub fn begin_rank_inventory() -> rtdb_types::Result<()> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            let owner = views.last().ok_or_else(rank_unavailable)?;
-            *owner.rank.lock() = Some(RankInventory::default());
-            Ok(())
-        }).map_err(|_| rank_unavailable())?
-    }
 
-    pub fn bind_root_rank_authority(authority: Arc<dyn RootRankAuthority>) -> rtdb_types::Result<()> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            let mut rank = views.last().ok_or_else(rank_unavailable)?.rank.lock();
-            rank.as_mut().ok_or_else(rank_unavailable)?.root_authority = Some(authority);
-            Ok(())
-        }).map_err(|_| rank_unavailable())?
-    }
 
-    fn root_rank_authority() -> Option<Arc<dyn RootRankAuthority>> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            views.iter().rev().find_map(|view| {
-                view.rank.lock().as_ref().map(|rank| rank.root_authority.clone())
-            }).flatten()
-        }).ok().flatten()
-    }
 
-    pub fn has_root_rank_authority() -> bool {
-        Self::root_rank_authority().is_some()
-    }
 
-    pub async fn reading_inherited_root_rank<F: Future>(cut: Option<InheritedRootRankCut>, work: F) -> F::Output {
-        match cut {
-            Some(cut) => INHERITED_ROOT_RANK.scope(cut, work).await,
-            None => work.await,
-        }
-    }
 
-    pub fn inherited_root_rank_cut() -> Option<InheritedRootRankCut> {
-        INHERITED_ROOT_RANK.try_with(|cut| *cut).ok()
-    }
 
-    pub async fn require_root_rank_derivative(selected: RootRankSelection<'_>) -> rtdb_types::Result<()> {
-        if selected.inherited.as_ref().map(|proof| proof.cut) != Self::inherited_root_rank_cut() {
-            return Err(rank_unavailable());
-        }
-        Self::root_rank_authority().ok_or_else(rank_unavailable)?.require_derivative(selected).await
-    }
 
-    pub fn tracks_rank_inventory() -> bool {
-        PLAINTEXT_VIEWS.try_with(|views| views.iter().any(|view| view.rank.lock().is_some())).unwrap_or(false)
-    }
 
-    pub fn charge_rank_carrier() -> rtdb_types::Result<()> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            for view in views.iter() {
-                let mut rank = view.rank.lock();
-                let Some(rank) = rank.as_mut() else { continue; };
-                if rank.carrier_reads == 512 { return Err(rank_unavailable()); }
-                rank.carrier_reads += 1;
-            }
-            Ok(())
-        }).unwrap_or(Ok(()))
-    }
 
-    pub fn track_rank_contributor(entry: &[u8]) -> rtdb_types::Result<()> {
-        if entry.is_empty() || entry.len() > 1024 { return Err(rank_unavailable()); }
-        PLAINTEXT_VIEWS.try_with(|views| {
-            for view in views.iter() {
-                let mut rank = view.rank.lock();
-                let Some(rank) = rank.as_mut() else { continue; };
-                let entries = &mut rank.entries;
-                if entries.contains_key(entry) { continue; }
-                if entries.len() == 512 { return Err(rank_unavailable()); }
-                let charge = view.memory.reserve(entry.len() + 256)?;
-                entries.insert(entry.to_vec(), charge);
-            }
-            Ok(())
-        }).unwrap_or(Ok(()))
-    }
 
-    pub fn rank_inventory() -> rtdb_types::Result<(Vec<u8>, Arc<MemoryReservation>)> {
-        PLAINTEXT_VIEWS.try_with(|views| {
-            let owner = views.last().ok_or_else(rank_unavailable)?;
-            let rank = owner.rank.lock();
-            let entries = &rank.as_ref().ok_or_else(rank_unavailable)?.entries;
-            let size = 2 + entries.keys().map(Vec::len).sum::<usize>();
-            let charge = owner.memory.reserve(size.saturating_mul(4))?;
-            let mut bytes = Vec::with_capacity(size);
-            bytes.extend_from_slice(&(entries.len() as u16).to_be_bytes());
-            for entry in entries.keys() { bytes.extend_from_slice(entry); }
-            Ok((bytes, charge))
-        }).map_err(|_| rank_unavailable())?
-    }
 
     /// Preserve the first cutoff for this subject through response handoff.
     pub fn track_release_check(key: [u8; 32], owner: Arc<dyn PlaintextReleaseCheck>) -> rtdb_types::Result<()> {
@@ -516,10 +388,6 @@ impl PlaintextDependencies {
     }
 }
 
-fn rank_unavailable() -> rtdb_types::Anomaly {
-    rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.owned/rank-custody",
-        "The held rank cannot establish its complete bounded family inventory")
-}
 
 fn expired() -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::new(

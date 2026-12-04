@@ -1,7 +1,6 @@
 use rtdb_types::{OrderedSet, StructFields};
 use rtdb_types::AnomalyKind;
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
 use std::sync::{Arc, OnceLock, Weak};
 
 use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, StructArray, UnionArray};
@@ -11,11 +10,11 @@ use rtdb_columnar::{
     estimate_event_copy_cell_bytes, estimate_read_value_bytes, event_relayout_bound, from_field,
     read_entity_id, read_execution_value, relayout_event_column, to_field,
 };
-use rtdb_format::data::{EventBatch, EventRef, StoredEvent, StoredOperation, owned_event_batch, keyed_put_batch};
+use rtdb_format::data::{EventBatch, EventRef, StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_trie::{Bucketer, EventRow, IidReader, MemoryHashTrie, TrieConfig, TrieNode};
 use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
-use crate::prepared_order::{next_landing_position, same_stage_order, shift_metadata_position};
+use crate::prepared_order::{same_stage_order, shift_metadata_position};
 use crate::{Snapshot, TableMeta, absent_type, declare_column_types, merge_column_types};
 
 #[derive(Debug)]
@@ -687,8 +686,8 @@ impl LiveTable {
             crate::catalog::add_declarations(Arc::make_mut(&mut next.declared_columns), &write.declared_columns);
         }
         if let Some(batch) = &write.batch {
-            self.validate_append(std::iter::once(batch.as_ref()), write.adopted_history, system_time)?;
-            next.append_relation_batch(Arc::clone(batch), pack && !write.adopted_history)?;
+            self.validate_append(std::iter::once(batch.as_ref()), system_time)?;
+            next.append_relation_batch(Arc::clone(batch), pack)?;
         }
         Ok(next)
     }
@@ -710,40 +709,14 @@ impl LiveTable {
     }
 
     fn validate_append<'a>(
-        &self, batches: impl Iterator<Item = &'a IndexBatch> + Clone, adopted_history: bool, system_time: Timestamp,
+        &self, batches: impl Iterator<Item = &'a IndexBatch>, system_time: Timestamp,
     ) -> Result<()> {
-        let keyed = self.table.is_owned_event_data();
-        if batches.clone().any(|batch| batch.view().has_entity_keys() != keyed) {
-            return Err(invalid("The table write has the wrong physical entity-key layout"));
-        }
-        if adopted_history {
-            if self.last_system_time.is_some() {
-                return Err(invalid("An adopted history must start a virgin live table"));
+        for batch in batches {
+            if batch.view().has_entity_keys() || batch.view().has_commit_positions() {
+                return Err(invalid("The table write has a retired event layout"));
             }
-        } else if batches.clone().any(|batch| !batch.has_system_time(system_time)) {
-            return Err(invalid("Imported event system time differs from its transaction"));
-        }
-        if !adopted_history && keyed {
-            let mut headers = batches.flat_map(|batch| batch.headers.0.iter()).peekable();
-            if let Some(first) = headers.peek() {
-                let mut previous = if self.last_system_time == Some(system_time) && self.row_count > 0 {
-                    let header = self.header(self.row_count - 1)?;
-                    (header.system_from == system_time
-                        && header.position.map(|position| position.transaction)
-                            == first.position.map(|position| position.transaction))
-                        .then_some(header.commit_position)
-                } else {
-                    None
-                };
-                for header in headers {
-                    let position = header.commit_position;
-                    if previous.is_some_and(|previous| {
-                        if previous == 0 { position != 0 } else { position <= previous }
-                    }) {
-                        return Err(invalid("Owned commit positions must increase in transaction row order"));
-                    }
-                    previous = Some(position);
-                }
+            if !batch.has_system_time(system_time) {
+                return Err(invalid("Imported event system time differs from its transaction"));
             }
         }
         Ok(())
@@ -770,7 +743,6 @@ impl LiveTable {
     pub fn block_pages(&self, memory: &Arc<MemoryBudget>) -> Result<BlockPages<'_>> {
         let _reservation = memory.reserve(self.relation.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Invalid block page inventory size"))?)?;
         let include_origins = self.relation.iter().any(|(_, batch)| batch.view().has_origin_column());
-        let keyed = self.table.is_owned_event_data();
         let recency = !self.relation.is_empty() && self.relation.iter().all(|(_, batch)| batch.arrow().column_by_name("_recency").is_some());
         let (schema, schema_reservation) = rtdb_format::data::owned_live_event_schema(&self.column_types, recency, memory)?;
         // Run ends inside a PUT still go through the live index's plain union admission.
@@ -778,20 +750,15 @@ impl LiveTable {
             from_field(op)?;
         }
         let include_positions = self.relation.iter().any(|(_, batch)| batch.view().has_position_column());
-        let topology = self.table.is_owned_world_topology();
-        let schema = if include_origins || include_positions || topology || keyed {
+        let schema = if include_origins || include_positions {
             let mut fields = schema.fields().to_vec();
-            if keyed {
-                fields.push(Arc::new(rtdb_format::data::entity_key_field()));
-            }
-            if keyed || topology { fields.push(Arc::new(rtdb_format::data::commit_position_field())); }
             if include_origins {
                 fields.push(Arc::new(rtdb_format::data::event_origin_field()));
             }
             if include_positions { fields.push(Arc::new(rtdb_format::data::event_position_field())); }
             arrow_schema::Schema::new(fields)
         } else { schema };
-        let sources: Option<Vec<_>> = (!keyed && !recency && self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == &schema))
+        let sources: Option<Vec<_>> = (!recency && self.relation.iter().all(|(_, batch)| batch.arrow().schema_ref().as_ref() == &schema))
             .then(|| self.relation.iter().map(|(_, batch)| &batch.owned).collect());
         let (schema, _schema_reservation) = match sources.as_ref().and_then(|batches| batches.first()) {
             Some(batch) => (batch.batch().schema(), None),
@@ -905,11 +872,6 @@ impl BlockPages<'_> {
             batch.view().event_ref(offset as usize, &batch.put_field_types)
         }).collect::<Result<Vec<_>>>()?;
         let batch = owned_event_batch(&events, Some(self.table.column_types.as_ref().clone()), true, &self.memory)?;
-        let batch = if self.table.table.is_owned_world_topology() {
-            rtdb_format::data::with_topology_commit_positions(batch, &self.memory)?
-        } else {
-            batch
-        };
         if self.include_origins && batch.batch().column_by_name(rtdb_format::data::EVENT_ORIGIN_FIELD).is_none() {
             return rtdb_format::data::append_origins(&batch, std::iter::repeat_n(None, events.len()), &self.memory);
         }
@@ -1092,7 +1054,7 @@ pub const DEFINITION_ORDINAL: &str = "ordinal";
 pub fn holds_definitions(table: &TableRef) -> bool {
     (table.schema == "xt" && matches!(table.table.as_str(), "search_indexes" | "ranked_indexes" | "vector_indexes"
         | rtdb_types::rtdb_v1::SEARCH_BUILD_CATALOG | rtdb_types::rtdb_v1::SPATIAL_BUILD_CATALOG | rtdb_types::rtdb_v1::VECTOR_BUILD_CATALOG))
-        || table.is_owned_search_catalog() || table.is_owned_spatial_catalog() || table.is_owned_vector_catalog()
+
 }
 
 /// The events `tables` apply to definition rows, in the order they hold them: the order applying the write gives the
@@ -1134,24 +1096,17 @@ pub struct TableWrite {
     column_types: StructFields<LogicalType>,
     declared_columns: StructFields<LogicalType>,
     batch: Option<Arc<IndexBatch>>,
-    adopted_history: bool,
 }
 impl TableWrite {
     pub fn new(column_types: StructFields<LogicalType>, batch: Option<Arc<IndexBatch>>) -> Self {
         let column_types = match &batch { Some(batch) => declare_column_types(batch.put_types(), &column_types), None => column_types };
-        Self { column_types, declared_columns: StructFields::new(), batch, adopted_history: false }
+        Self { column_types, declared_columns: StructFields::new(), batch }
     }
     pub fn with_declarations(mut self, declared_columns: StructFields<LogicalType>) -> Self {
         if !declared_columns.is_empty() { self.column_types = declare_column_types(&self.column_types, &declared_columns); }
         self.declared_columns = declared_columns;
         self
     }
-    #[doc(hidden)]
-    pub fn as_adopted_history(mut self) -> Self {
-        self.adopted_history = true;
-        self
-    }
-    pub fn is_adopted_history(&self) -> bool { self.adopted_history }
     pub fn declared_columns(&self) -> &StructFields<LogicalType> { &self.declared_columns }
     pub fn column_types(&self) -> &StructFields<LogicalType> { &self.column_types }
     pub fn batch(&self) -> Option<&Arc<IndexBatch>> { self.batch.as_ref() }
@@ -1174,49 +1129,15 @@ impl StagedWrite {
         if predecessor.is_some_and(|previous| previous.tx_id >= tx_key.tx_id || previous.system_time > tx_key.system_time) {
             return Err(invalid("Transaction key does not advance its predecessor"));
         }
-        let mut adopted = BTreeMap::<&str, (bool, bool)>::new();
-        let mut positions = std::collections::BTreeSet::new();
-        for (table, write) in &tables {
-            if write.adopted_history {
-                let relation = table.owned_effect_relation_name()
-                    .filter(|name| rtdb_types::OwnedRelation::new(*name).is_ok_and(|relation| relation.is_root_data()))
-                    .ok_or_else(|| invalid("An adopted history must be a Root data or log table"))?;
-                let roles = adopted.entry(relation).or_default();
-                let role = if table.is_owned_change_log() { &mut roles.1 } else { &mut roles.0 };
-                if std::mem::replace(role, true) {
-                    return Err(invalid("An adoption repeats a history role"));
-                }
-                let batch = write.batch().filter(|batch| !batch.is_empty())
-                    .ok_or_else(|| invalid("An adopted history must have events"))?;
-                let mut previous = None;
-                for header in batch.headers.0.iter() {
-                    let position = header.position.ok_or_else(|| invalid("An adopted event has no original position"))?;
-                    if predecessor.is_none_or(|basis| position.transaction > basis.tx_id || header.system_from > basis.system_time)
-                        || header.system_from >= tx_key.system_time
-                        || position.transaction.0 < 0
-                        || previous.is_some_and(|prior: EventPosition| position <= prior)
-                        || !positions.insert(position)
-                        || !matches!(header.op, EventOp::Put | EventOp::Delete)
-                        || (table.is_owned_change_log() && (header.op != EventOp::Put || header.valid_time != Interval::ALL))
-                    {
-                        return Err(invalid("An adopted event is outside the original ordered history"));
-                    }
-                    previous = Some(position);
-                }
-            }
+        for write in tables.values() {
             if let Some(batch) = write.batch() {
-                if !write.adopted_history && !batch.has_system_time(tx_key.system_time) {
+                if !batch.has_system_time(tx_key.system_time) {
                     return Err(invalid("Staged event has another transaction's system time"));
                 }
-                if batch.view().has_commit_positions() && !table.is_owned_event_data() && !table.is_owned_world_topology()
-                    && batch.headers.0.iter().any(|header| header.commit_position != 0)
-                {
-                    return Err(invalid("A commit position requires an owned fact or world topology"));
+                if batch.view().has_entity_keys() || batch.view().has_commit_positions() {
+                    return Err(invalid("Staged events have a retired event layout"));
                 }
             }
-        }
-        if !adopted.is_empty() && (adopted.len() != 1 || adopted.values().next() != Some(&(true, true))) {
-            return Err(invalid("An adoption requires one data and log pair"));
         }
         let definitions = definition_events(&tables)?;
         Ok(Self { tx_key, predecessor, tables, labels: Vec::new(), renewed: Default::default(), definitions, segments: OnceLock::new() })
@@ -1314,7 +1235,7 @@ impl StagedWrite {
         let mut first = 0u64;
         for table in self.tables.values_mut() {
             let Some(batch) = &table.batch else { continue; };
-            if batch.is_empty() || table.adopted_history { continue; }
+            if batch.is_empty() { continue; }
             let last = first.checked_add(batch.len() as u64).ok_or_else(|| invalid("Event ordinal overflow"))?;
             if !batch.view().has_origin_column() {
                 let origins = (first..last).map(|ordinal| Some(rtdb_types::EventOrigin::at(commit, ordinal, block)));
@@ -1504,24 +1425,6 @@ impl LiveIndex {
         Ok(next)
     }
 
-    /// Populate a virgin read-only snapshot table from one multi-transaction history batch.
-    pub fn with_snapshot_table(
-        mut self,
-        table: TableRef,
-        column_types: StructFields<LogicalType>,
-        batch: Option<Arc<IndexBatch>>,
-        system_time: Timestamp,
-    ) -> Result<Self> {
-        if self.table_segments(&table).next().is_some() {
-            return Err(invalid("Snapshot table already exists in this live index"));
-        }
-        let write = TableWrite::new(column_types, batch).as_adopted_history();
-        let rows = write.row_count() as u64;
-        let updated = LiveTable::new(table.clone(), self.config).append(&write, system_time)?;
-        self.active.tables.insert(table, Arc::new(updated));
-        self.active.rows = self.active.rows.checked_add(rows).ok_or_else(|| invalid("Live row count overflow"))?;
-        Ok(self)
-    }
 
     /// Seals the active segment at the head, so later applies start a new one and a cut at the head can be frozen while
     /// they continue.
@@ -1594,7 +1497,6 @@ fn position(key: TransactionKey) -> Result<u64> {
 struct PendingTable {
     declared: StructFields<LogicalType>,
     sql_declarations: StructFields<LogicalType>,
-    adopted_history: Option<Arc<IndexBatch>>,
     events: Vec<StoredEvent>,
     batches: Vec<PendingBatch>,
     reservations: Vec<Arc<MemoryReservation>>,
@@ -1714,27 +1616,13 @@ impl PendingTable {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct WritePosition { events: usize, batches: usize }
 
-enum OwnedCommitPositions {
-    Landing(u32),
-    WorldCarriers(u32),
-    Archive {
-        remaining: std::collections::BTreeSet<u32>,
-        direct: Option<DirectArchiveEffect>,
-    },
-}
 
-struct DirectArchiveEffect {
-    table: TableRef,
-    position: u32,
-    staged: bool,
-}
 
 pub struct TransactionBuffer {
     base: Snapshot,
     tx_key: TransactionKey,
     budget: Arc<MemoryBudget>,
     tables: BTreeMap<TableRef, PendingTable>,
-    owned_positions: Option<OwnedCommitPositions>,
     next_event_ordinal: u64,
     /// Each table's transaction segment as last read, with the events and declarations it holds; a read appends only what was written since.
     segments: std::sync::Mutex<BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>>,
@@ -1743,7 +1631,7 @@ pub struct TransactionBuffer {
 impl TransactionBuffer {
     pub fn new(base: Snapshot, tx_key: TransactionKey, budget: Arc<MemoryBudget>) -> Result<Self> {
         StagedWrite::new(tx_key, base.tx_basis(), BTreeMap::new())?;
-        Ok(Self { base, tx_key, budget, tables: BTreeMap::new(), owned_positions: None, next_event_ordinal: 0, segments: Default::default() })
+        Ok(Self { base, tx_key, budget, tables: BTreeMap::new(), next_event_ordinal: 0, segments: Default::default() })
     }
     pub fn tx_key(&self) -> TransactionKey { self.tx_key }
 
@@ -1756,68 +1644,11 @@ impl TransactionBuffer {
     /// The iid this transaction stores `id` under in `table`.
     pub fn entity_iid(&self, table: &TableRef, id: EntityIdRef<'_>) -> Iid { id.iid_in(&self.iids(table)) }
 
-    pub fn retain_owned_positions(&mut self) -> Result<()> {
-        self.select_owned_positions(OwnedCommitPositions::Landing(0))
-    }
-    pub fn retain_world_carrier_positions(&mut self) -> Result<()> {
-        self.select_owned_positions(OwnedCommitPositions::WorldCarriers(0))
-    }
 
-    fn positions_world_carrier(table: &TableRef) -> bool {
-        table.owned_world_root_table().and_then(|root| {
-            root.owned_storage_name().map(|name| name == "fact_unit_column_payloads")
-        }) == Some(true)
-    }
 
-    pub fn retain_archived_owned_positions(&mut self, positions: Vec<u32>) -> Result<()> {
-        if positions.first().is_some_and(|first| *first == 0)
-            || !positions.windows(2).all(|pair| pair[0] < pair[1])
-        {
-            return Err(invalid("Archived commit positions must be positive and strictly ordered"));
-        }
-        self.select_owned_positions(OwnedCommitPositions::Archive {
-            remaining: positions.into_iter().collect(),
-            direct: None,
-        })
-    }
 
-    pub fn begin_direct_archive_effect(&mut self, table: TableRef, position: u32) -> Result<()> {
-        let Some(OwnedCommitPositions::Archive { remaining, direct }) = &mut self.owned_positions
-        else { return Err(invalid("A direct archive effect requires an explicit replay plan")); };
-        if !table.is_owned_event_data() || direct.is_some()
-            || (position != 0 && !remaining.contains(&position))
-        {
-            return Err(invalid("A direct archive effect has an unexpected or repeated position"));
-        }
-        *direct = Some(DirectArchiveEffect { table, position, staged: false });
-        Ok(())
-    }
 
-    pub fn finish_direct_archive_effect(&mut self) -> Result<()> {
-        let Some(OwnedCommitPositions::Archive { direct, .. }) = &mut self.owned_positions
-        else { return Err(invalid("A direct archive effect requires an explicit replay plan")); };
-        if !direct.take().is_some_and(|effect| effect.staged) {
-            return Err(invalid("A direct archive operation must stage exactly one owned event"));
-        }
-        Ok(())
-    }
 
-    fn select_owned_positions(&mut self, positions: OwnedCommitPositions) -> Result<()> {
-        if self.owned_positions.is_some() || !self.tables.is_empty() {
-            return Err(invalid("Commit positions must be selected before staging owned effects"));
-        }
-        self.owned_positions = Some(positions);
-        Ok(())
-    }
-    pub fn retains_owned_positions(&self) -> bool {
-        matches!(self.owned_positions, Some(OwnedCommitPositions::Landing(_) | OwnedCommitPositions::Archive { .. }))
-    }
-    pub fn require_archived_positions_consumed(&self) -> Result<()> {
-        if matches!(&self.owned_positions, Some(OwnedCommitPositions::Archive { remaining, direct, .. }) if !remaining.is_empty() || direct.is_some()) {
-            return Err(invalid("The archived transaction omitted positioned effects"));
-        }
-        Ok(())
-    }
     pub fn declare_table(&mut self, table: TableRef, columns: impl IntoIterator<Item = String>) -> Result<()> {
         let columns: Vec<_> = columns.into_iter().collect();
         let table_bytes = table.schema.capacity().checked_add(table.table.capacity()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("Declared table size overflow"))?;
@@ -1914,60 +1745,11 @@ impl TransactionBuffer {
         Ok(put)
     }
 
-    pub fn append(&mut self, table: TableRef, event: StoredEvent) -> Result<()> { self.append_to(&table, event).map(drop) }
+    pub fn append(&mut self, table: TableRef, event: StoredEvent) -> Result<()> { self.append_to(&table, event) }
     /// As `append`, copying the table reference only for the table's first write.
-    pub fn append_to(&mut self, table: &TableRef, event: StoredEvent) -> Result<Option<NonZeroU32>> {
-        let position = self.next_owned_position(table)?;
-        self.stage_event(table, event, position.unwrap_or(0))?;
-        if let Some(position) = position {
-            self.consume_owned_position(position);
-        }
-        Ok(position.and_then(NonZeroU32::new))
-    }
-
-    /// Stage an archive reconstruction that has no original assertion ordinal.
-    pub fn append_unpositioned_replay(&mut self, table: &TableRef, event: StoredEvent) -> Result<()> {
-        if !table.is_owned_event_data() || matches!(&self.owned_positions, Some(OwnedCommitPositions::Landing(_))) {
-            return Err(invalid("An unpositioned replay event requires an owned archive relation"));
-        }
-        self.stage_event(table, event, 0)
-    }
-
-    /// Stage an archived world overlay or topology effect with its original ordinal.
-    pub fn append_archived_world_effect(
-        &mut self,
-        table: &TableRef,
-        event: StoredEvent,
-        position: NonZeroU32,
-    ) -> Result<()> {
-        if !(table.is_owned_event_data() && table.owned_world_scope().1.is_some())
-            && !table.is_owned_world_topology()
-        {
-            return Err(invalid("A positioned archive world effect requires its owned relation"));
-        }
-        self.require_archived_position(position)?;
-        self.stage_event(table, event, position.get())?;
-        self.consume_owned_position(position.get());
-        Ok(())
-    }
-
-    /// Account for an original overlay excluded by the selected restore scope.
-    pub fn omit_archived_world_effect(&mut self, position: NonZeroU32) -> Result<()> {
-        self.require_archived_position(position)?;
-        self.consume_owned_position(position.get());
-        Ok(())
-    }
-
-    fn require_archived_position(&self, position: NonZeroU32) -> Result<()> {
-        if !matches!(&self.owned_positions, Some(OwnedCommitPositions::Archive { remaining, .. }) if remaining.contains(&position.get())) {
-            return Err(invalid("The archive world effect has an unexpected or repeated position"));
-        }
-        Ok(())
-    }
-
-    fn stage_event(&mut self, table: &TableRef, mut event: StoredEvent, position: u32) -> Result<()> {
-        if event.entity_key.is_some() != table.is_owned_event_data() {
-            return Err(invalid("The transaction event has the wrong physical entity-key layout"));
+    pub fn append_to(&mut self, table: &TableRef, mut event: StoredEvent) -> Result<()> {
+        if event.entity_key.is_some() {
+            return Err(invalid("The transaction event has a retired entity-key layout"));
         }
         if !crate::event_revision::matches_transaction(event.system_from.0, self.tx_key.system_time.0) {
             return Err(invalid("Transaction event has another system time"));
@@ -1984,7 +1766,6 @@ impl TransactionBuffer {
         if !self.tables.contains_key(table) { self.tables.insert(table.clone(), PendingTable::default()); }
         let ordinal = self.next_event_ordinal;
         let next = ordinal.checked_add(1).ok_or_else(|| invalid("Event ordinal exhausted"))?;
-        event.commit_position = position;
         event.position = Some(EventPosition { transaction: self.tx_key.tx_id, ordinal });
         let pending = self.tables.get_mut(table).ok_or_else(|| invalid("Transaction table write disappeared"))?;
         pending.events.push(event);
@@ -1992,56 +1773,8 @@ impl TransactionBuffer {
         self.next_event_ordinal = next;
         Ok(())
     }
-    fn next_owned_position(&self, table: &TableRef) -> Result<Option<u32>> {
-        Ok(if table.is_owned_event_data() {
-            match &self.owned_positions {
-                Some(OwnedCommitPositions::Landing(previous)) => {
-                    Some(next_landing_position(*previous).ok_or_else(|| invalid("Owned commit position overflow"))?)
-                },
-                Some(OwnedCommitPositions::WorldCarriers(previous)) if Self::positions_world_carrier(table) => {
-                    Some(next_landing_position(*previous).ok_or_else(|| invalid("Owned commit position overflow"))?)
-                },
-                Some(OwnedCommitPositions::WorldCarriers(_)) => None,
-                Some(OwnedCommitPositions::Archive { direct, .. }) => {
-                    let effect = direct.as_ref().filter(|effect| &effect.table == table && !effect.staged)
-                        .ok_or_else(|| invalid("An owned event differs from its direct archive effect"))?;
-                    Some(effect.position)
-                },
-                None => None,
-            }
-        } else {
-            None
-        })
-    }
 
-    fn consume_owned_position(&mut self, position: u32) {
-        match &mut self.owned_positions {
-            Some(OwnedCommitPositions::Landing(previous) | OwnedCommitPositions::WorldCarriers(previous)) => *previous = position,
-            Some(OwnedCommitPositions::Archive { remaining, direct, .. }) => {
-                if let Some(effect) = direct {
-                    effect.staged = true;
-                }
-                remaining.remove(&position);
-            },
-            None => unreachable!("only an ordered transaction has an owned position"),
-        }
-    }
 
-    pub fn append_owned_put(
-        &mut self, table: &TableRef, content: arrow_array::ArrayRef, mut header: EventHeader,
-        key: &[u8], source_bytes: Option<usize>,
-    ) -> Result<Option<NonZeroU32>> {
-        if !table.is_owned_event_data() || header.commit_position != 0 {
-            return Err(invalid("An owned Arrow put requires a governed table and an unassigned position"));
-        }
-        let position = self.next_owned_position(table)?;
-        if let Some(position) = position { header.commit_position = position; }
-        let _key = self.budget.reserve(key.len().checked_add(4096).ok_or_else(|| invalid("Owned key is too large"))?)?;
-        let keys = arrow_array::BinaryArray::from_iter_values([key]);
-        self.append_written_puts(table, vec![header], |headers, budget| keyed_put_batch(content, headers, keys, source_bytes, budget))?;
-        if let Some(position) = position { self.consume_owned_position(position); }
-        Ok(position.and_then(NonZeroU32::new))
-    }
 
     pub fn append_batch(&mut self, table: &TableRef, batch: OwnedBatch) -> Result<()> {
         self.append_unpositioned_batch(table, batch, None)
@@ -2058,14 +1791,12 @@ impl TransactionBuffer {
     pub fn append_put_documents(
         &mut self, table: &TableRef, documents: arrow_array::ArrayRef, headers: Vec<EventHeader>, source_bytes: Option<usize>,
     ) -> Result<()> {
-        self.require_unpositioned(table)?;
         self.append_written_puts(table, headers, |headers, budget| rtdb_format::data::owned_put_batch(documents, headers, source_bytes, budget))
     }
 
     fn append_unpositioned_batch(
         &mut self, table: &TableRef, batch: OwnedBatch, assembled_declarations: Option<&StructFields<LogicalType>>,
     ) -> Result<()> {
-        self.require_unpositioned(table)?;
         let rows = batch.batch().num_rows();
         if rows == 0 { return Ok(()); }
         if batch.batch().schema().index_of(rtdb_format::data::EVENT_POSITION_FIELD).is_ok() {
@@ -2106,15 +1837,6 @@ impl TransactionBuffer {
         Ok(start..end)
     }
 
-    fn require_unpositioned(&self, table: &TableRef) -> Result<()> {
-        if table.is_owned_event_data() && (self.retains_owned_positions()
-            || matches!(self.owned_positions, Some(OwnedCommitPositions::WorldCarriers(_)))
-                && Self::positions_world_carrier(table))
-        {
-            return Err(invalid("An ordered landing stages governed events in assertion order"));
-        }
-        Ok(())
-    }
 
     /// Stages a positioned batch whose event ordinals end before `end`.
     fn push_batch(
@@ -2152,15 +1874,6 @@ impl TransactionBuffer {
 
     /// The snapshot the transaction started from, without its own writes, for a statement that reads no table.
     pub fn base_snapshot(&self) -> Snapshot { self.base.clone() }
-    #[doc(hidden)]
-    pub fn adopt_owned_history(&mut self, table: TableRef, batch: Arc<IndexBatch>) -> Result<()> {
-        if self.base.contains_table(&table) || self.tables.contains_key(&table) {
-            return Err(invalid("An adopted history requires a virgin destination"));
-        }
-        let pending = PendingTable { adopted_history: Some(batch), ..PendingTable::default() };
-        self.tables.insert(table, pending);
-        Ok(())
-    }
     pub fn has_pending_table(&self, table: &TableRef) -> bool { self.tables.contains_key(table) }
     /// Whether [`Self::snapshot`] contains `table`, answered without building the snapshot's transaction segments.
     pub fn contains_table(&self, table: &TableRef) -> bool { self.has_pending_table(table) || self.base.contains_table(table) }
@@ -2204,12 +1917,6 @@ impl TransactionBuffer {
     fn refresh_segment(
         &self, segments: &mut BTreeMap<TableRef, (Arc<LiveTable>, WritePosition, StructFields<LogicalType>)>, table: &TableRef, pending: &PendingTable,
     ) -> Result<Arc<LiveTable>> {
-        if let Some(batch) = &pending.adopted_history {
-            let segment = Arc::new(LiveTable::new(table.clone(), TrieConfig::default())
-                .append(&TableWrite::new(StructFields::new(), Some(Arc::clone(batch))).as_adopted_history(), self.tx_key.system_time)?);
-            segments.insert(table.clone(), (Arc::clone(&segment), WritePosition::default(), StructFields::new()));
-            return Ok(segment);
-        }
         let (segment, done, declared) = match segments.get(table) {
             Some((segment, done, declared)) => (Arc::clone(segment), *done, Some(declared)),
             None => (Arc::new(LiveTable::new(table.clone(), TrieConfig::default())), WritePosition::default(), None),
@@ -2221,19 +1928,12 @@ impl TransactionBuffer {
         Ok(segment)
     }
     pub fn stage(mut self) -> Result<StagedWrite> {
-        self.require_archived_positions_consumed()?;
         // The segments only served the transaction's own reads; the staged write supersedes them.
         if let Ok(segments) = self.segments.get_mut() { segments.clear(); }
         self.materialize()
     }
     fn materialize(&self) -> Result<StagedWrite> {
         let tables = self.tables.iter().map(|(table, pending)| {
-            if let Some(batch) = &pending.adopted_history {
-                if !pending.events.is_empty() || !pending.batches.is_empty() || !pending.sql_declarations.is_empty() {
-                    return Err(invalid("An adopted history cannot share its table with fresh writes"));
-                }
-                return Ok((table.clone(), TableWrite::new(StructFields::new(), Some(Arc::clone(batch))).as_adopted_history()));
-            }
             let batch = Some(pending.copy_since(WritePosition::default(), &self.budget)?);
             Ok((table.clone(), TableWrite::new(pending.declared.clone(), batch)
                 .with_declarations(pending.sql_declarations.clone())))
@@ -2260,16 +1960,15 @@ fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("rtd
 #[test]
 fn block_pages_preserve_order_and_layout_across_live_batches() {
     let memory = MemoryBudget::new(32 << 20);
-    for (keyed, recency) in [(false, false), (true, false), (true, true)] {
-        let table = if keyed { rtdb_types::OwnedRelation::new("docs").unwrap().table("owner") }
-            else { TableRef::new("public", "docs") };
+    for recency in [false, true] {
+        let table = TableRef::new("public", "docs");
         let rows = |start, time, text| (start..start + 2).map(|id| {
             let id = EntityId::Integer(id);
             StoredEvent {
                 position: None,
                 origin: Some(rtdb_types::EventOrigin([time as u8; 32])),
-                commit_position: if keyed { time as u32 } else { 0 },
-                entity_key: keyed.then(|| id.handle_bytes().into()),
+                commit_position: 0,
+                entity_key: None,
                 iid: test_iid(&table, &id),
                 system_from: Timestamp(time),
                 valid_time: Interval::ALL,
@@ -2281,7 +1980,6 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
             }
         }).enumerate().map(|(offset, mut event)| {
             event.position = Some(EventPosition { transaction: rtdb_types::TxId(time), ordinal: offset as u64 });
-            if keyed { event.commit_position += offset as u32; }
             event
         }).collect::<Vec<_>>();
         let first = rows(0, 1, false);
@@ -2292,13 +1990,13 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
                 .append(&write(&first), Timestamp(1)).unwrap()
                 .append(&write(&second), Timestamp(2)).unwrap();
             let pages = live.block_pages(&memory).unwrap();
-            assert_eq!(pages.sources.is_some(), !layout_changes && !keyed && !recency);
+            assert_eq!(pages.sources.is_some(), !layout_changes && !recency);
             let actual = pages.copy(&[3, 0, 2]).unwrap();
             let selected = vec![second[1].clone(), first[0].clone(), second[0].clone()];
             let expected = IndexBatch::copy_events_with_put_schema(&selected, live.column_types(), &memory).unwrap();
             assert_eq!(&pages.schema, expected.arrow().schema_ref());
             assert_eq!(actual.batch(), expected.arrow());
-            if layout_changes || keyed {
+            if layout_changes {
                 assert!(pages.copy_relayout(&[3, 0, 2]).unwrap().is_some());
             }
             let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
@@ -2347,23 +2045,6 @@ fn block_relayout_remaps_legacy_operation_tags_without_reordering_nested_values(
     assert_eq!(bytes(output.batch()), bytes(expected.arrow()));
 }
 
-#[cfg(test)]
-#[test]
-fn empty_topology_block_declares_commit_positions_under_its_schema_reservation() {
-    let memory = MemoryBudget::new(16 << 10);
-    let table = rtdb_types::OwnedRelation::world_clock_table("owner");
-    let live = LiveTable::new(table, TrieConfig::default());
-    let pages = live.block_pages(&memory).unwrap();
-    let names = pages.schema.fields().iter().map(|field| field.name().as_str()).collect::<Vec<_>>();
-    assert_eq!(names, ["_iid", "_system_from", "_valid_from", "_valid_to", "op", "_commit_position"]);
-    let DataType::Union(legs, UnionMode::Dense) = pages.schema.field(4).data_type() else { panic!("Expected a dense operation union"); };
-    assert_eq!(legs.iter().map(|(id, field)| (id, field.name().as_str())).collect::<Vec<_>>(),
-        [(0, "delete"), (1, "erase")]);
-    assert_eq!(pages.schema.field(5), &rtdb_format::data::commit_position_field());
-    assert!(pages._schema_reservation.is_some());
-    drop(pages);
-    assert_eq!(memory.used_bytes(), 0);
-}
 
 #[cfg(test)]
 #[test]
@@ -3050,106 +2731,7 @@ mod chunk_tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 
-    #[test]
-    fn direct_replay_distinguishes_original_effects_from_regenerated_writes() {
-        let state = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
-        let mut transaction = TransactionBuffer::new(state.snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
-        transaction.retain_archived_owned_positions(vec![1, 3]).unwrap();
-        let facts = rtdb_types::OwnedRelation::new("facts").unwrap().table("owner");
-        let support = rtdb_types::OwnedRelation::new("support").unwrap().table("owner");
-        let id = EntityId::String("one".into());
-        let event = || StoredEvent {
-            position: None, origin: None, commit_position: 0,
-            entity_key: Some(id.handle_bytes().into()), iid: test_iid(&facts, &id),
-            system_from: key.system_time, valid_time: Interval::ALL,
-            operation: StoredOperation::Delete, recency: None,
-        };
 
-        assert!(transaction.append_to(&facts, event()).is_err());
-        assert!(transaction.begin_direct_archive_effect(facts.clone(), 2).is_err());
-        transaction.begin_direct_archive_effect(support.clone(), 0).unwrap();
-        assert!(transaction.append_to(&facts, event()).is_err());
-        assert_eq!(transaction.append_to(&support, event()).unwrap(), None);
-        assert!(transaction.append_to(&support, event()).is_err());
-        transaction.finish_direct_archive_effect().unwrap();
-
-        transaction.begin_direct_archive_effect(facts.clone(), 1).unwrap();
-        assert!(transaction.finish_direct_archive_effect().is_err());
-        transaction.begin_direct_archive_effect(facts.clone(), 1).unwrap();
-        assert_eq!(transaction.append_to(&facts, event()).unwrap(), NonZeroU32::new(1));
-        transaction.finish_direct_archive_effect().unwrap();
-        assert!(transaction.begin_direct_archive_effect(facts.clone(), 1).is_err());
-        assert!(transaction.require_archived_positions_consumed().is_err());
-
-        transaction.begin_direct_archive_effect(facts.clone(), 3).unwrap();
-        assert_eq!(transaction.append_to(&facts, event()).unwrap(), NonZeroU32::new(3));
-        transaction.finish_direct_archive_effect().unwrap();
-        let staged = transaction.stage().unwrap();
-        let ordinal = |table: &TableRef, row| {
-            staged.tables()[table].batch().unwrap().header(row).unwrap().commit_position
-        };
-        assert_eq!([ordinal(&facts, 0), ordinal(&facts, 1), ordinal(&support, 0)], [1, 3, 0]);
-    }
-
-    #[test]
-    fn archive_world_effects_claim_their_own_positions_without_advancing_root_effects() {
-        let memory = MemoryBudget::new(1 << 24);
-        let state = crate::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(1) };
-        let mut transaction = TransactionBuffer::new(state.snapshot(), key, memory).unwrap();
-        transaction.retain_archived_owned_positions(vec![3, 4, 6, 7]).unwrap();
-        let table = rtdb_types::OwnedRelation::new("locations").unwrap().table("owner");
-        let id = EntityId::String("place".into());
-        let row = RecordBatch::try_from_iter([
-            ("_id", Arc::new(arrow_array::StringArray::from(vec!["place"])) as arrow_array::ArrayRef),
-            ("location", Arc::new(arrow_array::BinaryArray::from_iter_values([b"location"]))),
-        ]).unwrap();
-        let header = EventHeader { position: None, commit_position: 0, iid: test_iid(&table, &id), system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put };
-        let overlay = rtdb_types::OwnedRelation::new("locations").unwrap()
-            .in_world(Iid([1; 16])).unwrap().table("owner");
-        let shadow = || StoredEvent { position: None,
-            origin: None,
-            commit_position: 0, entity_key: Some(id.handle_bytes().into()), iid: test_iid(&table, &id),
-            system_from: key.system_time, valid_time: Interval::ALL,
-            operation: StoredOperation::Put(StructFields::from([("_id".into(), id.as_value())])),
-            recency: None,
-        };
-        let copied = NonZeroU32::new(6).unwrap();
-        transaction.append_archived_world_effect(&overlay, shadow(), copied).unwrap();
-        assert!(transaction.append_archived_world_effect(&overlay, shadow(), copied).is_err());
-        let omitted = NonZeroU32::new(4).unwrap();
-        transaction.omit_archived_world_effect(omitted).unwrap();
-        assert!(transaction.omit_archived_world_effect(omitted).is_err());
-        transaction.append_unpositioned_replay(&overlay, shadow()).unwrap();
-        transaction.begin_direct_archive_effect(table.clone(), 3).unwrap();
-        let put = transaction.append_owned_put(
-            &table, Arc::new(StructArray::from(row)), header, &id.handle_bytes(), None,
-        ).unwrap();
-        transaction.finish_direct_archive_effect().unwrap();
-        transaction.begin_direct_archive_effect(table.clone(), 7).unwrap();
-        let delete = transaction.append_to(&table, StoredEvent { position: None,
-            origin: None,
-            commit_position: 0, entity_key: Some(id.handle_bytes().into()), iid: test_iid(&table, &id),
-            system_from: key.system_time, valid_time: Interval::ALL,
-            operation: StoredOperation::Delete, recency: None,
-        }).unwrap();
-        transaction.finish_direct_archive_effect().unwrap();
-        assert_eq!(put, NonZeroU32::new(3));
-        assert_eq!(delete, NonZeroU32::new(7));
-        let staged = transaction.stage().unwrap();
-        let rebuilt = staged.tables()[&overlay].batch().unwrap();
-        let mut positions = (0..rebuilt.len())
-            .map(|row| rebuilt.view().read_event(row).unwrap().header().commit_position)
-            .collect::<Vec<_>>();
-        positions.sort_unstable();
-        assert_eq!(positions, [0, 6]);
-        let batch = staged.tables()[&table].batch().unwrap();
-        let first = batch.view().read_event(0).unwrap();
-        let second = batch.view().read_event(1).unwrap();
-        assert_eq!((first.header().commit_position, first.header().op), (3, EventOp::Put));
-        assert_eq!((second.header().commit_position, second.header().op), (7, EventOp::Delete));
-    }
 
     #[test]
     fn a_transaction_segment_holds_the_tables_writes_so_far_and_is_the_one_the_snapshot_reads() {

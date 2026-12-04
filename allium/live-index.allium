@@ -32,18 +32,6 @@
 --   A committed SQL declaration retains its original column types through replica replay and checkpoints separately from the types inferred from row events.
 --   Applying a zero-row table delta retains its schema in the table and leaves the row relation and trie at their existing prefix.
 --   Indexing an append reads its new IIDs from the incoming batch and resolves earlier IIDs against the existing relation.
---   A positioned owned append returns the ordinal it stored in the event header for use by the resolver's change log.
---   Rebuilding an unpositioned archive event leaves the original ordinal inventory available to positioned effects.
---   A copied world effect consumes its explicit original ordinal independently of the Root effect sequence.
---   A world omission consumes its original ordinal and is retained beside the archive receipt.
---   A resolved archive replay accounts for every original ordinal exactly once, as a stored effect or a retained omission.
---   The owned relation's routing inventory reads the applied data, change-log and purge event frontiers under the same snapshot.
---   An adopted Root baseline stages one virgin data and log pair under the accepting transaction while preserving the copied rows' original positions and times.
---   The admitting transaction controls when the populated successor becomes visible and the baseline contributes to its ordinary cumulative table and log counts.
---   A relation is exhausted when its data and purge frontiers are zero and its serving trie inventory is empty.
---   A feed is exhausted when the relation is exhausted and its change log also has a zero frontier and no serving tries.
---   A nested retained world stores an ordered, bounded prefix of original parent registrations and selected cuts in its own world record.
---   The resolver compares every inherited link and the appended parent edge with the accepted predecessor before it can publish the child.
 --   Live append checks canonical IIDs against each put's active Arrow identity leg under one verification reservation.
 --   A permanent logical fact close orders one marker and its hold policy at its own publication and one queue item per admitted route without a row, slot or earlier marker read.
 --   The canonical policy includes the immutable audit identity and its destruction audience when supplied.
@@ -81,12 +69,6 @@
 --   Native resolving snapshots reuse the immutable index segment of each staged write until its read-back.
 --   Nothing else may read staged rows.
 --
--- A hosted Proposal landing prepares private immutable table segments from its complete admitted footprint at the offered clock.
--- The source record seals this generation with the exact footprint and its installed predecessor transaction, block and catalog cut.
--- The resolver drains earlier writes and admits the generation only at that predecessor, clock and placed witness scope.
--- The normal replica read-back installs the generation, Proposal drop, receipt and admitted task controls in a single live value.
--- The selected refusal has only its attempt and receipt effects and leaves the Root publication and Proposal in place.
--- The application and refusal each carry the original attempt marker in the selected generation at its assigned event position and system revision.
 
 -- Pipelining — resolve, append, read back, apply:
 --   A LEADER applies its own writes to the durable live tables only once it has read them BACK off its own replica log, at its own term.
@@ -511,7 +493,6 @@ rule LogPut {
     -- The put preserves the table's explicitly declared columns when the document omits them.
     -- Reading an omitted column in the row yields null.
     -- Compatible governed writes stage the selected Arrow fields after each ordered check.
-    -- World registration and lifetime floor writes stage Arrow catalog records in the same transaction as their effects.
     when: LogPut(table_tx, iid, valid_time, doc)
 
     requires: table_tx.transaction.status = active

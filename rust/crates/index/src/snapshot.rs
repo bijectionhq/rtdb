@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::{Any, TypeId};
 
-use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, OwnedRelation, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
+use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
 use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableCatalog, TableEntry, TrieCatalog, absent_type};
 
@@ -80,16 +80,6 @@ impl VisibleState {
             || self.layered.contains_key(table)
     }
 
-    fn require_virgin_adoption(&self, write: &StagedWrite) -> Result<()> {
-        for (table, effect) in write.tables() {
-            if effect.is_adopted_history()
-                && (self.contains_table(table) || self.trie_catalog.iter_tries(table).next().is_some())
-            {
-                return Err(Anomaly::incorrect("rtdb.index/adoption-destination", "Adopted history requires a virgin destination"));
-            }
-        }
-        Ok(())
-    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -114,27 +104,7 @@ struct ReadHolds {
     certified: Option<Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
 }
 
-/// Routing coordinates carried by the captured catalog and its applied event
-/// inventories. A query may lower the system cap, so these physical counts
-/// are upper bounds at a lowered cut. Zero still proves positive exhaustion.
-#[derive(Clone, Copy, Debug)]
-pub struct OwnedRoutingInventory {
-    pub data_events: i64,
-    pub log_events: i64,
-    pub mask_events: i64,
-    has_data_tries: bool,
-    has_log_tries: bool,
-}
 
-impl OwnedRoutingInventory {
-    pub fn data_exhausted(self) -> bool {
-        self.data_events == 0 && self.mask_events == 0 && !self.has_data_tries
-    }
-
-    pub fn log_exhausted(self) -> bool {
-        self.data_exhausted() && self.log_events == 0 && !self.has_log_tries
-    }
-}
 
 impl Snapshot {
     pub fn new(trie_catalog: Arc<TrieCatalog>, table_catalog: Arc<TableCatalog>, live: Arc<LiveIndex>, lineage_keys: LineageKeys) -> Self {
@@ -389,19 +359,6 @@ impl Snapshot {
         })
     }
 
-    /// Capture one admitted physical relation. Live resolution, compaction
-    /// and replay all contribute through the same relation event frontiers.
-    pub fn owned_routing_inventory(&self, owner: &str, relation: &OwnedRelation) -> Result<OwnedRoutingInventory> {
-        let data = relation.table(owner);
-        let db_log = relation.change_log(owner)?;
-        Ok(OwnedRoutingInventory {
-            data_events: self.relation_event_frontier(&data)?,
-            log_events: self.relation_event_frontier(&db_log)?,
-            mask_events: self.relation_event_frontier(&relation.purge_table(owner))?,
-            has_data_tries: self.visible.trie_catalog.has_current_tries(&data),
-            has_log_tries: self.visible.trie_catalog.has_current_tries(&db_log),
-        })
-    }
 
     /// Newer delta segments precede older ones, preserving operation order at equal system times.
     pub fn segments(&self, table: &TableRef) -> Vec<Arc<LiveTable>> { self.iter_segments(table).cloned().collect() }
@@ -452,9 +409,6 @@ impl Snapshot {
         })?;
         Ok(next)
     }
-    pub(crate) fn require_virgin_adoption(&self, write: &StagedWrite) -> Result<()> {
-        self.visible.require_virgin_adoption(write)
-    }
 
     /// This snapshot with `write`, a committed transaction's, applied to its durable live index, where a flush cut
     /// finds and freezes it; [`Self::with_staged`] only layers a decided write over the durable head.
@@ -467,7 +421,6 @@ impl Snapshot {
             if write.predecessor() != visible.basis {
                 return Err(Anomaly::incorrect("rtdb.index/overlay-order", "A committed write does not follow the snapshot basis"));
             }
-            visible.require_virgin_adoption(write)?;
             visible.durable = Arc::new(visible.durable.apply(write)?);
             if write.registers_tables(&visible.table_catalog) {
                 visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
@@ -487,7 +440,6 @@ impl Snapshot {
                 if write.predecessor() != visible.basis {
                     return Err(Anomaly::incorrect("rtdb.index/overlay-order", "Staged overlay does not follow the snapshot basis"));
                 }
-                visible.require_virgin_adoption(write)?;
                 for (table, segment) in write.staged_segments()? {
                     visible.layered.entry(table.clone()).or_default().push(Arc::clone(segment));
                 }
@@ -531,26 +483,6 @@ fn the_store_key_index_refuses_iids_derived_from_its_id() {
     assert!(snapshot.id_iids(&crate::store::store_table()).is_ok());
 }
 
-#[cfg(test)]
-mod owned_routing_tests {
-    use super::OwnedRoutingInventory;
-
-    #[test]
-    fn an_empty_inventory_has_no_data_log_tries_or_masks() {
-        let empty = OwnedRoutingInventory {
-            data_events: 0,
-            log_events: 0,
-            mask_events: 0,
-            has_data_tries: false,
-            has_log_tries: false,
-        };
-        assert!(empty.log_exhausted());
-        assert!(!(OwnedRoutingInventory { mask_events: 1, ..empty }).data_exhausted());
-        assert!(!(OwnedRoutingInventory { has_data_tries: true, ..empty }).data_exhausted());
-        assert!(!(OwnedRoutingInventory { has_log_tries: true, ..empty }).log_exhausted());
-        assert!(!(OwnedRoutingInventory { log_events: 1, ..empty }).log_exhausted());
-    }
-}
 
 #[test]
 fn column_types_are_joined_again_under_another_table_catalog() {

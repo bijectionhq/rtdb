@@ -144,17 +144,6 @@ fn put(node: &Node, id: i64, value: i64) -> TxOp {
     TxOp::PutDocs { table: TableRef::new("public", "docs"), documents: Documents::new(vec![StructFields::from([("_id".into(), Value::I64(id)), ("value".into(), Value::I64(value))])], node.memory()).unwrap(), valid_from: None, valid_to: None }
 }
 
-#[tokio::test]
-async fn hosted_source_barrier_requires_an_authoritative_multi_writer() {
-    let placed = placed().await;
-    let node = &placed.node;
-    let mut reader = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let token = reader.state().cancellation().child_token();
-    let statement = rtdb_sql::parse_control("SHOW rtdb_hosted_source_barrier", &Default::default()).unwrap().unwrap();
-    let Err(error) = reader.execute_control(&statement, &[], &token).await else { panic!("standalone node certified a hosted history"); };
-    assert_eq!(error.code, "rtdb.node/hosted-source-unavailable");
-    placed.stop().await;
-}
 
 #[tokio::test]
 async fn read_transaction_pinned_before_ingestion_keeps_the_empty_head() {

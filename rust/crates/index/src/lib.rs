@@ -28,7 +28,7 @@ pub use lineage_erasures::{ErasedIids, LineageErasures, MissingPage, RevokedVers
 pub use live::{DEFINITION_ORDINAL, holds_definitions, BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRowLineage, LiveRowProof, LiveTable, LocatedRows, PreparedSearchDelta, RowSource, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;
-pub use snapshot::{OwnedRoutingInventory, Snapshot};
+pub use snapshot::Snapshot;
 pub use trie_catalog::{CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieState};
 pub use derived::{StagedDerived, publish_derived_file, publish_derived_run, retire_derived};
 pub use catalog::DerivedPublisher;

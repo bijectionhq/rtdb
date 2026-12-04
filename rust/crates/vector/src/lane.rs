@@ -28,16 +28,14 @@ struct Builder(ArtefactDatabase);
 impl Builder {
     /// The definitions in force in the partition's head, read through the read law, so that a definition naming an
     /// erased entity is not read.
-    async fn read_definitions(&self, partition: &PartitionValue, cancellation: &CancellationToken) -> Result<[Definitions; 3]> {
+    async fn read_definitions(&self, partition: &PartitionValue, cancellation: &CancellationToken) -> Result<[Definitions; 2]> {
         let database = &self.0;
         let read = DatabaseSnapshot::new(vec![partition.read(partition.snapshot())?], Arc::clone(&database.storage));
         let sql = definition::definitions_in(&database.name, read.clone(),
             Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
-        let owned = definition::owned_definitions_in(&database.name, read.clone(),
-            Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
         let native = definition::native_definitions_in(&database.name, read,
             Arc::clone(&database.memory), (database.clock)(), cancellation).await?;
-        Ok([sql, owned, native])
+        Ok([sql, native])
     }
 }
 

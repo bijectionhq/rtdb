@@ -161,7 +161,7 @@ impl ControlStatement {
     pub fn requires_read_transaction(&self) -> bool {
         matches!(self, Self::ShowTransactionIsolationLevel)
             || matches!(self, Self::Show { name } if [
-                "snapshot_token", "clock_time", "timezone", "rtdb_hosted_source_owner",
+                "snapshot_token", "clock_time", "timezone",
             ].contains(&name.as_str()))
     }
 }

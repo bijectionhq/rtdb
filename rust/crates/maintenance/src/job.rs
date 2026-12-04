@@ -268,19 +268,12 @@ fn table_jobs(
     tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, mask: Option<&EraseMask>, horizon: Option<Timestamp>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
-    let horizon = horizon.filter(|_| horizon_applies(tries.table()));
     let mut jobs = masked_jobs(tries, base, revoked, mask, fold)?;
     for job in &mut jobs {
         job.horizon = horizon.filter(|_| job.inputs.len() == tries.files().len());
         job.narrow_custody(tries.revocations().iter().map(|revocation| *revocation.group()));
     }
     Ok(jobs)
-}
-
-/// Positioned history, owned event data and world topology keep every version: their reads do not resolve by system
-/// time alone.
-fn horizon_applies(table: &TableRef) -> bool {
-    !TableRef::owned_schema(&table.schema) && !table.is_owned_event_data() && !table.is_owned_world_topology()
 }
 
 fn masked_jobs(

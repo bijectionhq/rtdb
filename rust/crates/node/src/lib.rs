@@ -34,24 +34,12 @@ pub use rtdb_db::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows};
 pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
 #[cfg(any(test, feature = "testing"))]
 pub use multi_serving::cell::TestCell;
-pub use rtdb_tx::{ArchivedWorldConstraints, AssertionFenceClaim, AssertionFenceWorldWinner, HostedControlWrite, WorldConstraintArchive};
-pub use node::{OwnedPathReader, OwnedRowReader};
 pub use node::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
-pub use node::{OwnedStorageUsage, ExpiryCandidate, ExpiryCandidatePage, OwnedIdentityArrowPage, OwnedIdentityPage, OwnedIdentityPageOutput, OwnedReplayWorld, OwnedValidHistory, OwnedVersion, OwnedVersionOrder, OwnedVersionPage, OwnedVersionRequest};
-pub use node::{TypedExpiryCandidate, TypedExpiryCandidatePage};
-pub use node::{AppliedOwnedPoint, AppliedReadConfirmation, AppliedReadFloor};
-pub use node::{AssertionFenceStatus, CurrentAssertionFamilyRead, OriginalAssertionFamilyReader, RetiredOriginalFamilyRead, RetiredOriginalFamilySource, RootCatalogRead};
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
 #[cfg(feature = "search")]
-pub use rtdb_search::{
-    HeldTextCorpus, TextShadows, OwnedRankQuery, OwnedSearchBatch, OwnedSearchPage, owned_ranked as rank_owned_cut,
-    owned_ranked_overlay_batch as rank_owned_overlay_batch, owned_ranked_with_overlay as rank_owned_overlay_cut,
-    owned_search_analyzer, owned_text_column,
-};
-#[cfg(feature = "search")]
 pub use rtdb_search::nearest;
-pub use node::{ChangeEdgeOrder, OwnedChangeEdge, archived_changes_at_cut, archived_path_touch_at_cut, archived_versions_at_cut, HeldSpatialNearest, HeldSpatialProbe, HeldSpatialRange, IDEMPOTENCY_KEY_PARAMETER, REPLICA_BEHIND, NativeSession, Node, NodeDriver, NodeServices, OwnedChangeCommit, OwnedChangePage, OwnedForkCut, OwnedMergedChanges, OwnedPublicationLookup, OwnedRelationChanges, OWNED_MERGED_CHANGE_RELATIONS, OwnedRangeWitness, OwnedReadSession, OwnedRootPublication, OwnedRootSection, OwnedWorldAcceptedCut, OwnedWorldEffect, OwnedWorldFork, OwnedWorldObservations, OwnedWorldRegistrationOutcome, OwnedWorldWitness, OwnedWorldSection, OwnedWorldShadowRead, OwnedWorldVersionRead, OwnedWorldWrite, WorldClockRequest};
+pub use node::{IDEMPOTENCY_KEY_PARAMETER, REPLICA_BEHIND, NativeSession, Node, NodeDriver, NodeServices};
 
 mod statement;
 pub use statement::{PreparedSql, ResultSignaturePolicy};

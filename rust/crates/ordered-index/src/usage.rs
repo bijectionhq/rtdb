@@ -4,42 +4,13 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_observe::CatalogRows;
 use rtdb_query::{OrderedIndexInventory, OrderedIndexStorage, QueryContext};
-use rtdb_types::{OwnedRelation, Result, TableRef};
+use rtdb_types::{Result, TableRef};
 
 use super::{
-    Definition, DefinitionSet, definition_allocation_overflow, definitions, format_error,
+    definition_allocation_overflow, definitions, format_error,
     maintenance::{open_index, source_frontier}, tree::Tree,
 };
 
-/// Totals only requested Root tables from the held owner's protected path catalog.
-pub async fn owned_file_bytes(
-    context: &Arc<QueryContext>,
-    database_name: &str,
-    owner: &str,
-    totals: &mut BTreeMap<TableRef, i64>,
-) -> Result<()> {
-    let database = context.catalog.database(database_name)?;
-    let [snapshot] = database.partitions() else {
-        return Err(format_error("Owned inventory requires exactly one held partition"));
-    };
-    let catalog = OwnedRelation::path_catalog(owner);
-    let Some(cursor) = rtdb_query::open_owned_path_catalog(Arc::clone(context), &catalog, None).await? else {
-        return Ok(());
-    };
-    let mut definitions = DefinitionSet::new(&context.memory)?;
-    super::read_definitions(cursor, &mut definitions).await?;
-    for definition in definitions.iter() {
-        if !catalog.owns_path_target(&definition.table) {
-            return Err(format_error("Owned path definition refers to another owner or an internal catalog"));
-        }
-        let Some(bytes) = totals.get_mut(&definition.table) else { continue; };
-        context.check_cancelled()?;
-        if let Some((_, size)) = checkpoint_file_bytes(context, &database.storage, snapshot, definition).await? {
-            *bytes = bytes.checked_add(size).ok_or_else(|| format_error("Ordered index file bytes overflow"))?;
-        }
-    }
-    Ok(())
-}
 
 async fn checkpoint_file_bytes(
     context: &QueryContext,

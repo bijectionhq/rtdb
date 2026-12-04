@@ -13,14 +13,13 @@ use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, Staged
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
 use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};
-use rtdb_fold::WorldShadow;
 use rtdb_types::AnomalyKind;
 use tokio_util::sync::CancellationToken;
 
 use super::{
     Definition, DefinitionSet, checkpoint, definitions, format_error,
     pack::{self, Chain, PackPages, PackSpan},
-    projection::{Changes, EventOrder, KeyLayout, RevisionRoots},
+    projection::{Changes, EventOrder, RevisionRoots},
     replay_coverage::{classify_replay_block, replay_complete},
     tree::{AddressRef, Root, Tree},
 };
@@ -76,11 +75,7 @@ impl OrderedIndexMaintenance {
             cancellation,
         )
         .await?;
-        let owned = super::owned_definitions(
-            &self.database, &read, &self.memory, now.into(), cancellation,
-        ).await?;
         let active: Vec<&Definition> = definitions.as_deref().into_iter()
-            .chain(owned.as_ref())
             .flat_map(DefinitionSet::iter)
             .collect();
         if let Some(basis) = snapshot.tx_basis() {
@@ -167,7 +162,7 @@ impl OrderedIndexMaintenance {
             .ok_or_else(incomplete_source)?;
         let tree = Tree::new(&self.storage, &pages, &self.memory, checkpoint.scope).await?;
         let sources = trie_sources(snapshot, &definition.table, tail)?;
-        let cuts = erase_cuts(&self.storage, &self.memory, &sources, &source_columns(definition), cancellation).await?;
+        let cuts = erase_cuts(&self.storage, &self.memory, &sources, definition.columns.as_slice(), cancellation).await?;
         if cuts.cuts.scope != 0 {
             return Ok(false);
         }
@@ -201,7 +196,7 @@ impl OrderedIndexMaintenance {
             return Ok(());
         }
         let sources = trie_sources(snapshot, &definition.table, &live)?;
-        let inputs = erase_cuts(&self.storage, &self.memory, &sources, &source_columns(definition), cancellation).await?;
+        let inputs = erase_cuts(&self.storage, &self.memory, &sources, definition.columns.as_slice(), cancellation).await?;
         let pages = PackPages::over(self.storage.object_store(), None);
         let scope = u64::try_from(through).map_err(format_error)? + 1;
         let tree = Tree::new(&self.storage, &pages, &self.memory, scope).await?;
@@ -302,17 +297,6 @@ pub(super) fn tail_after<'a>(catalog: &'a TrieCatalog, table: &TableRef, through
     Some(tail)
 }
 
-fn source_columns(definition: &Definition) -> Cow<'_, [String]> {
-    if matches!(KeyLayout::for_table(&definition.table), KeyLayout::World)
-        && !definition.columns.iter().any(|column| column == WorldShadow::FIELDS)
-    {
-        let mut columns = definition.columns.clone();
-        columns.push(WorldShadow::FIELDS.to_owned());
-        Cow::Owned(columns)
-    } else {
-        Cow::Borrowed(&definition.columns)
-    }
-}
 
 async fn read_flushed(
     storage: &BufferPool,
@@ -551,7 +535,7 @@ async fn flushed_changes(
     cancellation: &CancellationToken,
     cuts: Option<&ErasureCuts>,
 ) -> Result<(i64, Changes)> {
-    let columns = source_columns(definition);
+    let columns = definition.columns.as_slice();
     let add = |changes: &mut Changes, batch: EventBatch| {
         changes.add_batch(
             &batch,
@@ -559,7 +543,6 @@ async fn flushed_changes(
             &definition.columns,
             &tree.memory,
             cancellation,
-            KeyLayout::for_table(&definition.table),
             |header, address| cuts.is_none_or(|cuts| cuts.retains(header, address)),
         )
     };
@@ -595,7 +578,7 @@ async fn replay_flushed(
             let mut changes = Changes::default();
             for (batch, _page) in held.pages {
                 changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
-                    KeyLayout::for_table(&definition.table), |header, address| cuts.retains(header, address))?;
+                    |header, address| cuts.retains(header, address))?;
             }
             (held.rows, changes)
         } else {
@@ -622,19 +605,19 @@ async fn replay_merged(
     let mut changes = Changes::default();
     let mut rows = 0_i64;
     let mut decoded = decoded.map(Vec::into_iter);
-    let columns = source_columns(definition);
+    let columns = definition.columns.as_slice();
     for source in sources {
         let count = if let Some(decoded) = &mut decoded {
             let held = decoded.next().ok_or_else(incomplete_source)?;
             for (batch, _page) in held.pages {
                 changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
-                    KeyLayout::for_table(&definition.table), |header, address| cuts.retains(header, address))?;
+                    |header, address| cuts.retains(header, address))?;
             }
             held.rows
         } else {
             read_flushed(&tree.storage, &tree.memory, source, &columns, cancellation, |batch, _, _| {
                 changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
-                    KeyLayout::for_table(&definition.table), |header, address| cuts.retains(header, address))
+                    |header, address| cuts.retains(header, address))
             }).await?
         };
         rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
@@ -672,7 +655,7 @@ async fn tail_changes(
         for segment in snapshot.segments(&definition.table).iter().rev() {
             for (batch, skip) in segment.batches_from(0) {
                 changes.add_batch(batch.view(), skip, &definition.columns, &tree.memory, cancellation,
-                    KeyLayout::for_table(&definition.table), |_, _| true)?;
+                    |_, _| true)?;
             }
         }
         Ok((0, Arc::new(changes)))

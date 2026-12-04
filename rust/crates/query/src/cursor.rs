@@ -890,7 +890,6 @@ impl QueryCursor {
     /// Batch fields derived from this execution's pinned catalog, before any rows are read.
     /// The advertised result fields remain available through `schema`.
     pub fn runtime_schema(&self) -> &Schema { self.runtime_schema.schema() }
-    pub(crate) fn retained_runtime_schema(&self) -> Arc<RuntimeSchema> { Arc::clone(&self.runtime_schema) }
     pub fn cancel(&mut self) { self.context.cancellation.cancel(); self.finish_trace(); self.sample = None; }
     /// Encodes one batch before returning to the transport. The encoder must
     /// return detached wire data and must not retain the borrowed Arrow buffers.
@@ -916,51 +915,6 @@ impl QueryCursor {
         self.next_batch_with(&mut cached_column_batch).await
     }
 
-    #[doc(hidden)]
-    pub async fn next_spatial_probe_batch<P: Send>(
-        &mut self,
-        mut plan: impl FnMut(&ArrowField, SpatialProbeCells<'_>, &Arc<MemoryBudget>) -> Option<P> + Send,
-    ) -> Result<Option<(OwnedBatch, Option<SpatialProbeFallback<P>>)>> {
-        if !matches!(&self.input, Some(QueryInput::Columns(output)) if output.limit == usize::MAX && output.pending.is_none()) {
-            return Ok(self.next_batch().await?.map(|batch| (batch, None)));
-        }
-        let runtime = Arc::clone(&self.runtime_schema);
-        let mut fallback = None;
-        let batch = self.next_batch_with(&mut |schema, arrow, memory, input| {
-            let bytes = schema.len().checked_mul(std::mem::size_of::<(usize, P)>()).and_then(|bytes| bytes.checked_add(512));
-            let Some(charge) = bytes.and_then(|bytes| memory.reserve(bytes).ok()) else {
-                return cached_column_batch(schema, arrow, memory, input);
-            };
-            let mut replacements = Vec::with_capacity(schema.len());
-            for (index, field) in arrow.schema.fields().iter().enumerate() {
-                let cells = SpatialProbeCells { column: &input.columns[index], logical: &schema.fields()[index].data_type };
-                if let Some(plan) = plan(field, cells, memory) {
-                    replacements.push((index, plan));
-                }
-            }
-            if replacements.is_empty() {
-                drop(charge);
-                return cached_column_batch(schema, arrow, memory, input);
-            }
-            let skip = |index| replacements.binary_search_by_key(&index, |(index, _)| *index).is_ok();
-            let output = match (|| {
-                let deferred = ResultArrowSchema::new(schema, 0..schema.len(), &skip, memory)?;
-                emit_columns(schema, &deferred, memory, &input, &skip)
-            })() {
-                Err(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => {
-                    drop(replacements);
-                    drop(charge);
-                    return cached_column_batch(schema, arrow, memory, input);
-                }
-                result => result?,
-            };
-            fallback = Some(SpatialProbeFallback {
-                input, runtime: Arc::clone(&runtime), plans: replacements, _charge: charge,
-            });
-            Ok(output)
-        }).await?;
-        Ok(batch.map(|batch| (batch, fallback)))
-    }
 
     async fn next_batch_with(&mut self, emit: &mut EmitColumns<'_>) -> Result<Option<OwnedBatch>> {
         if let Err(error) = self.context.check_cancelled() { self.release_input(); self.record_error(); return Err(error); }
@@ -979,13 +933,6 @@ impl QueryCursor {
         };
         let result = retention.reading(async { pull.await.flatten().ok_or_else(cancelled)? }).await;
         let result = result.and_then(|batch| {
-            if let Some(id) = self.context.catalog.owned_identity() {
-                if let Some(page) = &batch {
-                    for row in 0..page.batch().num_rows() {
-                        crate::owned_row_revision(page.batch(), row, id, &self.context.memory)?;
-                    }
-                }
-            }
             self.context.catalog.check_view_lease()?;
             self.context.check_cancelled()?;
             Ok(batch)
@@ -1214,112 +1161,10 @@ fn emit_result_column<'a>(
     Ok((array, scratch, ResultArrayFunding::Copy))
 }
 
-#[doc(hidden)]
-pub struct SpatialProbeCells<'a> {
-    column: &'a crate::columnar::Column,
-    logical: &'a LogicalType,
-}
 
-impl<'a> SpatialProbeCells<'a> {
-    pub fn cell(&self, row: usize) -> Option<Option<(rtdb_columnar::ArrowCell<'a>, &'a LogicalType)>> {
-        match self.column.arrow_cell(row)? {
-            Some((array, field, logical, row)) => Some(Some((rtdb_columnar::ArrowCell { field, array, row }, logical?))),
-            None => Some(None),
-        }
-    }
 
-    pub fn layouts(&self) -> Option<impl Iterator<Item = (&'a dyn Array, &'a ArrowField, Option<&'a LogicalType>)>> {
-        use crate::columnar::Column;
-        let (single, selected) = match self.column {
-            Column::Arrow { array, field, logical } if self.logical.nullable() || !array.is_nullable() =>
-                (Some((array.as_ref(), field.as_ref(), logical.as_ref())), None),
-            Column::Selected(selected) if self.logical.nullable() => (None, Some(selected)),
-            _ => return None,
-        };
-        Some(single.into_iter().chain(selected.into_iter().flat_map(|selected| selected.source_layouts())))
-    }
 
-    pub fn preserves_layout(&self, array: &dyn Array, field: &ArrowField, logical: &LogicalType, target: &ArrowField) -> bool {
-        *logical != LogicalType::Nothing && rtdb_columnar::execution_type(logical) == *logical
-            && rtdb_columnar::from_field(field).is_ok_and(|actual| actual == *logical)
-            && array.data_type() == field.data_type()
-            && ((field.data_type() == target.data_type() && field.metadata() == target.metadata()
-                && (!field.is_nullable() || target.is_nullable())
-                && (logical == self.logical || matches!(self.logical, LogicalType::Maybe(inner) if logical == inner.as_ref())))
-                || matching_spatial_union_leg(target, self.logical, field, logical))
-    }
-}
 
-fn matching_spatial_union_leg(target: &ArrowField, logical: &LogicalType, source: &ArrowField, source_type: &LogicalType) -> bool {
-    let (DataType::Union(fields, arrow_schema::UnionMode::Dense), LogicalType::Union(legs)) = (target.data_type(), logical)
-    else { return false; };
-    let source_type = match source_type { LogicalType::Maybe(inner) => inner.as_ref(), other => other };
-    if !legs.contains(source_type) || source.is_nullable() { return false; }
-    let Ok(name) = rtdb_columnar::leg_name(source_type) else { return false; };
-    fields.iter().any(|(_, field)| {
-        *field.name() == name && field.data_type() == source.data_type() && field.metadata() == source.metadata()
-    })
-}
-
-#[doc(hidden)]
-pub struct SpatialProbeFallback<P> {
-    input: crate::columnar::ColumnBatch,
-    runtime: Arc<RuntimeSchema>,
-    plans: Vec<(usize, P)>,
-    _charge: Arc<MemoryReservation>,
-}
-
-impl<P> SpatialProbeFallback<P> {
-    pub fn plan(&self, index: usize) -> Option<(&P, SpatialProbeCells<'_>)> {
-        let (_, plan) = &self.plans[self.plans.binary_search_by_key(&index, |(index, _)| *index).ok()?];
-        let logical = &self.runtime.schema().fields()[index].data_type;
-        Some((plan, SpatialProbeCells { column: &self.input.columns[index], logical }))
-    }
-
-    /// Restores deferred columns for `rows` and gathers the other columns from the page returned with this fallback.
-    pub fn project_rows(&self, emitted: &OwnedBatch, indices: &[usize], rows: &[usize], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-        let schema = self.runtime.schema();
-        check_output_width(schema, &self.input)?;
-        if rows.is_empty() || rows.iter().any(|&row| row >= self.input.len) {
-            return Err(invalid("column-gather", "Row position is outside its source batch"));
-        }
-        let arrow = ResultArrowSchema::new(schema, indices.iter().copied(), &|_| false, memory)?;
-        let whole_page = rows.iter().copied().eq(0..self.input.len);
-        let selected = if whole_page {
-            None
-        } else {
-            let bytes = size_of_val(rows).checked_mul(2).and_then(|bytes| bytes.checked_add(size_of_val(indices)))
-                .ok_or_else(|| invalid("batch-size", "Output selection allocation bound overflow"))?;
-            let _positions = memory.reserve(bytes)?;
-            let picks = rows.iter().map(|&row| (0, row)).collect::<Vec<_>>();
-            let deferred = indices.iter().copied().filter(|&index| self.plan(index).is_some()).collect::<Vec<_>>();
-            Some(crate::columnar::ColumnBatch::take_rows_with_custody(&[&self.input], &picks, &deferred, true, memory)?)
-        };
-        let mut indices = indices.iter().copied();
-        let mut next_deferred = 0;
-        emit_result_page(&arrow, memory, rows.len(), |field, page| {
-            let index = indices.next().expect("Each probe field has an input column");
-            let (array, scratch, funding) = if self.plan(index).is_some() {
-                let (input, source) = if let Some(selected) = &selected {
-                    let source = next_deferred;
-                    next_deferred += 1;
-                    (selected, source)
-                } else { (&self.input, index) };
-                emit_result_column(input, source, &schema.fields()[index].data_type, field, !whole_page, memory)?
-            } else {
-                let array = emitted.batch().column(index);
-                if whole_page {
-                    let scratch = memory.reserve(512)?;
-                    (Arc::clone(array), scratch, ResultArrayFunding::Shared(emitted.reservation()))
-                } else {
-                    let (array, scratch) = crate::columnar::compact_arrow_rows(array.as_ref(), field, rows.iter().copied(), memory)?;
-                    (array, scratch, ResultArrayFunding::Copy)
-                }
-            };
-            retain_result_array(array, scratch, funding, page, &arrow.reservation)
-        })
-    }
-}
 enum ReportRows {
     Owned { rows: std::vec::IntoIter<Vec<Value>>, _reservation: Arc<MemoryReservation> },
     Plan { plan: Arc<crate::explain::ExplainPlan>, _reservation: Arc<MemoryReservation> },
@@ -1582,72 +1427,6 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn spatial_probe_restores_selected_rows_and_keeps_uncovered_read_errors() -> Result<()> {
-        use std::collections::BTreeMap;
-        use rtdb_types::{StructFields, Timestamp};
-
-        let memory = MemoryBudget::new(1 << 20);
-        let database = crate::DatabaseSnapshot {
-            partitions: Vec::new(),
-            storage: Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-        };
-        let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
-        let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(10), "UTC", crate::QueryOptions::default(),
-            &tokio_util::sync::CancellationToken::new())?;
-        let boolean = LogicalType::Scalar(ScalarType::Bool);
-        let wrap = |element| LogicalType::Struct(StructFields::from([("v2_value".into(), LogicalType::list(element))]));
-        let covered = wrap(boolean);
-        let bottom = wrap(LogicalType::Nothing);
-        let value = |item| Value::Struct(StructFields::from([("v2_value".into(), Value::list(vec![item]))]));
-        let expected = value(Value::Bool(true));
-        let schema = Schema::new([("c_fact", covered.clone().maybe()), ("evaluated", LogicalType::Scalar(ScalarType::I64))]
-            .into_iter().enumerate().map(|(index, (name, data_type))| rtdb_plan::Field {
-                id: rtdb_plan::ColumnId(index as u32), name: name.into(), qualifier: None,
-                qualified_only: false, unnamed: false, data_type,
-            }).collect())?;
-        let runtime = RuntimeSchema::fixed(&schema, &memory)?;
-        let open = |logical, cell| -> Result<QueryCursor> {
-            let field = to_field("c_fact", &logical)?;
-            let array = rtdb_columnar::build_array(&logical, &[cell])?;
-            let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![field])), vec![array]).unwrap();
-            let mut batch = crate::columnar::ColumnBatch::from_owned(OwnedBatch::new(batch, &memory)?)?;
-            batch.append_column(crate::columnar::Column::Values(vec![Value::I64(7)]), memory.reserve(1024)?, &memory)?;
-            let input = crate::columnar::single_batch(Some(batch), Arc::clone(&context));
-            Ok(QueryCursor {
-                schema: Arc::clone(&runtime), runtime_schema: Arc::clone(&runtime), result_arrow: None,
-                input: Some(QueryInput::Columns(ColumnOutput { input, limit: usize::MAX, pending: None })),
-                context: context.execution_child(), sample: None, trace: None, query_span: None, plan_reservation: None,
-            })
-        };
-        let plan = |target: &ArrowField, cells: SpatialProbeCells<'_>, _: &Arc<MemoryBudget>| {
-            cells.layouts()?.all(|(array, field, ty)| ty.is_some_and(|ty| cells.preserves_layout(array, field, ty, target)))
-                .then_some(())
-        };
-
-        let (page, deferred) = open(covered, expected.clone())?.next_spatial_probe_batch(plan).await?.unwrap();
-        assert_eq!(page.batch().column(0).data_type(), &DataType::Null);
-        let deferred = deferred.unwrap();
-        let (_, cells) = deferred.plan(0).unwrap();
-        let (cell, _) = cells.cell(0).unwrap().unwrap();
-        assert_eq!(rtdb_columnar::read_value(cell.field, cell.array, cell.row)?, expected);
-        let restored = deferred.project_rows(&page, &[1, 0], &[0, 0], &memory)?;
-        drop((page, deferred));
-        assert_eq!(restored.batch().num_rows(), 2);
-        assert_eq!(restored.batch().schema_ref().field(0).name(), "evaluated");
-        for row in 0..2 {
-            let read = |column| rtdb_columnar::read_value(restored.batch().schema_ref().field(column), restored.batch().column(column).as_ref(), row);
-            assert_eq!(read(0)?, Value::I64(7));
-            assert_eq!(read(1)?, expected);
-        }
-
-        let value = value(Value::Undefined);
-        let error = open(bottom.clone(), value.clone())?.next_batch().await.unwrap_err();
-        assert_eq!(error.code, "xtdb/zero-leg-read");
-        let error = open(bottom, value)?.next_spatial_probe_batch(plan).await.err().unwrap();
-        assert_eq!(error.code, "xtdb/zero-leg-read");
-        Ok(())
-    }
 
     #[test]
     fn query_output_relayouts_nested_union_children_without_copying_values() {

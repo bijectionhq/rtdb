@@ -18,10 +18,10 @@ message ReplicaLogMessage {
         // RTDB's fields are numbered from 1000; see log.proto.
         ArtefactsAdded artefacts_added = 1000;
         ArtefactsRemoved artefacts_removed = 1001;
-        TablesRetired tables_retired = 1002;
     }
 
-    reserved 10 to 12;
+    reserved 10 to 12, 1002;
+    reserved tables_retired;
 
     // The recorded leader term used for read-side fencing.
     int64 term_id = 7;
@@ -33,13 +33,6 @@ message ReplicaLogMessage {
 message TriesDeleted {
     string table_name = 1;
     repeated string trie_keys = 2;
-}
-
-// Published by the leader's trie GC once retired relations are past their retention: every
-// node supersedes each named table's tries with no successor at `as_of_micros`.
-message TablesRetired {
-    repeated string table_names = 1;
-    int64 as_of_micros = 2;
 }
 
 message ResolvedTx {

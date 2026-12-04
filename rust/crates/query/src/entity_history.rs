@@ -49,7 +49,7 @@ pub(crate) async fn table_point_rows_with_pages(
     request: &ScanRequest<'_>, keys: &BTreeSet<Iid>, pages: Option<&crate::scan::PointPages>,
 ) -> Result<Option<Vec<ResolvedSearchRow>>> {
     let table = &request.scan.table.name.table;
-    if table.is_owned_event_data() || rtdb_types::TableRef::owned_schema(&table.schema)
+    if rtdb_types::TableRef::retired_owned_schema(&table.schema)
         || !request.bounds.system_time.is_point() || !request.bounds.valid_time.is_point() {
         return Ok(None);
     }

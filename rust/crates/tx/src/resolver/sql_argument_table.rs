@@ -10,7 +10,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef};
 use crate::{SqlArguments, values::BoundArgumentRow};
 
 use super::{
-    HOSTED_CAPACITY_DECLARATIONS, OpenTransaction, check_table, execute, mutation_put_batches, overflow,
+    OpenTransaction, check_table, execute, mutation_put_batches, overflow,
     plain_scalar_field, scalar_mutation_put_field, with_put_iids,
 };
 
@@ -47,7 +47,6 @@ impl OpenTransaction<'_> {
             let (mutation, query, context, syntax) = self.plan_sql_mutation(sql, Some(first), &mut planned).map_err(at_argument)?;
             if let rtdb_sql::Mutation::Put { table, input } = &mutation
                 && table.database == self.context.database
-                && !(table.table.schema == "xt" && table.table.table == HOSTED_CAPACITY_DECLARATIONS)
                 && input.parameter_count() == page.batch().num_columns()
                 && let Some(maximum) = row_local_max_column(input)
                 && let Some(argument_column) = maximum.checked_add(1).map(ColumnId)

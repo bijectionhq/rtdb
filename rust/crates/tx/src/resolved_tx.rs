@@ -8,7 +8,6 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, Timestamp};
 
 use crate::{TransactionResult, overflow};
 use crate::control_order::staging_clock_upper;
-use crate::replica::uncovered;
 use crate::writer::WriterPublication;
 
 pub struct OwnedReplicaBody { body: ReplicaBody, _reservation: Arc<MemoryReservation>, _table_reservations: Vec<Arc<MemoryReservation>> }
@@ -126,14 +125,6 @@ impl ResolvedTx {
                     .map_err(|error| Anomaly::incorrect("rtdb.tx/declaration-schema", error.to_string()))?;
                 &declaration_page
             };
-            let history_page;
-            let page = if write.is_adopted_history() {
-                let mut metadata = page.schema_ref().metadata().clone();
-                metadata.insert(crate::replica::ADOPTED_HISTORY_METADATA.into(), "1".into());
-                history_page = page.clone().with_schema(Arc::new(page.schema_ref().as_ref().clone().with_metadata(metadata)))
-                    .map_err(|error| uncovered(error.to_string()))?;
-                &history_page
-            } else { page };
             let bytes = crate::ipc::encode(page.schema_ref(), [page], memory)?;
             let name = format!("{}/{}", table.schema, table.table);
             bound = bound.checked_add(name.capacity()).and_then(|bound| bound.checked_add(512)).ok_or_else(overflow)?;

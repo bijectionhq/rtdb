@@ -62,7 +62,18 @@ mod native {
         Ok(message.message)
     }
 
-    pub(in super::super) fn decode_replica_buf(bytes: impl Buf) -> Result<ReplicaFields> {
+    pub(in super::super) fn decode_replica_buf(bytes: impl Buf + Clone) -> Result<ReplicaFields> {
+        use prost::encoding::{DecodeContext, decode_key, skip_field};
+
+        let mut fields = bytes.clone();
+        let context = DecodeContext::default();
+        while fields.has_remaining() {
+            let (field, kind) = decode_key(&mut fields).map_err(|error| invalid(error.to_string()))?;
+            if field == 1002 {
+                return Err(invalid("Replica message carries the retired owned table retirement"));
+            }
+            skip_field(kind, field, &mut fields, context.clone()).map_err(|error| invalid(error.to_string()))?;
+        }
         let message =
             ReplicaLogMessage::decode(bytes).map_err(|error| invalid(error.to_string()))?;
         Ok((message.term_id, message.term_seq, message.message))

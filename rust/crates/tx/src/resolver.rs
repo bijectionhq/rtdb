@@ -1,8 +1,6 @@
 use rtdb_types::transit_value::AnomalyTransitContext;
-use rtdb_fold::OwnedRelationFold;
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -14,9 +12,8 @@ use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, OwnedRelation, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
 use rtdb_format::PlacedAttempt;
-use rtdb_types::{ROOT_ROW_CARRIERS, RootRowCarrier, SHARED_COLUMN_CARRIERS, SharedColumnCarrierPrefix};
 use tokio_util::sync::CancellationToken;
 
 use crate::bounded_retry::is_bounded_receipts_table;
@@ -26,7 +23,7 @@ use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, Res
 use crate::resolved_tx::{ResolvedInput, ResolvedTx};
 use crate::source_failure::{self, SourceFailure};
 use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
+use crate::values::{BoundArgumentRow, IngestMode, plain_scalar_field};
 use crate::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
 use crate::{
     ArrowDocumentWrite, ArrowDocuments, SubmitOptions, TransactionResult, TxOp, overflow,
@@ -34,21 +31,14 @@ use crate::{
     source::{Operation, SourceGuard, SourceTransaction, decode_arguments, is_reserved_write_schema, table_name},
 };
 
-mod hosted_control;
 mod mutation_plans;
 #[cfg(test)]
 use mutation_plans::MutationPlans;
-mod relation_adoption;
-pub(crate) mod prepared_landing;
-mod prepared_landing_basis;
-mod constraint_receipt;
 mod resolution_candidate;
 mod footprint_grant;
 mod footprint_grant_state;
+mod positioned_control;
 pub use footprint_grant_state::FootprintGrantOptions;
-mod owned_flight_decision;
-use owned_flight_decision::{PrimaryResult, Publish, select_publication, stage_marker};
-mod schedule_order;
 mod retry;
 mod retention;
 mod sql_argument_table;
@@ -56,29 +46,13 @@ mod sql_argument_table;
 mod writer_batch;
 pub use writer_batch::WriterBatch;
 pub use retention::installed_receipt_time;
-mod fixed_range;
-pub(crate) mod ordered_micros;
-mod replay_constraints;
-mod replay_worlds;
-mod replay_rank;
-mod erasure_admission;
 mod footprint;
-mod owned_capacity;
-use crate::hosted_control::HOSTED_CAPACITY_DECLARATIONS;
-use owned_capacity::OwnedCapacityChanges;
-mod owned_unique;
-mod positioned_control;
-use owned_unique::OwnedUniqueChanges;
-mod world_constraints;
-pub use world_constraints::{ArchivedWorldConstraints, AssertionFenceClaim, AssertionFenceWorldWinner, PreparedFamilyDerivative, WorldConstraintArchive};
 
 pub const IDEMPOTENCY_GUARD_RESULT: &str = "rtdb/idempotency-guard";
 
 pub trait TransactionAuthorization: Send + Sync {
     /// Rejects an absent principal or a principal without the reference superuser authority.
     fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()>;
-    /// Identifies the configured principal entitled to order hosted control effects.
-    fn is_hosted_control_owner(&self, _principal: &str) -> bool { false }
 }
 
 #[derive(Clone)]
@@ -87,14 +61,11 @@ pub struct ResolveContext {
     pub decision_clock: Option<Arc<dyn crate::DecisionClock>>,
     pub write_event_origins: bool,
     pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
-    pub world_constraints: Option<Arc<dyn WorldConstraintArchive>>,
     pub database: String,
     pub storage: Arc<BufferPool>,
     pub memory: Arc<MemoryBudget>,
     pub query_options: QueryOptions,
     pub scan_accelerators: Arc<[Arc<dyn rtdb_query::ScanAccelerator>]>,
-    /// The side index a spatial readiness check asks; without one, no spatial path is ready.
-    pub path_extension: Option<Arc<dyn rtdb_query::PathExtension>>,
     pub cancellation: CancellationToken,
     pub default_tz: String,
     pub authorization: Arc<dyn TransactionAuthorization>,
@@ -404,7 +375,7 @@ impl Resolving<'_> {
         tx.write_result(&result, None, Some(position), Some(log_time), receipt_time)?;
         if let Some(attempt) = attempt {
             if !fenced { tx.retire_placed_outcomes(clock).await?; }
-            tx.write_attempt_outcome(attempt, &result, log_time, Default::default(), Vec::new(), false)?;
+            tx.write_attempt_outcome(attempt, &result, log_time)?;
         }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
         let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, &context.memory, context.write_event_origins)?;
@@ -452,7 +423,7 @@ impl Resolving<'_> {
             None
         };
         let refused_retry = probe.as_ref().is_some_and(|(_, _, receipt)| receipt.is_err());
-        let has_owned_operations = request.operations.iter().any(Operation::is_owned);
+        let has_source_controls = request.operations.iter().any(Operation::requires_source_order);
         let supplied_time = if refused_retry { Ok(None) } else { self.supplied_time(request.options.system_time, log_time, tx_id(at)?)? };
         let system_time = match supplied_time.as_ref().ok().copied().flatten() {
             Some(assigned) => assigned,
@@ -465,13 +436,13 @@ impl Resolving<'_> {
         };
         context.check_cancelled()?;
         let slot = request.operations.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedClockSlot { slot }) => Some(*slot),
+            Operation::Public(TxOp::FundedClockSlot { slot }) => Some(*slot),
             _ => None,
         });
         let slot_time = slot.map(|slot| {
             let mut count = 0;
             request.operations.retain(|operation| {
-                let is_slot = matches!(operation, Operation::Public(TxOp::OwnedClockSlot { .. }));
+                let is_slot = matches!(operation, Operation::Public(TxOp::FundedClockSlot { .. }));
                 count += usize::from(is_slot);
                 !is_slot
             });
@@ -479,16 +450,14 @@ impl Resolving<'_> {
                 || request.idempotency_key().is_some() || attempt.is_none()
                 || attempt.map(PlacedAttempt::scope) != context.owned_witness_scope
                 || !request.operations.iter().any(|operation| matches!(operation,
-                    Operation::Public(TxOp::OwnedDeadline { .. })))
+                    Operation::Public(TxOp::FundedDeadline { .. })))
             {
                 return Err(Anomaly::incorrect("rtdb.owned/invalid-clock-slot", "A clock slot requires a fresh placed transaction with a deadline"));
             }
-            if slot.funded && (request.prepared_landing.is_some()
-                || !request.operations.iter().any(|operation| matches!(operation,
-                    Operation::Public(TxOp::OwnedDeadline { recheck_at_staging: true, log_before: Some(cutoff), .. })
-                        if slot.reading.0.checked_add(1_000_000).is_some_and(|end| cutoff.before().0 <= end)
-                )))
-            {
+            if !slot.funded || !request.operations.iter().any(|operation| matches!(operation,
+                Operation::Public(TxOp::FundedDeadline { recheck_at_staging: true, log_before: Some(cutoff), .. })
+                    if slot.reading.0.checked_add(1_000_000).is_some_and(|end| cutoff.before().0 <= end)
+            )) {
                 return Err(Anomaly::incorrect("rtdb.owned/invalid-clock-slot", "A funded clock slot requires its guarded window"));
             }
             let observed = decision.ok_or_else(|| Anomaly::incorrect(
@@ -503,17 +472,6 @@ impl Resolving<'_> {
         };
         let slot_reading = slot_time.as_ref().ok().copied().flatten();
         let terms_time = slot_reading.unwrap_or(key.system_time);
-        let acceptance_relative = Timestamp(crate::system_time::acceptance_relative_time(
-            slot_reading.map(|reading| reading.0), decision.map(|sample| sample.instant.0), log_time.0,
-        ));
-        let placed_periods = request.guard.is_none() && request.idempotency_key().is_none()
-            && attempt.map(PlacedAttempt::scope) == context.owned_witness_scope;
-        let placement = if supplied_time.is_ok() && slot_time.is_ok() {
-            request.place_owned_periods(acceptance_relative, placed_periods)
-                .and_then(|()| request.place_proposal_keys(terms_time, placed_periods))
-        } else {
-            Ok(())
-        };
         let mut tx = OpenTransaction::new(base.clone(), key, &request.options, context)?;
         tx.plans = Some(Arc::clone(self.plans));
         tx.terms_time = terms_time;
@@ -537,63 +495,30 @@ impl Resolving<'_> {
             Ok(retry::ReceiptWrite::Bounded(receipt)) => (None, Some(receipt), None),
             Err(error) => (None, None, Some(error)),
         };
-        let plan = constraint_receipt::split(
-            &request.operations,
-            attempt.is_some() && request.guard.is_none() && request.idempotency_key().is_none(),
-        );
-        let (primary, refusal, plan_error) = match plan {
-            Ok((primary, refusal)) => (primary, refusal, None),
-            Err(error) => (request.operations.as_slice(), &[][..], Some(error)),
-        };
-        let staging_deadline = primary.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedDeadline { until, recheck_at_staging: true, log_before }) => Some((*until, *log_before)),
+        let operations = request.operations.as_slice();
+        let staging_deadline = operations.iter().find_map(|operation| match operation {
+            Operation::Public(TxOp::FundedDeadline { until, recheck_at_staging: true, log_before }) => Some((*until, *log_before)),
             _ => None,
         });
-        let mut constraint_failed = false;
-        let mut prepared_writes = None;
-        let mut settled = false;
         let mut failed_op = None;
-        let outcome = if let Some(error) = retry_error.or(supplied_time.err()).or(slot_time.err()).or(placement.err()).or(plan_error) {
+        let mut outcome = if let Some(error) = retry_error.or(supplied_time.err()).or(slot_time.err()) {
             Err(error)
-        } else if has_owned_operations && matches!(request.guard, Some(SourceGuard::Bounded(_))) {
+        } else if has_source_controls && matches!(request.guard, Some(SourceGuard::Bounded(_))) {
             Err(Anomaly::incorrect("rtdb/idempotency-owned-scope", "Bounded application retry metadata is supported on ordinary transactions"))
-        } else if has_owned_operations
-            && !request.operations.iter().all(Operation::is_owned)
-        {
-            Err(Anomaly::incorrect("rtdb.owned/mixed-transaction", "Owned and ordinary writes require separate transactions"))
         } else if staging_deadline.is_some() && (attempt.is_none() || attempt.map(PlacedAttempt::scope) != context.owned_witness_scope
             || request.guard.is_some() || request.idempotency_key().is_some()) {
             Err(Anomaly::incorrect("rtdb.owned/staging-deadline", "A staging deadline requires a fresh placed source attempt"))
-        } else if let Some(generation) = request.prepared_landing.take() {
-            if request.guard.is_some() || request.options.user_metadata.is_some() || request.options.system_time.is_some() {
-                return Err(Anomaly::fault("rtdb.owned/prepared-generation", "A prepared generation carried unsupported transaction options").into());
-            }
-            if primary.iter().any(|operation| matches!(operation,
-                Operation::Public(TxOp::OwnedDeadline { until, .. }) if !crate::system_time::owned_deadline_is_live(tx.decision_time().0, until.0)
-            )) {
-                Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/expired", "Owned transaction reached its deadline before ordering"))
-            } else {
-                generation.choose(
-                    &base, key, slot, primary, refusal, attempt.map(PlacedAttempt::scope),
-                    request.options.user.as_deref(), context,
-                )
-                .map(|(writes, refused)| {
-                    prepared_writes = Some(writes);
-                    settled = refused;
-                })
-            }
-        } else if prepared_landing::is_landing(primary) {
-            Err(Anomaly::incorrect("rtdb.owned/prepared-generation-required", "Proposal landing requires a prepared generation"))
         } else if let Some(replay) = replay && let Err(error) = tx.check_replay_marker(replay, receipt_time).await {
             Err(error)
         } else {
-            let mut outcome = Ok(());
-            if has_owned_operations && outcome.is_ok() {
-                outcome = tx.check_owned_preconditions(primary, attempt.map(PlacedAttempt::scope), slot.is_some()).await;
-            }
-            for (index, operation) in primary.iter().enumerate().take_while(|_| outcome.is_ok()) {
+            let mut outcome = if has_source_controls {
+                tx.check_source_controls(operations, attempt.map(PlacedAttempt::scope)).await
+            } else {
+                Ok(())
+            };
+            for (index, operation) in operations.iter().enumerate().take_while(|_| outcome.is_ok()) {
                 context.check_cancelled()?;
-                if let Err(error) = validate_document_operation(operation, request.options.user.as_deref()) {
+                if let Err(error) = validate_document_operation(operation) {
                     outcome = Err(error);
                     break;
                 }
@@ -624,55 +549,22 @@ impl Resolving<'_> {
                     break;
                 }
             }
-            let evaluated = has_owned_operations && outcome.is_ok();
-            if evaluated {
-                outcome = tx.finish_owned_effects(primary).await;
-            } else if outcome.is_ok() {
-                outcome = tx.finish_owned_capacity().await;
-            }
-            constraint_failed = evaluated && outcome.as_ref().err().is_some_and(constraint_receipt::may_settle);
-            if outcome.is_ok() {
-                outcome = tx.write_owned_changes().await;
-            }
-            if outcome.is_ok() {
-                outcome = tx.buffer.require_archived_positions_consumed();
-            }
             outcome.and_then(|()| match (replay, classic_receipt) {
                 (Some(replay), _) => tx.write_replay_marker(replay),
                 (None, Some((id, digest))) => tx.put_receipt(&id, &digest, receipt_time),
                 (None, None) => Ok(()),
             })
         };
-        let primary_result = match outcome {
-            Ok(()) => PrimaryResult::Staged(()),
-            Err(error) if constraint_failed => PrimaryResult::Constraint(error),
-            Err(error) => PrimaryResult::Failed(error),
-        };
-        let mut outcome = match select_publication(primary_result, (!refusal.is_empty()).then_some(refusal)) {
-            Publish::Primary(()) => Ok(()),
-            Publish::Abort(error) => Err(error),
-            Publish::StageRefusal(refusal) => {
-                drop(tx);
-                tx = OpenTransaction::new(base.clone(), key, &request.options, context)?;
-                tx.terms_time = terms_time;
-                tx.attempt.clock_slot = slot;
-                tx.decision = decision;
-                tx.trace_parent = span.as_ref().map(|span| span.context());
-                let result = tx.apply_selected_refusal(primary, refusal, attempt.map(PlacedAttempt::scope)).await;
-                settled = result.is_ok();
-                result
-            }
-        };
-        let ss8_debit = primary.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedFootprintGrant(crate::OwnedFootprintGrantOp::DebitOnConflict {
+        let ss8_debit = operations.iter().find_map(|operation| match operation {
+            Operation::Public(TxOp::FootprintGrant(crate::FootprintGrantOp::DebitOnConflict {
                 work_key,
                 work_age,
                 limit,
             })) => Some((work_key.as_str(), *work_age, *limit)),
             _ => None,
         });
-        let ss8_carried = primary.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedFootprintGrant(crate::OwnedFootprintGrantOp::CarryGrant {
+        let ss8_carried = operations.iter().find_map(|operation| match operation {
+            Operation::Public(TxOp::FootprintGrant(crate::FootprintGrantOp::CarryGrant {
                 work_key,
                 writer_attempt,
                 ..
@@ -683,11 +575,10 @@ impl Resolving<'_> {
             let written_tables: BTreeSet<String> = tx
                 .buffer
                 .pending_tables()
-                .chain(prepared_writes.iter().flat_map(|write| write.tables().keys()))
                 .filter(|table| !footprint_grant_state::is_ss8_system_table(table))
                 .map(|table| format!("{}.{}", table.schema, table.table))
                 .collect();
-            let writer_kind = if has_owned_operations {
+            let writer_kind = if has_source_controls {
                 footprint_grant::WriterKind::Flight
             } else {
                 footprint_grant::WriterKind::Sql
@@ -701,9 +592,9 @@ impl Resolving<'_> {
                 }
             }
         }
-        let candidate = resolution_candidate::resolve_candidate(tx, prepared_writes, outcome);
-        let (mut tx, prepared_writes, result) = match candidate {
-            Ok((original, writes)) => (original, writes, TransactionResult::Committed { tx_key: key }),
+        let candidate = resolution_candidate::resolve_candidate(tx, None::<StagedWrite>, outcome);
+        let (mut tx, result) = match candidate {
+            Ok((original, _)) => (original, TransactionResult::Committed { tx_key: key }),
             Err(error) if error.is_caller_error() => {
                 if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
                 let mut tx = OpenTransaction::new(base.clone(), key, &request.options, context)?;
@@ -712,7 +603,7 @@ impl Resolving<'_> {
                     tx_key: key,
                     error: Some(crate::RetainedAnomaly::new(error, &context.memory)?),
                 };
-                (tx, None, result)
+                (tx, result)
             }
             Err(error) => return Err(SourceFailure { error, operation: failed_op }),
         };
@@ -723,11 +614,10 @@ impl Resolving<'_> {
             tx.record_ss8_occ_debit(work_key, work_age, limit).await?;
         }
         if let Some(receipt) = bounded_receipt { tx.write_bounded_receipt(receipt, receipt_time)?; }
-        if !has_owned_operations { tx.retire_expired_receipts(clock).await?; }
+        if !has_source_controls { tx.retire_expired_receipts(clock).await?; }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
-        let selected = if settled { refusal } else { primary };
         if result.committed() { tx.attempt.clock_slot = slot; }
-        let mut resolved = tx.finish_source(result, input, log_time, clock, selected, prepared_writes).await?;
+        let mut resolved = tx.finish_source(result, input, log_time, clock).await?;
         if resolved.result().committed() && let Some((until, log_before)) = staging_deadline
             && let Err(error) = resolved.prepare_inline_replica(writer.as_ref(), until, log_before, &context.memory)
         {
@@ -737,7 +627,7 @@ impl Resolving<'_> {
             let mut tx = OpenTransaction::new(base, key, &request.options, context)?;
             tx.decision = decision;
             let result = TransactionResult::Aborted { tx_key: key, error: Some(crate::RetainedAnomaly::new(error, &context.memory)?) };
-            resolved = tx.finish_source(result, input, log_time, clock, &[], None).await?;
+            resolved = tx.finish_source(result, input, log_time, clock).await?;
         }
         context.check_cancelled()?;
         Ok((resolved, receipt_time))
@@ -821,60 +711,8 @@ impl Resolving<'_> {
     }
 }
 
-fn independent_world_observations(operations: &[Operation], publishing: &BTreeSet<Iid>) -> BTreeSet<Iid> {
-    operations.iter().filter_map(|operation| match operation {
-        Operation::Public(TxOp::OwnedCheckWorldPurge { relation, .. }) => relation.world(),
-        Operation::Public(TxOp::OwnedCheckWorldScope { clock: Some(clock), .. }) => Some(clock.world),
-        _ => None,
-    }).filter(|world| !publishing.contains(world)).collect()
-}
-
-#[cfg(test)]
-#[test]
-fn batch_observers_exclude_the_publishing_world_and_include_clock_only_worlds() -> Result<()> {
-    let writer = Iid([1; 16]);
-    let clock_only = Iid([2; 16]);
-    let scope = rtdb_format::PlacedAttemptScope::new("held-batch-observations", 1)?;
-    let guarded = rtdb_types::OwnedRelation::new("facts")?.in_world(writer)?;
-    let operations = [
-        Operation::Public(TxOp::OwnedCheckWorldPurge {
-            relation: guarded, pin: writer, frontier: 0, local_frontier: None,
-        }),
-        Operation::Public(TxOp::OwnedCheckWorldScope {
-            scope,
-            clock: Some(rtdb_fold::WorldClockLimit { world: clock_only, pin: clock_only, before: Timestamp(7) }),
-        }),
-    ];
-    assert_eq!(independent_world_observations(&operations, &BTreeSet::from([writer])),
-        BTreeSet::from([clock_only]));
-    Ok(())
-}
-
-struct FixedRangeSide {
-    id: EntityId,
-    valid_at: Timestamp,
-    before: Value,
-    after: Value,
-}
-
-#[derive(Default)]
-struct PendingOwnedChanges {
-    bytes: usize,
-    erased: bool,
-    touches: Vec<Value>,
-    fixed_sides: Option<Vec<(i64, FixedRangeSide)>>,
-    fixed_bytes: usize,
-    reservations: Vec<Arc<MemoryReservation>>,
-}
-
 pub struct OpenTransaction<'a> {
     buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext, trace_parent: Option<rtdb_observe::SpanContext>,
-    unique_changes: OwnedUniqueChanges,
-    capacity_changes: OwnedCapacityChanges,
-    footprint: footprint::Footprint,
-    owned_changes: BTreeMap<String, PendingOwnedChanges>,
-    hosted_replay: Option<crate::hosted_control::HostedReplay>,
-    erasures: erasure_admission::ErasureAdmission,
     attempt: footprint::Attempt,
     decision: Option<crate::DecisionObservation>,
     terms_time: Timestamp,
@@ -922,7 +760,7 @@ impl<'a> OpenTransaction<'a> {
 
     fn with_buffer(buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
-        Self { buffer, options, context, trace_parent: None, unique_changes: OwnedUniqueChanges::default(), capacity_changes: OwnedCapacityChanges::default(), footprint: Default::default(), owned_changes: BTreeMap::new(), hosted_replay: None, erasures: Default::default(), attempt: Default::default(), decision: None, terms_time, plans: None }
+        Self { buffer, options, context, trace_parent: None, attempt: Default::default(), decision: None, terms_time, plans: None }
     }
     pub fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
@@ -939,49 +777,15 @@ impl<'a> OpenTransaction<'a> {
 
     async fn finish_source(
         mut self, result: TransactionResult, input: ResolvedInput, log_time: Timestamp,
-        clock: retention::RetentionClock, selected: &[Operation], prepared: Option<StagedWrite>,
+        clock: retention::RetentionClock,
     ) -> Result<ResolvedTx> {
         let options = self.options;
         self.write_result(&result, options.user_metadata.as_ref(), Some(input.position()), Some(log_time), clock.time)?;
         if let ResolvedInput::Placed(attempt) = input {
-            let controls = selected.iter().filter_map(|operation| match operation {
-                Operation::Public(TxOp::HostedControl(control)) if result.committed() && !control.is_check() => Some(control.name()),
-                _ => None,
-            }).collect();
-            let worlds = if result.committed() { crate::replica::worlds::source_inventory(selected)? } else { Vec::new() };
             self.retire_placed_outcomes(clock).await?;
-            let archive_replay = result.committed() && self.hosted_replay.is_some();
-            self.write_attempt_outcome(attempt, &result, clock.time, controls, worlds, archive_replay)?;
+            self.write_attempt_outcome(attempt, &result, clock.time)?;
         }
-        let lineage_keys = self.buffer.lineage_keys().clone();
-        let mut writes = self.buffer.stage()?;
-        if let Some(prepared) = prepared {
-            writes.install_prepared_generation(prepared, &self.context.memory)?;
-        }
-        if let Some(replay) = self.hosted_replay.as_ref().filter(|_| result.committed()) {
-            crate::hosted_control::replay_rank::verify(
-                replay.rank(), writes.tables(), result.tx_key(), &self.context.memory, &lineage_keys,
-            )?;
-        }
-        ResolvedTx::new(writes, result, input, None, &self.context.memory, self.context.write_event_origins)
-    }
-
-    async fn finish_owned_effects(&mut self, operations: &[Operation]) -> Result<()> {
-        self.finish_owned_unique().await?;
-        self.finish_owned_capacity().await?;
-        if let Some(replay) = &self.hosted_replay {
-            replay.require_constraints_matched()?;
-            replay.require_expiries_matched()?;
-            self.erasures.require_replay_rank_spent()?;
-        }
-        self.check_final_constraints(operations).await?;
-        self.check_spatial_readiness(operations).await
-    }
-
-    /// Constraint checks interpret mutations at their authored valid time.
-    /// Held replay retains that time while ordering new system revisions.
-    fn owned_constraint_present(&self) -> Timestamp {
-        self.hosted_replay.as_ref().map_or(self.tx_key().system_time, |replay| replay.source_time())
+        ResolvedTx::new(self.buffer.stage()?, result, input, None, &self.context.memory, self.context.write_event_origins)
     }
 
     pub fn snapshot(&self) -> Result<Snapshot> { self.buffer.snapshot() }
@@ -1009,7 +813,7 @@ impl<'a> OpenTransaction<'a> {
         if iids.len() == 0 { return Ok(()); }
         let system_from = self.tx_key().system_time;
         let mut checked_rows = 0;
-        if !table.is_owned_event_data() && let Ok(valid_time) = Interval::new(system_from, Timestamp::MAX)
+        if let Ok(valid_time) = Interval::new(system_from, Timestamp::MAX)
             && check_writer_table(table).is_ok()
         {
             let iids = iids.clone().map(|iid| {
@@ -1104,25 +908,14 @@ impl<'a> OpenTransaction<'a> {
 
     fn write_attempt_outcome(
         &mut self, attempt: PlacedAttempt, result: &TransactionResult, log_time: Timestamp,
-        controls: std::collections::BTreeSet<&str>, worlds: Vec<Value>, archive_replay: bool,
     ) -> Result<()> {
         let key = self.tx_key();
-        let mut document = StructFields::from([
+        let document = StructFields::from([
             ("_id".into(), Value::Utf8(attempt.outcome_key())),
             ("committed".into(), Value::Bool(result.committed())),
             ("tx_id".into(), Value::I64(key.tx_id.0)),
             ("tx_system_time".into(), time_value(key.system_time)),
         ]);
-        if !controls.is_empty() {
-            document.insert(crate::hosted_control::CONTROL_TABLES.into(),
-                Value::list(controls.into_iter().map(|name| Value::Utf8(name.into())).collect()));
-        }
-        if !worlds.is_empty() {
-            document.insert(crate::replica::worlds::WORLD_EFFECTS.into(), Value::list(worlds));
-        }
-        if archive_replay {
-            document.insert(crate::hosted_control::RESOLVED_ARCHIVE_REPLAY.into(), Value::Bool(true));
-        }
         let expires = Timestamp(log_time.0.saturating_add(RECEIPT_WINDOW_MICROS));
         self.buffer.put(TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE), document, interval(log_time, expires)?)
     }
@@ -1165,7 +958,7 @@ impl<'a> OpenTransaction<'a> {
             },
             Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
                 if table.database != self.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
-                if TableRef::owned_schema(&table.table.schema) { check_table(&table.table)?; }
+                if TableRef::retired_owned_schema(&table.table.schema) { check_table(&table.table)?; }
                 check_search_index_name(&name)?;
                 if if_not_exists && self.index_exists("search_indexes", &name).await? { return Ok(()); }
                 let document = rtdb_types::StructFields::from([
@@ -1258,13 +1051,6 @@ impl<'a> OpenTransaction<'a> {
         };
         let table = table.ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-table", "Mutation has no target"))?;
         if table.database != self.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
-        if matches!(kind, MutationKind::Put)
-            && table.table.schema == "xt" && table.table.table == HOSTED_CAPACITY_DECLARATIONS
-        {
-            let writer = self.hosted_capacity_writer().await?;
-            let cursor = execute(input, context, arguments, syntax).await?;
-            return self.stage_hosted_capacity_declarations(cursor, writer).await;
-        }
         check_table(&table.table)?;
         let mut cursor = match query {
             Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
@@ -1343,19 +1129,6 @@ impl<'a> OpenTransaction<'a> {
     }
 
     async fn apply(&mut self, operation: &Operation) -> Result<()> {
-        let direct = if let (Some(replay), Some(relation)) =
-            (&mut self.hosted_replay, operation.direct_archive_relation())
-        {
-            let position = replay.take_direct_effect()?;
-            if position == 0 && matches!(operation, Operation::Public(TxOp::OwnedReplayResidue { .. })) {
-                return Err(replay_period_unavailable());
-            }
-            let owner = self.options.user.as_deref().ok_or_else(no_owned_principal)?;
-            self.buffer.begin_direct_archive_effect(relation.table(owner), position)?;
-            true
-        } else {
-            false
-        };
         let span = match operation {
             Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
             Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
@@ -1365,11 +1138,7 @@ impl<'a> OpenTransaction<'a> {
         self.trace_parent = span.as_ref().map(|span| span.context()).or(parent);
         let result = rtdb_types::boxed_with(&mut *self, |this| this.apply_inner(operation)).await;
         self.trace_parent = parent;
-        result?;
-        if direct {
-            self.buffer.finish_direct_archive_effect()?;
-        }
-        Ok(())
+        result
     }
     async fn apply_inner(&mut self, operation: &Operation) -> Result<()> {
         self.context.check_cancelled()?;
@@ -1391,94 +1160,14 @@ impl<'a> OpenTransaction<'a> {
                 ArrowDocumentWrite::Insert => self.put_arrow_documents(table, documents, *valid_from, *valid_to, true).await,
                 ArrowDocumentWrite::Patch => self.patch_arrow_documents(table, documents, *valid_from, *valid_to).await,
             },
-            Operation::Public(TxOp::OwnedDeclareRelation { relation, schema }) =>
-                self.declare_owned_relation(relation, schema).await,
-            Operation::Public(TxOp::OwnedDeclareFixedRange { relation, rule }) => self.declare_fixed_range(relation, rule).await,
-            Operation::Public(TxOp::OwnedDeclareCapacity { relation, column, prefix_bytes, cap, when }) =>
-                self.declare_owned_capacity(relation, column, *prefix_bytes, *cap, when).await,
-            Operation::Public(TxOp::OwnedDeclareUniquePath { relation, name, column }) =>
-                self.declare_owned_unique_path(relation, name, column).await,
-            Operation::Public(TxOp::OwnedDeclarePath { relation, name, columns }) =>
-                self.declare_owned_path(relation, name, columns, OwnedPathKind::Ordered).await,
-            Operation::Public(TxOp::OwnedDropSpatialPath { relation, name }) =>
-                self.drop_owned_spatial_path(relation, name).await,
-            Operation::Public(TxOp::OwnedAdoptRelation { source, destination, retain_micros }) =>
-                self.adopt_owned_relation(source, destination, *retain_micros).await,
-            Operation::Public(TxOp::OwnedRetireRelation { relation, retain_micros }) =>
-                self.retire_owned_relation(relation, *retain_micros).await,
-            Operation::Public(TxOp::OwnedDeclareSpatialPath { relation, name, columns }) =>
-                self.declare_owned_path(relation, name, columns, OwnedPathKind::Spatial(rtdb_types::SpatialGeometryEncoding::TaggedWkb)).await,
-            Operation::Public(TxOp::OwnedDeclareEncodedSpatialPath { relation, name, columns, encoding }) =>
-                self.declare_owned_path(relation, name, columns, OwnedPathKind::Spatial(*encoding)).await,
-            Operation::Public(TxOp::OwnedDeclareSearchPath { relation, name, column, analyzer }) =>
-                self.declare_owned_path(relation, name, std::slice::from_ref(column), OwnedPathKind::Search(*analyzer)).await,
-            Operation::Public(TxOp::OwnedDeclareVectorPath { relation, name, column, dimensions, recall }) =>
-                self.declare_owned_vector_path(relation, name, column, *dimensions, *recall).await,
-            Operation::Public(TxOp::HostedConstraintRefusal) => {
-                Err(Anomaly::incorrect("rtdb.hosted/constraint-receipt", "Unexpected refusal boundary"))
-            }
-            Operation::Public(TxOp::HostedControl(control)) => {
-                let transient_replay = self.hosted_replay.as_ref()
-                    .is_some_and(|replay| replay.is_transient_replay_control(control));
-                if !control_order::writes_hosted_control(control.is_check(), transient_replay) {
-                    return Ok(());
-                }
-                if let Some(documents) = control.arrow_replacement() {
-                    return self.put_arrow_documents(&control.table(), documents, Some(Timestamp(0)), Some(Timestamp::MAX), false).await;
-                }
-                if let Some(replacement) = control.replacement() {
-                    let valid = interval(Timestamp(0), Timestamp::MAX)?;
-                    self.buffer.put(control.table(), replacement.clone(), valid)?;
+            Operation::Public(TxOp::FundedControl(control)) => {
+                if let Some(document) = control.replacement() {
+                    self.buffer.put(control.table(), document.clone(), interval(Timestamp(0), Timestamp::MAX)?)?;
                 }
                 Ok(())
             }
-            Operation::Public(TxOp::OwnedForkWorld { record, previous, sibling, attempt, fingerprint, root, .. }) => {
-                self.reserve_owned_attempt(attempt, *fingerprint).await?;
-                let documents = crate::Documents::new(vec![record.clone()], &self.context.memory)?;
-                let relation = rtdb_types::OwnedRelation::world_catalog();
-                if matches!(root, crate::OwnedForkRoot::WritesAdvance | crate::OwnedForkRoot::WritesRenewal | crate::OwnedForkRoot::ProposalHold | crate::OwnedForkRoot::ProposalShorten) {
-                    // The ordered preconditions compared the exact original
-                    // registration and its lease on the base snapshot.
-                    let owner = self.options.user.as_deref().ok_or_else(no_owned_principal)?;
-                    self.put_documents(&relation.table(owner), &documents, Some(Timestamp::MIN), Some(Timestamp::MAX),
-                        DocumentWrite::Owned { relation: &relation, owner, create_only: false }).await?;
-                } else {
-                    self.write_owned(&relation, &documents, None, None, previous.is_none() || sibling.is_some()).await?;
-                }
-                if matches!(*root, crate::OwnedForkRoot::Writes | crate::OwnedForkRoot::WritesAdvance | crate::OwnedForkRoot::WritesRenewal | crate::OwnedForkRoot::WritesSibling | crate::OwnedForkRoot::ProposalWrites | crate::OwnedForkRoot::ProposalHold | crate::OwnedForkRoot::ProposalShorten) {
-                    self.publish_owned_root_head().await?;
-                }
-                Ok(())
-            }
-            Operation::Public(TxOp::OwnedPublishRoot { attempt, fingerprint }) => {
-                self.reserve_owned_attempt(attempt, *fingerprint).await?;
-                self.publish_owned_root_head().await
-            }
-            Operation::Public(TxOp::OwnedPublishWorld { world, parent_pin, attempt, fingerprint, expected, advance_to, drop_world, settlement_pin, land_root, delete_root }) => {
-                self.publish_owned_world(*world, *parent_pin, attempt, *fingerprint, *expected, *advance_to, *drop_world, *settlement_pin).await?;
-                if delete_root.is_some() || land_root.is_some() { self.publish_owned_root_head().await?; }
-                Ok(())
-            },
-            Operation::Public(TxOp::OwnedRequireSpatialPath { .. }) => Ok(()),
-            Operation::Public(TxOp::OwnedDeadline { .. } | TxOp::OwnedClockSlot { .. } | TxOp::OwnedCheckWorldScope { .. } | TxOp::OwnedCheckWorldPurge { .. } | TxOp::OwnedCheckRange { .. } | TxOp::OwnedCheckCapacity { .. } | TxOp::OwnedCheck { .. }) => Ok(()),
-            Operation::Public(TxOp::OwnedFootprintGrant(op)) => self.apply_ss8_grant_op(op).await,
-            Operation::Public(TxOp::OwnedReplayResidue { relation, id, origin, valid }) =>
-                self.replay_owned_residue(relation, id, *origin, *valid).await,
-            Operation::Public(TxOp::OwnedErase { relation, id }) =>
-                self.erase_owned(relation, id, rtdb_fold::OwnedChangeKind::Erase).await,
-            Operation::Public(TxOp::OwnedSweepExpired { relation, id, created, expiry, .. }) =>
-                self.sweep_owned_expiry(relation, id, *created, *expiry).await,
-            Operation::Public(TxOp::OwnedDelete { relation, id, valid_from, valid_to }) =>
-                self.delete_owned(relation, id, *valid_from, *valid_to).await,
-            Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only, valid_from, valid_to }) =>
-                self.write_owned_arrow(relation, documents, *valid_from, *valid_to, *create_only).await,
-            Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from, valid_to }) =>
-                self.write_owned(relation, documents, *valid_from, *valid_to, true).await,
-            Operation::Public(TxOp::OwnedRelativePeriod { .. }) => Err(Anomaly::incorrect(
-                "rtdb.owned/validity-policy", "The Root period must be placed before staging",
-            )),
-            Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from, valid_to }) =>
-                self.write_owned(relation, documents, *valid_from, *valid_to, false).await,
+            Operation::Public(TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. } | TxOp::CheckDurableRange { .. }) => Ok(()),
+            Operation::Public(TxOp::FootprintGrant(op)) => self.apply_ss8_grant_op(op).await,
             Operation::Public(TxOp::InsertDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Insert).await,
             Operation::Public(TxOp::PutDocs { table, documents, valid_from, valid_to }) => self.put_documents(table, documents, *valid_from, *valid_to, DocumentWrite::Put).await,
             Operation::Public(TxOp::DeleteDocs { table, ids, valid_from, valid_to }) => {
@@ -1572,1604 +1261,6 @@ impl<'a> OpenTransaction<'a> {
         let mutation = rtdb_sql::prepare_patch(table, input, temporal, &context.catalog)?;
         Box::pin(self.execute_mutation(mutation, None, context, arguments, None)).await
     }
-    async fn declare_owned_relation(&mut self, relation: &rtdb_types::OwnedRelation, schema: &rtdb_fold::OwnedSchema) -> Result<()> {
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if relation.world().is_some() || relation.is_world_catalog() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
-        require_root_carrier_schema(relation, Some(schema))?;
-        let conflict = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/relation-exists",
-            "The owned relation already has a different declaration or inferred data");
-        let existing = self.read_owned_schema(owner, relation).await?;
-        if let Some((existing, _)) = &existing {
-            if existing == schema { return Ok(()); }
-            if !existing.is_v2() || !schema.is_v2() { return Err(conflict()); }
-        }
-        let snapshot = self.snapshot()?;
-        let widened;
-        let _widening;
-        let schema = if let Some((existing, _)) = &existing {
-            _widening = self.context.memory.reserve((existing.retained_bytes() + schema.retained_bytes()) * 8 + 4096)?;
-            widened = existing.widened(schema)?.ok_or_else(conflict)?;
-            if *existing == widened { return Ok(()); }
-            self.check_widened_paths(&snapshot, owner, relation, existing, &widened).await?;
-            &widened
-        } else {
-            schema
-        };
-        if existing.is_none() && snapshot.contains_table(&relation.table(owner)) {
-            return Err(conflict());
-        }
-        if let Some(duration) = schema.lifetime_micros().filter(|_| existing.is_none()) {
-            if !relation.is_root_data() || snapshot.contains_table(&relation.unique_table(owner))
-                || snapshot.contains_table(&relation.capacity_table(owner))
-            {
-                return Err(lifetime_uncovered());
-            }
-            let floor = rtdb_fold::OwnedLifetimeFloor::at(duration, self.tx_key().system_time)?;
-            self.put_owned_lifetime_floor(owner, relation, floor)?;
-        }
-        self.check_capacity_schema(snapshot.clone(), owner, relation, schema).await?;
-        self.check_unique_schema(snapshot, owner, relation, schema).await?;
-        let _encoded = self.context.memory.reserve(schema.retained_bytes() * 8 + 4096)?;
-        let document = StructFields::from([
-            ("_id".into(), Value::Utf8(relation.name().into())),
-            ("schema".into(), Value::Binary(schema.to_json()?)),
-        ]);
-        self.buffer.put(rtdb_types::OwnedRelation::relation_catalog(owner), document, Interval::ALL)
-    }
-
-    async fn check_widened_paths(
-        &self, snapshot: &Snapshot, owner: &str, relation: &rtdb_types::OwnedRelation,
-        before: &rtdb_fold::OwnedSchema, after: &rtdb_fold::OwnedSchema,
-    ) -> Result<()> {
-        let target = relation.table(owner);
-        let conflict = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/relation-exists",
-            "The owned declaration would change an installed path column");
-        for catalog in [rtdb_types::OwnedRelation::path_catalog(owner), rtdb_types::OwnedRelation::search_catalog(owner), rtdb_types::OwnedRelation::spatial_catalog(owner), rtdb_types::OwnedRelation::vector_catalog(owner)] {
-            if !snapshot.contains_table(&catalog) { continue; }
-            let context = self.context.query_context(snapshot.clone(), self.tx_key().system_time,
-                &self.options.default_tz, self.trace_parent)?.with_accelerators(Arc::from([]));
-            let Some(mut paths) = rtdb_query::open_owned_path_catalog(context, &catalog, None).await? else { continue; };
-            while let Some(batch) = paths.next_batch().await? {
-                let batch = batch.batch();
-                for row in 0..batch.num_rows() {
-                    let cell = |name| ArrowCell::named(batch, name, row);
-                    if cell("schema_name").and_then(ArrowCell::utf8) != Some(target.schema.as_str())
-                        || cell("table_name").and_then(ArrowCell::utf8) != Some(target.table.as_str())
-                    { continue; }
-                    let columns = cell("columns").and_then(ArrowCell::list).ok_or_else(conflict)?;
-                    for name in columns {
-                        let name = name.utf8().ok_or_else(conflict)?;
-                        let column_type = |schema: &rtdb_fold::OwnedSchema| if catalog.is_owned_search_catalog() {
-                            schema.search_column_logical_type(name)
-                        } else {
-                            schema.path_column_logical_type(name)
-                        };
-                        if column_type(before) != column_type(after) {
-                            return Err(conflict());
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    async fn read_owned_schema(&self, owner: &str, relation: &rtdb_types::OwnedRelation) -> Result<Option<(rtdb_fold::OwnedSchema, Arc<MemoryReservation>)>> {
-        let snapshot = self.snapshot()?;
-        if !snapshot.contains_table(&rtdb_types::OwnedRelation::relation_catalog(owner)) {
-            return Ok(None);
-        }
-        let context = self.context.query_context(snapshot, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?
-            .with_accelerators(Arc::from([]));
-        rtdb_query::read_owned_relation_schema(context, owner, relation).await
-    }
-
-    async fn drop_owned_spatial_path(
-        &mut self, relation: &rtdb_types::OwnedRelation, path: &rtdb_types::OwnedRelation,
-    ) -> Result<()> {
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if relation.world().is_some() || relation.is_world_catalog() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
-        let catalog = rtdb_types::OwnedRelation::spatial_catalog(owner);
-        let target = relation.table(owner);
-        let snapshot = self.snapshot()?;
-        let context = self.context.query_context(snapshot, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-        let Some(mut cursor) = rtdb_query::open_owned_path_catalog(context, &catalog, Some(path.name())).await? else {
-            return Ok(());
-        };
-        let mut present = false;
-        while let Some(batch) = cursor.next_batch().await? {
-            let batch = batch.batch();
-            for row in 0..batch.num_rows() {
-                let text = |field| ArrowCell::named(batch, field, row).and_then(ArrowCell::utf8);
-                if present
-                    || text("_id") != Some(path.name())
-                    || text("schema_name") != Some(target.schema.as_str())
-                    || text("table_name") != Some(target.table.as_str())
-                {
-                    return Err(Anomaly::incorrect("rtdb.owned/spatial-path", "Spatial path belongs to another relation"));
-                }
-                present = true;
-            }
-        }
-        if present { self.buffer.delete(catalog, &rtdb_types::EntityId::String(path.name().into()), Interval::ALL)?; }
-        Ok(())
-    }
-
-    /// Fences the relation at this transaction: its paths leave the current catalogs, so no index serves it again.
-    /// Its declaration stays, so historical reads inside the retention keep resolving its schema.
-    /// Collection reclaims its tables once the retention has passed (gc.allium).
-    async fn retire_owned_relation(&mut self, relation: &rtdb_types::OwnedRelation, retain_micros: i64) -> Result<()> {
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if !relation.is_root_data() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
-        let retirement = rtdb_fold::OwnedRetirement::at(self.tx_key().system_time, retain_micros)?;
-        let retired = rtdb_types::OwnedRelation::retired_catalog(owner);
-        let snapshot = self.snapshot()?;
-        let context = self.context.query_context(snapshot.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-        if snapshot.contains_table(&retired)
-            && let Some(existing) = rtdb_query::read_owned_retirement(Arc::clone(&context), owner, relation).await?
-        {
-            return if existing.retain_micros == retain_micros { Ok(()) } else {
-                Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/relation-retired", "The owned relation is already retired with another retention"))
-            };
-        }
-        let id = |name: &str| rtdb_types::EntityId::String(name.into());
-        let target = relation.table(owner);
-        for catalog in [
-            rtdb_types::OwnedRelation::path_catalog(owner),
-            rtdb_types::OwnedRelation::search_catalog(owner),
-            rtdb_types::OwnedRelation::spatial_catalog(owner),
-            rtdb_types::OwnedRelation::vector_catalog(owner),
-        ] {
-            if !snapshot.contains_table(&catalog) { continue; }
-            let Some(mut cursor) = rtdb_query::open_owned_path_catalog(Arc::clone(&context), &catalog, None).await? else { continue; };
-            let mut paths = Vec::new();
-            while let Some(batch) = cursor.next_batch().await? {
-                let batch = batch.batch();
-                for row in 0..batch.num_rows() {
-                    let text = |field| ArrowCell::named(batch, field, row).and_then(ArrowCell::utf8);
-                    if text("schema_name") == Some(target.schema.as_str()) && text("table_name") == Some(target.table.as_str())
-                        && let Some(path) = text("_id")
-                    {
-                        paths.push(path.to_owned());
-                    }
-                }
-            }
-            for path in paths { self.buffer.delete(catalog.clone(), &id(&path), Interval::ALL)?; }
-        }
-        self.buffer.put(retired, retirement.record(relation), Interval::ALL)
-    }
-
-    /// No write or declaration reaches a relation this transaction or an earlier one retired.
-    async fn check_unretired(&self, owner: &str, operations: &[Operation]) -> Result<()> {
-        let retiring: BTreeSet<&str> = operations.iter().filter_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedRetireRelation { relation, .. }) => Some(relation.name()),
-            _ => None,
-        }).collect();
-        let mut touched = BTreeSet::new();
-        for operation in operations {
-            if matches!(operation, Operation::Public(TxOp::OwnedRetireRelation { .. })) { continue; }
-            let Some(relation) = operation.owned_relation() else { continue; };
-            let root = relation.root_relation();
-            let target = root.as_ref().unwrap_or(relation);
-            if !target.is_root_data() { continue; }
-            // A layout replacement rechecks the original population against
-            // the committed prestate before retiring that relation.
-            let prestate_range = matches!(operation, Operation::Public(TxOp::OwnedCheckRange { .. })) && root.is_none();
-            if retiring.contains(target.name()) && !prestate_range { return Err(relation_retired()); }
-            touched.insert(target.clone());
-        }
-        let snapshot = self.buffer.base_snapshot();
-        if touched.is_empty() || !snapshot.contains_table(&rtdb_types::OwnedRelation::retired_catalog(owner)) { return Ok(()); }
-        let context = self.context.query_context(snapshot, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-        for relation in touched {
-            if rtdb_query::read_owned_retirement(Arc::clone(&context), owner, &relation).await?.is_some() {
-                return Err(relation_retired());
-            }
-        }
-        Ok(())
-    }
-
-    async fn declare_owned_path(
-        &mut self, relation: &rtdb_types::OwnedRelation, name: &rtdb_types::OwnedRelation,
-        columns: &[String], kind: OwnedPathKind,
-    ) -> Result<()> {
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if relation.world().is_some() || relation.is_world_catalog() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
-        let target = relation.table(owner);
-        if kind != OwnedPathKind::Ordered && self.owned_changes.get(relation.name()).is_some_and(|group| group.erased) {
-            return Err(purge_path_uncovered());
-        }
-        let catalog = match kind {
-            OwnedPathKind::Search(_) => rtdb_types::OwnedRelation::search_catalog(owner),
-            OwnedPathKind::Ordered => rtdb_types::OwnedRelation::path_catalog(owner),
-            OwnedPathKind::Spatial(_) => rtdb_types::OwnedRelation::spatial_catalog(owner),
-        };
-        let declaration = self.read_owned_schema(owner, relation).await?;
-        let snapshot = self.snapshot()?;
-        if declaration.is_none() && !snapshot.contains_table(&target) {
-            return Err(Anomaly::incorrect("rtdb.owned/path-relation", "Owned path requires a declared or stored relation"));
-        }
-        let declared_type = |name: &str| declaration.as_ref().and_then(|(schema, _)| schema.path_column_type(name));
-        let available = snapshot.column_names(&target);
-        if matches!(kind, OwnedPathKind::Spatial(_)) {
-            if !(1..=16).contains(&columns.len())
-                || columns.iter().collect::<std::collections::BTreeSet<_>>().len() != columns.len()
-                || columns.iter().any(|column| column.starts_with('_') || declared_type(column) != Some(rtdb_types::ScalarType::Binary))
-            {
-                return Err(Anomaly::incorrect("rtdb.owned/spatial-path-columns", "Owned spatial paths require distinct declared Binary columns, geometry first"));
-            }
-        } else if matches!(kind, OwnedPathKind::Search(_)) {
-            let [column] = columns else { return Err(invalid_search_path_column()); };
-            let clear = if let Some((schema, _)) = &declaration {
-                schema.search_column_logical_type(column).is_some()
-            } else {
-                let types = snapshot.column_types_for(&target, columns.iter().cloned());
-                types.get(column).is_some_and(rtdb_types::LogicalType::is_clear_search_text)
-            };
-            if column.starts_with('_') || !clear {
-                return Err(invalid_search_path_column());
-            }
-        } else if !(2..=16).contains(&columns.len())
-            || columns.last().is_none_or(|column| column != "_id")
-            || columns.iter().collect::<std::collections::BTreeSet<_>>().len() != columns.len()
-            || columns[..columns.len() - 1].iter().any(|column| {
-                column.starts_with('_') || if declaration.is_some() {
-                    declared_type(column).is_none()
-                } else {
-                    !available.contains(column)
-                }
-            })
-        {
-            return Err(Anomaly::incorrect("rtdb.owned/path-columns", "Owned path requires distinct stored columns ending in _id"));
-        }
-        if snapshot.contains_table(&catalog) {
-            let context = self.context.query_context(snapshot, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-            if let Some(mut existing) = rtdb_query::open_owned_path_catalog(context, &catalog, Some(name.name())).await? {
-                let different = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/path-exists", "Owned path name has a different declaration");
-                let mut found = false;
-                while let Some(batch) = existing.next_batch().await? {
-                    let batch = batch.batch();
-                    for row in 0..batch.num_rows() {
-                        if found { return Err(different()); }
-                        let cell = |field| ArrowCell::named(batch, field, row);
-                        let text = |field| cell(field).and_then(ArrowCell::utf8);
-                        let stored_columns = cell("columns").and_then(ArrowCell::list).ok_or_else(different)?;
-                        if text("_id") != Some(name.name())
-                            || text("schema_name") != Some(target.schema.as_str())
-                            || text("table_name") != Some(target.table.as_str())
-                            || stored_columns.len() != columns.len()
-                            || !stored_columns.zip(columns).all(|(value, expected)| value.utf8() == Some(expected.as_str()))
-                        {
-                            return Err(different());
-                        }
-                        if let OwnedPathKind::Spatial(expected) = kind {
-                            let declared = match cell("geometry_encoding").map(ArrowCell::physical).transpose()? {
-                                Some(value) if value.field.data_type() != &DataType::Null && !value.array.is_null(value.row) =>
-                                    Some(value.utf8().ok_or_else(|| Anomaly::fault("rtdb.spatial/path-catalog",
-                                        "The spatial path catalog contains an invalid declaration"))?),
-                                _ => None,
-                            };
-                            let stored = rtdb_types::SpatialGeometryEncoding::parse_declared(declared)?;
-                            if stored != expected { return Err(different()); }
-                        }
-                        if let OwnedPathKind::Search(expected) = kind
-                            && text("analyzer").map_or(Some(rtdb_plan::Analyzer::Simple), rtdb_plan::Analyzer::parse) != Some(expected)
-                        {
-                            return Err(different());
-                        }
-                        found = true;
-                    }
-                }
-                if found { return Ok(()); }
-            }
-        }
-        use arrow_array::{ArrayRef, Int64Array, StringArray, StructArray, builder::{ListBuilder, StringBuilder}};
-        let name_bytes = columns.iter().try_fold(0usize, |bytes, name| {
-            bytes.checked_add(name.len()).ok_or_else(overflow)
-        })?;
-        let column_bytes = name_bytes.checked_add(columns.len() * 32 + 4096).ok_or_else(overflow)?;
-        let _scratch = self.context.memory.reserve(column_bytes)?;
-        let strings = StringBuilder::with_capacity(columns.len(), name_bytes);
-        let mut column_names = ListBuilder::with_capacity(strings, 1);
-        for column in columns {
-            column_names.values().append_value(column);
-        }
-        column_names.append(true);
-        let text = |value| Arc::new(StringArray::from(vec![value])) as ArrayRef;
-        let mut columns = vec![
-            ("_id", text(name.name())),
-            ("schema_name", text(target.schema.as_str())),
-            ("table_name", text(target.table.as_str())),
-            ("columns", Arc::new(column_names.finish())),
-            ("version", Arc::new(Int64Array::from(vec![self.tx_key().tx_id.0]))),
-        ];
-        if let OwnedPathKind::Spatial(encoding) = kind
-            && encoding != rtdb_types::SpatialGeometryEncoding::TaggedWkb
-        {
-            columns.push(("geometry_encoding", text(encoding.name())));
-        }
-        if let OwnedPathKind::Search(analyzer) = kind && analyzer != rtdb_plan::Analyzer::Simple {
-            columns.push(("analyzer", text(analyzer.name())));
-        }
-        let document = RecordBatch::try_from_iter(columns)
-            .map_err(|error| Anomaly::fault("rtdb.owned/path-catalog", error.to_string()))?;
-        let header = EventHeader { position: None,
-            commit_position: 0,
-            iid: self.buffer.iids(&catalog).of(&rtdb_types::EntityId::String(name.name().into())),
-            system_from: self.tx_key().system_time,
-            valid_time: Interval::ALL,
-            op: EventOp::Put,
-        };
-        let batch = rtdb_format::data::owned_put_batch(
-            Arc::new(StructArray::from(document)), &[header], None, &self.context.memory,
-        )?;
-        self.buffer.append_batch(&catalog, batch)
-    }
-
-    /// Declares an approximate vector path; a repeated declaration must match the installed one exactly.
-    async fn declare_owned_vector_path(
-        &mut self, relation: &rtdb_types::OwnedRelation, name: &rtdb_types::OwnedRelation, column: &str, dimensions: i64, recall: f64,
-    ) -> Result<()> {
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if relation.world().is_some() || relation.is_world_catalog() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
-        if column.starts_with('_') || !(1..=4096).contains(&dimensions) || !(recall.is_finite() && recall > 0.0 && recall <= 1.0) {
-            return Err(Anomaly::incorrect("rtdb.owned/vector-path", "An owned vector path names one stored column, 1 to 4096 dimensions and a recall target in (0, 1]"));
-        }
-        let target = relation.table(owner);
-        let catalog = rtdb_types::OwnedRelation::vector_catalog(owner);
-        let declaration = self.read_owned_schema(owner, relation).await?;
-        let snapshot = self.snapshot()?;
-        if declaration.is_none() && !snapshot.contains_table(&target) {
-            return Err(Anomaly::incorrect("rtdb.owned/path-relation", "Owned path requires a declared or stored relation"));
-        }
-        if snapshot.contains_table(&catalog) {
-            let context = self.context.query_context(snapshot, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-            if let Some(mut existing) = rtdb_query::open_owned_path_catalog(context, &catalog, Some(name.name())).await? {
-                let different = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/path-exists", "Owned path name has a different declaration");
-                let mut found = false;
-                while let Some(batch) = existing.next_batch().await? {
-                    let batch = batch.batch();
-                    for row in 0..batch.num_rows() {
-                        if found { return Err(different()); }
-                        let cell = |field| ArrowCell::named(batch, field, row);
-                        let text = |field| cell(field).and_then(ArrowCell::utf8);
-                        let mut stored = cell("columns").and_then(ArrowCell::list).ok_or_else(different)?;
-                        let stored_column = stored.next().and_then(|cell| cell.utf8());
-                        let stored_recall = cell("recall").and_then(|cell| rtdb_columnar::read_value(cell.field, cell.array, cell.row).ok());
-                        if text("_id") != Some(name.name())
-                            || text("schema_name") != Some(target.schema.as_str())
-                            || text("table_name") != Some(target.table.as_str())
-                            || stored_column != Some(column) || stored.next().is_some()
-                            || cell("dimensions").and_then(ArrowCell::int64) != Some(dimensions)
-                            || stored_recall != Some(Value::F64(recall))
-                        {
-                            return Err(different());
-                        }
-                        found = true;
-                    }
-                }
-                if found { return Ok(()); }
-            }
-        }
-        use arrow_array::{ArrayRef, Float64Array, Int64Array, StringArray, StructArray, builder::{ListBuilder, StringBuilder}};
-        let _scratch = self.context.memory.reserve(column.len().saturating_add(4096))?;
-        let mut column_names = ListBuilder::with_capacity(StringBuilder::with_capacity(1, column.len()), 1);
-        column_names.values().append_value(column);
-        column_names.append(true);
-        let text = |value| Arc::new(StringArray::from(vec![value])) as ArrayRef;
-        let document = RecordBatch::try_from_iter([
-            ("_id", text(name.name())),
-            ("schema_name", text(target.schema.as_str())),
-            ("table_name", text(target.table.as_str())),
-            ("columns", Arc::new(column_names.finish()) as ArrayRef),
-            ("version", Arc::new(Int64Array::from(vec![self.tx_key().tx_id.0])) as ArrayRef),
-            ("dimensions", Arc::new(Int64Array::from(vec![dimensions])) as ArrayRef),
-            ("recall", Arc::new(Float64Array::from(vec![recall])) as ArrayRef),
-        ]).map_err(|error| Anomaly::fault("rtdb.owned/path-catalog", error.to_string()))?;
-        let header = EventHeader { position: None,
-            commit_position: 0,
-            iid: self.buffer.iids(&catalog).of(&rtdb_types::EntityId::String(name.name().into())),
-            system_from: self.tx_key().system_time,
-            valid_time: Interval::ALL,
-            op: EventOp::Put,
-        };
-        let batch = rtdb_format::data::owned_put_batch(
-            Arc::new(StructArray::from(document)), &[header], None, &self.context.memory,
-        )?;
-        self.buffer.append_batch(&catalog, batch)
-    }
-
-    async fn apply_selected_refusal(
-        &mut self,
-        primary: &[Operation],
-        refusal: &[Operation],
-        scope: Option<rtdb_format::PlacedAttemptScope>,
-    ) -> Result<()> {
-        let _checks = self.context.memory.reserve(
-            (primary.len() + refusal.len()).checked_mul(std::mem::size_of::<Operation>() + 128)
-                .ok_or_else(overflow)?,
-        )?;
-        let reads_worlds = primary.iter().any(|op| matches!(op,
-            Operation::Public(TxOp::OwnedCheckWorldPurge { .. }
-                | TxOp::OwnedCheckWorldScope { clock: Some(_), .. })
-        ));
-        let operations = primary.iter().filter_map(constraint_receipt::shared_check)
-            .filter(|op| reads_worlds || !matches!(op,
-                Operation::Public(TxOp::OwnedCheckWorldScope { clock: None, .. })
-            ))
-            .chain(refusal).cloned().collect::<Vec<_>>();
-        let operations = operations.as_slice();
-        self.check_owned_preconditions(operations, scope, false).await?;
-        for operation in operations {
-            self.context.check_cancelled()?;
-            validate_document_operation(operation, self.options.user.as_deref())?;
-            self.apply(operation).await?;
-        }
-        self.finish_owned_unique().await?;
-        self.finish_owned_capacity().await?;
-        self.check_spatial_readiness(operations).await?;
-        self.write_owned_changes().await
-    }
-
-    async fn check_spatial_readiness(&self, operations: &[Operation]) -> Result<()> {
-        let mut context = None;
-        for operation in operations {
-            let Operation::Public(TxOp::OwnedRequireSpatialPath { relation, name, columns, encoding }) = operation
-            else { continue; };
-            let owner = self.options.user.as_deref().ok_or_else(no_owned_principal)?;
-            let context = match &context {
-                Some(context) => Arc::clone(context),
-                None => {
-                    let final_context = self.context.query_context(
-                        self.snapshot()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
-                    )?;
-                    context = Some(Arc::clone(&final_context));
-                    final_context
-                }
-            };
-            let extension = self.context.path_extension.as_ref().ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict,
-                "rtdb.owned/spatial-not-ready", "No spatial index is registered for this database"))?;
-            let check = extension.require_path_ready(Arc::clone(&context), owner, relation, name, columns, *encoding);
-            context.reading(check).await?;
-        }
-        Ok(())
-    }
-
-    async fn check_owned_preconditions(
-        &mut self, operations: &[Operation], source_scope: Option<rtdb_format::PlacedAttemptScope>, has_clock_slot: bool,
-    ) -> Result<()> {
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let replay = crate::hosted_control::hosted_replay_controls(operations.iter().filter_map(|op| match op {
-            Operation::Public(TxOp::HostedControl(control)) => Some(control),
-            _ => None,
-        }))?;
-        if replay.is_none() {
-            schedule_order::validate(operations)?;
-        }
-        let mut deadline = None;
-        for operation in operations {
-            if let Operation::Public(TxOp::OwnedDeadline { until, .. }) = operation {
-                if deadline.replace(*until).is_some() {
-                    return Err(Anomaly::incorrect("rtdb.owned/duplicate-deadline", "An owned transaction may supply at most one deadline"));
-                }
-            }
-        }
-        if let Some(scope) = operations.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedSweepExpired { scope, .. }) => Some(*scope),
-            _ => None,
-        }) {
-            self.context.authorization.check_role_membership(&self.context.database, self.options.user.as_deref())?;
-            if operations.len() != 2 || deadline.is_none() || source_scope != Some(scope) {
-                return Err(lifetime_uncovered());
-            }
-        }
-        self.check_unretired(owner, operations).await?;
-        let base = self.buffer.base_snapshot();
-        let new_lifetimes: BTreeSet<_> = operations.iter().filter_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedDeclareRelation { relation, schema }) if schema.lifetime_micros().is_some() => Some(relation),
-            _ => None,
-        }).collect();
-        for operation in operations {
-            let Some(relation) = operation.owned_relation() else { continue; };
-            let root = relation.root_relation();
-            let target = root.as_ref().unwrap_or(relation);
-            if new_lifetimes.contains(target) || base.contains_table(&target.lifetime_table(owner)) {
-                match operation {
-                    Operation::Public(TxOp::OwnedErase { .. }) if replay.is_some() && root.is_none() => (),
-                    Operation::Public(TxOp::OwnedDeclareRelation { .. } | TxOp::OwnedDeclarePath { .. }
-                        | TxOp::OwnedInsertDocs { .. } | TxOp::OwnedCheck { .. } | TxOp::OwnedCheckRange { .. }
-                        | TxOp::OwnedSweepExpired { .. } | TxOp::OwnedRequireSpatialPath { .. } | TxOp::OwnedRetireRelation { .. })
-                    | Operation::Public(TxOp::OwnedArrowDocs { create_only: true, .. }) if root.is_none() => (),
-                    _ => return Err(lifetime_uncovered()),
-                }
-            }
-        }
-        let unavailable = rtdb_fold::OwnedWorld::unavailable;
-        let publications = operations.iter().filter_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedPublishWorld { world, parent_pin, attempt, fingerprint, advance_to, drop_world, settlement_pin, .. }) =>
-                Some((*world, attempt, *fingerprint, *advance_to, *drop_world, *settlement_pin, *parent_pin)),
-            _ => None,
-        }).take(9).collect::<Vec<_>>();
-        let mut root_publications = operations.iter().filter_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedPublishRoot { attempt, fingerprint }) => Some((attempt, *fingerprint)),
-            _ => None,
-        });
-        let root_publication = root_publications.next();
-        if root_publication.is_some() && (root_publications.next().is_some() || publications.is_empty()) {
-            return Err(unavailable());
-        }
-        let publishing_worlds = publications.iter().map(|(world, ..)| *world).collect::<BTreeSet<_>>();
-        let observing_worlds = independent_world_observations(operations, &publishing_worlds);
-        let world_batch = publications.len() > 1 || root_publication.is_some()
-            || (!publications.is_empty() && !observing_worlds.is_empty());
-        let hosted_world_reads = crate::hosted_control::hosted_root_world_reads(operations);
-        let root_conditions = !publications.is_empty() && operations.iter().any(|operation| match operation {
-            Operation::Public(TxOp::OwnedCheck { relation, .. } | TxOp::OwnedCheckRange { relation, .. }
-                | TxOp::OwnedCheckCapacity { relation, .. }) =>
-                relation.world().is_none() && !relation.is_world_catalog(),
-            _ => false,
-        });
-        if publications.len() + observing_worlds.len() > 8 { return Err(unavailable()); }
-        if publications.is_empty() && operations.iter().any(|operation| match operation {
-            Operation::Public(TxOp::OwnedInsertDocs { relation, .. } | TxOp::OwnedReplaceDocs { relation, .. }) => relation.world().is_some(),
-            _ => false,
-        }) {
-            return Err(unavailable());
-        }
-        let mut scoped = operations.iter().filter_map(Operation::owned_relation);
-        let mut admitted = BTreeSet::new();
-        if let Some(first) = scoped.next() {
-            if first.is_world_catalog() { return Err(unavailable()); }
-            let world = first.world();
-            if world_batch || root_conditions || hosted_world_reads {
-                for relation in std::iter::once(first).chain(scoped) {
-                    match relation.world() {
-                        Some(world) => { admitted.insert(world); }
-                        None if (hosted_world_reads || root_conditions || root_publication.is_some())
-                            && !relation.is_world_catalog() => (),
-                        None => return Err(unavailable()),
-                    }
-                    if admitted.len() > 8 { return Err(unavailable()); }
-                }
-            } else {
-                if scoped.any(|relation| relation.world() != world || relation.is_world_catalog()) {
-                    return Err(unavailable());
-                }
-                admitted.extend(world);
-            }
-        }
-        let retained_release = crate::hosted_control::retained_release_world(operations);
-        let proposal_overlay = crate::hosted_control::hosted_proposal_overlay(operations);
-        let proposal_land = crate::hosted_control::hosted_proposal_land(operations);
-        if !has_clock_slot && proposal_land.is_some_and(|land| {
-            land.effect != crate::hosted_control::ProposalLandingEffect::Close
-        }) {
-            return Err(Anomaly::incorrect(
-                "rtdb.owned/invalid-clock-slot", "Proposal landing requires its assigned transaction clock",
-            ));
-        }
-        let mut clock_worlds = BTreeSet::new();
-        for clock in operations.iter().filter_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedCheckWorldScope { clock: Some(clock), .. }) => Some(clock),
-            _ => None,
-        }) {
-            if !(hosted_world_reads || world_batch) || publishing_worlds.contains(&clock.world)
-                || !clock_worlds.insert(clock.world)
-            {
-                return Err(unavailable());
-            }
-            admitted.insert(clock.world);
-            if admitted.len() > 8 {
-                return Err(unavailable());
-            }
-        }
-        if !publications.is_empty() && !observing_worlds.is_empty()
-            && (proposal_land.is_some() || proposal_overlay.is_some() || retained_release.is_some())
-        {
-            return Err(unavailable());
-        }
-        if proposal_land.is_some() {
-            self.buffer.retain_owned_positions()?;
-        }
-        if let Some(replay) = &replay {
-            self.buffer.retain_archived_owned_positions(replay.commit_positions().to_vec())?;
-        } else if proposal_land.is_none() && !publications.is_empty() {
-            self.buffer.retain_world_carrier_positions()?;
-        }
-        admitted.extend(proposal_land.map(|landing| landing.world));
-        if proposal_land.is_none() && operations.iter().any(|op| matches!(op,
-            Operation::Public(TxOp::OwnedPublishWorld { land_root: Some(_), .. })
-        )) {
-            return Err(unavailable());
-        }
-        admitted.extend(retained_release);
-        admitted.extend(proposal_overlay);
-        admitted.extend(publishing_worlds);
-        if proposal_overlay.is_none() && publications.iter().any(|publication| publication.5.is_some()) {
-            return Err(unavailable());
-        }
-        if retained_release.is_none() && operations.iter().any(|op| matches!(
-            op, Operation::Public(TxOp::OwnedPublishWorld { delete_root: Some(_), .. })
-        )) {
-            return Err(unavailable());
-        }
-        if !admitted.is_empty() {
-            let context = self.context.query_context(self.snapshot()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-            for world in admitted {
-                let record = rtdb_query::read_owned_world(Arc::clone(&context), owner, world).await?.ok_or_else(unavailable)?;
-                if record.0.dropped || self.decision_time() >= record.0.until {
-                    return Err(unavailable());
-                }
-                self.footprint.reach(world, record);
-            }
-        }
-        if publications.iter().any(|(world, _, _, _, _, _, parent_pin)| {
-            !self.footprint.holds_at(*world, *parent_pin)
-        }) {
-            return Err(unavailable());
-        }
-        if deadline.is_some_and(|until| !crate::system_time::owned_deadline_is_live(self.decision_time().0, until.0)) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/expired", "Owned transaction reached its deadline before ordering"));
-        }
-        if let Some(root) = operations.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::OwnedForkWorld { root, .. }) => Some(*root),
-            _ => None,
-        }) {
-            use crate::OwnedForkRoot;
-            let proposal_shorten = root == OwnedForkRoot::ProposalShorten;
-            let proposal_hold = matches!(root, OwnedForkRoot::ProposalHold | OwnedForkRoot::ProposalShorten);
-            let renewal = root == OwnedForkRoot::WritesRenewal || proposal_hold;
-            let sibling_fork = root == OwnedForkRoot::WritesSibling;
-            let replaces_pin = matches!(root, OwnedForkRoot::WritesAdvance | OwnedForkRoot::WritesRenewal | OwnedForkRoot::ProposalHold | OwnedForkRoot::ProposalShorten);
-            let bounded_write = replaces_pin || sibling_fork;
-            let publish_root = root == OwnedForkRoot::Writes || root == OwnedForkRoot::ProposalWrites || bounded_write;
-            let with_root = root != OwnedForkRoot::None;
-            let proposal_publication = matches!(root, OwnedForkRoot::ProposalControls | OwnedForkRoot::ProposalWrites);
-            let mut held_publication = false;
-            let mut forks = 0;
-            let mut checks = 0;
-            let mut root_rows = 0usize;
-            let mut control_writes = 0usize;
-            let mut existing_control_write = false;
-            let mut replacement = None;
-            let mut effects = 1usize + usize::from(publish_root); // Shared attempt and optional Root head.
-            let mut expected_tip = None;
-            let mut checked_tip = None;
-            if !crate::hosted_control::root_partition_frontiers_match(operations) {
-                return Err(unavailable());
-            }
-            for operation in operations {
-                effects = effects.saturating_add(1);
-                if publish_root && crate::hosted_control::source_public_root_version_marker(operation) {
-                    continue;
-                }
-                if publish_root && let Some(markers) = crate::hosted_control::root_partition_frontier_rows(operation) {
-                    effects = effects.saturating_add(markers.rows().len() - 1);
-                    continue;
-                }
-                if let Some((relation, rows)) = operation.owned_documents()
-                    && publish_root && !bounded_write && relation.is_root_data() && rows > 0
-                {
-                    root_rows = root_rows.saturating_add(rows);
-                    effects = effects.saturating_add(rows - 1);
-                    continue;
-                }
-                match operation {
-                    Operation::Public(TxOp::OwnedDeadline { .. }) => {}
-                    Operation::Public(TxOp::HostedControl(control)) if control.is_check() => { checks += 1; }
-                    Operation::Public(TxOp::HostedControl(control)) if with_root => {
-                        control_writes += 1;
-                        existing_control_write |= control.expected().is_some();
-                    }
-                    Operation::Public(TxOp::OwnedCheck { relation, .. } | TxOp::OwnedCheckRange { relation, .. }
-                        | TxOp::OwnedCheckCapacity { relation, .. })
-                        if with_root && relation.is_root_data() => {}
-                    Operation::Public(TxOp::OwnedReplaceDocs { relation, documents, valid_from: None, valid_to: None })
-                        if replaces_pin && !proposal_hold && relation.is_root_data() && documents.rows().len() == 1
-                            && replacement.is_none() => {
-                        let id = crate::source::owned_document_id(&documents.rows()[0], &self.context.memory)?;
-                        replacement = Some((relation, id));
-                        root_rows += 1;
-                    }
-                    Operation::Public(TxOp::OwnedInsertDocs { relation, documents, valid_from: None, valid_to: None })
-                        if (sibling_fork || (proposal_hold && !proposal_shorten)) && relation.is_root_data() && documents.rows().len() == 1
-                            && replacement.is_none() => {
-                        let id = crate::source::owned_document_id(&documents.rows()[0], &self.context.memory)?;
-                        replacement = Some((relation, id));
-                        root_rows += 1;
-                    }
-                    Operation::Public(TxOp::OwnedArrowDocs { relation, documents, valid_from: None, valid_to: None, create_only })
-                        if relation.is_root_data() && documents.array().len() == 1 && replacement.is_none()
-                            && if *create_only { sibling_fork || (proposal_hold && !proposal_shorten) }
-                                else { replaces_pin && !proposal_hold } => {
-                        replacement = Some((relation, documents.owned_id(0)?));
-                        root_rows += 1;
-                    }
-                    Operation::Public(TxOp::OwnedDelete { relation, id, valid_from: None, valid_to: None })
-                        if proposal_shorten && relation.is_root_data() && replacement.is_none() => {
-                        replacement = Some((relation, id.clone()));
-                        root_rows += 1;
-                    }
-                    Operation::Public(TxOp::OwnedDelete { relation, .. }) if publish_root && !bounded_write && relation.is_root_data() => {
-                        root_rows = root_rows.saturating_add(1);
-                    }
-                    Operation::Public(TxOp::OwnedCheck { relation, id: rtdb_types::EntityId::String(id), valid_at, expected, .. })
-                        if matches!(relation.name(), rtdb_types::OWNED_ROOT_PUBLICATION_RELATION
-                            | rtdb_types::OWNED_PUBLIC_ROOT_VERSIONS_RELATION)
-                            && id == "head" && checked_tip.is_none() => {
-                        checked_tip = Some((*valid_at, *expected,
-                            relation.name() == rtdb_types::OWNED_PUBLIC_ROOT_VERSIONS_RELATION));
-                    }
-                    Operation::Public(TxOp::OwnedForkWorld { record, previous, sibling, overlay_source, .. }) => {
-                        let world = rtdb_fold::OwnedWorld::from_record(record)?;
-                        use rtdb_fold::WorldClockMode;
-                        held_publication = matches!(root, OwnedForkRoot::Controls | OwnedForkRoot::Writes)
-                            && overlay_source.is_none() && world.is_held_root_fork();
-                        let valid_mode = if proposal_publication || proposal_hold {
-                            world.mode == WorldClockMode::Proposal
-                        } else {
-                            held_publication || world.mode == WorldClockMode::Retained
-                        };
-                        if world.dropped || world.basis.system_time >= self.tx_key().system_time
-                            || deadline.is_none_or(|until| until > world.until)
-                            || sibling.is_some() != sibling_fork
-                            || (with_root && ((previous.is_some() != bounded_write)
-                                || !valid_mode
-                                || ((proposal_publication || bounded_write) && world.parent_publication != Some(world.basis.system_time))
-                                || world.basis.tx_id >= self.tx_key().tx_id))
-                        {
-                            return Err(unavailable());
-                        }
-                        if let Some((source_id, source_pin)) = overlay_source {
-                            if with_root || previous.is_some() || sibling.is_some()
-                                || world.ancestors.iter().any(|ancestor|
-                                    ancestor.basis.system_time >= self.tx_key().system_time
-                                        || ancestor.basis.tx_id >= self.tx_key().tx_id)
-                            {
-                                return Err(unavailable());
-                            }
-                            let base = self.buffer.base_snapshot();
-                            let context = self.context.query_context(base, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-                            let (source, registered, _charge) = rtdb_query::read_owned_world_with_revision(Arc::clone(&context), owner, *source_id)
-                                .await?.ok_or_else(unavailable)?;
-                            let admits_child = if !world.ancestors.is_empty() {
-                                source.can_retain_overlay(&world)
-                            } else {
-                                source.can_retain_parent(&world)
-                            };
-                            if source.pin != *source_pin || !admits_child
-                                || self.decision_time() >= source.until
-                                || world.fork_lineage != source.retained_child_lineage(&world, registered)?
-                            {
-                                return Err(unavailable());
-                            }
-                            // The live writer can independently certify the actual local
-                            // publication. A retained alias owns its original archive
-                            // through the directory even after the writer's live history is gone.
-                            if let Some(ancestor) = world.ancestor()
-                                && ancestor.world == source.id.0
-                            {
-                                let (original, reading, _charge) = rtdb_query::read_held_world_publication(
-                                    &context, owner, source.id, ancestor.publication,
-                                ).await?;
-                                if original != source || reading != ancestor.logical || ancestor.publication != ancestor.basis {
-                                    return Err(unavailable());
-                                }
-                            }
-                        } else if !world.ancestors.is_empty()
-                            || (previous.is_none() && !world.fork_lineage.is_empty())
-                        {
-                            return Err(unavailable());
-                        }
-                        if let Some(previous) = previous {
-                            let base = self.buffer.base_snapshot();
-                            let context = self.context.query_context(base, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-                            let (prior, _charge) = rtdb_query::read_owned_world(context, owner, sibling.unwrap_or(world.id)).await?.ok_or_else(unavailable)?;
-                            let fits = if sibling_fork {
-                                deadline.is_some_and(|until| until.0 <= prior.until.0.saturating_sub(crate::SIBLING_PIN_MARGIN_MICROS))
-                                    && prior.can_seed_sibling(&world)
-                            } else if replaces_pin {
-                                deadline.is_some_and(|until| until <= prior.until) && if proposal_shorten {
-                                    prior.can_shorten_proposal(&world)
-                                } else if proposal_hold {
-                                    prior.can_hold_proposal(&world)
-                                } else if renewal {
-                                    prior.can_renew_to(&world)
-                                } else {
-                                    prior.can_advance_to(&world)
-                                }
-                            } else {
-                                prior.can_move_to(&world)
-                            };
-                            if prior.pin != *previous || !fits {
-                                return Err(unavailable());
-                            }
-                        } else {
-                            if world.pin != world.id { return Err(unavailable()); }
-                        }
-                        if world.initial_clock() > world.inherited_clock() || (world.mode == rtdb_fold::WorldClockMode::Proposal && !proposal_hold)
-                            || (with_root && !renewal && !sibling_fork && !held_publication
-                                && world.parent_publication == Some(world.basis.system_time))
-                        {
-                            expected_tip = Some((world.basis, world.parent_publication));
-                        }
-                        forks += 1;
-                    }
-                    _ => return Err(unavailable()),
-                }
-            }
-            let replacement_checked = replacement.is_some_and(|(relation, id)| operations.iter().any(|operation| matches!(
-                operation,
-                Operation::Public(TxOp::OwnedCheck { relation: checked, id: observed, expected, .. })
-                    if *checked == *relation && *observed == id && expected.is_none() == (sibling_fork || (proposal_hold && !proposal_shorten))
-            )));
-            let tip_matches = match (expected_tip, checked_tip) {
-                (None, None) => true,
-                (Some((basis, Some(_))), None) if root == OwnedForkRoot::Controls => {
-                    // An exact retained archive can be registered after its
-                    // publication stopped being the tip. Certify the original
-                    // marker at that position independently of today's head.
-                    let base = self.buffer.base_snapshot();
-                    let context = self.context.query_context(base, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-                    let context = context.with_owned_transaction_cut(basis, &context.cancellation)?;
-                    rtdb_query::read_owned_root_publication(context, owner).await? == Some(basis)
-                }
-                (Some((basis, publication)), Some((valid_at, observed, public))) => {
-                    valid_at == basis.system_time && observed.map(|point| point.history) == publication
-                        && if public {
-                            observed.is_some_and(|point| point.position.transaction == basis.tx_id)
-                        } else {
-                            observed.is_none_or(|point| point.position.transaction <= basis.tx_id)
-                        }
-                }
-                _ => false,
-            };
-            if (bounded_write && (!replacement_checked || !existing_control_write || control_writes > (5 + usize::from(proposal_hold))))
-                || forks != 1 || checks == 0 || !tip_matches || effects > 4096
-                || (publish_root && root_rows == 0)
-                || ((held_publication || root == OwnedForkRoot::Controls || proposal_publication) && control_writes == 0)
-            {
-                return Err(unavailable());
-            }
-        }
-        if let Some(world) = proposal_overlay {
-            if !self.footprint.holds_proposal(world) {
-                return Err(unavailable());
-            }
-        }
-        let mut held_create_readings = BTreeMap::new();
-        for operation in operations {
-            let Some(write) = crate::hosted_control::proposal_overlay_write(operation) else { continue; };
-            let world = write.relation.world().ok_or_else(unavailable)?;
-            let root = write.relation.root_relation().ok_or_else(unavailable)?;
-            let record = self.footprint.world(world).ok_or_else(unavailable)?;
-            let schema = record.schemas.relation(&root).ok_or_else(unavailable)?;
-            let bounded = schema.requires_bounded_period();
-            let custody_control = root.is_world_custody_control();
-            let protected_create = write.create_only && (custody_control
-                || root.admits_world_ciphertext_points(schema) || schema.has_world_assertion_log());
-            let custody_all_time = custody_control && (write.from, write.to) == (Some(Timestamp::MIN), Some(Timestamp::MAX));
-            let explicit = write.from.is_some() && write.to.is_some() && !custody_all_time;
-            let held = matches!(record.mode, rtdb_fold::WorldClockMode::Held { .. });
-            let publishes_overlay = publications.iter().any(|(published, _, _, advance, drop, settlement, _)| {
-                *published == world && (advance.is_none() || held) && !*drop && settlement.is_none()
-            });
-            if !publishes_overlay
-                || (!held && (bounded || (write.create_only && !protected_create)) && proposal_overlay != Some(world))
-                || (proposal_overlay == Some(world) && bounded != explicit)
-            {
-                return Err(unavailable());
-            }
-            if write.create_only && (held || protected_create) {
-                if held && ((!schema.has_acceptance_validity() && !custody_control) || explicit) {
-                    return Err(unavailable());
-                }
-                let reading = if held {
-                    Some(match held_create_readings.entry(world) {
-                        std::collections::btree_map::Entry::Occupied(entry) => *entry.get(),
-                        std::collections::btree_map::Entry::Vacant(entry) => *entry.insert(
-                            self.owned_world_clock(owner, world).await?.unwrap_or(record.initial_clock()),
-                        ),
-                    })
-                } else {
-                    None
-                };
-                for row in write.documents.rows() {
-                    use crate::hosted_control::OwnedDocumentRow;
-                    let (id, _identity) = match row {
-                        OwnedDocumentRow::Values(row) => (crate::source::owned_document_id(row, &self.context.memory)?, None),
-                        OwnedDocumentRow::Arrow(documents, row) => {
-                            let id = documents.owned_id_ref(row)?;
-                            let reservation = self.context.memory.reserve(id.owned_payload_bytes().saturating_mul(4))?;
-                            (id.into_owned(), Some(reservation))
-                        }
-                    };
-                    if !operations.iter().any(|operation| matches!(operation,
-                        Operation::Public(TxOp::OwnedCheck { relation, id: observed, valid_at, expected: None, .. })
-                            if relation == write.relation && observed == &id && reading.is_none_or(|reading| *valid_at == reading)
-                    )) {
-                        return Err(unavailable());
-                    }
-                }
-            }
-        }
-        if let Some(crate::hosted_control::HostedProposalLanding { world, pin, effect }) = proposal_land {
-            use crate::hosted_control::ProposalLandingEffect;
-            let record = self.footprint.world(world).ok_or_else(unavailable)?;
-            let parent = record.parent_publication.ok_or_else(unavailable)?;
-            if record.mode != rtdb_fold::WorldClockMode::Proposal || record.pin != pin
-                || record.basis.system_time != parent || deadline.is_none()
-                || operations.len().saturating_add(2) > 4096
-                || operations.iter().filter(|op| matches!(op, Operation::Public(TxOp::OwnedCheckWorldScope { .. }))).count() != 1
-                || (effect == ProposalLandingEffect::WithPoints && rtdb_query::read_owned_root_publication(
-                    self.context.query_context(self.snapshot()?, self.decision_time(), &self.options.default_tz, self.trace_parent)?,
-                    owner,
-                ).await? != Some(record.basis))
-            {
-                return Err(unavailable());
-            }
-            for operation in operations {
-                if let Operation::Public(TxOp::OwnedArrowDocs { relation, documents, create_only: true, .. }) = operation
-                {
-                    for row in 0..documents.row_count() {
-                        let id = documents.owned_id(row)?;
-                        self.require_world_create_absence(owner, relation, relation, &id).await?;
-                    }
-                    continue;
-                }
-                let (relation, documents) = match operation {
-                    Operation::Public(TxOp::OwnedInsertDocs { relation, documents, .. }) =>
-                        (relation, documents),
-                    _ => continue,
-                };
-                for document in documents.rows() {
-                    let id = crate::source::owned_document_id(document, &self.context.memory)?;
-                    self.require_world_create_absence(owner, relation, relation, &id).await?;
-                }
-            }
-        } else if let Some(world) = retained_release {
-            let original_pin = operations.iter().find_map(|op| match op {
-                Operation::Public(TxOp::OwnedPublishWorld { delete_root, .. }) => *delete_root,
-                _ => None,
-            });
-            let represented = operations.len().saturating_add(2);
-            if represented > 4096 || deadline.is_none()
-                || !self.footprint.releases_retained(world, original_pin)
-                || operations.iter().filter(|op| matches!(op, Operation::Public(TxOp::OwnedCheckWorldScope { .. }))).count() != 1
-            {
-                return Err(unavailable());
-            }
-        } else if !publications.is_empty() {
-            // One immutable attempt per world and one Root attempt and head when writing Root.
-            let mut effects = publications.len() + 2 * usize::from(root_publication.is_some());
-            let mut root_rows = 0usize;
-            let mut scoped_checks = 0;
-            let mut hosted = false;
-            let mut counts: BTreeMap<Iid, (usize, usize)> = publications.iter()
-                .map(|(world, ..)| (*world, (0, 0))).collect();
-            if !crate::hosted_control::root_partition_frontiers_match(operations) {
-                return Err(unavailable());
-            }
-            let family_fence = operations.iter().any(|operation| matches!(operation,
-                Operation::Public(TxOp::HostedControl(control)) if control.is_assertion_family_marker()));
-            for (index, operation) in operations.iter().enumerate() {
-                let size = match operation {
-                    _ if root_publication.is_some() && crate::hosted_control::source_public_root_version_marker(operation) => 1,
-                    _ if root_publication.is_some() && crate::hosted_control::root_partition_frontier_rows(operation).is_some() => {
-                        crate::hosted_control::root_partition_frontier_rows(operation).expect("matched frontier write").rows().len()
-                    }
-                    _ if root_publication.is_some() && operation.owned_documents().is_some_and(|(relation, rows)| relation.is_root_data() && rows != 0) => {
-                        let (_, count) = operation.owned_documents().expect("matched document write");
-                        root_rows += count;
-                        count
-                    }
-                    Operation::Public(TxOp::OwnedDelete { relation, .. })
-                        if root_publication.is_some() && relation.is_root_data() => {
-                        root_rows += 1;
-                        1
-                    }
-                    Operation::Public(TxOp::OwnedErase { relation, .. })
-                        if family_fence && root_publication.is_some() && relation.is_root_data() => {
-                        root_rows += 1;
-                        1
-                    }
-                    _ if operation.owned_documents().is_some_and(|(_, rows)| rows != 0) => {
-                        let (relation, count) = operation.owned_documents().expect("matched document write");
-                        let world = relation.world().ok_or_else(unavailable)?;
-                        counts.entry(world).or_default().0 += count;
-                        count
-                    }
-                    Operation::Public(TxOp::OwnedCheck { relation, .. } | TxOp::OwnedCheckRange { relation, .. })
-                        if relation.world().is_none() && !relation.is_world_catalog() => 1,
-                    Operation::Public(TxOp::OwnedCheckCapacity { relation, .. })
-                        if !relation.is_world_catalog()
-                            && relation.world().is_none_or(|world| Some(world) == proposal_overlay) => 1,
-                    Operation::Public(TxOp::OwnedCheck { relation, .. }) => {
-                        if !index.checked_sub(1).is_some_and(|previous|
-                            matches!(&operations[previous], Operation::Public(TxOp::OwnedCheckWorldPurge { relation: guarded, .. }) if guarded == relation))
-                        {
-                            return Err(unavailable());
-                        }
-                        1
-                    }
-                    Operation::Public(TxOp::OwnedCheckWorldPurge { relation, .. }) => {
-                        let world = relation.world().ok_or_else(unavailable)?;
-                        counts.entry(world).or_default().1 += 1;
-                        1
-                    }
-                    Operation::Public(TxOp::HostedControl(control)) if control.is_check() || control.is_assertion_family_marker() || proposal_overlay.is_some() => {
-                        hosted = true;
-                        1
-                    }
-                    Operation::Public(TxOp::OwnedCheckWorldScope { clock, .. }) => {
-                        scoped_checks += usize::from(clock.is_none());
-                        1
-                    }
-                    Operation::Public(TxOp::OwnedDeadline { .. }
-                        | TxOp::OwnedPublishWorld { .. } | TxOp::OwnedPublishRoot { .. }) => 1,
-                    _ => return Err(unavailable()),
-                };
-                effects = effects.saturating_add(size);
-                if effects > 4096 { return Err(unavailable()); }
-            }
-            if deadline.is_none() || scoped_checks != 1 || !hosted
-                || self.footprint.world_count() != publications.len() + observing_worlds.len()
-            {
-                return Err(unavailable());
-            }
-            let fingerprint = publications[0].2;
-            let mut attempts = BTreeSet::new();
-            if let Some((attempt, root_fingerprint)) = root_publication {
-                if root_rows == 0 || root_fingerprint != fingerprint {
-                    return Err(unavailable());
-                }
-                attempts.insert(attempt);
-            }
-            for (world, attempt, own_fingerprint, advance_to, drop_world, settlement_pin, _) in publications {
-                let (rows, witnesses) = counts.remove(&world).ok_or_else(unavailable)?;
-                let proposal_drop = drop_world && self.footprint.drops_proposal(world);
-                if (witnesses == 0 && (proposal_drop || (proposal_overlay.is_some() && settlement_pin.is_none())))
-                    || witnesses > 128 || !attempts.insert(attempt) || own_fingerprint != fingerprint
-                    || (rows == 0 && advance_to.is_none() && !drop_world && settlement_pin.is_none())
-                    || (rows != 0 && (drop_world || settlement_pin.is_some()))
-                    || drop_world && advance_to.is_some()
-                {
-                    return Err(unavailable());
-                }
-                if let Some(at) = advance_to.filter(|_| rows != 0) {
-                    let record = self.footprint.world(world).ok_or_else(unavailable)?;
-                    if !matches!(record.mode, rtdb_fold::WorldClockMode::Held { .. })
-                        || !record.admits_clock_publication(at, self.decision_time())
-                    {
-                        return Err(unavailable());
-                    }
-                    self.footprint.overlay_at(world, at);
-                }
-            }
-            if counts.iter().any(|(world, (rows, witnesses))| {
-                !observing_worlds.contains(world) || *rows != 0 || !(1..=128).contains(witnesses)
-            }) {
-                return Err(unavailable());
-            }
-        }
-        let archive_replay = replay.is_some();
-        self.check_hosted_controls(operations, source_scope, replay).await?;
-        self.check_relation_adoption(operations, source_scope, owner, has_clock_slot).await?;
-        let signed_root_count = has_clock_slot && proposal_land.is_some_and(|landing| {
-            landing.effect != crate::hosted_control::ProposalLandingEffect::Close
-        });
-        self.check_capacity_source(operations, proposal_overlay, signed_root_count).await?;
-        let publishes_catalog = operations.iter().any(|operation| matches!(operation,
-            Operation::Public(TxOp::HostedControl(control)) if control.replaces_root_catalog()
-        ));
-        for operation in operations {
-            if let Operation::Public(TxOp::OwnedRequireSpatialPath { relation, .. }) = operation
-                && (!relation.is_root_data() || !publishes_catalog || source_scope.is_none()
-                    || source_scope != self.context.owned_witness_scope)
-            {
-                return Err(unavailable());
-            }
-        }
-        for operation in operations {
-            if let Operation::Public(TxOp::OwnedCheckWorldScope { scope, clock }) = operation {
-                if self.footprint.reaches_no_world() || deadline.is_none()
-                    || Some(*scope) != source_scope || Some(*scope) != self.context.owned_witness_scope
-                {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/world-witness-unavailable",
-                        "Owned world point witness is no longer admissible"));
-                }
-                if let Some(clock) = clock {
-                    let world = self.footprint.world(clock.world).ok_or_else(unavailable)?;
-                    if world.pin != clock.pin { return Err(unavailable()); }
-                    use rtdb_fold::WorldClockMode;
-                    let reading = match world.mode {
-                        WorldClockMode::Retained => world.initial_clock(),
-                        WorldClockMode::Held { .. } => self.owned_world_clock(owner, world.id).await?.unwrap_or(world.initial_clock()),
-                        WorldClockMode::Proposal => self.decision_time(),
-                    };
-                    if !clock.admits(world, reading) {
-                        return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/world-clock-expired",
-                            "The owned world reached its exclusive clock bound"));
-                    }
-                }
-                continue;
-            }
-            if let Operation::Public(TxOp::OwnedCheckWorldPurge { relation, pin, frontier, local_frontier }) = operation {
-                let root = relation.root_relation().ok_or_else(unavailable)?;
-                let base = self.buffer.base_snapshot();
-                if !self.footprint.witnesses_purge(relation.world(), *pin, local_frontier.is_some())
-                    || *frontier < 0
-                    || base.contains_table(&rtdb_types::OwnedRelation::obsolete_purge_table(owner))
-                    || base.relation_event_frontier(&root.purge_table(owner))? != *frontier
-                {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/world-witness-unavailable",
-                        "The world point's retained parent or root erasure frontier changed before ordering"));
-                }
-                if let Some(expected) = local_frontier
-                    && base.relation_event_frontier(&relation.table(owner))? != *expected
-                {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/world-witness-unavailable",
-                        "The world overlay changed before ordering"));
-                }
-                continue;
-            }
-            if let Operation::Public(TxOp::OwnedCheckRange { relation, basis, scope, frontier, until, region, revealed }) = operation {
-                let base = self.buffer.base_snapshot();
-                let unavailable = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/range-witness-unavailable",
-                    "Owned range witness is no longer admissible");
-                if Some(*scope) != source_scope || Some(*scope) != self.context.owned_witness_scope
-                    || self.decision_time() >= *until || *frontier < 0 || basis.tx_id.0 < 0
-                    || relation.world().is_some() || relation.is_world_catalog()
-                    || base.tx_basis().is_none_or(|head| basis.tx_id > head.tx_id || basis.system_time > head.system_time
-                        || (basis.tx_id == head.tx_id && basis.system_time != head.system_time))
-                {
-                    return Err(unavailable());
-                }
-                // A range a decision depends on over its clock interval is
-                // undetermined when acceptance falls outside that interval;
-                // its witness `until` already carries the earliest valid-time
-                // boundary among the matched rows and the covered absence.
-                if let Some(clock) = revealed.as_ref().and_then(|revealed| revealed.clock)
-                    && !clock.contains(self.decision_time())
-                {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/undetermined-range",
-                        "Acceptance falls outside the range observation's clock interval"));
-                }
-                let head = base.relation_event_frontier(&relation.table(owner))?;
-                if head != *frontier {
-                    let exact = async {
-                        let context = self.context.query_context(
-                            base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
-                        )?;
-                        let exact = match region.as_deref() {
-                            None => false,
-                            Some(rtdb_fold::OwnedRangeEvidence::FixedPath(evidence)) =>
-                                rtdb_query::verify_owned_fixed_range(&context, &base, owner, relation, *basis, *frontier, head, evidence).await?,
-                            Some(rtdb_fold::OwnedRangeEvidence::Entity { anchor, region }) =>
-                                rtdb_query::verify_owned_entity_region(&context, &base, owner, relation, *basis, *frontier, head, *anchor, region).await?,
-                        };
-                        // A change that leaves everything the reader revealed
-                        // unchanged does not abort it, so a hidden write is
-                        // never disclosed by the abort.
-                        match revealed {
-                            Some(revealed) if !exact =>
-                                rtdb_query::verify_owned_revealed_range(&context, &base, owner, relation, *basis, *frontier, head, revealed).await,
-                            _ => Ok(exact),
-                        }
-                    }.await;
-                    require_unchanged_range(exact)?;
-                }
-                continue;
-            }
-            let Operation::Public(TxOp::OwnedCheck { relation, id, valid_at, expected, revealed }) = operation else { continue; };
-            require_root_carrier_id(relation, id.into())?;
-            let observed = if self.buffer.base_snapshot().contains_table(&relation.lifetime_table(owner)) {
-                let accepted = self.decision_time();
-                if *valid_at > accepted {
-                    return Err(lifetime_uncovered());
-                }
-                // Expiration does not publish a new row revision. Certify
-                // visibility again at acceptance, not at the old valid instant.
-                accepted
-            } else {
-                *valid_at
-            };
-            let upper = observed.0.checked_add(1).map(Timestamp)
-                .ok_or_else(|| Anomaly::incorrect("rtdb.owned/invalid-read-instant", "The observation's valid instant has no following microsecond"))?;
-            let context = self.context.query_context(self.snapshot()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-            let actual = rtdb_query::read_owned_point_version(Arc::clone(&context), owner, relation, id, Interval::new(observed, upper)?).await?;
-            let coordinate = |version: rtdb_types::OwnedPointVersion| {
-                (version.position.transaction.0, version.position.ordinal, version.history.0)
-            };
-            let same_version = crate::system_time::owned_point_matches(actual.map(coordinate), expected.map(coordinate));
-            let Some(revealed) = revealed else {
-                if !same_version {
-                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/stale-point", "The owned point observation changed before ordering"));
-                }
-                continue;
-            };
-            let stale = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/stale-point", "The owned point observation changed before ordering");
-            let undetermined = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/undetermined-point",
-                "The owned point changes inside the observation's clock interval");
-            // The decision's clock interval, or else the read's valid instant
-            // through acceptance. A read whose projection changes inside it
-            // is undetermined.
-            let accepted = self.decision_time();
-            let interval = match revealed.clock {
-                Some(clock) if accepted >= clock.upper() => return Err(undetermined()),
-                Some(clock) => Interval::new(observed.min(clock.lower()), clock.upper().max(upper))?,
-                None => Interval::new(observed, accepted.max(observed).0.checked_add(1).map(Timestamp)
-                    .ok_or_else(|| Anomaly::incorrect("rtdb.owned/invalid-read-instant", "The observation's clock interval has no following microsecond"))?)?,
-            };
-            if same_version && interval == Interval::new(observed, upper)? {
-                continue;
-            }
-            let current = rtdb_query::owned_revealed_timeline(context, owner, relation, id, interval, &revealed.hidden).await?
-                .and_then(|timeline| rtdb_query::owned_revealed_constant(&timeline, interval));
-            // An unchanged winner is what the reader saw; it only has to hold
-            // throughout the interval.
-            if same_version {
-                if current.is_some_and(|current| current.is_some() == expected.is_some()) { continue; }
-                return Err(undetermined());
-            }
-            // What the reader saw: absence, or its winner's projection at the
-            // winner's own system time.
-            let original = match expected {
-                None => Some(None),
-                Some(version) => {
-                    let at = self.context.query_context(
-                        self.buffer.base_snapshot(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
-                    )?;
-                    let at = at.with_owned_system_cut(version.history, &at.cancellation).map_err(|_| stale())?;
-                    rtdb_query::owned_revealed_timeline(at, owner, relation, id, interval, &revealed.hidden).await?
-                        .and_then(|timeline| rtdb_query::owned_revealed_constant(&timeline, interval))
-                        .filter(|projection| projection.is_some())
-                },
-            };
-            match (original, current) {
-                (Some(original), Some(current)) if original == current => {},
-                (Some(_), Some(_)) => return Err(stale()),
-                _ => return Err(undetermined()),
-            }
-        }
-        self.check_shared_column_retirement(owner, operations, archive_replay).await?;
-        self.check_shared_search_erasure(owner, operations, archive_replay).await?;
-        self.claim_assertion_family_fences(owner, operations, archive_replay).await
-    }
-
-    async fn read_owned_revision(&self, owner: &str, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId, valid: Interval) -> Result<Option<Timestamp>> {
-        let context = self.context.query_context(self.snapshot()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-        rtdb_query::read_owned_point_revision(context, owner, relation, id, valid).await
-    }
-
-    async fn require_world_create_absence(
-        &self, owner: &str, root: &rtdb_types::OwnedRelation, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId,
-    ) -> Result<()> {
-        let context = self.context.query_context(
-            self.snapshot()?, self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
-        )?;
-        if rtdb_query::owned_purge_floor(context, owner, root, id).await?.is_some()
-            || self.read_owned_revision(owner, relation, id, Interval::ALL).await?.is_some()
-        {
-            return Err(insert_exists());
-        }
-        Ok(())
-    }
-
-    async fn owned_world_clock(&self, owner: &str, world: Iid) -> Result<Option<Timestamp>> {
-        let context = self.context.query_context(
-            self.buffer.base_snapshot(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
-        )?;
-        rtdb_query::read_owned_world_clock(context, owner, world).await
-    }
-
-    async fn held_overlay_reading(
-        &self, owner: &str, world: &rtdb_fold::OwnedWorld,
-    ) -> Result<Timestamp> {
-        if let Some(reading) = self.footprint.overlay_reading(world.id) {
-            return Ok(reading);
-        }
-        self.owned_world_clock(owner, world.id).await?.unwrap_or(world.initial_clock()).next()
-    }
-
-    async fn publish_owned_world(
-        &mut self, world: Iid, parent_pin: Iid, attempt: &str, fingerprint: [u8; 32], expected: Option<Timestamp>,
-        advance_to: Option<Timestamp>, drop_world: bool, settlement_pin: Option<Iid>,
-    ) -> Result<()> {
-        use rtdb_types::OwnedRelation;
-        use rtdb_fold::{OwnedWorld, WorldClockMode};
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let record = self.footprint.world(world).ok_or_else(OwnedWorld::unavailable)?;
-        if record.pin != parent_pin || (!record.mode.is_writable() && !drop_world) {
-            return Err(OwnedWorld::unavailable());
-        }
-        let initial_clock = record.initial_clock();
-        let previous = self.owned_world_clock(owner, world).await?;
-        if previous != expected || previous.is_some_and(|at| !record.mode.is_writable() || at <= initial_clock) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.world/stale-clock", "The hosted world application clock changed"));
-        }
-        if let Some(pin) = settlement_pin {
-            if record.mode != WorldClockMode::Proposal || record.pin != pin || drop_world || advance_to.is_some() {
-                return Err(OwnedWorld::unavailable());
-            }
-            return self.reserve_owned_attempt(attempt, fingerprint).await;
-        }
-        let head = previous.unwrap_or(initial_clock);
-        let next = if drop_world {
-            None
-        } else {
-            Some(match (record.mode, advance_to) {
-                (WorldClockMode::Held { .. }, Some(to)) => to,
-                (WorldClockMode::Held { .. }, None) => head.next()?,
-                (WorldClockMode::Proposal, None) => self.terms_time,
-                _ => return Err(OwnedWorld::unavailable()),
-            })
-        };
-        if next.is_some_and(|next| next <= head || !record.admits_clock_publication(next, self.decision_time())) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.world/clock-bound",
-                "A world publication requires a strictly increasing finite reading"));
-        }
-
-        self.reserve_owned_attempt(attempt, fingerprint).await?;
-        if let Some(next) = next {
-            return self.buffer.put(OwnedRelation::world_clock_table(owner), StructFields::from([
-                ("_id".into(), Value::Uuid(world.0)), ("clock".into(), Value::I64(next.0)),
-            ]), Interval::ALL);
-        }
-        let mut terminal = self.footprint.world(world).ok_or_else(OwnedWorld::unavailable)?.record();
-        terminal.insert("dropped".into(), Value::Bool(true));
-        let documents = crate::Documents::new(vec![terminal], &self.context.memory)?;
-        self.write_owned(&OwnedRelation::world_catalog(), &documents, None, None, false).await
-    }
-
-    async fn publish_owned_root_head(&mut self) -> Result<()> {
-        let relation = rtdb_types::OwnedRelation::new(rtdb_types::OWNED_ROOT_PUBLICATION_RELATION)?;
-        let documents = crate::Documents::new(vec![StructFields::from([
-            ("_id".into(), Value::Utf8("head".into())),
-        ])], &self.context.memory)?;
-        self.write_owned(&relation, &documents, Some(Timestamp::MIN), Some(Timestamp::MAX), false).await
-    }
-
-    async fn reserve_owned_attempt(&mut self, attempt: &str, fingerprint: [u8; 32]) -> Result<()> {
-        use rtdb_types::{EntityId, OWNED_ATTEMPT_RELATION, OwnedRelation};
-        use rtdb_fold::OwnedWorld;
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if attempt.len() != 22 || !attempt.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
-            return Err(OwnedWorld::unavailable());
-        }
-        let relation = OwnedRelation::new(OWNED_ATTEMPT_RELATION)?;
-        let id = EntityId::String(attempt.to_owned());
-        let observed = self.read_owned_revision(owner, &relation, &id, Interval::ALL).await?;
-        let marker = stage_marker(attempt, fingerprint, self.tx_key().system_time.0, observed.map(|time| time.0))
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict, "rtdb.world/context-used", "The attempt context has already published"))?;
-        if self.tx_key().system_time.0 != marker.revision {
-            return Err(Anomaly::fault("rtdb.owned/marker-revision", "Attempt marker requires the assigned transaction revision"));
-        }
-        let docs = crate::Documents::new(
-            vec![attempt_marker_document(marker.context, marker.fingerprint)], &self.context.memory,
-        )?;
-        self.write_owned(&relation, &docs, Some(Timestamp::MIN), Some(Timestamp::MAX), true).await
-    }
-
-    async fn sweep_owned_expiry(
-        &mut self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId,
-        created: Timestamp, nominated_expiry: Timestamp,
-    ) -> Result<()> {
-        use rtdb_fold::{OwnedChangeKind, OwnedLifetimeFloor};
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let ordered = self.decision_time();
-        if !relation.is_root_data() { return Err(lifetime_uncovered()); }
-        let lifetime = self.read_owned_schema(owner, relation).await?
-            .and_then(|(schema, _)| schema.lifetime_micros()).ok_or_else(lifetime_uncovered)?;
-        let expires = Timestamp(created.0.checked_add(lifetime).ok_or_else(overflow)?);
-        let cutoff = OwnedLifetimeFloor::expiry_replay_cutoff(ordered);
-        if expires != nominated_expiry || expires > cutoff { return Err(lifetime_uncovered()); }
-        let snapshot = self.snapshot()?;
-        if snapshot.contains_table(&relation.fixed_range_table(owner)) {
-            return Err(purge_path_uncovered());
-        }
-        let context = self.context.query_context(snapshot, ordered, &self.options.default_tz, self.trace_parent)?;
-        let mut floor = rtdb_query::read_owned_lifetime_floor(Arc::clone(&context), owner, relation).await?;
-        floor.check(lifetime, ordered)?;
-        if rtdb_query::owned_purge_floor(Arc::clone(&context), owner, relation, id).await?.is_some() {
-            return Ok(());
-        }
-        if self.observed_owned_lifetime(context, owner, relation, id, lifetime).await?
-            != Some((created, expires))
-        {
-            return Err(lifetime_uncovered());
-        }
-        floor.expired_created_through = OwnedLifetimeFloor::at(lifetime, ordered)?.expired_created_through;
-        floor.swept_present_through = floor.swept_present_through.max(cutoff);
-        let original = rtdb_fold::expired_lifetime_interval(created, expires)?;
-        self.erase_owned(relation, id, OwnedChangeKind::Expired(original)).await?;
-        self.put_owned_lifetime_floor(owner, relation, floor)?;
-        Ok(())
-    }
-
-    async fn observed_owned_lifetime(
-        &self,
-        context: Arc<rtdb_query::QueryContext>,
-        owner: &str,
-        relation: &rtdb_types::OwnedRelation,
-        id: &rtdb_types::EntityId,
-        duration: i64,
-    ) -> Result<Option<(Timestamp, Timestamp)>> {
-        let columns = ["_id", "_system_from", "_valid_from", "_valid_to"];
-        let Some(mut point) = rtdb_query::open_owned_point(
-            context, owner, relation, id, Some(Interval::ALL), Some(&columns),
-        ).await? else { return Ok(None); };
-        let mut observed = None;
-        while let Some(batch) = point.next_batch().await? {
-            for row in 0..batch.batch().num_rows() {
-                if observed.is_some() { return Err(lifetime_uncovered()); }
-                let revision = rtdb_query::owned_row_revision(batch.batch(), row, id, &self.context.memory)?;
-                observed = Some(rtdb_query::owned_row_lifetime(batch.batch(), row, revision, duration)?);
-            }
-        }
-        Ok(observed)
-    }
-
-    async fn replay_owned_residue(
-        &mut self, relation: &rtdb_types::OwnedRelation, id: &EntityId,
-        origin: rtdb_types::EventOrigin, valid: Interval,
-    ) -> Result<()> {
-        require_root_carrier_id(relation, id.into())?;
-        let replay = self.hosted_replay.as_ref()
-            .filter(|_| relation.is_root_data())
-            .ok_or_else(replay_period_unavailable)?;
-        let original_time = replay.source_time();
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let (schema, _) = self.read_owned_schema(owner, relation).await?.ok_or_else(replay_period_unavailable)?;
-        schema.require_replayed_period(valid, original_time, EventOp::Put)?;
-        let snapshot = self.snapshot()?;
-        if snapshot.contains_table(&relation.unique_table(owner))
-            || snapshot.contains_table(&relation.capacity_table(owner))
-            || self.has_staged_capacity(relation)
-        {
-            return Err(purge_path_uncovered());
-        }
-        let fixed_before = self.fixed_range_before(owner, relation, id, valid).await;
-        let iid = self.buffer.iids(&relation.table(owner)).of(id);
-        let position = self.buffer.append_to(&relation.table(owner), StoredEvent {
-            position: None,
-            origin: Some(origin),
-            commit_position: 0,
-            entity_key: Some(id.handle_bytes().into()),
-            iid,
-            system_from: self.tx_key().system_time,
-            valid_time: valid,
-            operation: StoredOperation::Redacted,
-            recency: None,
-        })?;
-        let fixed = self.fixed_range_pair(id, fixed_before, |_| Ok(None));
-        self.record_owned_change(relation, id.clone(), rtdb_fold::OwnedChangeKind::Redacted, valid, position, fixed)
-    }
-
-    async fn erase_owned(
-        &mut self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId,
-        kind: rtdb_fold::OwnedChangeKind,
-    ) -> Result<()> {
-        use rtdb_types::OwnedRelation;
-        if relation.name() == rtdb_types::OWNED_ATTEMPT_RELATION {
-            return Err(Anomaly::incorrect("rtdb.owned/immutable-attempt", "Attempt reservations are immutable"));
-        }
-        let options = self.options;
-        let owner = options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if relation.world().is_some() || relation.is_world_catalog() {
-            return Err(rtdb_fold::OwnedWorld::unavailable());
-        }
-        require_root_carrier_id(relation, id.into())?;
-        let replay_lifetime = if self.hosted_replay.is_some() {
-            let (schema, _) = self.read_owned_schema(owner, relation).await?.ok_or_else(replay_period_unavailable)?;
-            schema.lifetime_micros().map(|duration| {
-                let replay = self.hosted_replay.as_mut().ok_or_else(lifetime_uncovered)?;
-                let floor = replay.lifetime(relation).ok_or_else(lifetime_uncovered)?;
-                floor.check(duration, replay.source_time())?;
-                let original = replay.take_expiry(relation, id)?;
-                Ok::<_, Anomaly>((duration, original))
-            }).transpose()?
-        } else { None };
-        let snapshot = self.snapshot()?;
-        if snapshot.contains_table(&OwnedRelation::obsolete_purge_table(owner)) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/purge-history-reset", "Owner-wide purge history requires a reset before native erasure"));
-        }
-        if snapshot.contains_table(&relation.unique_table(owner))
-            || snapshot.contains_table(&relation.capacity_table(owner)) || self.has_staged_capacity(relation)
-        {
-            return Err(purge_path_uncovered());
-        }
-        let table = relation.table(owner);
-        let ordered = self.tx_key();
-        let context = self.context.query_context(snapshot.clone(), ordered.system_time, &self.options.default_tz, self.trace_parent)?;
-        if let Some((predecessor, _)) = rtdb_query::read_owned_adoption(Arc::clone(&context), owner, relation).await? {
-            if self.hosted_replay.is_some() {
-                return Err(crate::replica::uncovered("Original archive erasure needs the adopted relation and its predecessor"));
-            }
-            if snapshot.trie_catalog().retired_as_of(&predecessor.table(owner)).is_some() {
-                // A held reader can still own the old files after catalog retirement.
-                let markers = predecessor.purge_table(owner);
-                if !self.buffer.has_pending_table(&markers) {
-                    self.buffer.put(markers, StructFields::from([
-                        ("_id".into(), Value::I64(ordered.tx_id.0)),
-                    ]), Interval::ALL)?;
-                }
-            } else {
-                Box::pin(self.erase_owned(&predecessor, id, kind)).await?;
-            }
-        }
-        let kind = if let Some((duration, original)) = replay_lifetime {
-            if self.observed_owned_lifetime(Arc::clone(&context), owner, relation, id, duration)
-                .await?.is_some_and(|(created, expires)| created != original.lower() || expires != original.upper())
-            {
-                return Err(lifetime_uncovered());
-            }
-            rtdb_fold::OwnedChangeKind::Expired(original)
-        } else { kind };
-        // The admitted erasure names every selector and writes the held
-        // search revocation marker and the relation's purge frontier.
-        let archived_rank_erase = self.hosted_replay.is_some()
-            && crate::hosted_control::replay_rank::rank_base(relation.name()).is_some();
-        let admitted = self.erasures.admits(archived_rank_erase, relation, id)?;
-        if !admitted {
-            let search = OwnedRelation::search_catalog(owner);
-            if let Some(mut rows) = rtdb_query::open_owned_path_catalog(Arc::clone(&context), &search, None).await? {
-                while let Some(batch) = rows.next_batch().await? {
-                    let batch = batch.batch();
-                    for row in 0..batch.num_rows() {
-                        let read = |name| {
-                            let (slot, field) = batch.schema_ref().column_with_name(name).ok_or_else(purge_path_uncovered)?;
-                            let array = batch.column(slot).as_ref();
-                            let bound = rtdb_columnar::estimate_read_value_bytes(field, array, row)?;
-                            let _charge = self.context.memory.reserve(bound.saturating_add(4096))?;
-                            rtdb_columnar::read_value(field, array, row)
-                        };
-                        let (Value::Utf8(schema), Value::Utf8(name)) = (read("schema_name")?, read("table_name")?) else {
-                            return Err(purge_path_uncovered());
-                        };
-                        if table.schema == schema && table.table == name { return Err(purge_path_uncovered()); }
-                    }
-                }
-            }
-        }
-        let bucket = rtdb_query::read_owned_purge_bucket(Arc::clone(&context), owner, relation, id).await?;
-        // The full handle, including its type, is the erasure target even
-        // when the locality prefix is shared or the key has no live winner.
-        let first_erase = !self.owned_changes.get(relation.name()).is_some_and(|group| group.erased);
-        let fixed_before = self.fixed_range_before(owner, relation, id, Interval::ALL).await;
-        let iid = self.buffer.iids(&table).of(id);
-        let position = self.buffer.append_to(&table, StoredEvent { position: None,
-            origin: None,
-            commit_position: 0,
-            entity_key: Some(id.handle_bytes().into()), iid,
-            system_from: self.tx_key().system_time, valid_time: Interval::ALL,
-            operation: StoredOperation::Erase, recency: None,
-        })?;
-        self.retire_unit_metadata(&table, iid, Some(&id.handle_bytes())).await?;
-        let fixed = self.fixed_range_pair(id, fixed_before, |_| Ok(None));
-        self.record_owned_change(relation, id.clone(), kind, Interval::ALL, position, fixed)?;
-        let floors = relation.purge_floor_table(owner);
-        let update = bucket.advance(id, ordered)?;
-        let update_iid = self.buffer.iids(&floors).of(update.id());
-        if !update.arrow_document(&self.context.memory).ok().flatten().is_some_and(|document| {
-            self.try_stage_control_put(&floors, update_iid, Interval::ALL, document)
-        }) {
-            self.buffer.put(floors.clone(), update.document(), Interval::ALL)?;
-        } else {
-            drop(update);
-        }
-        if first_erase {
-            let markers = relation.purge_table(owner);
-            let through = self.snapshot()?.relation_event_frontier(&markers)?
-                .checked_add(1).ok_or_else(overflow)?;
-            self.buffer.put(markers, StructFields::from([
-                ("_id".into(), Value::I64(ordered.tx_id.0)),
-            ]), Interval::ALL)?;
-            self.buffer.put(floors, rtdb_query::purge_coverage_document(through), Interval::ALL)?;
-        }
-        Ok(())
-    }
-
     fn try_stage_control_put(
         &mut self, table: &TableRef, iid: Iid, valid_time: Interval, document: ArrayRef,
     ) -> bool {
@@ -3179,688 +1270,6 @@ impl<'a> OpenTransaction<'a> {
         rtdb_format::data::funded_put_batch(document, &[header], &self.context.memory)
             .and_then(|batch| self.buffer.append_assembled_put_batch(table, batch, &StructFields::new()))
             .is_ok()
-    }
-
-    fn reserve_bounded_period_write(
-        &mut self, relation: &rtdb_types::OwnedRelation, id: rtdb_types::EntityId,
-    ) -> Result<()> {
-        if relation.is_root_data() && self.buffer.retains_owned_positions() {
-            return Ok(());
-        }
-        let bytes = id.as_value().retained_bytes()?.checked_mul(2)
-            .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(overflow)?;
-        let key = (relation.clone(), id);
-        self.footprint.claim_bounded_period(key, || Ok(self.context.memory.reserve(bytes)?))
-    }
-
-    async fn delete_owned(&mut self, relation: &rtdb_types::OwnedRelation, id: &rtdb_types::EntityId, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
-        if relation.name() == rtdb_types::OWNED_ATTEMPT_RELATION {
-            return Err(Anomaly::incorrect("rtdb.owned/immutable-attempt", "Attempt reservations are immutable"));
-        }
-        let options = self.options;
-        let owner = options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if relation.world().is_some() || relation.is_world_catalog() { return Err(rtdb_fold::OwnedWorld::unavailable()); }
-        require_root_carrier_id(relation, id.into())?;
-        let selected_valid = if let Some(source) = self.hosted_replay.as_ref().map(|replay| replay.source_time()) {
-            let (schema, _retained) = self.read_owned_schema(owner, relation).await?.ok_or_else(replay_period_unavailable)?;
-            let valid = replay_period(from, to)?;
-            schema.require_replayed_period(valid, source, EventOp::Delete)?;
-            if schema.requires_bounded_period() {
-                self.reserve_bounded_period_write(relation, id.clone())?;
-            }
-            valid
-        } else {
-            if let Some((schema, _retained)) = self.read_owned_schema(owner, relation).await? {
-                schema.require_root_write_period(from, to)?;
-                if schema.requires_bounded_period() {
-                    self.reserve_bounded_period_write(relation, id.clone())?;
-                }
-            }
-            interval(from.unwrap_or(self.terms_time), to.unwrap_or(Timestamp::MAX))?
-        };
-        let valid = selected_valid;
-        self.read_owned_revision(owner, relation, id, Interval::ALL).await?;
-        self.track_unique_mutation(owner, relation, id, valid).await?;
-        self.track_capacity_mutation(owner, relation, id, valid).await?;
-        let fixed_before = self.fixed_range_before(owner, relation, id, valid).await;
-        let system_from = self.tx_key().system_time;
-        let iid = self.buffer.iids(&relation.table(owner)).of(id);
-        let position = self.buffer.append_to(&relation.table(owner), StoredEvent { position: None, origin: None, commit_position: 0, entity_key: Some(id.handle_bytes().into()),
-            iid, system_from, valid_time: valid, operation: StoredOperation::Delete, recency: None,
-        })?;
-        let fixed = self.fixed_range_pair(id, fixed_before, |_| Ok(None));
-        self.record_owned_change(relation, id.clone(), rtdb_fold::OwnedChangeKind::Delete, valid, position, fixed)
-    }
-
-    async fn write_owned(&mut self, relation: &rtdb_types::OwnedRelation, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
-        if relation.name() == rtdb_types::OWNED_ATTEMPT_RELATION
-            && (!create_only || from != Some(Timestamp::MIN) || to.is_some_and(|to| to != Timestamp::MAX)
-                || documents.rows().iter().any(|row| row.len() != 2
-                    || !matches!(row.get("_id"), Some(Value::Utf8(_)))
-                    || !matches!(row.get("fingerprint"), Some(Value::Binary(bytes)) if bytes.len() == 32)))
-        {
-            return Err(Anomaly::incorrect("rtdb.owned/immutable-attempt", "Attempt reservations require complete immutable fingerprints"));
-        }
-        let options = self.options;
-        let owner = options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let table = relation.table(owner);
-        let uses_ordered_micros = documents.columns().iter().any(|name| name == ordered_micros::FIELD);
-        if uses_ordered_micros && (!relation.is_root_data()
-            || self.context.owned_witness_scope.is_none() || self.hosted_replay.is_some()
-            || !documents.has_exact_presence())
-        {
-            return Err(ordered_micros::invalid());
-        }
-        if relation.is_world_catalog() {
-            let unavailable = rtdb_fold::OwnedWorld::unavailable;
-            if from.is_some() || to.is_some() || documents.rows().len() != 1 || !documents.has_exact_presence() {
-                return Err(unavailable());
-            }
-            let record = rtdb_fold::OwnedWorld::from_record(&documents.rows()[0])?;
-            let ordered = self.tx_key().system_time;
-            if create_only {
-                if record.dropped || record.basis.system_time >= ordered || record.until <= ordered {
-                    return Err(unavailable());
-                }
-            } else {
-                let context = self.context.query_context(self.snapshot()?, ordered, &self.options.default_tz, self.trace_parent)?;
-                let (previous, _retained) = rtdb_query::read_owned_world(context, owner, record.id).await?.ok_or_else(unavailable)?;
-                if record.dropped {
-                    if !previous.same_fork(&record) { return Err(unavailable()); }
-                    if previous.dropped { return Ok(()); }
-                } else if !previous.can_move_to(&record) {
-                    return Err(unavailable());
-                }
-            }
-            return self.put_documents(&table, documents, Some(Timestamp::MIN), Some(Timestamp::MAX),
-                DocumentWrite::Owned { relation, owner, create_only }).await;
-        }
-        if let Some(root) = relation.root_relation() {
-            let snapshot = self.snapshot()?;
-            let unavailable = rtdb_fold::OwnedWorld::unavailable;
-            let (schema, period, bounded_held) = self.world_shadow_write_period(owner, relation, &root, from, to, create_only, documents.has_exact_presence()).await?;
-            for row in documents.rows() {
-                let _scratch = self.context.memory.reserve(Value::document_retained_bytes(row)?
-                    .checked_mul(2).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
-                let id = crate::source::owned_document_id(row, &self.context.memory)?;
-                validate_world_shadow_row(schema, row, &id, create_only)?;
-                if create_only {
-                    self.require_world_create_absence(owner, &root, relation, &id).await?;
-                }
-            }
-            if self.context.world_constraints.is_none() {
-                self.require_noncharging_world_write(owner, &root, schema, documents.rows()).await?;
-                if snapshot.contains_table(&root.unique_table(owner))
-                    && !documents.rows().iter().all(rtdb_fold::WorldShadow::is_tombstone)
-                {
-                    return Err(Anomaly::incorrect("rtdb.owned/world-unique-uncovered", "World writes require inherited unique occupancy"));
-                }
-            }
-            if bounded_held {
-                for row in documents.rows() {
-                    let id = crate::source::owned_document_id(row, &self.context.memory)?;
-                    self.reserve_bounded_period_write(relation, id)?;
-                }
-            }
-            return self.put_documents(&table, documents, Some(period.lower()), Some(period.upper()),
-                DocumentWrite::Owned { relation, owner, create_only }).await;
-        }
-        let declaration = self.read_owned_schema(owner, relation).await?;
-        require_root_carrier_schema(relation, declaration.as_ref().map(|(schema, _)| schema))?;
-        if matches!(relation.name(), SHARED_COLUMN_CARRIERS | ROOT_ROW_CARRIERS) {
-            for row in documents.rows() {
-                let Some(Value::Binary(id)) = row.get("_id") else {
-                    return Err(if relation.name() == SHARED_COLUMN_CARRIERS {
-                        invalid_shared_column_carrier()
-                    } else {
-                        invalid_root_row_carrier()
-                    });
-                };
-                require_root_carrier_id(relation, EntityIdRef::Binary(id))?;
-            }
-        }
-        let filled = if uses_ordered_micros {
-            let (schema, _) = declaration.as_ref().ok_or_else(ordered_micros::invalid)?;
-            Some(ordered_micros::fill(
-                documents,
-                self.terms_time,
-                |column| column.starts_with("p_")
-                    && schema.path_column_type(column) == Some(rtdb_types::ScalarType::Binary),
-                &self.context.memory,
-            )?)
-        } else {
-            None
-        };
-        let documents = filled.as_ref().unwrap_or(documents);
-        if let Some(source) = self.hosted_replay.as_ref().map(|replay| replay.source_time()) {
-            let (schema, _retained) = declaration.as_ref().ok_or_else(replay_period_unavailable)?;
-            let valid = replay_period(from, to)?;
-            schema.require_replayed_period(valid, source, EventOp::Put)?;
-            let lifetime = schema.lifetime_micros().is_some();
-            if !documents.has_exact_presence() || (lifetime && !create_only) {
-                return Err(replay_period_unavailable());
-            }
-            let context = if lifetime {
-                Some(self.context.query_context(self.snapshot()?, self.tx_key().system_time,
-                    &self.options.default_tz, self.trace_parent)?.with_accelerators(Arc::from([])))
-            } else { None };
-            let mut identities = BTreeSet::new();
-            for row in documents.rows() {
-                if row.contains_key("_valid_from") || row.contains_key("_valid_to") {
-                    return Err(replay_period_unavailable());
-                }
-                validate_owned_schema(schema, row)?;
-                if let Some(context) = &context {
-                    let id = crate::source::owned_document_id(row, &self.context.memory)?;
-                    if !identities.insert(id.clone())
-                        || rtdb_query::owned_purge_floor(Arc::clone(context), owner, relation, &id).await?.is_some()
-                        || self.read_owned_revision(owner, relation, &id, Interval::ALL).await?.is_some()
-                    { return Err(insert_exists()); }
-                }
-                if schema.requires_bounded_period() {
-                    let id = crate::source::owned_document_id(row, &self.context.memory)?;
-                    self.reserve_bounded_period_write(relation, id)?;
-                }
-            }
-            return self.put_documents(&table, documents, Some(valid.lower()), Some(valid.upper()),
-                DocumentWrite::Owned { relation, owner, create_only }).await;
-        }
-        if let Some((schema, _retained)) = declaration {
-            schema.require_root_write_period(from, to)?;
-            if !documents.has_exact_presence() {
-                return Err(Anomaly::incorrect("rtdb.owned/field-presence", "Declared owned writes require exact field presence"));
-            }
-            for row in documents.rows() {
-                let row_bounds = row.get("_valid_from").is_some() || row.get("_valid_to").is_some();
-                if schema.requires_bounded_period() {
-                    if row_bounds {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.owned/validity-policy", "A bounded period belongs to the ordered operation",
-                        ));
-                    }
-                    let id = crate::source::owned_document_id(row, &self.context.memory)?;
-                    self.reserve_bounded_period_write(relation, id)?;
-                } else {
-                    schema.require_write_validity(row_bounds)?;
-                }
-                validate_owned_schema(&schema, row)?;
-            }
-            if let Some(lifetime) = schema.lifetime_micros() {
-                if !create_only { return Err(lifetime_uncovered()); }
-                let created = self.terms_time;
-                let expires = Timestamp(created.0.checked_add(lifetime).ok_or_else(overflow)?);
-                let context = self.context.query_context(self.snapshot()?, created, &self.options.default_tz, self.trace_parent)?
-                    .with_accelerators(Arc::from([]));
-                let floor = rtdb_query::read_owned_lifetime_floor(Arc::clone(&context), owner, relation).await?;
-                floor.check(lifetime, created)?;
-                let mut next = rtdb_fold::OwnedLifetimeFloor::at(lifetime, created)?;
-                next.swept_present_through = floor.swept_present_through;
-                for row in documents.rows() {
-                    let id = crate::source::owned_document_id(row, &self.context.memory)?;
-                    if rtdb_query::owned_purge_floor(Arc::clone(&context), owner, relation, &id).await?.is_some()
-                        || self.read_owned_revision(owner, relation, &id, Interval::ALL).await?.is_some() {
-                        return Err(insert_exists());
-                    }
-                }
-                if next.expired_created_through > floor.expired_created_through {
-                    self.put_owned_lifetime_floor(owner, relation, next)?;
-                }
-                return self.put_documents(&table, documents, Some(created), Some(expires),
-                    DocumentWrite::Owned { relation, owner, create_only }).await;
-            }
-        }
-        self.put_documents(&table, documents, from, to, DocumentWrite::Owned { relation, owner, create_only }).await
-    }
-
-    async fn world_shadow_write_period(
-        &self, owner: &str, relation: &OwnedRelation, root: &OwnedRelation,
-        from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool, exact: bool,
-    ) -> Result<(&rtdb_fold::OwnedSchema, Interval, bool)> {
-        use rtdb_fold::WorldClockMode;
-
-        let unavailable = rtdb_fold::OwnedWorld::unavailable;
-        if matches!(root.name(), SHARED_COLUMN_CARRIERS | ROOT_ROW_CARRIERS) { return Err(unavailable()); }
-        let world = relation.world().ok_or_else(unavailable)?;
-        let record = self.footprint.world(world).ok_or_else(unavailable)?;
-        let schema = record.schemas.relation(root)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.owned/world-undeclared", "World writes require a schema retained from the parent cut"))?;
-        if schema.lifetime_micros().is_some() { return Err(lifetime_uncovered()); }
-        let custody_control = root.is_world_custody_control();
-        let custody_all_time = custody_control && (from, to) == (Some(Timestamp::MIN), Some(Timestamp::MAX));
-        let (from, to, explicit) = if matches!(record.mode, WorldClockMode::Held { .. })
-            && (schema.has_acceptance_validity() || (custody_control && (from, to) == (None, None)))
-        {
-            let accepted = self.held_overlay_reading(owner, record).await?;
-            if (from, to) != (None, None) && (from, to) != (Some(accepted), Some(Timestamp::MAX)) {
-                return Err(Anomaly::incorrect(
-                    "rtdb.owned/validity-policy",
-                    "This held relation requires validity from its ordered world clock with an open end",
-                ));
-            }
-            (accepted, Timestamp::MAX, false)
-        } else {
-            match (record.mode, from, to) {
-                (mode, Some(from), Some(to)) if mode.is_writable() => (from, to, true),
-                (WorldClockMode::Proposal, None, None) => (self.terms_time, Timestamp::MAX, false),
-                _ => return Err(unavailable()),
-            }
-        };
-        if (create_only && (!record.mode.is_writable() || (explicit && !custody_all_time)))
-            || from >= to || !exact
-        {
-            return Err(unavailable());
-        }
-        if schema.requires_bounded_period() {
-            schema.require_root_write_period(Some(from), Some(to))?;
-        } else {
-            schema.require_write_validity(explicit)?;
-        }
-        let bounded_held = schema.requires_bounded_period() && matches!(record.mode, WorldClockMode::Held { .. });
-        Ok((schema, interval(from, to)?, bounded_held))
-    }
-
-    async fn write_arrow_world_shadow(
-        &mut self, owner: &str, relation: &OwnedRelation, root: &OwnedRelation,
-        documents: &ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>,
-        create_only: bool,
-    ) -> Result<()> {
-        use rtdb_fold::{OwnedChangeKind, OwnedWorld, WorldShadow};
-
-        let array = documents.array();
-        let memory = Arc::clone(&self.context.memory);
-        let unavailable = OwnedWorld::unavailable;
-        let snapshot = self.snapshot()?;
-        let (schema, valid, bounded_held) = self.world_shadow_write_period(owner, relation, root, from, to, create_only, true).await?;
-        let row_cells = |row: usize| array.fields().iter().zip(array.columns()).map(move |(field, values)| ArrowCell { field, array: values.as_ref(), row });
-        let selected = |row| row_cells(row).filter_map(|cell| match documents.row_layout_cell_is_present(cell) {
-            Ok(true) => Some(Ok(cell)),
-            Ok(false) => None,
-            Err(error) => Some(Err(error)),
-        });
-        let read_id = |row| -> Result<(EntityId, Arc<MemoryReservation>)> {
-            let id = documents.owned_id_ref(row)?;
-            let reservation = memory.reserve(id.owned_payload_bytes().saturating_mul(4))?;
-            Ok((id.into_owned(), reservation))
-        };
-        let _scratch = memory.reserve(4096usize.saturating_add(array.fields().len().saturating_mul(512)))?;
-        let mut all_deleted = true;
-        for row in 0..array.len() {
-            let cells = selected(row).collect::<Result<Vec<_>>>()?;
-            let marker = cells.iter().find(|cell| cell.field.name() == WorldShadow::FIELDS).copied().ok_or_else(unavailable)?;
-            let deleted = marker.is_null()? && !marker.is_undefined()?;
-            if deleted {
-                let id = cells.iter().find(|cell| cell.field.name() == "_id").ok_or_else(unavailable)?;
-                if create_only || cells.len() != 2
-                    || matches!(id.logical_type()?, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32))
-                { return Err(unavailable()); }
-            } else {
-                let names = marker.list().ok_or_else(unavailable)?;
-                let mut types = StructFields::new();
-                let mut nan = false;
-                for name in names {
-                    let name = name.utf8().filter(|name| !name.starts_with('_')).ok_or_else(unavailable)?;
-                    let cell = cells.iter().find(|cell| cell.field.name() == name).copied().ok_or_else(unavailable)?;
-                    let ty = cell.logical_type()?;
-                    if ty == LogicalType::Nothing { return Err(unavailable()); }
-                    let physical = cell.physical()?;
-                    nan |= match ty {
-                        LogicalType::Scalar(ScalarType::F32) => physical.array.as_primitive::<arrow_array::types::Float32Type>().value(physical.row).is_nan(),
-                        LogicalType::Scalar(ScalarType::F64) => physical.array.as_primitive::<arrow_array::types::Float64Type>().value(physical.row).is_nan(),
-                        _ => false,
-                    };
-                    if types.insert(name.to_owned(), ty).is_some() { return Err(unavailable()); }
-                }
-                for cell in &cells {
-                    let name = cell.field.name().as_str();
-                    if !matches!(name, "_id" | WorldShadow::FIELDS) && !types.contains_key(name)
-                        && !cell.is_null()? && !cell.is_undefined()?
-                    { return Err(unavailable()); }
-                }
-                schema.validate_types(&types)?;
-                // The shadow contract compares the reconstructed fact using Value equality.
-                if nan || types.len() + 2 != cells.len() { return Err(unavailable()); }
-            }
-            all_deleted &= deleted;
-            if create_only {
-                let (id, _identity) = read_id(row)?;
-                self.require_world_create_absence(owner, root, relation, &id).await?;
-            }
-        }
-        if self.context.world_constraints.is_none() {
-            self.require_noncharging_world_rows(owner, root, schema, all_deleted, array.len(), |row, qualifiers| {
-                let cells = selected(row).collect::<Result<Vec<_>>>()?;
-                if cells.iter().find(|cell| cell.field.name() == WorldShadow::FIELDS)
-                    .is_some_and(|cell| cell.list().is_none())
-                { return Ok(false); }
-                for &(name, expected) in qualifiers {
-                    if !cells.iter().find(|cell| cell.field.name() == name).and_then(|cell| cell.binary()).is_some_and(|bytes| bytes == expected) {
-                        return Ok(false);
-                    }
-                }
-                Ok(true)
-            }).await?;
-            if !all_deleted && snapshot.contains_table(&root.unique_table(owner)) {
-                return Err(Anomaly::incorrect("rtdb.owned/world-unique-uncovered", "World writes require inherited unique occupancy"));
-            }
-        }
-        if bounded_held {
-            for row in 0..array.len() {
-                let (id, _identity) = read_id(row)?;
-                self.reserve_bounded_period_write(relation, id)?;
-            }
-        }
-        let table = relation.table(owner);
-        let system_from = self.tx_key().system_time;
-        let mut projection = OwnedPutProjection::default();
-        for row in 0..array.len() {
-            let (id, _identity) = read_id(row)?;
-            let iid = self.buffer.iids(&table).of(&id);
-            let mut positions = Vec::new();
-            let mut kind = OwnedChangeKind::Put;
-            for (position, cell) in row_cells(row).enumerate() {
-                if !documents.row_layout_cell_is_present(cell)? { continue; }
-                if cell.field.name() == WorldShadow::FIELDS && cell.is_null()? { kind = OwnedChangeKind::Delete; }
-                positions.push(position);
-            }
-            let key = self.admit_owned_put(&table, relation, owner, &id, iid, valid, create_only).await?
-                .ok_or_else(|| Anomaly::fault("rtdb.owned/missing-entity-key", "Governed put has no complete key"))?;
-            let content = projection.select(array, positions, row, BTreeMap::new())?;
-            let header = EventHeader { position: None, commit_position: 0, iid, system_from, valid_time: valid, op: EventOp::Put };
-            let fixed_before = self.fixed_range_before(owner, relation, &id, valid).await;
-            let fixed = self.fixed_range_pair(&id, fixed_before, |column| {
-                let content = content.as_any().downcast_ref::<arrow_array::StructArray>()
-                    .ok_or_else(rtdb_fold::change_feed_uncovered)?;
-                let Some((field, values)) = content.fields().iter().zip(content.columns())
-                    .find(|(field, _)| field.name() == column)
-                else { return Err(rtdb_fold::change_feed_uncovered()); };
-                let size = rtdb_columnar::estimate_read_value_bytes(field, values.as_ref(), 0)?;
-                let _charge = memory.reserve(size.checked_add(512).ok_or_else(overflow)?)?;
-                let value = rtdb_columnar::read_value(field, values.as_ref(), 0)?;
-                rtdb_fold::FixedRangeKey::from_cells(&value, &id).map(Some)
-            });
-            let position = self.buffer.append_owned_put(&table, content, header, &key, documents.source_bytes())?;
-            self.record_owned_change(relation, id, kind, valid, position, fixed)?;
-        }
-        self.buffer.declare_document_types(&table, documents.declared_types().iter())
-    }
-
-    async fn write_owned_arrow(
-        &mut self, relation: &rtdb_types::OwnedRelation, documents: &ArrowDocuments,
-        from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool,
-    ) -> Result<()> {
-        let row_layout = documents.owned_row_layout().is_some();
-        if !relation.is_root_data()
-            && !(row_layout && (relation.world().is_some() || relation.name() == rtdb_types::OWNED_ROOT_PUBLICATION_RELATION))
-        {
-            return Err(rtdb_fold::OwnedWorld::unavailable());
-        }
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        if let Some(root) = relation.root_relation() {
-            return self.write_arrow_world_shadow(owner, relation, &root, documents, from, to, create_only).await;
-        }
-        let table = relation.table(owner);
-        let declaration = self.read_owned_schema(owner, relation).await?;
-        require_root_carrier_schema(relation, declaration.as_ref().map(|(schema, _)| schema))?;
-        let mut row_layout_scalar_root = false;
-        if row_layout && (declaration.is_some() || self.hosted_replay.is_some()) {
-            let typed_lifetime = declaration.as_ref().is_some_and(|(schema, _)| schema.lifetime_micros().is_some())
-                && documents.array().fields().iter().all(|field| crate::values::owned_row_arrow_field(field));
-            row_layout_scalar_root = declaration.as_ref().is_some_and(|(schema, _)| schema.lifetime_micros().is_none())
-                && relation.is_root_data()
-                && !matches!(relation.name(), SHARED_COLUMN_CARRIERS | ROOT_ROW_CARRIERS)
-                && row_layout_scalar_root_layout(documents);
-            if !typed_lifetime && !row_layout_scalar_root {
-                let rows = documents.read_owned_row_layout(&self.context.memory)?;
-                return self.write_owned(relation, &rows, from, to, create_only).await;
-            }
-        }
-        let base_time = self.terms_time;
-        let restoring = self.hosted_replay.as_ref().map(|replay| replay.source_time());
-        let mut lifetime_context = None;
-        let mut lifetime_period = None;
-        let mut lifetime_floor = None;
-        if let Some((schema, _)) = &declaration {
-            if let Some(source) = restoring {
-                let valid = replay_period(from, to)?;
-                schema.require_replayed_period(valid, source, EventOp::Put)?;
-            } else {
-                schema.require_root_write_period(from, to)?;
-            }
-            if let Some(duration) = schema.lifetime_micros() {
-                if row_layout {
-                    if restoring.is_some() && !create_only { return Err(replay_period_unavailable()); }
-                    let array = documents.array();
-                    let _scratch = self.context.memory.reserve(4096usize.saturating_add(array.fields().len().saturating_mul(512)))?;
-                    for row in 0..array.len() {
-                        let mut types = StructFields::new();
-                        let mut explicit_validity = false;
-                        for (field, data) in array.fields().iter().zip(array.columns()) {
-                            let cell = ArrowCell { field, array: data.as_ref(), row };
-                            if !documents.row_layout_cell_is_present(cell)? { continue; }
-                            if matches!(field.name().as_str(), "_valid_from" | "_valid_to") { explicit_validity = true; }
-                            types.insert(field.name().clone(), cell.logical_type()?);
-                        }
-                        if restoring.is_some() && explicit_validity { return Err(replay_period_unavailable()); }
-                        schema.require_write_validity(explicit_validity)?;
-                        schema.validate_types(&types)?;
-                    }
-                }
-                if !create_only {
-                    return Err(if restoring.is_some() { replay_period_unavailable() } else { lifetime_uncovered() });
-                }
-                let context = self.context.query_context(self.snapshot()?, base_time,
-                    &self.options.default_tz, self.trace_parent)?.with_accelerators(Arc::from([]));
-                if restoring.is_none() {
-                    let end = Timestamp(base_time.0.checked_add(duration).ok_or_else(overflow)?);
-                    lifetime_period = Some(interval(base_time, end)?);
-                    let floor = rtdb_query::read_owned_lifetime_floor(Arc::clone(&context), owner, relation).await?;
-                    floor.check(duration, base_time)?;
-                    let mut next = rtdb_fold::OwnedLifetimeFloor::at(duration, base_time)?;
-                    next.swept_present_through = floor.swept_present_through;
-                    if next.expired_created_through > floor.expired_created_through { lifetime_floor = Some(next); }
-                }
-                lifetime_context = Some(context);
-            }
-        } else if restoring.is_some() {
-            return Err(replay_period_unavailable());
-        }
-        let mut lifetime_ids = BTreeSet::new();
-        let array = documents.array();
-        let memory = Arc::clone(&self.context.memory);
-        let _scratch = memory.reserve(4096usize.saturating_add(array.fields().len().saturating_mul(256)))?;
-        let row_cells = |row: usize| array.fields().iter().zip(array.columns()).map(move |(field, values)| ArrowCell { field, array: values.as_ref(), row });
-        if row_layout_scalar_root {
-            let (schema, _) = declaration.as_ref().expect("Declared Root row-layout write");
-            for row in 0..array.len() {
-                let bounded = schema.requires_bounded_period();
-                let reserve_period = |tx: &mut Self| {
-                    let id = documents.owned_id_ref(row)?;
-                    let _id = memory.reserve(id.owned_payload_bytes().checked_mul(4).ok_or_else(overflow)?)?;
-                    tx.reserve_bounded_period_write(relation, id.into_owned())
-                };
-                if bounded && restoring.is_none() {
-                    reserve_period(self)?;
-                } else if restoring.is_none() {
-                    schema.require_write_validity(false)?;
-                }
-                let mut types = StructFields::new();
-                for cell in row_cells(row) {
-                    if documents.row_layout_cell_is_present(cell)? {
-                        types.insert(cell.field.name().clone(), cell.logical_type()?);
-                    }
-                }
-                schema.validate_types(&types)?;
-                for cell in row_cells(row) {
-                    if types.contains_key(cell.field.name()) { cell.validate_decimal_precision()?; }
-                }
-                if bounded && restoring.is_some() {
-                    reserve_period(self)?;
-                }
-            }
-        }
-        let endpoint = |cell: ArrowCell<'_>| -> Result<Option<Timestamp>> {
-            if cell.is_null()? { return Ok(None); }
-            cell.zoned_micros().map(Some).ok_or_else(|| Anomaly::fault("xtdb/invalid-timestamp-col-type", "Invalid timestamp col type"))
-        };
-        if let Some(floor) = lifetime_floor {
-            self.put_owned_lifetime_floor(owner, relation, floor)?;
-        }
-        let mut projection = OwnedPutProjection::default();
-        for row in 0..array.len() {
-            let selected = documents.recorded_owned_fields().map(|fields| &fields[row]);
-            let cell_is_present = |cell: ArrowCell<'_>| -> Result<bool> {
-                if row_layout { return documents.row_layout_cell_is_present(cell); }
-                Ok(selected.is_none_or(|selection| selection.contains(cell.field.name())) && !cell.is_undefined()?)
-            };
-            let id_cell = row_cells(row).find(|cell| cell.field.name() == "_id")
-                .ok_or_else(|| Anomaly::incorrect("rtdb.owned/missing-id", "Owned row has no _id"))?;
-            let _id = memory.reserve(rtdb_columnar::estimate_copy_cell_bytes(id_cell.field, id_cell.array, row)?.saturating_mul(4))?;
-            let id = documents.owned_id(row)?;
-            require_root_carrier_id(relation, (&id).into())?;
-            let iid = self.buffer.iids(&table).of(&id);
-            if !cell_is_present(id_cell)? {
-                return Err(Anomaly::incorrect("xtdb/invalid-iids", "Owned document IID does not match its identity"));
-            }
-            let mut filled = BTreeMap::<&str, Vec<u8>>::new();
-            let mut slot_reservations = Vec::new();
-            if let Some(slots) = row_cells(row).find(|cell| cell.field.name() == ordered_micros::FIELD)
-                && cell_is_present(slots)?
-            {
-                let (schema, _) = declaration.as_ref().filter(|_| {
-                    self.context.owned_witness_scope.is_some() && restoring.is_none()
-                }).ok_or_else(ordered_micros::invalid)?;
-                if !slots.is_null()? {
-                    let slots = slots.binary().ok_or_else(ordered_micros::invalid)?;
-                    ordered_micros::fill_slots(slots, base_time,
-                        |column| column.starts_with("p_") && schema.path_column_type(column) == Some(ScalarType::Binary),
-                        |name, start, bytes| {
-                            if !filled.contains_key(name) {
-                                let cell = row_cells(row).find(|cell| cell.field.name() == name).ok_or_else(ordered_micros::invalid)?;
-                                if !cell_is_present(cell)? { return Err(ordered_micros::invalid()); }
-                                let source = cell.binary().ok_or_else(ordered_micros::invalid)?;
-                                let bound = source.len().checked_mul(2).and_then(|size| size.checked_add(512)).ok_or_else(overflow)?;
-                                slot_reservations.push(memory.reserve(bound)?);
-                                filled.insert(cell.field.name(), source.to_vec());
-                            }
-                            let cell = filled.get_mut(name).ok_or_else(ordered_micros::invalid)?;
-                            ordered_micros::fill_bytes(cell, start, bytes)
-                        },
-                    )?;
-                }
-            }
-            let mut types = StructFields::new();
-            let mut positions = Vec::new();
-            let mut fields_present = 0;
-            let mut explicit_validity = false;
-            let mut valid_from = from.unwrap_or(base_time);
-            let mut valid_to = to.unwrap_or(Timestamp::MAX);
-            for (position, cell) in row_cells(row).enumerate() {
-                if !cell_is_present(cell)? { continue; }
-                fields_present += 1;
-                match cell.field.name().as_str() {
-                    ordered_micros::FIELD => continue,
-                    "_valid_from" | "_valid_to" => {
-                        explicit_validity = true;
-                        if let Some(time) = endpoint(cell)? {
-                            if cell.field.name() == "_valid_from" { valid_from = time; } else { valid_to = time; }
-                        }
-                    }
-                    name => {
-                        if !row_layout {
-                            let source_type = documents.column_type(name).expect("documents carry their column types");
-                            rtdb_columnar::validate_readable_cell(cell.field, cell.array, source_type, row, &memory)?;
-                        }
-                        if declaration.is_some() && !row_layout_scalar_root { types.insert(name.to_owned(), cell.logical_type()?); }
-                        positions.push(position);
-                    }
-                }
-            }
-            if selected.is_some_and(|expected| expected.len() != fields_present) {
-                return Err(Anomaly::incorrect("rtdb.tx/document-presence", "Document presence names an unknown column"));
-            }
-            if restoring.is_some() && explicit_validity { return Err(replay_period_unavailable()); }
-            if !row_layout_scalar_root && let Some((schema, _)) = &declaration {
-                if schema.requires_bounded_period() {
-                    if explicit_validity {
-                        return Err(Anomaly::incorrect(
-                            "rtdb.owned/validity-policy", "A bounded period belongs to the ordered operation",
-                        ));
-                    }
-                    self.reserve_bounded_period_write(relation, id.clone())?;
-                } else if restoring.is_none() {
-                    schema.require_write_validity(explicit_validity)?;
-                }
-                schema.validate_types(&types)?;
-                for &position in &positions {
-                    let field = &array.fields()[position];
-                    if schema.is_v2() || matches!(types.get(field.name()), Some(LogicalType::Scalar(ScalarType::Decimal { .. }))) {
-                        rtdb_columnar::validate_projected_decimals(field, array.column(position).slice(row, 1).as_ref())?;
-                    }
-                }
-            }
-            if let Some(context) = &lifetime_context {
-                if (restoring.is_some() && !lifetime_ids.insert(id.clone()))
-                    || rtdb_query::owned_purge_floor(Arc::clone(context), owner, relation, &id).await?.is_some()
-                    || self.read_owned_revision(owner, relation, &id, Interval::ALL).await?.is_some()
-                { return Err(insert_exists()); }
-            }
-            let valid_time = match lifetime_period {
-                Some(valid) => valid,
-                None => interval(valid_from, valid_to)?,
-            };
-            let key = self.admit_owned_put(&table, relation, owner, &id, iid, valid_time, create_only).await?
-                .ok_or_else(|| Anomaly::fault("rtdb.owned/missing-entity-key", "Governed put has no complete key"))?;
-            let (content, system_from) = if row_layout_scalar_root {
-                (project_scalar_row_layout(array, &positions, row)?, self.tx_key().system_time)
-            } else {
-                (projection.select(array, positions, row, filled)?, base_time)
-            };
-            let header = EventHeader { position: None, commit_position: 0, iid, system_from, valid_time, op: EventOp::Put };
-            let fixed_before = self.fixed_range_before(owner, relation, &id, valid_time).await;
-            let fixed = self.fixed_range_pair(&id, fixed_before, |column| {
-                let content = content.as_any().downcast_ref::<arrow_array::StructArray>()
-                    .ok_or_else(rtdb_fold::change_feed_uncovered)?;
-                let Some((field, values)) = content.fields().iter().zip(content.columns())
-                    .find(|(field, _)| field.name() == column)
-                else { return Err(rtdb_fold::change_feed_uncovered()); };
-                let size = rtdb_columnar::estimate_read_value_bytes(field, values.as_ref(), 0)?;
-                let _charge = memory.reserve(size.checked_add(512).ok_or_else(overflow)?)?;
-                let value = rtdb_columnar::read_value(field, values.as_ref(), 0)?;
-                rtdb_fold::FixedRangeKey::from_cells(&value, &id).map(Some)
-            });
-            let position = self.buffer.append_owned_put(&table, content, header, &key, documents.source_bytes())?;
-            self.record_owned_change(relation, id, rtdb_fold::OwnedChangeKind::Put, valid_time, position, fixed)?;
-        }
-        if matches!(documents.owned_row_layout(), Some(OwnedRowLayout::Recorded(_))) && !array.is_empty() {
-            self.buffer.declare_document_types(&table, documents.declared_types().iter()
-                .filter(|(name, _)| !matches!(name.as_str(), "_valid_from" | "_valid_to")))?;
-        }
-        Ok(())
-    }
-
-    async fn admit_owned_put(
-        &mut self, table: &TableRef, relation: &rtdb_types::OwnedRelation, owner: &str,
-        id: &EntityId, iid: Iid, valid: Interval, create_only: bool,
-    ) -> Result<Option<Arc<[u8]>>> {
-        let key = if relation.is_world_catalog() {
-            None
-        } else {
-            if iid != self.buffer.iids(table).of(id) {
-                return Err(Anomaly::incorrect("rtdb.owned/invalid-locality", "Owned row locality differs from the canonical key"));
-            }
-            self.track_unique_mutation(owner, relation, id, valid).await?;
-            self.track_capacity_mutation(owner, relation, id, valid).await?;
-            Some(id.handle_bytes().into())
-        };
-        if self.snapshot()?.contains_table(table) {
-            let existing = self.read_owned_revision(owner, relation, id, Interval::ALL).await?;
-            if create_only && existing.is_some()
-                && self.read_owned_revision(owner, relation, id, valid).await?.is_some()
-            {
-                return Err(insert_exists());
-            }
-        }
-        Ok(key)
     }
 
     async fn scan_insert_intervals(&self, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {
@@ -3914,170 +1323,55 @@ impl<'a> OpenTransaction<'a> {
         Ok(true)
     }
 
-    fn put_owned_lifetime_floor(&mut self, owner: &str, relation: &OwnedRelation, floor: rtdb_fold::OwnedLifetimeFloor) -> Result<()> {
-        use arrow_array::{ArrayRef, Int64Array, StringArray, StructArray};
-
-        let _scratch = self.context.memory.reserve(4096 + relation.name().len())?;
-        let integer = |value| Arc::new(Int64Array::from(vec![value])) as ArrayRef;
-        let document = RecordBatch::try_from_iter([
-            ("_id", Arc::new(StringArray::from(vec![relation.name()])) as ArrayRef),
-            ("duration", integer(floor.duration)),
-            ("expired_created_through", integer(floor.expired_created_through.0)),
-            ("swept_present_through", integer(floor.swept_present_through.0)),
-        ]).map_err(|error| Anomaly::fault("rtdb.owned/lifetime-floor", error.to_string()))?;
-        let header = EventHeader {
-            position: None,
-            commit_position: 0, iid: self.buffer.iids(&relation.lifetime_table(owner)).of(&EntityId::String(relation.name().into())),
-            system_from: self.tx_key().system_time, valid_time: Interval::ALL, op: EventOp::Put,
-        };
-        let batch = rtdb_format::data::owned_put_batch(Arc::new(StructArray::from(document)), &[header], None, &self.context.memory)?;
-        self.buffer.append_batch(&relation.lifetime_table(owner), batch)
-    }
-
-    async fn put_documents(&mut self, table: &TableRef, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>, write: DocumentWrite<'_>) -> Result<()> {
-        let (relation, owner, create_only) = match write {
-            DocumentWrite::Owned { relation, owner, create_only } => (relation, owner, create_only),
-            DocumentWrite::Put | DocumentWrite::Insert => {
-                let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
-                return self.put_arrow_documents(table, &documents, from, to, matches!(write, DocumentWrite::Insert)).await;
-            }
-        };
-        let is_content = |name: &str| !matches!(name, "_valid_from" | "_valid_to");
-        for (index, document) in documents.rows().iter().enumerate() {
-            let id = crate::source::owned_document_id(document, &self.context.memory)?;
-            let iid = self.buffer.iids(table).of(&id);
-            let default_from = from.unwrap_or(self.terms_time);
-            let default_to = to.unwrap_or(Timestamp::MAX);
-            let row_from = document.get("_valid_from").map(|value| timestamp(value, default_from)).transpose()?.unwrap_or(default_from);
-            let row_to = document.get("_valid_to").map(|value| timestamp(value, default_to)).transpose()?.unwrap_or(default_to);
-            let valid_time = interval(row_from, row_to)?;
-            let kind = if relation.world().is_some() && rtdb_fold::WorldShadow::is_tombstone(document) {
-                rtdb_fold::OwnedChangeKind::Delete
-            } else {
-                rtdb_fold::OwnedChangeKind::Put
-            };
-            let entity_key = self.admit_owned_put(table, relation, owner, &id, iid, valid_time, create_only).await?;
-            if relation.is_world_catalog() {
-                let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
-                let header = EventHeader { position: None, commit_position: 0, iid, system_from: self.tx_key().system_time, valid_time, op: EventOp::Put };
-                let content = Arc::new(documents.array().slice(index, 1));
-                let batch = rtdb_format::data::owned_put_batch(content, &[header], documents.source_bytes(), &self.context.memory)?;
-                self.buffer.append_batch(table, batch)?;
-                continue;
-            }
-            let fixed_before = self.fixed_range_before(owner, relation, &id, valid_time).await;
-            let fixed = self.fixed_range_pair(&id, fixed_before, |column| {
-                let value = document.get(column).ok_or_else(rtdb_fold::change_feed_uncovered)?;
-                rtdb_fold::FixedRangeKey::from_cells(value, &id).map(Some)
-            });
-            let document = document.iter().filter(|(name, _)| is_content(name)).map(|(name, value)| (name.clone(), value.clone())).collect();
-            let position = self.buffer.append_to(table, StoredEvent { position: None, origin: None, commit_position: 0, entity_key, iid, system_from: self.tx_key().system_time, valid_time, operation: StoredOperation::Put(document), recency: None })?;
-            if !relation.is_world_catalog() {
-                self.record_owned_change(relation, id, kind, valid_time, position, fixed)?;
-            }
-        }
-        if let Some(types) = documents.declared_types().filter(|_| !documents.rows().is_empty()) {
-            self.buffer.declare_document_types(table, types.iter().filter(|(name, _)| is_content(name)))?;
-        }
-        Ok(())
-    }
-    fn record_owned_change(
-        &mut self, relation: &rtdb_types::OwnedRelation, id: rtdb_types::EntityId,
-        kind: rtdb_fold::OwnedChangeKind, valid: Interval,
-        assertion_ordinal: Option<NonZeroU32>,
-        fixed: Result<Option<(FixedRangeSide, Arc<MemoryReservation>)>>,
+    async fn put_documents(
+        &mut self, table: &TableRef, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>,
+        write: DocumentWrite,
     ) -> Result<()> {
-        let too_large = || Anomaly::incorrect("rtdb.owned/change-group-too-large", "An owned relation's change group exceeds its byte limit").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
-        use rtdb_fold::{OwnedChange, OwnedChangeKind};
-        let group = self.owned_changes.entry(relation.name().to_owned()).or_insert_with(|| PendingOwnedChanges {
-            fixed_sides: Some(Vec::new()), ..PendingOwnedChanges::default()
-        });
-        match (group.fixed_sides.as_mut(), fixed) {
-            (Some(sides), Ok(Some((pair, charge))))
-                if sides.len() < rtdb_fold::FIXED_RANGE_MAX_IDS
-                    && group.fixed_bytes.saturating_add(charge.bytes()) <= fixed_range::MAX_SIDE_BYTES =>
-            {
-                let slot = i64::try_from(group.touches.len()).map_err(|_| overflow())?;
-                group.fixed_bytes += charge.bytes();
-                sides.push((slot, pair));
-                group.reservations.push(charge);
-            },
-            (_, Ok(None)) | (None, _) => (),
-            (Some(_), _) => group.fixed_sides = None,
-        }
-        if group.erased || matches!(kind, OwnedChangeKind::Erase | OwnedChangeKind::Expired(_)) {
-            for previous in &group.touches {
-                let previous = OwnedChange::from_value(previous)?;
-                if previous.id == id && (matches!(kind, OwnedChangeKind::Erase | OwnedChangeKind::Expired(_)) || matches!(previous.kind, OwnedChangeKind::Erase | OwnedChangeKind::Expired(_))) {
-                    return Err(Anomaly::incorrect("rtdb.owned/purge-overlap", "Owned erase cannot share its identity with another mutation in the same commit"));
-                }
-            }
-        }
-        let entry = OwnedChange { id, kind, valid, assertion_ordinal }.to_value();
-        let bytes = entry.retained_bytes()?.checked_add(128).ok_or_else(too_large)?;
-        let group_bytes = group.bytes.checked_add(bytes).filter(|size| *size <= rtdb_fold::OWNED_CHANGE_GROUP_BYTES)
-            .ok_or_else(too_large)?;
-        let charge = self.context.memory.reserve(bytes)?;
-        group.touches.push(entry);
-        group.reservations.push(charge);
-        group.bytes = group_bytes;
-        group.erased |= matches!(kind, OwnedChangeKind::Erase | OwnedChangeKind::Expired(_));
-        Ok(())
+        check_table(table)?;
+        let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
+        self.put_arrow_documents(table, &documents, from, to, matches!(write, DocumentWrite::Insert)).await
     }
 
-    async fn write_owned_changes(&mut self) -> Result<()> {
-        use rtdb_types::OwnedRelation;
-
-        if self.owned_changes.is_empty() { return Ok(()); }
-        let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let base = self.buffer.base_snapshot();
-        for (name, group) in std::mem::take(&mut self.owned_changes) {
-            self.context.check_cancelled()?;
-            let relation = OwnedRelation::from_source(name)?;
-            let db_log = relation.change_log(owner)?;
-            let frontier = base.relation_event_frontier(&db_log)?;
-            let previous = base.relation_event_frontier(&relation.table(owner))?;
-            let revision = frontier.max(1);
-            if frontier == 0 {
-                let floor = StructFields::from([
-                    ("_id".into(), Value::I64(0)), ("entry".into(), Value::Null),
-                    ("through_events".into(), Value::I64(previous)),
-                ]);
-                self.buffer.put(db_log.clone(), floor, Interval::ALL)?;
-            } else {
-                let context = self.context.query_context(base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
-                let Some(entry) = rtdb_query::try_read_owned_change_entry(context, owner, &relation, revision - 1).await? else {
-                    return Err(Anomaly::incorrect("rtdb.owned/change-feed-gap", "The owned relation has a change feed coverage gap"));
-                };
-                if !matches!(entry.value, Value::List(touches) if !touches.is_empty()) || entry.through_events != previous {
-                    return Err(Anomaly::incorrect("rtdb.owned/change-feed-gap", "The owned relation has a change feed coverage gap"));
+    async fn check_source_controls(&self, operations: &[Operation], scope: Option<rtdb_format::PlacedAttemptScope>) -> Result<()> {
+        let mut deadline = None;
+        for operation in operations {
+            if let Operation::Public(TxOp::FundedDeadline { until, .. }) = operation {
+                if deadline.replace(*until).is_some() {
+                    return Err(Anomaly::incorrect("rtdb.owned/duplicate-deadline", "A transaction may supply one deadline"));
+                }
+                if !crate::system_time::owned_deadline_is_live(self.decision_time().0, until.0) {
+                    return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/expired", "The transaction reached its deadline before ordering"));
                 }
             }
-            let through = previous.checked_add(i64::try_from(group.touches.len()).map_err(|_| overflow())?)
-                .ok_or_else(overflow)?;
-            if revision == i64::MAX {
-                return Err(Anomaly::incorrect("rtdb.owned/change-feed-exhausted", "The owned change feed revision space is exhausted"));
-            }
-            let rule_table = relation.fixed_range_table(owner);
-            let mut entry = StructFields::from([
-                ("_id".into(), Value::I64(revision)), ("entry".into(), Value::list(group.touches)),
-                ("through_events".into(), Value::I64(through)),
-            ]);
-            if let Some(sides) = group.fixed_sides
-                && (base.contains_table(&rule_table) || self.buffer.has_pending_table(&rule_table))
+        }
+        let base = self.buffer.base_snapshot();
+        let context = self.context.query_context(
+            base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent,
+        )?;
+        crate::funded_control::check(&context, &base, operations, scope, self.attempt.clock_slot).await?;
+        for operation in operations {
+            let Operation::Public(TxOp::CheckDurableRange { relation, basis, scope: observed, frontier, until, region }) = operation else { continue; };
+            let unavailable = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/range-witness-unavailable",
+                "Durable range evidence is no longer admissible");
+            let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(unavailable)?;
+            if Some(*observed) != scope || Some(*observed) != self.context.owned_witness_scope
+                || self.decision_time() >= *until || *frontier < 0 || basis.tx_id.0 < 0
+                || base.tx_basis().is_none_or(|head| basis.tx_id > head.tx_id || basis.system_time > head.system_time
+                    || (basis.tx_id == head.tx_id && basis.system_time != head.system_time))
             {
-                entry.insert("fixed_assertion_keys".into(), Value::Struct(StructFields::from([
-                    ("event_count".into(), Value::I64(through - previous)),
-                    ("sides".into(), Value::list(sides.into_iter()
-                        .map(|(slot, side)| Value::Struct(StructFields::from([
-                            ("event_slot".into(), Value::I64(slot)),
-                            ("valid_at".into(), Value::I64(side.valid_at.0)),
-                            ("before".into(), side.before),
-                            ("after".into(), side.after),
-                        ]))).collect())),
-                ])));
+                return Err(unavailable());
             }
-            self.buffer.put(db_log, entry, Interval::ALL)?;
+            let head = base.relation_event_frontier(&relation.table(owner))?;
+            if head != *frontier {
+                let exact = match region.as_deref() {
+                    None => Ok(false),
+                    Some(rtdb_fold::RangeEvidence::FixedPath(evidence)) =>
+                        rtdb_query::verify_owned_fixed_range(&context, &base, owner, relation, *basis, *frontier, head, evidence).await,
+                    Some(rtdb_fold::RangeEvidence::Entity { anchor, region }) =>
+                        rtdb_query::verify_owned_entity_region(&context, &base, owner, relation, *basis, *frontier, head, *anchor, region).await,
+                };
+                require_unchanged_range(exact)?;
+            }
         }
         Ok(())
     }
@@ -4181,27 +1475,15 @@ impl<'a> OpenTransaction<'a> {
 
             let unit = metadata.erasure_unit()?;
             let linked = match &unit {
-                Some(MetadataErasureUnit::Table { table, id }) => Some((table.clone(), self.buffer.iids(table).of(id), None)),
-                Some(MetadataErasureUnit::Owned { relation, id }) => self.options.user.as_deref()
-                    .filter(|owner| !owner.is_empty()).map(|owner| {
-                        let id = id.as_ref();
-                        let table = relation.table(owner);
-                        let iid = id.iid_in(&self.buffer.iids(&table));
-                        (table, iid, Some(id))
-                    }),
+                Some(MetadataErasureUnit::Table { table, id }) => Some((table.clone(), self.buffer.iids(table).of(id))),
                 None => None,
             };
             let mut retained = StructFields::new();
             let keep = match linked {
-                Some((table, iid, entity)) if result.committed() => {
-                    let mut integer = [0; 8];
-                    let handle = match &entity {
-                        Some(id) => Some(id.handle_parts(&mut integer)),
-                        None => None,
-                    };
-                    let linked = self.buffer.puts_metadata_unit(&table, iid, handle)?;
+                Some((table, iid)) if result.committed() => {
+                    let linked = self.buffer.puts_metadata_unit(&table, iid, None)?;
                     if linked {
-                        let erased_with = retention::metadata_erasure_key_parts(&table, iid, handle);
+                        let erased_with = retention::metadata_erasure_key_parts(&table, iid, None);
                         retained.insert(retention::METADATA_ERASURE_UNIT.into(), Value::Utf8(erased_with));
                     }
                     linked
@@ -4241,12 +1523,6 @@ pub const RECEIPT_WINDOW_MICROS: i64 = 3_600_000_000;
 fn receipt_bucket(time: Timestamp) -> i64 { time.0.div_euclid(RECEIPT_WINDOW_MICROS) }
 fn receipt_id(id: &str, bucket: i64) -> Value { Value::Utf8(format!("{bucket}/{id}")) }
 
-pub fn attempt_marker_document(attempt: &str, fingerprint: [u8; 32]) -> StructFields<Value> {
-    StructFields::from([
-        ("_id".into(), Value::Utf8(attempt.to_owned())),
-        ("fingerprint".into(), Value::Binary(control_order::fingerprint_bytes(&fingerprint))),
-    ])
-}
 
 fn receipts_table() -> TableRef { TableRef::new("xt", "idempotency_receipts") }
 
@@ -4326,217 +1602,8 @@ fn insert_exists() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, "rtdb.tx/exists", "Insert overlaps an existing document")
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum OwnedPathKind {
-    Ordered,
-    Search(rtdb_plan::Analyzer),
-    Spatial(rtdb_types::SpatialGeometryEncoding),
-}
-
-fn invalid_search_path_column() -> Anomaly {
-    Anomaly::incorrect("rtdb.owned/search-column", "Owned search requires one stored clear-text UTF-8 column")
-}
-
-fn replay_period(from: Option<Timestamp>, to: Option<Timestamp>) -> Result<Interval> {
-    let (Some(from), Some(to)) = (from, to) else { return Err(replay_period_unavailable()); };
-    interval(from, to)
-}
-
-fn replay_period_unavailable() -> Anomaly {
-    Anomaly::incorrect("rtdb.owned/restore-validity", "Native replay requires explicit original intervals and an exact declared effect")
-}
-
-fn row_layout_scalar_root_layout(documents: &ArrowDocuments) -> bool {
-    documents.declared_types().iter().all(|(name, ty)| {
-        !matches!(name.as_str(), "_valid_from" | "_valid_to" | ordered_micros::FIELD)
-            && match ty {
-                LogicalType::Scalar(_) | LogicalType::Null => true,
-                LogicalType::Maybe(ty) => matches!(ty.as_ref(), LogicalType::Scalar(_)),
-                LogicalType::Union(legs) => legs.iter().all(|leg| matches!(leg,
-                    LogicalType::Null | LogicalType::Scalar(ScalarType::Bool | ScalarType::I64 | ScalarType::Utf8))),
-                _ => false,
-            }
-    })
-}
-
-fn project_scalar_row_layout(array: &arrow_array::StructArray, positions: &[usize], row: usize) -> Result<ArrayRef> {
-    let mut fields = Vec::with_capacity(positions.len());
-    let mut columns = Vec::with_capacity(positions.len());
-    for &position in positions {
-        let source_field = &array.fields()[position];
-        let cell = ArrowCell { field: source_field, array: array.column(position).as_ref(), row }.physical()?;
-        let ty = cell.logical_type()?;
-        let field = rtdb_columnar::to_field(source_field.name(), &ty)?;
-        let column = if ty == LogicalType::Null {
-            arrow_array::new_null_array(&DataType::Null, 1)
-        } else {
-            let selected = cell.array.slice(cell.row, 1);
-            if selected.nulls().is_none() { selected } else {
-                let data = selected.to_data().into_builder().nulls(None).build()
-                    .map_err(|error| Anomaly::fault("rtdb.tx/document-schema", error.to_string()))?;
-                arrow_array::make_array(data)
-            }
-        };
-        fields.push(Arc::new(field));
-        columns.push(column);
-    }
-    rtdb_columnar::build_struct_array(fields.into(), &columns, 1, None)
-}
-
-#[derive(Default)]
-struct OwnedPutProjection {
-    projection: Option<(Vec<usize>, arrow_array::StructArray)>,
-}
-
-impl OwnedPutProjection {
-    fn select(
-        &mut self, array: &arrow_array::StructArray, positions: Vec<usize>, row: usize,
-        mut filled: BTreeMap<&str, Vec<u8>>,
-    ) -> Result<arrow_array::ArrayRef> {
-        if !filled.is_empty() {
-            let mut fields = Vec::with_capacity(positions.len());
-            let mut columns: Vec<arrow_array::ArrayRef> = Vec::with_capacity(positions.len());
-            for position in positions {
-                let field = &array.fields()[position];
-                let Some(bytes) = filled.remove(field.name().as_str()) else {
-                    fields.push(Arc::clone(field));
-                    columns.push(array.column(position).slice(row, 1));
-                    continue;
-                };
-                let end = i32::try_from(bytes.len()).map_err(|_| overflow())?;
-                let offsets = arrow_buffer::OffsetBuffer::new(vec![0, end].into());
-                let replacement = arrow_array::BinaryArray::new(offsets, arrow_buffer::Buffer::from_vec(bytes), None);
-                fields.push(Arc::new(arrow_schema::Field::new(field.name(), arrow_schema::DataType::Binary, false)));
-                columns.push(Arc::new(replacement));
-            }
-            return rtdb_columnar::build_struct_array(fields.into(), &columns, 1, None);
-        }
-        if positions.len() == array.num_columns() {
-            return Ok(Arc::new(if array.len() == 1 { array.clone() } else { array.slice(row, 1) }));
-        }
-        if let Some((previous, projection)) = &self.projection && previous == &positions {
-            return Ok(Arc::new(projection.slice(row, 1)));
-        }
-        let fields: arrow_schema::Fields = positions.iter().map(|&position| Arc::clone(&array.fields()[position])).collect();
-        let columns = positions.iter().map(|&position| Arc::clone(array.column(position))).collect::<Vec<_>>();
-        let projection = rtdb_columnar::build_struct_array(fields, &columns, array.len(), None)?.as_struct().clone();
-        let selected = Arc::new(projection.slice(row, 1));
-        self.projection = Some((positions, projection));
-        Ok(selected)
-    }
-}
-
-fn invalid_shared_column_carrier() -> Anomaly {
-    Anomaly::incorrect("rtdb.owned/shared-column-carrier", "Shared-column Root carriers require the installed opaque relation and a complete Binary BFCP2 identity")
-}
-
-fn invalid_root_row_carrier() -> Anomaly {
-    Anomaly::incorrect("rtdb.owned/root-row-carrier", "Protected Root rows require the installed opaque relation and a complete Binary address")
-}
-
-fn require_root_carrier_schema(relation: &OwnedRelation, schema: Option<&rtdb_fold::OwnedSchema>) -> Result<()> {
-    if schema.is_some_and(rtdb_fold::OwnedSchema::is_opaque_root_carrier) { return Ok(()); }
-    match relation.name() {
-        SHARED_COLUMN_CARRIERS => Err(invalid_shared_column_carrier()),
-        ROOT_ROW_CARRIERS => Err(invalid_root_row_carrier()),
-        _ => Ok(()),
-    }
-}
-
-fn require_root_carrier_id(relation: &OwnedRelation, id: EntityIdRef<'_>) -> Result<()> {
-    match relation.name() {
-        SHARED_COLUMN_CARRIERS if !matches!(id, EntityIdRef::Binary(id) if SharedColumnCarrierPrefix::of_identity(id).is_some()) =>
-            Err(invalid_shared_column_carrier()),
-        ROOT_ROW_CARRIERS if !matches!(id, EntityIdRef::Binary(id) if RootRowCarrier::parse(id).is_some()) =>
-            Err(invalid_root_row_carrier()),
-        _ => Ok(()),
-    }
-}
-
-fn validate_owned_schema(schema: &rtdb_fold::OwnedSchema, row: &StructFields<Value>) -> Result<()> {
-    schema.validate_row(row)?;
-    row.values().try_for_each(validate_owned_decimals)
-}
-
-fn validate_world_shadow_row(
-    schema: &rtdb_fold::OwnedSchema, row: &StructFields<Value>, id: &EntityId, create_only: bool,
-) -> Result<()> {
-    use rtdb_fold::{OwnedWorld, WorldShadow};
-
-    if matches!((row.first_key_value(), id),
-        (Some((name, Value::Utf8(stored))), EntityId::String(id)) if name == "_id" && stored == id)
-        && let Some((name, Value::List(marker))) = row.last_key_value()
-        && name == WorldShadow::FIELDS
-        && row.len() == marker.len() + 2
-        && row.iter().skip(1).take(marker.len()).enumerate().all(|(index, (name, value))| {
-            !name.starts_with('_') && marker.view().utf8(index) == Some(name.as_str())
-                && matches!(value, Value::Utf8(_) | Value::Binary(_) | Value::Null)
-        })
-    {
-        return schema.validate_world_payload(row);
-    }
-
-    let shadow = WorldShadow::from_record(row.clone())?;
-    match &shadow {
-        WorldShadow::Present(fact) => validate_owned_schema(schema, fact)?,
-        WorldShadow::Deleted if create_only => return Err(OwnedWorld::unavailable()),
-        WorldShadow::Deleted => (),
-    }
-    if &shadow.record(id)? != row { return Err(OwnedWorld::unavailable()); }
-    Ok(())
-}
-
-fn validate_owned_decimals(value: &Value) -> Result<()> {
-    match value {
-        Value::Decimal(_) => { rtdb_columnar::build_array(&value.logical_type(), std::slice::from_ref(value))?; }
-        Value::Struct(fields) => fields.values().try_for_each(validate_owned_decimals)?,
-        Value::List(list) => match list.view() {
-            rtdb_types::ListView::Values(values) => values.iter().try_for_each(validate_owned_decimals)?,
-            rtdb_types::ListView::Numeric(values) => rtdb_columnar::validate_projected_decimals(values.field(), values.array().as_ref())?,
-            _ => {}
-        },
-        _ => {}
-    }
-    Ok(())
-}
-
-fn purge_path_uncovered() -> Anomaly {
-    Anomaly::incorrect("rtdb.owned/purge-path-uncovered", "Owned erase is unsupported while the relation has a search or final-state constraint path")
-}
-
-fn relation_retired() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/relation-retired", "The owned relation is retired and accepts no write or declaration")
-}
-
-fn no_owned_principal() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Forbidden, "rtdb.owned/no-owner", "Owned relations require an authenticated principal")
-}
-
-fn validate_document_operation(operation: &Operation, owner: Option<&str>) -> Result<()> {
+fn validate_document_operation(operation: &Operation) -> Result<()> {
     let put_columns = &["_id", "_fn", "_valid_from", "_valid_to"][..];
-    let root_columns = &["_id", "_fn", "_valid_from", "_valid_to", ordered_micros::FIELD][..];
-    if let Operation::Public(TxOp::OwnedArrowDocs { relation, documents, .. }) = operation {
-        let owner = owner.filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let permitted = if relation.world().is_some() {
-            &["_id", rtdb_fold::WorldShadow::FIELDS][..]
-        } else if relation.is_root_data() {
-            root_columns
-        } else {
-            put_columns
-        };
-        return validate_document_columns(&relation.table(owner), documents.columns(), "insert", permitted);
-    }
-    if let Operation::Public(TxOp::OwnedInsertDocs { relation, documents, .. } | TxOp::OwnedReplaceDocs { relation, documents, .. }) = operation {
-        let owner = owner.filter(|owner| !owner.is_empty()).ok_or_else(no_owned_principal)?;
-        let permitted = if relation.world().is_some() {
-            &["_id", rtdb_fold::WorldShadow::FIELDS][..]
-        } else if relation.is_root_data() {
-            root_columns
-        } else {
-            put_columns
-        };
-        return validate_document_columns(&relation.table(owner), documents.columns(), "insert", permitted);
-    }
     let (table, columns, verb, permitted) = match operation {
         Operation::Public(TxOp::InsertDocs { table, documents, .. }) =>
             (table, documents.columns(), "insert", put_columns),
@@ -4566,7 +1633,7 @@ fn validate_document_columns(table: &TableRef, columns: &[String], verb: &str, p
 }
 
 fn check_writer_table(table: &TableRef) -> Result<()> {
-    if is_replay_table(table) || *table == receipts_table() || is_bounded_receipts_table(table) || footprint_grant_state::is_ss8_system_table(table) || TableRef::owned_schema(&table.schema) {
+    if is_replay_table(table) || *table == receipts_table() || is_bounded_receipts_table(table) || footprint_grant_state::is_ss8_system_table(table) || TableRef::retired_owned_schema(&table.schema) {
         check_table(table)?;
     }
     Ok(())
@@ -4587,12 +1654,8 @@ fn interval(from: Timestamp, to: Timestamp) -> Result<Interval> {
     }
     Interval::new(from, to)
 }
-fn lifetime_uncovered() -> Anomaly {
-    Anomaly::incorrect("rtdb.owned/lifetime-uncovered", "Acceptance-lifetime relations admit only immutable creation and present point reads")
-}
-
 #[derive(Clone, Copy)]
-enum DocumentWrite<'a> { Insert, Put, Owned { relation: &'a rtdb_types::OwnedRelation, owner: &'a str, create_only: bool } }
+enum DocumentWrite { Insert, Put }
 
 #[derive(Clone, Copy)]
 enum MutationKind { Put, Delete, Erase }
@@ -5003,7 +2066,7 @@ fn stage_mutation_tombstones(
     buffer: &mut TransactionBuffer, table: &TableRef, batch: &RecordBatch, kind: MutationKind,
     system_time: Timestamp, memory: &Arc<MemoryBudget>,
 ) -> Result<()> {
-    if !table.is_owned_event_data() && let Ok(Some(())) = mutation_tombstone_batch(batch, kind, system_time, memory)
+    if let Ok(Some(())) = mutation_tombstone_batch(batch, kind, system_time, memory)
         .and_then(|page| page.map(|page| buffer.append_batch(table, page)).transpose())
     {
         return Ok(());
@@ -5143,62 +2206,6 @@ fn require_unchanged_range(verified: Result<bool>) -> Result<()> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn row_world_shadow_validation_preserves_presence_and_checked_errors() -> Result<()> {
-        use rtdb_fold::{OwnedSchema, OwnedWorld, WorldShadow};
-
-        let schema = OwnedSchema::from_json(br#"{"fields":[
-            {"name":"note","type":{"kind":"utf8"},"optional":true,"nullable":false},
-            {"name":"label","type":{"kind":"utf8"},"optional":false,"nullable":true},
-            {"name":"payload","type":{"kind":"binary"},"optional":false,"nullable":false},
-            {"name":"score","type":{"kind":"f64"},"optional":true,"nullable":false}
-        ]}"#)?;
-        let id = EntityId::String("world-column/slot".into());
-        let mut fact = StructFields::from([
-            ("_id".into(), id.as_value()),
-            ("payload".into(), Value::Binary(vec![0xa5; 4096])),
-            ("label".into(), Value::Null),
-        ]);
-        let row = WorldShadow::Present(fact.clone()).record(&id)?;
-        assert_eq!(WorldShadow::Present(fact.clone()).record(&EntityId::Binary(b"world-column/slot".to_vec())).unwrap_err(),
-            OwnedWorld::unavailable());
-        validate_world_shadow_row(&schema, &row, &id, false)?;
-        assert_eq!(row.keys().map(String::as_str).collect::<Vec<_>>(), ["_id", "payload", "label", WorldShadow::FIELDS]);
-        assert_eq!(row.get("label"), Some(&Value::Null));
-
-        let names = arrow_array::StringArray::from(vec!["payload", "label"]);
-        let packed_names = rtdb_types::ListValue::from_scalar_arrow(
-            Arc::new(arrow_schema::Field::new("item", DataType::Utf8, false)), Arc::new(names),
-        ).unwrap();
-        let mut packed = row.clone();
-        packed.insert(WorldShadow::FIELDS.into(), Value::List(packed_names));
-        validate_world_shadow_row(&schema, &packed, &id, false)?;
-        packed.swap_indices(1, 2);
-        validate_world_shadow_row(&schema, &packed, &id, false)?;
-
-        fact.insert("note".into(), Value::Utf8("café".into()));
-        validate_world_shadow_row(&schema, &WorldShadow::Present(fact.clone()).record(&id)?, &id, true)?;
-        let mut nan = fact.clone();
-        nan.insert("score".into(), Value::F64(f64::NAN));
-        let nan = WorldShadow::Present(nan).record(&id)?;
-        assert_eq!(validate_world_shadow_row(&schema, &nan, &id, false).unwrap_err(), OwnedWorld::unavailable());
-        fact.remove("label");
-        let missing = WorldShadow::Present(fact.clone()).record(&id)?;
-        assert_eq!(validate_world_shadow_row(&schema, &missing, &id, false).unwrap_err(),
-            validate_owned_schema(&schema, &fact).unwrap_err());
-
-        let mut malformed = row.clone();
-        malformed.insert(WorldShadow::FIELDS.into(), Value::list(vec![Value::Utf8("payload".into()); 2]));
-        assert_eq!(validate_world_shadow_row(&schema, &malformed, &id, false).unwrap_err(), OwnedWorld::unavailable());
-        let mut padded = row;
-        padded.insert("extra".into(), Value::Undefined);
-        assert_eq!(validate_world_shadow_row(&schema, &padded, &id, false).unwrap_err(), OwnedWorld::unavailable());
-
-        let deleted = WorldShadow::Deleted.record(&id)?;
-        validate_world_shadow_row(&schema, &deleted, &id, false)?;
-        assert_eq!(validate_world_shadow_row(&schema, &deleted, &id, true).unwrap_err(), OwnedWorld::unavailable());
-        Ok(())
-    }
 
     #[test]
     fn range_validation_reports_a_stale_range_only_for_a_completed_negative_evaluation() {
@@ -5216,371 +2223,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn owned_put_projection_reuses_the_fields_and_float_buffer_for_repeated_presence() {
-        use arrow_array::{ArrayRef, Float64Array, Int64Array, ListArray, StructArray};
-        use arrow_schema::Field;
 
-        let vector = ListArray::from_iter_primitive::<arrow_array::types::Float64Type, _, _>([
-            Some(vec![Some(-0.0)]), Some(vec![None, Some(f64::from_bits(0x7ff8_0000_0000_1234))]),
-        ]);
-        let array = StructArray::new(vec![Field::new("_id", DataType::Int64, false),
-            Field::new("v", vector.data_type().clone(), false), Field::new("other", DataType::Null, true)].into(),
-            vec![Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef, Arc::new(vector), Arc::new(arrow_array::NullArray::new(2))], None);
-        let mut projection = OwnedPutProjection::default();
-        let first = projection.select(&array, vec![0, 1], 0, BTreeMap::new()).unwrap();
-        let second = projection.select(&array, vec![0, 1], 1, BTreeMap::new()).unwrap();
-        assert_eq!(first.as_struct().fields().as_ptr(), second.as_struct().fields().as_ptr());
-        let float_values = |array: &StructArray| array.column(1).as_list::<i32>().values().to_data();
-        assert_eq!(float_values(&array).buffers()[0].as_ptr(), float_values(second.as_struct()).buffers()[0].as_ptr());
-        let values = second.as_struct().column(1).as_list::<i32>().value(0);
-        let values = values.as_any().downcast_ref::<Float64Array>().unwrap();
-        assert!(values.is_null(0));
-        assert_eq!(values.value(1).to_bits(), 0x7ff8_0000_0000_1234);
-    }
 
-    #[test]
-    fn owned_put_projection_adopts_the_filled_binary_buffer() {
-        use arrow_array::{BinaryArray, StructArray};
 
-        let source = Arc::new(BinaryArray::from_iter_values([b"original"]));
-        let batch = RecordBatch::try_from_iter([("payload", source.clone() as arrow_array::ArrayRef)]).unwrap();
-        let content = StructArray::from(batch);
-        let bytes = Vec::from(*b"accepted");
-        let pointer = bytes.as_ptr();
-        let mut projection = OwnedPutProjection::default();
-        let projected = projection.select(&content, vec![0], 0, BTreeMap::from([("payload", bytes)])).unwrap();
-        let written = projected.as_struct().column(0).as_binary::<i32>();
-        assert_eq!(written.value(0).as_ptr(), pointer);
-        assert_eq!(written.value(0), b"accepted");
-        assert_eq!(source.value(0), b"original");
-    }
 
-    #[tokio::test]
-    async fn declared_row_layout_scalar_root_replay_preserves_presence_time_and_decimal_validation() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, owned_witness_scope: None,
-            world_constraints: None, database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
-            execution_observer: None, tracer: None,
-        };
-        let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let relation = OwnedRelation::new("scalar_facts")?;
-        let schema = rtdb_fold::OwnedSchema::from_json(br#"{
-            "fields":[{"name":"v","type":{"kind":"decimal","precision":4,"scale":2,"bitWidth":128},"optional":true,"nullable":true}],
-            "validity":"acceptance"
-        }"#)?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let mut declare = OpenTransaction::new(partition.snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) }, &options, &context)?;
-        declare.declare_owned_relation(&relation, &schema).await?;
-        let snapshot = declare.snapshot()?;
-        let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(10) };
-        let hosted = serde_json::json!({
-            "binding": ([1u8; 32]), "archive": ([2u8; 32]), "through": 4000,
-            "original_authority": ([4u8; 16]), "captured": {"tx_id": 3, "system_time": 4},
-            "handoff": null, "previous": null, "source": {"tx_id": 3, "system_time": 4},
-            "logical_at": 3000, "fingerprint": ([3u8; 32]), "commit_positions": [],
-            "assertion_lines": {"lines": [], "by_position": []},
-        }).to_string();
-        let table = relation.table("owner");
-        for restoring in [false, true] {
-            let from = restoring.then_some(Timestamp(3));
-            let to = restoring.then_some(Timestamp::MAX);
-            for coefficient in [-123i128, 10000] {
-                let decimal = Value::Decimal(rtdb_types::DecimalValue::new(coefficient.to_be_bytes().to_vec(), 4, 2, 128)?);
-                let documents = crate::Documents::new(vec![
-                    StructFields::from([("_id".into(), Value::I64(1)), ("v".into(), Value::Null)]),
-                    StructFields::from([("_id".into(), Value::I64(2))]),
-                    StructFields::from([("_id".into(), Value::I64(3)), ("v".into(), decimal)]),
-                ], &memory)?;
-                let source = SourceTransaction::new(vec![TxOp::OwnedInsertDocs {
-                    relation: relation.clone(), documents, valid_from: from, valid_to: to,
-                }], options.clone(), &memory)?;
-                let bytes = source.encode()?;
-                let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
-                let replay = SourceTransaction::decode(&message, &memory)?;
-                let [op @ Operation::Public(TxOp::OwnedArrowDocs { documents, .. })] = replay.operations.as_slice() else {
-                    panic!("expected a retained legacy scalar mutation");
-                };
-                let rows = documents.read_owned_row_layout(&memory)?;
-                let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
-                let mut typed = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
-                if restoring {
-                    for tx in [&mut baseline, &mut typed] {
-                        tx.hosted_replay = Some(crate::hosted_control::HostedReplay::decode_resolved(hosted.as_bytes(), key.system_time)?);
-                        tx.terms_time = Timestamp(3);
-                    }
-                }
-                let expected = baseline.write_owned(&relation, &rows, from, to, true).await;
-                let observed = typed.apply_inner(op).await;
-                if coefficient == 10000 {
-                    let error = expected.unwrap_err();
-                    assert_eq!(error.code, "rtdb/decimal-precision");
-                    assert_eq!(observed.unwrap_err(), error);
-                    assert!(!typed.buffer.stage()?.tables().contains_key(&table));
-                } else {
-                    expected?;
-                    observed?;
-                    let baseline = baseline.buffer.stage()?;
-                    let typed = typed.buffer.stage()?;
-                    let expected = baseline.tables()[&table].batch().unwrap().arrow();
-                    let observed = typed.tables()[&table].batch().unwrap().arrow();
-                    let encode = |batch: &RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], &memory);
-                    assert_eq!(encode(expected)?.as_slice(), encode(observed)?.as_slice());
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn declared_legacy_root_flat_union_replay_matches_rows() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, owned_witness_scope: None,
-            world_constraints: None, database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
-            execution_observer: None, tracer: None,
-        };
-        let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let relation = OwnedRelation::new("union_facts")?;
-        let schema = rtdb_fold::OwnedSchema::from_json(br#"{
-            "version":2,"validity":"explicit",
-            "fields":[{"name":"choice","type":{"kind":"union","legs":[{"kind":"i64"},{"kind":"utf8"}]},"optional":true,"nullable":true}]
-        }"#)?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let mut declare = OpenTransaction::new(partition.snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(1) }, &options, &context)?;
-        declare.declare_owned_relation(&relation, &schema).await?;
-        let snapshot = declare.snapshot()?;
-        let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
-        let table = relation.table("owner");
-        let (from, to) = (Some(Timestamp(5)), Some(Timestamp(15)));
-        for reject in [false, true] {
-            let first = StructFields::from([("_id".into(), Value::I64(1)), ("choice".into(), Value::I64(-4))]);
-            let missing = StructFields::from([("_id".into(), Value::I64(2))]);
-            let mut nullable = StructFields::from([("_id".into(), Value::I64(3)), ("choice".into(), Value::Null)]);
-            let mut last = StructFields::from([("_id".into(), Value::I64(4)), ("choice".into(), Value::Utf8("selected".into()))]);
-            if reject {
-                nullable.insert("choice".into(), Value::Bool(true));
-                last.insert("extra".into(), Value::I64(9));
-            }
-            let documents = crate::Documents::new(vec![first, missing, nullable, last], &memory)?;
-            let source = SourceTransaction::new(vec![TxOp::OwnedInsertDocs {
-                relation: relation.clone(), documents, valid_from: from, valid_to: to,
-            }], options.clone(), &memory)?;
-            let bytes = source.encode()?;
-            let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
-            let replay = SourceTransaction::decode(&message, &memory)?;
-            let [op @ Operation::Public(TxOp::OwnedArrowDocs { documents, .. })] = replay.operations.as_slice() else {
-                panic!("expected a retained legacy union mutation");
-            };
-            assert!(matches!(documents.column_type("choice"), Some(LogicalType::Union(_))));
-            assert!(row_layout_scalar_root_layout(documents));
-            let rows = documents.read_owned_row_layout(&memory)?;
-            assert!(!rows.rows()[1].contains_key("choice"));
-            let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
-            let mut typed = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
-            baseline.terms_time = Timestamp(18);
-            typed.terms_time = Timestamp(18);
-            let expected = baseline.write_owned(&relation, &rows, from, to, true).await;
-            let observed = typed.apply_inner(op).await;
-            if reject {
-                let error = expected.unwrap_err();
-                assert_eq!(error.code, "rtdb.owned/nonconforming");
-                assert_eq!(error.context["field"], "choice");
-                assert_eq!(observed.unwrap_err(), error);
-                assert!(!typed.buffer.stage()?.tables().contains_key(&table));
-            } else {
-                assert_eq!(rows.rows()[2].get("choice"), Some(&Value::Null));
-                expected?;
-                observed?;
-                let baseline = baseline.buffer.stage()?;
-                let typed = typed.buffer.stage()?;
-                let expected = baseline.tables()[&table].batch().unwrap().arrow();
-                let observed = typed.tables()[&table].batch().unwrap().arrow();
-                let encode = |batch: &RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], &memory);
-                assert_eq!(encode(expected)?.as_slice(), encode(observed)?.as_slice());
-            }
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn legacy_lifetime_replay_stages_arrow_and_preserves_the_replica_tables() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, owned_witness_scope: None,
-            world_constraints: None, database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
-            execution_observer: None, tracer: None,
-        };
-        let partition = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let relation = OwnedRelation::new("expiring")?;
-        let schema = rtdb_fold::OwnedSchema::from_json(br#"{
-            "fields":[{"name":"v","type":{"kind":"binary"},"optional":true,"nullable":true}],
-            "validity":"acceptance","lifetime_micros":50
-        }"#)?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let mut declare = OpenTransaction::new(partition.snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) }, &options, &context)?;
-        declare.declare_owned_relation(&relation, &schema).await?;
-        let snapshot = declare.snapshot()?;
-        let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(125) };
-        let row = |id| StructFields::from([("_id".into(), Value::I64(id))]);
-        let mut first = row(1);
-        first.insert("v".into(), Value::Binary(vec![7, 9]));
-        let mut second = row(2);
-        second.insert("v".into(), Value::Null);
-        let documents = crate::Documents::new(vec![first, second, row(3)], &memory)?;
-        let source = SourceTransaction::new(vec![TxOp::OwnedInsertDocs {
-            relation: relation.clone(), documents, valid_from: None, valid_to: None,
-        }], options.clone(), &memory)?;
-        let bytes = source.encode()?;
-        let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
-        let replay = SourceTransaction::decode(&message, &memory)?;
-        let [operation @ Operation::Public(TxOp::OwnedArrowDocs { documents, .. })] = replay.operations.as_slice() else {
-            panic!("expected an Arrow lifetime mutation");
-        };
-        let rows = documents.read_owned_row_layout(&memory)?;
-        let mut baseline = OpenTransaction::new(snapshot.clone(), key, &options, &context)?;
-        baseline.write_owned(&relation, &rows, None, None, true).await?;
-        let mut typed = OpenTransaction::new(snapshot, key, &options, &context)?;
-        typed.apply(operation).await?;
-        let baseline = baseline.buffer.stage()?;
-        let typed = typed.buffer.stage()?;
-        for table in [relation.table("owner"), relation.lifetime_table("owner")] {
-            let expected = baseline.tables()[&table].batch().unwrap().arrow();
-            let observed = typed.tables()[&table].batch().unwrap().arrow();
-            let encode = |batch: &RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], &memory);
-            assert_eq!(encode(expected)?.as_slice(), encode(observed)?.as_slice());
-        }
-        let table = relation.lifetime_table("owner");
-        let mut previous = TransactionBuffer::new(partition.snapshot(), key, Arc::clone(&memory))?;
-        previous.put(table.clone(), rtdb_fold::OwnedLifetimeFloor::at(50, key.system_time)?.record(&relation), Interval::ALL)?;
-        let previous = previous.stage()?;
-        let encode = |batch: &RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], &memory);
-        assert_eq!(encode(previous.tables()[&table].batch().unwrap().arrow())?.as_slice(),
-            encode(typed.tables()[&table].batch().unwrap().arrow())?.as_slice());
-        Ok(())
-    }
 
     pub(super) struct NoRoleChecks;
     impl TransactionAuthorization for NoRoleChecks {
         fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { panic!("unexpected role check") }
     }
 
-    #[test]
-    fn replayed_owned_metadata_keeps_the_exact_typed_receipt_link_and_window() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, owned_witness_scope: None,
-            world_constraints: None, database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
-            execution_observer: None, tracer: None,
-        };
-        let relation = rtdb_types::OwnedRelation::new("records")?;
-        let table = relation.table("owner");
-        let snapshot = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?.snapshot();
-        let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(99) };
-        let observed = Timestamp(100);
-        for id in [
-            rtdb_types::EntityId::Binary(vec![0, 0xfe, 0xff]),
-            rtdb_types::EntityId::Binary(vec![]),
-            rtdb_types::EntityId::String("places/東京".into()),
-            rtdb_types::EntityId::Keyword(rtdb_types::Keyword::from_name("places/東京")),
-            rtdb_types::EntityId::Integer(-31),
-            rtdb_types::EntityId::Uuid([7; 16]),
-        ] {
-            let metadata = Value::Struct(StructFields::from([("rtdb_erasure_unit_v1".into(), Value::Struct(StructFields::from([
-                ("owned_relation".into(), Value::Utf8(relation.name().into())),
-                ("id".into(), id.as_value()),
-            ])))]));
-            let source = SourceTransaction::new(vec![], SubmitOptions {
-                user: Some("owner".into()), user_metadata: Some(UserMetadata::new(metadata.clone(), &memory)?),
-                ..Default::default()
-            }, &memory)?;
-            let encoded = source.encode()?;
-            let message = rtdb_format::envelope::SourceMessage::decode(encoded.as_slice())?.unwrap();
-            let replayed = SourceTransaction::decode(&message, &memory)?;
-            assert_eq!(source.body_digest()?, replayed.body_digest()?);
-            let user_metadata = replayed.options.user_metadata.as_ref().unwrap();
-            let Some(crate::values::MetadataErasureUnit::Owned { id: association, .. }) = user_metadata.erasure_unit()? else {
-                panic!("Expected a typed metadata association");
-            };
-            let id_cell = user_metadata.value().field("rtdb_erasure_unit_v1").and_then(|unit| unit.field("id")).unwrap();
-            let borrowed = match id_cell {
-                Value::Binary(payload) => Some(payload.as_slice()),
-                Value::Utf8(payload) => Some(payload.as_bytes()),
-                Value::Keyword(payload) => Some(payload.as_str().as_bytes()),
-                _ => None,
-            };
-            if let Some(borrowed) = borrowed {
-                let mut integer = [0; 8];
-                let association = association.as_ref();
-                assert_eq!(association.handle_parts(&mut integer).1.as_ptr(), borrowed.as_ptr());
-            }
-
-            let canonical = id.handle_bytes();
-            let mut wrong_tag = canonical.clone();
-            wrong_tag[0] = if canonical[0] == 4 { 0 } else { 4 };
-            let mut wrong_payload = canonical.clone();
-            wrong_payload.push(0);
-            for (handle, erased, arrow) in [
-                (&canonical, false, false), (&canonical, false, true),
-                (&wrong_tag, false, true), (&wrong_payload, false, false),
-                (&canonical, true, false),
-            ] {
-                let mut tx = OpenTransaction::new(snapshot.clone(), key, &replayed.options, &context)?;
-                let iid = tx.iids(&table).of(&id);
-                let document = StructFields::from([("_id".into(), id.as_value())]);
-                if arrow {
-                    let document = Value::Struct(document);
-                    let array = rtdb_columnar::build_array(&document.logical_type(), std::slice::from_ref(&document))?;
-                    let header = EventHeader {
-                        position: None, commit_position: 0, iid: iid,
-                        system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put,
-                    };
-                    tx.buffer.append_owned_put(&table, array, header, handle, None)?;
-                } else {
-                    tx.buffer.append(table.clone(), StoredEvent {
-                        position: None, origin: None, commit_position: 0, entity_key: Some(Arc::from(handle.as_slice())), iid: iid,
-                        system_from: key.system_time, valid_time: Interval::ALL, recency: None, operation: StoredOperation::Put(document),
-                    })?;
-                }
-                if erased {
-                    tx.buffer.append(table.clone(), StoredEvent {
-                        position: None, origin: None, commit_position: 0, entity_key: Some(Arc::from(handle.as_slice())), iid: iid,
-                        system_from: key.system_time, valid_time: Interval::ALL, recency: None, operation: StoredOperation::Erase,
-                    })?;
-                }
-                tx.write_result(&TransactionResult::Committed { tx_key: key }, Some(user_metadata), Some(SourcePosition(1)), Some(Timestamp(98)), observed)?;
-                let writes = tx.buffer.stage()?;
-                let receipt = writes.tables().get(&receipts_table());
-                assert_eq!(receipt.is_some(), handle == &canonical && !erased);
-                if let Some(receipt) = receipt {
-                    let event = receipt.batch().unwrap().view().read_event(0)?;
-                    assert_eq!(event.valid_time, interval(observed, Timestamp(observed.0 + RECEIPT_WINDOW_MICROS))?);
-                    let StoredOperation::Put(row) = event.operation else { panic!("Expected a retained receipt"); };
-                    assert_eq!(row.get("user_metadata"), Some(&metadata));
-                    assert_eq!(row.get(retention::METADATA_ERASURE_UNIT),
-                        Some(&Value::Utf8(retention::metadata_erasure_key(&table, iid, Some(&canonical)))));
-                }
-            }
-        }
-        Ok(())
-    }
 
     struct CapturingWriter {
         store: Arc<rtdb_storage::LocalStore>,
@@ -5626,12 +2278,12 @@ mod tests {
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
             owned_witness_scope: None,
-            world_constraints: None,
+
             database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(store, 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
+            scan_accelerators: Default::default(),
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -5663,10 +2315,10 @@ mod tests {
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
             owned_witness_scope: None,
-            world_constraints: None,
+
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
-            scan_accelerators: Default::default(), path_extension: None,
+            scan_accelerators: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5710,10 +2362,10 @@ mod tests {
             decision_clock: Some(Arc::new(FixedDecisionClock(observation))),
             write_event_origins: false,
             owned_witness_scope: None,
-            world_constraints: None,
+
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
+            scan_accelerators: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5743,10 +2395,10 @@ mod tests {
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
             owned_witness_scope: None,
-            world_constraints: None,
+
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
-            scan_accelerators: Default::default(), path_extension: None,
+            scan_accelerators: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5814,609 +2466,11 @@ mod tests {
         assert!(check_table(&TableRef::new("public", "columns")).is_ok());
     }
 
-    #[tokio::test]
-    async fn hosted_capacity_sql_stages_under_the_exact_installed_writer() -> Result<()> {
-        struct HostedWriter;
-        impl TransactionAuthorization for HostedWriter {
-            fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { panic!("unexpected role check") }
-            fn is_hosted_control_owner(&self, principal: &str) -> bool { principal == "owner" }
-        }
 
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
-            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("native-capacity", 1)?),
-            world_constraints: None,
-            database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory),
-            query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(),
-            authorization: Arc::new(HostedWriter),
-            execution_observer: None,
-            tracer: None,
-        };
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let mut installation = OpenTransaction::new(
-            state.value().snapshot(), TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) }, &options, &context,
-        )?;
-        installation.buffer.put(TableRef::new("public", "bj_installation"), StructFields::from([
-            ("_id".into(), Value::Utf8("authority".into())),
-            ("writer".into(), Value::Utf8("installed".into())),
-        ]), Interval::new(Timestamp(0), Timestamp::MAX)?)?;
-        let mut publication = OpenTransaction::new(
-            installation.snapshot()?, TransactionKey { tx_id: TxId(2), system_time: Timestamp(200) }, &options, &context,
-        )?;
-        let sql = r#"INSERT INTO xt.hosted_capacity_declarations
-            (_id, relation, "column", cap, predicate, writer_micros) VALUES (?, ?, ?, ?, ?, ?)"#;
-        let mut arguments = [
-            Value::Utf8("partition".into()), Value::Utf8("facts".into()), Value::Utf8("partition".into()),
-            Value::I64(3), Value::Binary(Vec::new()), Value::I64(99),
-        ];
-        let error = publication.execute_sql(sql, Some(&arguments)).await.unwrap_err();
-        assert_eq!(error.code, "rtdb.hosted/stale-control");
-        arguments[5] = Value::I64(100);
-        publication.execute_sql(sql, Some(&arguments)).await?;
-        publication.finish_owned_capacity().await?;
-        let relation = rtdb_types::OwnedRelation::new("facts")?;
-        let applied = publication.snapshot()?;
-        assert!(applied.contains_table(&relation.capacity_table("owner")));
-        assert!(!applied.contains_table(&TableRef::new("xt", HOSTED_CAPACITY_DECLARATIONS)));
-        Ok(())
-    }
 
-    #[tokio::test]
-    async fn a_hosted_root_can_publish_only_a_ready_spatial_index() -> Result<()> {
-        use rtdb_types::{EntityId, OwnedRelation, SpatialGeometryEncoding};
-        use rtdb_format::PlacedAttemptScope;
-        use rtdb_fold::OwnedSchema;
 
-        let scope = PlacedAttemptScope::new("spatial-catalog", 1)?;
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
-            owned_witness_scope: Some(scope),
-            world_constraints: None,
-            database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory),
-            query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(),
-            authorization: Arc::new(NoRoleChecks),
-            execution_observer: None,
-            tracer: None,
-        };
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let installed_at = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
-        let mut installation = OpenTransaction::new(state.snapshot(), installed_at, &options, &context)?;
-        let relation = OwnedRelation::new("places")?;
-        let path = OwnedRelation::new("by-location")?;
-        let catalog = OwnedRelation::new("bj_fact_root_owner")?;
-        let marker = OwnedRelation::new("fact_publications")?;
-        let catalog_row = |schema| StructFields::from([
-            ("_id".into(), Value::Utf8("root".into())),
-            ("schema".into(), Value::I64(schema)),
-        ]);
-        installation.buffer.put(
-            TableRef::new("public", catalog.name()),
-            catalog_row(1),
-            Interval::new(Timestamp(0), Timestamp::MAX)?,
-        )?;
-        installation.buffer.put(
-            TableRef::new("public", "bj_installation"),
-            StructFields::from([
-                ("_id".into(), Value::Utf8("authority".into())),
-                ("kind".into(), Value::Utf8("hosted".into())),
-                ("database_id".into(), Value::Binary(vec![7; 16])),
-                ("writer".into(), Value::Utf8("11111111111111111111111111111111".into())),
-            ]),
-            Interval::new(Timestamp(0), Timestamp::MAX)?,
-        )?;
-        let schema = OwnedSchema::from_json(
-            br#"{"fields":[{"name":"location","type":{"kind":"binary"},"optional":false,"nullable":false}]}"#,
-        )?;
-        installation.apply(&Operation::Public(TxOp::OwnedDeclareRelation {
-            relation: relation.clone(), schema,
-        })).await?;
-        installation.apply(&Operation::Public(TxOp::OwnedDeclareRelation {
-            relation: marker.clone(), schema: OwnedSchema::from_json(br#"{"fields":[]}"#)?,
-        })).await?;
-        let durable = installation.snapshot()?;
-        let mut resolver = TxResolver::new(durable.tx_basis(), SourcePosition(1), None, &memory)?;
-        let encoding = SpatialGeometryEncoding::BijectionGeometry;
-        let columns = vec!["location".into()];
-        let hook_id = EntityId::String("hook".into());
-        let hook = RecordBatch::try_from_iter([
-            ("_id", Arc::new(arrow_array::StringArray::from(vec!["hook"])) as arrow_array::ArrayRef),
-            ("location", Arc::new(arrow_array::BinaryArray::from(vec![b"\x0dcoordinates\0\x01\x0c\x05\x80\0\0\0\0\0\0\0\x05\x80\0\0\0\0\0\0\0\0\0type\0\x01\x09Point\0\x01\0\0".as_slice()]))),
-        ]).unwrap();
-        let hook = rtdb_columnar::OwnedBatch::new(hook, &memory)?;
-        let hook = crate::ArrowDocuments::from_batch(&hook, &memory)?.unwrap();
-        let publication = |encoding| -> Result<SourceTransaction> {
-            let control = crate::HostedControlWrite::new(
-                catalog.clone(), scope, Some(installed_at.system_time), catalog_row(2),
-            )?;
-            let documents = crate::Documents::new(vec![StructFields::from([
-                ("_id".into(), Value::Utf8("head".into())),
-            ])], &memory)?;
-            let mut authority = [crate::HostedControlWrite::check(
-                OwnedRelation::new("bj_installation")?, scope, Some(installed_at.system_time),
-                StructFields::from([("_id".into(), Value::Utf8("authority".into()))]),
-            )?];
-            let mut proof = [0x11; crate::HostedAuthority::WIDTH];
-            proof[..8].copy_from_slice(&installed_at.system_time.0.to_be_bytes());
-            proof[8..24].fill(7);
-            crate::bind_installed_authority(&mut authority, crate::HostedAuthority::decode(&proof)?)?;
-            let [authority] = authority;
-            let operations = vec![
-                TxOp::HostedControl(authority),
-                TxOp::OwnedDeadline { until: Timestamp(1000), recheck_at_staging: false, log_before: None },
-                TxOp::OwnedReplaceDocs { relation: marker.clone(), documents, valid_from: Some(Timestamp::MIN), valid_to: None },
-                TxOp::OwnedArrowDocs { relation: relation.clone(), documents: hook.clone(), create_only: true, valid_from: None, valid_to: None },
-                TxOp::OwnedRequireSpatialPath { relation: relation.clone(), name: path.clone(), columns: columns.clone(), encoding },
-                TxOp::HostedControl(control),
-            ];
-            Ok(SourceTransaction::new(operations, options.clone(), &memory)?.with_placed_seed(Some(crate::issue_placed_attempt(scope))))
-        };
 
-        let before_backfill = resolver.resolve_source(
-            durable.clone(), rtdb_types::kernel::Pos(2), SourcePosition(2), Timestamp(200), publication(encoding)?, &context,
-        ).await?;
-        assert_eq!(before_backfill.result().error().unwrap().code, "rtdb.owned/spatial-not-ready");
 
-        let declaration = SourceTransaction::new(vec![TxOp::OwnedDeclareEncodedSpatialPath {
-            relation: relation.clone(), name: path.clone(), columns: columns.clone(), encoding,
-        }], options.clone(), &memory)?.with_placed_seed(Some(crate::issue_placed_attempt(scope)));
-        let staged = resolver.resolve_source(durable.clone(), rtdb_types::kernel::Pos(3), SourcePosition(3), Timestamp(300), declaration, &context).await?;
-        assert!(staged.result().committed(), "{:?}", staged.result().error());
-
-        let wrong_encoding = resolver.resolve_source(
-            durable.clone(), rtdb_types::kernel::Pos(4), SourcePosition(4), Timestamp(400),
-            publication(SpatialGeometryEncoding::TaggedWkb)?, &context,
-        ).await?;
-        assert_eq!(wrong_encoding.result().error().unwrap().code, "rtdb.owned/spatial-not-ready");
-
-        let ordered = resolver.resolve_source(
-            durable.clone(), rtdb_types::kernel::Pos(5), SourcePosition(5), Timestamp(500), publication(encoding)?, &context,
-        ).await?;
-        assert!(ordered.result().committed(), "{:?}", ordered.result().error());
-        let published = context.query_context(resolver.resolving_snapshot(durable)?, Timestamp(500), "UTC", None)?;
-        let observed = rtdb_query::read_hosted_control_point(
-            Arc::clone(&published), TableRef::new("public", catalog.name()), &EntityId::String("root".into()), false,
-        ).await?;
-        let hook_revision = rtdb_query::read_owned_point_revision(
-            published, "owner", &relation, &hook_id, Interval::new(Timestamp(500), Timestamp(501))?,
-        ).await?;
-        assert_eq!(observed.row.map(|(_, revision)| revision), Some(ordered.result().tx_key().system_time));
-        assert_eq!(hook_revision, Some(ordered.result().tx_key().system_time));
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn governed_worlds_order_withdrawals_and_uncapped_replacements() -> Result<()> {
-        use rtdb_types::{EntityId, OwnedRelation};
-        use rtdb_fold::{OwnedSchema, OwnedWorld, WorldClockMode, WorldSchemas, WorldShadow};
-
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
-            owned_witness_scope: None,
-            world_constraints: None,
-            database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory),
-            query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(),
-            authorization: Arc::new(NoRoleChecks),
-            execution_observer: None,
-            tracer: None,
-        };
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let cut = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
-        let relation = OwnedRelation::new("facts")?;
-        let mut declaration = OpenTransaction::new(state.value().snapshot(), cut, &options, &context)?;
-        let predicate = b"\x09partition\x00\x01x";
-        declaration.declare_owned_capacity(&relation, "partition", 0, 3, predicate).await?;
-        declaration.finish_owned_capacity().await?;
-        let base = declaration.snapshot()?;
-        let schema = OwnedSchema::from_json(br#"{"fields":[{"name":"partition","type":{"kind":"binary"},"optional":false,"nullable":false}],"validity":"acceptance"}"#)?;
-        let id = EntityId::String("a".into());
-        let replace = |key| WorldShadow::Present(StructFields::from([
-            ("_id".into(), id.as_value()), ("partition".into(), Value::Binary(vec![key])),
-        ])).record(&id);
-        let allowed = crate::Documents::new(vec![replace(b'y')?], &memory)?;
-        let charged = crate::Documents::new(vec![replace(b'x')?], &memory)?;
-        let withdrawn = crate::Documents::new(vec![WorldShadow::Deleted.record(&id)?], &memory)?;
-        let ordered = TransactionKey { tx_id: TxId(2), system_time: Timestamp(200) };
-        for (mode, valid) in [(WorldClockMode::Proposal, Timestamp(200)), (WorldClockMode::Held { start: Timestamp(100) }, Timestamp(101))] {
-            let world = Iid([1; 16]);
-            let record = OwnedWorld {
-                ancestors: Vec::new(),
-                fork_lineage: Vec::new(),
-                id: world, pin: Iid([2; 16]), capture: Iid([3; 16]), suffix: None,
-                manifest: "a".repeat(43), basis: cut, parent_publication: None,
-                mode, until: Timestamp(1000), dropped: false,
-                schemas: WorldSchemas::new(BTreeMap::from([(relation.name().into(), schema.clone())]))?,
-            };
-            let mut tx = OpenTransaction::new(base.clone(), ordered, &options, &context)?;
-            tx.footprint.reach(world, (record, memory.reserve(4096)?));
-            let overlay = relation.in_world(world)?;
-            let error = tx.write_owned(&overlay, &charged, None, None, false).await.unwrap_err();
-            assert_eq!(error.code, "rtdb.owned/world-capacity-uncovered");
-            if matches!(mode, WorldClockMode::Held { .. }) {
-                let error = tx.write_owned(&overlay, &allowed, Some(cut.system_time), Some(Timestamp::MAX), false).await.unwrap_err();
-                assert_eq!(error.code, "rtdb.owned/validity-policy");
-            }
-            tx.write_owned(&overlay, &allowed, None, None, false).await?;
-            assert_eq!(tx.read_owned_revision("owner", &overlay, &id, Interval::at(valid)?).await?, Some(ordered.system_time));
-            tx.write_owned(&overlay, &withdrawn, None, None, false).await?;
-            if matches!(mode, WorldClockMode::Held { .. }) {
-                let period_schema = OwnedSchema::from_json(br#"{"fields":[{"name":"partition","type":{"kind":"binary"},"optional":false,"nullable":false}],"validity":"bounded_period"}"#)?;
-                let world = tx.footprint.world_mut(world).expect("original test world");
-                world.schemas = WorldSchemas::new(BTreeMap::from([(relation.name().into(), period_schema)]))?;
-                let from = Timestamp(10);
-                let to = Timestamp(30);
-                let error = tx.write_owned(&overlay, &allowed, Some(from), Some(Timestamp::MAX), false).await.unwrap_err();
-                assert_eq!(error.code, "rtdb.owned/validity-policy");
-                tx.write_owned(&overlay, &allowed, Some(from), Some(to), false).await?;
-                assert_eq!(tx.read_owned_revision("owner", &overlay, &id, Interval::at(from)?).await?, Some(ordered.system_time));
-                assert_eq!(tx.read_owned_revision("owner", &overlay, &id, Interval::at(to)?).await?, None);
-                let error = tx.write_owned(&overlay, &withdrawn, Some(from), Some(to), false).await.unwrap_err();
-                assert_eq!(error.code, "rtdb.owned/repeated-period");
-            }
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn finite_world_unique_claims_check_exact_half_open_shadow_coverage() -> Result<()> {
-        use rtdb_types::{EntityId, OwnedRelation};
-        use rtdb_fold::{OwnedSchema, OwnedWorld, WorldClockMode, WorldSchemas, WorldShadow};
-
-        struct Parent(Arc<QueryContext>);
-        #[async_trait]
-        impl WorldConstraintArchive for Parent {
-            async fn check(&self, check: ArchivedWorldConstraints<'_>) -> Result<()> {
-                check.validate(Arc::clone(&self.0)).await
-            }
-        }
-
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
-            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("native-world-unique", 1)?),
-            world_constraints: None,
-            database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory),
-            query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(),
-            authorization: Arc::new(NoRoleChecks),
-            execution_observer: None,
-            tracer: None,
-        };
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let relation = OwnedRelation::new("facts")?;
-        let schema = OwnedSchema::from_json(
-            br#"{"fields":[{"name":"key","type":{"kind":"binary"},"optional":false,"nullable":false}],"validity":"bounded_period"}"#,
-        )?;
-        let fact = |id: &EntityId| StructFields::from([
-            ("_id".into(), id.as_value()), ("key".into(), Value::Binary(b"shared".to_vec())),
-        ]);
-        let parent_occupant = EntityId::String("parent".into());
-        let other = EntityId::String("other".into());
-        let local = EntityId::String("local".into());
-        let cut = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
-        let mut root = OpenTransaction::new(state.value().snapshot(), cut, &options, &context)?;
-        root.declare_owned_relation(&relation, &schema).await?;
-        root.declare_owned_unique_path(&relation, &OwnedRelation::new("by-key")?, "key").await?;
-        root.write_owned(&relation, &crate::Documents::new(vec![fact(&parent_occupant)], &memory)?, Some(Timestamp(10)), Some(Timestamp(30)), false).await?;
-        root.finish_owned_unique().await?;
-        let parent = root.snapshot()?;
-        drop(root);
-        let archive = parent.clone().with_system_time_cap(Some(cut.system_time))?;
-        let archive = context.query_context(archive, cut.system_time, "UTC", None)?;
-        let context = ResolveContext { world_constraints: Some(Arc::new(Parent(archive))), ..context };
-        let world = Iid([1; 16]);
-        let overlay = relation.in_world(world)?;
-        let write = |id: &EntityId, from, to, tombstone| -> Result<Operation> {
-            let shadow = if tombstone { WorldShadow::Deleted } else { WorldShadow::Present(fact(id)) };
-            Ok(Operation::Public(TxOp::OwnedReplaceDocs {
-                relation: overlay.clone(), documents: crate::Documents::new(vec![shadow.record(id)?], &memory)?,
-                valid_from: Some(Timestamp(from)), valid_to: Some(Timestamp(to)),
-            }))
-        };
-        for mode in [WorldClockMode::Proposal, WorldClockMode::Held { start: cut.system_time }] {
-            let record = OwnedWorld {
-                ancestors: Vec::new(), fork_lineage: Vec::new(), id: world, pin: Iid([2; 16]), capture: Iid([3; 16]), suffix: None,
-                manifest: "a".repeat(43), basis: cut, parent_publication: None, mode,
-                until: Timestamp(1000), dropped: false,
-                schemas: WorldSchemas::new(BTreeMap::from([(relation.name().into(), schema.clone())]))?,
-            };
-            for (start, shadow, another_start, accepted) in [
-                (20, None, None, false),
-                (20, Some((&other, 20)), None, false),
-                (20, Some((&parent_occupant, 21)), None, false),
-                (20, Some((&parent_occupant, 20)), Some(40), true),
-                (30, None, Some(39), false),
-                (30, None, Some(40), true),
-            ] {
-                let mut tx = OpenTransaction::new(
-                    parent.clone(), TransactionKey { tx_id: TxId(2), system_time: Timestamp(200) },
-                    &options, &context,
-                )?;
-                tx.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
-                let mut writes = vec![write(&local, start, 40, false)?];
-                if let Some((id, from)) = shadow { writes.push(write(id, from, 30, true)?); }
-                if let Some(from) = another_start { writes.push(write(&other, from, 50, false)?); }
-                for operation in &writes { tx.apply(operation).await?; }
-                let result = tx.check_final_constraints(&writes).await;
-                if accepted {
-                    result?;
-                } else {
-                    assert_eq!(result.unwrap_err().code, "rtdb.owned/unique-taken");
-                }
-            }
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn native_world_constraints_combine_current_policy_with_inherited_rows_and_local_shadows() -> Result<()> {
-        use rtdb_types::{EntityId, OwnedRelation};
-        use rtdb_fold::{OwnedSchema, OwnedWorld, WorldClockMode, WorldSchemas, WorldShadow};
-
-        struct Parent(Arc<QueryContext>);
-        #[async_trait]
-        impl WorldConstraintArchive for Parent {
-            async fn check(&self, check: ArchivedWorldConstraints<'_>) -> Result<()> {
-                check.validate(Arc::clone(&self.0)).await
-            }
-        }
-
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
-            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("native-world-capacity", 1)?),
-            world_constraints: None,
-            database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory),
-            query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(),
-            authorization: Arc::new(NoRoleChecks),
-            execution_observer: None,
-            tracer: None,
-        };
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let relation = OwnedRelation::new("facts")?;
-        let schema = OwnedSchema::from_json(br#"{"fields":[
-            {"name":"partition","type":{"kind":"binary"},"optional":false,"nullable":false},
-            {"name":"key","type":{"kind":"binary"},"optional":false,"nullable":false}
-        ],"validity":"acceptance"}"#)?;
-        let fact = |id: &EntityId, key: &[u8]| StructFields::from([
-            ("_id".into(), id.as_value()), ("partition".into(), Value::Binary(b"bucket".to_vec())),
-            ("key".into(), Value::Binary(key.to_vec())),
-        ]);
-        let inherited = EntityId::String("inherited".into());
-        let cut = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
-        let mut root = OpenTransaction::new(state.value().snapshot(), cut, &options, &context)?;
-        root.declare_owned_relation(&relation, &schema).await?;
-        root.declare_owned_unique_path(&relation, &OwnedRelation::new("by-key")?, "key").await?;
-        root.write_owned(&relation, &crate::Documents::new(vec![fact(&inherited, b"inherited")], &memory)?, None, None, false).await?;
-        root.finish_owned_unique().await?;
-        let parent = root.snapshot()?;
-        drop(root);
-        let archived = context.query_context(parent.clone(), cut.system_time, "UTC", None)?;
-        let context = ResolveContext { world_constraints: Some(Arc::new(Parent(archived))), ..context };
-        let mut cap = OpenTransaction::new(
-            parent.clone(), TransactionKey { tx_id: TxId(2), system_time: Timestamp(200) }, &options, &context,
-        )?;
-        cap.declare_owned_capacity(&relation, "partition", 0, 2, &[]).await?;
-        cap.finish_owned_capacity().await?;
-
-        let world = Iid([1; 16]);
-        let overlay = relation.in_world(world)?;
-        let record = OwnedWorld {
-            ancestors: Vec::new(),
-            fork_lineage: Vec::new(),
-            id: world, pin: Iid([2; 16]), capture: Iid([3; 16]), suffix: None, manifest: "a".repeat(43),
-            basis: cut, parent_publication: None, mode: WorldClockMode::Proposal, until: Timestamp(1000), dropped: false,
-            schemas: WorldSchemas::new(BTreeMap::from([(relation.name().into(), schema)]))?,
-        };
-        let write = |shadow: WorldShadow, id: &EntityId| -> Result<Operation> {
-            Ok(Operation::Public(TxOp::OwnedReplaceDocs {
-                relation: overlay.clone(), documents: crate::Documents::new(vec![shadow.record(id)?], &memory)?,
-                valid_from: None, valid_to: None,
-            }))
-        };
-        let one = EntityId::String("one".into());
-        let mut duplicate = OpenTransaction::new(
-            parent, TransactionKey { tx_id: TxId(2), system_time: Timestamp(150) }, &options, &context,
-        )?;
-        duplicate.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
-        let inherited_key = [write(WorldShadow::Present(fact(&one, b"inherited")), &one)?];
-        duplicate.apply(&inherited_key[0]).await?;
-        assert_eq!(duplicate.check_final_constraints(&inherited_key).await.unwrap_err().code, "rtdb.owned/unique-taken");
-
-        let held = OwnedWorld {
-            mode: WorldClockMode::Held { start: cut.system_time },
-            ..record.clone()
-        };
-        let mut timed = OpenTransaction::new(
-            cap.snapshot()?, TransactionKey { tx_id: TxId(3), system_time: Timestamp(300) },
-            &options, &context,
-        )?;
-        timed.footprint.reach(world, (held, memory.reserve(4096)?));
-        timed.footprint.overlay_at(world, Timestamp(700));
-        timed.apply(&inherited_key[0]).await?;
-        assert_eq!(
-            timed.check_final_constraints(&inherited_key).await.unwrap_err().code,
-            "rtdb.owned/unique-taken",
-        );
-
-        let first = [write(WorldShadow::Present(fact(&one, b"one")), &one)?];
-        let [Operation::Public(operation)] = &first else { unreachable!() };
-        let source = SourceTransaction::new(vec![operation.clone()], options.clone(), &memory)?;
-        let bytes = source.encode()?;
-        let message = rtdb_format::envelope::SourceMessage::decode(bytes.as_slice())?.unwrap();
-        let replay = SourceTransaction::decode(&message, &memory)?;
-        let [Operation::Public(TxOp::OwnedArrowDocs { .. })] = replay.operations.as_slice() else {
-            panic!("expected an Arrow world shadow");
-        };
-        assert_eq!(replay.body_digest()?, source.body_digest()?);
-        let base = cap.snapshot()?;
-        let key = TransactionKey { tx_id: TxId(3), system_time: Timestamp(300) };
-        let catalog = OwnedRelation::world_catalog();
-        let catalog_table = catalog.table("owner");
-        let mut catalog_write = OpenTransaction::new(base.clone(), key, &options, &context)?;
-        let catalog_document = record.record();
-        let catalog_rows = crate::Documents::new(vec![catalog_document.clone()], &memory)?;
-        catalog_write.write_owned(&catalog, &catalog_rows, None, None, true).await?;
-        let mut row_catalog = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory))?;
-        row_catalog.put(catalog_table.clone(), catalog_document, Interval::ALL)?;
-        let row_catalog = row_catalog.stage()?;
-        let arrow_catalog = catalog_write.buffer.stage()?;
-        let encode_table = |write: &StagedWrite| {
-            let batch = write.tables()[&catalog_table].batch().unwrap().arrow();
-            crate::ipc::encode(batch.schema_ref(), [batch], &memory)
-        };
-        assert_eq!(encode_table(&row_catalog)?.as_slice(), encode_table(&arrow_catalog)?.as_slice());
-        let mut accepted = OpenTransaction::new(
-            base.clone(), key, &options, &context,
-        )?;
-        accepted.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
-        accepted.apply(&first[0]).await?;
-        accepted.check_final_constraints(&first).await?;
-        let mut typed = OpenTransaction::new(base, key, &options, &context)?;
-        typed.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
-        typed.apply(&replay.operations[0]).await?;
-        typed.check_final_constraints(&replay.operations).await?;
-        let table = overlay.table("owner");
-        let encode = |snapshot: Snapshot| -> Result<_> {
-            let batch = snapshot.iter_segments(&table).flat_map(|segment| segment.batches()).next().unwrap().arrow();
-            crate::ipc::encode(batch.schema_ref(), [batch], &memory)
-        };
-        assert_eq!(encode(typed.snapshot()?)?.as_slice(), encode(accepted.snapshot()?)?.as_slice());
-
-        let two = EntityId::String("two".into());
-        let before = accepted.snapshot()?;
-        let ordered = TransactionKey { tx_id: TxId(4), system_time: Timestamp(400) };
-        let mut duplicate = OpenTransaction::new(before.clone(), ordered, &options, &context)?;
-        duplicate.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
-        let local_key = [write(WorldShadow::Present(fact(&two, b"one")), &two)?];
-        duplicate.apply(&local_key[0]).await?;
-        assert_eq!(duplicate.check_final_constraints(&local_key).await.unwrap_err().code, "rtdb.owned/unique-taken");
-
-        let claim = write(WorldShadow::Present(fact(&two, b"two")), &two)?;
-        let mut overflow = OpenTransaction::new(before.clone(), ordered, &options, &context)?;
-        overflow.footprint.reach(world, (record.clone(), memory.reserve(4096)?));
-        overflow.apply(&claim).await?;
-        assert_eq!(
-            overflow.check_final_constraints(std::slice::from_ref(&claim)).await.unwrap_err().code,
-            "rtdb.owned/capacity-exceeded"
-        );
-        let replacement = [
-            write(WorldShadow::Present(fact(&two, b"inherited")), &two)?,
-            write(WorldShadow::Deleted, &inherited)?,
-        ];
-        let mut accepted = OpenTransaction::new(before, ordered, &options, &context)?;
-        accepted.footprint.reach(world, (record, memory.reserve(4096)?));
-        for write in &replacement { accepted.apply(write).await?; }
-        accepted.check_final_constraints(&replacement).await
-    }
-
-    #[tokio::test]
-    async fn owned_unique_claims_use_the_complete_valid_interval() -> Result<()> {
-        use rtdb_types::{EntityId, OwnedRelation};
-        use rtdb_fold::OwnedSchema;
-
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false,
-            owned_witness_scope: Some(rtdb_format::PlacedAttemptScope::new("valid-unique", 1)?),
-            world_constraints: None,
-            database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory),
-            query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(),
-            default_tz: "UTC".into(),
-            authorization: Arc::new(NoRoleChecks),
-            execution_observer: None,
-            tracer: None,
-        };
-        let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let options = SubmitOptions { user: Some("owner".into()), ..Default::default() };
-        let relation = OwnedRelation::new("facts")?;
-        let path = OwnedRelation::new("by-key")?;
-        let schema = OwnedSchema::from_json(br#"{"fields":[
-            {"name":"key","type":{"kind":"binary"},"optional":false,"nullable":false}
-        ],"validity":"bounded_period"}"#)?;
-        let document = |id: &EntityId| crate::Documents::new(vec![StructFields::from([
-            ("_id".into(), id.as_value()),
-            ("key".into(), Value::Binary(b"shared".to_vec())),
-        ])], &memory);
-        let before = EntityId::String("before".into());
-        let next = EntityId::String("next".into());
-        let correction = EntityId::String("correction".into());
-        let first = TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) };
-        let mut tx = OpenTransaction::new(state.value().snapshot(), first, &options, &context)?;
-        tx.declare_owned_relation(&relation, &schema).await?;
-        tx.declare_owned_unique_path(&relation, &path, "key").await?;
-        tx.write_owned(&relation, &document(&before)?, Some(Timestamp(50)), Some(Timestamp(80)), false).await?;
-        tx.write_owned(&relation, &document(&next)?, Some(Timestamp(80)), Some(Timestamp(100)), false).await?;
-        tx.finish_owned_unique().await?;
-        let base = tx.snapshot()?;
-
-        let second = TransactionKey { tx_id: TxId(2), system_time: Timestamp(200) };
-        let mut overlapping = OpenTransaction::new(base.clone(), second, &options, &context)?;
-        overlapping.write_owned(&relation, &document(&correction)?, Some(Timestamp(60)), Some(Timestamp(70)), false).await?;
-        assert_eq!(overlapping.finish_owned_unique().await.unwrap_err().code, "rtdb.owned/unique-taken");
-
-        let mut replaced = OpenTransaction::new(base.clone(), second, &options, &context)?;
-        replaced.delete_owned(&relation, &before, Some(Timestamp(60)), Some(Timestamp(70))).await?;
-        replaced.write_owned(&relation, &document(&correction)?, Some(Timestamp(60)), Some(Timestamp(70)), false).await?;
-        replaced.finish_owned_unique().await?;
-        let corrected = replaced.snapshot()?;
-        for (snapshot, at, expected) in [
-            (base, 65, Some(&before)),
-            (corrected.clone(), 59, Some(&before)),
-            (corrected.clone(), 60, Some(&correction)),
-            (corrected.clone(), 70, Some(&before)),
-            (corrected.clone(), 80, Some(&next)),
-            (corrected, 100, None),
-        ] {
-            let query = context.query_context(snapshot, second.system_time, "UTC", None)?;
-            let hit = rtdb_query::lookup_owned_unique(
-                query, "owner", &relation, &path, "key", b"shared", Timestamp(at),
-            ).await?;
-            match expected {
-                Some(id) => {
-                    let hit = hit.expect("expected a unique occupant");
-                    assert_eq!(rtdb_query::owned_row_revision(hit.row.batch(), 0, id, &memory)?, hit.revision);
-                },
-                None => assert!(hit.is_none()),
-            }
-        }
-        Ok(())
-    }
 
     #[test]
     fn error_transaction_keys_preserve_jvm_instant_text() {
@@ -6712,10 +2766,10 @@ mod tests {
             let memory = MemoryBudget::new(limit);
             let context = ResolveContext {
                 footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
-                owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
+                owned_witness_scope: None, database: "xtdb".into(),
                 storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
                 memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-                scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
+                scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
                 default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
                 execution_observer: None, tracer: None,
             };
@@ -6855,10 +2909,10 @@ mod tests {
         let memory = MemoryBudget::new(1 << 26);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
-            owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
+            owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
+            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -7029,63 +3083,6 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test]
-    async fn a_positioned_purge_bucket_preserves_coverage_row_order_and_replica_bytes() -> Result<()> {
-        let memory = MemoryBudget::new(1 << 24);
-        let context = ResolveContext {
-            footprint_grants: Default::default(), decision_clock: None,
-            write_event_origins: false, owned_witness_scope: None,
-            world_constraints: None, database: "application".into(),
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
-            cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
-            execution_observer: None, tracer: None,
-        };
-        let options = SubmitOptions::default();
-        let prior = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
-        let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
-        let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let owner = "owner";
-        let relation = OwnedRelation::new("facts")?;
-        let table = relation.purge_floor_table(owner);
-        let uuid = EntityId::Uuid([200; 16]);
-        let bucket = StructFields::from([
-            ("_id".into(), uuid.as_value()),
-            ("floors".into(), Value::list(vec![Value::Struct(StructFields::from([
-                ("handle".into(), Value::Binary(uuid.handle_bytes())),
-                ("at".into(), Value::I64(prior.system_time.0)),
-                ("tx".into(), Value::I64(prior.tx_id.0)),
-            ]))])),
-        ]);
-        let mut seed = TransactionBuffer::new(base.snapshot(), prior, Arc::clone(&memory))?;
-        seed.put(relation.purge_table(owner), StructFields::from([("_id".into(), Value::I64(1))]), Interval::ALL)?;
-        seed.put(table.clone(), bucket, Interval::ALL)?;
-        seed.put(table.clone(), rtdb_query::purge_coverage_document(1), Interval::ALL)?;
-        base.apply(&seed.stage()?)?;
-
-        for with_coverage in [false, true] {
-            let cut = context.query_context(base.snapshot(), key.system_time, "UTC", None)?;
-            let update = rtdb_query::read_owned_purge_bucket(cut, owner, &relation, &uuid).await?.advance(&uuid, key)?;
-            let arrow = update.arrow_document(&memory)?.expect("installed bucket keeps the canonical list layout");
-            let mut baseline = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
-            let mut positioned = OpenTransaction::new(base.snapshot(), key, &options, &context)?;
-            baseline.buffer.put(table.clone(), update.document(), Interval::ALL)?;
-            let uuid_iid = positioned.iids(&table).of(&uuid);
-            assert!(positioned.try_stage_control_put(&table, uuid_iid, Interval::ALL, arrow));
-            if with_coverage {
-                for transaction in [&mut baseline, &mut positioned] {
-                    transaction.buffer.put(table.clone(), rtdb_query::purge_coverage_document(2), Interval::ALL)?;
-                }
-            }
-            let baseline = baseline.buffer.stage()?;
-            let positioned = positioned.buffer.stage()?;
-            let expected = baseline.tables()[&table].batch().unwrap().arrow();
-            let actual = positioned.tables()[&table].batch().unwrap().arrow();
-            let encode = |batch: &RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], &memory);
-            assert_eq!(encode(expected)?.as_slice(), encode(actual)?.as_slice());
-        }
-        Ok(())
-    }
 
     #[test]
     fn a_tombstone_page_does_not_retain_a_reservation_per_row() -> Result<()> {
@@ -7105,10 +3102,10 @@ mod tests {
         let memory = MemoryBudget::new(1 << 26);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
-            owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
+            owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
+            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -7142,10 +3139,10 @@ mod tests {
         let memory = MemoryBudget::new(256 << 10);
         let context = ResolveContext {
             footprint_grants: Default::default(), decision_clock: None, write_event_origins: false,
-            owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
+            owned_witness_scope: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
+            scan_accelerators: Default::default(),cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -7168,8 +3165,7 @@ mod tests {
         assert!(error.is(rtdb_types::AnomalyKind::InvalidEntityId));
         assert_eq!(error.code, "xtdb/invalid-id");
 
-        let owned = OwnedRelation::new("items")?.table("owner");
-        assert!(owned.is_owned_event_data());
+        let owned = TableRef::new("rtdb_owned_v1", "items");
         let error = tx.append_arrow_deletes(&owned, std::iter::once(Ok(EntityIdRef::Uuid([65; 16])))).unwrap_err();
         assert_eq!(error.code, "xtdb/forbidden-table");
 
@@ -7199,10 +3195,10 @@ mod tests {
         let resolve = ResolveContext { footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false,
             owned_witness_scope: None,
-            world_constraints: None,
+
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), path_extension: None,
+            scan_accelerators: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };

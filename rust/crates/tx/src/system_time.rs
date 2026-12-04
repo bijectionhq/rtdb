@@ -312,7 +312,7 @@ pub(crate) fn original_funded_seat(
 
 #[cfg(not(verus_keep_ghost))]
 pub(crate) fn clock_slot_time(
-    slot: crate::OwnedClockSlot,
+    slot: crate::FundedClockSlot,
     head: Option<rtdb_types::TransactionKey>,
     appended: rtdb_types::Timestamp,
     observed: crate::DecisionObservation,
@@ -334,7 +334,7 @@ mod tests {
     use super::{
         TimeRefusal, TimeReq, assign, clock_slot_reading, clock_slot_time, clock_slot_wait,
     };
-    use crate::{DecisionObservation, OwnedClockSlot};
+    use crate::{DecisionObservation, FundedClockSlot};
 
     #[test]
     fn system_time_rejects_the_open_endpoint_and_exhaustion() {
@@ -422,7 +422,7 @@ mod tests {
         let reading = clock_slot_reading(Timestamp(100)).unwrap();
         assert_eq!(reading, Timestamp(1_000_000));
         let issued = DecisionObservation { domain: [3; 16], epoch: 2, sequence: 4, instant: Timestamp(100) };
-        let slot = OwnedClockSlot { through: TxId(8), reading, issued, funded: false };
+        let slot = FundedClockSlot { through: TxId(8), reading, issued, funded: false };
         let observe = |instant| DecisionObservation { sequence: 5, instant, ..issued };
         let behind = TransactionKey { tx_id: TxId(7), system_time: Timestamp(100) };
         let carried = TransactionKey { tx_id: TxId(9), system_time: Timestamp(301) };

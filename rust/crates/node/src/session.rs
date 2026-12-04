@@ -268,39 +268,10 @@ struct DmlBuffer { operations: Vec<BufferedOperation> }
 impl DmlBuffer {
     fn append(&mut self, operation: ScheduledOperation, memory: &Arc<MemoryBudget>) -> Result<()> {
         let bytes = match operation.operation() {
-            TxOp::OwnedInsertDocs { relation, .. } | TxOp::OwnedReplaceDocs { relation, .. } | TxOp::OwnedArrowDocs { relation, .. } => relation.name().len(),
-            TxOp::OwnedRelativePeriod { relation, effect, .. } => {
-                let identity = match effect {
-                    rtdb_tx::OwnedPeriodEffect::Delete(id) => id.as_value().retained_bytes()?,
-                    rtdb_tx::OwnedPeriodEffect::Create(_) | rtdb_tx::OwnedPeriodEffect::Replace(_) | rtdb_tx::OwnedPeriodEffect::Arrow { .. } => 0,
-                };
-                relation.name().len().checked_add(identity).ok_or_else(allocation_overflow)?
-            },
-            TxOp::OwnedCheck { relation, id, .. } | TxOp::OwnedDelete { relation, id, .. } | TxOp::OwnedErase { relation, id } | TxOp::OwnedReplayResidue { relation, id, .. } | TxOp::OwnedSweepExpired { relation, id, .. } => relation.name().len()
-                .checked_add(id.as_value().retained_bytes()?).ok_or_else(allocation_overflow)?,
-            TxOp::OwnedDeclareSearchPath { relation, name, column, .. } | TxOp::OwnedDeclareUniquePath { relation, name, column }
-                | TxOp::OwnedDeclareVectorPath { relation, name, column, .. } =>
-                (relation.name().len() + name.name().len()).checked_add(column.capacity()).ok_or_else(allocation_overflow)?,
-            TxOp::OwnedCheckCapacity { relation, column, prefix, .. } => relation.name().len()
-                .checked_add(column.capacity()).and_then(|bytes| bytes.checked_add(prefix.capacity()))
-                .ok_or_else(allocation_overflow)?,
-            TxOp::OwnedDeclareCapacity { relation, column, when, .. } =>
-                (relation.name().len() + column.capacity()).checked_add(when.capacity()).ok_or_else(allocation_overflow)?,
-            TxOp::OwnedDeclareRelation { relation, schema } => relation.name().len().checked_add(schema.retained_bytes()).ok_or_else(allocation_overflow)?,
-            TxOp::OwnedDropSpatialPath { relation, name } => relation.name().len() + name.name().len(),
-            TxOp::OwnedRetireRelation { relation, .. } => relation.name().len(),
-            TxOp::OwnedAdoptRelation { source, destination, .. } => source.name().len() + destination.name().len(),
-            TxOp::OwnedDeclarePath { relation, name, columns } | TxOp::OwnedDeclareSpatialPath { relation, name, columns } | TxOp::OwnedDeclareEncodedSpatialPath { relation, name, columns, .. } | TxOp::OwnedRequireSpatialPath { relation, name, columns, .. } => columns.iter().try_fold(
-                relation.name().len() + name.name().len(), |bytes, column| bytes.checked_add(column.capacity() + 64).ok_or_else(allocation_overflow),
-            )?,
-            TxOp::HostedControl(control) => control.retained_bytes()?,
-            TxOp::OwnedForkWorld { record, attempt, .. } => Value::document_retained_bytes(record)?.saturating_add(attempt.len() + 128),
-            TxOp::OwnedPublishRoot { attempt, .. } | TxOp::OwnedPublishWorld { attempt, .. } => attempt.len() + 128,
-            TxOp::OwnedCheckWorldPurge { relation, .. } => relation.name().len(),
-            TxOp::OwnedDeadline { .. } | TxOp::OwnedClockSlot { .. } | TxOp::OwnedCheckWorldScope { .. } | TxOp::HostedConstraintRefusal => 0,
-            TxOp::OwnedFootprintGrant(op) => op.retained_bytes(),
-            TxOp::OwnedDeclareFixedRange { relation, rule } => relation.name().len() + rule.path.capacity() + rule.column.capacity(),
-            TxOp::OwnedCheckRange { relation, region, .. } =>
+            TxOp::FundedControl(control) => control.retained_bytes()?,
+            TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. } => 0,
+            TxOp::FootprintGrant(op) => op.retained_bytes(),
+            TxOp::CheckDurableRange { relation, region, .. } =>
                 relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes()),
             TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. } => sql.capacity(),
             TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. } => table.schema.capacity().checked_add(table.table.capacity()).ok_or_else(allocation_overflow)?,
@@ -819,11 +790,6 @@ impl Session {
         self.revalidate().await?;
         self.ensure_open()?;
         self.require_open_world()?;
-        if self.default_access_mode == Some(AccessMode::ReadOnly)
-            && operations.iter().any(|operation| operation.operation().is_owned())
-        {
-            return Err(Anomaly::incorrect("xtdb/read-only-tx", "Cannot write an owned relation in a read-only session"));
-        }
         self.service.check_submission_basis(&database, self.await_token.as_deref(), &self.cancellation).await?;
         options.user = self.service.user().map(str::to_owned);
         if options.default_tz.is_empty() { options.default_tz = self.timezone.to_string(); }

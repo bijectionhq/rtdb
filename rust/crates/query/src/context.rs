@@ -126,11 +126,7 @@ pub struct CatalogSnapshot {
     databases: Arc<BTreeMap<String, DatabaseCapture>>,
     transaction_scoped: bool,
     archive_history: bool,
-    owned_relation: Option<(QualifiedTable, OwnedSelection)>,
-    /// The masked commit, named by its position (T7), and its first masked commit position.
-    pub(crate) owned_position_mask: Option<(TransactionKey, u32)>,
-    pub(crate) owned_transaction_cut: Option<rtdb_types::TxId>,
-    owned_read_guard: Option<Arc<dyn Fn() -> Result<()> + Send + Sync>>,
+    restricted_table: Option<(QualifiedTable, Option<crate::CandidateIids>)>,
     pub(crate) runtime: Option<Arc<dyn CatalogRuntime>>,
     pub(crate) ordered_indexes: Option<Arc<dyn OrderedIndexInventory>>,
     pub(crate) fragmenter: Option<Arc<dyn crate::fragment::ScanFragmenter>>,
@@ -141,19 +137,7 @@ pub struct CatalogSnapshot {
     statement_residency: Option<Arc<dyn StatementResidency>>,
 }
 
-#[derive(Clone)]
-pub(crate) enum OwnedSelection {
-    Relation,
-    PositionedProjection,
-    Point(rtdb_types::EntityId),
-    Artefacts(Arc<OwnedArtefactKeys>),
-    Candidates(crate::CandidateIids),
-}
 
-pub(crate) struct OwnedArtefactKeys {
-    pub(crate) by_iid: BTreeMap<rtdb_types::Iid, Vec<arrow_buffer::Buffer>>,
-    pub(crate) _reservation: Arc<rtdb_columnar::MemoryReservation>,
-}
 
 impl CatalogSnapshot {
     pub fn new(default_database: impl Into<String>, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Result<Self> {
@@ -172,7 +156,7 @@ impl CatalogSnapshot {
         if transaction_scoped && databases.get(&default_database).is_none_or(|database| database.snapshot().partitions.len() != 1) {
             return Err(invalid("transaction-partition-scope", "An index-time query must contain exactly its resolving partition"));
         }
-        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, owned_relation: None, owned_position_mask: None, owned_transaction_cut: None, owned_read_guard: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), delivery_owner: None, statement_residency: None })
+        Ok(Self { default_database, databases: Arc::new(databases), transaction_scoped, archive_history: false, restricted_table: None, runtime: None, ordered_indexes: None, fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default(), delivery_owner: None, statement_residency: None })
     }
     /// Enable explicit positional control history on a dedicated archive reader.
     pub fn with_archive_history(mut self) -> Self {
@@ -181,16 +165,13 @@ impl CatalogSnapshot {
     }
 
     pub(crate) fn admits_archive_history(&self, name: &QualifiedTable) -> bool {
-        self.archive_history && self.owned_relation.is_none()
+        self.archive_history && self.restricted_table.is_none()
             && self.read_admission(&name.database).is_ok_and(|admission| admission.is_none())
             && name.database == self.default_database
             && name.table.schema == "public"
             && name.table.table.starts_with("bj_")
     }
 
-    pub(crate) fn uses_owned_event_cut(&self) -> bool {
-        self.owned_transaction_cut.is_some() || self.owned_position_mask.is_some()
-    }
 
     pub fn with_runtime(mut self, runtime: Arc<dyn CatalogRuntime>) -> Self { self.runtime = Some(runtime); self }
     pub fn with_ordered_indexes(mut self, inventory: Arc<dyn OrderedIndexInventory>) -> Self {
@@ -298,13 +279,13 @@ impl CatalogSnapshot {
 
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
         let snapshot = self.database(database)?;
-        let ordinary = self.owned_relation.is_none();
+        let ordinary = self.restricted_table.is_none();
         let stored = snapshot.partitions.iter().filter(move |_| ordinary).flat_map(Snapshot::table_names)
-            .filter(|name| !TableRef::owned_schema(&name.schema))
+            .filter(|name| !TableRef::retired_owned_schema(&name.schema))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
         let system = crate::system_schema::DEFINITIONS.iter().filter(move |_| ordinary)
             .map(|definition| -> (&'a str, &'a str) { (definition.schema, definition.name) });
-        let owned = self.owned_relation.iter()
+        let owned = self.restricted_table.iter()
             .filter(move |(admitted, _)| {
                 admitted.database == database && (crate::system_schema::definition(&admitted.table).is_some()
                     || snapshot.partitions.iter().any(|part| part.contains_table(&admitted.table)))
@@ -365,32 +346,20 @@ impl CatalogSnapshot {
         if crate::system_schema::definition(&table.name.table).is_some() && !table.columns.contains_key(&field.name) { LogicalType::Null }
         else { rtdb_columnar::execution_type(&field.data_type) }
     }
-    pub(crate) fn owned_identity(&self) -> Option<&rtdb_types::EntityId> {
-        match self.owned_relation.as_ref() {
-            Some((_, OwnedSelection::Point(id))) => Some(id),
-            _ => None,
-        }
+    pub(crate) fn admits_range_event_positions(&self, name: &QualifiedTable) -> bool {
+        matches!(&self.restricted_table,
+            Some((table, None)) if table == name)
     }
-    pub(crate) fn admits_owned_event_positions(&self, name: &QualifiedTable) -> bool {
-        matches!(&self.owned_relation,
-            Some((table, OwnedSelection::Point(_) | OwnedSelection::PositionedProjection)) if table == name)
-    }
-    pub(crate) fn owned_artefact_keys(&self) -> Option<&OwnedArtefactKeys> {
-        match self.owned_relation.as_ref() {
-            Some((_, OwnedSelection::Artefacts(keys))) => Some(keys),
-            _ => None,
-        }
-    }
-    pub(crate) fn owned_candidates(&self, name: &QualifiedTable) -> Option<&crate::CandidateIids> {
-        match self.owned_relation.as_ref() {
-            Some((table, OwnedSelection::Candidates(iids))) if table == name => Some(iids),
+    pub(crate) fn ranked_candidates(&self, name: &QualifiedTable) -> Option<&crate::CandidateIids> {
+        match self.restricted_table.as_ref() {
+            Some((table, Some(iids))) if table == name => Some(iids),
             _ => None,
         }
     }
     pub(crate) fn permits_table(&self, name: &QualifiedTable) -> bool {
-        match &self.owned_relation {
+        match &self.restricted_table {
             Some((admitted, _)) => admitted == name,
-            None => !TableRef::owned_schema(&name.table.schema),
+            None => !TableRef::retired_owned_schema(&name.table.schema),
         }
     }
     fn binding(&self, database: &str, table: &TableRef) -> Result<Option<TableBinding>> {
@@ -422,7 +391,7 @@ impl Catalog for CatalogSnapshot {
     fn databases(&self) -> BTreeSet<String> { self.databases.keys().cloned().collect() }
     fn table(&self, name: &QualifiedTable) -> Result<Option<TableBinding>> { self.binding(&name.database, &name.table) }
     fn tables(&self, database: &str) -> Result<Vec<TableBinding>> {
-        if let Some((admitted, _)) = &self.owned_relation {
+        if let Some((admitted, _)) = &self.restricted_table {
             return if admitted.database == database {
                 Ok(self.table(admitted)?.into_iter().collect())
             } else {
@@ -453,9 +422,9 @@ impl CatalogSnapshot {
     fn lists_relation(&self, database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         let stored = || snapshot.partitions.iter().any(|partition| partition.contains_table(table));
         let system = crate::system_schema::definition(table).is_some();
-        match &self.owned_relation {
+        match &self.restricted_table {
             Some((admitted, _)) => admitted.database == database && admitted.table == *table && (system || stored()),
-            None => system || !TableRef::owned_schema(&table.schema) && stored(),
+            None => system || !TableRef::retired_owned_schema(&table.schema) && stored(),
         }
     }
 
@@ -692,37 +661,29 @@ impl QueryContext {
         self
     }
 
-    pub(crate) fn for_owned_relation(self: Arc<Self>, table: QualifiedTable, id: Option<rtdb_types::EntityId>) -> Arc<Self> {
-        self.for_owned_selection(table, id.map_or(OwnedSelection::Relation, OwnedSelection::Point))
-    }
 
     /// Restricts an ordinary ranked verifier to one visible table and its funded candidate IIDs.
     /// Requires a catalog without any prior relation selection.
     pub fn for_ranked_candidates(self: Arc<Self>, table: QualifiedTable, iids: crate::CandidateIids) -> Result<Arc<Self>> {
-        if self.catalog.owned_relation.is_some() || !self.catalog.permits_table(&table) {
+        if self.catalog.restricted_table.is_some() || !self.catalog.permits_table(&table) {
             return Err(invalid("scan-iid-scope", "Ranked candidates require an ordinary table in the held catalog"));
         }
-        Ok(self.for_owned_selection(table, OwnedSelection::Candidates(iids)))
+        Ok(self.with_table_selection(table, Some(iids)))
     }
 
-    pub(crate) fn for_owned_selection(mut self: Arc<Self>, table: QualifiedTable, selection: OwnedSelection) -> Arc<Self> {
+    pub(crate) fn for_evidence_table(self: Arc<Self>, table: QualifiedTable) -> Arc<Self> {
+        self.with_table_selection(table, None)
+    }
+
+    fn with_table_selection(mut self: Arc<Self>, table: QualifiedTable, selection: Option<crate::CandidateIids>) -> Arc<Self> {
         let context = Arc::make_mut(&mut self);
-        context.catalog.owned_relation = Some((table, selection));
+        context.catalog.restricted_table = Some((table, selection));
         context.catalog.runtime = None;
         context.catalog.fragmenter = None;
         context.accelerators = Default::default();
         self
     }
 
-    pub fn with_owned_read_guard(mut self: Arc<Self>, guard: Arc<dyn Fn() -> Result<()> + Send + Sync>) -> Arc<Self> {
-        let slot = &mut Arc::make_mut(&mut self).catalog.owned_read_guard;
-        *slot = Some(if let Some(base) = slot.take() {
-            Arc::new(move || { base()?; guard() })
-        } else {
-            guard
-        });
-        self
-    }
 
     /// The accelerators a scan of `partition` of `database` may consult.
     pub(crate) fn accelerators_for<'a>(&'a self, database: &str, partition: &Snapshot)
@@ -869,7 +830,6 @@ impl QueryContext {
 
     pub fn check_cancelled(&self) -> Result<()> {
         if self.cancellation.is_cancelled() || self.owner_cancellation.is_cancelled() { return Err(cancelled()); }
-        if let Some(guard) = &self.catalog.owned_read_guard { guard()?; }
         Ok(())
     }
     /// Checks for cancellation at the first of every 1024 indices: reading a token takes its lock, which per row adds up.
@@ -1324,59 +1284,7 @@ mod apply_argument_tests {
     }
 }
 
-#[test]
-fn catalog_relation_identities_are_read_from_the_current_snapshots_without_a_memo() {
-    use rtdb_expr::PgCatalogLookup;
 
-    let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-        partitions: vec![], storage: Arc::clone(&storage),
-    })]), false).unwrap();
-    let memory = MemoryBudget::new(1 << 20);
-    let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-    let oid = catalog.relation_oid(None, "pg_class", &scope).unwrap().unwrap();
-    assert_eq!(catalog.relation_oid(Some("pg_catalog"), "pg_class", &scope).unwrap(), Some(oid));
-    assert_eq!(catalog.relation_oid(Some("public"), "pg_class", &scope).unwrap(), None);
-    assert_eq!(catalog.relation_name(oid, &scope).unwrap().as_deref(), Some("pg_class"));
-    assert_eq!(catalog.relation_oid(None, "no_such_table", &scope).unwrap(), None);
-    drop(scope);
-    assert_eq!(memory.used_bytes(), 0, "a lookup holds nothing past its scope");
-
-    // A catalog narrowed to one relation lists only it, read again rather than from a memo of the wider catalog.
-    let pg_class = QualifiedTable { database: "xtdb".into(), table: TableRef::new("pg_catalog", "pg_class") };
-    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-    let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-    assert!(context.catalog.relation_oid(None, "pg_type", &scope).unwrap().is_some());
-    let narrowed = Arc::clone(&context).for_owned_selection(pg_class, OwnedSelection::Relation);
-    assert_eq!(narrowed.catalog.relation_oid(None, "pg_class", &scope).unwrap(), Some(oid));
-    assert_eq!(narrowed.catalog.relation_oid(None, "pg_type", &scope).unwrap(), None);
-}
-
-#[test]
-fn ranked_candidates_keep_the_held_guard_and_cannot_replace_a_narrower_scope() -> Result<()> {
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-        partitions: vec![],
-        storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-    })]), false)?;
-    let memory = MemoryBudget::new(1 << 20);
-    let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC",
-        QueryOptions::default(), &CancellationToken::new())?;
-    let context = context.with_owned_read_guard(Arc::new(|| Err(invalid("test-read-guard", "Held read closed"))));
-    let table = QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "ranked") };
-    let other = QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "other") };
-    let owned = QualifiedTable { database: "xtdb".into(), table: rtdb_types::OwnedRelation::new("ranked")?.table("alice") };
-    let iid = rtdb_types::Iid([1; 16]);
-    let candidates = crate::CandidateIids::from_sorted(&[iid], &memory)?;
-
-    let ranked = Arc::clone(&context).for_ranked_candidates(table.clone(), candidates.clone())?;
-    assert!(ranked.catalog.owned_candidates(&table).unwrap().contains(iid));
-    assert!(!ranked.catalog.permits_table(&other));
-    assert!(ranked.check_cancelled().is_err());
-    assert!(Arc::clone(&context).for_ranked_candidates(owned, candidates.clone()).is_err());
-    let point = context.for_owned_relation(table.clone(), Some(rtdb_types::EntityId::Uuid([2; 16])));
-    assert!(point.for_ranked_candidates(table, candidates).is_err());
-    Ok(())
-}
 
 /// Outer row bindings past addressable memory: a program limit (SQLSTATE 54000), not a malformed query.
 fn outer_bindings_size() -> Anomaly {

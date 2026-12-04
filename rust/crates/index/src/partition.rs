@@ -253,7 +253,6 @@ impl PartitionState {
     /// build, and installs them if neither changed meanwhile. Only that conflict applies again under the lock: a build that
     /// fails against an unchanged value would fail the same way there, so its error is returned.
     pub fn apply(&self, write: &StagedWrite) -> Result<()> {
-        if write.tables().values().any(crate::TableWrite::is_adopted_history) { return self.apply_locked(write); }
         let captured = self.value();
         let built = captured.live.apply(write).and_then(|mut live| {
             live.search = None;
@@ -278,9 +277,6 @@ impl PartitionState {
 
     fn apply_locked(&self, write: &StagedWrite) -> Result<()> {
         let mut value = self.value.write();
-        if write.tables().values().any(crate::TableWrite::is_adopted_history) {
-            value.snapshot().require_virgin_adoption(write)?;
-        }
         let mut live = value.live.apply(write)?;
         live.search = None;
         let table_catalog = register_tables(&value.table_catalog, write)?;
@@ -293,9 +289,6 @@ impl PartitionState {
 
     pub fn prepare_write(&self, write: &StagedWrite) -> Result<PreparedWrite> {
         let captured = self.value();
-        if write.tables().values().any(crate::TableWrite::is_adopted_history) {
-            captured.snapshot().require_virgin_adoption(write)?;
-        }
         let mut next = captured.as_ref().clone();
         next.live = Arc::new(captured.live.apply(write)?);
         next.table_catalog = register_tables(&captured.table_catalog, write)?;

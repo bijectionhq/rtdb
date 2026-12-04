@@ -1,21 +1,16 @@
-//! Exact cosine nearest neighbours over clear owned Root relations at a held cut.
+//! Exact cosine ranking for native vector queries.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
-use arrow_array::{Array, Float32Array, Float64Array, RecordBatch, UInt64Array};
-use arrow_schema::{DataType, Field, Schema, UnionMode};
-use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_plan::Catalog;
-use rtdb_query::QueryContext;
+use arrow_array::{Array, Float32Array, Float64Array};
+use arrow_schema::{DataType, Field, UnionMode};
+use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, EntityId, Interval, ListValue, NumericCell, NumericSpan, OwnedRelation, Result,
-    TemporalBounds, Timestamp, Value,
+    Anomaly, AnomalyCategory, EntityId, ListValue, NumericCell, NumericSpan, Result, Value,
 };
-
-use crate::OwnedSearchBatch;
 
 mod native;
 pub use native::NativeNearest;
@@ -28,14 +23,6 @@ pub const MAX_NEAREST_FILTER_BYTES: usize = 1024;
 pub const MAX_NEAREST_SHADOWS: usize = 64;
 const MAX_NEAREST_CANDIDATES: usize = 100_000;
 
-/// One selected partition: its relation, stored vector column and filter columns in request order.
-#[derive(Clone, Debug)]
-pub struct NearestPartition {
-    pub relation: OwnedRelation,
-    pub vector: String,
-    pub filters: Vec<String>,
-}
-
 /// A validated probe, its filters and the size of the ranked window.
 #[derive(Clone, Debug)]
 pub struct NearestQuery {
@@ -43,7 +30,6 @@ pub struct NearestQuery {
     norm: f64,
     filters: Vec<BTreeSet<Vec<u8>>>,
     k: usize,
-    approximate: bool,
 }
 
 impl NearestQuery {
@@ -60,12 +46,9 @@ impl NearestQuery {
         if norm == 0.0 || !norm.is_finite() {
             return Err(Anomaly::incorrect("rtdb.owned/nearest-probe", "Owned nearest requires a nonzero probe"));
         }
-        Ok(Self { probe, norm, filters, k, approximate: false })
+        Ok(Self { probe, norm, filters, k })
     }
 
-    /// Opts into the approximate route for partitions with a published vector path (vector.allium: ApproximateRead).
-    pub fn approximate(mut self) -> Self { self.approximate = true; self }
-    pub fn exact(mut self) -> Self { self.approximate = false; self }
 
     pub fn dimensions(&self) -> usize { self.probe.len() }
     pub fn filter_count(&self) -> usize { self.filters.len() }
@@ -148,46 +131,7 @@ impl HeldVectorOverlay {
         self.shadows.get(&partition).is_some_and(|ids| ids.contains(id))
     }
 
-    /// Shadow an identity with one stored world row, or with its absence, for the query being ranked.
-    pub fn shadow_row(
-        &mut self, partition: usize, selected: &NearestPartition, id: EntityId, row: Option<&RecordBatch>, query: &NearestQuery,
-    ) -> Result<()> {
-        let row = row.filter(|row| row.num_rows() != 0);
-        let memory = Arc::clone(self._retained.budget());
-        let vector = row.and_then(|row| ArrowCell::named(row, &selected.vector, 0))
-            .map(|cell| read_vector(cell, query, Some(&memory))).transpose()?.flatten();
-        let _filters = memory.reserve(selected.filters.len().saturating_mul(size_of::<Option<&[u8]>>()))?;
-        let mut filters = Vec::with_capacity(selected.filters.len());
-        for name in &selected.filters {
-            filters.push(match row.and_then(|row| ArrowCell::named(row, name, 0)) {
-                Some(cell) => rtdb_columnar::binary_cell(cell.field, cell.array, cell.row)?,
-                None => None,
-            });
-        }
-        self.reserve_shadow(EntityIdRef::from(&id))?;
-        self.register_shadow(partition, &id)?;
-        let distance = match vector {
-            Some(vector) if query.admits(filters.into_iter()) => vector.distance(query),
-            _ => Ok(None),
-        };
-        self.rows.push((partition, id, distance));
-        Ok(())
-    }
 
-    pub fn shadow_opened_projection(
-        &mut self, partition: usize, id: EntityId, vector: impl ExactSizeIterator<Item = f32>,
-        filters: &[Option<&[u8]>], query: &NearestQuery,
-    ) -> Result<()> {
-        self.reserve_shadow(EntityIdRef::from(&id))?;
-        self.register_shadow(partition, &id)?;
-        let distance = if query.admits(filters.iter().copied()) {
-            query.distance(vector.map(f64::from))
-        } else {
-            Ok(None)
-        };
-        self.rows.push((partition, id, distance));
-        Ok(())
-    }
 
     fn reserve_shadow(&mut self, id: EntityIdRef<'_>) -> Result<()> {
         let bytes = identity_charge(id)
@@ -269,209 +213,7 @@ impl NearestWindow {
         reservation.grow_to(bytes.max(reservation.bytes()))
     }
 
-    /// Admits another window's hits and counts its candidates.
-    fn absorb(&mut self, other: NearestWindow) -> Result<()> {
-        let total = self.total_after(other.total)?;
-        let (mut kept, mut incoming) = (0, 0);
-        let mut bytes = 4096usize;
-        for _ in 0..self.k {
-            let left = self.hits.get(kept);
-            let right = other.hits.get(incoming);
-            let winner = if let Some(right) = right
-                && left.is_none_or(|left| !nearest_order(left, right.partition, EntityIdRef::from(&right.id), right.distance).is_lt())
-            {
-                incoming += 1;
-                right
-            } else if let Some(left) = left {
-                kept += 1;
-                left
-            } else {
-                break;
-            };
-            bytes = bytes.saturating_add(identity_charge(EntityIdRef::from(&winner.id)).saturating_add(128));
-        }
-        // A refusal here lets the caller rank the partition exactly into the original window.
-        self.reserve_hits(bytes)?;
 
-        self.hits.truncate(kept);
-        let NearestWindow { memory: _source_memory, hits, .. } = other;
-        for hit in hits.into_iter().take(incoming) {
-            let at = self.position(hit.partition, EntityIdRef::from(&hit.id), hit.distance);
-            self.hits.insert(at, hit);
-        }
-        self.total = total;
-        self.bytes = bytes;
-        Ok(())
-    }
-
-    fn finish(self) -> Result<OwnedSearchBatch> {
-        let bound = self.hits.iter().try_fold(4096usize, |size, hit| {
-            size.checked_add(identity_charge(EntityIdRef::from(&hit.id)).saturating_mul(4).saturating_add(128))
-                .ok_or_else(|| Anomaly::fault("rtdb.search/nearest-output", "Nearest output size overflow"))
-        })?;
-        let mut reservation = self.memory.budget().reserve(bound)?;
-        let ids = rtdb_columnar::entity_id_array(self.hits.iter().map(|hit| EntityIdRef::from(&hit.id)))?;
-        let schema = Arc::new(Schema::new(vec![
-            Field::new("_id", ids.data_type().clone(), false),
-            Field::new("distance", DataType::Float64, false),
-            Field::new("partition", DataType::UInt64, false),
-        ]));
-        let distance = Arc::new(Float64Array::from_iter_values(self.hits.iter().map(|hit| hit.distance)));
-        let partition = Arc::new(UInt64Array::from_iter_values(self.hits.iter().map(|hit| hit.partition as u64)));
-        let output = RecordBatch::try_new(schema, vec![ids, distance, partition])
-            .map_err(|error| Anomaly::fault("rtdb.search/nearest-output", error.to_string()))?;
-        let retained = rtdb_columnar::shared_allocation_size(&output)?;
-        let output_reservation = Arc::get_mut(&mut reservation)
-            .expect("nearest output owns its construction reservation")
-            .split_off(retained)?;
-        let hits = OwnedBatch::with_reservation(output, output_reservation)?;
-        Ok(OwnedSearchBatch { hits, total: self.total })
-    }
-}
-
-/// Rank the visible vectors of the selected partitions and the staged overlay by exact cosine distance.
-/// An approximate query ranks only the shortlist of each partition with an approximate vector path; it reports whether any did.
-pub async fn owned_nearest_batch(
-    context: Arc<QueryContext>, owner: &str, partitions: &[NearestPartition], query: &NearestQuery,
-    valid_at: Option<Timestamp>, overlay: Option<HeldVectorOverlay>,
-) -> Result<(OwnedSearchBatch, bool)> {
-    let distinct: BTreeSet<_> = partitions.iter().map(|partition| &partition.relation).collect();
-    if !(1..=32).contains(&partitions.len()) || distinct.len() != partitions.len()
-        || partitions.iter().any(|partition| partition.filters.len() != query.filter_count())
-    {
-        return Err(Anomaly::incorrect("rtdb.owned/nearest-relations", "An owned nearest relation must be selected once with every filter column"));
-    }
-    let database = context.catalog.database(context.catalog.default_database())?;
-    let [snapshot] = database.partitions() else { return Err(uncovered()); };
-    let present = context.current_time.as_micros()?;
-    if !crate::held_at_or_before(snapshot, present) { return Err(uncovered()); }
-    let valid = valid_at.unwrap_or(present);
-    let mut window = NearestWindow::new(&context.memory, query.k)?;
-    let mut approximated = false;
-    for (ordinal, partition) in partitions.iter().enumerate() {
-        let shadows = overlay.as_ref().and_then(|overlay| overlay.shadowed(ordinal));
-        let mut columns = vec!["_id", partition.vector.as_str()];
-        columns.extend(partition.filters.iter().map(String::as_str));
-        let sealed = crate::rank_family::needs_rank_family(&context, owner, &partition.relation).await?;
-        if sealed {
-            columns.push("_system_from");
-            if rtdb_storage::sealing::PlaintextView::inherited_root_rank_cut().is_some() {
-                columns.push(rtdb_types::OWNED_EVENT_POSITION_COLUMN);
-            }
-        }
-        let rank = NearestPartitionRank { partition, query, shadows, ordinal };
-        if query.approximate && !sealed {
-            let bounds = TemporalBounds { valid_time: Interval::at(valid)?, system_time: Interval::at(present)? };
-            let cut = rtdb_vector::Cut { snapshot, storage: &database.storage, memory: &context.memory, cancellation: &context.cancellation, bounds };
-            match approximate_partition(&context, owner, rank, cut, valid, &columns, &mut window).await {
-                Ok(true) => { approximated = true; continue; }
-                Ok(false) => {}
-                Err(error) if rtdb_vector::declined(&error) => {}
-                Err(error) => return Err(error),
-            }
-        }
-        let Some(cursor) = rtdb_query::open_owned_root_projection(
-            Arc::clone(&context), owner, &partition.relation, valid, &columns,
-        ).await? else { continue; };
-        rank_rows(&context, cursor, rank, &mut window, sealed.then_some((owner, valid))).await?;
-    }
-    if let Some(overlay) = overlay {
-        for (ordinal, id, distance) in &overlay.rows {
-            if *ordinal >= partitions.len() { return Err(overlay_invalid()); }
-            let Some(distance) = (*distance)? else { continue; };
-            window.admit(*ordinal, EntityIdRef::from(id), distance)?;
-        }
-    }
-    context.check_cancelled()?;
-    Ok((window.finish()?, approximated))
-}
-
-#[derive(Clone, Copy)]
-struct NearestPartitionRank<'a> {
-    partition: &'a NearestPartition,
-    query: &'a NearestQuery,
-    shadows: Option<&'a BTreeSet<EntityId>>,
-    ordinal: usize,
-}
-
-/// Ranks one partition's shortlist from its approximate vector path, widening it until `k` candidates pass the filters
-/// or every row has been considered. False where the partition has no such path or the shortlist exceeds its budget,
-/// so the caller ranks the partition exactly; nothing reaches the window until the shortlist settles.
-async fn approximate_partition(
-    context: &Arc<QueryContext>, owner: &str, rank: NearestPartitionRank<'_>, cut: rtdb_vector::Cut<'_>,
-    valid: Timestamp, columns: &[&str], window: &mut NearestWindow,
-) -> Result<bool> {
-    let NearestPartitionRank { partition, query, .. } = rank;
-    let table = partition.relation.table(owner);
-    let Some(definition) = rtdb_vector::owned_definition(Arc::clone(context), &table, &partition.vector).await? else { return Ok(false) };
-    let Some(probe) = rtdb_vector::UnitProbe::from_slice(&query.probe, &context.memory)? else { return Ok(false) };
-    let Some(mut shortlist) = rtdb_vector::Shortlist::open(cut, &definition, probe, query.k, None, None, rtdb_vector::Budget::default()).await? else {
-        return Ok(false);
-    };
-    loop {
-        let Some(rtdb_vector::Round { candidates, complete }) = shortlist.round(cut, None).await? else { return Ok(false) };
-        let mut settled = NearestWindow::new(&context.memory, query.k)?;
-        if !candidates.is_empty() && let Some(cursor) = rtdb_query::open_owned_root_projection_of(
-            Arc::clone(context), owner, &partition.relation, valid, columns, candidates,
-        ).await? {
-            rank_rows(context, cursor, rank, &mut settled, None).await?;
-        }
-        if settled.total >= query.k || complete {
-            window.absorb(settled)?;
-            return Ok(true);
-        }
-        if !shortlist.widen() { return Ok(false); }
-    }
-}
-
-/// Admits the projected rows that pass the filters into the window by exact distance.
-async fn rank_rows(
-    context: &Arc<QueryContext>, mut cursor: rtdb_query::QueryCursor, rank: NearestPartitionRank<'_>,
-    window: &mut NearestWindow, sealed: Option<(&str, Timestamp)>,
-) -> Result<()> {
-    let NearestPartitionRank { partition, query, shadows, ordinal } = rank;
-    while let Some(batch) = cursor.next_batch().await? {
-        let batch = batch.batch();
-        let schema = batch.schema_ref();
-        let (id_column, id_field) = schema.column_with_name("_id").ok_or_else(uncovered)?;
-        let (vector_column, vector_field) = schema.column_with_name(&partition.vector).ok_or_else(uncovered)?;
-        let filters = partition.filters.iter()
-            .map(|name| schema.column_with_name(name).ok_or_else(uncovered))
-            .collect::<Result<Vec<_>>>()?;
-        for row in 0..batch.num_rows() {
-            context.check_cancelled_at(row)?;
-            let read_id = || rtdb_columnar::read_owned_entity_id(id_field, batch.column(id_column).as_ref(), row);
-            let is_shadowed = |id| shadows.is_some_and(|shadows| shadows.iter().any(|shadow| EntityIdRef::from(shadow) == id));
-            let admitted_id = if let Some((owner, valid)) = sealed {
-                let protected = crate::rank_family::RootProjectionId::parse(read_id()?)?;
-                let id = protected.canonical();
-                if is_shadowed(id) { continue; }
-                protected.require(context, owner, &partition.relation, valid, batch, row).await?;
-                Some(id)
-            } else { None };
-            let mut cells = [None; MAX_NEAREST_FILTERS];
-            for (cell, &(column, field)) in cells.iter_mut().zip(&filters) {
-                *cell = rtdb_columnar::binary_cell(field, batch.column(column).as_ref(), row)?;
-            }
-            if !query.admits(cells[..filters.len()].iter().copied()) { continue; }
-            let vectors = batch.column(vector_column).as_ref();
-            // Keep the same admission and refusal point for borrowed and decoded cells.
-            let bytes = rtdb_columnar::estimate_read_value_bytes(vector_field, vectors, row)?;
-            let _cell = context.memory.reserve(bytes.saturating_mul(2))?;
-            let Some(vector) = read_vector(ArrowCell { field: vector_field, array: vectors, row }, query, None)? else { continue; };
-            let Some(distance) = vector.distance(query)? else { continue; };
-            let id = match admitted_id {
-                Some(id) => id,
-                None => {
-                    let id = read_id()?;
-                    if is_shadowed(id) { continue; }
-                    id
-                }
-            };
-            window.admit(ordinal, id, distance)?;
-        }
-    }
-    Ok(())
 }
 
 enum VectorCell<'a> {
@@ -636,17 +378,15 @@ fn overlay_invalid() -> Anomaly {
     Anomaly::incorrect("rtdb.owned/nearest-overlay", "Invalid staged nearest overlay")
 }
 
-fn uncovered() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/nearest-uncovered", "The held nearest read cannot cover its cut")
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use arrow_array::{
-        BinaryArray, FixedSizeListArray, Int64Array, ListArray, NullArray, UnionArray,
+        BinaryArray, FixedSizeListArray, Int64Array, ListArray, NullArray, RecordBatch, UnionArray,
         types::{Float32Type, UInt64Type},
     };
+    use rtdb_columnar::OwnedBatch;
     use arrow_buffer::OffsetBuffer;
     use arrow_schema::UnionFields;
 
@@ -667,84 +407,7 @@ mod tests {
         assert_eq!(window.total, 4);
     }
 
-    #[test]
-    fn nearest_window_moves_partition_ids_and_projects_the_mixed_ranking() {
-        let memory = MemoryBudget::new(1 << 20);
-        let mut window = NearestWindow::new(&memory, 5).unwrap();
-        let mut settled = NearestWindow::new(&memory, 5).unwrap();
-        let text = EntityIdRef::String("places/東京");
-        let keyword = EntityIdRef::Keyword("places/東京");
-        let integer = EntityIdRef::Integer(-3);
-        let uuid = EntityIdRef::Uuid([7; 16]);
-        let farther = 0.5_f64.next_up();
-        window.admit(0, text, 0.5).unwrap();
-        window.admit(0, EntityIdRef::String("evicted"), 2.0).unwrap();
-        for (id, distance) in [
-            (keyword, 0.5), (uuid, farther), (text, 0.5), (integer, 0.5),
-            (EntityIdRef::String("outside the merged window"), 1.0),
-            (EntityIdRef::String("outside the partition window"), 2.0),
-        ] {
-            settled.admit(1, id, distance).unwrap();
-        }
-        let payload = |hit: &NearestHit| match EntityIdRef::from(&hit.id) {
-            EntityIdRef::String(value) | EntityIdRef::Keyword(value) => value.as_ptr(),
-            _ => unreachable!(),
-        };
-        let source_payloads = [payload(&settled.hits[0]), payload(&settled.hits[1])];
 
-        window.absorb(settled).unwrap();
-        assert_eq!([payload(&window.hits[1]), payload(&window.hits[2])], source_payloads);
-
-        let construction = window.hits.iter().fold(4096, |bytes, hit| {
-            bytes + identity_charge(EntityIdRef::from(&hit.id)) * 4 + 128
-        });
-        let page = window.finish().unwrap();
-        assert_eq!(page.total, 8);
-        let batch = page.hits.batch();
-        assert_eq!(batch.num_rows(), 5);
-        assert_eq!(memory.used_bytes(), page.hits.reservation().bytes());
-        assert!(memory.used_bytes() >= rtdb_columnar::shared_allocation_size(batch).unwrap());
-        assert!(memory.used_bytes() < construction);
-        let field = batch.schema_ref().field(0);
-        assert_eq!(field, &rtdb_columnar::to_field("_id", &rtdb_columnar::entity_id_type()).unwrap());
-        let ids = batch.column(0).as_any().downcast_ref::<UnionArray>().unwrap();
-        let distances = batch.column(1).as_any().downcast_ref::<Float64Array>().unwrap();
-        let partitions = batch.column(2).as_any().downcast_ref::<UInt64Array>().unwrap();
-        for (row, (id, distance, partition, offset)) in [
-            (text, 0.5, 0, 0), (text, 0.5, 1, 1), (keyword, 0.5, 1, 0),
-            (integer, 0.5, 1, 0), (uuid, farther, 1, 0),
-        ].into_iter().enumerate() {
-            assert_eq!(rtdb_columnar::read_owned_entity_id(field, ids, row).unwrap(), id);
-            assert_eq!(ids.value_offset(row), offset);
-            assert_eq!(distances.value(row).to_bits(), distance.to_bits());
-            assert_eq!(partitions.value(row), partition);
-        }
-    }
-
-    #[test]
-    fn refused_nearest_window_merge_leaves_the_original_window_for_exact_ranking() {
-        let window_charge = 4096 + 2 * size_of::<NearestHit>();
-        let original_bytes = 4096 + size_of::<Value>() + 128;
-        let original_charge = window_charge.max(original_bytes);
-        let text = "id".repeat(1024);
-        let hit_charge = 4096 + size_of::<Value>() + text.len() + 128;
-        let memory = MemoryBudget::new(original_charge + hit_charge);
-        let mut window = NearestWindow::new(&memory, 1).unwrap();
-        window.admit(0, EntityIdRef::Integer(1), 0.75).unwrap();
-        let mut settled = NearestWindow::new(&memory, 1).unwrap();
-        settled.admit(1, EntityIdRef::String(&text), 0.5).unwrap();
-
-        assert_eq!(window.absorb(settled).unwrap_err().code, "rtdb/memory-budget-exceeded");
-        assert_eq!(memory.used_bytes(), original_charge);
-        assert_eq!(window.bytes, original_bytes);
-        assert_eq!(window.total, 1);
-        assert_eq!(window.hits[0].id, EntityId::Integer(1));
-
-        window.admit(1, EntityIdRef::String(&text), 0.5).unwrap();
-        assert_eq!(window.total, 2);
-        assert_eq!(window.hits[0].id, EntityId::String(text));
-        assert_eq!(memory.used_bytes(), hit_charge);
-    }
 
     #[test]
     fn nearest_query_measures_cosine_distance_and_skips_zero_vectors() {
@@ -950,32 +613,4 @@ mod tests {
         assert_eq!(error.code, "rtdb.owned/nearest-dimension");
     }
 
-    #[test]
-    fn nearest_world_shadow_defers_numeric_refusal_until_ranking_after_filters() {
-        let memory = MemoryBudget::new(1 << 20);
-        let mut overlay = HeldVectorOverlay::new(&memory).unwrap();
-        let nearest = query(vec![BTreeSet::from([b"yes".to_vec()])], 1);
-        let selected = NearestPartition {
-            relation: OwnedRelation::new("facts").unwrap(), vector: "vector".into(), filters: vec!["label".into()],
-        };
-        let vectors = ListArray::from_iter_primitive::<Float32Type, _, _>([
-            Some([Some(f32::NAN), Some(2.0)]), Some([Some(f32::NAN), Some(2.0)]),
-        ]);
-        let labels = BinaryArray::from(vec![b"no".as_slice(), b"yes".as_slice()]);
-        let batch = RecordBatch::try_from_iter([
-            ("vector", Arc::new(vectors) as arrow_array::ArrayRef),
-            ("label", Arc::new(labels) as arrow_array::ArrayRef),
-        ]).unwrap();
-        let filtered = EntityId::String("filtered".into());
-        let refused = EntityId::String("refused".into());
-        overlay.shadow_row(0, &selected, filtered.clone(), Some(&batch.slice(0, 1)), &nearest).unwrap();
-        overlay.shadow_row(0, &selected, refused.clone(), Some(&batch.slice(1, 1)), &nearest).unwrap();
-        drop(batch);
-
-        assert!(overlay.contains_shadow(0, &filtered));
-        assert!(overlay.contains_shadow(0, &refused));
-        assert_eq!(overlay.rows[0].2.unwrap(), None);
-        let error = Anomaly::from(overlay.rows[1].2.unwrap_err());
-        assert_eq!(error.code, "rtdb.owned/nearest-dimension");
-    }
 }

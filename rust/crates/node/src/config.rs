@@ -4,8 +4,6 @@ pub use rtdb_auth::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process
 
 #[derive(Clone, Debug)]
 pub struct NodeOptions {
-    /// Enables native owned relations for installations running a compatible engine on every member.
-    pub owned_relations: bool,
     pub default_timezone: String,
     pub execution_memory_bytes: usize,
     pub command_capacity: usize,
@@ -23,7 +21,7 @@ impl NodeOptions {
 
 impl Default for NodeOptions {
     fn default() -> Self {
-        Self { owned_relations: false, default_timezone: Self::DEFAULT_TIMEZONE.into(), execution_memory_bytes: 512 * 1024 * 1024,
+        Self { default_timezone: Self::DEFAULT_TIMEZONE.into(), execution_memory_bytes: 512 * 1024 * 1024,
             command_capacity: 64, query: QueryOptions::default(), footprint_grants: rtdb_tx::FootprintGrantOptions::default(),
             scan_acceleration: true }
     }

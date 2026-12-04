@@ -15,8 +15,7 @@
 -- The model under "XTDB's trie collector" below is XTDB's leader-signalled, horizon-based collector.
 -- RTDB does not implement it: it has no blocks to signal on and no `garbage_as_of` horizon to collect by.
 --
--- Each cycle first retires the tables of owned relations whose retention has passed (rule RetireDueTables).
--- Their tries then become garbage like any superseded trie, and the deletion rules below collect them unchanged.
+-- Table retirement makes its tries eligible for the same garbage-collection rules as superseded tries.
 -- Durable logical search staging requires a recoverable writer registration before uploading.
 -- A directory-managed writer records its writer epoch and provider region before uploading.
 -- A replacement writer can order abandonment once the writer epoch has advanced and the originating region has drained and left the directory record.
@@ -888,56 +887,6 @@ rule CommitTriesDeletedRule {
 }
 
 ------------------------------------------------------------
--- Rules: Retired relations
-------------------------------------------------------------
-
--- Published by the leader's trie GC; every node, the leader included on read-back, applies it to its trie catalog.
--- See: replica-log.proto (TablesRetired)
-entity TablesRetiredMessage {
-    table_names: List<String>
-    as_of: Instant
-}
-
-rule RetireDueTables {
-    -- A hosted Root commit retires an owned relation at a transaction, with a retention (tx.allium).
-    -- An adopted successor retains its original relation identity for ordered erasure until the predecessor's physical history can be reclaimed.
-    -- A successor erase advances both release frontiers, including the predecessor's while an admitted hold can still reference retired files.
-    -- At the start of each cycle, before selecting garbage, the collector reads every principal's retired catalog at the applied present.
-    -- A relation is due once its retirement time plus retention is at or before that present, and no selectable world with an earlier basis in the same principal's catalog names it in its schemas.
-    -- A world remains selectable strictly before its expiry and while it has not been dropped.
-    -- Admitted hosted holds keep already admitted dependencies through drain.
-    -- Its tables are its data, change log, unique, capacity, fixed-range, purge, purge-floor and lifetime tables that the table catalog holds and that are not retired yet.
-    -- World overlays of the relation stay outside: they go with their world.
-    -- The collector publishes the due tables in chunks of tries_deleted_chunk_size, each with the applied present as its retirement time, and awaits each record's application.
-    -- The cycle that publishes still collects from the catalog it captured before, so the newly garbage tries wait for a later cycle.
-    -- From then on they are garbage like any superseded trie: the eligibility window, checkpoint protection and DeleteAndCommitChunk rules apply unchanged.
-    -- L0 recovery files of a retired table stay, as every table's do.
-    -- A failure is reported to the observer and leaves the rest of the cycle running.
-    -- See: maintenance/src/gc.rs (retire_due_tables), node/src/table_retirement.rs
-    when: RetireDueTables(present)
-
-    let due = retired_relation_tables(present)
-
-    requires: due.count > 0
-
-    ensures:
-        for chunk in chunk_by(due, config.tries_deleted_chunk_size):
-            TablesRetiredMessage.created(table_names: chunk, as_of: present)
-            for table in chunk:
-                trie_cat/RetireTable(table, present)
-}
-
-rule FollowerReplaysTablesRetired {
-    -- Idempotent, as rule RetireTable is, so the record is never stale.
-    when: msg: TablesRetiredMessage.created
-    requires: log_processor.mode = Follower
-
-    ensures:
-        for name in msg.table_names:
-            trie_cat/RetireTable(parse_table_ref(database.name, name), msg.as_of)
-}
-
-------------------------------------------------------------
 -- Rules: Follower replay
 ------------------------------------------------------------
 
@@ -1039,8 +988,6 @@ surface TrieGcAdmin {
 --   default_garbage_as_of()       — block-time threshold minus garbage_lifetime
 --                                   (TrieGarbageCollector.kt: defaultGarbageAsOf)
 --   parse_table_ref(db, name)     — TableRef.parse (api/.../table/TableRef.kt)
---   retired_relation_tables(t)    — the tables of owned relations due at present t (rule RetireDueTables)
---                                   (node/src/table_retirement.rs)
 --   ObjectStoreDelete(path)       — DELETE one key (storage/ObjectStore.kt)
 
 ------------------------------------------------------------

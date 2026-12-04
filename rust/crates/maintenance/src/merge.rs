@@ -123,7 +123,7 @@ const RETAINED_MERGE_BYTES: usize = 2 * 1024 * 1024;
 const RETAINED_MERGE_TASKS: usize = 16;
 
 #[derive(Clone)]
-struct OutputSchema { put: Option<Arc<StructFields<LogicalType>>>, iid_encoding: Option<RunEndWidth>, recency: bool, keyed: bool, topology: bool, include_origins: bool, include_positions: bool, redacted_leg: bool }
+struct OutputSchema { put: Option<Arc<StructFields<LogicalType>>>, iid_encoding: Option<RunEndWidth>, recency: bool, include_origins: bool, include_positions: bool }
 
 impl OutputSchema {
     fn with_recency_layout(mut self, partition: Option<CivilDate>) -> Self {
@@ -148,26 +148,15 @@ impl OutputSchema {
     }
 
     fn batch<E: EncodedEvent>(&self, events: &[E], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-        let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency, self.redacted_leg, memory)?;
-        let batch = if self.topology {
-            rtdb_format::data::with_topology_commit_positions(batch, memory)?
-        } else {
-            batch
-        };
+        let batch = copy_compaction_batch(events, self.put.as_deref().cloned(), self.iid_encoding, self.recency, false, memory)?;
         if self.include_origins && batch.batch().column_by_name(rtdb_format::data::EVENT_ORIGIN_FIELD).is_none() {
             return rtdb_format::data::append_origins(&batch, std::iter::repeat_n(None, events.len()), memory);
         }
         Ok(batch)
     }
     fn schema(&self) -> Result<SchemaRef> {
-        let schema = compacted_event_schema(self.put.as_deref().cloned(), self.iid_encoding, self.recency, self.redacted_leg)?;
+        let schema = compacted_event_schema(self.put.as_deref().cloned(), self.iid_encoding, self.recency, false)?;
         let mut fields = schema.fields().to_vec();
-        if self.keyed {
-            fields.push(Arc::new(rtdb_format::data::entity_key_field()));
-        }
-        if self.keyed || self.topology {
-            fields.push(Arc::new(rtdb_format::data::commit_position_field()));
-        }
         if self.include_origins { fields.push(Arc::new(rtdb_format::data::event_origin_field())); }
         if self.include_positions { fields.push(Arc::new(rtdb_format::data::event_position_field())); }
         Ok(Arc::new(arrow_schema::Schema::new(fields)))
@@ -633,19 +622,14 @@ impl SegmentCompactor {
             let data = data.read(&self.memory, cancellation, Ok)?;
             inputs.push(InputSegment { key, data, cap: input.cap() });
         }
-        let keyed = job.table.is_owned_event_data();
-        let topology = job.table.is_owned_world_topology();
         let include_origins = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::EVENT_ORIGIN_FIELD).is_ok());
-        if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::ENTITY_KEY_FIELD).is_ok() != keyed) {
-            return Err(crate::invalid("Compaction input does not have the required entity-key layout"));
+        if inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::ENTITY_KEY_FIELD).is_ok()) {
+            return Err(crate::invalid("Compaction input carries the retired owned event layout"));
         }
         let include_positions = inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::EVENT_POSITION_FIELD).is_ok());
         if include_positions && inputs.iter().any(|input| input.data.reader.schema().index_of(rtdb_format::data::EVENT_POSITION_FIELD).is_err()) {
             return Err(crate::invalid("Positioned history cannot mix with unpositioned primary pages"));
         }
-        let redacted_leg = inputs.iter().any(|input| input.data.reader.schema().field_with_name("op").is_ok_and(|op| {
-            matches!(op.data_type(), DataType::Union(fields, _) if fields.iter().any(|(_, field)| field.name() == "redacted"))
-        }));
         let put = merged_put_schema(&inputs)?.map(Arc::new);
         let tasks = planner::plan(&metadata, &job.part)?;
         drop(metadata);
@@ -657,7 +641,7 @@ impl SegmentCompactor {
         }
         let initial_recency = if job.recency_mode == RecencyMode::Partition { None } else { job.output.recency() };
         let initial_schema = OutputSchema {
-            put, iid_encoding: None, recency: false, keyed, topology, include_origins, include_positions, redacted_leg,
+            put, iid_encoding: None, recency: false, include_origins, include_positions,
         }.with_recency_layout(initial_recency);
         let retain_multiple = job.recency_mode == RecencyMode::Preserve
             && (2..=RETAINED_MERGE_TASKS).contains(&tasks.len());
@@ -683,7 +667,6 @@ impl SegmentCompactor {
 
     async fn merge_tasks(&self, job: &CompactionJob, inputs: &mut [InputSegment], plan: &MergePlan, initial: MergeOutput,
         cancellation: &CancellationToken) -> Result<Vec<MergeOutput>> {
-        let positioned_history = TableRef::owned_schema(&job.table.schema);
         let historical_ceiling = initial.recency.map(|date| {
             partition_ceiling(date).ok_or_else(|| crate::invalid("Historical output partition is outside the timestamp range"))
         }).transpose()?;
@@ -706,7 +689,7 @@ impl SegmentCompactor {
                 if let Some(cap) = input.cap {
                     events.retain(|event| event.op == EventOp::Erase || event.system_from <= cap);
                 }
-                if input.key.level() == 0 && !positioned_history && needs_same_time_resolution(&events) {
+                if input.key.level() == 0 && needs_same_time_resolution(&events) {
                     let (resolved, reservations) = resolve_same_time(&events, &self.memory)?;
                     events = resolved;
                     charges.extend(reservations);
@@ -748,7 +731,7 @@ impl SegmentCompactor {
             }
             erase_times.retain(|_, (_, events)| *events > 1);
             let mut heap = planner::RowHeap::new(&rows)?;
-            let mut step = MergeStep::new(positioned_history, job.horizon);
+            let mut step = MergeStep::new(job.horizon);
             let mut buckets: BTreeMap<usize, Vec<PageEvent>> = BTreeMap::new();
             let mut bucket_charges = Vec::new();
             while let Some((stream, row)) = heap.next() {
@@ -859,7 +842,7 @@ impl MergeOutput {
         if cancellation.is_cancelled() { return Err(crate::closed()); }
         if events.is_empty() { return Ok(()); }
         let candidate = if let MergePages::Retained(retained) = &mut self.pages && events.len() <= config.page_size {
-            // Appended origin and topology columns can hold separate buffer reservations.
+            // Appended origin columns can hold separate buffer reservations.
             let page_memory = memory.scope();
             let batch = self.schema.batch(events, &page_memory)?;
             let bytes = page_memory.used_bytes();
@@ -934,8 +917,7 @@ mod tests {
 
     #[test]
     fn layout_uses_recency_and_iid_runs_for_every_historical_partition() {
-        let plain = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: false,
-            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let plain = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         let partition = CivilDate::from_ymd(1970, 1, 5).unwrap();
         let historical = plain.clone().with_recency_layout(Some(partition)).schema().unwrap();
         let current = plain.with_recency_layout(None).schema().unwrap();
@@ -987,8 +969,7 @@ mod tests {
             }],
             source_precedence: vec![0],
         };
-        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: false,
-            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         for (table, recency_mode) in [
             (TableRef::new("xt", "idempotency_receipts"), RecencyMode::Preserve),
             (TableRef::new("public", "docs"), RecencyMode::Partition),
@@ -1040,8 +1021,7 @@ mod tests {
             tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
             source_precedence: vec![0],
         };
-        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: false,
-            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
         let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap }];
         let job = CompactionJob {
@@ -1094,8 +1074,7 @@ mod tests {
             tasks: vec![planner::Task { path: Vec::new(), pages: vec![planner::Page { segment: 0, page: 0 }] }],
             source_precedence: vec![0],
         };
-        let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, keyed: false,
-            topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         let erasure = mask(Paged::new(16, vec![(Pos(5), vec![Iid([1; 16]), Iid([4; 16])])]), Pos(5)).await;
         let input = crate::job::tests::input(1, rtdb_trie::FileClass::Current, None);
         assert!(input.admitted() < erasure.witness(), "the input is tainted by the erase");
@@ -1657,29 +1636,6 @@ mod tests {
         spill
     }
 
-    #[test]
-    fn topology_pages_keep_original_positions_and_positionless_readmission() {
-        let memory = MemoryBudget::new(1 << 24);
-        let id = rtdb_types::EntityId::Uuid([1; 16]);
-        let record = StructFields::from([("_id".into(), id.as_value())]);
-        let put = Some(Arc::new(StructFields::from([("_id".into(), id.as_value().logical_type())])));
-        let schema = OutputSchema {
-            put, iid_encoding: None, recency: false, keyed: false, topology: true,
-            include_origins: false, include_positions: false, redacted_leg: false,
-        };
-        for position in [0, 7] {
-            let stored = StoredEvent {
-                position: None, origin: None, commit_position: position, entity_key: None,
-                iid: rtdb_types::LineageKeys::for_tests().table(&TableRef::new("public", "docs")).of(&id), system_from: Timestamp(10), valid_time: Interval::ALL,
-                operation: StoredOperation::Put(record.clone()), recency: None,
-            };
-            let input = EventBatch::new(build_event_batch(&[stored], schema.put.as_deref().cloned(), None).unwrap()).unwrap();
-            let batch = schema.batch(&input.page_events().unwrap(), &memory).unwrap();
-            assert_eq!(batch.batch().schema(), schema.schema().unwrap());
-            let view = EventBatch::new(batch.batch().clone()).unwrap();
-            assert_eq!(view.header(0).unwrap().commit_position, position);
-        }
-    }
 
     fn decoded_compaction_pages(data: Arc<[u8]>) -> Vec<Vec<([u8; 32], Option<Timestamp>)>> {
         let mut reader = ArrowFile::open(data, None).unwrap();
@@ -1736,13 +1692,13 @@ mod tests {
         }
         let schema = OutputSchema {
             put: Some(Arc::new(fields)),
-            iid_encoding: None, recency: false, keyed: true, topology: false,
-            include_origins: true, include_positions: true, redacted_leg: true,
+            iid_encoding: None, recency: false,
+            include_origins: true, include_positions: true,
         };
         let rows = [
             StoredOperation::Put(StructFields::from([("text".into(), Value::Utf8("a".into())), ("number".into(), Value::F64(-0.0))])),
             StoredOperation::Put(StructFields::from([("text".into(), Value::Null), ("number".into(), Value::F64(1.0))])),
-            StoredOperation::Redacted,
+            StoredOperation::Delete,
             StoredOperation::Delete,
             StoredOperation::Put(StructFields::from([("text".into(), Value::Utf8("b".into())), ("number".into(), Value::F64(2.0))])),
         ].into_iter().enumerate().map(|(row, mut operation)| {
@@ -1754,7 +1710,7 @@ mod tests {
             StoredEvent {
                 iid: Iid([[0, 1, 16, 64, 65][row]; 16]), system_from: Timestamp(10 + row as i64),
                 valid_time: Interval::from_micros(row as i64, 100).unwrap(),
-                entity_key: Some(Arc::from([row as u8].as_slice())), commit_position: row as u32 + 1,
+                entity_key: None, commit_position: 0,
                 origin: (row >= 2).then(|| EventOrigin::at([1; 16], row as u64, Pos(1))),
                 position: Some(EventPosition { transaction: TxId(1), ordinal: row as u64 }), recency: None, operation,
             }
@@ -1822,8 +1778,8 @@ mod tests {
             std::fs::create_dir(&directory).unwrap();
             let config = MergeConfig { page_size: if recency { 4 } else { 8 }, ..Default::default() };
             let schema = OutputSchema {
-                put: None, iid_encoding: Some(RunEndWidth::I32), recency, keyed: false, topology: false,
-                include_origins: false, include_positions: false, redacted_leg: false,
+                put: None, iid_encoding: Some(RunEndWidth::I32), recency,
+                include_origins: false, include_positions: false,
             };
             assert!(schema.supports_retention());
             let mut retained = MergeOutput::pending(directory.join("retained-spill.arrow"), Some(date), &[1], schema.clone());
@@ -1893,8 +1849,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let schema = OutputSchema {
             put: Some(Arc::new(StructFields::from([("blob".into(), LogicalType::Scalar(ScalarType::Binary))]))),
-            iid_encoding: None, recency: false, keyed: false, topology: false,
-            include_origins: false, include_positions: false, redacted_leg: false,
+            iid_encoding: None, recency: false,
+            include_origins: false, include_positions: false,
         };
         assert!(schema.supports_retention());
         for (name, count, bytes) in [("single", 1, RETAINED_MERGE_BYTES + 1), ("multiple", 2, RETAINED_MERGE_BYTES / 2 + 1)] {
@@ -1929,8 +1885,8 @@ mod tests {
         let config = MergeConfig { page_size: 1, ..Default::default() };
         let cancellation = CancellationToken::new();
         let schema = OutputSchema {
-            put: None, iid_encoding: None, recency: false, keyed: false, topology: false,
-            include_origins: false, include_positions: false, redacted_leg: false,
+            put: None, iid_encoding: None, recency: false,
+            include_origins: false, include_positions: false,
         };
         let events = [0, 64].map(|bucket| StoredEvent {
             iid: Iid([bucket; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
@@ -1970,8 +1926,8 @@ mod tests {
         let config = MergeConfig::default();
         let cancellation = CancellationToken::new();
         let schema = OutputSchema {
-            put: None, iid_encoding: None, recency: false, keyed: false, topology: false,
-            include_origins: false, include_positions: false, redacted_leg: false,
+            put: None, iid_encoding: None, recency: false,
+            include_origins: false, include_positions: false,
         };
         let events = [StoredEvent {
             iid: Iid([1; 16]), system_from: Timestamp(1), valid_time: Interval::ALL,
@@ -2027,7 +1983,7 @@ mod tests {
             operation: StoredOperation::Put(StructFields::from([("v".into(), value)])),
         }).collect::<Vec<_>>();
         let input = EventBatch::new(build_event_batch(&events, fields.clone(), None).unwrap()).unwrap();
-        let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, keyed: false, topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         assert!(!schema.supports_retention());
         let mut spill = spill(directory.path().join("spill.arrow"), schema, &config, &memory);
         spill.write(&input.page_events().unwrap(), vec![], &config, &memory, &cancellation).unwrap();
@@ -2086,7 +2042,7 @@ mod tests {
                 },
             }
         }).collect::<Vec<_>>();
-        let output_schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, keyed: false, topology: false, include_origins: false, include_positions: false, redacted_leg: false };
+        let output_schema = OutputSchema { put: fields.clone().map(Arc::new), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         let schema = output_schema.schema().unwrap();
         for (name, page_size) in [("split", 2), ("coalesce", 4)] {
             let directory = directory.path().join(name);
@@ -2139,121 +2095,8 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 
-    #[test]
-    fn normalization_retains_governed_event_keys_and_positions_in_the_output_file() {
-        let directory = tempfile::tempdir().unwrap();
-        let spill_path = directory.path().join("merge.arrow");
-        let data = directory.path().join("data.arrow");
-        let metadata = directory.path().join("meta.arrow");
-        let memory = MemoryBudget::new(1 << 22);
-        let config = MergeConfig::default();
-        let cancellation = CancellationToken::new();
-        let events = [(b"world-a".as_slice(), 2), (b"world-b".as_slice(), 1)].map(|(key, commit_position)| StoredEvent { position: None,
-            origin: None,
-            commit_position,
-            entity_key: Some(Arc::from(key)), iid: Iid([1; 16]), system_from: Timestamp(100),
-            valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
-        });
-        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: true, topology: false, include_origins: false, include_positions: false, redacted_leg: false };
-        let mut spill = spill(spill_path, schema, &config, &memory);
-        spill.write(&page(&events), vec![], &config, &memory, &cancellation).unwrap();
-        spill.finish(&config, &memory, &cancellation).unwrap();
-        layout::normalize(&spill, &config, &memory, StatsSeed::for_tests(), &data, &metadata, &cancellation).unwrap();
-        let (mut reader, _reservation) = open_input(File::open(data).unwrap(), &memory).unwrap();
-        let batch = EventBatch::new(read_page(&mut reader, 0, &memory).unwrap().batch().clone()).unwrap();
-        assert_eq!(batch.entity_key(0).unwrap(), Some(b"world-a".as_slice()));
-        assert_eq!(batch.entity_key(1).unwrap(), Some(b"world-b".as_slice()));
-        assert_eq!(batch.header(0).unwrap().commit_position, 2);
-        assert_eq!(batch.header(1).unwrap().commit_position, 1);
-    }
 
-    #[test]
-    fn same_time_compaction_keeps_fully_superseded_landing_assertions_until_erasure() {
-        let memory = MemoryBudget::new(1 << 20);
-        let page = |events: &[StoredEvent]| {
-            let fields = StructFields::from([("payload".into(), LogicalType::Scalar(rtdb_types::ScalarType::Utf8))]);
-            EventBatch::new(build_event_batch(events, Some(fields), None).unwrap()).unwrap().page_events().unwrap()
-        };
-        let assertions = [2, 1].map(|commit_position| StoredEvent { position: None,
-            origin: None,
-            commit_position,
-            entity_key: Some(Arc::from(b"entity".as_slice())),
-            iid: Iid([1; 16]),
-            system_from: Timestamp(100),
-            valid_time: Interval::from_micros(10, 20).unwrap(),
-            operation: if commit_position == 2 {
-                StoredOperation::Put(StructFields::from([("payload".into(), rtdb_types::Value::Utf8("erase me".into()))]))
-            } else {
-                StoredOperation::Delete
-            },
-            recency: None,
-        });
-        let (surviving, _charges) = resolve_same_time(&page(&assertions), &memory).unwrap();
-        assert_eq!(
-            surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(),
-            assertions.iter().map(StoredEvent::header).collect::<Vec<_>>(),
-        );
-        let erased = StoredEvent { position: None,
-            origin: None,
-            system_from: Timestamp(101),
-            commit_position: 0,
-            valid_time: Interval::ALL,
-            operation: StoredOperation::Erase,
-            ..assertions[0].clone()
-        };
-        let erased_header = erased.header();
-        let [later, earlier] = assertions;
-        let colliding = StoredEvent { position: None,
-            origin: None,
-            entity_key: Some(Arc::from(b"colliding-entity".as_slice())),
-            system_from: Timestamp(99),
-            ..earlier.clone()
-        };
-        let colliding_header = colliding.header();
-        let (surviving, _charges) = resolve_same_time(&page(&[erased, later, earlier, colliding]), &memory).unwrap();
-        assert_eq!(surviving.iter().map(EncodedEvent::header).collect::<Vec<_>>(), [erased_header, colliding_header]);
-    }
 
-    #[test]
-    fn compaction_keeps_redacted_extent_and_origin_and_preserves_older_history() {
-        use rtdb_types::{EventOrigin, kernel::Pos};
-
-        let directory = tempfile::tempdir().unwrap();
-        let memory = MemoryBudget::new(1 << 22);
-        let config = MergeConfig::default();
-        let cancellation = CancellationToken::new();
-        let id = rtdb_types::EntityId::Integer(1);
-        let redacted = StoredEvent { position: None,
-            origin: Some(EventOrigin::at([1; 16], 2, Pos(1))),
-            entity_key: Some(id.handle_bytes().into()),
-            iid: rtdb_types::LineageKeys::for_tests().table(&TableRef::new("public", "docs")).of(&id),
-            commit_position: 2,
-            system_from: Timestamp(100),
-            valid_time: Interval::from_micros(10, 20).unwrap(),
-            operation: StoredOperation::Redacted,
-            recency: None,
-        };
-        let earlier = StoredEvent { position: None,
-            origin: Some(EventOrigin::at([1; 16], 1, Pos(1))),
-            commit_position: 1,
-            valid_time: Interval::ALL,
-            operation: StoredOperation::Delete,
-            ..redacted.clone()
-        };
-        let (normalized, _charges) = resolve_same_time(&page(&[redacted.clone(), earlier.clone()]), &memory).unwrap();
-        assert_eq!(normalized.iter().map(EncodedEvent::header).collect::<Vec<_>>(), [redacted.header(), earlier.header()]);
-        let schema = OutputSchema { put: None, iid_encoding: None, recency: false, keyed: true, topology: false, include_origins: true, include_positions: false, redacted_leg: true };
-        let mut spill = spill(directory.path().join("merge.arrow"), schema, &config, &memory);
-        spill.write(&normalized[..1], vec![], &config, &memory, &cancellation).unwrap();
-        spill.write(&normalized[1..], vec![], &config, &memory, &cancellation).unwrap();
-        spill.finish(&config, &memory, &cancellation).unwrap();
-        let (mut reader, _reservation) = open_input(File::open(spill.path).unwrap(), &memory).unwrap();
-        for (index, expected) in [redacted, earlier].into_iter().enumerate() {
-            let batch = read_page(&mut reader, index, &memory).unwrap();
-            let events = EventBatch::new(batch.batch().clone()).unwrap();
-            assert_eq!(events.read_event(0).unwrap(), expected);
-        }
-    }
 
     #[test]
     fn compaction_retains_the_ordered_prefix_at_a_tied_sql_time() {

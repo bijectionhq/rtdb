@@ -30,7 +30,7 @@ use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
-use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, HOSTED_RECEIPT_TX_ID, OWNED_EVENT_POSITION_COLUMN,
+use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TableIids, TemporalBounds, TimeUnit, Timestamp, Value};
 
 use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
@@ -365,7 +365,7 @@ impl DataFileReader {
 
     /// A primary page for a point read, cached whole for later point reads and row loads where the pool admits it.
     async fn decode_point_page(
-        &self, page: usize, (lower, upper): (Iid, Iid), owned_event_data: bool, put_columns: &[String],
+        &self, page: usize, (lower, upper): (Iid, Iid), put_columns: &[String],
         priority: ReadPriority, memory: &Arc<MemoryBudget>,
     ) -> Result<(EventBatch, Arc<MemoryReservation>, Option<Arc<CachedPage>>)> {
         let opened = self.opened.as_ref().expect("the data file is open");
@@ -380,7 +380,7 @@ impl DataFileReader {
         let bound = opened.layout.page_decode_bound(page, &wire, true)?;
         let decoded = match self.decode_admitted_page(page, wire, bound, memory)? {
             Ok((batch, charged)) => {
-                if batch.view().has_entity_keys() != owned_event_data {
+                if batch.view().has_entity_keys() {
                     return Ok((batch.view().clone(), charged, None));
                 }
                 ActiveRows::File(Arc::clone(&batch)).check_path_order(lower, upper)?;
@@ -1123,7 +1123,6 @@ pub(crate) async fn primary_point_events(
     let routed = route_pages(request.storage, memory, request.cancellation, slug, trie,
         |lower, upper| keys.is_none_or(|keys| keys.intersects(lower, upper))).await?;
     let RoutedPages { mut file, pages, .. } = routed;
-    let owned_event_data = request.scan.table.name.table.is_owned_event_data();
     let point_iid = keys.filter(|keys| keys.len() == 1).and_then(|keys| keys.iter().next());
     let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
     let mut inspected = 0usize;
@@ -1165,7 +1164,7 @@ pub(crate) async fn primary_point_events(
             if let Some(held) = file.storage.view::<CachedPage>(file.view_key(), View::Page(page)) {
                 return Ok((held.batch.view().clone(), memory.reserve(held.bound)?, Some(held)));
             }
-            file.decode_point_page(page, pages[&page].0, owned_event_data, put_columns, priority, memory).await
+            file.decode_point_page(page, pages[&page].0, put_columns, priority, memory).await
         }), |page, (batch, charge, held)| {
             if request.cancellation.is_cancelled() { return Err(point_cancelled()); }
             if pages[&page].1.is_some_and(|rows| rows != batch.len()) {
@@ -1198,7 +1197,7 @@ pub(crate) async fn primary_point_events(
             None => {
                 file.storage.record_batch_requested();
                 file.open(memory).await?;
-                let (batch, charge, decoded) = file.decode_point_page(page, bounds, owned_event_data, put_columns, priority, memory).await?;
+                let (batch, charge, decoded) = file.decode_point_page(page, bounds, put_columns, priority, memory).await?;
                 held = decoded;
                 (batch, charge)
             }
@@ -1848,9 +1847,9 @@ impl ScanCursor {
     pub async fn new(scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>) -> Result<Self> {
         let context = Arc::clone(&execution.context);
         let database = context.catalog.database(&scan.table.name.database)?;
-        let restricted_iids = context.catalog.owned_candidates(&scan.table.name);
+        let restricted_iids = context.catalog.ranked_candidates(&scan.table.name);
         if restricted_iids.is_some() && scan.iids.is_some() {
-            return Err(invalid("scan-iid-scope", "An owned spatial candidate scan already has a fixed IID scope"));
+            return Err(invalid("scan-iid-scope", "A ranked candidate scan already has a fixed IID scope"));
         }
         Self::over_with_queries(scan, execution, pushdowns, &database.partitions, &database.storage,
             true, &SearchQueries::default(), restricted_iids).await
@@ -1882,7 +1881,6 @@ impl ScanCursor {
             scan.predicates.retain(|predicate| metadata.is_none_or(|id| !predicate.referenced_columns().contains(&id)));
         }
         let fixed_iids = scan.iids.is_some() || restricted_iids.is_some();
-        let accelerate = accelerate && !execution.context.catalog.uses_owned_event_cut();
         if !fixed_iids && let Some(snapshot) = database_partitions.first() {
             scan.iids = snapshot.id_iids(&scan.table.name.table).ok()
                 .and_then(|iids| id_selection(&scan, execution.parameters.evaluator(), &iids));
@@ -2399,17 +2397,17 @@ impl crate::columnar::BatchCursor for OrderedPayload {
             let [snapshot] = database.partitions.as_slice() else {
                 unreachable!("ordered acceleration requires one partition");
             };
-            let point_scan = self.execution.context.catalog.owned_position_mask.is_none().then(|| {
+            let point_scan = {
                 let mut scan = self.scan.clone();
                 let mut keys = BTreeSet::new();
                 for iid in ids.iter() { keys.insert(iid); }
                 scan.iids = Some(keys);
                 scan
-            });
+            };
             let mut point = None;
-            if let Some(scan) = &point_scan
-                && let Some(keys) = scan.iids.as_ref().filter(|keys| keys.len() <= 128)
+            if let Some(keys) = point_scan.iids.as_ref().filter(|keys| keys.len() <= 128)
             {
+                let scan = &point_scan;
                 let bounds = match &self.source {
                     Some(source) => source.read.bounds,
                     None => bounds(scan, snapshot, &self.execution).await?,
@@ -2432,10 +2430,8 @@ impl crate::columnar::BatchCursor for OrderedPayload {
                         scan: self.scan.clone(), execution: self.execution.clone(), bounds: read_bounds, pushdowns: None, canonical_entity_iids: false, confined: None })));
                 }
                 let source = self.source.as_mut().unwrap();
-                let membership = match point_scan.and_then(|scan| scan.iids) {
-                    Some(keys) => CandidateIids::from_set(keys, memory)?,
-                    None => ids.sorted_membership(memory)?,
-                };
+                let keys = point_scan.iids.expect("The ordered candidate scan always has IID keys");
+                let membership = CandidateIids::from_set(keys, memory)?;
                 source.reset_candidates(membership);
                 Some(source)
             } else {
@@ -2627,9 +2623,6 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
 
     async fn verify_ranked(&self, iids: &BTreeSet<Iid>, rows: Option<Vec<crate::ResolvedSearchRow>>, column: rtdb_plan::ColumnId,
         ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<Option<Vec<crate::VerifiedRankRow>>> {
-        if self.scan.table.name.table.is_owned_event_data() || self.execution.context.catalog.uses_owned_event_cut() {
-            return Ok(None);
-        }
         // Rows an index resolved against tries this snapshot no longer reads are re-read from the primary index;
         // any error reading rows this snapshot does hold is a fault, and propagates.
         if let Some(rows) = rows.filter(|rows| self.resolved_rows_resident(rows)) {
@@ -3113,9 +3106,9 @@ fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String
 impl PartitionScan {
     fn can_filter_before_gather(&self) -> bool {
         self.read.scan.matches.is_empty() && self.read.scan.top_k.is_none() && self.read.scan.ordered_top_k.is_none()
-            && !self.read.scan.table.name.table.is_owned_event_data() && !projects_archive_history(&self.read.scan)
+            && !projects_archive_history(&self.read.scan)
             && !retained_metadata::is_projected(&self.read.scan)
-            && !self.read.execution.context.catalog.admits_owned_event_positions(&self.read.scan.table.name)
+            && !self.read.execution.context.catalog.admits_range_event_positions(&self.read.scan.table.name)
     }
 
     fn reset_candidates(&mut self, candidates: crate::CandidateIids) {
@@ -3136,7 +3129,7 @@ impl PartitionScan {
         PruningOptions { bounds: self.read.bounds, projects_temporal_columns: self.read.scan.columns.iter().any(|field| matches!(field.name.as_str(), "_valid_from" | "_valid_to" | "_system_from" | "_system_to")),
             clamp_valid_time: self.read.scan.clamp_valid_time,
             bypass_temporal_pruning: self.read.execution.context.options.bypass_temporal_pruning
-                || self.read.execution.context.catalog.uses_owned_event_cut() || projects_archive_history(&self.read.scan),
+                || projects_archive_history(&self.read.scan),
             iid }
     }
     fn path_matches(&self, lower: Iid, upper: Iid) -> bool {
@@ -3529,7 +3522,7 @@ impl PartitionScan {
             }
         };
         if let ActiveRows::File(batch) = &rows
-            && batch.view().has_entity_keys() != self.read.scan.table.name.table.is_owned_event_data()
+            && batch.view().has_entity_keys()
         {
             return Err(invalid("owned-entity-key", "Data page has the wrong physical entity-key layout"));
         }
@@ -3558,7 +3551,7 @@ impl PartitionScan {
     }
 
     async fn prune_covered_iid_pages(&mut self, selected: &mut Vec<usize>, iid: Iid) -> Result<()> {
-        if selected.len() < 2 || self.read.scan.table.name.table.is_owned_event_data()
+        if selected.len() < 2
             || self.candidate_iids.as_ref().is_some_and(|iids| iids.len() != 1)
         {
             return Ok(());
@@ -3689,18 +3682,9 @@ impl PartitionScan {
             }
         };
         let mut resolver = new_resolver(resolver_bounds)?;
-        let keyed = self.read.scan.table.name.table.is_owned_event_data();
-        let mut as_of = if keyed || archive_history { None } else {
+        let mut as_of = if archive_history { None } else {
             basis::point_resolver(self.read.bounds, self.read.scan.clamp_valid_time, admitted)?
         };
-        let position_mask = self.read.execution.context.catalog.owned_position_mask;
-        let transaction_cut = self.read.execution.context.catalog.owned_transaction_cut;
-        let requested_key = if keyed { self.read.execution.context.catalog.owned_identity().map(EntityId::handle_bytes) } else { None };
-        let requested_artefacts = self.read.execution.context.catalog.owned_artefact_keys();
-        // Every equal physical IID stays within one task. A key's events still
-        // arrive in descending system time, independently of its neighbours.
-        let mut bucket = None;
-        let mut identities = BTreeMap::<&[u8], (HistoryResolver, Arc<MemoryReservation>)>::new();
         let mut visited = 0usize;
         let active: Vec<&ActiveRows> = selected.iter().map(|index| &self.loaded[index].rows).collect();
         let erasures = Arc::clone(self.read.snapshot.lineage_erasures());
@@ -3744,9 +3728,6 @@ impl PartitionScan {
                 if observe_join_iids { rejected_iids = rejected_iids.saturating_add(1); }
                 continue;
             }
-            if let Some(cut) = transaction_cut && !rtdb_temporal::event_applies_at_cut(&head.header, cut)? {
-                continue;
-            }
             // A fork ancestor's assertion above the fork's cap is no state of the fork; its erases still apply.
             if caps[head.active].is_some_and(|cap| head.header.op != EventOp::Erase && head.header.system_from > cap) {
                 continue;
@@ -3756,13 +3737,6 @@ impl PartitionScan {
             if let Some(erased) = erased && head.header.op != EventOp::Erase && erased.hides(head.header.iid, head.header.system_from, head.header.valid_time) {
                 continue;
             }
-            // The masked commit is named by its position: a tied commit
-            // shares its time and stays visible (T7).
-            if position_mask.is_some_and(|(commit, from)| {
-                head.header.written_in(commit)
-                    && head.header.commit_position >= from
-                    && head.header.op != EventOp::Erase
-            }) { continue; }
             let mut header = head.header;
             if archive_history {
                 if !self.read.bounds.system_time.contains(header.system_from) { continue; }
@@ -3781,28 +3755,6 @@ impl PartitionScan {
                 }
             } else { None };
             let (slot, batch, row) = rows.batch(head.ordinal)?;
-            let resolver = if keyed {
-                let key = batch.view().entity_key(row as usize)?.ok_or_else(|| {
-                    invalid("owned-entity-key", "Governed data requires complete physical entity keys")
-                })?;
-                if requested_key.as_deref().is_some_and(|requested| requested != key) { continue; }
-                if requested_artefacts.is_some_and(|requested| !requested.by_iid.get(&head.header.iid)
-                    .is_some_and(|keys| keys.iter().any(|known| known.as_slice() == key))) { continue; }
-                if bucket != Some(head.header.iid) {
-                    identities.clear();
-                    bucket = Some(head.header.iid);
-                }
-                match identities.entry(key) {
-                    std::collections::btree_map::Entry::Occupied(entry) => &mut entry.into_mut().0,
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        let reservation = self.read.execution.context.memory.reserve(key.len().saturating_add(512))?;
-                        rtdb_columnar::EntityIdRef::from_handle_bytes(key)?;
-                        &mut entry.insert((new_resolver(self.read.bounds)?, reservation)).0
-                    }
-                }
-            } else {
-                &mut resolver
-            };
             let page = &mut handles[head.active];
             if page.len() <= slot { page.resize(slot + 1, u32::MAX); }
             if page[slot] == u32::MAX {
@@ -3835,7 +3787,7 @@ impl PartitionScan {
                 emit(fragment.valid_time, fragment.system_time)?;
             } else {
                 resolver.resolve_fragments(&header, emit)?;
-                if covers_history(head.header, self.read.bounds) && (!keyed || requested_key.is_some())
+                if covers_history(head.header, self.read.bounds)
                     && admitted.is_none_or(|basis| basis.admit(head.header.system_from, head.header.op == EventOp::Erase, false)
                         == rtdb_temporal::basis::Admission::Apply)
                 {
@@ -3891,8 +3843,7 @@ impl PartitionScan {
         filtered: bool, predicate_page: Option<(&Schema, &ColumnBatch)>,
     ) -> Result<ColumnBatch> {
         let archive_history = projects_archive_history(&self.read.scan);
-        let keyed = self.read.scan.table.name.table.is_owned_event_data();
-        let owned = self.read.execution.context.catalog.admits_owned_event_positions(&self.read.scan.table.name);
+        let evidence = self.read.execution.context.catalog.admits_range_event_positions(&self.read.scan.table.name);
         let mut metadata = Box::pin(self.retained_transaction_metadata(rows, batches)).await?;
         let page = &self.pages.entries[page].source;
         let memory = &self.read.execution.context.memory;
@@ -3912,7 +3863,7 @@ impl PartitionScan {
             if let Some(ranking) = &self.ranking && field.id == ranking.output {
                 return self.rank_column(ranking, rows, batches).map(|column| Some((column, None)));
             }
-            if let Some((column, charge)) = history_column(&field.name, rows, batches, archive_history, keyed, owned, memory)? {
+            if let Some((column, charge)) = history_column(&field.name, rows, batches, archive_history, evidence, memory)? {
                 return Ok(Some((column, Some(charge))));
             }
             if !archive_history && field.name == "user_metadata" && let Some((column, charge)) = metadata.take() {
@@ -4018,13 +3969,11 @@ impl PartitionScan {
 }
 
 fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], archive: bool,
-    keyed: bool, owned: bool, memory: &Arc<MemoryBudget>) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    evidence: bool, memory: &Arc<MemoryBudget>) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let headers = || rows.iter().map(move |row| batches[row.source.0 as usize].header(row.source.1 as usize));
     let len = rows.len();
     let temporal_bytes = size_of::<i64>() + 1;
     let column = match name {
-        "_assertion_ordinal" if keyed => history_integers(name, len, false, memory,
-            headers().map(|header| Ok(Some(i64::from(header?.commit_position)))))?,
         ARCHIVE_TX_FROM if archive => history_integers(name, len, false, memory,
             rows.iter().map(|row| Ok(Some(row.system_time.lower().0))))?,
         ARCHIVE_TX_TO if archive => history_integers(name, len, true, memory, rows.iter().map(|row| {
@@ -4039,7 +3988,7 @@ fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<I
         "_system_to" if archive => history_vector(name, len, temporal_bytes, true, memory, || {
             Ok(TimestampMicrosecondArray::from_iter((0..len).map(|_| None::<i64>)).with_timezone("UTC"))
         })?,
-        OWNED_EVENT_POSITION_COLUMN if !archive && owned => {
+        RANGE_EVENT_POSITION_COLUMN if !archive && evidence => {
             let width = EventPosition::WIDTH as usize;
             let max_positions = i32::MAX as usize / width;
             history_vector(name, len, width + size_of::<i32>() + 1, true, memory, || {
@@ -4059,8 +4008,6 @@ fn history_column(name: &str, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<I
                 Ok(positions.finish())
             })?
         }
-        HOSTED_RECEIPT_TX_ID if !archive && owned => history_integers(name, len, true, memory,
-            headers().map(|header| Ok(header?.position.map(|position| position.transaction.0))))?,
         _ => return Ok(None),
     };
     Ok(Some(column))
@@ -4342,71 +4289,6 @@ mod tests {
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;
 
-    #[tokio::test]
-    async fn owned_spatial_refinement_scans_only_retained_iids_and_preserves_empty_projection() -> Result<()> {
-        use crate::{CandidateIids, OwnedSpatialProjection, OwnedSpatialRead, open_owned_spatial_refinement};
-        use rtdb_types::OwnedRelation;
-
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?;
-        let memory = MemoryBudget::new(1 << 24);
-        let relation = OwnedRelation::new("places")?;
-        let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(100) };
-        let selected = EntityId::Uuid([0x40; 16]);
-        let excluded = EntityId::Uuid([0x80; 16]);
-        let expired = EntityId::Uuid([0; 16]);
-        let mut write = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory))?;
-        for (owner, id, location, valid_time) in [
-            ("alice", &selected, 1, Interval::ALL),
-            ("alice", &excluded, 2, Interval::ALL),
-            ("bob", &selected, 3, Interval::ALL),
-            ("alice", &expired, 4, Interval::new(Timestamp(0), Timestamp(50))?),
-        ] {
-            write.append(relation.table(owner), StoredEvent {
-                position: None, origin: None, commit_position: 0, recency: None,
-                entity_key: Some(id.handle_bytes().into()), iid: test_iid(&relation.table(owner), id),
-                system_from: key.system_time, valid_time,
-                operation: StoredOperation::Put(StructFields::from([
-                    ("_id".into(), id.as_value()), ("location".into(), Value::Binary(vec![location])),
-                ])),
-            })?;
-        }
-        state.apply(&write.stage()?)?;
-
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![state.snapshot()], storage };
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
-        let context = QueryContext::new(catalog, Arc::clone(&memory), key.system_time, "UTC",
-            QueryOptions::default(), &CancellationToken::new())?;
-        let projection = OwnedSpatialProjection::SelectedDocuments(&["location"]);
-        let open = |iids, projection| open_owned_spatial_refinement(Arc::clone(&context), OwnedSpatialRead {
-            owner: "alice", relation: &relation, geometry: None, partition: &[], valid_at: key.system_time, projection, include_iid: true,
-        }, iids);
-        let empty = CandidateIids::from_sorted(&[], &memory)?;
-        assert!(open(empty.clone(), OwnedSpatialProjection::Identities).await?.is_none());
-        let empty = open(empty, projection).await?.unwrap();
-        let mut cursor = empty.cursor;
-        assert!(cursor.next_batch().await?.is_none());
-        let empty_schema = cursor.runtime_schema().clone();
-        assert_eq!(empty.document_columns.iter().map(|&index| empty_schema.fields()[index].name.as_str())
-            .collect::<Vec<_>>(), ["_id", "location", "_system_from"]);
-
-        for count in [1, 4096u128] {
-            let sorted = (0..(count - 1)).map(|index| Iid(index.to_be_bytes()))
-                .chain([test_iid(&relation.table("alice"), &selected)]).collect::<Vec<_>>();
-            let iids = CandidateIids::from_sorted(&sorted, &memory)?;
-            let mut scan = open(iids, projection).await?.unwrap();
-            assert_eq!(scan.cursor.runtime_schema(), &empty_schema);
-            let page = scan.cursor.next_batch().await?.unwrap();
-            let batch = page.batch();
-            assert_eq!(batch.num_rows(), 1);
-            let physical_iids = IidView::new(batch.column_by_name("_iid").unwrap().as_ref())?;
-            assert_eq!(physical_iids.get(0)?, test_iid(&relation.table("alice"), &selected));
-            let (index, field) = batch.schema_ref().column_with_name("location").unwrap();
-            assert_eq!(rtdb_columnar::binary_cell(field, batch.column(index).as_ref(), 0)?, Some(&[1][..]));
-            assert!(scan.cursor.next_batch().await?.is_none());
-        }
-        Ok(())
-    }
 
     #[tokio::test]
     async fn fts_arrow_scan_keeps_shared_queries_and_candidate_vectors_between_accelerators() {
@@ -4673,35 +4555,6 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 
-    #[tokio::test]
-    async fn persisted_redaction_survives_payload_predicate_pruning() {
-        let (state, table, events) = live_table();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let captured = state.value();
-        let put_fields = captured.live().tables()[&table].column_types().clone();
-        let (mut scan, execution, _) = descriptor_scan(captured.snapshot(), table, storage);
-        scan.predicates.push(Expr::unary(UnaryOp::IsNotNull, scan.columns[0].expression()));
-        let cursor = ScanCursor::new(scan, execution, None).await.unwrap();
-        let part = cursor.front_partition().unwrap();
-        let test = crate::page_metadata::PageTest::for_scan(&part.read.scan, &part.read.execution, part.read.snapshot.stats_seed()).await.unwrap();
-
-        for (operation, retained) in [(StoredOperation::Delete, false), (StoredOperation::Redacted, true)] {
-            let id = EntityId::Integer(1);
-            let event = StoredEvent { position: None,
-                iid: test_iid(&part.read.scan.table.name.table, &id), entity_key: Some(id.handle_bytes().into()), commit_position: 1,
-                origin: Some(rtdb_types::EventOrigin([9; 32])), operation, ..events[0].clone()
-            };
-            let page = build_event_batch(&[event], Some(put_fields.clone()), None).unwrap();
-            let mut builder = MetadataBuilder::new(false, false, rtdb_types::StatsSeed::for_tests());
-            builder.write_leaf(&page).unwrap();
-            let (metadata, _) = builder.finish().unwrap();
-            let stored = MetadataFile::read(metadata.write().unwrap().into()).unwrap();
-            let MetadataNode::Leaf { columns, .. } = &stored.nodes()[0] else { panic!("Expected a leaf"); };
-            let columns = columns.statistics().unwrap();
-            assert!(!may_satisfy_not_null(&part.read.scan, &columns));
-            assert_eq!(part.leaf_matches(&columns, &test).unwrap(), retained);
-        }
-    }
 
     #[tokio::test]
     async fn a_covered_point_seeks_past_older_rows_in_the_live_merge() {
@@ -4894,113 +4747,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn prepared_receipt_uses_its_assigned_position_even_when_history_times_tie() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let memory = MemoryBudget::new(1 << 24);
-        let table = TableRef::new("public", rtdb_types::HOSTED_ROOT_RECEIPTS_TABLE);
-        let id = EntityId::String("receipt".to_owned());
-        let key = |position| TransactionKey { tx_id: TxId(position), system_time: Timestamp(10) };
-        let stage = |position| {
-            let mut prepare = TransactionBuffer::new(state.value().snapshot(), key(position), Arc::clone(&memory)).unwrap();
-            prepare.put(table.clone(), StructFields::from([("_id".into(), id.as_value())]), Interval::ALL).unwrap();
-            prepare.stage().unwrap()
-        };
-        state.apply(&stage(0)).unwrap();
-        let mut ordered = TransactionBuffer::new(state.value().snapshot(), key(4), Arc::clone(&memory)).unwrap().stage().unwrap();
-        assert!(ordered.install_prepared_generation(stage(3), &memory).is_err());
-        ordered.install_prepared_generation(stage(4), &memory).unwrap();
-        state.apply(&ordered).unwrap();
 
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage };
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let context = QueryContext::new(catalog, memory, Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let mut cursor = crate::owned_relation::open_owned_table_point(
-            context, table, &id, Some(Interval::ALL),
-            Some(&[rtdb_types::HOSTED_RECEIPT_TX_ID]), false,
-        ).await.unwrap().unwrap();
-        let row = cursor.next_batch().await.unwrap().unwrap();
-        assert_eq!(crate::owned_receipt_transaction(row.batch(), 0).unwrap(), TxId(4));
-    }
 
-    #[tokio::test]
-    async fn tied_root_publications_keep_the_original_marker_at_a_position_cut() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let relation = rtdb_types::OwnedRelation::new(rtdb_types::OWNED_ROOT_PUBLICATION_RELATION).unwrap();
-        let data = rtdb_types::OwnedRelation::new("docs").unwrap();
-        let id = EntityId::String("head".into());
-        let memory = MemoryBudget::new(1 << 24);
-        let original = TransactionKey { tx_id: TxId(4), system_time: Timestamp(100) };
-        let next = TransactionKey { tx_id: TxId(7), system_time: original.system_time };
-        for key in [original, next] {
-            let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
-            for relation in [&relation, &data] {
-                write.append(relation.table("alice"), StoredEvent {
-                    position: None, origin: None, commit_position: 0, recency: None,
-                    entity_key: Some(id.handle_bytes().into()), iid: test_iid(&relation.table("alice"), &id),
-                    system_from: key.system_time, valid_time: Interval::ALL,
-                    operation: StoredOperation::Put(StructFields::from([("_id".into(), id.as_value())])),
-                }).unwrap();
-            }
-            state.apply(&write.stage().unwrap()).unwrap();
-        }
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![state.snapshot()], storage };
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let cancellation = CancellationToken::new();
-        let context = QueryContext::new(catalog, memory, original.system_time, "UTC", QueryOptions::default(), &cancellation).unwrap();
-        assert_eq!(crate::read_owned_root_publication(Arc::clone(&context), "alice").await.unwrap(), Some(next));
-        let context = context.with_owned_transaction_cut(original, &cancellation).unwrap();
-        assert_eq!(crate::read_owned_root_publication(Arc::clone(&context), "alice").await.unwrap(), Some(original));
-        let mut projection = crate::open_owned_root_projection(
-            context, "alice", &data, original.system_time, &["_id", OWNED_EVENT_POSITION_COLUMN],
-        ).await.unwrap().unwrap();
-        let batch = projection.next_batch().await.unwrap().unwrap();
-        assert_eq!(batch.batch().num_rows(), 1);
-        assert_eq!(crate::owned_row_event_position(batch.batch(), 0).unwrap().transaction, original.tx_id);
-    }
-
-    #[tokio::test]
-    async fn world_clock_selects_an_earlier_reading_with_tied_history_time() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let memory = MemoryBudget::new(1 << 24);
-        let world = Iid([12; 16]);
-        let id = EntityId::Uuid(world.0);
-        let table = rtdb_types::OwnedRelation::world_clock_table("alice");
-        let root = TransactionKey { tx_id: TxId(1), system_time: Timestamp(85) };
-        let original = TransactionKey { tx_id: TxId(4), system_time: Timestamp(100) };
-        let later = TransactionKey { tx_id: TxId(7), system_time: original.system_time };
-        for (key, reading) in [(original, 200), (later, 300)] {
-            let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
-            write.append(table.clone(), StoredEvent {
-                position: None, origin: None, commit_position: 0, recency: None,
-                entity_key: None, iid: test_iid(&table, &id), system_from: key.system_time, valid_time: Interval::ALL,
-                operation: StoredOperation::Put(StructFields::from([
-                    ("_id".into(), id.as_value()), ("clock".into(), Value::I64(reading)),
-                ])),
-            }).unwrap();
-            state.apply(&write.stage().unwrap()).unwrap();
-        }
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![state.snapshot()], storage };
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let cancellation = CancellationToken::new();
-        let context = QueryContext::new(catalog, memory, later.system_time, "UTC", QueryOptions::default(), &cancellation).unwrap();
-        for (requested, expected) in [
-            (199, None),
-            (200, Some((original, Timestamp(200)))),
-            (299, Some((original, Timestamp(200)))),
-            (300, Some((later, Timestamp(300)))),
-        ] {
-            let selected = crate::select_owned_world_clock(&context, "alice", world, root, Timestamp(150), Timestamp(requested))
-                .await.unwrap();
-            assert_eq!(selected, expected);
-        }
-        let original_view = context.with_owned_transaction_cut(original, &cancellation).unwrap();
-        assert_eq!(crate::read_owned_world_clock_publication(original_view, "alice", world).await.unwrap(),
-            Some((Timestamp(200), original)));
-    }
 
     #[tokio::test]
     async fn arrow_search_ranked_verification_scores_the_resolved_payload() {
@@ -5069,211 +4817,8 @@ mod tests {
         assert_eq!(error.code, "rtdb.query/search-row");
     }
 
-    #[tokio::test]
-    async fn arrow_search_owned_candidate_cursor_scopes_full_keys_at_colliding_locators() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
-        let table = relation.table("alice");
-        let memory = MemoryBudget::new(1 << 24);
-        let ids = [EntityId::Integer(1), EntityId::Integer(2), EntityId::Integer(3)];
-        let colliding = EntityId::Uuid([0xc0; 16]);
-        let iid_of = |id: &EntityId| test_iid(&table, if *id == colliding { &ids[0] } else { id });
-        let time = Timestamp(100);
-        let mut write = TransactionBuffer::new(state.value().snapshot(), TransactionKey { tx_id: TxId(0), system_time: time }, Arc::clone(&memory)).unwrap();
-        for id in ids.iter().chain([&colliding]) {
-            write.append(table.clone(), StoredEvent { position: None, origin: None, commit_position: 0,
-                entity_key: Some(id.handle_bytes().into()), iid: iid_of(id), system_from: time, valid_time: Interval::ALL,
-                operation: StoredOperation::Put(StructFields::from([
-                    ("_id".into(), id.as_value()), ("v".into(), Value::Utf8("invoice".into())),
-                ])), recency: None }).unwrap();
-        }
-        state.apply(&write.stage().unwrap()).unwrap();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage };
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let context = QueryContext::new(catalog, Arc::clone(&memory), time, "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let keys = [&ids[0], &ids[1]].map(|id| (iid_of(id), arrow_buffer::Buffer::from_vec(id.handle_bytes())));
-        let mut cursor = crate::open_owned_artefact_candidates(context, "alice", &relation, Interval::from_micros(25, 26).unwrap(), "v",
-            keys).await.unwrap().unwrap();
-        let mut found = BTreeSet::new();
-        while let Some(batch) = cursor.next_batch().await.unwrap() {
-            let batch = batch.batch();
-            for row in 0..batch.num_rows() {
-                let identity = crate::BorrowedOwnedRowIdentity::read(batch, row).unwrap();
-                let id = identity.id();
-                let collision = crate::BorrowedOwnedRowIdentity::read(batch, row).unwrap();
-                assert_eq!(collision.revision_for(rtdb_columnar::EntityIdRef::from(&colliding), &memory).unwrap_err().code,
-                    "rtdb.owned/iid-collision");
-                let exhausted = MemoryBudget::new(1);
-                let unfunded = crate::BorrowedOwnedRowIdentity::read(batch, row).unwrap();
-                assert_eq!(unfunded.revision_for(id, &exhausted).unwrap_err(),
-                    crate::owned_row_revision_for(batch, row, id, &exhausted).unwrap_err());
-                assert_eq!(crate::owned_row_revision_for(batch, row, id, &memory).unwrap(), time);
-                assert_eq!(identity.revision_for(id, &memory).unwrap(), time);
-                found.insert(id.into_owned());
-            }
-        }
-        assert_eq!(found, BTreeSet::from([ids[0].clone(), ids[1].clone()]));
-    }
 
-    #[tokio::test]
-    async fn held_lifetime_lookup_requires_each_complete_key_and_uses_its_original_expiry() {
-        use arrow_array::{ArrayRef, RecordBatch, StringArray};
 
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
-        let table = relation.table("alice");
-        let memory = MemoryBudget::new(1 << 24);
-        let first = EntityId::String("first".into());
-        let colliding = EntityId::Uuid([0xc0; 16]);
-        let first_iid = test_iid(&table, &first);
-        let present = Timestamp(400);
-        for (tx_id, (id, revision, created, expires)) in [
-            (EntityId::String("malformed".into()), 250, 150, 1151),
-            (EntityId::String("second".into()), 275, 200, 1200),
-            (first, 350, 100, 1100),
-            (colliding, present.0, 50, 1050),
-        ].into_iter().enumerate() {
-            let key = TransactionKey { tx_id: TxId(tx_id as i64), system_time: Timestamp(revision) };
-            let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
-            write.append(table.clone(), StoredEvent {
-                position: None, origin: None, commit_position: 0,
-                entity_key: Some(id.handle_bytes().into()),
-                iid: if matches!(id, EntityId::Uuid(_)) { first_iid } else { test_iid(&table, &id) }, system_from: key.system_time,
-                valid_time: Interval::from_micros(created, expires).unwrap(),
-                operation: StoredOperation::Put(StructFields::from([("_id".into(), id.as_value())])), recency: None,
-            }).unwrap();
-            state.apply(&write.stage().unwrap()).unwrap();
-        }
-        let snapshot = state.value().snapshot().with_system_time_cap(Some(present)).unwrap();
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![snapshot], storage };
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let context = QueryContext::new(catalog, memory, present, "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        let page = |ids: [&str; 2]| {
-            RecordBatch::try_from_iter([("_id", Arc::new(StringArray::from(Vec::from(ids))) as ArrayRef)]).unwrap()
-        };
-        let valid = Interval::at(present).unwrap();
-        for (ids, expiry) in [
-            (["second", "first"], Some(Timestamp(1100))),
-            (["missing", "first"], None),
-            (["first", "first"], None),
-        ] {
-            let expiry_for_page = crate::try_owned_lifetime_range_expiry(&context, "alice", &relation, &page(ids), valid, 1000).await.unwrap();
-            assert_eq!(expiry_for_page, expiry);
-        }
-        let error = crate::try_owned_lifetime_range_expiry(&context, "alice", &relation, &page(["first", "malformed"]), valid, 1000)
-            .await.unwrap_err();
-        assert_eq!(error.code, "rtdb.owned/creation-lifetime");
-    }
-
-    #[tokio::test]
-    async fn owned_position_points_and_windows_hide_only_the_selected_commit_suffix() {
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let relation = rtdb_types::OwnedRelation::new("docs").unwrap();
-        let table = relation.table("alice");
-        let id = EntityId::Integer(1);
-        let memory = MemoryBudget::new(1 << 24);
-        let store = Arc::new(MemoryStore::default());
-        let storage = Arc::new(BufferPool::new(store, 1 << 20));
-        for (tx_id, time, start, values) in [
-            (0, 90, 0, &[1][..]),
-            (1, 100, 10, &[2, 3][..]),
-            (2, 110, 20, &[4][..]),
-        ] {
-            let key = TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(time) };
-            let mut write = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
-            if values.len() > 1 { write.retain_owned_positions().unwrap(); }
-            for &value in values {
-                write.append(table.clone(), StoredEvent { position: None,
-                    origin: None,
-                    commit_position: 0,
-                    entity_key: Some(id.handle_bytes().into()),
-                    iid: test_iid(&table, &id),
-                    system_from: key.system_time,
-                    valid_time: Interval::from_micros(start, 30).unwrap(),
-                    operation: StoredOperation::Put(StructFields::from([
-                        ("_id".into(), Value::I64(1)),
-                        ("v".into(), Value::I64(value)),
-                        ("k".into(), Value::Binary(vec![u8::try_from(value).unwrap()])),
-                    ])),
-                    recency: None,
-                }).unwrap();
-            }
-            state.apply(&write.stage().unwrap()).unwrap();
-        }
-        let snapshot = state.value().snapshot().with_system_time_cap(Some(Timestamp(110))).unwrap();
-        let database = DatabaseSnapshot { partitions: vec![snapshot], storage };
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
-        let context = QueryContext::new(catalog, memory, Timestamp(110), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
-        for (system, valid, first_masked, expected, ordinal) in [
-            (100, 15, 3, 3, 2),
-            (100, 15, 2, 2, 1),
-            (100, 15, 0, 1, 0),
-            (110, 15, 2, 2, 1),
-            (110, 25, 2, 4, 0),
-        ] {
-            let mut result = crate::open_owned_point_with_position_mask(
-                Arc::clone(&context), "alice", &relation, &id,
-                Interval::at(Timestamp(valid)).unwrap(), Timestamp(system),
-                (TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) }, first_masked),
-            ).await.unwrap().unwrap();
-            let batch = result.next_batch().await.unwrap().unwrap();
-            let batch = batch.batch();
-            let (column, field) = batch.schema_ref().column_with_name("v").unwrap();
-            assert_eq!(rtdb_columnar::read_value(field, batch.column(column).as_ref(), 0).unwrap(), Value::I64(expected));
-            let (column, field) = batch.schema_ref().column_with_name("_assertion_ordinal").unwrap();
-            assert_eq!(rtdb_columnar::read_value(field, batch.column(column).as_ref(), 0).unwrap(), Value::I64(ordinal));
-            assert!(result.next_batch().await.unwrap().is_none());
-        }
-        for (system, expected) in [
-            (100, vec![(5, 10, 1), (10, 28, 2)]),
-            (110, vec![(5, 10, 1), (10, 20, 2), (20, 28, 4)]),
-        ] {
-            let mut result = crate::open_owned_valid_during_with_position_mask(
-                Arc::clone(&context), "alice", &relation, &id,
-                Interval::from_micros(5, 28).unwrap(), Timestamp(system),
-                (TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) }, 2),
-            ).await.unwrap().unwrap();
-            let mut slices = Vec::new();
-            while let Some(page) = result.next_batch().await.unwrap() {
-                let page = page.batch();
-                let timestamp = |name: &str| page.column_by_name(name).unwrap().as_any()
-                    .downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap();
-                let (column, field) = page.schema_ref().column_with_name("v").unwrap();
-                for row in 0..page.num_rows() {
-                    let Value::I64(value) = rtdb_columnar::read_value(field, page.column(column).as_ref(), row).unwrap()
-                    else { panic!("Expected the winning fact value"); };
-                    slices.push((timestamp("_valid_from").value(row), timestamp("_valid_to").value(row), value));
-                }
-            }
-            assert_eq!(slices, expected);
-        }
-        for (key, mask, expected) in [
-            (Some([2u8].as_slice()), None, vec![]),
-            (Some([2u8].as_slice()), Some((TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) }, 2)), vec![(10, 20, vec![2])]),
-            (None, Some((TransactionKey { tx_id: TxId(1), system_time: Timestamp(100) }, 2)), vec![(5, 10, vec![1]), (10, 20, vec![2]), (20, 28, vec![4])]),
-        ] {
-            let mut cursor = crate::open_owned_unique_window(
-                Arc::clone(&context), "alice", &relation, "k", key,
-                Interval::from_micros(5, 28).unwrap(), Timestamp(110), mask, 4,
-            ).await.unwrap().unwrap();
-            let mut claims = Vec::new();
-            while let Some(page) = cursor.next_batch().await.unwrap() {
-                let page = page.batch();
-                let stamp = |name: &str| page.column_by_name(name).unwrap().as_any()
-                    .downcast_ref::<arrow_array::TimestampMicrosecondArray>().unwrap();
-                let (column, field) = page.schema_ref().column_with_name("k").unwrap();
-                for row in 0..page.num_rows() {
-                    let Value::Binary(key) = rtdb_columnar::read_value(field, page.column(column).as_ref(), row).unwrap()
-                    else { panic!("Expected a full Binary claim"); };
-                    claims.push((stamp("_valid_from").value(row), stamp("_valid_to").value(row), key));
-                }
-            }
-            claims.sort_unstable();
-            assert_eq!(claims, expected);
-        }
-    }
 
     async fn assert_descriptor_lifetime(snapshot: Snapshot, table: TableRef, store: Arc<MemoryStore>, persisted: Option<usize>) {
         let metadata_charge = persisted.unwrap_or_default();
@@ -7587,31 +7132,6 @@ mod tests {
         assert_eq!(values, BTreeMap::from([(0, metadata(42)), (1, Value::Null), (2, metadata(2))]));
     }
 
-    #[test]
-    fn owned_event_columns_keep_binary_order_and_missing_positions() {
-        let memory = MemoryBudget::new(1 << 20);
-        let position = EventPosition { transaction: TxId(42), ordinal: 300 };
-        let event = |position, commit_position| StoredEvent {
-            position, commit_position, origin: None, entity_key: None, iid: Iid([0; 16]), recency: None,
-            system_from: Timestamp(100), valid_time: Interval::ALL,
-            operation: StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))])),
-        };
-        let batches = [event(Some(position), 2), event(None, 7)].map(|event| {
-            IndexBatch::from_events(&[event], &StructFields::new(), &memory).unwrap()
-        });
-        let rows = [1, 0, 1].map(|source| ResolvedRow { source: (source, 0), valid_time: Interval::ALL, system_time: Interval::ALL });
-        for (name, physical, expected) in [
-            (OWNED_EVENT_POSITION_COLUMN, DataType::Binary, [Value::Null, Value::Binary(position.to_bytes().to_vec()), Value::Null]),
-            (HOSTED_RECEIPT_TX_ID, DataType::Int64, [Value::Null, Value::I64(42), Value::Null]),
-            ("_assertion_ordinal", DataType::Int64, [Value::I64(7), Value::I64(2), Value::I64(7)]),
-        ] {
-            let (column, _charge) = history_column(name, &rows, &batches, false, true, true, &memory).unwrap().unwrap();
-            let Column::Arrow { array, field, .. } = &column else { panic!("Expected typed history output"); };
-            assert_eq!(array.data_type(), &physical);
-            assert_eq!(field.is_nullable(), name != "_assertion_ordinal");
-            assert_eq!((0..rows.len()).map(|row| column.value(row).unwrap()).collect::<Vec<_>>(), expected);
-        }
-    }
 
     #[tokio::test]
     async fn frozen_control_history_resolves_ties_by_position_and_respects_erase() {

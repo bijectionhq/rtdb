@@ -215,7 +215,7 @@ pub(crate) struct LogicalIndex {
 
 impl LogicalIndex {
     pub fn supports(definition: &SearchDefinition) -> bool {
-        definition.history && !definition.table.is_owned_event_data() && !TableRef::owned_schema(&definition.table.schema)
+        definition.history && !TableRef::retired_owned_schema(&definition.table.schema)
     }
 
     fn of(definition: &SearchDefinition) -> Self {
@@ -432,7 +432,7 @@ impl SearchBuilder {
             let build = |forward_owner: Option<[u8; 32]>, indexing| {
                 let forward = RefCell::new(forward_owner.and_then(|owner| ForwardOutput::new(owner, &budget).ok()));
                 let (reader, opening) = open_search_input(input.try_clone().map_err(fault)?, &columns, &budget)?;
-                let mut pages = PageRows::new(reader, opening, Arc::clone(&budget), token.clone(), analyzer, false);
+                let mut pages = PageRows::new(reader, opening, Arc::clone(&budget), token.clone(), analyzer);
                 pages.mode = BuildMode::Postings;
                 pages.seal = seal.clone();
                 let mut output = FileDigestWriter::new(BufWriter::new(File::create(&file).map_err(fault)?));

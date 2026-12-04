@@ -34,7 +34,7 @@ impl FixedRangeRule {
         if fields.len() != 3 || *valid_at == Timestamp::MAX.0 {
             return Err(invalid());
         }
-        rtdb_types::OwnedRelation::new(path.as_str())?;
+        rtdb_types::RangeRelation::new(path.as_str())?;
         if column.is_empty() || column.len() > 96 || column.starts_with('_') {
             return Err(invalid());
         }

@@ -328,3 +328,14 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `allium/rtdb-multi.allium` `DroppedDatabaseIsPagedBeforeItsDeadline`
 - mutation-controls: the record written after the seal; a later drop's record replacing the first; an operator's or a timer's drop that records nothing; a `Dropped` computed from the retry record; `dispose_until` paging only on `Remaining` and not on a deferral or a failure; paging on a pass that answered gone; `page_unfinished_drop` paging clear of the margin, or never paging — each must fail.
 - bounded-time callers: the record takes the witness's lower bound, so widening only makes the deadline earlier; `within_margin` pages by the widened upper bound, so widening only pages earlier.
+
+## P31 Retire bindings for owned transactions and world replay
+
+- status: todo
+- files: The Verus registrations for `direct_archive_plan`, `owned_change_group`, `owned_flight_decision`, `prepared_landing_basis`, `retained_control_position`, `system_time` and `temporal_admission` mounted or included deleted hosted replay, feed, Flight decision and prepared landing code.
+  The harnesses and laws remain at their original paths.
+  The parent of the deletion commit holds the last registration for each area.
+- obligation: Retire the laws and mutation controls for the removed interfaces.
+  Rebind the surviving clock and temporal laws to the funded writer and the durable range validator before restoring the two mixed registrations.
+  Record the retired held-path and held-row shell excerpts with the removed interfaces.
+- maps-to: `dev/doc/tx.allium`, `dev/doc/db.allium` and `allium/live-index.allium`.

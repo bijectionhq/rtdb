@@ -12,15 +12,9 @@
 -- Which version of an entity is visible at the query's valid and system time is decided by the scan's bitemporal resolution, as it is for every other predicate, and MATCH is re-checked on the resolved row.
 -- So a search file that is missing costs a query time and never changes its result.
 --
--- An owned clear-text declaration comes from the authenticated principal's protected search-path catalog.
 -- The artefact lane feeds its one explicitly declared text column to the same search-file builder.
--- An owned declaration can name an ordinary UTF-8 column or an optional fact struct with a single required, nullable UTF-8 value field.
 -- The fact wrapper distinguishes a missing fact field from a present null, and both contribute no search text.
--- The owned path keeps its declared column and carrier when the relation declaration is widened.
--- An owned search path declares its analyzer, stored in its catalog row when it is not `simple`; its files, held searches and staged overlays tokenise with it, and one held search ranks paths of one analyzer.
--- Root and world replay keep the original carrier, including the distinction between an omitted field and its present null value.
 -- Published files include the ordered definition version, artifact identity, and exact token length of each run.
--- Owned ranking uses published files covering the held cut or a bounded projection of its exact visible identities and declared text.
 -- Both ranking paths apply the same typed overlay shadows before computing corpus statistics.
 -- A protected Root derivative uses its canonical address for shadowing, statistics, scoring and output.
 -- The ranker refuses conflicting physical selectors for one unshadowed canonical address.
@@ -33,18 +27,12 @@
 -- A staged corpus entry owns its partition's shadow identity and any match frequencies for that identity.
 -- An exact Root corpus entry keeps its complete identity with any match frequencies for that identity.
 -- A declared optional text column with only null or absent values contributes an empty corpus.
--- Owned runs carry their full typed identity.
--- Covered owned corpus deduplication compares complete identity slices from the selected run pages.
--- Owned ranked candidates share a projected primary cursor in bounded batches.
 -- Each cursor retains the candidate's complete keys as slices of their posting file's Arrow buffers.
 -- The scan checks each candidate's complete Arrow identity, microsecond revision, and declared text leg at the held cut.
 -- A compatible borrowed identity used to select the candidate also serves its revision check under the same admission.
 -- A covered rank window borrows the verified identities from the admitted run pages through Arrow output construction.
 -- The ranker uses posting frequencies and stored lengths when the winning revision identifies an unambiguous event in its run.
 -- Overlapping events at the same revision use the resolved text to verify the match and score.
--- Owned ranking uses only the held corpus and breaks score ties by the complete typed identity, then by the requested partition ordinal.
--- Root and hosted World Flight replies retain the verified rank columns through encoding and check the held relations again before release.
--- Retained-world ranking checks for a placed world host before decoding the Flight request.
 -- Row count, token count, and term frequencies use only runs whose temporal visibility is exact at that cut.
 -- Public SQL search definitions remain scoped to the public catalog.
 --
@@ -353,7 +341,6 @@ rule RepairUnreadableSearchFile {
 -- RTDB_SEARCH(table, column, query[, analyzer]) ranks with the same analyzer.
 -- RTDB_HYBRID(table, text_column, query, vector_column, vector, window, limit[, analyzer]) fuses, at the query's one snapshot, the first `window` rows of the exact text ranking and of the exact cosine nearest ranking by reciprocal rank fusion.
 -- A row at rank r of a window, counted from 1 with ties ordered by `_iid`, contributes 1 / (60 + r); `_score` adds the text contribution, then the nearest one, and the first `limit` rows by descending `_score`, then `_iid`, are returned.
--- rtdb.owned.HybridHeld.v4 and its world family fuse a held text window and a held nearest window of the same relations, partitions included, at one held cut the same way, ties ordered by typed identity, then partition, and report each hit's rank in each window.
 -- The analyzer splits a word longer than the index's longest token (rtdb_text::MAX_TOKEN_BYTES) into tokens of at most that length, so the index holds every token the analyzer makes.
 -- SEARCH_SCORE(column, query) sums BM25 term-frequency contributions with unit weights and unit length normalization.
 -- The five-argument form computes BM25 from its document count, total stored length and document frequencies.
@@ -643,15 +630,6 @@ contract SealedDerivedSearchSegments {
     -- A derived segment can be partially inverted back to its source text, so it carries its source's protection and is erased with it.
     -- Bijection writes the protected text of a labelled partition into its own derived search relation (`<partition>_search`), in the same commit as the sealed source row, and erases its rows with the source.
 
-    @invariant WorldRankOccurrence
-        -- Opening a protected World projection requires a registered derivative and its accepted member occurrence before and after the authenticated open.
-        -- A derivative shares the member's deployment and database id, with a distinct stage bound to the exact authoring world, relation and Binary key.
-        -- Transport still requires the current family release fence for each retained contributor.
-
-    @invariant HeldOriginalRootRank
-        -- Held replay preserves the ordinary Root derivative address and typed rank fields under destination storage custody.
-        -- Each withdrawn derivative keeps only its certified Original residue and the complete erase floor and relation marker.
-        -- A family selector or World projection requires its own family-owner succession and current release fence.
 
     @invariant OneLabelSetPerSegment
         -- A caller that labels rows places each label set in its own relation, and a search path is declared per relation.

@@ -46,9 +46,6 @@ const FORK_FIELDS: &[(&str, u32, Fork)] = &[
     ("Tx", 1002, Fork::Framed),
     ("Tx", 1003, Fork::Framed),
     ("Tx", 1004, Fork::Framed),
-    ("ReplicaLogMessage", 1000, Fork::Framed),
-    ("ReplicaLogMessage", 1001, Fork::Framed),
-    ("ReplicaLogMessage", 1002, Fork::Framed),
     ("ResolvedTx", 1000, Fork::Framed),
     ("ResolvedTx", 1001, Fork::Framed),
     ("ResolvedTx", 1002, Fork::Framed),
@@ -130,7 +127,6 @@ fn envelope(message: ReplicaBody) -> ReplicaEnvelope {
 /// Replica records that use an RTDB-only feature, each with the fork field it exercises, if any.
 fn extension_replica_bodies() -> Vec<(Option<(&'static str, u32)>, ReplicaBody)> {
     vec![
-        (Some(("ReplicaLogMessage", 1002)), ReplicaBody::TablesRetired(pb::TablesRetired { table_names: vec!["rtdb_owned_v1/docs".into()], as_of_micros: Some(7) })),
         (Some(("ResolvedTx", 1000)), resolved(|tx| tx.placed_attempt = Some(vec![1; 96].into()))),
         (Some(("ResolvedTx", 1002)), resolved(|tx| tx.search_delta = Some(vec![1].into()))),
         (Some(("ResolvedTx", 1003)), resolved(|tx| tx.placed_slot_terminal = Some(vec![1].into()))),
@@ -291,8 +287,18 @@ fn an_extension_source_record_takes_a_header_xtdb_rejects() {
 /// The same bytes are pinned against the Kotlin decoders in `core/src/test/kotlin/xtdb/api/log/RtdbExtensionRefusalTest.kt`.
 #[test]
 fn xtdb_reads_these_exact_bytes() {
-    let retired = envelope(ReplicaBody::TablesRetired(pb::TablesRetired { table_names: vec!["a/b".into()], as_of_micros: Some(7) }));
-    // Field 1002 length-delimited is the key 0xd2 0x3e; field 1000 and 1002 varints are 0xc0 0x3e and 0xd0 0x3e.
-    assert_eq!(retired.encode(), [0x04, 0x00, 0xd2, 0x3e, 0x07, 0x0a, 0x03, b'a', b'/', b'b', 0x10, 0x07, 0x38, 0x03, 0x48, 0x05]);
     assert_eq!(SourceMessage::Protobuf(SourceBody::ServingTransact(vec![9, 9].into())).encode().unwrap(), [0x04, 0xd2, 0x3e, 0x02, 0x09, 0x09]);
+}
+
+
+#[test]
+fn the_retired_owned_table_retirement_is_refused_when_decoding() {
+    let mut retired = vec![RTDB_EXTENSION_LOG_HEADER];
+    retired.extend_from_slice(&XTDB_REFUSAL_PREFIX);
+    prost::encoding::encode_key(1002, prost::encoding::WireType::LengthDelimited, &mut retired);
+    retired.push(0);
+    let refused = ReplicaFrame::decode(&retired).err().unwrap();
+    assert_eq!(refused.message.as_deref(), Some("Replica message carries the retired owned table retirement"));
+    let refused_bytes = ReplicaFrame::decode_bytes(Bytes::from(retired)).err().unwrap();
+    assert_eq!(refused_bytes, refused);
 }

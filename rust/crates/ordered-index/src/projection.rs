@@ -9,7 +9,6 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, EventBatch, PageEvent};
 use rtdb_temporal::HistoryResolver;
 use rtdb_types::{Anomaly, AnomalyKind, EventHeader, EventOp, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, Timestamp, Value};
-use rtdb_fold::WorldShadow;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -313,24 +312,7 @@ pub(super) enum EventOrder {
     NewestFirst,
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum KeyLayout {
-    Plain,
-    Governed,
-    World,
-}
 
-impl KeyLayout {
-    pub fn for_table(table: &TableRef) -> Self {
-        if table.owned_world_root_table().is_some() {
-            Self::World
-        } else if table.is_owned_event_data() {
-            Self::Governed
-        } else {
-            Self::Plain
-        }
-    }
-}
 
 struct Event {
     header: EventHeader,
@@ -425,11 +407,9 @@ impl Changes {
         columns: &[String],
         memory: &Arc<MemoryBudget>,
         cancellation: &CancellationToken,
-        layout: KeyLayout,
         retain: impl Fn(EventHeader, AddressRef<'_>) -> bool,
     ) -> Result<()> {
-        let keyed = !matches!(layout, KeyLayout::Plain);
-        if batch.has_entity_keys() != keyed {
+        if batch.has_entity_keys() {
             return Err(format_error("Ordered source events have the wrong physical identity layout"));
         }
         let _headers = memory.reserve(4096usize.saturating_add(columns.len().saturating_mul(size_of::<KeyColumn<'_>>())))?;
@@ -440,8 +420,6 @@ impl Changes {
             .find(|(field, _)| field.name() == name))
             .map(|(field, array)| (field.as_ref(), array.as_ref()));
         let projection: Vec<_> = columns.iter().map(|name| KeyColumn::new(column(name))).collect();
-        let identity = keyed.then(|| column("_id")).flatten();
-        let marker = matches!(layout, KeyLayout::World).then(|| column(WorldShadow::FIELDS)).flatten();
         for start in (skip.min(batch.len())..batch.len()).step_by(128) {
             let end = start.saturating_add(128).min(batch.len());
             let len = end - start;
@@ -449,12 +427,7 @@ impl Changes {
                 len
                     .saturating_mul(columns.len())
                     .saturating_mul(size_of::<AtomRef<'_>>())
-                    .saturating_add(8192)
-                    .saturating_add(if keyed {
-                        len.saturating_mul(128)
-                    } else {
-                        0
-                    }),
+                    .saturating_add(8192),
             )?;
             let mut retained = Vec::new();
             let mut rows = Vec::new();
@@ -464,38 +437,16 @@ impl Changes {
                 }
                 let event = event_at(index)?;
                 let header = event.header();
-                let address = AddressRef { iid: header.iid, key: batch.entity_key(index)?.unwrap_or_default() };
-                let id = if keyed {
-                    Some(rtdb_columnar::EntityIdRef::from_handle_bytes(address.key)?)
-                } else {
-                    None
-                };
+                let address = AddressRef { iid: header.iid, key: &[] };
                 if !retain(header, address) { continue; }
                 if header.op == EventOp::Redacted {
-                    return Err(Anomaly::unsupported("rtdb.owned/redaction-uncovered", "Ordered indexes require coverage for redacted assertions"));
+                    return Err(format_error("Ordered source events have a retired redaction marker"));
                 }
                 let row = if header.op == EventOp::Put {
                     let offset = event.put_offset().ok_or_else(|| format_error("An indexed put has no Arrow document"))?;
-                    if let Some(id) = id {
-                        let Some((field, array)) = identity else {
-                            return Err(format_error("Governed ordered put omitted its identity"));
-                        };
-                        let _id = memory.reserve(rtdb_columnar::estimate_copy_cell_bytes(field, array, offset)?)?;
-                        let matches = match rtdb_columnar::read_owned_entity_id(field, array, offset) {
-                            Ok(borrowed) => borrowed == id,
-                            Err(_) => event.put_cell("_id", &LogicalType::Null)?.owned_entity_id()? == id.into_owned(),
-                        };
-                        if !matches {
-                            return Err(format_error("Governed ordered put differs from its physical identity"));
-                        }
-                    }
-                    if matches!(layout, KeyLayout::World) && world_tombstone(&event, marker, offset, memory)? {
-                        None
-                    } else {
-                        let row = rows.len();
-                        rows.push(u32::try_from(offset).map_err(format_error)?);
-                        Some(row)
-                    }
+                    let row = rows.len();
+                    rows.push(u32::try_from(offset).map_err(format_error)?);
+                    Some(row)
                 } else {
                     None
                 };
@@ -550,32 +501,6 @@ impl Changes {
     }
 }
 
-fn world_tombstone(
-    event: &PageEvent,
-    marker: Option<(&arrow_schema::Field, &dyn arrow_array::Array)>,
-    row: usize,
-    memory: &Arc<MemoryBudget>,
-) -> Result<bool> {
-    use arrow_schema::DataType;
-    let Some((field, array)) = marker else {
-        return Err(format_error("Ordered world shadow omitted its field marker"));
-    };
-    let _charge = memory.reserve(rtdb_columnar::estimate_copy_cell_bytes(field, array, row)?)?;
-    let cell = ArrowCell { field, array, row }.physical()?;
-    if !cell.is_undefined()? && cell.is_null()? { return Ok(true); }
-    if cell.field.extension_type_name().is_none()
-        && let DataType::List(item) = cell.field.data_type()
-        && item.extension_type_name().is_none()
-        && matches!(item.data_type(), DataType::Utf8 | DataType::Null)
-    {
-        return Ok(false);
-    }
-    match event.put_cell(WorldShadow::FIELDS, &LogicalType::Null)?.as_ref() {
-        Value::Null => Ok(true),
-        Value::List(_) => Ok(false),
-        _ => Err(format_error("Invalid ordered world shadow field marker")),
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -615,11 +540,6 @@ mod tests {
                 &["key".into()],
                 memory,
                 cancellation,
-                if events.first().is_some_and(|event| event.entity_key.is_some()) {
-                    KeyLayout::Governed
-                } else {
-                    KeyLayout::Plain
-                },
                 |_, _| true,
             )
             .unwrap();
@@ -697,130 +617,7 @@ mod tests {
         Ok(())
     }
 
-    #[test]
-    fn projection_releases_unknown_source_owners_and_reuses_complete_address_bytes() -> Result<()>
-    {
-        use arrow_array::StringArray;
-        use rtdb_types::EntityId;
 
-        let events = [(0, "one"), (1, "two")].map(|(system, key)| {
-            let mut event = put(1, system, Interval::ALL, 0);
-            event.entity_key = Some(EntityId::Integer(1).handle_bytes().into());
-            let StoredOperation::Put(row) = &mut event.operation else {
-                unreachable!()
-            };
-            row.insert("key".into(), Value::Utf8(key.into()));
-            event
-        });
-        let source_memory = MemoryBudget::new(32 << 20);
-        let projection_memory = MemoryBudget::new(32 << 20);
-        let batch = IndexBatch::from_events(&events, &StructFields::new(), &source_memory)?;
-        let source = batch
-            .view()
-            .put_document()?
-            .unwrap()
-            .column_by_name("key")
-            .unwrap()
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .unwrap()
-            .value(0)
-            .as_ptr();
-        let mut changes = Changes::default();
-        changes.add_batch(
-            batch.view(),
-            0,
-            &["key".into()],
-            &projection_memory,
-            &CancellationToken::new(),
-            KeyLayout::Governed,
-            |_, _| true,
-        )?;
-        drop(batch);
-        let mut later = events[1].clone();
-        later.system_from = Timestamp(2);
-        let batch = IndexBatch::from_events(&[later], &StructFields::new(), &source_memory)?;
-        changes.add_batch(
-            batch.view(), 0, &["key".into()], &projection_memory,
-            &CancellationToken::new(), KeyLayout::Governed, |_, _| true,
-        )?;
-        drop(batch);
-
-        let mut rows = changes
-            .revisions
-            .values()
-            .map(|revision| revision.first_key_value().unwrap());
-        let (first, events) = rows.next().unwrap();
-        let (second, _) = rows.next().unwrap();
-        let AtomRef::Text(value) = events[0].tuple.as_ref().unwrap().view().cell(0) else {
-            unreachable!()
-        };
-        assert_eq!(value, "one");
-        assert_ne!(value.as_ptr(), source);
-        assert_eq!(first.view().key.as_ptr(), second.view().key.as_ptr());
-        assert_eq!(first.view().key.as_ptr(), rows.next().unwrap().0.view().key.as_ptr());
-        assert_eq!(source_memory.used_bytes(), 0);
-        assert!(projection_memory.used_bytes() > 0);
-        drop(changes);
-        assert_eq!(projection_memory.used_bytes(), 0);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn world_projection_keeps_selected_puts_and_shadows_older_keys() -> Result<()> {
-        use rtdb_types::EntityId;
-
-        let world_put = |id, system, valid, shadow: WorldShadow| -> Result<_> {
-            let mut event = put(id, system, valid, 0);
-            let id = EntityId::Integer(id);
-            event.entity_key = Some(id.handle_bytes().into());
-            event.operation = StoredOperation::Put(shadow.record(&id)?);
-            Ok(event)
-        };
-        let present = |id, key, label: Option<Value>| {
-            let mut row = StructFields::from([("_id".into(), Value::I64(id)), ("key".into(), key)]);
-            if let Some(label) = label {
-                row.insert("label".into(), label);
-            }
-            WorldShadow::Present(row)
-        };
-        let events = [
-            world_put(7, 0, Interval::ALL, present(7, Value::I64(7), None))?,
-            world_put(1, 0, Interval::ALL, present(1, Value::U32(u32::MAX), None))?,
-            world_put(1, 1, Interval::from_micros(5, 10)?, WorldShadow::Deleted)?,
-            world_put(8, 1, Interval::ALL, present(8, Value::I64(8), None))?,
-            world_put(2, 1, Interval::ALL, present(2, Value::I64(9), Some(Value::Binary(vec![1, 2]))))?,
-        ];
-        let memory = MemoryBudget::new(32 << 20);
-        let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 8 << 20));
-        let tree = Tree::new(&storage, &PackPages::empty(), &memory, 0).await?;
-        let token = CancellationToken::new();
-        let batch = IndexBatch::from_events(&events, &StructFields::new(), &memory)?;
-        let mut changes = Changes::default();
-        changes.add_batch(
-            batch.view(), 1, &["key".into(), "label".into(), "absent".into()],
-            &memory, &token, KeyLayout::World, |_, address| address.iid != events[3].iid,
-        )?;
-        let mut roots = RevisionRoots::default();
-        roots.apply(&tree, changes, EventOrder::OldestFirst, &token).await?;
-        let (_, before) = roots.at(&tree, IndexRevision::through_time(Timestamp(0))).await?.unwrap();
-        let (_, after) = roots.at(&tree, IndexRevision::through_time(Timestamp(1))).await?.unwrap();
-        assert_eq!(keys(&tree, before, Timestamp(6)).await, [(-1, events[1].iid)]);
-        assert_eq!(keys(&tree, after.clone(), Timestamp(6)).await, [(9, events[4].iid)]);
-        assert_eq!(
-            keys(&tree, after.clone(), Timestamp(4)).await,
-            [(-1, events[1].iid), (9, events[4].iid)],
-        );
-        let address = AddressRef {
-            iid: events[4].iid,
-            key: events[4].entity_key.as_deref().unwrap(),
-        }
-        .owned();
-        let spans = tree.spans(&after, &address).await?;
-        assert_eq!(spans[0].tuple.view().cell(1), AtomRef::Binary(&[1, 2]));
-        assert_eq!(spans[0].tuple.view().cell(2), AtomRef::Null);
-        Ok(())
-    }
 
     #[tokio::test]
     async fn a_correction_retracts_the_original_bucket_and_a_pin_keeps_its_root() {

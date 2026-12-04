@@ -293,16 +293,9 @@
 --   The driver applies ready replica records in log order before selecting new work, so the writers whose records one flush made durable are answered together.
 --   Staging, ownership and the durability handles: live-index.allium. The role lifecycle, the claim and the term: log-processor-lifecycle.allium.
 --
--- A native hosted Proposal source record carries the ordered operations for preparation by the installed writer at the authenticated durable predecessor.
--- Preparation normalizes the operation batch in Arrow, preserving the source reader's operation order, field presence and typed values.
--- A batch containing run-end encoding rebases sliced runs in memory and preserves native batch validity.
--- Source resolution admits the prepared table batches at the same durable predecessor and offered clock and adds order-assigned metadata.
--- Replica read-back remains the visibility fence for the one selected success or refusal transaction.
 -- The installed writer reports the first admitted committed erase together with its replica position.
 -- Each managed replica effect carries its stable origin across fork replay.
 -- A dependent erase filters the authenticated origins at its own selected head.
--- A version 2 owned layout redeclaration publishes its wider schema at the ordered transaction cut.
--- It retains the relation's stored facts, path contracts and validity policy.
 
 -- Two heads, two homes — callers choose:
 --   RESOLVED head (on the resolver): the highest transaction resolved, and so staged.
@@ -366,7 +359,6 @@
 -- Value scans refuse when a selected fragment belongs to a redacted event.
 -- Value-predicate statistics preserve pages that may contribute a redacted winner.
 -- Redaction by itself confers no entity-wide shortcut.
--- In an owned IID bucket this shortcut requires the exact requested entity key.
 -- A scan narrowed to one ordinary IID can also skip loading pages whose greatest system time is older than a covering assertion.
 -- Ordered indexes use a new page namespace when their Date64 key encoding switches to UTC day flooring.
 -- A keyword ID's IID is derived from its bare name, so a write and a lookup of the same keyword agree.
@@ -738,7 +730,7 @@ variant TxMessage : SourceMessage {
     -- Receipt encoding and the source encoding of keyed, guarded and placed transactions preserve the explicit type IDs in uniform Arrow argument uploads.
     -- Source replay accepts existing argument streams with explicitly declared non-ordinal type IDs.
     -- The read-only ordinal-argument eligibility check for keyed and bounded retries requires the existing and candidate source records to yield the same receipt digest after source decoding.
-    -- The check refuses placed attempts, owned operations, application and private replay guards, and nonempty opaque SQL argument bytes.
+    -- The check refuses placed attempts, ordered source-only operations, application and private replay guards, and nonempty opaque SQL argument bytes.
     -- A uniformly typed upload can reuse its sole populated page of null-free numeric vectors with unannotated fields for a single source IPC batch.
     -- When a source operation leg has one populated cell from typed SQL arguments, the binary column can adopt the encoded stream as its values buffer.
     -- The encoder writes the operation IPC into the retained source record with the same protobuf field order and framing.
@@ -756,7 +748,6 @@ variant TxMessage : SourceMessage {
     -- The JVM source log table renders the first operation page as EDN when tx_ops is requested.
     -- A truncated frame encountered while reading that page produces the diagnostic marker `<error decoding tx-ops>`.
     -- Source replay decodes each Arrow IPC message from its retained transaction bytes.
-    -- Hosted row replacements serialize their admitted document under the existing operation tag and field order for both source and receipt encoding.
     -- SQL source replay decodes the argument stream from the selected Arrow binary cell.
     -- Native SQL source replay can retain an aligned plain Binary run value under the source allocation through nested IPC decoding.
     -- Borrowed SQL argument IPC uses its source reservation and reserves nested decoding independently.
@@ -788,7 +779,6 @@ variant TxMessage : SourceMessage {
     -- The native Multi path opens a database only from its own log, whose first write follows a format floor, and from roots of its own format, so it reads nothing the JVM engine wrote.
     -- An invalid ID is refused with the first reached logical value before source append.
     -- Source replay validates fixed-range binary and text bounds from the selected child positions.
-    -- Replica replay can validate hosted control and world inventories from selected UTF-8 child positions.
     -- PATCH replay binds compatible document vectors, with the IIDs the resolver derives from their IDs, to the mutation plan as one list of records.
     -- Put and create-only insert replay retain their Arrow document vectors.
     -- Governed Arrow writes fill acceptance-relative binary slots during staging and give the filled buffers to their selected Arrow columns.
@@ -816,37 +806,12 @@ variant TxMessage : SourceMessage {
     -- Pgwire Transit COPY joins those pages in input order into one document struct for the source operation.
     -- The source operation preserves the submitted document layout and the original document data used in rejection diagnostics.
     -- An ADBC bind with multiple Arrow pages and one document schema submits them in one transaction in page order.
-    -- Compatible clear Root writes replay their Arrow document columns with exact field presence and complete identity.
-    -- Owned source operations select a row or Arrow layout explicitly and record the names of fields present in each document.
-    -- Replay uses that field list with each document's ID and retains the Arrow columns for compatible Root, publication, and World shadow rows.
-    -- The private Original World replay operand carries complete typed handles for copied shadows and keeps their original assertion positions.
     -- The row-layout source writer derives compatible structured document types from selected Arrow cells and aligns dense union tags to the source schema.
     -- It preserves the canonical union padding beneath null parent cells.
     -- An exact nullable document struct with a present parent at every selected position can retain dense unions of ordinary Boolean, signed 64-bit, text and null children.
     -- A row-layout document page with a stable logical layout can share a source leg with authored Arrow documents.
     -- Submitted row-layout scalar pages with matching concrete column types can share that leg when a column is nullable or a page omits it.
     -- The combined leg retains the source field order, values and receipt bytes.
-    -- An undeclared compatible owned relation stages those floating-point vectors from the decoded Arrow fields.
-    -- A row-layout owned operation retains its row encoding for source IPC and receipt generation.
-    -- Acceptance-relative Root writes retain those columns when their validity offsets are placed at the ordered system time.
-    -- Root publication and fork admission count the Arrow document rows against the same effect limits as row writes.
-    -- A held fork of an exact Root publication orders its new world registration with the Root section and owner controls.
-    -- Original replay admits a copied overlay fork only after replaying the selected
-    -- Held writer's actual clock publication. Its source receipt binds the exact
-    -- writer pin, Root basis, accepted reading and physical transaction. If the
-    -- retained archive extends further, that media end has its own source receipt.
-    -- A Held child can retain the frozen writer prefix at any admitted publication.
-    -- Retaining its parent's local publication adds that writer's own frozen layer.
-    -- The child holds the exact media of every selected layer and the Root, with
-    -- an independent local log. Reads resolve writers newest first and then
-    -- the held Root. A tombstone stops the search for that identity.
-    -- Each writer's feed owns the interval after its inherited cut through its
-    -- selected publication. Replay relocates and verifies each cut independently.
-    -- The encoded fork certificate and installed custody capacity bound admission.
-    -- The fork inherits the archived publication's clock while Root witnesses validate at ordering.
-    -- A reviewed Proposal landing must consume an offered Root clock slot before any of its effects can publish.
-    -- The slot's reading binds the Root writes, ordered predicates and landing outcome.
-    -- A fixed period's entity-window witness covers its full half-open validity at the original Root cut.
     -- Dense union admission resolves the logical reader for each physical leg and checks the child offsets selected by the input cells.
     -- Selected scalar aliases are admitted from their Arrow storage, including spelling validation for URIs.
     -- Nested uploads compact child positions and align child fields to the canonical source layout in Arrow.
@@ -1534,7 +1499,7 @@ rule LeaderProcessesTx {
         -- One it refuses aborts the transaction before any operation is evaluated, under the system time it would have had without one.
         -- The abort is incorrect, with code invalid-system-time.
         -- As in XTDB, a supplied system time may follow the append observation; later transactions without one are then smoothed one tick past it.
-        -- A supplied system time is refused on a clock-slot, prepared-landing or hosted-capacity transaction.
+        -- A supplied system time is refused on a funded clock-slot transaction.
         -- A version-one bounded application retry carries an exclusive cutoff and a nonce in a dedicated source field.
         -- Its engine advances the stored retry clock by the maximum of the preceding retry clock and the current bounded request's log timestamp.
         -- An elapsed identity cannot become admissible after a clock regression or after removal of its aged-out receipt.
@@ -2490,8 +2455,7 @@ contract XtdbRefusesRtdbExtensionRecords {
         -- The JVM source decoder accepts header 3 and rejects an extension record before resolving any operation.
 
     @invariant ExtensionReplicaRecords
-        -- The replica framing header is 4, followed by XTDB_REFUSAL_PREFIX (one zero byte), for a TablesRetired, an ArtefactsAdded or ArtefactsRemoved,
-        -- a ResolvedTxMessage carrying a placed attempt, acceptance stage, search delta or placed slot terminal, or writing an RTDB-only table,
+        -- The replica framing header is 4, followed by XTDB_REFUSAL_PREFIX (one zero byte), for a ResolvedTxMessage carrying a placed attempt, acceptance stage, search delta or placed slot terminal, or writing an RTDB-only table,
         -- a NoOp carrying a placed slot reservation or serving record, a TriesAddedMessage or BlockUploadedMessage naming a trie of a naming epoch above 0, of an RTDB-only table or carrying artefacts,
         -- a TriesDeletedMessage naming such a trie, an L0 trie or an RTDB-only table, a BlockUploadedMessage carrying a naming epoch above 0, and an OversizedMessage bound to an object publication.
         -- XTDB ignores the replica header byte and parses the protobuf from the next byte; a zero tag fails every protobuf parser before it reads a field,
@@ -2536,7 +2500,7 @@ contract XtdbRefusesRtdbExtensionRecords {
         -- A trie key that does not parse counts as RTDB-only wherever a trie's naming epoch is checked, so a record naming one is framed rather than let through.
 
     @invariant RtdbOnlyTables
-        -- The engine's transaction-metadata tables (xt/idempotency_receipts, xt/bounded_retry_receipts, xt/rtdb_replay_keys, the placed attempt outcomes) and the owned rtdb_owned_* schemas are RTDB-only tables.
+        -- The engine's transaction-metadata tables (xt/idempotency_receipts, xt/bounded_retry_receipts, xt/rtdb_replay_keys, the placed attempt outcomes) are RTDB-only tables.
 
     @invariant AnnotationsStayPlain
         -- BlockUploaded.catalog_sha256, TrieDetails.published_files, OversizedMessage.payload_sha256 and Block.table_block_manifest are digests or object versions of files XTDB reads by their keys, so they frame nothing.
@@ -2744,7 +2708,7 @@ surface QueryAccess {
         -- A plain unsigned integer metadata column can share its buffers through a signed Arrow view of the same width and nullability.
         -- A compatible row-backed metadata cell is packed under its own charge alongside the retained positions.
         -- A transaction metadata projection that requires an owned value representation keeps its decoded results charged.
-        -- Archive history and owned event projections write resolved transaction bounds, physical timestamps and assertion coordinates into typed Arrow columns.
+        -- Archive history writes resolved transaction bounds and physical timestamps into typed Arrow columns.
         -- COALESCE over compatible floating-point vector columns selects the first non-null vector in each row by Arrow position.
         -- COALESCE over compatible selected or mixed-layout scalar columns retains the first non-null cell by Arrow position and keeps its source charged.
         -- A fixed identity cast over a compatible scalar column can contribute its Arrow positions to that selection.

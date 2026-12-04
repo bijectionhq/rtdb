@@ -43,7 +43,7 @@ impl Request {
                 self.target.table.schema.as_str(),
                 "xt" | "information_schema" | "pg_catalog"
             )
-            || TableRef::owned_schema(&self.target.table.schema)
+            || TableRef::retired_owned_schema(&self.target.table.schema)
             || !name(&self.target.index)
             || !(1..=256).contains(&self.k)
             || !(1..=4096).contains(&self.probe.len())

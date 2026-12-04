@@ -17,7 +17,7 @@ use super::footprint_grant::{
     WaiterEntry, WriterKind,
 };
 use super::{OpenTransaction, interval, overflow, positioned_control::{ControlCell, control_record}};
-use crate::OwnedFootprintGrantOp;
+use crate::FootprintGrantOp;
 
 /// The resolver's durable footprint grant settings, configured from the node configuration.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -500,10 +500,10 @@ impl OpenTransaction<'_> {
     }
 
     /// Apply an explicit durable footprint grant management operation.
-    pub(super) async fn apply_ss8_grant_op(&mut self, op: &OwnedFootprintGrantOp) -> Result<()> {
+    pub(super) async fn apply_ss8_grant_op(&mut self, op: &FootprintGrantOp) -> Result<()> {
         match op {
-            OwnedFootprintGrantOp::DebitOnConflict { .. } => Ok(()),
-            OwnedFootprintGrantOp::CarryGrant {
+            FootprintGrantOp::DebitOnConflict { .. } => Ok(()),
+            FootprintGrantOp::CarryGrant {
                 work_key,
                 writer_attempt,
                 ..
@@ -535,7 +535,7 @@ impl OpenTransaction<'_> {
                     )),
                 }
             }
-            OwnedFootprintGrantOp::AcquireOrWait {
+            FootprintGrantOp::AcquireOrWait {
                 work_key,
                 work_age,
                 attempt,
@@ -589,7 +589,7 @@ impl OpenTransaction<'_> {
                 }
                 self.write_ss8_grant_row(entry)
             }
-            OwnedFootprintGrantOp::TransferOnLeaseLoss {
+            FootprintGrantOp::TransferOnLeaseLoss {
                 work_key,
                 replacement_attempt,
                 progress_step,
@@ -630,7 +630,7 @@ impl OpenTransaction<'_> {
                     )),
                 }
             }
-            OwnedFootprintGrantOp::Release {
+            FootprintGrantOp::Release {
                 work_key,
                 writer_attempt,
             } => {
@@ -868,9 +868,9 @@ mod tests {
         super::super::ResolveContext {
             footprint_grants: Default::default(), decision_clock: None,
             write_event_origins: false, owned_witness_scope: None,
-            world_constraints: None, database: "application".into(),
+            database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
+            memory: Arc::clone(memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles),
             execution_observer: None, tracer: None,
         }

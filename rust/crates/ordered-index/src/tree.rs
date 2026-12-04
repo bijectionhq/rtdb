@@ -402,7 +402,7 @@ impl Measure {
         if self.domain == expected || (self.count == 0 && self.domain == MeasureDomain::Empty) {
             Ok(self.sum())
         } else {
-            Err(super::uncovered_owned_range())
+            Err(super::format_error("Ordered measure has no single numeric domain"))
         }
     }
 

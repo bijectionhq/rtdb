@@ -173,8 +173,8 @@ impl AnomalyKind {
             | "rtdb.query/expression-size" | "rtdb.query/parameter-size" | "rtdb.expr/allocation-size" | "rtdb.flight-sql/lease-size"
             | "rtdb.index/schema-size" | "rtdb.index/snapshot-size" | "rtdb.metrics/allocation-overflow" | "rtdb.metrics/export-size"
             | "rtdb.metrics/render-limit" | "rtdb.multi/assertion-family-size" | "rtdb.multi/assertion-size" | "rtdb.multi/replay-broker-size"
-            | "rtdb.node/preparation-size" | "rtdb.owned/change-group-too-large" | "rtdb.owned/merged-change-commit-size"
-            | "rtdb.owned/prepared-generation-bound" | "rtdb.owned/purge-handle-bound" | "rtdb.owned/read-size" | "rtdb.owned/replica-inline-bound"
+            | "rtdb.node/preparation-size"
+            | "rtdb.owned/replica-inline-bound"
             | "rtdb.pgwire/history-label-bound" | "rtdb.plan/aggregate-size" | "rtdb.plan/catalog-size" | "rtdb.plan/qualifier-size"
             | "rtdb.plan/regex-metadata-size" | "rtdb.plan/settings-size" | "rtdb.temporal/ceiling-size" | "rtdb.temporal/history-row-size"
             | "rtdb.tx/allocation-overflow" | "rtdb.types/clojure-index-size" | "rtdb.types/java-text-size" | "rtdb/allocation-bound"
@@ -453,8 +453,4 @@ mod tests {
         assert_eq!(Anomaly::fault("test/error", "").to_string(), "test/error: ");
         assert_eq!(Anomaly::fault("test/error", "detail").to_string(), "test/error: detail");
     }
-}
-
-pub fn owned_world_unavailable() -> Anomaly {
-    Anomaly::incorrect("rtdb.world/unavailable", "The owned world is unavailable")
 }

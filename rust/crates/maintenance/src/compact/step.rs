@@ -3,32 +3,18 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::data::{EncodedEvent, PageEvent};
 use rtdb_temporal::AdmittedPolygonCalculator;
-use rtdb_types::{EventOp, EventPosition, Iid, Interval, Result, Timestamp};
+use rtdb_types::{EventOp, Iid, Interval, Result, Timestamp};
 
 use super::{super::row_bytes, horizon_step::system_cell_closed};
 
-pub(in crate::merge) struct MergeStep<'a>(Mode<'a>);
-
-enum Mode<'a> {
-    Owned {
-        previous: Option<(Iid, EventPosition)>,
-    },
-    Temporal {
-        states: EntityStates<'a, AdmittedPolygonCalculator>,
-        horizon: Option<Timestamp>,
-    },
+pub(in crate::merge) struct MergeStep<'a> {
+    states: EntityStates<'a, AdmittedPolygonCalculator>,
+    horizon: Option<Timestamp>,
 }
 
 impl<'a> MergeStep<'a> {
-    pub(in crate::merge) fn new(positioned_history: bool, horizon: Option<Timestamp>) -> Self {
-        if positioned_history {
-            Self(Mode::Owned { previous: None })
-        } else {
-            Self(Mode::Temporal {
-                states: EntityStates::new(),
-                horizon,
-            })
-        }
+    pub(in crate::merge) fn new(horizon: Option<Timestamp>) -> Self {
+        Self { states: EntityStates::new(), horizon }
     }
 
     pub(in crate::merge) fn visit(
@@ -37,39 +23,19 @@ impl<'a> MergeStep<'a> {
         same_time_erase: impl FnOnce() -> bool,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Timestamp>> {
-        let (mut recency, superseded) = match &mut self.0 {
-            Mode::Owned { previous } => {
-                if event.op == EventOp::Erase {
-                    return Err(crate::invalid(
-                        "Owned erasure requires its ordered custody successor",
-                    ));
-                }
-                let coordinate = event.position.map(|position| (event.iid, position));
-                // The receiver checks the contents of every occurrence at
-                // this coordinate before it can select the replacement.
-                if coordinate.is_some() && *previous == coordinate {
-                    return Ok(None);
-                }
-                *previous = coordinate;
-                (Timestamp::MAX, false)
-            }
-            Mode::Temporal { states, horizon } => {
-                let calculator = states.get(event, memory, || {
-                    AdmittedPolygonCalculator::new(None, Arc::clone(memory))
-                })?;
-                let Some(bounds) = calculator.visit(&event.header(), |polygon| {
-                    let superseded = horizon.is_some_and(|horizon| {
-                        polygon.ranges().all(|(lower, upper, system_to)| {
-                            system_cell_closed(lower.0, upper.0, system_to.0, horizon.0)
-                        })
-                    });
-                    Ok((polygon.recency(), superseded))
-                })?
-                else {
-                    return Ok(None);
-                };
-                bounds
-            }
+        let calculator = self.states.get(event, memory, || {
+            AdmittedPolygonCalculator::new(None, Arc::clone(memory))
+        })?;
+        let Some((mut recency, superseded)) = calculator.visit(&event.header(), |polygon| {
+            let superseded = self.horizon.is_some_and(|horizon| {
+                polygon.ranges().all(|(lower, upper, system_to)| {
+                    system_cell_closed(lower.0, upper.0, system_to.0, horizon.0)
+                })
+            });
+            Ok((polygon.recency(), superseded))
+        })?
+        else {
+            return Ok(None);
         };
         let marker = event.op == EventOp::Erase || same_time_erase();
         if superseded && !marker {
@@ -78,10 +44,7 @@ impl<'a> MergeStep<'a> {
         // Keep a same-time cohort together while file precedence can resolve its operation order.
         if marker {
             recency = Timestamp::MAX;
-        } else if event.position.is_some()
-            || event.commit_position != 0
-            || event.op == EventOp::Redacted
-        {
+        } else if event.position.is_some() {
             recency = recency.max(event.system_from);
         }
         Ok(Some(recency))

@@ -73,9 +73,8 @@ impl SearchBuilder {
         let now = (self.clock)();
         let read = self.read(partition)?;
         let public = self.runtime.definitions(&self.database, &read, &self.memory, now, cancellation).await?;
-        let native = crate::definitions::native_build_definitions(&self.database, read.clone(), &self.memory, now, cancellation).await?;
-        let owned = crate::definitions::owned_definitions_in(&self.database, read, &self.memory, now, cancellation).await?;
-        Ok(public.iter().cloned().chain(native).chain(owned).collect())
+        let native = crate::definitions::native_build_definitions(&self.database, read, &self.memory, now, cancellation).await?;
+        Ok(public.iter().cloned().chain(native).collect())
     }
 
     /// The partition's head, read through the read law, so that a definition naming an erased entity is not read.
@@ -141,11 +140,9 @@ impl ArtefactBuilder for SearchBuilder {
             let now = (self.clock)();
             let read = self.unread(&snapshot);
             let public = self.runtime.definitions(&self.database, &read, &self.memory, now, cancellation).await?;
-            let owned = crate::definitions::owned_definitions_in(&self.database, read, &self.memory, now, cancellation).await?;
-            let definitions: Vec<_> = public.iter().cloned().chain(owned).collect();
             let runtime = Arc::clone(&self.runtime);
             let cancellation = cancellation.clone();
-            tokio::task::spawn_blocking(move || runtime.prepare_serving_search(&snapshot, &definitions, &cancellation).map(Some))
+            tokio::task::spawn_blocking(move || runtime.prepare_serving_search(&snapshot, &public, &cancellation).map(Some))
                 .await.map_err(fault)?
         }.await;
         match result {
@@ -346,12 +343,11 @@ impl SearchBuilder {
         };
         let ceiling = crate::file::ceiling_of(recency);
         let version = definition.version;
-        let owned = rtdb_types::TableRef::owned_schema(&definition.table.schema);
         let recorded_stats = tokio::task::spawn_blocking(move || -> Result<_> {
             let opened = inputs.into_iter().map(|input| open_search_input(input, &columns, &memory)).collect::<Result<Vec<_>>>()?;
             let file = std::io::BufWriter::new(std::fs::File::create(&output).map_err(fault)?);
             let members = opened.into_iter().map(|(reader, opening)| {
-                let mut rows = PageRows::new(reader, opening, Arc::clone(&memory), token.clone(), analyzer, owned);
+                let mut rows = PageRows::new(reader, opening, Arc::clone(&memory), token.clone(), analyzer);
                 rows.seal = seal.clone();
                 if history { rows.mode = crate::file::BuildMode::History; }
                 rows
@@ -384,7 +380,7 @@ fn is_search_gap(error: &Anomaly, cancellation: &CancellationToken) -> bool {
     !cancellation.is_cancelled() && error.category != rtdb_types::AnomalyCategory::Interrupted
 }
 
-fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::Analyzer, with_identity: bool,
+fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::Analyzer,
     seal: Option<&(rtdb_index::Snapshot, Arc<rtdb_index::LiveTable>)>, mode: crate::file::BuildMode) -> Result<IndexedRow<'a>> {
     let header = event.header();
     let cached = seal.and_then(|(snapshot, segment)| {
@@ -395,7 +391,7 @@ fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::
     let mut values = Vec::new();
     let mut revisions = Vec::new();
     for column in columns {
-        let text = event.put_search_text(column, with_identity)?;
+        let text = event.put_text(column)?;
         if mode == crate::file::BuildMode::History {
             revisions.push(match text { PutText::Utf8(text) => Some(logical::text_revision(analyzer, text)), _ => None });
             continue;
@@ -412,18 +408,7 @@ fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::
         }
         values.push(tokens);
     }
-    let key = if with_identity {
-        let key = event.physical_entity_key().ok_or_else(|| fault("Owned search event is missing its complete identity"))?;
-        let identity = EntityIdRef::from_handle_bytes(key)?;
-        if header.op == EventOp::Put && event.put_identity()? != Some(identity) {
-            return Err(fault("Owned search document identity differs from its physical key"));
-        }
-        Some(Cow::Borrowed(key))
-    } else {
-        None
-    };
-    let sql_id = if with_identity { None } else { integer_sql_id(&event) };
-    Ok(IndexedRow { header, key, sql_id, values, revisions })
+    Ok(IndexedRow { header, key: None, sql_id: integer_sql_id(&event), values, revisions })
 }
 
 pub(crate) fn integer_sql_id(event: &EventRef<'_>) -> Option<i64> {
@@ -445,15 +430,14 @@ pub(crate) fn test_row(row: IndexedRow<'_>) -> Result<SearchRow> {
 }
 
 #[cfg(test)]
-fn search_batch(batch: &EventBatch, columns: &[String], owned: bool) -> Result<Vec<SearchRow>> {
-    (0..batch.len()).map(|row| search_row(batch.borrow_event(row)?, columns, rtdb_text::Analyzer::Simple, owned, None, crate::file::BuildMode::Combined).and_then(test_row)).collect()
+fn search_batch(batch: &EventBatch, columns: &[String]) -> Result<Vec<SearchRow>> {
+    (0..batch.len()).map(|row| search_row(batch.borrow_event(row)?, columns, rtdb_text::Analyzer::Simple, None, crate::file::BuildMode::Combined).and_then(test_row)).collect()
 }
 
 pub(crate) struct ArrowSearchPage {
     events: EventBatch,
     analyzer: rtdb_text::Analyzer,
     _owned: OwnedBatch,
-    with_identity: bool,
     seal: Option<(rtdb_index::Snapshot, Arc<rtdb_index::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
@@ -464,7 +448,7 @@ impl SearchPage for ArrowSearchPage {
     fn row(&mut self, row: usize, columns: &[String]) -> Result<IndexedRow<'_>> {
         let event = self.events.borrow_event(row)?;
         let origin = event.origin();
-        let mut indexed = search_row(event, columns, self.analyzer, self.with_identity, self.seal.as_ref(), self.mode)?;
+        let mut indexed = search_row(event, columns, self.analyzer, self.seal.as_ref(), self.mode)?;
         if self.mode == crate::file::BuildMode::Postings && indexed.header.position.is_none() {
             indexed.header.commit_position = logical::posting_position(indexed.header, origin, row)?;
         }
@@ -479,15 +463,14 @@ pub(crate) struct PageRows {
     cancellation: CancellationToken,
     page: usize,
     analyzer: rtdb_text::Analyzer,
-    with_identity: bool,
     seal: Option<(rtdb_index::Snapshot, Arc<rtdb_index::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
 
 impl PageRows {
     fn new(reader: ArrowFile, opening: Arc<MemoryReservation>, memory: Arc<MemoryBudget>,
-           cancellation: CancellationToken, analyzer: rtdb_text::Analyzer, with_identity: bool) -> Self {
-        Self { reader, _opening: opening, memory, cancellation, page: 0, analyzer, with_identity, seal: None, mode: crate::file::BuildMode::Combined }
+           cancellation: CancellationToken, analyzer: rtdb_text::Analyzer) -> Self {
+        Self { reader, _opening: opening, memory, cancellation, page: 0, analyzer, seal: None, mode: crate::file::BuildMode::Combined }
     }
 }
 
@@ -503,7 +486,7 @@ impl Iterator for PageRows {
         self.page += 1;
         Some(read_page(&mut self.reader, page, &self.memory).and_then(|owned| {
             let events = EventBatch::new(owned.batch().clone())?;
-            Ok(ArrowSearchPage { events, analyzer: self.analyzer, _owned: owned, with_identity: self.with_identity, seal: self.seal.clone(), mode: self.mode })
+            Ok(ArrowSearchPage { events, analyzer: self.analyzer, _owned: owned, seal: self.seal.clone(), mode: self.mode })
         }))
     }
 }
@@ -533,7 +516,7 @@ pub(crate) fn search_pages_from_buffer(
     let opening = memory.reserve(layout.opening_allocation_bound()?)?;
     let mut reader = ArrowFile::from_inspected_buffer(buffer, None, layout)?;
     reader.project_event_payload(columns);
-    Ok(PageRows::new(reader, opening, memory, cancellation, analyzer, false))
+    Ok(PageRows::new(reader, opening, memory, cancellation, analyzer))
 }
 
 #[cfg(test)]
@@ -543,8 +526,7 @@ mod tests {
     use rtdb_types::{EntityId, Iid, Interval, LogicalType, RunEndWidth, ScalarType, StructFields, Timestamp, Value};
 
     #[test]
-    fn arrow_search_rows_keep_token_presence_and_owned_identity() {
-        let identities = ["a", "b", "c", "d"].map(|id| EntityId::String(id.into()));
+    fn arrow_search_rows_keep_token_presence() {
         let integer = LogicalType::Scalar(ScalarType::I64);
         let text = LogicalType::Scalar(ScalarType::Utf8);
         let fields = StructFields::from([
@@ -572,7 +554,7 @@ mod tests {
         ].into_iter().enumerate().map(|(index, operation)| StoredEvent { position: None,
             origin: None,
             commit_position: 0,
-            entity_key: Some(Arc::from(identities[index].handle_bytes())),
+            entity_key: None,
             iid: Iid([index as u8; 16]), system_from: Timestamp(10), valid_time: Interval::ALL, recency: None, operation,
         }).collect::<Vec<_>>();
         let batch = EventBatch::new(build_event_batch(&events, Some(fields), None).unwrap()).unwrap();
@@ -582,7 +564,7 @@ mod tests {
         assert!(matches!(first.put_text("encoded").unwrap(), PutText::Utf8("one run")));
         assert!(matches!(batch.borrow_event(1).unwrap().put_text("encoded").unwrap(), PutText::Missing));
         let columns = ["body".into(), "title".into(), "missing".into(), "encoded".into()];
-        let result = search_batch(&batch, &columns, true).unwrap();
+        let result = search_batch(&batch, &columns).unwrap();
         let expected = (0..batch.len()).map(|row| {
             let event = batch.read_event(row).unwrap();
             let header = event.header();
@@ -594,7 +576,7 @@ mod tests {
             }).collect();
             SearchRow {
                 position: header.position,
-                identity: Some(identities[row].clone()),
+                identity: None,
                 iid: header.iid.0, system_from: header.system_from.0, valid_from: header.valid_time.lower().0,
                 valid_to: header.valid_time.upper().0, op: header.op, values,
             }
@@ -618,7 +600,7 @@ mod tests {
         let owned = rtdb_format::data::owned_put_batch(Arc::new(document), &[header], None, &memory).unwrap();
         let batch = EventBatch::new(owned.batch().clone()).unwrap();
         assert!(batch.read_event(0).is_err());
-        let rows = search_batch(&batch, &["body".into()], false).unwrap();
+        let rows = search_batch(&batch, &["body".into()]).unwrap();
         assert_eq!(rows[0].values, [Some(vec!["indexed".into(), "text".into()])]);
     }
 

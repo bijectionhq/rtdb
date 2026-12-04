@@ -1,6 +1,4 @@
 mod accelerate;
-mod path_extension;
-pub use path_extension::PathExtension;
 #[doc(hidden)]
 pub mod rank_cutoff;
 mod ranking;
@@ -93,30 +91,10 @@ fn cardinality_violation() -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect("xtdb.single-join/cardinality-violation", "cardinality violation")
 }
 
-mod hosted_control;
-pub use hosted_control::{HostedControlPoint, read_hosted_control_point};
-mod owned_purge;
-pub use owned_purge::{OwnedPurgeBucket, owned_purge_floor, owned_purge_floor_for, read_owned_purge_bucket, purge_coverage_document};
-mod owned_relation;
-mod owned_unique;
+mod funded_control;
+pub use funded_control::read_funded_control_point;
 mod owned_range;
 mod owned_range_order;
-#[doc(hidden)]
-pub use owned_relation::{OwnedIdentityRange, collect_owned_identity_candidates};
-pub use owned_range::{verify_owned_revealed_range, verify_owned_entity_region, verify_owned_fixed_range};
-pub use cursor::{SpatialProbeCells, SpatialProbeFallback};
-pub use owned_relation::{OwnedSpatialRead, OwnedSpatialScan, definition_ordinal, open_native_spatial_builds, open_owned_spatial_refinement};
-pub use owned_unique::{OwnedUniqueHit, OwnedUniquePolicy, OWNED_UNIQUE_KEY_MAX, OWNED_UNIQUE_PATHS_MAX, OWNED_UNIQUE_POLICY_ID, lookup_owned_unique, owned_unique_key_id, owned_unique_path_key, read_owned_unique_policy, read_owned_unique_policy_for_update};
-pub use owned_relation::{
-    ArchivedHeldClock, BorrowedOwnedRowIdentity, OwnedChangeEntry, OwnedIdentityCandidates, OwnedSpatialProjection, open_owned_artefact_candidate, open_owned_artefact_candidates, open_owned_assertion_point, open_owned_capacity_point, open_owned_identity_page, open_owned_identity_page_all_valid, open_owned_identity_prefix, open_owned_path_catalog, open_owned_point, open_owned_point_at_system, open_owned_root_prefix_projection, open_owned_root_projection, open_owned_root_projection_of,
-    open_owned_spatial_scan, open_owned_key_timeline, open_owned_unique_point, open_owned_unique_timeline, open_owned_unique_window, open_archived_world_unique_window, open_staged_unique_window, open_owned_valid_boundaries, open_owned_valid_during_at, owned_identity_candidates, owned_micros, owned_row_revision, owned_row_revision_for, read_owned_parent_schemas, read_owned_root_publication,
-    read_archived_held_clock, read_held_world_publication, read_owned_adoption, read_owned_change_entry, read_owned_fixed_range_changes, read_owned_fixed_range_rule, read_owned_lifetime_floor, read_owned_lifetime_floor_table, read_owned_relation_schema, read_owned_retirement, read_owned_retirements, read_owned_schema_catalog, read_owned_world, read_owned_world_at, read_owned_world_with_revision, read_owned_world_clock, read_owned_worlds, read_owned_world_clock_publication, select_owned_world_clock, try_read_owned_change_entry,
-};
-pub use owned_relation::{
-    open_owned_lifetime_point, open_owned_point_with_position_mask, open_owned_valid_during_with_position_mask, open_owned_world_constraint_projection,
-    owned_receipt_transaction, owned_revealed_constant, owned_revealed_digest, owned_revealed_timeline, owned_row_event_position, read_owned_point_version, owned_row_assertion_ordinal, owned_row_lifetime, read_owned_point_revision,
-    try_owned_lifetime_range_expiry,
-};
-
-mod owned_log;
-pub use owned_log::{OwnedLogHeader, read_owned_log_header};
+mod range_evidence;
+pub use owned_range::{verify_owned_entity_region, verify_owned_fixed_range};
+pub use range_evidence::{definition_ordinal, open_native_spatial_builds};

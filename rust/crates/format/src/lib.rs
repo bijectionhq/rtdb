@@ -97,8 +97,6 @@ pub use log_headers::{
 
 pub mod db_log;
 
-mod root_landing;
 mod placed_admission;
 
-pub use root_landing::{AssertionId, AssertionWireError, RootFamilyDerivativeId, RootLandingTarget};
 pub use placed_admission::{PlacedAttempt, PlacedAttemptScope, PlacedAttemptSeed, PlacedReservation};
