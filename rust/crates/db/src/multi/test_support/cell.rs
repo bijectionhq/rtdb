@@ -1,0 +1,220 @@
+use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
+
+use logkeeper_contract::Lsn;
+use rtdb_crypt::{LocalKeyService, StorageDomain};
+use rtdb_index::catalog::pressure::Limits;
+use rtdb_storage::{MemoryStore, sealing::keyrings::{ManualClock, UnitKeyrings}};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
+use uuid::Uuid;
+
+use crate::{Collector, DomainOptions, DomainStorage, ForkCut, MultiDatabase};
+
+use super::LogCell;
+
+pub const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
+pub const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
+pub const SIBLING: Uuid = Uuid::from_u128(0x623456789abcdef0123456789abcdef0);
+pub const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
+
+const LIMITS: rtdb_log::LogLimits = rtdb_log::LogLimits {
+    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1),
+};
+
+/// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
+#[derive(Default)]
+pub struct Witnesses(std::sync::Mutex<std::collections::VecDeque<(Timestamp, Timestamp)>>);
+
+impl Witnesses {
+    pub fn sign(&self, intervals: &[(i64, i64)]) {
+        *self.0.lock().unwrap() = intervals.iter().map(|&(lower, upper)| (Timestamp(lower), Timestamp(upper))).collect();
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_log::WitnessSource for Witnesses {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
+        let mut queued = self.0.lock().unwrap();
+        let (lower, upper) = if queued.len() > 1 { queued.pop_front() } else { queued.front().copied() }
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))?;
+        Ok(rtdb_log::SignedTime { challenge, lower, upper })
+    }
+}
+
+/// The directory's conditional store, whose puts fail while `failing` is set.
+pub struct Marks {
+    inner: rtdb_directory::FileStore,
+    pub failing: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl rtdb_directory::ConditionalStore for Marks {
+    async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_directory::Tag)>> { self.inner.get(key).await }
+    async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_directory::Expect) -> Result<rtdb_directory::Put> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/marks", "The directory is unavailable"));
+        }
+        self.inner.put(key, bytes, expect).await
+    }
+    async fn delete(&self, key: &str) -> Result<()> { self.inner.delete(key).await }
+    async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> { self.inner.list(prefix, after, limit).await }
+}
+
+/// One cell: a head register, a domain store and key service, and a clock the test moves.
+pub struct Cell {
+    pub time_witnesses: Arc<Witnesses>,
+    pub logs: LogCell,
+    pub store: Arc<MemoryStore>,
+    pub time: Arc<AtomicI64>,
+    pub keyrings: Arc<UnitKeyrings>,
+    pub storage: DomainStorage,
+    pub marks: Arc<Marks>,
+    /// The clock the cell's keyrings and masking marks are leased on.
+    lease: Arc<ManualClock>,
+}
+
+/// Keyrings in memory, leased on `clock`.
+fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
+    futures::executor::block_on(UnitKeyrings::memory(clock.clone())).expect("a key home in memory opens")
+}
+
+impl Cell {
+    /// The cell's store as a node reads it: its units opened under their keyrings.
+    pub fn units(&self) -> Arc<dyn rtdb_storage::ObjectStore> {
+        Arc::new(rtdb_storage::sealing::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
+    }
+
+    pub fn new() -> Self {
+        Self::with_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 })
+    }
+
+    pub fn with_limits(limits: Limits) -> Self {
+        Self::with_fold_meta_limits(limits, rtdb_index::fold_meta::FoldMetaLimits::default())
+    }
+
+    pub fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits) -> Self {
+        let lease = Arc::new(ManualClock::default());
+        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_types::TestLineageSecret), leased_keyrings(&lease), lease)
+    }
+
+    /// A cell whose databases read their lineage secrets from `secrets`.
+    pub fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
+        let lease = Arc::new(ManualClock::default());
+        Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_index::fold_meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
+    }
+
+    /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
+    /// move.
+    pub fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
+        Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            rtdb_index::fold_meta::FoldMetaLimits::default(), Arc::new(rtdb_types::TestLineageSecret), keyrings, Arc::default())
+    }
+
+    /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
+    pub fn past_lease(&self) {
+        self.lease.advance(rtdb_storage::sealing::keyrings::L_KEY);
+    }
+
+    fn with_secrets(
+        limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
+        lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
+    ) -> Self {
+        let store = Arc::new(MemoryStore::default());
+        let time = Arc::new(AtomicI64::new(10));
+        let clock = Arc::clone(&time);
+        let time_witnesses = Arc::new(Witnesses::default());
+        let memory = rtdb_types::MemoryBudget::new(64 << 20);
+        let options = DomainOptions {
+            drift_micros: 5,
+            limits,
+            fold_meta_limits,
+            flush_max_age: Duration::ZERO,
+            cache_bytes: 1 << 20,
+            memory,
+            buffer_bytes: 1 << 20,
+            clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
+            disposal_pace: Duration::from_secs(60),
+            artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
+            read_cache: None,
+            plaintext_cache: None,
+            lineage_secrets,
+            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
+            erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
+            erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
+            adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
+            erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
+        };
+        let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default() });
+        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
+            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
+            .with_masking_marks(rtdb_directory::Registers::new(marks.clone()));
+        let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
+        // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
+        logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
+        Self { time_witnesses, logs, store, time, keyrings, storage, marks, lease }
+    }
+
+    /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
+    pub async fn end(&self, db_id: Uuid) -> crate::LogEnded {
+        self.logs.end(db_id).await.unwrap()
+    }
+
+    /// Creates `db_id` born `Cold` on the empty root.
+    pub async fn create(&self, db_id: Uuid) {
+        self.logs.create(db_id).await.unwrap();
+    }
+
+    /// Creates `CHILD` parked on a fork of `parent`'s root published through `at` with top-page digest `root`.
+    pub async fn child(&self, parent: Uuid, at: u64, root: [u8; 32]) {
+        self.child_for(CHILD, parent, at, root).await;
+    }
+
+    /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
+    pub async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
+        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    }
+
+    pub async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
+        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    }
+
+    /// Creates `child` parked on `parent`'s root read as of `cap`.
+    pub async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
+        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    }
+
+    /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
+    pub async fn writer(&self, db_id: Uuid, node: u8) -> MultiDatabase {
+        self.logs.writer(db_id, node).await.unwrap()
+    }
+
+    pub async fn reader(&self, db_id: Uuid) -> MultiDatabase {
+        self.logs.reader(db_id).await.unwrap()
+    }
+
+    /// The position `db_id`'s log has committed.
+    pub async fn committed(&self, db_id: Uuid) -> Lsn {
+        self.logs.committed(db_id).await.unwrap()
+    }
+
+    pub fn at(&self, micros: i64) {
+        self.time.store(micros, Ordering::SeqCst);
+        self.logs.log().lock().unwrap().set_time(micros);
+    }
+
+    /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
+    pub fn reach(&self, micros: i64) {
+        self.at(micros.max(self.time.load(Ordering::SeqCst)));
+    }
+}
+
+/// Collects each database the tests name, one at a time, as the events a deployment wires do.
+pub async fn collect_all(cell: &Cell) -> crate::Collected {
+    let mut collected = crate::Collected::default();
+    for db in [DATABASE, CHILD, SIBLING, OTHER] {
+        let pass = Collector::over(&cell.storage).collect_db(db).await.unwrap();
+        collected.deleted += pass.deleted;
+        collected.pending += pass.pending;
+    }
+    collected
+}

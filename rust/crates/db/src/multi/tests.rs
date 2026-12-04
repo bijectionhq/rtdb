@@ -1,218 +1,16 @@
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::Ordering;
 
-use rtdb_crypt::{LocalKeyService, StorageDomain};
-use rtdb_storage::sealing::keyrings::{ManualClock, UnitKeyrings};
+use rtdb_storage::sealing::keyrings::UnitKeyrings;
 use rtdb_storage::MemoryStore;
 use rtdb_tx::transact::{Cell as TxCell, Op, Row, Window};
 use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::{Collector, DomainOptions, DomainStorage, ForkCut, test_support::LogCell};
+use crate::{Collector, ForkCut, test_support::{Cell, CHILD, DATABASE, LogCell, OTHER, SIBLING, collect_all}};
 
-/// Signs the intervals `(lower, upper)` the test queued, in order, repeating the last, over the challenge it is asked.
-#[derive(Default)]
-struct Witnesses(std::sync::Mutex<std::collections::VecDeque<(Timestamp, Timestamp)>>);
-
-impl Witnesses {
-    fn sign(&self, intervals: &[(i64, i64)]) {
-        *self.0.lock().unwrap() = intervals.iter().map(|&(lower, upper)| (Timestamp(lower), Timestamp(upper))).collect();
-    }
-}
-
-#[async_trait::async_trait]
-impl rtdb_log::WitnessSource for Witnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<rtdb_log::SignedTime> {
-        let mut queued = self.0.lock().unwrap();
-        let (lower, upper) = if queued.len() > 1 { queued.pop_front() } else { queued.front().copied() }
-            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unavailable", "No signed time"))?;
-        Ok(rtdb_log::SignedTime { challenge, lower, upper })
-    }
-}
-
-/// The directory's conditional store, whose puts fail while `failing` is set.
-struct Marks {
-    inner: rtdb_directory::FileStore,
-    failing: std::sync::atomic::AtomicBool,
-}
-
-#[async_trait::async_trait]
-impl rtdb_directory::ConditionalStore for Marks {
-    async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_directory::Tag)>> { self.inner.get(key).await }
-    async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_directory::Expect) -> Result<rtdb_directory::Put> {
-        if self.failing.load(Ordering::SeqCst) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/marks", "The directory is unavailable"));
-        }
-        self.inner.put(key, bytes, expect).await
-    }
-    async fn delete(&self, key: &str) -> Result<()> { self.inner.delete(key).await }
-    async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> { self.inner.list(prefix, after, limit).await }
-}
-
-/// One cell: a head register, a domain store and key service, and a clock the test moves.
-struct Cell {
-    time_witnesses: Arc<Witnesses>,
-    logs: LogCell,
-    store: Arc<MemoryStore>,
-    time: Arc<AtomicI64>,
-    keyrings: Arc<UnitKeyrings>,
-    storage: DomainStorage,
-    marks: Arc<Marks>,
-    /// The clock the cell's keyrings and masking marks are leased on.
-    lease: Arc<ManualClock>,
-}
-
-/// Keyrings in memory, leased on `clock`.
-fn leased_keyrings(clock: &Arc<ManualClock>) -> Arc<UnitKeyrings> {
-    futures::executor::block_on(UnitKeyrings::memory(clock.clone())).expect("a key home in memory opens")
-}
-
-impl Cell {
-    /// The cell's store as a node reads it: its units opened under their keyrings.
-    fn units(&self) -> Arc<dyn rtdb_storage::ObjectStore> {
-        Arc::new(rtdb_storage::sealing::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
-    }
-
-    fn new() -> Self {
-        Self::with_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 })
-    }
-
-    fn with_limits(limits: Limits) -> Self {
-        Self::with_fold_meta_limits(limits, rtdb_index::fold_meta::FoldMetaLimits::default())
-    }
-
-    fn with_fold_meta_limits(limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits) -> Self {
-        let lease = Arc::new(ManualClock::default());
-        Self::with_secrets(limits, fold_meta_limits, Arc::new(rtdb_types::TestLineageSecret), leased_keyrings(&lease), lease)
-    }
-
-    /// A cell whose databases read their lineage secrets from `secrets`.
-    fn with_lineage_secrets(secrets: Arc<dyn rtdb_types::LineageSecrets>) -> Self {
-        let lease = Arc::new(ManualClock::default());
-        Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), secrets, leased_keyrings(&lease), lease)
-    }
-
-    /// A cell whose units are sealed under `keyrings`, leased on a clock of their own that [`Self::past_lease`] does not
-    /// move.
-    fn with_keyrings(keyrings: Arc<UnitKeyrings>) -> Self {
-        Self::with_secrets(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
-            rtdb_index::fold_meta::FoldMetaLimits::default(), Arc::new(rtdb_types::TestLineageSecret), keyrings, Arc::default())
-    }
-
-    /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
-    fn past_lease(&self) {
-        self.lease.advance(rtdb_storage::sealing::keyrings::L_KEY);
-    }
-
-    fn with_secrets(
-        limits: Limits, fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
-        lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>, keyrings: Arc<UnitKeyrings>, lease: Arc<ManualClock>,
-    ) -> Self {
-        let store = Arc::new(MemoryStore::default());
-        let time = Arc::new(AtomicI64::new(10));
-        let clock = Arc::clone(&time);
-        let time_witnesses = Arc::new(Witnesses::default());
-        let memory = rtdb_types::MemoryBudget::new(64 << 20);
-        let options = DomainOptions {
-            drift_micros: 5,
-            limits,
-            fold_meta_limits,
-            flush_max_age: Duration::ZERO,
-            cache_bytes: 1 << 20,
-            memory,
-            buffer_bytes: 1 << 20,
-            clock: Arc::new(move || Timestamp(clock.load(Ordering::SeqCst))),
-            disposal_pace: Duration::from_secs(60),
-            artefact_kinds: vec![Arc::new(rtdb_maintenance::EntityHistoryArtefacts)],
-            read_cache: None,
-            plaintext_cache: None,
-            lineage_secrets,
-            erase_backlog: crate::DEFAULT_ERASE_BACKLOG,
-            erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
-            erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
-            adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
-        };
-        let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default() });
-        let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
-            .with_masking_marks(rtdb_directory::Registers::new(marks.clone()));
-        let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
-        // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
-        logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));
-        Self { time_witnesses, logs, store, time, keyrings, storage, marks, lease }
-    }
-
-    /// Ends `db_id`'s log as a drop does: the witness its disposal takes.
-    async fn end(&self, db_id: Uuid) -> crate::LogEnded {
-        self.logs.end(db_id).await.unwrap()
-    }
-
-    /// Creates `db_id` born `Cold` on the empty root.
-    async fn create(&self, db_id: Uuid) {
-        self.logs.create(db_id).await.unwrap();
-    }
-
-    /// Creates `CHILD` parked on a fork of `parent`'s root published through `at` with top-page digest `root`.
-    async fn child(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.child_for(CHILD, parent, at, root).await;
-    }
-
-    /// Creates `CHILD` as `parent`'s declared-loss successor, on its root published through `at`.
-    async fn loss_successor(&self, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(CHILD, parent, at, root, ForkCut::DeclaredLoss { lost: parent }, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    }
-
-    async fn child_for(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32]) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    }
-
-    /// Creates `child` parked on `parent`'s root read as of `cap`.
-    async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
-        self.logs.bear_fork(child, parent, at, root, ForkCut::AsOf(cap), crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    }
-
-    /// Node `node`'s writer of `db_id`: it wakes `db_id`, or fails it over from the writer that holds it.
-    async fn writer(&self, db_id: Uuid, node: u8) -> MultiDatabase {
-        self.logs.writer(db_id, node).await.unwrap()
-    }
-
-    async fn reader(&self, db_id: Uuid) -> MultiDatabase {
-        self.logs.reader(db_id).await.unwrap()
-    }
-
-    /// The position `db_id`'s log has committed.
-    async fn committed(&self, db_id: Uuid) -> Lsn {
-        self.logs.committed(db_id).await.unwrap()
-    }
-
-    fn at(&self, micros: i64) {
-        self.time.store(micros, Ordering::SeqCst);
-        self.logs.log().lock().unwrap().set_time(micros);
-    }
-
-    /// Moves the clock to `micros` unless it already stands past it, so a write requested then lies within no lead.
-    fn reach(&self, micros: i64) {
-        self.at(micros.max(self.time.load(Ordering::SeqCst)));
-    }
-}
-
-const DATABASE: Uuid = Uuid::from_u128(0x123456789abcdef0123456789abcdef0);
-const CHILD: Uuid = Uuid::from_u128(0x223456789abcdef0123456789abcdef0);
 const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
 const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
-
-/// Collects each database the tests name, one at a time, as the events a deployment wires do.
-async fn collect_all(cell: &Cell) -> crate::Collected {
-    let mut collected = crate::Collected::default();
-    for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Collector::over(&cell.storage).collect_db(db).await.unwrap();
-        collected.deleted += pass.deleted;
-        collected.pending += pass.pending;
-    }
-    collected
-}
 
 #[tokio::test]
 async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
@@ -3562,8 +3360,6 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
         "once its lease ends node B reads the retired keyring afresh and refuses the unit");
 }
 
-const SIBLING: Uuid = Uuid::from_u128(0x623456789abcdef0123456789abcdef0);
-
 #[tokio::test]
 async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
     use crate::{ColdRoot, ForkCut, ForkRoot};
@@ -3875,8 +3671,6 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
     assert_eq!(writer.state().head, head, "nothing was appended without caps");
 }
 
-const OTHER: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
-
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_storage::ObjectKey> {
     let database_id: String = crate::head::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -4033,10 +3827,6 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     assert!(parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes()).is_none());
     assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
 }
-
-const LIMITS: rtdb_log::LogLimits = rtdb_log::LogLimits {
-    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_log::LogId(1),
-};
 
 /// A cell whose head register names no cell limits.
 fn unlimited() -> Cell {

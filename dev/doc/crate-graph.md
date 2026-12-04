@@ -395,6 +395,7 @@ Free items (fn, struct, enum, trait, type, const, static, union) in production l
 | `flight-sql::dst` | behind `dst`; `flight-sql` takes `db`, `logkeeper` and `maintenance` edges for it | 681 (783 with other `dst`/`testing` gates) |
 | `identity::fake` | `FakeAuthority` and `FakePort` behind `test-util` | 160 |
 | `db::test_support::LogCell` | behind `test-util` | 236 lines |
+| `db::test_support::Cell` | behind `test-util` | 220 lines |
 | `node::multi_serving::cell::TestCell` | behind `multi` and `testing` | 21 |
 | `types::TestLineageSecret`, `for_tests` constructors | behind `test-key` | 21 |
 | `simulation` | behind `dst` | 187 |
@@ -475,7 +476,8 @@ Open questions this mapping leaves for Phase 3:
 - Whether fork and restore are writer acts on one history (as mapped) or cell lifecycle.
 - Fixes 10 to 12, which decide whether `store` can be a leaf and whether admission is pure.
 - What moving the erasure modules into `rtdb-erasure` still needs, since the writer no longer depends on them and `adapter_erase` runs over the writer's public port (`EraseSite`, `erase_publication`, `committed_since`):
-  `Collector` reads `DomainStorage`'s private fields (`store`, `units`, `domain`, `options`, `families`, the witnesses, `masking_marks`) and some twenty `pub(crate)` writer items (`tags`, `lineage`, `disposed`, `unrooted`, `custody_due`, `root_registry`, `retirements`, `multi::roots`, `page_cache`, `head::database_id`), each of which has to become a public accessor first; and the erasure tests share the `multi::tests` harness, which has to sit behind `test-util` before they can leave with the code.
+  `Collector` reads `DomainStorage`'s private fields (`store`, `units`, `domain`, `options`, `families`, the witnesses, `masking_marks`) and some twenty `pub(crate)` writer items (`tags`, `lineage`, `disposed`, `unrooted`, `custody_due`, `root_registry`, `retirements`, `multi::roots`, `page_cache`, `head::database_id`), each of which has to become a public accessor first.
+  The Multi erasure tests share the in-memory `db::test_support::Cell` fixture through `test-util`.
 - Verification and bindings reference crate paths (`db` 554, `tx` 416, `index` 403, `multi` 364, `replication` 233); every move has to update them, and 166 references already name directories that no longer exist.
 
 ---
@@ -542,7 +544,7 @@ Today's crate graph, rebuilt from references, has no cycle.
   The writer asks for collection, erase jobs, custody key destroys and the successors its heads and job roots follow through `Collection`, a trait the writer's `DomainStorage` holds and the erasure band's `ByReachability` implements over a `Collector`; both live in `domain::collection`.
   `multi::reclaim` is the writer's: it finishes what the writer committed (a pending erase's ledger entry and receipt, the destroys its custody revocations owe), its callers are the writer's commit, pipeline and timed paths, and it asks the erasure band for the destroys through `Collection`.
   The predicate read bound (`PREDICATE_READ_BYTES`) is `multi::erase_predicate`'s, which resolves an ancestor's predicate at the writer's head, and the adapter erase reads it from below.
-  The `test-util` feature exposes the memory-backed `LogCell` through `db::test_support`.
+  The `test-util` feature exposes the memory-backed `LogCell` and the Multi test suite's `Cell` fixture through `db::test_support`.
 - Dissolving it into the existing band crates (`logkeeper`, `replication`, `reclaim`, `multi`, `simulation`) closes a 31-crate cycle, because those crates already sit below what `rtdb-db` depends on.
 
 ### 9.3 Stale references
