@@ -367,8 +367,10 @@ pub(super) fn check_record(tx: &ResolvedTransact, head: Cut) -> Result<()> {
                 _ => Vec::new(),
             }).collect::<BTreeSet<_>>();
             let effected = tx.effects.iter().filter(|effect| !effect.is_tally()).map(|effect| match effect {
-                Effect::Put { table, cells, .. } => cells.get("_id").and_then(|id| id.entity_id().ok())
-                    .map(|id| (table.clone(), id, true)).ok_or_else(invalid_record),
+                Effect::Put { table, cells, .. } => match cells.get("_id") {
+                    Some(Value::Binary(key)) => Ok((table.clone(), entity_id(key), true)),
+                    _ => Err(invalid_record()),
+                },
                 Effect::Delete { table, id, .. } => Ok((table.clone(), id.clone(), false)),
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
