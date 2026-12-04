@@ -129,6 +129,21 @@ impl LogCell {
         crate::LogEnded::checked(db_id, &current.head)
     }
 
+    /// Builds in this process every compaction `writer`'s root of `db_id` offers, and has `writer` accept each one, as a
+    /// writer's job loop does with no workers to dispatch to.
+    pub async fn compact_all(&self, db_id: Uuid, writer: &mut MultiDatabase) -> Result<()> {
+        use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+        let Some(root) = writer.job_root() else { return Ok(()) };
+        let worker = crate::domain::DomainJobs(&self.storage);
+        let cancellation = tokio_util::sync::CancellationToken::new();
+        for request in self.storage.compaction_requests(db_id, root).await? {
+            if let Some(built) = worker.build(&request, &cancellation).await? {
+                writer.accept_job(&request, JobReply::Built(built)).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Where `db` lives in this cell, as Logkeeper names it.
     pub fn parent_ref(&self, db: Uuid) -> rtdb_logkeeper::log::DbRef {
         db_ref(CellId::new("cell").expect("a valid cell name"), PoolId::new("pool").expect("a valid pool name"), DbId(db))
