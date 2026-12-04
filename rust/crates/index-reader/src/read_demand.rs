@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold::table_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index_meta::{Cut, Visibility};
-use rtdb_index_snapshot::ReadBasis;
+use rtdb_index::snapshot::ReadBasis;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, Result, rtdb_v1::{Basis, LabelScope}};
 

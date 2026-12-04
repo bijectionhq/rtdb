@@ -6,7 +6,7 @@
 //! [`need_reads`], and [`super::TransactState::resolve`] reports the misses as
 //! [`super::Resolved::NeedReads`] for the writer to prefetch and re-run.
 
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};

@@ -1,9 +1,9 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_index_inventory::CatalogTrie;
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use crate::{StoredEvent, StoredOperation};
-use rtdb_index_snapshot::{ReadBasis, hides_stored_event};
+use rtdb_index::snapshot::{ReadBasis, hides_stored_event};
 use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
 use rtdb_fold::table_catalog::Admission;
 use rtdb_index_meta::Cut;

@@ -7,7 +7,7 @@ use rtdb_index::io::ObjectPageStore;
 use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
 use rtdb_index::PartitionValue;
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index_inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index::artefact_contracts::{StagedDerived, StagingDirectory, stage_blocking};

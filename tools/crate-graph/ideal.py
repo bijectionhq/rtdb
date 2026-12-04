@@ -37,7 +37,6 @@ MAP = {
     'rtdb-index-meta': ('fold', 2, 'fold metadata and its sub-folds'),
     'rtdb-index-live': ('fold', 2, 'immutable live row batches, addresses and lineage'),
     'rtdb-index-reader': ('fold', 4, 'Persisted scan sources, file reads, prefetch and retained batch times.'),
-    'rtdb-index-snapshot': ('fold', 2, 'snapshot read custody and memo lifetimes'),
     'rtdb-index': ('fold', 2, 'catalog, fold meta, live index, snapshots'),
     'rtdb-plan': ('fold', 2, 'Logical plan, catalog vocabulary and funded cursor contracts.'),
     'rtdb-xtql': ('fold', 3, 'XTQL front end'),

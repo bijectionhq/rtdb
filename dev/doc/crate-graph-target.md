@@ -388,7 +388,7 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
-`rtdb-index-snapshot` owns the passive holds attached to a captured read and the monitor for snapshot-local memos.
+`rtdb-index::snapshot` owns the passive holds attached to a captured read and the monitor for snapshot-local memos.
 Delivery can retain the holds independently of the captured rows.
 
 `rtdb-fold::table_catalog` supplies the passive admission budget and owned reservations that bound unpublished writer bytes.
@@ -453,7 +453,7 @@ The composed head supplies the passive output-sketch reader, which uses the publ
 `rtdb-index-live` owns the passive transaction buffer and its single-writer staging state.
 The captured snapshot implements the transaction base port that supplies the initial cut, lineage, table presence and overlay composition.
 
-`rtdb-index-snapshot` owns captured read views over the passive trie inventory and live row segments.
+`rtdb-index::snapshot` owns captured read views over the passive trie inventory and live row segments.
 The snapshot cap and read admission share the fold's history-window refusal.
 
 `rtdb-index-reader` owns the passive file adapter and read sets that service point, range and retained batch-time lookups.

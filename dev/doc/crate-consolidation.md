@@ -46,7 +46,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `index-meta` | 3,967 | fold | fold metadata and its sub-folds | fold |
 | `index-pages` | 2,700 | fold | catalog images, paged table lives and admission | index |
 | `index-reader` | 2,307 | fold | Persisted scan sources, file reads, prefetch and retained batch times | query (scan adapter) |
-| `index-snapshot` | 573 | fold | snapshot read custody and memo lifetimes | fold |
+| `index-snapshot` | 573 | fold | snapshot read custody and memo lifetimes | index |
 | `index-store` | 3,240 | fold | ordered Store reads, bounds and derived writes | index (fold band) |
 | `index-writer` | 326 | fold | folded Store writer claims and fences | fold |
 | `plan` | 5,312 | fold | logical plan and catalog vocabulary | plan |

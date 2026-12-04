@@ -1,7 +1,7 @@
 use rtdb_index_meta::Cut;
 use rtdb_types::{Result, TableRef};
 
-use crate::Snapshot;
+use crate::snapshot::Snapshot;
 
 /// Supplies a captured head and loads the tables named by a read.
 #[async_trait::async_trait]

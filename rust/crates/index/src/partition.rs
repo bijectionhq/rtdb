@@ -7,7 +7,7 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
 use crate::{CatalogCut, head::HeadState};
-use rtdb_index_snapshot::{Snapshot, CatalogPublication};
+use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::pages::BoundedCatalog;
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_fold::search::ServingSearch;

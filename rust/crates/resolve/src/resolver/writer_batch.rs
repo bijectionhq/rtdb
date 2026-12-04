@@ -1,4 +1,4 @@
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use std::sync::Arc;
 
 use rtdb_index_live::TransactionBuffer;

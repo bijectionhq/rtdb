@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_format::data::StoredOperation;
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index::head::HeadState;
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_fold::table_catalog::Admission;

@@ -165,7 +165,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &Arc<BufferPool>, r
                 }
                 if event.system_from <= after_time || event.system_from > through_time { continue; }
                 let hidden = |event: &StoredEvent| {
-                    rtdb_index_snapshot::hides_stored_event(&erasures, table, event)
+                    rtdb_index::snapshot::hides_stored_event(&erasures, table, event)
                         || erased_from.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
                 };
                 let (stamped, change) = match &event.operation {

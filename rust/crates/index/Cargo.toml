@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-metrics.workspace = true
 tempfile.workspace = true
 store_filter = { package = "bijection-store-filter", path = "../../vendor/bijection-store-filter" }
 store.workspace = true
@@ -18,7 +19,6 @@ rtdb-index-inventory.workspace = true
 rtdb-index-meta.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
-rtdb-index-snapshot.workspace = true
 rtdb-index-live.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true

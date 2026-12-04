@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index::read::Read;
 use rtdb_fold::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};

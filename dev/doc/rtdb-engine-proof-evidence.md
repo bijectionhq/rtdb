@@ -173,7 +173,7 @@ The native regressions reject reversed predecessors and a wrong block in `with_s
 They check that moving an applied head out of the queue preserves the resolver basis and that captured readers cannot see staged data.
 A separate regression reads the predecessor's staged write and then the previous argument row's write within the current transaction.
 The proof takes one table's list of logical effects as input and assumes the segment and publication layers preserve that history.
-The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Native overlay tests](../../rust/crates/resolve/tests/resolution.rs) · [Snapshot construction](../../rust/crates/fold/src/snapshot.rs)
+The concrete Arrow segment representation, block turnover, and read-back fencing still need composition with those premises. [Lean model](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Native overlay tests](../../rust/crates/resolve/tests/resolution.rs) · [Snapshot construction](../../rust/crates/index/src/snapshot/snapshot.rs)
 
 ### Ordered apply produces the same leader and follower prefix
 

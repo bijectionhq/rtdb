@@ -33,7 +33,7 @@ struct SealedBasis {
 fn capture(view: &rtdb_query::SqlSnapshotView, include_empty: bool) -> Result<TimeBasis> {
     if let Some(basis) = &view.token_basis {
         for name in view.catalog.database_names() {
-            if view.catalog.database(name)?.partitions().iter().any(rtdb_index_snapshot::Snapshot::has_overlays) { return Err(overlaid()); }
+            if view.catalog.database(name)?.partitions().iter().any(rtdb_index::snapshot::Snapshot::has_overlays) { return Err(overlaid()); }
         }
         return Ok(basis.clone());
     }
@@ -83,7 +83,7 @@ mod tests {
     use super::*;
     use rtdb_index::PartitionState;
     use rtdb_index_live::TransactionBuffer;
-    use rtdb_index_snapshot::Snapshot;
+    use rtdb_index::snapshot::Snapshot;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, SqlSnapshotView};
     use rtdb_testkit::memory_store::MemoryStore;

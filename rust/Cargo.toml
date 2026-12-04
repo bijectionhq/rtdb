@@ -34,7 +34,6 @@ rtdb-keys = { path = "crates/keys" }
 rtdb-identity = { path = "crates/identity" }
 rtdb-index = { path = "crates/index" }
 rtdb-index-reader = { path = "crates/index-reader" }
-rtdb-index-snapshot = { path = "crates/index-snapshot" }
 rtdb-index-live = { path = "crates/index-live" }
 rtdb-index-meta = { path = "crates/index-meta" }
 rtdb-index-inventory = { path = "crates/index-inventory" }

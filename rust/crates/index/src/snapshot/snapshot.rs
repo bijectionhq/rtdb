@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::any::Any;
 
-use crate::hold::{ReadHolds, SnapshotMemos};
+use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 

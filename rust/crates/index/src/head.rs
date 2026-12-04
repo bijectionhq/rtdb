@@ -5,7 +5,7 @@ use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
-use rtdb_index_snapshot::Snapshot;
+use crate::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_index_live::LiveIndex;
 use rtdb_fold::table_catalog::TableCatalog;
@@ -336,7 +336,7 @@ impl HeadState {
 
 /// The live index without the rows at or below `hi`, once every table holding such rows has published them.
 #[async_trait::async_trait]
-impl rtdb_index_snapshot::ReadBasis for HeadState {
+impl crate::snapshot::ReadBasis for HeadState {
     fn snapshot(&self) -> &Snapshot { &self.snapshot }
     fn cut(&self) -> Cut { HeadState::cut(self) }
 

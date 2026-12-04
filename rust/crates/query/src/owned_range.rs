@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_fold::{
     FixedRangeEvidence, FixedRangeKey, OwnedChange, EntityRegion, FIXED_RANGE_MAX_GROUPS,
     FIXED_RANGE_MAX_IDS, OWNED_CHANGE_PAGE_GROUPS,

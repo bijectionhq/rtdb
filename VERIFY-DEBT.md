@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(session): session owns held placement retry state` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --tests` and `cargo test --locked -p rtdb-node --test native reopen`.
+- `refactor(index): own captured read snapshots` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-index --lib snapshot; cargo check --locked -p rtdb-session -p rtdb-query --tests.
 
 - `refactor(session): session waits for an applied SQL time` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-pgwire --tests` and `cargo test --locked -p rtdb-node --test native await`.
 - `refactor(index): own artefact build contracts` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-index --lib artefact; cargo check --locked -p rtdb-search -p rtdb-writer --tests.

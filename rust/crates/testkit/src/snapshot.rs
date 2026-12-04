@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_index::{HeadState, read::Read, read::read};
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index::pages::{BoundedCatalog, PageCache};
 use rtdb_index_meta::FoldMeta;
 

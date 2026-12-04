@@ -1423,7 +1423,7 @@ async fn source_metadata_expires_at_the_installed_cut_but_its_historical_outcome
     state.apply(&recovered.writes).unwrap();
     let mut resolver = TxResolver::new(Some(recovered.result.tx_key()), SourcePosition(10), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
 
-    let query = async |snapshot: rtdb_index_snapshot::Snapshot, text: &str| {
+    let query = async |snapshot: rtdb_index::snapshot::Snapshot, text: &str| {
         let snapshot = snapshot.with_system_time_cap(Some(Timestamp(100))).unwrap();
         let catalog = CatalogSnapshot::new("xtdb", [(
             "xtdb".into(), DatabaseSnapshot::new(vec![over_bare_snapshot(snapshot)], Arc::clone(&context.storage), rtdb_index_reader::open_source),

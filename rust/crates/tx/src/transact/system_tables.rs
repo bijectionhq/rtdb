@@ -1,7 +1,7 @@
 //! The `xt` catalog tables a decision writes as ordinary rows, in the same staged write as the
 //! change they describe. Queries read them like any table; nothing synthesises them at a cut.
 
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use std::collections::BTreeSet;
 
 use rtdb_index_live::TransactionBuffer;

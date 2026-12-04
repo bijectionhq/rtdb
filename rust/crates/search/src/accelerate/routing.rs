@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 
 use rtdb_types::object_keys::{ArtefactOwner, TrieKey};
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index_inventory::TrieCatalog;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{MemoryBudget, MemoryReservation, Result, TableRef, TemporalBounds};

@@ -7,7 +7,7 @@ use std::{
 use rtdb_columnar::MemoryBudget;
 use rtdb_index::PartitionState;
 use rtdb_index_live::TransactionBuffer;
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index_meta::Visibility;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, LabelFilter, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;

@@ -81,7 +81,6 @@ rust/crates/fold/src/writer_fence.rs	r-w9-retire-docs
 rust/crates/index-meta/**	r-w2-fold
 rust/crates/index-live/**	r-w4-query
 rust/crates/index-reader/**	r-w4-query
-rust/crates/index-snapshot/**	r-w4-query
 rust/crates/index/**	r-w5-compaction
 rust/crates/index/src/store/mod.rs	r-w9-retire-docs
 rust/crates/fold/src/store/**	r-w9-retire-docs
@@ -1264,6 +1263,6 @@ rust/crates/fold/src/trie_catalog.rs	r-w5-compaction
 rust/crates/fold/src/trie_membership.rs	r-w5-compaction
 rust/crates/fold/src/replayed_reset_epochs.rs	r-w5-compaction
 rust/crates/fold/src/tiered_publication.rs	r-w5-compaction
-rust/crates/fold/src/snapshot.rs	r-w4-query
+rust/crates/index/src/snapshot/snapshot.rs	r-w4-query
 rust/crates/keys/src/storage/root_registry.rs	r-w3-storage
 rust/crates/keys/src/storage/disposal.rs	r-w3-storage

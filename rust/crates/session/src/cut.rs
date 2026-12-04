@@ -1,6 +1,6 @@
 use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_meta::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};

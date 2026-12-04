@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_index_snapshot::ReadBasis;
+use rtdb_index::snapshot::ReadBasis;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
 use crate::{batch_time, first_batch_time_from};

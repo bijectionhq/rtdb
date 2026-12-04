@@ -31,7 +31,7 @@ use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
 use rtdb_index_inventory::{CatalogTrie, TrieState};
-use rtdb_index_snapshot::Snapshot;
+use rtdb_index::snapshot::Snapshot;
 use rtdb_index_live::{LiveTable, LocatedRows};
 use rtdb_index_live::{IndexBatch, RowSource};
 use rtdb_query_scan::{MAX_IID_DEPTH, file_iid_range, path_range, point_cancelled};

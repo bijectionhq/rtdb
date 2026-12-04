@@ -23,7 +23,7 @@ use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
 use crate::HeadState;
 use rtdb_index_live::TransactionBuffer;
-use rtdb_index_snapshot::Snapshot;
+use crate::snapshot::Snapshot;
 use rtdb_index_live::StagedWrite;
 use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
 use rtdb_fold::table_catalog::TableCatalog;
@@ -194,7 +194,7 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
 #[cfg(test)]
 mod tests {
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use rtdb_index_snapshot::hides_stored_event;
+    use crate::snapshot::hides_stored_event;
     use rtdb_types::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 

@@ -39,7 +39,6 @@ rtdb-expr.workspace = true
 rtdb-format.workspace = true
 rtdb-index.workspace = true
 rtdb-index-meta.workspace = true
-rtdb-index-snapshot.workspace = true
 rtdb-log.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
