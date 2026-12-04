@@ -6,7 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rtdb-base.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-store.workspace = true
@@ -47,5 +46,6 @@ store.workspace = true
 store_judge = { package = "bijection-store-judge", path = "../../vendor/bijection-store-judge" }
 
 [dev-dependencies]
+rtdb-base.workspace = true
 rtdb-testkit.workspace = true
 rtdb-trie.workspace = true
