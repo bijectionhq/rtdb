@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 
 use rtdb_plan::{Expr, QuerySettings, Schema, SettingValue, TemporalFilter};
@@ -6,9 +6,8 @@ use rtdb_types::{Result, TimeUnit, Value};
 use sqlparser::{ast, tokenizer::{Token, TokenWithSpan}};
 use sqlparser::ast::{Spanned, VisitMut};
 
-use crate::bind::Context;
-use crate::parse::{TemporalExtent, expression, sql_error, word};
-use crate::subquery::{ExpressionInput, ExpressionScope};
+use crate::bind::{Context, grammar_rejected};
+use crate::parse::{TemporalClause, TemporalExtent, expression, sql_error, word};
 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ParsedSettings {
@@ -60,7 +59,7 @@ impl ParsedSettings {
         })
     }
 
-    pub fn bind(&self, context: &mut Context<'_>) -> Result<(QuerySettings, Option<TemporalExtent>, Option<TemporalExtent>)> {
+    pub fn bind(&self, context: &mut Context<'_>) -> Result<(QuerySettings, TemporalDefaults)> {
         let mut settings = QuerySettings::default();
         let (mut valid, mut system) = (None, None);
         for entry in &self.entries {
@@ -76,7 +75,7 @@ impl ParsedSettings {
                 }),
             }
         }
-        Ok((settings, valid.cloned(), system.cloned()))
+        Ok((settings, TemporalDefaults { valid: valid.cloned(), system: system.cloned() }))
     }
 }
 
@@ -288,12 +287,91 @@ impl Context<'_> {
         }
         Ok(())
     }
+}
 
-    pub(crate) fn bind_extent(&mut self, extent: TemporalExtent) -> Result<TemporalFilter> {
-        let mut input = ExpressionInput::Scalar(ExpressionScope::TablePeriod);
-        let replacements = BTreeMap::new();
-        let mut bind = |expr| self.expr_bound(expr, &mut input, &replacements);
-        Ok(match &extent {
+#[derive(Default)]
+pub(crate) struct TemporalDefaults {
+    valid: Option<TemporalExtent>,
+    system: Option<TemporalExtent>,
+}
+
+pub(crate) struct TemporalSettings<'a> {
+    clauses: &'a [TemporalClause],
+    used: BTreeSet<usize>,
+    defaults: TemporalDefaults,
+}
+
+impl<'a> TemporalSettings<'a> {
+    pub(crate) fn new(clauses: &'a [TemporalClause]) -> Self {
+        Self { clauses, used: BTreeSet::new(), defaults: TemporalDefaults::default() }
+    }
+
+    pub(crate) fn set_defaults(&mut self, defaults: TemporalDefaults) {
+        self.defaults = defaults;
+    }
+
+    pub(crate) fn consume_cte_periods(&mut self, name: &ast::ObjectName) -> Result<bool> {
+        let end = name.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
+        let matched: Vec<_> = self.clauses.iter().enumerate()
+            .filter(|(_, clause)| Some(clause.owner_end) == end).map(|(index, _)| index).collect();
+        if matched.iter().any(|&index| self.clauses[index].portion || matches!(self.clauses[index].extent, TemporalExtent::FromTo(_, None))) {
+            return Err(grammar_rejected("A DML-only temporal period specification in a query"));
+        }
+        let has_periods = !matched.is_empty();
+        self.used.extend(matched);
+        Ok(has_periods)
+    }
+
+    pub(crate) fn check_unconsumed_temporal(&self) -> Result<()> {
+        if self.used.len() < self.clauses.len() {
+            return Err(grammar_rejected("A misplaced temporal period specification"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn table_periods(&mut self, table: &ast::ObjectName, allow_dml_forms: bool) -> Result<TablePeriods> {
+        let end = table.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
+        let mut clauses = Vec::new();
+        for (index, clause) in self.clauses.iter().enumerate() {
+            if Some(clause.owner_end) == end {
+                self.used.insert(index);
+                clauses.push(clause.clone());
+            }
+        }
+        let mut valid = self.defaults.valid.clone();
+        let mut system = self.defaults.system.clone();
+        let mut clamp = false;
+        for clause in clauses {
+            if !allow_dml_forms && clause.portion {
+                return Err(grammar_rejected("FOR PORTION OF in a query"));
+            }
+            if !allow_dml_forms && matches!(clause.extent, TemporalExtent::FromTo(_, None)) {
+                return Err(grammar_rejected("FOR ... FROM without TO in a query"));
+            }
+            if allow_dml_forms && clause.clamp {
+                return Err(grammar_rejected("FOR VALID_TIME ONLY in DML"));
+            }
+            if clause.system { system = Some(clause.extent); } else { valid = Some(clause.extent); clamp = clause.clamp; }
+        }
+        Ok(TablePeriods { valid, system, clamp })
+    }
+}
+
+pub(crate) struct TablePeriods {
+    valid: Option<TemporalExtent>,
+    system: Option<TemporalExtent>,
+    clamp: bool,
+}
+
+impl TablePeriods {
+    pub(crate) fn bind(self, mut bind: impl FnMut(&ast::Expr) -> Result<Expr>) -> Result<(TemporalFilter, TemporalFilter, bool)> {
+        let valid = self.valid.as_ref().map(|extent| Self::bind_extent(extent, &mut bind)).transpose()?.unwrap_or(TemporalFilter::Default);
+        let system = self.system.as_ref().map(|extent| Self::bind_extent(extent, &mut bind)).transpose()?.unwrap_or(TemporalFilter::Default);
+        Ok((valid, system, self.clamp))
+    }
+
+    fn bind_extent(extent: &TemporalExtent, mut bind: impl FnMut(&ast::Expr) -> Result<Expr>) -> Result<TemporalFilter> {
+        Ok(match extent {
             TemporalExtent::All => TemporalFilter::All,
             TemporalExtent::At(at) => TemporalFilter::At(bind(at)?),
             TemporalExtent::FromTo(from, to) => TemporalFilter::FromTo {

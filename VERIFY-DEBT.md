@@ -17,6 +17,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(sql): literal admission owns the syntax walk`: run `cargo check --locked -p rtdb-sql --tests`, `cargo test --locked -p rtdb-sql --test temporal_casts`, `cargo test --locked -p rtdb-sql --test interval_constructors` and `cargo test --locked -p rtdb-sql --test grammar_rejections`; vocabulary lint only.
+- `refactor(sql): temporal settings own the table periods`: run `cargo check --locked -p rtdb-sql --tests`, `cargo test --locked -p rtdb-sql --test query_settings`, `cargo test --locked -p rtdb-sql --test periods` and `cargo test --locked -p rtdb-sql --test patch_endpoints`; vocabulary lint only.
 - P5 typed handle order, half-open range membership, mixed-endpoint refusal, and mutation controls: run `cd verification/rtdb && lake build RTDB.Query.TypedRange`.
 - P3 placement identity, roll chains, and mutation controls: run `cd verification/rtdb && lake build RTDB.Serve.Placement`.
 - P1 per-file custody revocation and its three mutation controls: run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py catalog_publish`.

@@ -6,11 +6,12 @@ use rtdb_plan::*;
 use rtdb_types::{Anomaly, AnomalyKind, LogicalType, MemoryBudget, Result, ScalarType, TableRef, Value};
 use sqlparser::ast as ast;
 
-use crate::parse::{ParsedStatement, Syntax, TemporalClause, TemporalExtent};
+use crate::parse::{ParsedStatement, Syntax, TemporalClause};
 use crate::PrepareOptions;
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::expression::{ReplacementKey, Replacements};
-use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput};
+use crate::settings::TemporalSettings;
+use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HiddenColumn { ExplicitOnly, Internal }
@@ -78,7 +79,7 @@ pub(crate) struct Context<'a> {
     pub(crate) input: BindInput<'a>,
     pub(crate) literals: crate::literal_admission::LiteralAdmission<'a>,
     pub binder: Binder,
-    used_temporal: BTreeSet<usize>,
+    temporal: TemporalSettings<'a>,
     ctes: BTreeMap<String, Cte>,
     next_symbol: u64,
     next_rewrite_symbol: u64,
@@ -88,8 +89,6 @@ pub(crate) struct Context<'a> {
     pub(crate) next_parameter: usize,
     notices: Vec<SqlNotice>,
     diagnostics: Vec<PlanningDiagnostic>,
-    default_valid: Option<TemporalExtent>,
-    default_system: Option<TemporalExtent>,
 }
 
 #[derive(Clone)]
@@ -130,7 +129,7 @@ pub(crate) fn bind<'input>(
     let source = parsed.borrow().source();
     bind_using(parsed, catalog, options, forms, |context, statement, settings| {
         let statement = context.statement(statement).and_then(|statement| {
-            context.check_unconsumed_temporal()?;
+            context.temporal.check_unconsumed_temporal()?;
             Ok(statement)
         });
         Ok(PreparedStatement {
@@ -175,7 +174,7 @@ pub(crate) fn bind_static_document_source(
             }
             _ => return Ok(None),
         }.and_then(|mutation| {
-            if mutation.is_some() { context.check_unconsumed_temporal()?; }
+            if mutation.is_some() { context.temporal.check_unconsumed_temporal()?; }
             Ok(mutation)
         });
         context.check_bound(result)
@@ -229,9 +228,8 @@ fn bind_parsed<T>(
     let is_explain_plan = matches!(statement, Syntax::Standard(ast::Statement::Explain { analyze: false, .. }));
     let input = BindInput { forms, is_explain_plan, source: parsed.source.input, catalog, options, cast_timezone: Some(&options.default_timezone), temporal, inline_xtql: &parsed.inline_xtql, wildcard_renames, period_columns };
     let mut context = Context::new(input, next_parameter);
-    let (settings, valid, system) = settings.bind(&mut context)?;
-    context.default_valid = valid;
-    context.default_system = system;
+    let (settings, defaults) = settings.bind(&mut context)?;
+    context.temporal.set_defaults(defaults);
     context.literals.admit_statement_literals(statement)?;
     bind(&mut context, statement, settings)
 }
@@ -272,9 +270,8 @@ impl Catalog for TransactionCatalog<'_> {
 
 impl<'a> Context<'a> {
     fn new(input: BindInput<'a>, next_parameter: usize) -> Self {
-        Self { input, literals: crate::literal_admission::LiteralAdmission::new(input.temporal), binder: Binder::default(), used_temporal: BTreeSet::new(), ctes: BTreeMap::new(), next_symbol: 0, next_rewrite_symbol: 0,
-            hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), next_parameter, notices: Vec::new(), diagnostics: Vec::new(),
-            default_valid: None, default_system: None }
+        Self { input, literals: crate::literal_admission::LiteralAdmission::new(input.temporal), binder: Binder::default(), temporal: TemporalSettings::new(input.temporal), ctes: BTreeMap::new(), next_symbol: 0, next_rewrite_symbol: 0,
+            hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), next_parameter, notices: Vec::new(), diagnostics: Vec::new() }
     }
 }
 
@@ -1163,14 +1160,7 @@ impl Context<'_> {
                 if names.len() == 1 {
                     let cte_name = names[0].normalized();
                     if let Some(cte) = self.ctes.get(&cte_name).cloned() {
-                        let end = name.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
-                        let matched: Vec<_> = self.input.temporal.iter().enumerate()
-                            .filter(|(_, clause)| Some(clause.owner_end) == end).map(|(index, _)| index).collect();
-                        if !matched.is_empty() {
-                            if matched.iter().any(|&index| self.input.temporal[index].portion || matches!(self.input.temporal[index].extent, TemporalExtent::FromTo(_, None))) {
-                                return Err(grammar_rejected("A DML-only temporal period specification in a query"));
-                            }
-                            self.used_temporal.extend(matched);
+                        if self.temporal.consume_cte_periods(name)? {
                             use rtdb_types::transit_value::{TransitValue, to_json_value};
                             let diagnostic = PlanningDiagnostic::new(format!("Period specifications not allowed on CTE reference: {cte_name}"))
                                 .with_detail("table-name", to_json_value(&TransitValue::Symbol(cte_name.clone()))?);
@@ -1533,40 +1523,11 @@ impl Context<'_> {
         Ok(Arc::new(Relation::scan(scan)?))
     }
 
-    fn check_unconsumed_temporal(&self) -> Result<()> {
-        if self.used_temporal.len() < self.input.temporal.len() {
-            return Err(grammar_rejected("A misplaced temporal period specification"));
-        }
-        Ok(())
-    }
-
     fn temporal_filters(&mut self, table: &ast::ObjectName, allow_dml_forms: bool) -> Result<(TemporalFilter, TemporalFilter, bool)> {
-        let end = table.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
-        let mut clauses = Vec::new();
-        for (index, clause) in self.input.temporal.iter().enumerate() {
-            if Some(clause.owner_end) == end {
-                self.used_temporal.insert(index);
-                clauses.push(clause.clone());
-            }
-        }
-        let mut valid = self.default_valid.clone();
-        let mut system = self.default_system.clone();
-        let mut clamp = false;
-        for clause in clauses {
-            if !allow_dml_forms && clause.portion {
-                return Err(grammar_rejected("FOR PORTION OF in a query"));
-            }
-            if !allow_dml_forms && matches!(clause.extent, TemporalExtent::FromTo(_, None)) {
-                return Err(grammar_rejected("FOR ... FROM without TO in a query"));
-            }
-            if allow_dml_forms && clause.clamp {
-                return Err(grammar_rejected("FOR VALID_TIME ONLY in DML"));
-            }
-            if clause.system { system = Some(clause.extent); } else { valid = Some(clause.extent); clamp = clause.clamp; }
-        }
-        let valid = valid.map(|extent| self.bind_extent(extent)).transpose()?.unwrap_or(TemporalFilter::Default);
-        let system = system.map(|extent| self.bind_extent(extent)).transpose()?.unwrap_or(TemporalFilter::Default);
-        Ok((valid, system, clamp))
+        let periods = self.temporal.table_periods(table, allow_dml_forms)?;
+        let mut input = ExpressionInput::Scalar(ExpressionScope::TablePeriod);
+        let replacements = BTreeMap::new();
+        periods.bind(|expr| self.expr_bound(expr, &mut input, &replacements))
     }
 
     fn target(&self, name: &ast::ObjectName) -> Result<QualifiedTable> {
