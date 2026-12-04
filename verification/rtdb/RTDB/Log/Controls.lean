@@ -56,14 +56,15 @@ theorem discarding_a_higher_claim_breaks_claim_opens_term :
   have claim := opens ⟨1, .voided⟩ 2 (by decide)
   contradiction
 
-theorem bypassing_fencing_after_a_claim_can_acknowledge_an_old_record :
+theorem bypassing_fencing_breaks_ack_survives_claim :
     ¬ (∀ (fence : TermFence) (term oldTerm sequence : Nat) (intervening : List (Record Unit)),
       fence.highest < term → oldTerm < term →
       let opened := (fence.admit (.sequenced term 0 ())).1
       let current := foldFence opened intervening
-      (admitWithoutStaleFence current (.sequenced oldTerm sequence ())).2 ≠ .apply) := by
+      (admitWithoutStaleFence current (.sequenced oldTerm sequence ())).2 = .fenced) := by
   intro fenced
-  exact fenced TermFence.initial 2 1 1 [.barrier 3] (by decide) (by decide) (by decide)
+  have late := fenced TermFence.initial 2 1 1 [.barrier 3] (by decide) (by decide)
+  contradiction
 
 def admitBarrierAsClaim (fence : TermFence) (seen : Nat) : TermFence × Verdict :=
   fence.admit (.sequenced seen 0 ())
