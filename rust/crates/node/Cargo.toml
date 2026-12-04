@@ -39,7 +39,6 @@ rtdb-keys.workspace = true
 rtdb-index.workspace = true
 rtdb-index-io.workspace = true
 rtdb-ordered-index.workspace = true
-rtdb-temporal.workspace = true
 rtdb-plan.workspace = true
 rtdb-sql.workspace = true
 rtdb-expr.workspace = true

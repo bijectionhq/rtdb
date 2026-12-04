@@ -8,7 +8,7 @@ use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};
 use rtdb_index_meta::{FoldMeta, Cut};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_session::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyContributors, Feed, StoreTouches, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, append_change_rows};
+use rtdb_session::{AdapterReader, ChangePage, Changes, CustodyContributors, Feed, StoreTouches, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, batch_store_touches, read_applied_batches};
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};
 use rtdb_index_reader::{ReadKey, ReadSet};
@@ -18,12 +18,13 @@ use rtdb_index_meta::CustodyGroupId;
 pub use rtdb_log::LogId;
 pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
+    Anomaly, Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{At, Basis, Claim, ClaimScope, Layer},
 };
 use tokio_util::sync::CancellationToken;
 
-pub(crate) mod batches;
+#[cfg(test)]
+mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
 #[cfg(test)]
@@ -60,94 +61,6 @@ pub struct QueryView {
     /// Set where the cut may hold custody-sealed rows: the query context opens them as it scans.
     pub custody_scan: Option<CustodyScan>,
     pub key_generation: Option<u64>,
-}
-
-/// The head a change feed reads its batches above `floor` from, and reads their before images against.
-pub(crate) struct ChangeSource<'a> {
-    pub head: &'a HeadState,
-    pub storage: &'a Arc<BufferPool>,
-    pub memory: &'a Arc<MemoryBudget>,
-    pub floor: u64,
-    pub generation: Option<u64>,
-}
-
-impl ChangeSource<'_> {
-    fn through(&self) -> u64 { self.head.cut().basis.position() }
-
-    async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<batches::AppliedBatch>> {
-        batches::read(self.head, self.storage, self.memory, tables, after, upper).await
-    }
-}
-
-/// The bytes one change group may prefetch for its before images.
-pub(crate) const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
-
-pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
-    let database_id = source.head.cut().basis.database_id();
-    let position = |basis: Basis| {
-        if basis.database_id() != database_id {
-            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
-        }
-        Ok(basis.position())
-    };
-    if request.limit == 0 {
-        return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
-    }
-    let after = request.after.map(position).transpose()?.unwrap_or(0);
-    if after < source.floor {
-        return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The changes cursor is below the retained floor"));
-    }
-    let until = request.until.map(position).transpose()?;
-    if until.is_some_and(|until| until < after) {
-        return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
-    }
-    let head = source.through();
-    if after > head {
-        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
-    }
-    let bound = source.head.meta.lineage().feed_bound(after, until.unwrap_or(u64::MAX).min(head))?;
-    let upper = bound.through;
-    let descending = request.order == ChangeOrder::Descending;
-    let applied = source.batches(&request.tables, after, upper).await?;
-    let order: Box<dyn Iterator<Item = &batches::AppliedBatch> + Send> = if descending {
-        Box::new(applied.iter().rev())
-    } else {
-        Box::new(applied.iter())
-    };
-    let mut page = Vec::new();
-    let mut next = None;
-    for batch in order {
-        let writes = &batch.writes;
-        if page.len() == request.limit {
-            next = Some(batch.cut.basis.position());
-            break;
-        }
-        let before = point_histories(
-            source.head, source.storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
-            CHANGE_IMAGE_READ_BYTES,
-        ).await?;
-        let mut rows = Vec::new();
-        for write in writes {
-            let previous = before.point(&write.table, write.event.iid)?;
-            append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
-        }
-        page.push(ChangeGroup { cut: batch.cut, rows });
-    }
-    let through = match (descending, next, page.last()) {
-        (true, Some(next), _) => next,
-        (false, Some(_), Some(group)) => group.cut.basis.position(),
-        (true, None, _) => after,
-        _ => upper.max(after),
-    };
-    Ok(ChangePage {
-        restored: bound.restored,
-        scoped_custody: None,
-        groups: page,
-        through: Basis::new(database_id, through),
-        complete: next.is_none() && until.is_none_or(|until| until <= head),
-        custody_groups: BTreeSet::new(),
-        key_generation: source.generation,
-    })
 }
 
 /// A scope that names the whole database, the only read scope since in-database branches retired.
@@ -563,9 +476,9 @@ pub(crate) async fn store_touches(
     } else {
         rtdb_index_meta::FeedBound { restored: None, through: through.position(), stop: None }
     };
-    let batches = batches::read(head, storage, memory, &store, after.position(), bound.through).await?;
+    let batches = read_applied_batches(head, storage, memory, &store, after.position(), bound.through).await?;
     Ok(StoreTouches {
-        index: batches::store_touches(&batches),
+        index: batch_store_touches(&batches),
         through: Basis::new(through.database_id(), bound.through),
         restored: bound.restored,
     })
@@ -587,21 +500,13 @@ pub(crate) async fn changed_store_keys(
     } else {
         changes
     };
-    let batches = batches::read(head, storage, memory, &store, changes.after.position(), bound.through).await?;
+    let batches = read_applied_batches(head, storage, memory, &store, changes.after.position(), bound.through).await?;
     let groups = batches.iter().map(|batch| (batch.cut.basis, batch.writes.len(), batch.store_keys()));
     let page = changes.page(floor, through, Basis::new(through.database_id(), bound.through), groups)?;
     Ok(StoreChangedKeys { restored: bound.restored, ..page })
 }
 
 /// Every version of the given entities visible at `at`, newest first per entity.
-pub(crate) async fn point_histories(
-    head: &HeadState, storage: &Arc<BufferPool>, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>,
-    bytes: u64,
-) -> Result<ReadSet> {
-    let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
-    rtdb_index_reader::read_with_limit(head, storage, &keys, at, bytes).await
-}
-
 pub(crate) fn require_unlabelled_store(meta: &FoldMeta) -> Result<()> {
     if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));

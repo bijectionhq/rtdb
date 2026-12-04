@@ -12,7 +12,7 @@ restore = src("rust/crates/db/src/multi/restore.rs")
 assert "self.append_control(tenure, Record::Restored" in restore and "Erases are never undone" in restore
 assert "Record::Restored { .. } => true" in src("rust/crates/db/src/journal.rs")
 assert "rtdb/feed-restored" in src("rust/crates/index/src/fold_meta/restore.rs")
-assert "restore_within(after, upper)" in src("rust/crates/node/src/serving/batches.rs")
+assert "restore_within(after, upper)" in src("rust/crates/session/src/feed_batches.rs")
 assert "restored: restored.take()" in src("rust/crates/node/src/serving/visibility.rs")
 assert ".restored" not in src("rust/crates/flight-sql/src/v1/changes.rs")
 print("Checked the Restored append, masking classification, native continuation path and the pending Flight marker projection")'` (.): exit 0

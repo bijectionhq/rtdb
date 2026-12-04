@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 
 use async_trait::async_trait;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges};
-use rtdb_session::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
+use rtdb_session::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
@@ -28,7 +28,7 @@ use crate::serving::{
     CustodyScan, QueryHead, QueryView, ROW_VISIBILITY,
     Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
-    change_page, claim_scope, require_unlabelled_store,
+    claim_scope, require_unlabelled_store,
 };
 use rtdb_session::cut::{self, QuerySource};
 
@@ -546,8 +546,8 @@ impl MultiServing {
     }
 
     /// Flushed files keep every batch, so a change feed reads from position zero.
-    fn change_source<'a>(&'a self, head: &'a HeadState) -> crate::serving::ChangeSource<'a> {
-        crate::serving::ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None }
+    fn change_source<'a>(&'a self, head: &'a HeadState) -> ChangeSource<'a> {
+        ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None }
     }
 
     async fn coalesced_head(&self) -> Result<Arc<HeadState>> {

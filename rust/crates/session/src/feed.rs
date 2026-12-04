@@ -4,9 +4,13 @@ use async_trait::async_trait;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index_meta::{CustodyGroupId, Cut, RestoreMark};
 use rtdb_log::AppliedWatch;
+use rtdb_index::head::HeadState;
+use rtdb_index_reader::{ReadKey, ReadSet};
+use rtdb_keys::storage::cache::BufferPool;
+use crate::feed_batches::{AppliedBatch, read_applied_batches};
 use rtdb_query::QueryContext;
 use rtdb_tx::transact::workload;
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -213,4 +217,100 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     assert_eq!(rows[1].valid, Some(Interval::new(Timestamp(0), Timestamp(4)).unwrap()));
     assert!(rows[2].kind == ChangeKind::Opened);
     assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
+}
+
+/// The head a change feed reads its batches above `floor` from, and reads their before images against.
+pub struct ChangeSource<'a> {
+    pub head: &'a HeadState,
+    pub storage: &'a Arc<BufferPool>,
+    pub memory: &'a Arc<MemoryBudget>,
+    pub floor: u64,
+    pub generation: Option<u64>,
+}
+
+impl ChangeSource<'_> {
+    fn through(&self) -> u64 { self.head.cut().basis.position() }
+
+    pub async fn batches(&self, tables: &BTreeSet<TableRef>, after: u64, upper: u64) -> Result<Vec<AppliedBatch>> {
+        read_applied_batches(self.head, self.storage, self.memory, tables, after, upper).await
+    }
+}
+
+/// The bytes one change group may prefetch for its before images.
+pub const CHANGE_IMAGE_READ_BYTES: u64 = 8 << 20;
+
+pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<ChangePage> {
+    let database_id = source.head.cut().basis.database_id();
+    let position = |basis: Basis| {
+        if basis.database_id() != database_id {
+            return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
+        }
+        Ok(basis.position())
+    };
+    if request.limit == 0 {
+        return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
+    }
+    let after = request.after.map(position).transpose()?.unwrap_or(0);
+    if after < source.floor {
+        return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The changes cursor is below the retained floor"));
+    }
+    let until = request.until.map(position).transpose()?;
+    if until.is_some_and(|until| until < after) {
+        return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
+    }
+    let head = source.through();
+    if after > head {
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
+    }
+    let bound = source.head.meta.lineage().feed_bound(after, until.unwrap_or(u64::MAX).min(head))?;
+    let upper = bound.through;
+    let descending = request.order == ChangeOrder::Descending;
+    let applied = source.batches(&request.tables, after, upper).await?;
+    let order: Box<dyn Iterator<Item = &AppliedBatch> + Send> = if descending {
+        Box::new(applied.iter().rev())
+    } else {
+        Box::new(applied.iter())
+    };
+    let mut page = Vec::new();
+    let mut next = None;
+    for batch in order {
+        let writes = &batch.writes;
+        if page.len() == request.limit {
+            next = Some(batch.cut.basis.position());
+            break;
+        }
+        let before = point_histories(
+            source.head, source.storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+            CHANGE_IMAGE_READ_BYTES,
+        ).await?;
+        let mut rows = Vec::new();
+        for write in writes {
+            let previous = before.point(&write.table, write.event.iid)?;
+            append_change_rows(&mut rows, &write.table, &write.id, &write.event, previous, request.images)?;
+        }
+        page.push(ChangeGroup { cut: batch.cut, rows });
+    }
+    let through = match (descending, next, page.last()) {
+        (true, Some(next), _) => next,
+        (false, Some(_), Some(group)) => group.cut.basis.position(),
+        (true, None, _) => after,
+        _ => upper.max(after),
+    };
+    Ok(ChangePage {
+        restored: bound.restored,
+        scoped_custody: None,
+        groups: page,
+        through: Basis::new(database_id, through),
+        complete: next.is_none() && until.is_none_or(|until| until <= head),
+        custody_groups: BTreeSet::new(),
+        key_generation: source.generation,
+    })
+}
+
+pub async fn point_histories(
+    head: &HeadState, storage: &Arc<BufferPool>, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>,
+    bytes: u64,
+) -> Result<ReadSet> {
+    let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
+    rtdb_index_reader::read_with_limit(head, storage, &keys, at, bytes).await
 }

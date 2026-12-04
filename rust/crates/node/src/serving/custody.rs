@@ -19,7 +19,7 @@ use rtdb_format::protected_row::CustodyPayload;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::ChangePage;
+use rtdb_session::{ChangePage, point_histories};
 
 use super::Custody;
 
@@ -36,7 +36,7 @@ async fn custody_target_row(
     let unavailable = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-target", "The placed protected row is unavailable");
     let table = head.snapshot.table_catalog().table_of(occurrence.target.table).cloned().ok_or_else(unavailable)?;
     let iid = occurrence.target.iid;
-    let reads = super::point_histories(head, storage, head.cut(), [(table.clone(), iid)], TARGET_READ_BYTES).await?;
+    let reads = point_histories(head, storage, head.cut(), [(table.clone(), iid)], TARGET_READ_BYTES).await?;
     let id = reads.point(&table, iid)?.iter()
         .find(|row| occurrence.matches_row(group, row))
         .and_then(|row| match &row.operation {
@@ -490,8 +490,7 @@ mod tests {
 
         #[tokio::test]
         async fn a_change_feed_read_without_opening_omits_a_revoked_groups_rows() {
-            use crate::serving::{ChangeSource, change_page};
-            use rtdb_session::{ChangeImages, ChangeOrder, Changes};
+            use rtdb_session::{ChangeImages, ChangeOrder, ChangeSource, Changes, change_page};
             let (head, _vault, storage, _) = sealed().await;
             let mut state = TransactState::new(head, MemoryBudget::new(1 << 27));
             let inventory_sha256 = state.head().meta.custody_inventory(GROUP).unwrap().sha256;

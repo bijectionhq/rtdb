@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/node/src/serving/batches.rs"
+        "rust/crates/session/src/feed_batches.rs"
       ],
       "require": {
         "the selected bounded head caps the range and supplies the read for the named tables": "(?s)async fn read\\b.*?let current = head\\.cut\\(\\);.*?upper\\.min\\(current\\.basis\\.position\\(\\)\\).*?let scanned = rtdb_session::cut::Reads::Tables\\(tables\\.clone\\(\\)\\);.*?rtdb_session::cut::read\\(head, current, &scanned\\)\\.await\\?",

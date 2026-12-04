@@ -7,8 +7,11 @@ pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRa
 mod adapter_changes;
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, read_adapter_changes};
 
+mod feed_batches;
+pub use feed_batches::{AppliedBatch, BatchWrite, batch_store_touches, read_applied_batches};
+
 mod feed;
-pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, append_change_rows};
+pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, point_histories};
 
 pub mod auth;
 mod open_write;

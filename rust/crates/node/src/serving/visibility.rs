@@ -12,7 +12,7 @@ use rtdb_types::{Anomaly, MemoryBudget, TableRef, rtdb_v1::LabelScope};
 use rtdb_index_reader::{projected, source_cut, visible_to_labels};
 
 use super::*;
-use rtdb_session::cut::QuerySource;
+use rtdb_session::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangeSource, append_change_rows, cut::QuerySource, point_histories};
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
@@ -154,7 +154,7 @@ impl ServingScope {
             let projected = projected(head, storage, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = &batch.writes;
-            let before = super::point_histories(
+            let before = point_histories(
                 head, storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
                 CHANGE_IMAGE_READ_BYTES,
             ).await?;
@@ -211,7 +211,7 @@ async fn scoped_hold_publication(
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref()) else {
         return Ok(None);
     };
-    let reads = super::point_histories(head, storage, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
+    let reads = point_histories(head, storage, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
     Ok(hold.publication_version(reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
 }
 
