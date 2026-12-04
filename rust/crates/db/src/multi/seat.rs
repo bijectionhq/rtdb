@@ -176,6 +176,7 @@ impl MultiDatabase {
             witnessed: Arc::clone(&self.witnessed),
         });
         self.seat = Seating::Seated(WriterSeat { db: won.db, version: won.version, opened });
+        self.keepers.seat(crate::signed_time::KeeperWitness::new(Arc::clone(&won.log), won.db));
         if self.fresh.as_ref().is_none_or(|probe| probe.db() != won.db) {
             self.fresh = Some(super::FreshProbe::new(Arc::clone(&won.log), won.db));
         }

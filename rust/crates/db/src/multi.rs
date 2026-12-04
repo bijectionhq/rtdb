@@ -371,7 +371,9 @@ pub struct MultiDatabase {
     decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
     /// The interval the keepers witnessed at this residence's newest append, which its seat takes.
     witnessed: Arc<crate::WitnessedTime>,
-    /// What timed and funded writes are decided on: `witnessed`, unless the options replace it.
+    /// Bound to the log each seating installs.
+    keepers: Arc<crate::signed_time::SeatedKeeperWitness>,
+    /// What timed and funded writes are decided on: `keepers`, unless the options replace it.
     time_witnesses: Arc<dyn crate::WitnessSource>,
     row_custody: bool,
     catalogs: Catalogs,
@@ -429,7 +431,8 @@ impl MultiDatabase {
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
         let witnessed = Arc::new(crate::WitnessedTime::default());
-        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&witnessed) as Arc<dyn crate::WitnessSource>);
+        let keepers = Arc::new(crate::signed_time::SeatedKeeperWitness::default());
+        let time_witnesses = options.time_witnesses.clone().unwrap_or_else(|| Arc::clone(&keepers) as Arc<dyn crate::WitnessSource>);
         let decision_clock = Arc::new(rtdb_tx::WitnessDecisionClock::new(Arc::clone(&time_witnesses), *options.database.as_bytes()));
         Ok(Self {
             stream,
@@ -444,6 +447,7 @@ impl MultiDatabase {
             tokens,
             decision_clock,
             witnessed,
+            keepers,
             time_witnesses,
             row_custody: false,
             catalogs,

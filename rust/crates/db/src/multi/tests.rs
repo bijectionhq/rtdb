@@ -308,6 +308,22 @@ async fn a_skewed_node_clock_does_not_expire_a_hold_early() {
 }
 
 #[tokio::test]
+async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appends_witness() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "witnessed")).await.unwrap();
+    assert!(writer.witnessed.latest().is_some_and(|append| append.lo < 5_000));
+
+    cell.logs.log().set_time(5_000);
+    let signed = crate::signed_time::fresh(writer.keepers.as_ref()).await.unwrap();
+    assert_eq!((signed.lower, signed.upper), (Timestamp(5_000), Timestamp(5_000)));
+
+    let reader = cell.reader(DATABASE).await;
+    assert!(crate::signed_time::fresh(reader.keepers.as_ref()).await.is_err(), "an unseated residence has no keepers to ask");
+}
+
+#[tokio::test]
 async fn park_leaves_no_live_rows_and_a_successor_opens_from_the_parked_root() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

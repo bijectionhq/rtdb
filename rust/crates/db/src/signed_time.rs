@@ -6,10 +6,9 @@ use rtdb_types::{Anomaly, Result, Timestamp};
 pub use rtdb_tx::{ChallengeWitnesses as WitnessSource, WitnessedInterval as SignedTime};
 
 /// The interval the keepers witnessed at one database's newest append: the least and greatest of its acking quorum's
-/// clocks. It decides every timed and funded write of the database, at no round trip beyond the appends themselves.
+/// clocks. It answers no challenge: a fresh judgement asks a [`KeeperWitness`].
 ///
-/// `lower` is a lower bound on now whatever the append's age, so an "after T" action needs `lower >= T`. A "before T"
-/// write is decided by the `hi` of its own append. Every append's witness is folded, named by the last position it
+/// A "before T" write is decided by the `hi` of its own append. Every append's witness is folded, named by the last position it
 /// committed, into the header of the writer's next committed entry, so replay finds the very witness a write was
 /// decided on, whatever else was appended in between.
 #[derive(Default)]
@@ -84,19 +83,9 @@ impl WitnessedTime {
     }
 }
 
-/// A witnessed interval answers any challenge: the witness is taken before the append that produced it returns, so it
-/// is never older than the newest append that returned before the caller asked.
-#[async_trait::async_trait]
-impl WitnessSource for WitnessedTime {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
-        let witness = self.latest().ok_or_else(|| Anomaly::new(rtdb_types::AnomalyCategory::Unavailable,
-            "rtdb.clock/unwitnessed", "No keeper-witnessed interval is available to decide a timed or funded write"))?;
-        Ok(SignedTime { challenge, lower: Timestamp(witness.lo), upper: Timestamp(witness.hi) })
-    }
-}
-
 /// Keeper-witnessed time for one log, asked anew on every challenge (CONTRACT §2): `Log::witness` signed over the
 /// challenge by keepers in a quorum of zones, checked by `Witnessed::check`.
+#[derive(Clone)]
 pub struct KeeperWitness {
     log: std::sync::Arc<dyn Log>,
     db: DbId,
@@ -114,6 +103,25 @@ impl WitnessSource for KeeperWitness {
         let witnessed = self.log.witness(challenge).await.map_err(unwitnessed)?;
         let time = witnessed.check(&self.log.db_ref(self.db).cell, &challenge, self.log.verifier()).map_err(unwitnessed)?;
         Ok(SignedTime { challenge, lower: Timestamp(time.lo), upper: Timestamp(time.hi) })
+    }
+}
+
+/// A residence's [`KeeperWitness`], once it is seated on a log: before then it refuses every challenge.
+#[derive(Default)]
+pub(crate) struct SeatedKeeperWitness(std::sync::RwLock<Option<KeeperWitness>>);
+
+impl SeatedKeeperWitness {
+    pub(crate) fn seat(&self, keepers: KeeperWitness) {
+        *self.0.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(keepers);
+    }
+}
+
+#[async_trait::async_trait]
+impl WitnessSource for SeatedKeeperWitness {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+        let keepers = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+            .ok_or_else(|| unwitnessed("no seat"))?;
+        keepers.time_witness(challenge).await
     }
 }
 
