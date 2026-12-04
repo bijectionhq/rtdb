@@ -9,7 +9,9 @@ Lines are as of the commit that adds this file.
 
 ## How pacing reads the clock
 
-Pacing, and the monotonic half of a lease, read the runtime's clock, written out as `tokio::time::Instant::now`.
+The runtime's clock drives pacing and the monotonic half of a lease.
+The host clock port supplies it to the log, storage and adapter feed.
+The process implementation samples `tokio::time::Instant::now`.
 Tests pause and advance it (`#[tokio::test(start_paused = true)]`, `tokio::time::advance`) and so does the simulator, so it is the injected clock for pacing.
 `purity.py` counts it as its own category, runtime clock (pacing), with its own allowlist, `tools/crate-graph/runtime-clock.allow`, under the same ratchet: counts only fall, and a new read fails `purity.py --check` until it is recorded there and in the table below.
 Certificate validity reads `rtdb_identity::Clock`, which the process root sets to `SystemClock` and the simulator replaces.
@@ -27,7 +29,7 @@ Status:
 
 - **runtime clock**: now reads `tokio::time::Instant::now`, counted in `runtime-clock.allow`.
   A lease's monotonic half reads it too, and its `Instant` is a `tokio::time::Instant` through `query`, `index`, `pgwire`, `node` and `flight-sql`; a paused clock expires it.
-- **injected**: now reads an injected `rtdb_identity::Clock`.
+- **injected**: now reads a clock from its caller.
 - **kept**: still read, and still in `purity.allow`.
 
 | Site | Read | Kind | Why | Status |
@@ -35,6 +37,7 @@ Status:
 | `db/src/multi/store_hold.rs:448` | `Instant::now` | lease | Carries the hold's remaining allowance to the transport; the keepers' `upper` decided the allowance (`expires_at - upper`) and that it is above zero. | runtime clock |
 | `db/src/multi/store_hold.rs:449` | `SystemTime::now` | lease | The wall half of the same `DeliveryDeadline`, relayed to the gateway; it can only end delivery earlier. | kept: the runtime has no wall clock |
 | `db/src/multi/timed_store.rs:125` | `tokio::time::Instant::now` | pacing | Bounds the wait for the Kernel's authorization; every admission is judged again by `admit_timed` on a fresh witness. | runtime clock |
+| `adapter/src/feed/selected.rs` | `HostClock::runtime_now` | pacing | Caps a Changes exchange's wait for the next covered page. | injected runtime clock |
 | `log/src/signed_time.rs:49` | `Instant::now` | pacing | When a witness started waiting unfolded, so the writer appends a `Beacon` (`beacon_due`). | injected runtime clock |
 | Directory register callers | `Clock::unix_millis` | pacing | Members, keeper hints and retry records use Unix millisecond deadlines. | injected in the callers |
 | `log/src/seat_writer.rs` (`Stand::seated`) | `Instant::now` | pacing | When a segment's writer was seated or rolled in place, so the writer reseals one `roll_lead` before its lifetime (`needs_reseal`); lateness is judged by witness (ER-11). | injected runtime clock |

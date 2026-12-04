@@ -674,6 +674,8 @@ struct AdmittedChanges {
 
 #[async_trait::async_trait]
 impl ChangesBackend for AdmittedChanges {
+    fn clock(&self) -> &dyn rtdb_types::HostClock { &rtdb_metrics::ProcessClock }
+
     async fn changes(&self, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
         self.call.bound_scope().await?;
         self.route.changes(&self.call, request, wait).await

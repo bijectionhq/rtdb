@@ -323,6 +323,8 @@ pub trait Backend: SubmitBackend + EraseBackend + HoldBackend + HandoffBackend +
 /// The selected change feed on one authenticated database route.
 #[async_trait::async_trait]
 pub trait ChangesBackend: Send + Sync + 'static {
+    fn clock(&self) -> &dyn rtdb_types::HostClock;
+
     /// Poll one authorized snapshot with the selected-feed kernel.
     /// A cursor before a restore's cap pages through the cap and no further; a cursor in `[cap, at)` returns its
     /// marker and never a page. `rtdb_index::fold_meta::Lineage::feed_restore` decides which over the snapshot's fold.
@@ -725,6 +727,7 @@ async fn changes(
         Ok(()) => {
             poll_changes(
                 wait,
+                backend.clock(),
                 |wait| backend.changes(&request, wait),
                 |observed| backend.wait_for_changes(&request, observed),
             )

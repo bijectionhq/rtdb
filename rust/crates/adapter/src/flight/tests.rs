@@ -226,6 +226,8 @@ impl Backend for TestBackend {
 
 #[async_trait::async_trait]
 impl ChangesBackend for TestBackend {
+    fn clock(&self) -> &dyn rtdb_types::HostClock { &crate::TestClock }
+
     async fn changes(
         &self,
         request: &proto::ChangesRequest,

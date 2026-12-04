@@ -1,11 +1,11 @@
-"""purity.py: effects in the crates IDEAL §13 wants pure, and the node's clock in the kernel crates.
+"""purity.py: effects in the crates IDEAL §13 wants pure, and clock reads in the kernel and adapter crates.
 
 usage: purity.py [--meta META] [--allow PATH] [--pacing-allow PATH] (--print | --write | --write-moves | --check)
 
 purity  In the PURE crates (the base, value and compatibility primitives, columnar, format and trie, the fold, plan,
         expr, sql, xtql, query and the side indexes), production code may not reach the runtime, the file system,
         the network, the clock, a sleep, a thread, the environment or ambient randomness (EFFECTS).
-clock   In every kernel crate (log, store, keys, fold, writer, erasure, cell), production code may not read the node's
+clock   In the kernel and adapter crates, production code may not read the node's
         clock: deadlines and holds take witnessed time, and drift_micros is an ordering hint only.
 pacing  In the same crates, each read of the runtime clock, `tokio::time::Instant::now`, which tests and the simulator
         pause and advance. Only pacing may read it; dev/doc/clock-audit.md says what each read paces, and
@@ -40,6 +40,7 @@ PURE = ['rtdb-base', 'rtdb-types', 'rtdb-text', 'rtdb-affinity', 'rtdb-temporal'
 # clock for retries and backoff, and are not here.
 KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-crypt', 'rtdb-index', 'rtdb-index-mask', 'rtdb-index-io',
           'rtdb-ordered-index', 'rtdb-maintenance', 'rtdb-tx', 'rtdb-db', 'rtdb-writer', 'rtdb-log', 'rtdb-reclaim', 'rtdb-erasure', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge']
+CLOCK_CHECKED = KERNEL + ['rtdb-adapter']
 CLOCK = re.compile(r'\b(?<!tokio::time::)(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
 EFFECTS = {
     'runtime': re.compile(r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'),
@@ -76,7 +77,7 @@ def matches(rx, code):
 def counts(crates, repo):
     """{(check, file, kind): (count, [line numbers])} over production code."""
     out = collections.defaultdict(lambda: [0, []])
-    for n in sorted(set(PURE) | set(KERNEL)):
+    for n in sorted(set(PURE) | set(CLOCK_CHECKED)):
         c = crates.get(n)
         if not c: continue
         for p, f in sorted(c.files.items()):
@@ -87,8 +88,8 @@ def counts(crates, repo):
                 region, feats = f.region_at(m.start())
                 if region in (cg.TEST, cg.BUILD) or set(feats) & TEST_FEATURES: continue
                 kind = m.lastgroup
-                hits = (([('purity', kind)] if n in PURE else []) + ([('clock', 'clock')] if n in KERNEL and kind == 'clock' else [])
-                        + ([('pacing', 'runtime-clock')] if n in KERNEL and kind == 'pacing' else []))
+                hits = (([('purity', kind)] if n in PURE else []) + ([('clock', 'clock')] if n in CLOCK_CHECKED and kind == 'clock' else [])
+                        + ([('pacing', 'runtime-clock')] if n in CLOCK_CHECKED and kind == 'pacing' else []))
                 for check, k in hits:
                     e = out[(check, rel, k)]; e[0] += 1; e[1].append(f.line_of(m.start()))
     return dict(out)
@@ -143,12 +144,12 @@ def main(argv=None, loaded=None):
         for (check, f, kind), (k, _) in found.items():
             if check == 'purity': by_crate[f.split('/')[2]] += k
         print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
-        print(f"CLOCK: {t['clock']} reads of the node's clock in {len(KERNEL)} kernel crates")
+        print(f"CLOCK: {t['clock']} reads of the node's clock in {len(CLOCK_CHECKED)} kernel and adapter crates")
         by_crate = collections.Counter()
         for (check, f, kind), (k, _) in found.items():
             if check == 'clock': by_crate[f.split('/')[2]] += k
         print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
-        print(f"RUNTIME CLOCK (pacing): {t['pacing']} reads of tokio's clock in {len(KERNEL)} kernel crates")
+        print(f"RUNTIME CLOCK (pacing): {t['pacing']} reads of tokio's clock in {len(CLOCK_CHECKED)} kernel and adapter crates")
         by_crate = collections.Counter()
         for (check, f, kind), (k, _) in found.items():
             if check == 'pacing': by_crate[f.split('/')[2]] += k
@@ -191,9 +192,10 @@ def main(argv=None, loaded=None):
     if fell: print(f'purity: {fell} allowlisted effects or clock reads are gone; lower purity.allow with purity.py --write')
     if not over: return 0
     for (check, f, kind), k, lines in over:
+        scope = 'an adapter crate' if f.startswith('rust/crates/adapter/') else 'a kernel crate'
         what = (f'{kind} effect in a pure crate' if check == 'purity'
-                else "read of the runtime clock in a kernel crate; pacing or a lease only, recorded in dev/doc/clock-audit.md" if check == 'pacing'
-                else "read of the node's clock in a kernel crate; use witnessed time")
+                else f"read of the runtime clock in {scope}; pacing or a lease only, recorded in dev/doc/clock-audit.md" if check == 'pacing'
+                else f"read of the node's clock in {scope}; use witnessed time")
         print(f'purity: {f}: {k - allowed.get((check, f, kind), 0)} new {what} (lines {", ".join(map(str, lines))})')
     return 1
 

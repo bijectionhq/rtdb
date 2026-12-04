@@ -29,5 +29,8 @@ tonic = "=0.14.5"
 prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
 [lints]
 workspace = true

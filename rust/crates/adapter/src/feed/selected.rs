@@ -5,6 +5,9 @@ use rtdb_fold::changes::{
     feed::{self, Effect, FirstTouchPage, KeyRange, Poll, Request, SelectedPage, Selection, Wait},
 };
 
+use rtdb_types::HostClock;
+use tokio::time::Instant;
+
 use crate::{Outcome, proto};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -92,6 +95,7 @@ fn select<'a, G>(
 /// The supplied wait must observe updates strictly newer than the pending head.
 pub async fn poll_changes<T, Read, Update>(
     wait: Duration,
+    clock: &dyn HostClock,
     mut read: impl FnMut(Wait) -> Read,
     mut updated_after: impl FnMut(u64) -> Update,
 ) -> Outcome<T>
@@ -99,11 +103,11 @@ where
     Read: Future<Output = Outcome<Poll<T>>>,
     Update: Future<Output = Outcome<()>>,
 {
-    let deadline = tokio::time::Instant::now() + wait;
+    let deadline = Instant::from_std(clock.runtime_now()) + wait;
     loop {
         let wait_state = if wait.is_zero() {
             Wait::Immediate
-        } else if tokio::time::Instant::now() >= deadline {
+        } else if Instant::from_std(clock.runtime_now()) >= deadline {
             Wait::Expired
         } else {
             Wait::BeforeDeadline
@@ -269,6 +273,7 @@ mod tests {
         let observed = Cell::new(4);
         let page = poll_changes(
             Duration::from_secs(30),
+            &crate::TestClock,
             |wait| {
                 assert_eq!(wait, Wait::BeforeDeadline);
                 let position = observed.get();
@@ -289,11 +294,12 @@ mod tests {
         assert_eq!(page, 7);
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn adapter_feed_timeout_returns_the_latest_covered_page() {
         let attempts = Cell::new(0);
         let page = poll_changes(
             Duration::from_millis(5),
+            &crate::TestClock,
             |wait| {
                 attempts.set(attempts.get() + 1);
                 std::future::ready(Ok(if wait == Wait::BeforeDeadline {
@@ -307,6 +313,6 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(page, 4);
-        assert!((1..=2).contains(&attempts.get()));
+        assert_eq!(attempts.get(), 2);
     }
 }
