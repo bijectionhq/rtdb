@@ -225,6 +225,20 @@ class ShellTests(unittest.TestCase):
             complete, ("self.complete = result.is_ok();",),
         )
 
+    def test_held_path_release_cannot_include_the_lifetime_cutoff(self):
+        guard = "if until.is_some_and(|until| until <= self.held.now()) {"
+        self.check_rejected_replacements(
+            "held-paths", "lifetime range release rechecks the live relation and exclusive cutoff",
+            guard, (guard.replace("<=", "<"),),
+        )
+
+    def test_held_path_evidence_cannot_extend_the_earliest_cutoff(self):
+        earliest = "expiry = Some(expiry.map_or(until, |prior| prior.min(until)));"
+        self.check_rejected_replacements(
+            "held-paths", "lifetime point fallback checks each identity and retains the earliest cutoff",
+            earliest, (earliest.replace(".min(", ".max("),),
+        )
+
     def test_terminal_register_cannot_refuse_a_sealed_decision(self):
         deciding = "TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: *decision, refusal }),"
         self.check_rejected_replacements(

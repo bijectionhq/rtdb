@@ -12,6 +12,7 @@ fn main() {}
 const CORRESPONDENCE: &[&str] = &[
     include_str!("../../../rust/crates/node/src/node.rs"),
     include_str!("../../../rust/crates/node/src/node/owned_rows.rs"),
+    include_str!("../../../rust/crates/node/src/node/owned_paths.rs"),
     include_str!("../../../rust/crates/tx/src/decision_clock.rs"),
     include_str!("../../../rust/crates/tx/src/source.rs"),
     include_str!("../../../rust/crates/fold/src/owned_schema.rs"),

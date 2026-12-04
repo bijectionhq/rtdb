@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/node/src/node/owned_paths.rs"
+      ],
+      "require": {
+        "covered range reads the held context and checks the horizon it issues": "(?s)pub async fn range_page_by_key_covered\\b(?:(?!\\n    \\}).)*?self\\.held\\.admit_read\\(\\)\\.await\\?;.*?let \\(page, until\\) = rtdb_ordered_index::owned_range_in\\(\\s*self\\.held\\.relation_context\\(relation\\)\\?, &self\\.held\\.owner, relation, path,\\s*rtdb_ordered_index::RowBounds::Compound\\(request\\), None, Some\\(self\\.held\\.witness_until\\),\\s*\\)\\.await\\?;.*?witness\\.until = until;\\s*self\\.check_covered_range_release\\(relation, until\\)\\?;\\s*Ok\\(\\(page, Some\\(witness\\), Some\\(until\\)\\)\\)",
+        "covered range release refuses at its exclusive cutoff": "(?s)pub fn check_covered_range_release\\b[^}]*?self\\.held\\.check_relation\\(relation\\)\\?;\\s*if until <= self\\.held\\.now\\(\\) \\{\\s*return Err\\(",
+        "a lifetime range uses the same held present for its valid instant and read": "(?s)pub async fn range_page_by_key_lifetime\\b(?:(?!\\n    \\}).)*?let present = self\\.held\\.present\\.system_time;\\s*if valid_at\\.is_some_and\\(\\|at\\| at != present\\) \\{\\s*return Err\\(lifetime_read_unavailable\\(\\)\\);\\s*\\}\\s*let valid = rtdb_types::Interval::at\\(present\\)\\?;\\s*let guard = self\\.held\\.relation_release_guard_for\\(\\[relation\\], true\\)\\?;\\s*let context = Arc::clone\\(&self\\.held\\.context\\)\\.with_owned_read_guard\\(guard\\);.*?rtdb_ordered_index::owned_range\\(Arc::clone\\(&context\\), &self\\.held\\.owner, relation, path,\\s*rtdb_ordered_index::RowBounds::Compound\\(request\\), Some\\(present\\)\\)",
+        "a lifetime range falls back to held points and gates release and evidence on the resulting expiry": "(?s)match rtdb_query::try_owned_lifetime_range_expiry\\(&context, &self\\.held\\.owner, relation, batch, valid, duration\\)\\.await \\{\\s*Ok\\(Some\\(expiry\\)\\) => Some\\(expiry\\),.*?_ => self\\.lifetime_range_expiry_by_point\\(&context, relation, batch, valid, duration\\)\\.await\\?,\\s*\\}\\s*\\} else \\{ None \\};\\s*self\\.check_lifetime_range_release\\(relation, expiry\\)\\?;\\s*let evidence = self\\.held\\.relation_witness_for\\(relation, true, expiry\\)\\?;\\s*Ok\\(\\(page, evidence, expiry\\)\\)",
+        "lifetime point fallback checks each identity and retains the earliest cutoff": "(?s)async fn lifetime_range_expiry_by_point\\b(?:(?!\\n    \\}).)*?for row in 0\\.\\.batch\\.num_rows\\(\\) \\{.*?if until\\.is_some\\(\\) \\{ return Err\\(lifetime_read_unavailable\\(\\)\\); \\}.*?if revision > present \\|\\| cutoff <= present \\{ return Err\\(lifetime_read_unavailable\\(\\)\\); \\}.*?let until = until\\.ok_or_else\\(lifetime_read_unavailable\\)\\?;\\s*expiry = Some\\(expiry\\.map_or\\(until, \\|prior\\| prior\\.min\\(until\\)\\)\\);",
+        "lifetime range release rechecks the live relation and exclusive cutoff": "(?s)pub fn check_lifetime_range_release\\b[^}]*?self\\.held\\.check_live_point_relation\\(relation\\)\\?;\\s*if until\\.is_some_and\\(\\|until\\| until <= self\\.held\\.now\\(\\)\\) \\{\\s*return Err\\(",
+        "historical ordered ranges obtain the admitted system cut": "(?s)async fn ordered_root_context\\b[^}]*?self\\.held\\.admit_root_system\\(relation, system\\)\\.await\\?;\\s*let context = self\\.held\\.relation_context\\(relation\\)\\?;\\s*if context\\.owned_held_cut\\(\\) == Some\\(system\\) \\{\\s*Ok\\(context\\)\\s*\\} else \\{\\s*context\\.with_owned_system_cut\\(system, &context\\.cancellation\\)"
+      }
+    }
+  ]
+}

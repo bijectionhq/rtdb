@@ -18,6 +18,7 @@
 | P20 FoldMeta effect routing and refusal atomicity | `index/src/fold_meta.rs` `FoldMeta::{apply, apply_above, apply_effect}`, `Head::witness`, and `index/src/fold_meta/pins.rs` `Retention::expire_pins` | `RTDB.Core.FoldMetaDispatch` and `shells/fold-meta.json` |
 | Held row admission correspondence | `node/src/node/owned_rows.rs` `OwnedRowReader::{open_point_at, open_historical_point, nominate_expired_identity, resolve_expiry_nomination, open_valid_during}` and `OwnedValidHistory::{next_batch, witness}` | `system_time` correspondence mount and `shells/held-rows.json` |
 | P22 terminal decision, replay, and disposal | `directory/src/registers/terminal.rs` `TerminalRecord` and `Registers::drop_terminal`, `log/src/terminal.rs` `TerminalMemo::{encode, decode}` and `recorded`, `db/src/log_ended.rs` `LogEnded::{checked, read}` | `RTDB.Serve.Terminal` and `shells/terminal-disposal.json` |
+| Held access path correspondence | `node/src/node/owned_paths.rs` `OwnedPathReader` covered, lifetime, and historical ordered range reads and release checks | `system_time` correspondence mount and `shells/held-paths.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -94,3 +95,9 @@ It proves the versioned 49-byte encoding round trip and distinguishes an empty m
 The disposal witness compares the successor, digest, and expected end position with the dropped register.
 The system timestamp is part of the register's decision and is absent from the log memo.
 The source checks bind the transition arms, observed-tag drop, byte framing, same-database register read, and the witness guards.
+
+The held access path correspondence binds the record of an ordered range to the admitted relation context and its release cutoff.
+A lifetime range reads at the held present and checks the earlier of the verified cutoffs as it visits each row in the fallback.
+Release rechecks the live relation and excludes the cutoff itself before returning the page and evidence.
+Historical ordered ranges take the admitted system cut for their context.
+The controls admit the cutoff and take the latest row expiry instead of the earliest.
