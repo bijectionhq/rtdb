@@ -31,7 +31,7 @@ pub const UPSTREAM_ALIASES: [(&str, &str); 23] = [
     ("rtdb_tx", "xtdb.indexer"),
     ("rtdb_index", "xtdb.indexer"),
     // The reference's leader and follower log processors live in `xtdb.indexer`.
-    ("rtdb_replication", "xtdb.indexer"),
+    ("rtdb_db", "xtdb.indexer"),
     ("rtdb_maintenance::gc", "xtdb.garbage-collector"),
     ("rtdb_maintenance::retention", "xtdb.garbage-collector"),
     ("rtdb_maintenance", "xtdb.compactor"),
@@ -354,7 +354,7 @@ mod tests {
         assert!(!configured.enabled("rtdb_maintenance::merge", Level::INFO));
         assert!(configured.enabled("rtdb_maintenance::merge", Level::WARN));
         assert!(!configured.enabled("rtdb_txx", Level::DEBUG), "an alias prefix only matches whole components");
-        assert!(configured.enabled("rtdb_replication::driver", Level::DEBUG), "the log processors are the reference's indexer");
+        assert!(configured.enabled("rtdb_db::multi", Level::DEBUG), "the log processors are the reference's indexer");
 
         let more = config(&[("XTDB_LOGGING_LEVEL_HEALTHZ", "debug"), ("XTDB_LOGGING_LEVEL_EXPRESSION", "error"), ("XTDB_LOGGING_LEVEL_AWS", "debug")]).unwrap();
         assert!(more.enabled("rtdb_server::health", Level::DEBUG));
