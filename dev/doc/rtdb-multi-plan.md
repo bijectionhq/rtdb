@@ -346,7 +346,7 @@ The installed standalone launcher requires the native authority created in an em
 ## 1. Ground rules
 
 - **Classic mode stays.**
-  A node started without the multi role behaves exactly as today: XTDB-compatible logs, storage layout and protocol, the conformance suite against the JVM reference, `./gradlew test`, `./gradlew property-test`.
+  A node started without the multi role behaves exactly as today: XTDB-compatible logs, storage layout and protocol, the conformance suite against the JVM reference, `bash gradlew test`, `bash gradlew property-test`.
   Multi mode is a new server role (`rtdb multi node|gateway|logkeeper|controller|reaper|worker`) built from the same engine crates.
   Where multi needs a different on-disk or on-log form (epoch-named keys, packs, manifests, the resolved-only log), it is a new storage version or a new loglet kind selected by the role, never a change to the classic form.
 - **Tidy first.**
@@ -558,7 +558,7 @@ This stage changes the log's shape; stage 4 changes where it lives.
 Loglet contract tests run against every loglet kind: refused stale-epoch appends, seal quorum intersection, recovery keeps every committed record.
 Holding tests with a zombie writer that ignores every fence.
 Idempotency tests: a retry across a failover returns the first outcome.
-Property tests (`./gradlew property-test`) for the classic path, since the extraction touches indexing.
+Property tests (`bash gradlew property-test`) for the classic path, since the extraction touches indexing.
 
 **Specs.**
 `db.allium`: the source log is classic-only; the multi log is resolved-only.
@@ -1635,7 +1635,7 @@ Production p99 with the isolated recovery reply queue remains unmeasured.
 - **Contract suites.**
   `Directory`, `Loglet` and `ObjectStorage` each get a contract test suite that every backend runs, in the style of Bijection's `world::conformance`.
 - **Classic regression.**
-  `./gradlew test` on every commit; `./gradlew property-test` on every commit touching indexing, compaction or GC; the JVM conformance suite on every stage boundary.
+  `bash gradlew test` on every commit; `bash gradlew property-test` on every commit touching indexing, compaction or GC; the JVM conformance suite on every stage boundary.
 - **Deterministic simulation.**
   From stage 2, every multi rule is exercised in the `simulation` crate with fault injection; the spec's invariants (`OneEffectiveWriterPerEpoch`, `NoTwoWritersHaveEffect`, `SystemTimeRises`, `CheckpointNeverAheadOfLog`, `CostFollowsActivity`) are checked after every step.
 - **Benchmarks.**

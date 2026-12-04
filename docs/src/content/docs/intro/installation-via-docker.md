@@ -49,7 +49,7 @@ docker run -it --pull=always \
   -p 5432:5432 \
   -p 3000:3000 \
   -p 8080:8080 \
-  -v ./my-config.yaml:/usr/local/lib/xtdb/config.yaml \
+  -v "$PWD/my-config.yaml:/usr/local/lib/xtdb/config.yaml" \
   ghcr.io/xtdb/xtdb
 ```
 

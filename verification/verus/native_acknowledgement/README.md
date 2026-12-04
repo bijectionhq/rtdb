@@ -1,7 +1,7 @@
 # R12 · Native acknowledgement
 
-Verus loads [the shipped decisions](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/readback_identity.rs) directly through [the fold harness](../fold/proof.rs).
-The [fold area harness](../fold/proof.rs) runs the production module and the independent [transaction completion laws](../fold/transaction_completion.rs).
+Verus loads [the shipped decisions](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/readback_identity.rs) directly through [the historical fold harness](https://github.com/bijectionhq/rtdb/blob/eb99096d476bde839a7c7dd2ec105178de216b6c/verification/verus/fold/proof.rs).
+The harness runs the production module and the independent [transaction completion laws](https://github.com/bijectionhq/rtdb/blob/eb99096d476bde839a7c7dd2ec105178de216b6c/verification/verus/fold/transaction_completion.rs).
 Each control weakens both a shipped function and its contract, so the verifier has to reject the defect at the named law.
 
 ## Correspondence to Lean

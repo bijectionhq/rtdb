@@ -16,4 +16,4 @@ The Verus area includes controls that choose the later position and accept a sto
 
 The proof's inputs are the eligible heads from the current hold and the decoded headers and stored entries supplied by the Native Node reader.
 This decision supplies neither enrollment-time custody nor evidence that the source remained available through reclamation or restore.
-[Production caller](../rust/crates/node/src/node/owned_changes.rs) · [Verus laws](verus/owned_change_group/laws.rs)
+[Historical production caller](https://github.com/bijectionhq/rtdb/blob/8d2cc42e4ab5303215bf38e5e1a49a66d1bac1a4/rust/crates/node/src/node/owned_changes.rs) · [Verus laws](verus/owned_change_group/laws.rs)

@@ -50,6 +50,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): extract system table definitions` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-system`.
 
 - `test(flight-sql): keep the scheduled listener in unit tests` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-flight-sql --features multi --tests`, `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`, and `cargo test --locked -p rtdb-flight-sql --test flight adapter::erase`.
+- `docs: repair stale RTDB evidence and command references` (codex-dead-zero): documentation and generated header only. No Cargo verification applies.
 
 - `test(e2e): compile the process fixture with its scenarios` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-e2e --test scenarios` and `cargo test --locked -p rtdb-e2e --test scenarios`.
 - `refactor(edge): share pgwire startup names below the edge` (codex-cg-inversions): built: no. Run `cargo check --locked -p rtdb-edge -p rtdb-pgwire --tests` and `cargo test --locked -p rtdb-edge --lib a_startup_names_the_catalog_database_and_drops_granted_parameters`.
