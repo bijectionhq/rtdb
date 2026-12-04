@@ -423,7 +423,9 @@ mod tests {
     #[test]
     fn a_capture_reads_through_the_read_law_under_the_installed_root() {
         use rtdb_storage::{MemoryStore, ObjectStore};
-        let state = PartitionState::empty(TrieConfig::default(), LineageKeys::for_tests()).unwrap();
+        let flushed = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1_000) };
+        let state = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables().unwrap(),
+            Some(flushed), TrieConfig::default(), LineageKeys::for_tests()));
         assert!(state.read(state.snapshot()).is_err(), "a partition with no installed root has no floor to read under");
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
@@ -439,6 +441,7 @@ mod tests {
         let read = state.read(state.snapshot()).unwrap();
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, crate::read::HISTORY_WINDOW,
             "SQL `SNAPSHOT_TIME` below the floor is refused on the classic path too");
+        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(1_001))).unwrap_err().code, "rtdb.index/future-read-basis");
         read.with_system_time_cap(Some(Timestamp(500))).unwrap();
     }
 
