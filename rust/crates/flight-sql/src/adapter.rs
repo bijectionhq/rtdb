@@ -83,14 +83,7 @@ impl AdapterRoute for NodeRead {
             selected.extend(rows);
         }
         let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        let evidence = request.require_cut_evidence.then(|| {
-            use proto::read_cut_evidence::{Anchor, Record};
-            let anchor = match read.frame_digest {
-                Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
-                None => Anchor::Genesis(proto::Empty {}),
-            };
-            proto::ReadCutEvidence { anchor: Some(anchor) }
-        });
+        let evidence = request.require_cut_evidence.then(|| cut_evidence(read.frame_digest));
         let origins = match request.require_row_origins {
             true => selected.iter().map(|(_, _, origin)| proto::RowOrigin {
                 database_id: origin.database.map(|database| bytes::Bytes::copy_from_slice(&database)),
@@ -186,6 +179,16 @@ fn read_rows(rows: &[AdapterRow], keys_only: bool) -> Result<Rows, arrow_schema:
     Rows::new(batch).ok_or_else(|| arrow_schema::ArrowError::SchemaError("not the adapter row schema".into()))
 }
 
+/// The frame identity of a cut: its frame's digest, or genesis at position zero.
+fn cut_evidence(frame_digest: Option<[u8; 32]>) -> proto::ReadCutEvidence {
+    use proto::read_cut_evidence::{Anchor, Record};
+    let anchor = match frame_digest {
+        Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
+        None => Anchor::Genesis(proto::Empty {}),
+    };
+    proto::ReadCutEvidence { anchor: Some(anchor) }
+}
+
 /// The adapter's erase action on an admitted database route.
 #[async_trait::async_trait]
 pub trait AdapterEraseRoute: Debug + Send + Sync {
@@ -238,15 +241,17 @@ impl AdapterEraseRoute for NodeErase {
         };
         let erased = call.database.erase_rows(erase, &call.cancellation).await
             .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
+        let position = erased.basis.position();
         Ok(EraseRecorded {
             cut: Some(proto::Cut {
                 database_id: request.database_id.clone(),
-                position: erased.basis.position(),
-                time_micros: Some(erased.system_time.0),
+                position,
+                time_micros: (position > 0).then_some(erased.system_time.0),
             }),
             erase_by_micros: erased.erase_by.0,
             resolved: erased.resolved,
             unmatched: erased.unmatched.into_iter().map(unmatched_key).collect(),
+            evidence: Some(cut_evidence(erased.frame_digest)),
         })
     }
 }

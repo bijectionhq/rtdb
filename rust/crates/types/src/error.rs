@@ -92,6 +92,9 @@ pub const NOT_ERASABLE: &str = "rtdb/not-erasable";
 /// An erase predicate has no ranges, or a range whose end is not above its start.
 pub const INVALID_PREDICATE: &str = "rtdb/invalid-predicate";
 
+/// A retry key whose request was answered once, but whose receipt is no longer retained: the request is not run again.
+pub const KEY_EXPIRED: &str = "rtdb/idempotency-key-expired";
+
 /// A family-wide erase from a database other than its lineage root.
 pub const ERASE_FAMILY_FORBIDDEN: &str = "rtdb/erase-family-forbidden";
 

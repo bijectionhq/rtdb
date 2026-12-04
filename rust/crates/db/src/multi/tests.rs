@@ -4010,6 +4010,15 @@ fn adapter_erase(key: u8, reach: crate::EraseReach) -> crate::EraseRows {
     }
 }
 
+/// Records `frame` as the frame the erase under `key` answered with, as its first answer does.
+async fn record_erase_frame(writer: &MultiDatabase, key: &[u8], frame: [u8; 32]) {
+    let publication = writer.publications().publication();
+    crate::domain::erase_ledger::record_frame(
+        publication.store.as_ref(), &writer.options.domain, writer.options.database, key, bytes::Bytes::copy_from_slice(&frame),
+    ).await.unwrap();
+    publication.keys.publish().await.unwrap();
+}
+
 fn erasable(key: u8) -> Transact {
     request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
 }
@@ -4146,6 +4155,68 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
     let retried = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
     assert_eq!(retried, first, "an identical retry returns the original cut and erase_by");
     assert!(first.erase_by >= first.system_time);
+}
+
+#[tokio::test]
+async fn an_adapter_erase_answers_the_frame_digest_a_read_at_its_cut_reports() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"subject").await;
+    writer.transact(&erasable(2)).await.unwrap();
+
+    let first = writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap();
+    let at_cut = writer.adapter_frame_digest(first.basis.position()).await.unwrap();
+    assert_eq!(first.frame_digest, Some(at_cut));
+    writer.transact(&put(3, 3, "after")).await.unwrap();
+    assert_eq!(writer.erase_rows(adapter_erase(9, IssuerAndDescendants)).await.unwrap().frame_digest, Some(at_cut));
+
+    let nothing = crate::EraseRows {
+        selector: crate::EraseSelector::Predicate(vec![(b"x".to_vec(), Some(b"y".to_vec()))]),
+        ..adapter_erase(10, IssuerAndDescendants)
+    };
+    let unmatched = writer.erase_rows(nothing).await.unwrap();
+    assert_eq!(unmatched.frame_digest, Some(writer.adapter_frame_digest(unmatched.basis.position()).await.unwrap()),
+        "a predicate that resolved nothing answers the frame of the cut it resolved at");
+}
+
+#[tokio::test]
+async fn an_adapter_erase_retry_answers_its_recorded_frame_rather_than_the_logs() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"subject").await;
+    writer.transact(&erasable(2)).await.unwrap();
+    let erase = adapter_erase(9, IssuerAndDescendants);
+    let receipt = writer.transact(&request(9, Op::Erase {
+        table: table(), ids: vec![EntityId::Binary(b"subject".to_vec())], permit_digest: Some([7; 32]),
+    })).await.unwrap();
+    writer.transact(&put(3, 3, "after")).await.unwrap();
+    record_erase_frame(&writer, &erase.key, [5; 32]).await;
+
+    let erased = writer.erase_rows(erase).await.unwrap();
+    assert_eq!(erased.basis, receipt.basis);
+    assert_eq!(erased.frame_digest, Some([5; 32]), "a retry answers from the first answer's record, not from the log");
+}
+
+#[tokio::test]
+async fn an_adapter_erase_retry_whose_receipt_is_no_longer_retained_is_refused_key_expired_and_erases_nothing() {
+    use crate::EraseReach::IssuerAndDescendants;
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"subject").await;
+    writer.transact(&erasable(2)).await.unwrap();
+    let erase = adapter_erase(9, IssuerAndDescendants);
+    record_erase_frame(&writer, &erase.key, [5; 32]).await;
+    let head = writer.head().cut().basis;
+
+    let refused = writer.erase_rows(erase).await.unwrap_err();
+    assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::NotFound, rtdb_types::KEY_EXPIRED));
+    assert_eq!(writer.head().cut().basis, head, "the retry transacts no new erase");
+    assert_eq!(visible_adapter_rows(&writer).await, 1);
 }
 
 #[tokio::test]

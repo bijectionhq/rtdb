@@ -62,9 +62,10 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 9] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 10] {
     [entries(domain, issuer), revocations(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer), selections(domain, issuer),
+        frames(domain, issuer),
         format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer), unjudged_prefix(domain, issuer)]
 }
 
@@ -355,6 +356,34 @@ pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, is
 /// What the erase request under `key` resolved to, or `None` while nothing is recorded.
 pub(crate) async fn selection(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
     match store.get(&selection_key(domain, issuer, key)?).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn frames(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/frames/{}", issuer.simple())
+}
+
+/// Where `issuer` records the frame digest of the cut the erase request under `key` answered, beside its selection.
+fn frame_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
+    use sha2::{Digest as _, Sha256};
+    Ok(ObjectKey::new(format!("{}/{}", frames(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+}
+
+/// Records `frame`, the digest of the frame at the cut the erase request under `key` answered (empty at position zero),
+/// through `sealing`, create-only: a racing attempt's record stands.
+pub(crate) async fn record_frame(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], frame: Bytes) -> Result<()> {
+    match sealing.put(&frame_key(domain, issuer, key)?, frame).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The frame digest [`record_frame`] recorded for the erase request under `key`, or `None` while it has not answered.
+pub(crate) async fn frame(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
+    match store.get(&frame_key(domain, issuer, key)?).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),

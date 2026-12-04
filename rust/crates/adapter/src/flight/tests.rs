@@ -325,6 +325,7 @@ impl EraseBackend for TestBackend {
             erase_by_micros: 51 + 1_000,
             resolved: 1,
             unmatched: Vec::new(),
+            evidence: Some(held_evidence(position as u8)),
         })
     }
 }
@@ -1637,6 +1638,34 @@ async fn adapter_erase_retry_returns_the_original_cut_and_erase_by() {
     assert_eq!(retried.outcome, Some(Outcome::Recorded(recorded.clone())));
     assert_ne!(other.outcome, Some(Outcome::Recorded(recorded)));
     assert_eq!(backend.erased.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn adapter_erase_reply_names_its_cut_frame_and_genesis_only_for_nothing_resolved_at_position_zero() {
+    use proto::read_cut_evidence::{Anchor, Record};
+
+    let recorded = |position, time_micros, resolved, evidence| proto::EraseRecorded {
+        cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position, time_micros }),
+        erase_by_micros: 1_051,
+        resolved,
+        unmatched: Vec::new(),
+        evidence,
+    };
+    let genesis = Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(proto::Empty {})) });
+    let short = Some(proto::ReadCutEvidence {
+        anchor: Some(Anchor::Record(Record { frame_digest: Bytes::from(vec![1; 31]) })),
+    });
+    assert!(validate::erase_recorded(&recorded(10, Some(51), 1, Some(held_evidence(1))), &DATABASE).is_ok());
+    assert!(validate::erase_recorded(&recorded(0, None, 0, genesis.clone()), &DATABASE).is_ok());
+    for invalid in [
+        recorded(10, Some(51), 1, None),
+        recorded(10, Some(51), 1, genesis.clone()),
+        recorded(10, Some(51), 1, short),
+        recorded(0, None, 0, Some(held_evidence(1))),
+        recorded(0, None, 1, genesis),
+    ] {
+        assert!(validate::erase_recorded(&invalid, &DATABASE).is_err(), "{invalid:?}");
+    }
 }
 
 #[tokio::test]

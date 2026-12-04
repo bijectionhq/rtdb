@@ -499,13 +499,20 @@ fn erase_id(id: &proto::EraseId) -> bool {
 }
 
 pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -> Result<(), Status> {
+    use proto::read_cut_evidence::Anchor;
     outcome_cut(recorded.cut.as_ref(), database)?;
-    if recorded
-        .cut
-        .as_ref()
-        .is_none_or(|cut| cut.position == 0 || cut.time_micros.is_none_or(|admitted| recorded.erase_by_micros < admitted))
-    {
-        return Err(Status::internal("adapter erase has an invalid recorded cut or deadline"));
+    let anchor = recorded.evidence.as_ref().and_then(|evidence| evidence.anchor.as_ref());
+    let valid = match (recorded.cut.as_ref(), anchor) {
+        (Some(cut), Some(Anchor::Genesis(_))) => cut.position == 0 && cut.time_micros.is_none() && recorded.resolved == 0,
+        (Some(cut), Some(Anchor::Record(record))) => {
+            cut.position > 0
+                && record.frame_digest.len() == 32
+                && cut.time_micros.is_some_and(|admitted| recorded.erase_by_micros >= admitted)
+        }
+        _ => false,
+    };
+    if !valid {
+        return Err(Status::internal("adapter erase has an invalid recorded cut, deadline or frame identity"));
     }
     Ok(())
 }

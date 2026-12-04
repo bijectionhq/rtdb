@@ -1,7 +1,7 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
 use rtdb_types::{
-    ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, NOT_ERASABLE,
+    ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE,
     OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, UNKNOWN_TABLE,
 };
 
@@ -32,7 +32,7 @@ impl From<OverloadCause> for OverloadDimension {
 /// `rtdb/overloaded-<dimension>`, `Gone` for `rtdb/gone`, `NotWriter` for a node without the writer
 /// writer epoch, `Unsupported` for any unsupported anomaly, naming its `feature` context or else its code,
 /// and `Fenced` for a superseded writer binding.
-/// Routes also distinguish conflicting retry keys, missing cut evidence and erase and pin refusals.
+/// Routes also distinguish conflicting and expired retry keys, missing cut evidence and erase and pin refusals.
 pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     if let Some(cause) = error.overload_cause() {
         return Some(Reason::Overloaded(Overloaded {
@@ -62,6 +62,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
         ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
         "rtdb/idempotency-key" => Some(Reason::KeyConflict(Empty {})),
+        KEY_EXPIRED => Some(Reason::KeyExpired(Empty {})),
         "rtdb.adapter/frame-unavailable" => Some(Reason::IncompleteHistory(Empty {})),
         PIN_CONFLICT => Some(Reason::HoldConflict(Empty {})),
         PIN_OUT_OF_WINDOW => Some(Reason::OutOfWindow(OutOfWindow {
@@ -86,6 +87,10 @@ mod tests {
         assert_eq!(
             anomaly_refusal(&conflict),
             Some(Reason::KeyConflict(Empty {}))
+        );
+        assert_eq!(
+            anomaly_refusal(&Anomaly::new(AnomalyCategory::NotFound, KEY_EXPIRED, "")),
+            Some(Reason::KeyExpired(Empty {}))
         );
 
         let missing = Anomaly::new(

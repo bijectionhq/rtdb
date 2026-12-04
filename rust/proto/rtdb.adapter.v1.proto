@@ -489,7 +489,8 @@ message EraseRequest {
   Table table = 1;
   // 16 to 64 bytes, scoped to the authenticated principal. An identical retry
   // under the same key returns the original recorded cut, erase_by, resolved
-  // count and unmatched keys.
+  // count, unmatched keys and evidence. A retry after the original receipt is
+  // no longer retained is refused KeyExpired and erases nothing.
   bytes retry_key = 2;
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 3;
@@ -518,6 +519,11 @@ message EraseRecorded {
   // descendant may hold them. An identical retry reports the first attempt's
   // list.
   repeated UnmatchedKey unmatched = 4;
+  // The frame identity of cut, as a read at cut with require_cut_evidence
+  // reports it: genesis only for a predicate erase that resolved no entity
+  // at position 0. RTDB records it with the first answer, so an identical
+  // retry reports it after the log no longer holds the frame.
+  ReadCutEvidence evidence = 5;
 }
 
 message EraseReply {
@@ -810,6 +816,8 @@ message Refusal {
     Empty leads_too_far = 9;
     AssertFailed assert_failed = 10;
     Empty key_conflict = 11;
+    // The retry key's original answer is no longer retained. Nothing was
+    // applied: the request is not run again under that key.
     Empty key_expired = 12;
     // For a write this leaves the outcome unknown.
     Empty unavailable = 14;

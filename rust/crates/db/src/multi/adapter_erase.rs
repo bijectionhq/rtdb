@@ -18,6 +18,9 @@
 //! A keys erase resolves against every version this database ever held and erases every id each key may name, held or
 //! not, since a descendant may hold it; what it reports resolved and unmatched is what this database holds. A predicate
 //! that resolved nothing transacts no erase at all.
+//! The first answer records the digest of its cut's frame create-only beside the selection, so that a retry reports it
+//! once the log no longer holds the frame. A retry that finds that record but no receipt is refused [`KEY_EXPIRED`]
+//! rather than erasing again.
 
 use std::collections::BTreeSet;
 
@@ -26,7 +29,7 @@ use rtdb_index::{catalog::{Limits, UnpublishedBudget}, fold_meta::EraseBy, store
 use rtdb_query::ReadKey;
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
 use rtdb_types::{
-    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, Iid, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, ERASE_FAMILY_FORBIDDEN, EntityId, Iid, KEY_EXPIRED, NOT_ERASABLE, OverloadCause, Result, TableRef, Timestamp,
     UNKNOWN_TABLE, rtdb_v1::Basis,
 };
 
@@ -73,6 +76,9 @@ pub struct ErasedRows {
     pub erase_by: Timestamp,
     pub resolved: u64,
     pub unmatched: Vec<EraseKey>,
+    /// The digest of the frame at the cut, as a read's evidence names it ([`MultiDatabase::adapter_frame_digest`]);
+    /// none at position zero.
+    pub frame_digest: Option<[u8; 32]>,
 }
 
 /// What an erase request's selector resolved to, recorded under its key before the erase transacts: keyed iids and
@@ -144,12 +150,18 @@ impl MultiDatabase {
         let resolved = selection.resolved.len() as u64;
         let by_keys = !requested.is_empty();
         if resolved == 0 && !by_keys {
+            let frame_digest = self.erase_frame(&key, selection.basis.position()).await?;
             return Ok(ErasedRows {
                 basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved, unmatched,
+                frame_digest,
             });
         }
         let receipt = match self.recorded_receipt(&key).await? {
             Some(receipt) => receipt,
+            None if self.recorded_frame(&key).await?.is_some() => {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, KEY_EXPIRED,
+                    "The erase under this key was answered, and its receipt is no longer retained"));
+            }
             None => {
                 let ids = match ids {
                     _ if by_keys => requested.iter().flat_map(named_ids).collect::<BTreeSet<_>>().into_iter().collect(),
@@ -157,7 +169,7 @@ impl MultiDatabase {
                     None => self.ids_at(&table, &selection.resolved).await?,
                 };
                 self.transact(&Transact {
-                    key,
+                    key: key.clone(),
                     require: vec![],
                     window: Window::default(),
                     guards: vec![],
@@ -169,11 +181,43 @@ impl MultiDatabase {
                 }).await?
             }
         };
-        self.erased(receipt, resolved, unmatched)
+        self.erased(&key, receipt, resolved, unmatched).await
+    }
+
+    /// The frame digest of the cut at `position` the erase request under `key` answers: the one its first answer
+    /// recorded, else read from the log and recorded create-only, so that a retry answers it once the log no longer
+    /// holds the frame. Refuses `rtdb.adapter/frame-unavailable` for a first answer whose frame the log no longer holds.
+    async fn erase_frame(&self, key: &[u8], position: u64) -> Result<Option<[u8; 32]>> {
+        if let Some(recorded) = self.recorded_frame(key).await? {
+            return Ok(recorded);
+        }
+        let digest = match position {
+            0 => None,
+            position => Some(self.adapter_frame_digest(position).await?),
+        };
+        let publication = self.publications().publication();
+        crate::domain::erase_ledger::record_frame(
+            publication.store.as_ref(), &self.options.domain, self.options.database, key,
+            digest.map_or_else(bytes::Bytes::new, |digest| bytes::Bytes::copy_from_slice(&digest)),
+        ).await?;
+        publication.keys.publish().await?;
+        self.recorded_frame(key).await?
+            .ok_or_else(|| Anomaly::fault("rtdb/erase-frame", "An erase's recorded frame does not read back"))
+    }
+
+    /// The frame digest the erase request under `key` answered with, where it has answered: `Some(None)` at position zero.
+    async fn recorded_frame(&self, key: &[u8]) -> Result<Option<Option<[u8; 32]>>> {
+        let Some(bytes) = crate::domain::erase_ledger::frame(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        else { return Ok(None) };
+        if bytes.is_empty() { return Ok(Some(None)); }
+        <[u8; 32]>::try_from(bytes.as_ref()).map(|digest| Some(Some(digest)))
+            .map_err(|_| Anomaly::fault("rtdb/erase-frame", "An erase's recorded frame digest is not 32 bytes"))
     }
 
     /// What a recorded erase's receipt reports to the adapter, with what its selector resolved to.
-    fn erased(&self, receipt: rtdb_tx::transact::Receipt, resolved: u64, unmatched: Vec<EraseKey>) -> Result<ErasedRows> {
+    async fn erased(
+        &self, key: &[u8], receipt: rtdb_tx::transact::Receipt, resolved: u64, unmatched: Vec<EraseKey>,
+    ) -> Result<ErasedRows> {
         match receipt.outcome {
             Outcome::Then => {}
             Outcome::Refused { error } => return Err(error),
@@ -183,8 +227,9 @@ impl MultiDatabase {
             (EraseBy::Due(deadline), _) | (_, Some(Erasure::Armed { unreadable_by: deadline })) => deadline,
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
+        let frame_digest = self.erase_frame(key, receipt.basis.position()).await?;
         Ok(ErasedRows {
-            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched,
+            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved, unmatched, frame_digest,
         })
     }
 }

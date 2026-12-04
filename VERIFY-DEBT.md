@@ -34,6 +34,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types): TypedRange, a range of entity ids over their order-preserving encoding` (queue item c): run `cargo test --locked -p rtdb-types typed_range`; nothing was compiled.
 - `refactor(node): ranked IVF is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, and `cargo test --locked -p rtdb-flight-sql ranked_ivf`; nothing was compiled.
 - `refactor(node): row visibility is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, `cargo test --locked -p rtdb-node --features testing scoped` and `cargo test --locked -p rtdb-flight-sql row_visibility`; nothing was compiled.
+- `feat(adapter): an erase receipt carries its cut's frame identity` (w5-bij36): run `cargo check --locked -p rtdb-types -p rtdb-adapter -p rtdb-db -p rtdb-flight-sql --tests`, `cargo test --locked -p rtdb-db adapter_erase`, `cargo test --locked -p rtdb-adapter erase`, `cargo test --locked -p rtdb-flight-sql --test flight erase`, `cargo test --locked -p rtdb-format format_floor` and `cargo test --locked -p rtdb-db the_unit_envelope_format`; nothing was compiled.
 
 ## Regressions
 

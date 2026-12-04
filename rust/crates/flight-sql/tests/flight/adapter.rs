@@ -540,6 +540,9 @@ mod erase {
         let erase_ints_cut = match send(&mut client, erase_ints).await {
             erase_reply::Outcome::Recorded(recorded) => {
                 assert_eq!((recorded.resolved, recorded.unmatched.len()), (3, 0), "{recorded:?}");
+                let anchor = recorded.evidence.as_ref().and_then(|evidence| evidence.anchor.as_ref());
+                assert!(matches!(anchor, Some(proto::read_cut_evidence::Anchor::Record(record)) if record.frame_digest.len() == 32),
+                    "a recorded erase names its cut's frame: {recorded:?}");
                 recorded.cut.unwrap()
             }
             refused => panic!("an erase of integer ids by typed key is recorded: {refused:?}"),
