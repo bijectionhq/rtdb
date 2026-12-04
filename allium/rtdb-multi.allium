@@ -178,6 +178,7 @@ contract DomainCollection {
         -- Where that run fails, the writer arms the issuer an Erasure due item, due at once, and keeps its mark for its next root only if the item cannot be armed.
         -- Every puncture lands by erase_by − L_KEY.
         -- A patch is named `patches/<issuer>/<position>-<id>`, so a file's successors name the erase that condemned it and its `erase_by`.
+        -- A replacement is scoped to the issuer, so it is built under no fork cap and masks only the erases of the issuer's chain, never a descendant's own; each database reads it under its own cap.
         -- A pass whose punctures land later raises an `ErasureIncident::PunctureLate`: it is counted as `rtdb_erasure_puncture_late_total`, and the pass fails with it after recording its work, so the cell's Erasure timer logs it and fires once more.
         -- Later is judged by the lower bound of a keeper witness over a fresh challenge drawn once the punctures have landed, never by the node's clock; a pass that gets no witness logs the lateness as unjudged.
         -- Every object an erase job or its audit reaches is sealed; one stored unsealed, which no puncture can make unreadable, is never skipped: the pass refuses with an `ErasureIncident::Unsealed`, counted as `rtdb_erasure_unsealed_total`.

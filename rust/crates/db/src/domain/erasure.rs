@@ -912,6 +912,11 @@ impl DomainStorage {
         if due.is_empty() { return Ok(outcome); }
         let tables: Vec<_> = subjects.tables.keys().cloned().collect();
         let outside = self.outside_reach(issuer, members, &subtree, &tables).await?;
+        // A replacement is scoped to the issuer, so it masks only the erases the issuer's whole subtree reads: those of
+        // the issuer's chain, never a descendant's own.
+        let own = members.iter().find(|member| member.database == issuer)
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "The erase job's members hold no root of its issuer"))?;
+        let scope_erasures = self.chain_erasures_now(issuer, &own.catalog).await?;
         let scoped = ScopedErase {
             t_e: subjects.t_e,
             iids: Arc::new(subjects.tables.values().flatten().copied().collect()),
@@ -973,11 +978,10 @@ impl DomainStorage {
                             outcome.lost.insert(key, lost);
                             continue;
                         }
-                        let fold = catalog.fold_meta()?;
-                        let job = successor_job(&tries, position, catalog.at(), fold.as_ref(), scoped.clone())?;
+                        let job = successor_job(&tries, position, catalog.at(), scoped.clone())?;
                         let value = super::jobs::partition_of(
                             catalog, catalog.at().0, Some(std::slice::from_ref(table)), self.lineage_keys(member.database).await?,
-                            self.chain_erasures_now(member.database, catalog).await?,
+                            Arc::clone(&scope_erasures),
                         ).await?;
                         let compactor = SegmentCompactor::new(Arc::clone(&sealing), Arc::new(super::jobs::AtRoot(value)),
                             Arc::clone(&self.options.memory), rtdb_format::keys::CURRENT_STORAGE_VERSION,

@@ -1550,3 +1550,50 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
         assert!(rtdb_maintenance::gc::erasure_incidents::unsealed() > before, "{what}: the incident is counted");
     }
 }
+
+#[tokio::test]
+async fn a_successor_rewrite_of_a_file_a_capped_fork_inherits_reads_it_under_no_cap_since_its_scope_is_the_issuers() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    cell.at(20);
+    parent.transact(&put(2, 2, "after the cut")).await.unwrap();
+    let child = capped_fork(&cell, &mut parent, cut).await;
+    let catalog = child.head().catalog.clone();
+    let tries = catalog.tries(&table()).await.unwrap();
+    let meta = child.head().meta.clone();
+    let capped = tries.capped_at().iter().position(|capped_at| meta.inherited_cap(*capped_at).is_some())
+        .expect("the child reads an inherited file under its cap");
+
+    let erase = rtdb_maintenance::ScopedErase { t_e: cut, iids: Arc::new(BTreeSet::new()) };
+    let job = rtdb_maintenance::successor_job(&tries, capped, catalog.at(), erase).unwrap();
+    assert!(job.job().inputs().iter().all(|input| input.cap().is_none()),
+        "a replacement scoped to the issuer keeps the versions above the child's cap, which the issuer and its other forks read");
+}
+
+#[tokio::test]
+async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above_the_cap() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "before the cut")).await.unwrap();
+    parent.transact(&put(3, 3, "erased")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    cell.at(20);
+    parent.transact(&put(2, 2, "after the cut")).await.unwrap();
+    let child = capped_fork(&cell, &mut parent, cut).await;
+    assert_eq!(visible_docs(&child).await, 2);
+    cell.at(30);
+    parent.transact(&erase(4, 3)).await.unwrap();
+    parent.retained_root(None).await.unwrap();
+
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the parent keeps its version above the child's cap");
+    assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child reads only its row below the cap");
+}

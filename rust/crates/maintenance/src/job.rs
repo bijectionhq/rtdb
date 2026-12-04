@@ -219,13 +219,15 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
 
 /// The job that rewrites file `index` of `tries` alone, without the versions `erase` drops: the replacement an erase's
 /// successor names. Its output keeps the file's trie key at the next epoch, as an erasure rewrite's does.
-pub fn successor_job(tries: &TableTries, index: usize, base: Pos, fold: Option<&FoldMeta>, erase: ScopedErase) -> Result<SuccessorJob> {
+/// It reads the file under no fork cap: the replacement serves every database of the erase's scope, and each reads it
+/// under its own cap.
+pub fn successor_job(tries: &TableTries, index: usize, base: Pos, erase: ScopedErase) -> Result<SuccessorJob> {
     let (Some(meta), Some(descriptor), Some(admitted), Some(capped_at)) =
         (tries.files().get(index), tries.descriptors().get(index), tries.admitted().get(index), tries.capped_at().get(index))
     else {
         return Err(crate::invalid("A successor job names a file its table does not hold"));
     };
-    let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold)?;
+    let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), None)?;
     let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
     Ok(SuccessorJob(CompactionJob {
         table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
