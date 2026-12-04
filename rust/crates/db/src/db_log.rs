@@ -284,9 +284,14 @@ impl Stream {
     /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
     /// A seated writer's entry folds its seat's unfolded witness, which `entry` takes too, so the writer applies the
     /// same witness replay will.
+    /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
+    /// after folding the entry's witness, so the next entry carries the witness instead.
     pub(crate) async fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
         let record = pack_record(&entry.record)?;
-        entry.witnessed = self.seat.as_ref().map(|seat| seat.witnessed.unfolded(lsn)).unwrap_or_default();
+        entry.witnessed = match (&entry.record, &self.seat) {
+            (Record::RootPublish(_), _) | (_, None) => Vec::new(),
+            (_, Some(seat)) => seat.witnessed.unfolded(lsn),
+        };
         let bytes = encode_entry(entry.epoch.0, &entry.witnessed, &record).into();
         Ok(DbLogRecord { bytes, masking: masking(&entry.record, settled)? })
     }
