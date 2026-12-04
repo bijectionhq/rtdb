@@ -309,11 +309,12 @@ It also exercises the Azure adapter against a loopback provider and separately m
   Its controls reject an incomplete published root and accepting table bytes by path alone, and it reaches a replacement open after collection. link:tla/RTDBReclaim-recovery.cfg[Recovery configuration] · link:rtdb/evidence/W5-checkpoint-composed-cases-landed.md[Clean checkpoint cases]
   The checkpoint manifest laws prove registry coverage and preservation of derived dependencies under the stated digest premise. link:rtdb/RTDB/Repr/Catalog/CheckpointManifest.lean[Table binding laws]
   The Rust replays check exact OID coverage and refusal when valid bytes for a different table appear under the expected path.
-* `tla/CheckpointPackEvidence.tla` compares a fresh storage observation with trusting staged bytes or a cached index.
-  It also checks the difference between observing the pack and holding it through confirmation submission.
+* The maintained checkpoint pack profiles check a fresh storage observation and retain the pack through confirmation submission.
+  Controls reject trusting staged bytes, reusing cached evidence and losing the pack between observation and submission. link:tla/RTDBCompactionPackEvidenceHeld.cfg[Held pack configuration] · link:rtdb/evidence/W5-checkpoint-pack-port-landed.md[Checkpoint pack gate]
   `verus/pack_extent` verifies the packing adapter's byte-range guard over all representable offsets and lengths.
   The native replays cover pack observations, encrypted retries, index admission and recovered-checkpoint confirmation.
-* `tla/PackPublicationObservation.tla` checks the identity shared by pack metadata, the trailer, the index and member reads, including a fork copy.
+* The pack binding profile checks one publication identity across the observation, trailer, index and member reads, including a fork copy.
+  The controls exercise version mismatch and cache reuse across a copied pack. link:tla/RTDBCompactionPackBinding.cfg[Pack binding configuration] · link:rtdb/evidence/W5-pack-binding-port-landed.md[Pack binding gate]
   The catalog representation laws prove preservation through arbitrary finite schedules in the versioned read model. link:rtdb/RTDB/Repr/Catalog/PublicationObservation.lean[Pack identity laws]
   The Rust replays use a versioned memory store for pack inspection and a loopback S3 provider for version evidence from a ranged response.
 * `tla/ReceiptedCheckpointStartup.tla` checks exact root selection, joint metadata and replay retention, and their handoff to a cursor.

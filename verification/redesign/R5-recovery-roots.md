@@ -386,7 +386,7 @@ A tag-only comparison combined with physical key reuse admits a counterexample e
 The supported never-versioned design therefore needs end-to-end evidence that physical keys cannot be reused once admitted, including outstanding uploads and old writers.
 A clean enrollment can establish that contract for its fresh namespace.
 Historical keys need independent evidence of the same contract before they can be enrolled.
-[Publication identity comparison](../tla/PublicationTagIdentity.tla)
+[Terminal physical key configuration](../tla/RTDBCompactionTagIdentity.cfg) · [Atomic publication identity configuration](../tla/RTDBCompactionTagIdentityAtomic.cfg) · [Publication identity gate](../rtdb/evidence/W5-publication-tag-port-landed.md)
 
 The terminal profile binds a fresh allocation UUID and the provisioner's Ed25519 public key to a bucket-level `cell-terminal-<simple-uuid>` root separate from every legacy cell root.
 The provisioner must fence ordinary writes while bootstrapping and enforce create-once publication and a permanent tombstone at every retired key for the duration of the allocation.

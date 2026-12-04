@@ -885,7 +885,7 @@ The collector switch removed that version-agreement predicate and moved reclamat
 The checkpoint closure law preserves each usable member's artefact edge, and the grant law excludes every reachable name.
 The composed group check still needs to bind those edges to the physical identity across publication and collection. link:https://github.com/bijectionhq/rtdb/commit/116a1d18f02b968eac8ddf727198dcc80de1ffa3[Collector switch] · link:../../verification/rtdb/RTDB/Reclaim/CheckpointReplayClosure.lean[Artefact closure] · link:../../verification/rtdb/RTDB/Reclaim/Safety.lean[Grant safety]
 An inherited or packed file, a historical catalog without recorded versions, or a replacement at the same key carries no publication match.
-The publication model compares these bindings with separate HEAD requests and key-only retirement observations. link:../../verification/tla/PublicationVersion.tla[Publication version model]
+The maintained publication-version profile checks these bindings and uses separate HEAD responses, a mismatched multipart attempt and key-only retirement as controls. link:../../verification/tla/RTDBCompactionPublicationVersion.cfg[Publication version configuration] · link:../../verification/rtdb/evidence/W5-publication-version-port-landed.md[Publication version gate]
 Certification still needs to exclude every relevant recovery and fork reference, including group membership, and authorize the exact provider effect.
 The Lean identity model checks that an accepted observation names the selected physical identity and that an exact erase preserves every other publication.
 A replacement can have the same logical key and content digest, and two provider namespaces can have the same local key and version.
