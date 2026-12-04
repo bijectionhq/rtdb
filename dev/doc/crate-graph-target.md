@@ -217,5 +217,5 @@ The domain records fix 9 also named are a design item rather than a move:
 
 - Wave 1, under way: the equivalence moves of [crate-graph.md](crate-graph.md) §6 fixes 1 and 3–7 and 9, plus the upward-edge ratchet.
 - Wave 2, after the joint M4 pass is green: the Multi split into cell, edge and process (landed as `rtdb-cell`, `rtdb-edge` and `rtdb-multi`), Kafka Connect out of the log backend (landed as `rtdb-kafka-connect`), `rtdb-db` dissolved into writer, erasure and log, and the §13 crate names.
-- After M4: fixes 10–12, which are design changes — the store and format cut, where admission compiles SQL, and whether store may know page formats — then the session out of `node` and the side indexes as plug-ins.
+- After M4: fixes 10–12, which are design changes — the store and format cut, where admission compiles SQL, and whether store may know page formats, decided in [crate-graph-fixes-10-12.md](crate-graph-fixes-10-12.md) — then the session out of `node` and the side indexes as plug-ins.
 - Interface refinements: the FoldMeta sub-folds and the ten-parameter value types are equivalence changes and run with wave 1; the `ObjectStore` primitives, the `ServingDriver` roles and the capability types run with wave 2; the single log follows Logkeeper API-v1; `MultiDatabase` dissolves with `rtdb-db`.

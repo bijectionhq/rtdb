@@ -98,7 +98,7 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
    Before the module moves, cut the four places the rest of `storage` names it:
    - `IoRegion::inherit_reading` stops wrapping `PlaintextView::inherit`, and the call sites compose the two;
    - `open_reclamation_ledger` and its `Cipher` parameter leave the `ObjectStore` trait with fix 3;
-   - the local and read-only logs stop naming `ClassicKeyVault`, because they take sealed bytes (fix 12, slice L2);
+   - the local and read-only logs stop naming `ClassicKeyVault`, because they take sealed bytes (fix 12, slice 7);
    - `CachedStore` and `RemoteStore` drop `get_expecting_sealed`, whose callers already go through `UnitStore`.
 4. `refactor(reclaim,crypt)`: move `storage::sealing::classic::{local_erasure, kafka_retirement, kafka_references}` into `rtdb-reclaim`, so `crypt` names no erasure type.
 5. `refactor(storage)`: move the bucket layout from `format::keys` into `storage::layout`, inject the local catalog's terminal test, and give the leaves options values that `rtdb-config` builds.
