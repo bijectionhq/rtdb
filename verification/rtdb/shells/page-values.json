@@ -5,6 +5,8 @@
         "rust/crates/format/src/page_patch.rs"
       ],
       "require": {
+        "the rebuilt block uses the original schema and both footer lengths": "let\\s+metadata_length\\s*=\\s*i32::try_from\\(metadata\\.end\\s*-\\s*metadata\\.start\\)\\.map_err\\(invalid\\)\\?;\\s*let\\s+body_length\\s*=\\s*i64::try_from\\(range\\.end\\s*-\\s*metadata\\.end\\)\\.map_err\\(invalid\\)\\?;\\s*let\\s+batch\\s*=\\s*decoder\\.decode_page\\(block,\\s*Buffer::from_vec\\(bytes\\)\\)\\?;\\s*let\\s+Some\\(redaction\\)\\s*=\\s*redact_event_page\\(&batch,\\s*hides,\\s*calculate_blooms,\\s*seed\\)\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};\\s*let\\s+schema\\s*=\\s*redaction\\.batch\\.schema\\(\\);\\s*let\\s+bytes\\s*=\\s*crate::ipc::encode_padded_page\\(schema\\.as_ref\\(\\),\\s*&redaction\\.batch,\\s*metadata_length,\\s*body_length\\)\\?;",
+        "patched run index metadata discards old sketches": "let\\s+file\\s*=\\s*MetadataFile::from_nodes\\(nodes,\\s*opened\\.file\\.recency_branches\\(\\)\\)\\?;\\s*Ok\\(match\\s+opened\\.point\\s*\\{\\s*Some\\(_\\)\\s*=>\\s*\\{\\s*let\\s+\\(bytes,\\s*index\\)\\s*=\\s*file\\.write_run_index\\(&directory,\\s*Vec::new\\(\\)\\)\\?;",
         "redaction selects non erase versions by their full coordinates": "if\\s+header\\.op\\s+!=\\s+EventOp::Erase\\s+\\&\\&\\s+hides\\(header\\.iid,\\s+header\\.system_from,\\s+header\\.ordinal\\(\\)\\)\\s+\\{\\s+slots\\.push\\(row\\);\\s+\\}",
         "a slot drops its operation payload and blanks its entity key": "columns\\[index\\(\"op\"\\)\\?\\]\\s+=\\s+slotted_operations\\(batch\\.column\\(index\\(\"op\"\\)\\?\\)\\.as_ref\\(\\),\\s+\\&slotted\\)\\?;[\\s\\S]*?if\\s+let\\s+Ok\\(entity_keys\\)\\s+=\\s+schema\\.index_of\\(ENTITY_KEY_FIELD\\)\\s+\\{\\s+columns\\[entity_keys\\]\\s+=\\s+without_entity_keys\\(batch\\.column\\(entity_keys\\)\\.as_ref\\(\\),\\s+\\&slotted\\)\\?;\\s+\\}[\\s\\S]*?if\\s+\\*slotted\\s+\\{\\s+\\&\\[\\]\\[\\.\\.\\]\\s+\\}\\s+else\\s+\\{\\s+keys\\.value\\(row\\)\\s+\\}",
         "nonnull operation children receive only surviving offsets": "\\.filter\\(\\|\\(_,\\s+field\\)\\|\\s+field\\.data_type\\(\\)\\s+==\\s+\\&DataType::Null\\)[\\s\\S]*?let\\s+id\\s+=\\s+if\\s+\\*slot\\s+\\{\\s+erase\\s+\\}\\s+else\\s+\\{\\s+op\\.type_id\\(row\\)\\s+\\};[\\s\\S]*?rows\\.push\\(if\\s+\\*slot\\s+\\{\\s+0\\s+\\}\\s+else\\s+\\{\\s+u32::try_from\\(offsets\\[row\\]\\)\\.map_err\\(invalid\\)\\?\\s+\\}\\);[\\s\\S]*?if\\s+field\\.data_type\\(\\)\\s+==\\s+\\&DataType::Null\\s+\\{\\s+return\\s+Ok\\(new_null_array\\(\\&DataType::Null,\\s+rows\\.len\\(\\)\\)\\)\\s+\\}\\s+arrow_select::take::take\\(op\\.child\\(id\\)\\.as_ref\\(\\),\\s+\\&UInt32Array::from\\(rows\\),\\s+None\\)\\.map_err\\(invalid\\)",
@@ -18,6 +20,14 @@
       ],
       "require": {
         "document summaries read only the rebuilt put children": "if\\s+let\\s+Some\\(\\(id,\\s+field\\)\\)\\s+=\\s+fields\\.iter\\(\\)\\.find\\(\\|\\(_,\\s+field\\)\\|\\s+field\\.name\\(\\)\\s+==\\s+\"put\"\\)\\s+\\{\\s+let\\s+put\\s+=\\s+downcast::<StructArray>\\(op\\.child\\(id\\)\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?for\\s+\\(index,\\s+field\\)\\s+in\\s+fields\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+write_column\\(field,\\s+put\\.column\\(index\\)\\.as_ref\\(\\),\\s+true,\\s+blooms,\\s+\\&Mask::All,\\s+\\&mut\\s+output,\\s+base,\\s+0\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/ipc/java_stream.rs"
+      ],
+      "require": {
+        "the rebuilt page pads the new bytes with zeros": "fn\\s+encode_padded_record_batch\\(schema:\\s*&Schema,\\s*page:\\s*&RecordBatch,\\s*metadata_length:\\s*i32,\\s*body_length:\\s*i64\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{[\\s\\S]*?block\\.extend_from_slice\\(&metadata\\);\\s*block\\.resize\\(metadata_end,\\s*0\\);\\s*body\\.write\\(&mut\\s+block\\)\\.map_err\\(io_error\\)\\?;\\s*block\\.resize\\(metadata_end\\s*\\+\\s*body_end,\\s*0\\);\\s*Ok\\(block\\)"
       }
     }
   ]

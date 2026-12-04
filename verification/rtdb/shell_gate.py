@@ -1318,6 +1318,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))
 
+    def test_page_values_keep_block_layout_and_discard_old_sketches(self):
+        for law, original, replacement in (
+            ("the rebuilt block uses the original schema and both footer lengths",
+             "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)",
+             "encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length + 8)"),
+            ("the rebuilt page pads the new bytes with zeros", "block.resize(metadata_end + body_end, 0);",
+             "block.extend_from_slice(&original_body);"),
+            ("patched run index metadata discards old sketches", "file.write_run_index(&directory, Vec::new())",
+             "file.write_run_index(&directory, previous_sketches)"),
+        ):
+            self.check_rejected_replacements("page-values", law, original, (replacement,))
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

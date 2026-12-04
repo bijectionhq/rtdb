@@ -88,7 +88,7 @@ No prover runs until the final pass: a written task names its checker command in
   Current readiness covers the writer's `dst` target and preserves prior database-crate evidence.
 
 ## P8 Later, when their source lands
-- status: todo (config and classic retirement recorded, page payload projection written, literal-value proof open)
+- status: written
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - question: a surviving row can contain the same value as an erased row, and a bloom rebuilt only from surviving rows can still report a false positive for an erased value.
   Does the page obligation mean that no erased version contributes payload or statistics, with summaries equal to recomputation over surviving versions?
@@ -103,7 +103,10 @@ No prover runs until the final pass: a written task names its checker command in
   Field names that can themselves contain personal data are a schema-erasure question tracked under [Open product items](#open-product-items).
 - Predicate erase with forks and ERASE-INFLIGHT (w5-perase): now its own task, P15.
 - External sources exactly-once (SOURCES-v1): now its own task, P9.
-- Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`, wiring pending): reads unchanged at every cut; no erased value in data, stats, blooms or bounds.
+- Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`): admitted reads preserve their results under the scoped overlay (P11 and P21).
+  The page payload and value-derived statistics equal a rebuild from surviving versions.
+- proof: At fixed schema and original block lengths, changing a slotted put's payload or valid span leaves the modeled re-encoding unchanged.
+  Correspondence binds the fresh bytes and zero padding at both footer lengths and the deletion of old run index sketches.
 - Areas retired by the non-Multi deletion: delete or re-point every area mounting replication intake, the classic logs or native v1.
 - The deleted config crate's ownership entry and gates are retired.
   The remaining configuration correspondence is the server test that refuses retired keys, the Multi create and fold history-window limits, and the resolver's supplied-time lead bound.

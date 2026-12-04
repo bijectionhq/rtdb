@@ -45,4 +45,29 @@ theorem document_summaries_receive_only_the_uncovered_payloads (hides : Key → 
       measure ((page.filter (fun row => !hides row.iid row.coord)).filterMap putValue) :=
   congrArg measure (the_rebuilt_put_leg_is_exactly_the_uncovered_payloads hides page)
 
+def pad (length : Nat) (bytes : List UInt8) : List UInt8 :=
+  bytes ++ List.replicate (length - bytes.length) 0
+
+theorem a_rebuilt_buffer_that_fits_preserves_its_address_span
+    (length : Nat) (bytes : List UInt8) (fits : bytes.length ≤ length) :
+    (pad length bytes).length = length := by
+  simp only [pad, List.length_append, List.length_replicate]
+  omega
+
+def reencode (encode : Schema → List (Event Key Value) → List UInt8 × List UInt8)
+    (schema : Schema) (metadataLength bodyLength : Nat) (hides : Key → Coord → Bool)
+    (page : List (Event Key Value)) : List UInt8 :=
+  let (metadata, body) := encode schema (page.map (redact hides))
+  pad metadataLength metadata ++ pad bodyLength body
+
+theorem encoded_slots_disclose_no_erased_payload_at_fixed_layout
+    (encode : Schema → List (Event Key Value) → List UInt8 × List UInt8)
+    (schema : Schema) (metadataLength bodyLength : Nat) (hides : Key → Coord → Bool)
+    (iid : Key) (coord : Coord) (left right : Value) (leftValid rightValid : RTDB.Core.Span)
+    (tail : List (Event Key Value)) (matched : hides iid coord = true) :
+    reencode encode schema metadataLength bodyLength hides (⟨iid, coord, .put left leftValid⟩ :: tail) =
+      reencode encode schema metadataLength bodyLength hides (⟨iid, coord, .put right rightValid⟩ :: tail) := by
+  unfold reencode
+  rw [the_slotted_payload_cannot_change_the_rebuilt_page hides iid coord left right leftValid rightValid tail matched]
+
 end RTDB.Erase.PageValues
