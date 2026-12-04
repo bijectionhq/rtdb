@@ -30,11 +30,11 @@ use rtdb_index_mask::erase_predicate::{PredicateErase, ReadResolve, Resolutions,
 /// Reads refused because they had to resolve a predicate whose key was destroyed before their chain resolved it.
 pub const PREDICATE_SPENT_TOTAL: &str = "rtdb_erasure_predicate_spent_total";
 
-static PREDICATE_SPENT: AtomicU64 = AtomicU64::new(0);
+static PREDICATE_SPENT_COUNT: AtomicU64 = AtomicU64::new(0);
 static LEDGER_LISTS: AtomicU64 = AtomicU64::new(0);
 
-pub fn predicate_spent() -> u64 { PREDICATE_SPENT.load(Ordering::Relaxed) }
-fn record_predicate_spent() { PREDICATE_SPENT.fetch_add(1, Ordering::Relaxed); }
+pub fn predicate_spent() -> u64 { PREDICATE_SPENT_COUNT.load(Ordering::Relaxed) }
+fn record_predicate_spent() { PREDICATE_SPENT_COUNT.fetch_add(1, Ordering::Relaxed); }
 
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub const LEDGER_PAGE_SUBJECTS: usize = 4096;
