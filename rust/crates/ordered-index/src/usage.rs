@@ -78,7 +78,7 @@ impl OrderedIndexInventory for Inventory {
             let Some((through_block, bytes)) = checkpoint_file_bytes(context, &database.storage, &snapshot, &definition).await? else {
                 continue;
             };
-            let Definition { table, name, version, columns } = definition;
+            let super::Definition { table, name, version, columns } = definition;
             drop(columns);
             let mut payload = Arc::into_inner(payload).expect("the inventory owns the definition");
             payload.shrink_to(name.capacity() + table.schema.capacity() + table.table.capacity())?;
