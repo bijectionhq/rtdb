@@ -683,7 +683,7 @@ impl Session {
         };
         let current_time = match &capture {
             Some(QueryCapture::DbLog(db_log)) => current_time.max(db_log.read.cut.system_time.into()),
-            None => current_time,
+            Some(QueryCapture::Transaction(_)) | None => current_time,
         };
         Ok((QueryBasis { snapshot, capture, resume_token, has_await_floor, snapshot_time: options.snapshot_time, current_time, timezone: self.effective_timezone().to_owned() }, applied))
     }

@@ -52,7 +52,7 @@ impl MountedResponseRelease<'_> {
             {
                 return Err(release_unavailable());
             }
-            let vault = self.owner.database.token_authority().await?.custody_vault();
+            let vault = self.owner.database.token_authority()?.custody_vault();
             let cells =
                 crate::serving::custody::open(&vault, point.read.scope.group, payload).await?;
             let mut carrier = None;
