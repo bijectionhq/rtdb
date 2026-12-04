@@ -95,6 +95,18 @@ macro_rules! writer_cell_fixture {
         }
 
         impl Cell {
+            pub fn storage_with_options(&self, configure: impl FnOnce(&mut DomainOptions)) -> DomainStorage {
+                let mut options = self.storage.options().clone();
+                configure(&mut options);
+                DomainStorage::new(
+                    self.storage.domain(), self.store.clone(), Arc::new(LocalKeyService::default()),
+                    Arc::clone(&self.keyrings), options, Arc::new($collection),
+                ).unwrap()
+                    .with_witnesses(self.time_witnesses.clone())
+                    .with_masking_marks(rtdb_store::directory::Registers::new(self.marks.clone()))
+                    .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::directory::FileStore::in_memory())))
+            }
+
             pub fn ledger_lists(&self) -> u64 {
                 [DATABASE, CHILD].into_iter().map(|issuer| {
                     let [entries, revocations, ..] = rtdb_fold::ledger::erase_ledger::prefixes(self.storage.domain_name(), issuer);

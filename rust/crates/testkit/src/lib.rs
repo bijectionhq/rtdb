@@ -13,6 +13,7 @@ pub mod replica;
 pub mod snapshot;
 pub mod visible_rows;
 mod writer_cell;
+mod writer_cases;
 
 pub struct TestHostClock;
 

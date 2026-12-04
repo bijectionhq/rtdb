@@ -14,9 +14,9 @@ use crate::erasure_test::{collection::{Collected, DisposalProgress, Reclamation}
 use rtdb_fold::placed_roots::ForkCut;
 use crate::{log_cell::LogCell, test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all}};
 
-const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
-const NINTH: Uuid = Uuid::from_u128(0x823456789abcdef0123456789abcdef0);
+rtdb_testkit::writer_case_helpers!();
 
+const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
 #[tokio::test]
 async fn a_batch_over_the_unpublished_budget_is_refused_with_no_log_record() {
     let cell = Cell::with_limits(Limits { unpublished_bytes: 1, l0_files_per_table: 64 });
@@ -724,14 +724,6 @@ async fn an_erase_taints_the_files_before_it_and_their_compaction_clears_the_tai
     assert!(writer.writes().tx_status(&[2; 16]).await.is_ok(), "the rows the erase spared still read");
 }
 
-/// The names of the units in `cell`'s store.
-async fn unit_names(cell: &Cell) -> std::collections::BTreeSet<String> {
-    let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
-    raw.list(None).await.unwrap().into_iter()
-        .filter(|object| rtdb_keys::is_unit(&object.key))
-        .map(|object| object.key.as_str().to_owned()).collect()
-}
-
 /// The keyring each unit in `cell`'s store is sealed under, read from its header.
 async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_types::kernel::KeyringId> {
     let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
@@ -742,18 +734,6 @@ async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_type
         rings.insert(name, rtdb_keys::unit::UnitHeader::parse(&key, &sealed).unwrap().seal.ring());
     }
     rings
-}
-
-/// The units `cell`'s store holds that `before` did not, opened through the domain's keyrings.
-async fn opened_since(cell: &Cell, before: &std::collections::BTreeSet<String>) -> Vec<(String, bytes::Bytes)> {
-    let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
-    let units = rtdb_keys::storage::unit_store::UnitStore::new(Arc::clone(&raw), Arc::clone(&cell.keyrings));
-    let mut opened = Vec::new();
-    for name in unit_names(cell).await.difference(before) {
-        let key = rtdb_types::store::ObjectKey::new(name.clone()).unwrap();
-        opened.push((name.clone(), units.read_object(&key, ObjectRead::Whole).await.unwrap()));
-    }
-    opened
 }
 
 /// The keyrings `record`'s output objects are sealed under.
@@ -906,10 +886,6 @@ async fn a_unit_copied_to_another_name_does_not_open() {
     assert!(units.read_object(&copy, ObjectRead::Whole).await.is_err(), "a unit's seal binds it to the name it was written under");
 }
 
-fn erase(key: u8, id: i64) -> Transact {
-    request(key, Op::Erase { table: table(), ids: vec![EntityId::Integer(id)], permit_digest: None })
-}
-
 #[tokio::test]
 async fn a_flush_writes_its_rows_statistics_to_the_stats_and_sketch_pages_and_a_follower_folds_the_same() {
     let cell = Cell::new();
@@ -970,33 +946,6 @@ async fn materialize(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: 
         writer.flush_writer().flush().await.unwrap();
     }
     panic!("the fork's capped files were not all rewritten");
-}
-
-/// How many `docs` rows `writer`'s head reads, resolved through the same reads a transaction makes.
-async fn visible_docs(writer: &MultiDatabase) -> u64 {
-    visible_docs_at(writer, writer.head().cut()).await
-}
-
-/// How many `docs` rows `writer`'s head reads as of `cut`.
-async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_fold::meta::Cut) -> u64 {
-    present_at(writer, cut, "text").await
-}
-
-/// How many adapter rows `writer`'s head reads now: those carrying the adapter's value cell.
-async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
-    present_at(writer, writer.head().cut(), rtdb_tx::transact::ADAPTER_VALUE_CELL).await
-}
-
-/// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
-async fn present_at(writer: &MultiDatabase, cut: rtdb_fold::meta::Cut, column: &str) -> u64 {
-    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    use rtdb_fold::persisted::{CountRange, ReadKey};
-    let head = writer.head();
-    let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
-    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_fold::persisted::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
-        .await.unwrap();
-    reads.count(&key).expect("the count was prefetched")
 }
 
 /// A database with one flushed row at `c`, the time this returns, and a second row after it.
@@ -1103,19 +1052,6 @@ async fn keep_undone_forks_the_head_before_the_restore() {
     assert_eq!(visible_docs(&writer).await, 1);
 }
 
-
-/// A fork of `parent` at system time `time`, pinned and opened as `CHILD`'s writer.
-async fn capped_fork(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp) -> MultiDatabase {
-    capped_fork_as(cell, parent, time, CHILD).await
-}
-
-async fn capped_fork_as(cell: &Cell, parent: &mut MultiDatabase, time: Timestamp, child: Uuid) -> MultiDatabase {
-    let point = parent.forks().fork_point(time).await.unwrap();
-    assert_eq!(point.cap, Some(time), "a time below the head caps the fork");
-    assert_eq!(parent.forks().fork(rtdb_types::lineage::LineageDbId(child), point.at).await.unwrap(), (point.at, point.root));
-    cell.capped_child(child, DATABASE, point.at, point.root, time).await;
-    cell.writer(child, 1).await
-}
 
 #[tokio::test]
 async fn a_never_written_fork_childs_compaction_publishes_and_runs_out() {
@@ -1241,18 +1177,6 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     assert!(child.writes().tx_status(&[3; 16]).await.is_ok(), "the child's own write survives its compaction");
     assert!(child.writes().tx_status(&[10; 16]).await.is_ok(), "and so does the one after its fork");
     assert!(parent.writes().tx_status(&[2; 16]).await.is_ok(), "the parent keeps its own");
-}
-
-/// Runs once every compaction `writer`'s root offers.
-async fn compact_all(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase) {
-    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    let worker = crate::domain::DomainJobs(&cell.storage);
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    for request in cell.storage.compaction_requests(db_id, writer.flush_read().job_root().unwrap()).await.unwrap() {
-        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-            writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-        }
-    }
 }
 
 /// The latest expiry a pin at `time` may take.
@@ -1569,26 +1493,6 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     materialize(&cell, GRANDCHILD, &mut grandchild, 20).await;
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
         assert_eq!(grandchild.writes().tx_status(&[key; 16]).await.is_ok(), kept, "write {key}");
-    }
-}
-
-/// Flushes `writer` past what its jobs replace: a write, every compaction its root offers, then two more cuts so that no
-/// retained root names what they replaced.
-async fn drain(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: u8) {
-    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-    let worker = crate::domain::DomainJobs(&cell.storage);
-    let cancellation = tokio_util::sync::CancellationToken::new();
-    writer.writes().transact(&put(key, i64::from(key), "drain")).await.unwrap();
-    writer.flush_writer().flush().await.unwrap();
-    let root = writer.flush_read().job_root().unwrap();
-    for request in cell.storage.compaction_requests(db_id, root).await.unwrap() {
-        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
-            writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
-        }
-    }
-    for key in [key + 1, key + 2] {
-        writer.writes().transact(&put(key, i64::from(key), "drain")).await.unwrap();
-        writer.flush_writer().flush().await.unwrap();
     }
 }
 
@@ -3142,16 +3046,6 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
     assert_eq!(rtdb_keys::storage::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
 }
 
-/// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
-fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_types::lost_end::LostEnd {
-    let named = rtdb_types::log_address::successor_ref(logkeeper_contract::PoolId::new("pool").unwrap(), successor);
-    let head = logkeeper_contract::Head::End {
-        end: logkeeper_contract::Lsn(1), root: None, chain: [0; 32], basis: logkeeper_contract::RootBasis::Empty,
-        cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, last_masking: logkeeper_contract::Lsn(0),
-    };
-    rtdb_types::lost_end::LostEnd::checked(lost, &head).unwrap()
-}
-
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.
 async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_fold::meta::Cut) {
     let cell = Cell::new();
@@ -3615,10 +3509,6 @@ async fn an_accepted_format_floor_reaches_the_root() {
     assert_eq!(u64::from(reader.head().meta.format_floor()), version);
 }
 
-fn table() -> TableRef {
-    TableRef::new("public", "docs")
-}
-
 fn ttl(key: u8, micros: u64) -> Transact {
     request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Ttl(Some(micros)) })
 }
@@ -3660,39 +3550,6 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
         "no clock moves the floor: only published roots do");
     assert_eq!(writer.history_floor(), floor);
 }
-
-fn request(key: u8, op: Op) -> Transact {
-    Transact {
-        custody_request_digest: None,
-        request_memory: None,
-        key: vec![key; 16],
-        require: vec![],
-        window: Window::default(),
-        guards: vec![],
-        ops: vec![op],
-        otherwise: vec![],
-        requires: vec![],
-    }
-}
-
-fn put(key: u8, id: i64, text: &str) -> Transact {
-    request(
-        key,
-        Op::Put {
-            table: table(),
-            rows: vec![Row {
-                id: EntityId::Integer(id),
-                valid: None,
-                custody_group: None,
-                protected_columns: Vec::new(),
-                custody_payload: None,
-                cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8(text.into())))]),
-            }],
-            if_absent: false,
-        },
-    )
-}
-
 
 async fn tls_identity(authority: &Arc<rtdb_testkit::identity::FakeAuthority>, cell: &str) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::Subject {
@@ -3791,32 +3648,6 @@ async fn a_derived_job_reads_its_roots_definitions_under_the_chains_erasures() {
     assert!(head.snapshot.lineage_erasures().subjects() > 0, "the job reads under the erase its ledger holds");
     value.read(value.snapshot()).expect("a definition read goes through the read law under the root");
 }
-
-const SUBJECT: &str = "x-erasure-subject-5f1c9a0e";
-const SUBJECT_VALUE: &str = "x-erasure-value-b7e2049d";
-
-fn holds_subject(bytes: &[u8]) -> bool {
-    [SUBJECT.as_bytes(), SUBJECT_VALUE.as_bytes()].iter()
-        .any(|needle| bytes.windows(needle.len()).any(|window| window == *needle))
-}
-
-fn put_subject(key: u8, flush: usize) -> Transact {
-    let mut transact = put(key, i64::from(key) + 1_000, "kept");
-    let Op::Put { rows, .. } = &mut transact.ops[0] else { unreachable!() };
-    rows.push(Row {
-        id: EntityId::String(SUBJECT.into()),
-        valid: None,
-        custody_group: None,
-        protected_columns: Vec::new(),
-        custody_payload: None,
-        cells: StructFields::from([("text".into(), rtdb_tx::transact::Cell::Value(Value::Utf8(format!("{SUBJECT_VALUE}-{flush}"))))]),
-    });
-    transact
-}
-
-
-
-
 
 fn owed(obligations: &[rtdb_store::directory::obligations::Obligation], reason: rtdb_store::directory::obligations::ObligationReason) -> Option<i64> {
     obligations.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
@@ -4407,16 +4238,6 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
     assert_eq!(error.code, rtdb_tx::transact::LATE_DURABILITY);
 }
 
-fn adapter_erase(key: u8, reach: rtdb_types::adapter_erase::EraseReach) -> rtdb_types::adapter_erase::EraseRows {
-    rtdb_types::adapter_erase::EraseRows {
-        table: table(),
-        key: vec![key; 16],
-        permit_digest: [7; 32],
-        selector: rtdb_types::adapter_erase::EraseSelector::Keys(vec![rtdb_types::adapter_erase::EraseKey::Bytes(b"subject".to_vec())]),
-        reach,
-    }
-}
-
 /// Records `frame` as the frame the erase under `key` answered with, as its first answer does.
 async fn record_erase_frame(writer: &MultiDatabase, key: &[u8], frame: [u8; 32]) {
     let publication = writer.flush_read().publications().publication();
@@ -4424,29 +4245,6 @@ async fn record_erase_frame(writer: &MultiDatabase, key: &[u8], frame: [u8; 32])
         publication.store.as_ref(), &writer.options.domain, writer.options.database, key, bytes::Bytes::copy_from_slice(&frame),
     ).await.unwrap();
     publication.keys.publish().await.unwrap();
-}
-
-fn erasable(key: u8) -> Transact {
-    request(key, Op::Declare { table: table(), change: rtdb_tx::transact::Declaration::Erasable })
-}
-
-/// Writes `key` into `table()` as an adapter submission under retry key `retry`: an adapter key is a Binary id, which
-/// no native `Op::Put` names.
-async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u8]) {
-    use rtdb_types::adapter;
-    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
-    let submit = adapter::Submit {
-        database_id: adapter::log_database_id(writer.database_id()).0,
-        retry_key: vec![retry; 16],
-        requested: Timestamp(writer.head().cut().system_time.0.max(0) + 1),
-        guards: vec![],
-        ops: vec![adapter::Op::Put {
-            key: adapter::Key { table: table(), bytes: bytes::Bytes::from_static(key) },
-            value: bytes::Bytes::from_static(b"kept"),
-        }],
-        alternative: None,
-    };
-    writer.writes().adapter_submit(epoch, [4; 32], submit).await.unwrap();
 }
 
 #[tokio::test]
@@ -4838,39 +4636,6 @@ async fn a_repeated_feed_hold_returns_its_original_cut_and_another_cursor_under_
         reopened.forks().hold_feed("feed", first.basis.position(), longest(first.system_time)).await.unwrap(), recorded,
         "replay folds the record's position into the pin",
     );
-}
-
-/// Claims `writer`'s store writer and writes each of `keys` through it, one store append each.
-async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
-    use rtdb_fold::store_writer::StoreWriterFence;
-    use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
-    let database_id = writer.database_id();
-    let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
-    let claim = [3; 16];
-    let generation = writer.writes().transact(&Transact::claim_store_writer(database_id, fence, claim)).await.unwrap().basis.position();
-    for (n, key) in keys.iter().enumerate() {
-        let append = StoreAppend {
-            writes: vec![StoreWrite { key: key.to_vec(), value: Some(b"kept".to_vec()), key_stamp: None, value_stamp: None }],
-            bounds: vec![], derives: vec![], window: Window::default(), alternative: None,
-        };
-        let store = Transact {
-            guards: vec![Guard::StoreWriterGeneration { database_id, fence, generation, claim }],
-            ..request(100 + u8::try_from(n).unwrap(), Op::Store(append))
-        };
-        let receipt = writer.writes().transact(&store).await.unwrap();
-        assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
-    }
-}
-
-/// The store keys `db`'s head lists across the whole key space.
-async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
-    use rtdb_fold::meta::{store_rows::StoreReads as _, store_rows::store_table};
-    use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-    let head = db.head();
-    let key = rtdb_fold::persisted::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
-    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let reads = rtdb_fold::persisted::prefetch(&head, &db.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await.unwrap();
-    reads.range(&store_table(), &[], &[]).unwrap().iter().map(|(key, _)| key.clone()).collect()
 }
 
 #[tokio::test]

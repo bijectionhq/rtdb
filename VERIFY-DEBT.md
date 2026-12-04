@@ -1403,3 +1403,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(plan): bind ranked index definition reads directly` (cut-query): built: no. Run `cargo test --locked -p rtdb-plan --lib native_definition_scan_filters_the_source_id`, `cargo test --locked -p rtdb-search --lib definitions::tests`, and `cargo test --locked -p rtdb-vector --lib definition::tests`.
 - `refactor(testkit): share the placed writer test fixture` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-writer --lib a_batch_over_the_unpublished_budget`.
+
+- `refactor(erasure): exercise erase passes inside the erasure crate` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-erasure --lib tests::erasure` and `cargo test --locked -p rtdb-writer --lib multi::tests::erasure`.
