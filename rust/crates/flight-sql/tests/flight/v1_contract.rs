@@ -3010,8 +3010,9 @@ impl rtdb_node::serving::custody_release::OriginalCarrierObservations for Custod
 
 #[tokio::test]
 async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
+    use rtdb_index_meta::CustodyCarrierAuthority;
     use rtdb_node::serving::custody_release::{
-        CustodyCarrierAuthority, CustodyProviderInstallation, OriginalReceipt, OriginalWriterPoint, original_writer_commitment,
+        CustodyProviderInstallation, OriginalReceipt, OriginalWriterPoint, original_writer_commitment,
     };
     use rtdb_types::rtdb_v1::Basis;
 
