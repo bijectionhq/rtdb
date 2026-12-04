@@ -9,11 +9,11 @@ import subprocess
 from branch_index_store_put import ROOT, TX, require_in_order, section
 
 
+RESOLVE = 'rust/crates/tx/src/transact/store_resolve.rs'
+CANDIDATE = 'rust/crates/tx/src/transact/candidate.rs'
 STORE = 'rust/crates/index/src/store.rs'
 KEY = 'rust/crates/index/src/store/effect_key.rs'
-OPS = 'rust/crates/tx/src/transact/operations.rs'
-BASIS = 'rust/crates/types/src/rtdb_v1.rs'
-INPUTS = (TX, STORE, KEY, OPS, BASIS)
+INPUTS = (TX, RESOLVE, CANDIDATE, STORE, KEY)
 
 STAMP_MAP = 'Ok(writes.iter().map(|write| {'
 VALUE_MATCH = 'match (value, ops.last_mut()) {'
@@ -21,7 +21,7 @@ EMPTY_FILTER = 'match (value.filter(|value| !value.is_empty()), ops.last_mut()) 
 BINARY_ID = 'let id = EntityId::Binary(key);'
 PUT_APPEND = 'rows.push(store_row(id, value))'
 DELETE_APPEND = 'ids.push(id)'
-DELETE_TARGET = 'Op::Delete { branch: MAIN_BRANCH.into(), table: store_table(), ids: vec![id], valid: None }'
+DELETE_TARGET = 'Op::Delete { table: store_table(), ids: vec![id], valid: None }'
 OTHER_DELETE_TARGET = DELETE_TARGET.replace('store_table()', 'TableRef::new("store", "other_entries")')
 
 
@@ -38,52 +38,43 @@ def lower(files):
     order = {'writes.iter()': 'writes', 'writes.iter().rev()': 'writes.reverse'}[
         re.search(r'Ok\((.*)\.map\(\|write\|', stamps)[1]]
 
-    tx = files[TX]
-    resolver = section(tx, '    fn resolve_store(', '    fn decide(')
+    resolver = section(files[RESOLVE], 'pub(super) fn resolve_store(', 'pub(super) fn store_ops(')
     require_in_order(resolver, 'check_placeholders(&append.writes)?;', 'check_bounds(&append.bounds)?;',
                      'check_derives(&append.derives, &append.writes)?;',
-                     'index.advance(cut)?;', 'StoreApplyDecision::ApplyPrimary', 'let mut ops: Vec<Op> = Vec::new();',
-                     'let is_denial = matches!(apply_decision, store_apply::StoreApplyDecision::ApplyDenialAlternative',
-                     '&append.alternative.as_ref().expect("A selected denial has writes").writes', '&append.writes',
-                     'for (key, value) in derived.into_iter().chain(stamp_writes(writes, stamp)?).chain(bound_writes)',
-                     'let mut then = Candidate::new(index, None);', 'then.execute(&ops, &request.key, None)?;',
-                     'then.check_constraints()?;', '(outcome, then.effects, then.index)',
-                     'fingerprint, receipt: receipt(cut.basis, cut.system_time, outcome), effects, before: None,')
-    batching = section(resolver, '                for (key, value) in derived', '                let mut then =')
+                     'StoreApplyDecision::ApplyPrimary', 'let is_denial = matches!',
+                     '&append.alternative.as_ref().expect("A selected denial has writes").writes',
+                     '&append.writes[first_ordinary_write..]', 'None => stamp_writes(writes, stamp)?',
+                     'let mut then = Candidate::new(view, cut, None)?;', 'then.execute(&ops, &request.key)?;',
+                     'then.check_constraints()?;', 'then.into_effects()', 'Ok(record_decision(outcome, effects))')
+    batching = section(files[RESOLVE], 'pub(super) fn store_ops(', 'pub(super) fn store_row(')
+    require_in_order(batching, 'let mut ops: Vec<Op> = Vec::new();', 'for (key, value) in writes {',
+                     '(Some(value), _) => ops.push(Op::Put { table: store_table(),',
+                     'rows: vec![store_row(id, value)], if_absent: false', '(None, _) => ops.push(Op::Delete')
     binary = {'key': '_key', 'Vec::new()': '[]'}[re.search(r'let id = EntityId::Binary\((.*)\);', batching)[1]]
     value = {'value': 'value', 'value.filter(|value| !value.is_empty())': 'value.filter (fun bytes => !bytes.isEmpty)'}[
         re.search(r'match \((.*), ops.last_mut\(\)\)', batching)[1]]
     put = {PUT_APPEND: 'rows ++ [row]', 'rows.insert(0, store_row(id, value))': 'row :: rows'}[
-        re.search(r'Some\(Op::Put \{ rows, \.\. \}\)\) => (.*),', batching)[1]]
+        re.search(r'Some\(Op::Put \{ rows, \.\. \}\) => (.*),', batching)[1]]
     delete = {DELETE_APPEND: '_keys ++ [key]', '{ ids.clear(); ids.push(id); }': '[key]'}[
-        re.search(r'Some\(Op::Delete \{ ids, \.\. \}\)\) => (.*),', batching)[1]]
-    require_in_order(batching, '(Some(value), _) => ops.push(Op::Put {',
-                     'branch: MAIN_BRANCH.into(), table: store_table(), rows: vec![store_row(id, value)], if_absent: false,',
-                     '(None, _) => ops.push(Op::Delete { branch: MAIN_BRANCH.into(), table: ',
-                     'ids: vec![id], valid: None')
+        re.search(r'Some\(Op::Delete \{ ids, \.\. \}\) => (.*),', batching)[1]]
     delete_relation = {DELETE_TARGET: 'storeRelation', OTHER_DELETE_TARGET: '("store", "other_entries")'}[
         re.search(r'\(None, _\) => ops.push\((.*)\),', batching)[1]]
-    require_in_order(tx, 'fn store_row(', 'id, valid: None,',
-                     'Cell::Value(Value::Binary(value))', 'custody_group: None, protected_columns: Vec::new(), custody_payload: None,',
-                     'fn new(index: BranchIndex, scope: Option<&\'a LabelScope>)', 'effects: Vec::new()',
-                     'fn push(&mut self, effect: BranchEffect)', 'self.index.apply(effect.clone())?;',
-                     'self.effects.push(effect);')
-    require_in_order(tx, 'pub enum Cell { Value(Value), TxTime, TxBasis }', 'fn resolve(&self, cut: BranchCut)',
+    require_in_order(files[RESOLVE], 'pub(super) fn store_row(', 'id, valid: None,',
+                     'Cell::Value(Value::Binary(value))', 'custody_group: None, protected_columns: Vec::new(), custody_payload: None,')
+    require_in_order(files[TX], 'pub enum Cell { Value(Value), TxTime, TxBasis }', 'fn resolve(&self, cut: Cut)',
                      'Self::Value(value) => value.clone()')
-    ops = files[OPS]
-    require_in_order(ops, 'for (index, op) in ops.iter().enumerate()', 'Op::Put { branch, table, rows, if_absent }',
-                     'for row in rows', 'self.put_image(branch, table, &definition, row)?;',
-                     'self.write(branch, table, row.id.clone(), valid, Some(image))?',
-                     'Op::Delete { branch, table, ids, valid }', 'effective_valid(*valid, cut.system_time)?;',
-                     'for id in ids', 'self.write(branch, table, id.clone(), valid, None)?;',
-                     'fn write(&mut self, branch:', 'self.push(BranchEffect::Write {',
-                     'branch: branch.into(), table: table.clone(),',
-                     'event: BranchEvent { cut: self.index.head(), id, valid, image, written: Default::default() }')
-    require_in_order(ops, 'fn put_image(&mut self', 'effective_valid(row.valid, cut.system_time)?;',
-                     'value.resolve(cut)', 'Ok((valid, Arc::new(RowImage {', 'cells, expires_at, custody_group: row.custody_group')
-    root = re.search(r'^pub const MAIN_BRANCH: &str = "(\w+)";', files[BASIS], re.M)[1]
-    schema = re.search(r'^pub const STORE_SCHEMA: &\'static str = "(\w+)";', files[KEY], re.M)[1]
-    relation = re.search(r'^pub const STORE_RELATION: &\'static str = "(\w+)";', files[KEY], re.M)[1]
+    require_in_order(files[CANDIDATE], 'for op in ops', 'Op::Put { table, rows, if_absent }',
+                     'for row in rows', 'self.put_cells(table, &definition, row)?;',
+                     'self.write(table, row.id.clone(), valid, Some((cells, expires_at)))?;',
+                     'Op::Delete { table, ids, valid }', 'effective_valid(*valid, cut.system_time)?;',
+                     'for id in ids', 'self.write(table, id.clone(), valid, None)?;',
+                     'fn write(&mut self, table:', 'let system_from = self.cut.system_time;',
+                     'for (valid, cells) in writes', 'self.effects.push(match cells',
+                     'Some(cells) => Effect::Put { table: table.clone(), valid, cells }',
+                     'None => Effect::Delete { table: table.clone(), id: id.clone(), valid }')
+    root = 'main'
+    schema = re.search(r'^pub const STORE_SCHEMA: &\x27static str = "(\w+)";', files[KEY], re.M)[1]
+    relation = re.search(r'^pub const STORE_RELATION: &\x27static str = "(\w+)";', files[KEY], re.M)[1]
     return f'''
 def rootBranch : String := "{root}"
 def storeRelation : Relation := ("{schema}", "{relation}")
@@ -135,14 +126,14 @@ theorem a_delete_is_a_tombstone_at_the_root_store_address_and_cut :
 CONTROLS = {
     'reverse_the_requested_write_list': (STORE, STAMP_MAP, STAMP_MAP.replace('iter()', 'iter().rev()'),
                                          'mixed_write_effects_keep_each_original_occurrence'),
-    'prepend_inside_a_put_batch': (TX, PUT_APPEND, 'rows.insert(0, store_row(id, value))',
+    'prepend_inside_a_put_batch': (RESOLVE, PUT_APPEND, 'rows.insert(0, store_row(id, value))',
                                    'adjacent_puts_keep_their_relative_order'),
-    'overwrite_an_earlier_delete_in_the_batch': (TX, DELETE_APPEND, '{ ids.clear(); ids.push(id); }',
+    'overwrite_an_earlier_delete_in_the_batch': (RESOLVE, DELETE_APPEND, '{ ids.clear(); ids.push(id); }',
                                                 'adjacent_deletes_emit_every_effect'),
-    'collapse_empty_put_into_delete': (TX, VALUE_MATCH, EMPTY_FILTER, 'empty_bytes_are_present_and_differ_from_a_delete'),
-    'replace_the_binary_id': (TX, BINARY_ID, 'let id = EntityId::Binary(Vec::new());',
+    'collapse_empty_put_into_delete': (RESOLVE, VALUE_MATCH, EMPTY_FILTER, 'empty_bytes_are_present_and_differ_from_a_delete'),
+    'replace_the_binary_id': (RESOLVE, BINARY_ID, 'let id = EntityId::Binary(Vec::new());',
                               'the_original_binary_id_reaches_the_effect'),
-    'route_delete_to_a_different_relation': (TX, DELETE_TARGET, OTHER_DELETE_TARGET,
+    'route_delete_to_a_different_relation': (RESOLVE, DELETE_TARGET, OTHER_DELETE_TARGET,
                                              'a_delete_is_a_tombstone_at_the_root_store_address_and_cut'),
 }
 

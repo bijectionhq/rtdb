@@ -10,6 +10,12 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 BRANCH = 'rust/crates/index/src/branches.rs'
 TX = 'rust/crates/tx/src/transact.rs'
+HISTORICAL_BRANCH_REVISION = 'c57d08231a8905588b400c0d5bb8ee063f7e4c04'
+
+
+def pinned_sources(paths, revision):
+    return {path: subprocess.check_output(['git', 'show', f'{revision}:{path}'], cwd=ROOT, text=True)
+            for path in paths}
 
 
 def section(source, first, last):
@@ -188,7 +194,7 @@ def main():
     inputs = (BRANCH, TX, 'rust/crates/tx/src/transact/operations.rs', 'rust/crates/tx/src/transact/publication.rs',
               'rust/crates/db/src/replay.rs', 'rust/crates/types/src/rtdb_v1.rs', 'rust/crates/index/src/branches/store.rs',
               'rust/crates/index/src/branches/store/effect_key.rs', 'rust/crates/index/src/branches/winner.rs')
-    files = {path: (ROOT / path).read_text() for path in inputs}
+    files = pinned_sources(inputs, HISTORICAL_BRANCH_REVISION)
     template = Path(__file__).with_name('BranchIndexStorePut.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None, None)}

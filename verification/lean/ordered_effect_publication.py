@@ -6,10 +6,11 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import BRANCH, ROOT, TX, require_in_order, section
+from branch_index_store_put import BRANCH, TX, pinned_sources, require_in_order, section
 
 
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
+HISTORICAL_REVISION = '37da47c1d92896938e63ddea8311f7232a7fda22'
 REPLAY = 'rust/crates/db/src/replay.rs'
 INPUTS = (TX, PUBLICATION, BRANCH, REPLAY)
 
@@ -190,7 +191,7 @@ def main():
     parser.add_argument('--lean', required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    files = {path: (ROOT / path).read_text() for path in INPUTS}
+    files = pinned_sources(INPUTS, HISTORICAL_REVISION)
     template = Path(__file__).with_name('OrderedEffectPublication.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None)}

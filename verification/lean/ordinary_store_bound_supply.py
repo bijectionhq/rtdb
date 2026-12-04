@@ -7,19 +7,20 @@ import re
 import subprocess
 
 import ordinary_store_selection
-from branch_index_store_put import ROOT, TX, require_in_order, section
+from branch_index_store_put import ROOT, require_in_order, section
+from ordinary_store_selection import RESOLVE
 
 
 STORE = 'rust/crates/index/src/store.rs'
 APPLY = 'rust/crates/tx/src/transact/store_apply.rs'
 INPUTS = (*ordinary_store_selection.INPUTS, APPLY)
 
-STAGED_VALUE = 'Some(&value) => value,\n                    None => decode_bound_value(store_view.store_value(&bound.key)?)?,'
-READ_HELD = 'decode_bound_value(store_view.store_value(&bound.key)?)?'
+STAGED_VALUE = 'Some(&value) => value,\n                None => decode_bound_value(store.store_value(&bound.key)?.as_deref())?,'
+READ_HELD = 'decode_bound_value(store.store_value(&bound.key)?.as_deref())?'
 INCLUSIVE = 'Some(next) if next >= bound.min && next <= bound.max'
 NEXT_IMAGE = 'Some(next.to_be_bytes().to_vec())'
-STREAM_ORDER = 'derived.into_iter().chain(stamp_writes(writes, stamp)?).chain(bound_writes)'
-BOUND_FIRST = 'bound_writes.chain(derived.into_iter()).chain(stamp_writes(writes, stamp)?)'
+STREAM_ORDER = 'derived.into_iter().chain(stamped).chain(bound_writes)'
+BOUND_FIRST = 'bound_writes.chain(derived).chain(stamped)'
 
 
 def lower(files):
@@ -27,12 +28,11 @@ def lower(files):
     require_in_order(store, 'pub struct StoreBound', 'pub key: Vec<u8>', 'pub delta: i64',
                      'pub min: i64', 'pub max: i64', 'pub fn decode_bound_value(', 'None => Ok(0)',
                      'let bytes: [u8; 8] = bytes.try_into()', 'Ok(i64::from_be_bytes(bytes))')
-    resolve = section(files[TX], '    fn resolve_store(', '    fn decide(')
+    resolve = section(files[RESOLVE], 'pub(super) fn resolve_store(', 'pub(super) fn store_ops(')
     bounded = section(resolve, 'let mut bound_updates:', 'if position <= head.basis.position()')
     require_in_order(bounded, 'BTreeMap<Vec<u8>, i64> = BTreeMap::new();',
-                     'view.index.view(MAIN_BRANCH, At::Latest, Layer::Merged, guard_time)?;',
                      'for (idx, bound) in append.bounds.iter().enumerate()', 'bound_updates.get(&bound.key)',
-                     'None => decode_bound_value(store_view.store_value(&bound.key)?)?',
+                     'None => decode_bound_value(store.store_value(&bound.key)?.as_deref())?',
                      'match current.checked_add(bound.delta)', 'bound_updates.insert(bound.key.clone(), next);',
                      'failed_bound = Some(idx);', 'break;')
     current_source = re.search(r'Some\(&value\) => (.*),', bounded)[1]
@@ -43,14 +43,14 @@ def lower(files):
 
     require_in_order(resolve, 'if !store_apply::should_apply_primary_bounds(selected_denial)', 'bound_updates.clear();',
                      'decide_store_apply(', 'failed_bound,', 'StoreApplyDecision::RecordBoundRefusal',
-                     'Outcome::Refused { error }, Vec::new(), index', 'StoreApplyDecision::ApplyPrimary',
+                     '(Outcome::Refused { error }, Vec::new())', 'StoreApplyDecision::ApplyPrimary',
                      'let bound_writes = bound_updates.into_iter().map(|(key, next)|',
-                     'let mut then = Candidate::new(index, None);', 'then.execute(&ops, &request.key, None)?;',
-                     'then.check_constraints()?;', '(outcome, then.effects, then.index)')
+                     'let mut then = Candidate::new(view, cut, None)?;', 'then.execute(&ops, &request.key)?;',
+                     'then.check_constraints()?;', 'then.into_effects()')
     require_in_order(files[APPLY], 'fn should_apply_primary_bounds(', '!selected_denial')
     byte_order = re.search(r'let bound_writes = .*Some\(next\.(to_be_bytes|to_le_bytes)\(\).to_vec\(\)\)', resolve)[1]
     shifts = {'to_be_bytes': [56, 48, 40, 32, 24, 16, 8, 0], 'to_le_bytes': list(range(0, 64, 8))}[byte_order]
-    stream_order = re.search(r'for \(key, value\) in (.*chain\(.*) \{', resolve)[1]
+    stream_order = re.search(r'let ops = store_ops\((.*?)\.chain\(address_writes\)', resolve)[1]
     streams = {STREAM_ORDER: 'before ++ bound', BOUND_FIRST: 'bound ++ before'}[stream_order]
     return f'''
 def currentCounter (held _staged : Option Int) : Int := {current}
@@ -116,15 +116,15 @@ def main():
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None)}
     for name, (old, new, witness) in CONTROLS.items():
-        if files[TX].count(old) != 1:
+        if files[RESOLVE].count(old) != 1:
             raise ValueError(f'{name} needs exactly one source expression')
-        cases[name] = ({**files, TX: files[TX].replace(old, new)}, witness)
+        cases[name] = ({**files, RESOLVE: files[RESOLVE].replace(old, new)}, witness)
     for name, (sources, witness) in cases.items():
         output = args.output / name
         output.mkdir(parents=True, exist_ok=True)
         lowered = template.replace('-- insert source projections', lower(sources))
         if witness:
-            (output / Path(TX).name).write_text(sources[TX])
+            (output / Path(RESOLVE).name).write_text(sources[RESOLVE])
             lowered = (lowered[:lowered.index('-- begin universal theorems')] + FIXTURE +
                        WITNESSES[witness] + '\nend OrdinaryStoreBoundSupply\n')
         else:

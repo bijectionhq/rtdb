@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import ROOT, TX, require_in_order, section
+from branch_index_store_put import TX, pinned_sources, require_in_order, section
 
 
 CLOSE = 'rust/crates/tx/src/transact/address_close.rs'
@@ -285,7 +285,7 @@ def main():
     parser.add_argument('--baseline-only', action='store_true',
                         help='Check only the exact producer and admitted held recovery.')
     args = parser.parse_args()
-    provider = {file: (ROOT / file).read_text() for file in RTDB}
+    provider = pinned_sources(RTDB, '5461dd3a46db6e0318ed24eb701b2957feaec7f0')
     shared = {file: (args.bijection / file).read_text() for file in BIJECTION}
     template = Path(__file__).with_name('MixedOriginalReceipt.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, re.M), *WITNESSES]

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import BRANCH, ROOT, TX, require_in_order, section
+from branch_index_store_put import BRANCH, HISTORICAL_BRANCH_REVISION, TX, pinned_sources, require_in_order, section
 
 
 STORE = 'rust/crates/index/src/branches/store.rs'
@@ -178,7 +178,7 @@ def main():
     parser.add_argument('--lean', required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    files = {path: (ROOT / path).read_text() for path in INPUTS}
+    files = pinned_sources(INPUTS, HISTORICAL_BRANCH_REVISION)
     template = Path(__file__).with_name('BranchIndexStorePutDelete.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None, None)}

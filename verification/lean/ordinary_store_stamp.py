@@ -6,12 +6,13 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import ROOT, TX, require_in_order, section
+from branch_index_store_put import ROOT, require_in_order, section
+from ordinary_store_selection import RESOLVE
 
 
 STORE = 'rust/crates/index/src/store.rs'
 STAMP = 'rust/crates/index/src/store/stamp.rs'
-INPUTS = (TX, STORE, STAMP)
+INPUTS = (RESOLVE, STORE, STAMP)
 
 STAMP_MAP = 'Ok(writes.iter().map(|write| {'
 FILL_KEY = 'stamp::fill(&mut key, offset as usize, &encoded);'
@@ -55,10 +56,11 @@ def lower(files):
         re.search(r'if let Some\(offset\) = (.*) \{', value)[1]]
     require_in_order(value, 'stamp::fill(&mut value, offset as usize, &encoded);', '\n            value')
 
-    resolver = section(files[TX], '    fn resolve_store(', '    fn decide(')
-    require_in_order(resolver, 'let head = view.index.head();', 'let sample = now;',
+    resolver = section(files[RESOLVE], 'pub(super) fn resolve_store(', 'pub(super) fn store_ops(')
+    require_in_order(resolver, 'let head = view.cut;', 'let sample = now;',
                      'let stamp = StoreStamp {', 'StoreApplyDecision::ApplyPrimary', 'let is_denial = matches!',
-                     '&append.writes', 'derived.into_iter().chain(stamp_writes(writes, stamp)?).chain(bound_writes)')
+                     '&append.writes[first_ordinary_write..]', 'None => stamp_writes(writes, stamp)?',
+                     'derived.into_iter().chain(stamped).chain(bound_writes)')
     sample, position = re.search(r'let stamp = StoreStamp \{ micros: (.*), version: (.*) \};', resolver).groups()
     sample_expr = {'sample.0': 'point.sample', 'head.system_time.0': 'point.previousSqlTime'}[sample]
     position_expr = {'position': 'point.position', 'position - 1': 'point.position - 1'}[position]
@@ -116,10 +118,10 @@ theorem the_list_retains_each_original_position_and_empty_image :
 }
 
 CONTROLS = {
-    'take_the_previous_sql_clock_instead_of_the_sample': (TX, CANDIDATE,
+    'take_the_previous_sql_clock_instead_of_the_sample': (RESOLVE, CANDIDATE,
         'StoreStamp { micros: head.system_time.0, version: position }',
         'candidate_sample_and_position_supply_the_full_native_stamp'),
-    'stamp_the_previous_position': (TX, CANDIDATE, 'StoreStamp { micros: sample.0, version: position - 1 }',
+    'stamp_the_previous_position': (RESOLVE, CANDIDATE, 'StoreStamp { micros: sample.0, version: position - 1 }',
         'candidate_sample_and_position_supply_the_full_native_stamp'),
     'shift_the_key_placeholder': (STORE, FILL_KEY, FILL_SHIFTED_KEY,
         'key_replacement_leaves_the_exact_surrounding_bytes'),

@@ -6,7 +6,8 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import ROOT, TX, require_in_order, section
+from branch_index_store_put import ROOT, pinned_sources, require_in_order, section
+from ordinary_store_selection import RESOLVE
 import ordered_effect_publication
 import ordered_effect_supplier
 import ordinary_store_selection
@@ -19,32 +20,44 @@ PRIOR = (
     (ordered_effect_supplier, 'OrderedEffectSupplier.lean.in'),
     (ordered_effect_publication, 'OrderedEffectPublication.lean.in'),
 )
-INPUTS = tuple(dict.fromkeys(source for module, _ in PRIOR for source in module.INPUTS))
+HISTORICAL = {
+    ordered_effect_supplier: ordered_effect_supplier.HISTORICAL_REVISION,
+    ordered_effect_publication: ordered_effect_publication.HISTORICAL_REVISION,
+}
+INPUTS = tuple(dict.fromkeys(source for module, _ in PRIOR if module not in HISTORICAL for source in module.INPUTS))
 
-CUT = 'let cut = BranchCut { basis: Basis::new(head.basis.incarnation(), position), system_time };'
-CHAIN = '.chain(stamp_writes(writes, stamp)?).chain(bound_writes)'
-REVERSE_CHAIN = '.chain(stamp_writes(writes, stamp)?.into_iter().rev()).chain(bound_writes)'
+
+def sources_for(module, files):
+    revision = HISTORICAL.get(module)
+    if revision is not None:
+        return pinned_sources(module.INPUTS, revision)
+    return files
+
+CUT = 'let cut = Cut { basis: Basis::new(head.basis.database_id(), receipt_position), system_time };'
+CHAIN = '.chain(stamped).chain(bound_writes)'
+REVERSE_CHAIN = '.chain(stamped.into_iter().rev()).chain(bound_writes)'
 
 
 def lower(files):
-    resolver = section(files[TX], '    fn resolve_store(', '    fn decide(')
-    require_in_order(resolver, 'let head = view.index.head();', 'let sample = now;',
+    resolver = section(files[RESOLVE], 'pub(super) fn resolve_store(', 'pub(super) fn store_ops(')
+    require_in_order(resolver, 'let head = view.cut;', 'let sample = now;',
                      'let stamp = StoreStamp { micros: sample.0, version: position };',
                      'let system_time = crate::system_time::automatic_time(last_sql_time, sample.0)',
-                     'let cut = BranchCut {', 'let mut index = view.index.clone();', 'index.advance(cut)?;',
-                     'let (outcome, effects, after) = match apply_decision', 'StoreApplyDecision::ApplyPrimary',
-                     '&append.writes', 'for (key, value) in derived.into_iter().chain(',
-                     'let mut then = Candidate::new(index, None);', 'then.execute(&ops, &request.key, None)?;',
-                     'then.check_constraints()?;', '(outcome, then.effects, then.index)',
-                     'receipt: receipt(cut.basis, cut.system_time, outcome), effects, before: None,',
-                     'Ok((Resolution::Append(PreparedAppend { position, record }), Some(after)))')
+                     'let receipt_position = if timed_store.is_some()', 'position.checked_add(1)',
+                     '} else {\n        position\n    };', 'let cut = Cut {',
+                     'receipt: receipt(cut.basis, cut.system_time, outcome), effects,',
+                     'StoreApplyDecision::ApplyPrimary', '&append.writes[first_ordinary_write..]',
+                     'None => stamp_writes(writes, stamp)?', 'let ops = store_ops(derived.into_iter().chain(',
+                     'let mut then = Candidate::new(view, cut, None)?;', 'then.execute(&ops, &request.key)?;',
+                     'then.check_constraints()?;', 'then.into_effects()', 'Ok(record_decision(outcome, effects))')
     cut_position, cut_time = re.search(
-        r'let cut = BranchCut \{ basis: Basis::new\(head\.basis\.incarnation\(\), (.*?)\), (system_time(?:: sample)?) \};',
+        r'let cut = Cut \{ basis: Basis::new\(head\.basis\.database_id\(\), (.*?)\), (system_time(?:: sample)?) \};',
         resolver,
     ).groups()
-    position = {'position': 'candidate.order.position', 'position - 1': 'candidate.order.position - 1'}[cut_position]
+    position = {'receipt_position': 'candidate.order.position',
+                'receipt_position - 1': 'candidate.order.position - 1'}[cut_position]
     time = {'system_time': 'candidate.systemTime', 'system_time: sample': 'candidate.order.sample'}[cut_time]
-    chained = re.search(r'derived.into_iter\(\)(\.chain\(stamp_writes.*?\.chain\(bound_writes\))', resolver)[1]
+    chained = re.search(r'derived.into_iter\(\)(\.chain\(stamped[^\n]*?\.chain\(bound_writes\))', resolver)[1]
     handoff = {CHAIN: 'stamped', REVERSE_CHAIN: 'stamped.reverse'}[chained]
     return f'''
 def candidateCut (candidate : Candidate) : Cut := ⟨candidate.incarnation, {position}, {time}⟩
@@ -111,7 +124,7 @@ theorem the_exact_stamped_group_is_supplied_and_published_at_its_receipt_cut :
 }
 
 CONTROLS = {
-    'stamp_and_effects_use_different_positions': (CUT, CUT.replace(', position)', ', position - 1)'),
+    'stamp_and_effects_use_different_positions': (CUT, CUT.replace('receipt_position)', 'receipt_position - 1)'),
         'assigned_position_is_shared_by_the_stamp_and_every_effect'),
     'write_uses_store_sample_instead_of_the_resolved_sql_cut': (CUT, CUT.replace('system_time }', 'system_time: sample }'),
         'the_original_sql_cut_is_distinct_from_the_stamp_sample'),
@@ -131,20 +144,20 @@ def main():
     prior = ['import Lean\n']
     for module, filename in PRIOR:
         checked = Path(__file__).with_name(filename).read_text().removeprefix('import Lean\n')
-        prior.append(checked.replace('-- insert source projections', module.lower(files)))
+        prior.append(checked.replace('-- insert source projections', module.lower(sources_for(module, files))))
     template = Path(__file__).with_name('OrdinaryStampedEffectComposition.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None)}
     for name, (old, new, witness) in CONTROLS.items():
-        if files[TX].count(old) != 1:
+        if files[RESOLVE].count(old) != 1:
             raise ValueError(f'{name} needs exactly one source expression')
-        cases[name] = ({**files, TX: files[TX].replace(old, new)}, witness)
+        cases[name] = ({**files, RESOLVE: files[RESOLVE].replace(old, new)}, witness)
     for name, (sources, witness) in cases.items():
         output = args.output / name
         output.mkdir(parents=True, exist_ok=True)
         lowered = template.replace('-- insert source projections', lower(sources))
         if witness:
-            (output / Path(TX).name).write_text(sources[TX])
+            (output / Path(RESOLVE).name).write_text(sources[RESOLVE])
             lowered = (lowered[:lowered.index('-- begin universal theorems')] + FIXTURE +
                        WITNESSES[witness] + '\nend OrdinaryStampedEffectComposition\n')
         else:

@@ -6,10 +6,11 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import ROOT, TX, require_in_order, section
+from branch_index_store_put import TX, pinned_sources, require_in_order, section
 
 
 TX_PIPELINE = 'rust/crates/tx/src/transact/pipeline.rs'
+HISTORICAL_REVISION = '4a5a8f7edb838bb89e5bd3045fdc57adeb3c5656'
 DB_PIPELINE = 'rust/crates/db/src/multi/pipeline.rs'
 ENCODING = 'rust/crates/tx/src/transact/encoding.rs'
 REPLAY = 'rust/crates/db/src/replay.rs'
@@ -145,7 +146,7 @@ def main():
     parser.add_argument('--lean', required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    files = {path: (ROOT / path).read_text() for path in INPUTS}
+    files = pinned_sources(INPUTS, HISTORICAL_REVISION)
     template = Path(__file__).with_name('OrderedEffectSupplier.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None, None)}

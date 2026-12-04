@@ -6,48 +6,55 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import BRANCH, ROOT, require_in_order, section
+from branch_index_store_put import HISTORICAL_BRANCH_REVISION, ROOT, pinned_sources, require_in_order, section
 import branch_index_store_put_delete
 import ordered_effect_composition
 import ordinary_stamped_effect_composition
+from ordinary_store_selection import CANDIDATE
 
 
 PRIOR = (*ordinary_stamped_effect_composition.PRIOR,
          (ordinary_stamped_effect_composition, 'OrdinaryStampedEffectComposition.lean.in'),
          (branch_index_store_put_delete, 'BranchIndexStorePutDelete.lean.in'),
          (ordered_effect_composition, 'OrderedEffectComposition.lean.in'))
-STORE = 'rust/crates/index/src/branches/store.rs'
-OPS = 'rust/crates/tx/src/transact/operations.rs'
-TIME = 'rust/crates/types/src/time.rs'
-INPUTS = tuple(dict.fromkeys([*(source for module, _ in PRIOR for source in module.INPUTS), TIME]))
+HISTORICAL = {**ordinary_stamped_effect_composition.HISTORICAL,
+              branch_index_store_put_delete: HISTORICAL_BRANCH_REVISION}
+STORE = 'rust/crates/index/src/store.rs'
+STATE = 'rust/crates/tx/src/transact/state.rs'
+TIME = 'rust/crates/base/src/epoch_timestamp.rs'
+SERVING = 'rust/crates/node/src/serving.rs'
+INPUTS = tuple(dict.fromkeys([*(source for module, _ in PRIOR if module not in HISTORICAL
+                              for source in module.INPUTS), TIME, SERVING]))
 
-RAW_KEY = 'let id = EntityId::Binary(key.to_vec());\n        match self.row(&table, &id, self.cut.system_time)'
-INCARNATION = 'if basis.incarnation() != self.head.basis.incarnation() {'
+RAW_KEY = 'self.iids.of(&EntityId::Binary(key.to_vec()))'
+INCARNATION = 'basis.database_id() != head.basis.database_id()'
 VALID_INTERVAL = 'Interval::new(time, Timestamp::MAX)'
 
 
 def lower(files):
-    require_in_order(files[STORE], 'fn require_committed_write(', 'let cut = expected.cut;',
-                     'index.view(MAIN_BRANCH, At::Exactly(cut.basis), Layer::Merged, cut.system_time)?;',
-                     'view.selected_event(&store_table(), &expected.id, cut.system_time)',
-                     'replayed_row::same_row(row(expected, cut.system_time)?, observed)')
-    visible = section(files[STORE], '    pub fn store_value(', '    pub fn store_written_since(')
-    key = re.search(r'let id = EntityId::Binary\((.*)\);', visible)[1]
+    visible = section(files[STORE], '    pub fn row(&self, key:', '    pub(crate) fn entries(')
+    key = re.search(r'self\.iids\.of\(&EntityId::Binary\((.*)\)\)\)\?;', visible)[1]
     lookup = {'key.to_vec()': '_key', 'Vec::new()': '[]'}[key]
-    require_in_order(visible, 'let table = store_table();', 'match self.row(&table, &id, self.cut.system_time)',
-                     'Some(event) => Ok(Some(value_of(event)?))', 'None => Ok(None)')
-    require_in_order(files[BRANCH], 'At::Exactly(basis) => self.exact(basis)', 'pub fn exact(&self',
-                     'self.require_incarnation(basis)?;', 'self.times.get(&basis.position())',
-                     'Ok(BranchCut { basis, system_time })')
-    scope = section(files[BRANCH], '    fn require_incarnation(', '    pub fn view<')
-    guard = re.search(r'if (.*) \{', scope)[1]
-    matches = {'basis.incarnation() != self.head.basis.incarnation()': 'decide (_cut.incarnation = _scope.bytes)',
-               'false': 'true'}[guard]
-    ops = files[OPS]
-    require_in_order(ops, 'Op::Delete { branch, table, ids, valid }', 'effective_valid(*valid, cut.system_time)?;',
-                     'self.write(branch, table, id.clone(), valid, None)?;', 'fn put_image(&mut self',
-                     'effective_valid(row.valid, cut.system_time)?;', 'fn write(&mut self, branch:',
-                     'cut: self.index.head(), id, valid, image, written: Default::default()')
+    require_in_order(visible, 'self.reads.point(&store_table(),', 'Ok(self.visible(events))')
+    require_in_order(files[STORE], 'fn at_cut(&self, events:', 'at > self.cut.basis.position()',
+                     'visible_version(self.at_cut(events), self.cut.system_time, None, &BTreeSet::new())',
+                     'pub fn store_value(&self, key:', 'self.row(key)?.map(value_of).transpose()')
+    scope = section(files[STATE], 'pub(crate) fn exact(reads:', '    if basis == head.basis')
+    guard = re.search(r'if (.*?) \|\| basis.position\(\) > head.basis.position\(\)', scope)[1]
+    matches = {INCARNATION: 'decide (_cut.incarnation = _scope.bytes)', 'false': 'true'}[guard]
+    require_in_order(files[STATE], 'pub(crate) fn store_at(&self, basis: Basis)',
+                     'Ok(self.reads.store(self.meta(), self.exact(basis)?))',
+                     'pub(crate) fn exact(reads:', 'let system_time = match reads.batch_time(position)?',
+                     'Ok(Cut { basis, system_time })')
+    require_in_order(files[SERVING], 'pub async fn store_page(head: &HeadState,',
+                     'closure_marker_ranges(std::slice::from_ref(&read.range), at.basis)',
+                     'reads::read(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?',
+                     'StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)')
+    ops = files[CANDIDATE]
+    require_in_order(ops, 'Op::Delete { table, ids, valid }', 'effective_valid(*valid, cut.system_time)?;',
+                     'self.write(table, id.clone(), valid, None)?;', 'fn write(&mut self, table:',
+                     'let system_from = self.cut.system_time;', 'cells.insert(WRITTEN_BASIS_COLUMN.into()',
+                     'fn effective_valid(')
     valid = section(ops, 'fn effective_valid(', 'fn validate_table(')
     lower_endpoint = re.search(r'\|\| Interval::new\((.*), Timestamp::MAX\)', valid)[1]
     start = {'time': '_cut.systemTime', 'Timestamp::MIN': '-9223372036854775808'}[lower_endpoint]
@@ -119,9 +126,9 @@ theorem side_key_occurrences_are_kept_in_the_full_group :
 CONTROLS = {
     'query_another_binary_key': (STORE, RAW_KEY, RAW_KEY.replace('key.to_vec()', 'Vec::new()'),
         'the_stamped_put_and_later_tombstone_have_their_original_held_results'),
-    'admit_a_foreign_incarnation_with_the_same_local_tag': (BRANCH, INCARNATION, 'if false {',
+    'admit_a_foreign_incarnation_with_the_same_local_tag': (STATE, INCARNATION, 'false',
         'a_foreign_raw_incarnation_cannot_reuse_the_local_tag'),
-    'substitute_the_minimum_time_for_the_effect_valid_start': (OPS, VALID_INTERVAL,
+    'substitute_the_minimum_time_for_the_effect_valid_start': (CANDIDATE, VALID_INTERVAL,
         'Interval::new(Timestamp::MIN, Timestamp::MAX)', 'the_raw_events_keep_their_ordinary_valid_start'),
 }
 
@@ -137,7 +144,7 @@ def main():
     prior = ['import Lean\n']
     for module, filename in PRIOR:
         checked = Path(__file__).with_name(filename).read_text().removeprefix('import Lean\n')
-        prior.append(checked.replace('-- insert source projections', module.lower(files)))
+        prior.append(checked.replace('-- insert source projections', module.lower(pinned_sources(module.INPUTS, HISTORICAL[module]) if module in HISTORICAL else files)))
     template = Path(__file__).with_name('OrdinaryStampedHeldComposition.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None, None)}

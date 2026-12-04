@@ -6,95 +6,72 @@ from pathlib import Path
 import re
 import subprocess
 
-from branch_index_store_put import BRANCH, ROOT, TX, require_in_order, section
+from branch_index_store_put import HISTORICAL_BRANCH_REVISION, ROOT, pinned_sources, require_in_order, section
 from branch_index_store_put_delete import INPUTS as POINT_INPUTS, lower as lower_point
-from branch_index_table_generation import INPUTS as GENERATION_INPUTS, lower as lower_generation
-from ordered_effect_publication import INPUTS as INSTALLATION_INPUTS, lower as lower_installation
-from ordered_effect_supplier import INPUTS as SUPPLIER_INPUTS, lower as lower_supplier
 
 
-STORE = 'rust/crates/index/src/branches/store.rs'
+STORE = 'rust/crates/index/src/store.rs'
 KEY = 'rust/crates/index/src/store/effect_key.rs'
-BASIS = 'rust/crates/types/src/rtdb_v1.rs'
-OPS = 'rust/crates/tx/src/transact/operations.rs'
+STATE = 'rust/crates/tx/src/transact/state.rs'
+WRITER = 'rust/crates/tx/src/transact/db_writer.rs'
+VISIBILITY = 'rust/crates/index/src/visibility.rs'
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
 REPLAY = 'rust/crates/db/src/replay.rs'
-INPUTS = tuple(dict.fromkeys((*POINT_INPUTS, *GENERATION_INPUTS, *INSTALLATION_INPUTS, *SUPPLIER_INPUTS, KEY)))
+INPUTS = (STORE, KEY, STATE, WRITER, VISIBILITY, PUBLICATION, REPLAY)
 
 POSITION = 'Some(receipt.basis.position()) != expected'
-WRITE_CUT = 'event.cut != self.head'
-WRITE_BASIS = 'event.cut.basis != self.head.basis'
-LOOKUP = 'self.table(table)?'
-OTHER_LOOKUP = 'self.table(&TableRef::new("app", "rows"))?'
-RECEIPT_SCOPE = 'self.receipts.entry(stored.receipt_namespace).or_default().insert(key, stored)'
-FOREIGN_SCOPE = RECEIPT_SCOPE.replace('stored.receipt_namespace', 'Some([1; 32])')
-CAPTURE = 'self.apply_capturing(position, record, Vec::clone)'
-PREFIX_CAPTURE = 'self.apply_capturing(position, record, |effects| effects.iter().take(1).cloned().collect())'
+WRITE_CUT = 'let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };'
+WRITE_BASIS = WRITE_CUT.replace('system_time: receipt.system_time', 'system_time: self.cut().system_time')
+LOOKUP = '&store_table()'
+OTHER_LOOKUP = '&TableRef::new("app", "rows")'
+RECEIPT_SCOPE = 'let row = stored.row(tx.receipt_namespace)?;'
+FOREIGN_SCOPE = RECEIPT_SCOPE.replace('tx.receipt_namespace', 'Some([1; 32])')
+CAPTURE = 'Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })'
+PREFIX_CAPTURE = CAPTURE.replace('effects,', 'effects: effects.into_iter().take(1).collect(),')
 
 
 def lower(files):
-    tx = files[TX]
-    captured = section(tx, '    pub fn apply_with_effects(', '    fn apply_capturing<')
-    copy = {'Vec::clone': 'effects', '|effects| effects.iter().take(1).cloned().collect()': 'effects.take 1'}[
-        re.search(r'self.apply_capturing\(position, record, (.*)\)\n', captured)[1]]
-    ordinary = section(tx, '    fn apply_capturing<', '            TransactionRecord::Settle {')
-    require_in_order(ordinary, 'publication::receipt_position(position, tx.before.is_some())',
-                     'receipt.basis.incarnation() != head.basis.incarnation()', 'if tx.before.is_some()',
-                     'tx.receipt_namespace, tx.workload, tx.workload_digest, tx.effects, tx.timed_store, capture')
-    guard = re.search(r'position <= head.basis.position\(\)\s+\|\| (.*)\n', ordinary)[1]
+    tx = files[STATE]
+    application = section(tx, 'pub fn apply_staged(', '    fn check_record(')
+    require_in_order(application, 'TransactionRecord::Tx(tx) => {', 'self.check_record(position, &tx)?;',
+                     'if tx.before.is_some()', 'self.publish(tx.receipt.clone(), &tx, tx.effects.clone())')
+    admission = section(tx, '    fn check_record(', '    pub(super) fn adopt(')
+    require_in_order(admission, 'publication::receipt_position(position, tx.before.is_some())',
+                     'position <= head.basis.position()', 'receipt.basis.database_id() != head.basis.database_id()',
+                     'receipt.system_time <= head.system_time')
+    guard = re.search(r'position <= head.basis.position\(\)\s+\|\| (.*)\n', admission)[1]
     at_position = {POSITION: 'decide (_ordered = _receipt.cut.point.position)', 'false': 'true'}[guard]
-    require_in_order(files[PUBLICATION], 'let observed = observe(&effects);',
-                     'let result = apply(&receipt, effects);',
-                     'Ok(state) => Ok((Publication { receipt, effects: observed }, state))',
-                     'if timed { original.checked_add(1) } else { Some(original) }')
-    require_in_order(tx, '    fn publish<Observed>', 'let mut candidate = self.index.clone();',
-                     'candidate.advance(BranchCut { basis: receipt.basis, system_time: receipt.system_time })?',
-                     'publication::publish(receipt, effects, capture',
-                     'publication::apply_effects(candidate, effects', 'candidate.apply_committed(effect)',
-                     '})?;', 'self.index = candidate;',
-                     'receipt: applied.receipt.clone(), receipt_namespace, installed: None')
-    receipt = section(tx, '    fn store_receipt(', '    pub fn pending_erasure(')
-    require_in_order(receipt, 'let key = stored.receipt.key.clone();')
-    namespace = {'stored.receipt_namespace': '_receipt.namespaceKey', 'Some([1; 32])': 'some [1]'}[
-        re.search(r'self.receipts.entry\((.*)\).or_default\(\).insert\(key, stored\)', receipt)[1]]
-    require_in_order(files[REPLAY], 'Record::Tx { payload, .. } => {',
-                     'let record = TransactionRecord::decode(payload)?;',
-                     'self.transactions.apply_with_effects(self.coordinates.position(lsn)?, record)?;')
-
-    branch = files[BRANCH]
-    write = section(branch, '            BranchEffect::Write { branch, table, mut event }', '            BranchEffect::Fork {')
+    publish = section(tx, '    fn publish(', '    fn taint(')
+    require_in_order(publish, 'check_publication(&self.head.meta, self.cut(), &receipt, tx, &effects)?;',
+                     'let cut = Cut {', 'StoredReceipt::of(receipt.clone(), tx)', 'let row = stored.row(',
+                     'stage(&self.head, cut, &with_store_reading(&receipt, &effects), Some(row)',
+                     'snapshot: self.head.snapshot.with_applied(&write)?', 'self.taint(taints, owed)?;',
+                     'Ok(Applied { receipt: Some(receipt),')
+    cut = re.search(r'let cut = Cut \{[^\n]*\};', publish)[0]
     compare_cut = {WRITE_CUT: 'decide (_event = _head)',
-                   WRITE_BASIS: 'decide (_event.incarnation = _head.incarnation ∧ _event.point.position = _head.point.position)'}[
-        re.search(r'if (.*?) \|\| matches!\(event.written', write)[1]]
-    require_in_order(write, 'catalog.entry(table.clone()).or_default()',
-                     'definitions.last().expect("table definition").1.generation',
-                     'self.changed_branch(&branch)?', 'branch.tables.entry(table).or_default()',
-                     'rows.events.entry(event.id.clone()).or_default()).push((generation, event))')
-    require_in_order(branch, 'At::Exactly(basis) => self.exact(basis)', 'pub fn exact(&self',
-                     'self.require_incarnation(basis)?;', 'self.times.get(&basis.position())',
-                     'Ok(BranchCut { basis, system_time })', 'fn require_incarnation(',
-                     'if basis.incarnation() != self.head.basis.incarnation()')
-    require_in_order(branch, 'BranchEffect::Declare { table, definition } => {',
-                     'self.catalog.entry(table).or_default()).push((basis, definition))',
-                     'pub fn table(&self, table:', 'self.index.definition(table, self.cut.basis)')
-    selected = section(branch, '    fn selected_event(', '    pub fn visible_row(')
-    require_in_order(selected, 'data.tables.get(table)', 'rows.events.get(id)',
-                     'winner::first_at(candidates, generation, valid_at.0)')
+                   WRITE_BASIS: 'decide (_event.incarnation = _head.incarnation ∧ _event.point.position = _head.point.position)'}[cut]
+    row = re.search(r'let row = stored.row\(.*\)\?;', publish)[0]
+    namespace = {RECEIPT_SCOPE: '_receipt.namespaceKey', FOREIGN_SCOPE: 'some [1]'}[row]
+    copy = {CAPTURE: 'effects', PREFIX_CAPTURE: 'effects.take 1'}[re.search(r'Ok\(Applied \{ receipt: Some\(receipt\),[^\n]+', publish)[0]]
+    require_in_order(files[PUBLICATION], 'fn receipt_position(', 'if timed { original.checked_add(1) } else { Some(original) }')
+    require_in_order(files[REPLAY], 'Record::Tx { payload, .. } => {', 'let record = TransactionRecord::decode(payload)?;',
+                     'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(lsn)?',
+                     'receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;')
+    require_in_order(files[WRITER], 'fn stage_over(', 'for effect in effects',
+                     'Effect::Put { table, valid, cells }', 'buffer.put_byte_key(table.clone(), cells.clone(), *valid)?;',
+                     'Effect::Delete { table, id, valid } => buffer.delete(table.clone(), id, *valid)?')
+    visible = section(files[STORE], '    pub fn row(&self, key:', '    pub(crate) fn entries(')
+    require_in_order(visible, 'self.reads.point(', 'self.iids.of(&EntityId::Binary(key.to_vec()))', 'Ok(self.visible(events))')
     selected_relation = {LOOKUP: '_relation', OTHER_LOOKUP: '("app", "rows")'}[
-        re.search(r'let generation = (.*)\.generation;', selected)[1]]
-    require_in_order(files[OPS], 'Declaration::Drop => definition = BranchTable {',
-                     'generation: cut.basis.position(), dropped: true,',
-                     'self.push(BranchEffect::Declare { table: table.clone(), definition })?;')
-    require_in_order(files[STORE], 'pub fn store_table() -> TableRef', 'TableRef::new(STORE_SCHEMA, STORE_RELATION)',
-                     'let cut = expected.cut;', 'index.view(MAIN_BRANCH, At::Exactly(cut.basis)',
-                     'view.selected_event(&store_table(), &expected.id, cut.system_time)',
-                     'pub fn store_value(', 'let table = store_table();', 'let id = EntityId::Binary(key.to_vec());',
-                     'self.row(&table, &id, self.cut.system_time)')
-    root = re.search(r'^pub const MAIN_BRANCH: &str = "(\w+)";', files[BASIS], re.M)[1]
-    schema = re.search(r'^pub const STORE_SCHEMA: &\'static str = "(\w+)";', files[KEY], re.M)[1]
-    relation = re.search(r'^pub const STORE_RELATION: &\'static str = "(\w+)";', files[KEY], re.M)[1]
+        re.search(r'self.reads.point\((.+), self.iids.of', visible)[1]]
+    require_in_order(files[STORE], 'fn at_cut(&self, events:', 'at > self.cut.basis.position()',
+                     'visible_version(self.at_cut(events), self.cut.system_time, None, &BTreeSet::new())')
+    require_in_order(files[VISIBILITY], "pub fn visible_version<'a>(", 'matches!(event.operation, StoredOperation::Put(_)).then_some(event)',
+                     'winner::first_at(candidates, 0, at.0)', 'else { return None; }')
+    schema = re.search(r'^pub const STORE_SCHEMA: &\x27static str = "(\w+)";', files[KEY], re.M)[1]
+    relation = re.search(r'^pub const STORE_RELATION: &\x27static str = "(\w+)";', files[KEY], re.M)[1]
     return f'''
-def rootBranch : String := "{root}"
+def rootBranch : String := "main"
 def storeRelation : Relation := ("{schema}", "{relation}")
 def originalPosition (_ordered : Nat) (_receipt : Receipt) : Bool := {at_position}
 def exactWriteCut (_head _event : Cut) : Bool := {compare_cut}
@@ -164,14 +141,14 @@ theorem held_cut_in_a_different_incarnation_has_no_point :
 }
 
 CONTROLS = {
-    'forget_original_ordered_position': (TX, POSITION, 'false', 'a_group_cannot_join_at_another_receipt_position'),
-    'forget_the_effect_clock': (BRANCH, WRITE_CUT + ' || matches!(event.written', WRITE_BASIS + ' || matches!(event.written',
+    'forget_original_ordered_position': (STATE, POSITION, 'false', 'a_group_cannot_join_at_another_receipt_position'),
+    'forget_the_effect_clock': (STATE, WRITE_CUT, WRITE_BASIS,
                                 'an_effect_at_the_same_position_with_another_clock_cannot_join'),
-    'capture_only_the_first_effect': (TX, CAPTURE, PREFIX_CAPTURE, 'capture_retains_the_original_vector_at_the_valid_slot'),
-    'substitute_the_receipt_namespace': (TX, RECEIPT_SCOPE, FOREIGN_SCOPE,
+    'capture_only_the_first_effect': (STATE, CAPTURE, PREFIX_CAPTURE, 'capture_retains_the_original_vector_at_the_valid_slot'),
+    'substitute_the_receipt_namespace': (STATE, RECEIPT_SCOPE, FOREIGN_SCOPE,
                                          'receipt_slot_keeps_the_original_namespace_and_key'),
-    'substitute_the_other_relation_generation': (BRANCH, 'let generation = ' + LOOKUP + '.generation;',
-                                                 'let generation = ' + OTHER_LOOKUP + '.generation;',
+    'substitute_the_other_relation_generation': (STORE, f'self.reads.point({LOOKUP}, self.iids.of',
+                                                 f'self.reads.point({OTHER_LOOKUP}, self.iids.of',
                                                  'held_store_row_uses_its_generation_while_the_other_relation_reopens'),
 }
 
@@ -184,11 +161,8 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     files = {path: (ROOT / path).read_text() for path in INPUTS}
-    lower_supplier(files)
-    lower_installation(files)
-    lower_generation(files)
     point = Path(__file__).with_name('BranchIndexStorePutDelete.lean.in').read_text()
-    prior = point.replace('-- insert source projections', lower_point(files))
+    prior = point.replace('-- insert source projections', lower_point(pinned_sources(POINT_INPUTS, HISTORICAL_BRANCH_REVISION)))
     template = Path(__file__).with_name('OrderedEffectComposition.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, flags=re.M), *WITNESSES]
     cases = {'baseline': (files, None, None)}
