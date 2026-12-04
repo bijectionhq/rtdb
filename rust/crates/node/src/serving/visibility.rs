@@ -39,6 +39,17 @@ impl ServingScope {
         ScopedTransact { labels: &self.labels, receipt_namespace: self.receipt_namespace }
     }
 
+    pub async fn open_hold(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, id: [u8; 16], now: impl FnOnce() -> Timestamp,
+    ) -> Result<ScopedHold> {
+        let held = head.meta.scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
+            Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
+        })?;
+        let at = super::cut::exact(head, storage, held.basis).await?;
+        let publication = scoped_hold_publication(head, storage, held, at, &self.labels).await?;
+        head.meta.open_scoped_hold(id, self.receipt_namespace, now(), publication.as_ref()).cloned()
+    }
+
     /// A label-filtered read at the raw cut that `source`, in projected coordinates, selects.
     /// Returns the view, whose cut is projected, and the raw basis it reads.
     pub async fn query(
@@ -189,7 +200,7 @@ const PUBLICATION_READ_BYTES: u64 = 1 << 20;
 
 /// `hold`'s publication row as `labels` reads it at `at`, the raw cut its basis selects: the hold names the row by its
 /// table's oid and keyed iid, and the table's name comes from the catalog's sealed schema.
-pub async fn scoped_hold_publication(
+async fn scoped_hold_publication(
     head: &HeadState, storage: &Arc<BufferPool>, hold: &ScopedHold, at: Cut, labels: &LabelScope,
 ) -> Result<Option<StoredEvent>> {
     let Some(table) = head.snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };

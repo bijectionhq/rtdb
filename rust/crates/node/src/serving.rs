@@ -47,7 +47,7 @@ mod store_changes;
 mod store_watch_window;
 mod visibility;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory, CustodyScan};
-pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY, scoped_hold_publication};
+pub use visibility::{ScopedLabels, ServingScope, ROW_VISIBILITY};
 pub use store_changes::{StoreChangedKeys, StoreChanges};
 pub use rtdb_index::fold_meta::ScopedHold;
 

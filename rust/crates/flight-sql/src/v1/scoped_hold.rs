@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_node::{
     Database, DatabaseAccess,
-    serving::{ServingDriver, ServingScope, cut, scoped_hold_publication},
+    serving::{ServingDriver, ServingScope},
 };
 use rtdb_tx::transact::{HoldRequest, Outcome, PublicationRow, ScopedHoldCommand, Transact};
 use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};
@@ -157,17 +157,10 @@ impl Service {
             .current_custody(&call.cancellation)
             .await
             .map_err(error::anomaly)?;
-        let held = head.meta.scoped_hold(id, scope.receipt_namespace).ok_or_else(hold_unavailable)?;
-        let at = cut::exact(&head, database.storage(), held.basis).await.map_err(|_| hold_unavailable())?;
-        let publication = scoped_hold_publication(&head, database.storage(), held, at, &scope.labels)
-            .await
-            .map_err(|_| hold_unavailable())?;
-        let hold = head
-            .meta
-            .open_scoped_hold(id, scope.receipt_namespace, self.0.node.now(), publication.as_ref())
-            .map_err(|_| hold_unavailable())?;
+        let hold = scope.open_hold(&head, database.storage(), id, || self.0.node.now())
+            .await.map_err(|_| hold_unavailable())?;
         self.check_attachment(call, database)?;
-        Ok(hold.clone())
+        Ok(hold)
     }
 }
 
