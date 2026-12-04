@@ -5,14 +5,14 @@
 use std::{
     collections::BTreeMap,
     net::SocketAddr,
-    sync::{Arc, Mutex, atomic::{AtomicI64, Ordering}},
+    sync::{Arc, Mutex, atomic::{AtomicBool, AtomicI64, Ordering}},
     time::Duration,
 };
 
 use async_trait::async_trait;
 use rtdb_db::{DomainId, JobDispatcher, WorkerDirectory};
 use rtdb_identity::NodeId;
-use rtdb_index::{HeadState, TrieCatalog, catalog::Decision};
+use rtdb_index::{HeadState, TrieCatalog, artefact::ArtefactKind, catalog::Decision};
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::JobReply;
 use rtdb_node::{
@@ -20,31 +20,46 @@ use rtdb_node::{
     SearchFileFormat, TestCell, default_artefact_kinds,
 };
 use rtdb_storage::MemoryStore;
-use rtdb_types::{Result, Timestamp};
+use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};
+use rtdb_types::{EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-/// A clock that moves on a millisecond at every reading, and by whole durations when a test moves it.
-pub struct TestClock(AtomicI64);
+/// A clock that moves on a millisecond at every reading unless held, and by whole durations when a test moves it.
+pub struct TestClock {
+    micros: AtomicI64,
+    held: AtomicBool,
+}
 
 impl TestClock {
     pub fn starting_at(micros: i64) -> Arc<Self> {
-        Arc::new(Self(AtomicI64::new(micros)))
+        Arc::new(Self { micros: AtomicI64::new(micros), held: AtomicBool::new(false) })
     }
 
     pub fn advance(&self, by: Duration) {
-        self.0.fetch_add(i64::try_from(by.as_micros()).unwrap(), Ordering::Relaxed);
+        self.micros.fetch_add(i64::try_from(by.as_micros()).unwrap(), Ordering::Relaxed);
+    }
+
+    /// Sets the clock to `micros`, backwards too, as a test stepping its clock does.
+    pub fn set(&self, micros: i64) {
+        self.micros.store(micros, Ordering::Relaxed);
+    }
+
+    /// Stops the clock moving on at each reading, or lets it move again.
+    pub fn hold(&self, held: bool) {
+        self.held.store(held, Ordering::Relaxed);
     }
 
     fn peek(&self) -> Timestamp {
-        Timestamp(self.0.load(Ordering::Relaxed))
+        Timestamp(self.micros.load(Ordering::Relaxed))
     }
 }
 
 impl Clock for TestClock {
     fn now(&self) -> Timestamp {
-        Timestamp(self.0.fetch_add(1000, Ordering::Relaxed))
+        let step = if self.held.load(Ordering::Relaxed) { 0 } else { 1000 };
+        Timestamp(self.micros.fetch_add(step, Ordering::Relaxed))
     }
 }
 
@@ -83,6 +98,8 @@ pub struct Placed {
     attached: Mutex<BTreeMap<String, Attached>>,
     /// The next head version a placement is installed at, so every attachment is a placement afresh.
     epochs: AtomicI64,
+    /// The retry key of the next `transact`.
+    keys: AtomicI64,
 }
 
 impl Placed {
@@ -112,8 +129,16 @@ impl Placed {
     }
 
     /// A placed node opened with `options` and `services`, whose clock must be `clock`, with `xtdb` attached.
-    pub async fn start_with(mut options: NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
-        let placed = Self::open(&mut options, services, clock).await;
+    pub async fn start_with(options: NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
+        Self::start_building(options, services, clock, default_artefact_kinds(SearchFileFormat::default())).await
+    }
+
+    /// [`Self::start_with`], whose cell's writers build `artefact_kinds`: pass the kinds of the search runtime the node's
+    /// services read with, so the writer publishes what the node's queries read.
+    pub async fn start_building(
+        mut options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
+    ) -> Self {
+        let placed = Self::open(&mut options, services, clock, artefact_kinds).await;
         placed.attach("xtdb").await;
         placed
     }
@@ -121,10 +146,10 @@ impl Placed {
     /// A placed node with nothing attached.
     pub async fn empty(local: NodeServices) -> Self {
         let clock = TestClock::starting_at(1_000_000);
-        Self::open(&mut Self::options(), Self::services(clock.clone(), local), clock).await
+        Self::open(&mut Self::options(), Self::services(clock.clone(), local), clock, default_artefact_kinds(SearchFileFormat::default())).await
     }
 
-    async fn open(options: &mut NodeOptions, services: NodeServices, clock: Arc<TestClock>) -> Self {
+    async fn open(options: &mut NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>) -> Self {
         options.membership = Membership::Placed;
         let (node, driver) = Node::open(options.clone(), services).await.unwrap();
         let cell = TestCell::building(
@@ -134,7 +159,7 @@ impl Placed {
                 move || clock.now()
             }),
             Arc::new(ClockWitnesses(clock.clone())),
-            default_artefact_kinds(SearchFileFormat::default()),
+            artefact_kinds,
         );
         let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
             .with_safe_default_protocol_versions().unwrap()
@@ -143,7 +168,7 @@ impl Placed {
         let jobs = JobDispatcher::new(cell.storage().clone(), Arc::new(InProcess), Arc::new(tls));
         Self {
             node, cell, clock, jobs, driver: tokio::spawn(driver.run()),
-            attached: Mutex::default(), epochs: AtomicI64::new(1),
+            attached: Mutex::default(), epochs: AtomicI64::new(1), keys: AtomicI64::new(1),
         }
     }
 
@@ -175,6 +200,33 @@ impl Placed {
         tokio::time::timeout(Duration::from_secs(10), self.node.catalog().detached(name)).await.unwrap();
         self.serving(name).shutdown_writer().await.unwrap();
         self.attach(name).await
+    }
+
+    /// Commits `ops` to `name` as one `rtdb.v1.Transact` through its writer, under a retry key of its own: a placed
+    /// attachment refuses session writes (`rtdb.multi/sql-write`), so this is how a test writes to one.
+    pub async fn transact(&self, name: &str, ops: Vec<Op>) -> Receipt {
+        let key = self.keys.fetch_add(1, Ordering::Relaxed).to_be_bytes().repeat(2);
+        let request = Transact {
+            key, require: Vec::new(), window: Window { not_before: None, before: None }, guards: Vec::new(), ops,
+            otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
+        };
+        self.serving(name).transact_local(request, None).await.unwrap()
+    }
+
+    /// Puts `documents`, each naming its `_id`, into `public.<table>` of `name`, valid from the transaction on.
+    pub async fn put(&self, name: &str, table: &str, documents: Vec<StructFields<Value>>) -> Receipt {
+        self.put_valid(name, table, documents, None).await
+    }
+
+    /// [`Self::put`], valid over `valid` when it is given.
+    pub async fn put_valid(&self, name: &str, table: &str, documents: Vec<StructFields<Value>>, valid: Option<ValidTime>) -> Receipt {
+        let rows = documents.into_iter().map(|document| row(document, valid)).collect();
+        self.transact(name, vec![Op::Put { table: TableRef::new("public", table), rows, if_absent: false }]).await
+    }
+
+    /// Deletes `ids` from `public.<table>` of `name`, from the transaction on or over `valid`.
+    pub async fn delete(&self, name: &str, table: &str, ids: Vec<EntityId>, valid: Option<ValidTime>) -> Receipt {
+        self.transact(name, vec![Op::Delete { table: TableRef::new("public", table), ids, valid }]).await
     }
 
     /// The writer serving `name`.
@@ -231,4 +283,17 @@ impl Placed {
         self.node.shutdown();
         tokio::time::timeout(Duration::from_secs(10), self.driver).await.unwrap().unwrap().unwrap();
     }
+}
+
+/// A row of `document`, keyed by its `_id`.
+pub fn row(mut document: StructFields<Value>, valid: Option<ValidTime>) -> Row {
+    let id = match document.remove("_id").expect("a document names its _id") {
+        Value::I64(id) => EntityId::Integer(id),
+        Value::I32(id) => EntityId::Integer(i64::from(id)),
+        Value::Utf8(id) => EntityId::String(id.to_string()),
+        Value::Binary(id) => EntityId::Binary(id.to_vec()),
+        other => panic!("unsupported _id {other:?}"),
+    };
+    let cells = document.into_iter().map(|(column, value)| (column, Cell::Value(value))).collect();
+    Row { id, valid, cells, custody_group: None, protected_columns: Vec::new(), custody_payload: None }
 }
