@@ -158,7 +158,7 @@ No prover runs until the final pass: a written task names its checker command in
   - carry where the plan filtered the group (`revocation_carried` body `revoked <= base && filter_full`).
 
 ## P17 CustodyIndexNeverASubset with exclusions
-- status: todo (extends P2, written f52f0e043c, whose Lean model has only listed and any)
+- status: claimed: codex-rtdb 2026-12-04T13:33:58+0100
 - files: `rust/crates/format/src/custody_index.rs` (`CustodyIndex` is now `Listed | Any { excluding }`: `with`, `join`, `filtered`, `any_excluding`, `may_hold`, `Summary::{custody, with_custody}`), `rust/crates/index/src/catalog/pages.rs` (`custody_of_wire`, the table join), `rust/crates/maintenance/src/key_tables.rs` (an output's index filtered by the job's `filtered_custody`); `verification/rtdb/RTDB/Repr/Catalog/CustodyIndex.lean`.
 - obligation: a file's index never fails `may_hold` for a group its rows name, with an exclusion holding only groups the writer masked; `join` excludes only groups both sides exclude and neither lists, and lists or excludes within the bound; `any_excluding` past the bound drops exclusions and never adds one; a table's index `may_hold`s every group a live file's may.
 - maps-to: `dev/doc/trie-cat.allium` `CustodyIndex`, `RecordCustodyIndex`, `CustodyIndexNeverASubset`

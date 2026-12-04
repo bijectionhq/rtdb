@@ -13,6 +13,7 @@
 | P12 serving role dispatch | `node/src/{multi_serving.rs,serving.rs,serving/default.rs,database.rs}` and Flight's `v1` request paths | `shells/view-cache.json`, `shells/change-feed.json`, and the existing no-trim rule in `shells/default-writer.json` |
 | P14 bounded replay and confined residence | `db/src/{replay.rs,domain.rs,multi.rs}` and `node/src/multi_serving.rs` `mirrored_head` | `shells/multi-replay.json`, `shells/view-cache.json`, and the P10 same-head rule |
 | P16 exclusion and carried taint | `index/src/catalog/publish.rs` `TableCat::revocation_carry` and `Life::revocation_admitted_in` | `catalog_publish` contracts on `output_excludes_revoked_group`, `exclusion_backed_by_plan`, and `revocation_carried` |
+| P17 exclusion-aware custody index | `format/src/custody_index.rs` `any_excluding`, `with`, `join`, `filtered`, and the summary codec, with `index/src/catalog/pages.rs` and `maintenance/src/key_tables.rs` | `RTDB.Repr.Catalog.CustodyIndex.Exclusions` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -51,3 +52,8 @@ The structural controls substitute another feed head, remove a writable attachme
 
 P14 binds the retained-frame upper bound and position check before decoding, both mirror fallback conditions, and the path from the discovered family to the confined store and its buffer pool.
 It reuses the P10 controls for the same-head masking check.
+
+P17 extends the measured P2 index with bounded, ascending exclusions.
+It models the writer's filter as provenance for exclusions and uses the P16 catalog contract for validation against the plan.
+The structural model decodes a missing or invalid file summary conservatively and proves each live file's possible groups are covered by the table join.
+Its controls target union in place of intersection, preserving exclusions for listed or inserted groups, and altering the measured list during filtering.

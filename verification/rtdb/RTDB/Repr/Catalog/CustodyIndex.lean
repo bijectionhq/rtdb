@@ -253,4 +253,241 @@ theorem reading_missing_as_empty_loses_a_possible_group :
 #print axioms dropping_a_live_file_loses_its_group
 #print axioms reading_missing_as_empty_loses_a_possible_group
 
+namespace Exclusions
+
+inductive BoundedIndex where
+  | listed (groups : List Group)
+  | any (excluding : List Group)
+  deriving DecidableEq
+
+def BoundedIndex.groups : BoundedIndex → List Group
+  | .listed groups | .any groups => groups
+
+def BoundedIndex.exclusions : BoundedIndex → List Group
+  | .listed _ => []
+  | .any excluded => excluded
+
+def BoundedIndex.mayHold (index : BoundedIndex) (group : Group) : Prop :=
+  match index with
+  | .listed listed => group ∈ listed
+  | .any excluded => group ∉ excluded
+
+def BoundedIndex.bounded (index : BoundedIndex) : Prop := index.groups.length ≤ maxListed
+
+private def measured : Index → BoundedIndex
+  | none => .any []
+  | some listed => .listed listed
+
+private theorem measured_holds (index : Index) (group : Group) :
+    (measured index).mayHold group ↔ mayHold index group := by
+  cases index <;> simp [measured, BoundedIndex.mayHold, mayHold]
+
+private theorem measured_bounded (groups : List Group) : (measured (indexOf groups)).bounded := by
+  cases index : indexOf groups with
+  | none => exact Nat.zero_le _
+  | some listed =>
+    have recorded : Records groups (some listed) := by
+      rw [← index]
+      exact index_of_records groups
+    exact recorded.2.1
+
+private def sortedDistinct (groups : List Group) : List Group :=
+  (distinct groups).mergeSort (fun left right => decide (left ≤ right))
+
+def anyExcluding (groups : List Group) : BoundedIndex :=
+  .any ((sortedDistinct groups).take maxListed)
+
+theorem any_excluding_bounded (groups : List Group) : (anyExcluding groups).bounded :=
+  List.length_take_le _ _
+
+theorem any_excluding_adds_no_exclusion (groups : List Group) (group : Group)
+    (excluded : group ∈ (anyExcluding groups).exclusions) : group ∈ groups := by
+  have sorted : group ∈ sortedDistinct groups :=
+    (List.take_sublist maxListed (sortedDistinct groups)).subset excluded
+  exact (mem_distinct group groups).mp (List.mem_mergeSort.mp sorted)
+
+def BoundedIndex.withGroup (index : BoundedIndex) (group : Group) : BoundedIndex :=
+  match index with
+  | .listed groups => measured (indexOf (group :: groups))
+  | .any excluded => .any (excluded.filter fun old => decide (old ≠ group))
+
+theorem with_covers_new_and_existing_groups (index : BoundedIndex) (added group : Group)
+    (present : group = added ∨ index.mayHold group) : (index.withGroup added).mayHold group := by
+  cases index with
+  | listed groups =>
+    apply (measured_holds (indexOf (added :: groups)) group).mpr
+    exact records_covers (index_of_records (added :: groups)) (List.mem_cons.mpr present)
+  | any excluded =>
+    intro lost
+    have facts : group ∈ excluded ∧ group ≠ added := by
+      simpa only [List.mem_filter, decide_eq_true_eq] using lost
+    exact present.elim facts.2 (fun permitted => permitted facts.1)
+
+def BoundedIndex.join : BoundedIndex → BoundedIndex → BoundedIndex
+  | .listed left, .listed right => measured (indexOf (left ++ right))
+  | .listed listed, .any excluded | .any excluded, .listed listed =>
+    .any (excluded.filter fun group => decide (group ∉ listed))
+  | .any left, .any right => .any (left.filter fun group => decide (group ∈ right))
+
+theorem join_covers_both (left right : BoundedIndex) (group : Group)
+    (possible : left.mayHold group ∨ right.mayHold group) : (left.join right).mayHold group := by
+  cases left with
+  | listed left =>
+    cases right with
+    | listed right =>
+      apply (measured_holds (indexOf (left ++ right)) group).mpr
+      exact records_covers (index_of_records (left ++ right)) (List.mem_append.mpr possible)
+    | any right =>
+      intro lost
+      have facts : group ∈ right ∧ group ∉ left := by
+        simpa only [List.mem_filter, decide_eq_true_eq] using lost
+      exact possible.elim facts.2 (fun held => held facts.1)
+  | any left =>
+    cases right with
+    | listed right =>
+      intro lost
+      have facts : group ∈ left ∧ group ∉ right := by
+        simpa only [List.mem_filter, decide_eq_true_eq] using lost
+      exact possible.elim (fun held => held facts.1) facts.2
+    | any right =>
+      intro lost
+      have facts : group ∈ left ∧ group ∈ right := by
+        simpa only [List.mem_filter, decide_eq_true_eq] using lost
+      exact possible.elim (fun held => held facts.1) (fun held => held facts.2)
+
+theorem join_excludes_only_groups_both_exclude (left right : BoundedIndex) (group : Group)
+    (excluded : ¬ (left.join right).mayHold group) : ¬ left.mayHold group ∧ ¬ right.mayHold group :=
+  ⟨fun held => excluded (join_covers_both left right group (Or.inl held)),
+    fun held => excluded (join_covers_both left right group (Or.inr held))⟩
+
+theorem join_bounded {left right : BoundedIndex} (leftBound : left.bounded) (rightBound : right.bounded) :
+    (left.join right).bounded := by
+  cases left with
+  | listed left =>
+    cases right with
+    | listed right => exact measured_bounded (left ++ right)
+    | any right => exact Nat.le_trans (List.length_filter_le _ right) rightBound
+  | any left =>
+    cases right <;> exact Nat.le_trans (List.length_filter_le _ left) leftBound
+
+def BoundedIndex.filtered (index : BoundedIndex) (groups : List Group) : BoundedIndex :=
+  match index with
+  | .listed listed => .listed listed
+  | .any excluded => anyExcluding (excluded ++ groups)
+
+def writtenFile (pages : List (List Group)) (masked : List Group) : BoundedIndex :=
+  (measured (fileIndex pages)).filtered masked
+
+theorem written_file_exclusions_were_masked (pages : List (List Group)) (masked : List Group) (group : Group)
+    (excluded : group ∈ (writtenFile pages masked).exclusions) : group ∈ masked := by
+  cases index : fileIndex pages with
+  | none =>
+    rw [writtenFile, index] at excluded
+    exact any_excluding_adds_no_exclusion masked group excluded
+  | some listed =>
+    rw [writtenFile, index] at excluded
+    change group ∈ ([] : List Group) at excluded
+    cases excluded
+
+theorem written_file_covers_every_row_group (pages : List (List Group)) (masked : List Group)
+    (maskApplied : ∀ group ∈ pages.flatMap id, group ∉ masked) (group : Group)
+    (present : group ∈ pages.flatMap id) : (writtenFile pages masked).mayHold group := by
+  cases index : fileIndex pages with
+  | none =>
+    intro excluded
+    exact maskApplied group present (written_file_exclusions_were_masked pages masked group excluded)
+  | some listed =>
+    have covered := file_never_omits_group pages group present
+    rw [index] at covered
+    rw [writtenFile, index]
+    exact covered
+
+structure Summary where
+  listing : Option (List Group)
+  excluding : Option (List Group)
+
+abbrev wireValid (groups : List Group) : Prop :=
+  groups.length ≤ maxListed ∧ groups.Pairwise (· < ·)
+
+def writeSummary : BoundedIndex → Summary
+  | .listed listed => ⟨some listed, none⟩
+  | .any [] => ⟨none, none⟩
+  | .any (first :: rest) => ⟨none, some (first :: rest)⟩
+
+def readSummary : Summary → Option BoundedIndex
+  | ⟨none, none⟩ => some (.any [])
+  | ⟨some listed, none⟩ => if wireValid listed then some (.listed listed) else none
+  | ⟨none, some excluded⟩ =>
+    if excluded ≠ [] ∧ wireValid excluded then some (.any excluded) else none
+  | ⟨some _, some _⟩ => none
+
+theorem summary_preserves_a_valid_index (index : BoundedIndex) (valid : wireValid index.groups) :
+    readSummary (writeSummary index) = some index := by
+  cases index with
+  | listed listed => exact if_pos valid
+  | any excluded =>
+    cases excluded with
+    | nil => rfl
+    | cons first rest => exact if_pos ⟨by simp, valid⟩
+
+def fileSummaryIndex (summary : Option Summary) : BoundedIndex :=
+  (summary.bind readSummary).getD (.any [])
+
+theorem missing_file_summary_is_any : fileSummaryIndex none = .any [] := rfl
+
+def table (liveFiles : List (Option Summary)) : BoundedIndex :=
+  liveFiles.foldl (fun index summary => index.join (fileSummaryIndex summary)) (.listed [])
+
+private theorem fold_table_covers (files : List (Option Summary)) (index : BoundedIndex) (group : Group)
+    (possible : index.mayHold group ∨ ∃ file ∈ files, (fileSummaryIndex file).mayHold group) :
+    (files.foldl (fun index summary => index.join (fileSummaryIndex summary)) index).mayHold group := by
+  induction files generalizing index with
+  | nil =>
+    rcases possible with held | ⟨file, present, _⟩
+    · exact held
+    · cases present
+  | cons file rest ih =>
+    rw [List.foldl_cons]
+    apply ih
+    rcases possible with held | ⟨found, present, held⟩
+    · exact Or.inl (join_covers_both _ _ group (Or.inl held))
+    · rcases List.mem_cons.mp present with same | inRest
+      · subst found
+        exact Or.inl (join_covers_both _ _ group (Or.inr held))
+      · exact Or.inr ⟨found, inRest, held⟩
+
+theorem table_covers_every_live_file (liveFiles : List (Option Summary)) (file : Option Summary) (group : Group)
+    (live : file ∈ liveFiles) (possible : (fileSummaryIndex file).mayHold group) :
+    (table liveFiles).mayHold group :=
+  fold_table_covers liveFiles (.listed []) group (Or.inr ⟨file, live, possible⟩)
+
+theorem union_of_exclusions_would_omit_a_possible_group :
+    (BoundedIndex.any [1, 2]).join (.any [2, 3]) = .any [2] ∧ 1 ∈ ([1, 2, 3] : List Group) := by decide
+
+theorem listed_group_must_be_removed_from_join_exclusions :
+    (BoundedIndex.listed [1]).join (.any [1, 2]) = .any [2] ∧ 1 ∈ ([1, 2] : List Group) := by decide
+
+theorem adding_a_group_cancels_its_exclusion :
+    (BoundedIndex.any [1, 2]).withGroup 1 = .any [2] ∧ 1 ∈ ([1, 2] : List Group) := by decide
+
+theorem filtering_does_not_narrow_the_measured_listing :
+    (BoundedIndex.listed [1, 2]).filtered [1] = .listed [1, 2] ∧ 1 ∉ ([2] : List Group) := by decide
+
+#print axioms any_excluding_bounded
+#print axioms any_excluding_adds_no_exclusion
+#print axioms with_covers_new_and_existing_groups
+#print axioms join_excludes_only_groups_both_exclude
+#print axioms join_bounded
+#print axioms written_file_exclusions_were_masked
+#print axioms written_file_covers_every_row_group
+#print axioms summary_preserves_a_valid_index
+#print axioms missing_file_summary_is_any
+#print axioms table_covers_every_live_file
+#print axioms union_of_exclusions_would_omit_a_possible_group
+#print axioms listed_group_must_be_removed_from_join_exclusions
+#print axioms adding_a_group_cancels_its_exclusion
+#print axioms filtering_does_not_narrow_the_measured_listing
+
+end Exclusions
+
 end RTDB.Repr.Catalog.CustodyIndex

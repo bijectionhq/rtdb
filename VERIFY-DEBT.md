@@ -16,6 +16,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- P17 exclusion-aware custody indexing, summary round-trip, and mutation controls: run `cd verification/rtdb && lake build RTDB.Repr.Catalog.CustodyIndex`.
 - P16 custody exclusions, carried revocation, and mutation controls: run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py catalog_publish`.
 - P14 retained replay, view cache, and lineage shell controls: run `python3 verification/rtdb/shell_gate.py --selftest && python3 verification/rtdb/shell_gate.py`.
 - P12 serving role shell bindings and mutation controls: run `python3 verification/rtdb/shell_gate.py --selftest && python3 verification/rtdb/shell_gate.py view-cache change-feed default-writer`.
