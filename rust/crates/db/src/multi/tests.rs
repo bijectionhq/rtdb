@@ -2955,6 +2955,57 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
 }
 
 #[tokio::test]
+async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_the_childs_rewrite_drops_them() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+
+    const CLEAR: &str = "x-ancestor-revoked-clear-9b04d2e6";
+    let group = [5; 16];
+    let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let mut protected = put(7, 7, CLEAR);
+    let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+    rows[0].custody_group = Some(group);
+    rows[0].protected_columns = vec!["sealed".into()];
+    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    child.transact(&protected).await.unwrap();
+    child.flush().await.unwrap().expect("live rows are due");
+    assert_eq!(visible_docs(&child).await, 2, "the inherited row and the child's own");
+    let units = cell.units();
+    let holds_clear = |writer: &MultiDatabase| {
+        let catalog = Arc::clone(&writer.state().transactions.head().catalog);
+        let units = Arc::clone(&units);
+        async move {
+            let mut held = false;
+            for file in catalog_files(&catalog).await {
+                let bytes = units.get(&file).await.unwrap();
+                held |= bytes.windows(CLEAR.len()).any(|window| window == CLEAR.as_bytes());
+            }
+            held
+        }
+    };
+    assert!(holds_clear(&child).await, "the child's flushed file holds the row's clear column");
+
+    let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+    parent.transact(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(visible_docs(&child).await, 1, "the child reads its row of the revoked group as absent before any job");
+    assert!(child.revocation_owed(), "the child owes the revocation of the group its fold holds live");
+
+    child.reclaim_keys().await.unwrap();
+    assert!(!child.head().meta.custody_group_live(group).unwrap(), "the child revoked the group in its own fold");
+    assert!(!child.revocation_owed());
+    child.retained_root(None).await.unwrap();
+    let worker = crate::domain::DomainJobs(&cell.storage);
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for request in cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap() {
+        if let Some(built) = worker.build(&request, &cancellation).await.unwrap() {
+            child.accept_job(&request, JobReply::Built(built)).await.unwrap();
+        }
+    }
+    assert!(!holds_clear(&child).await, "the child's rewrite wrote the group's version as a delete");
+    assert_eq!(visible_docs(&child).await, 1);
+}
+
+#[tokio::test]
 async fn a_revoked_groups_plain_put_leaves_no_clear_column_in_the_files_once_rewritten() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
 

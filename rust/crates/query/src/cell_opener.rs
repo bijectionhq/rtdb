@@ -39,35 +39,53 @@ pub trait CellOpener: Send + Sync {
     async fn open(&self, row: OpenRow<'_>, cells: Vec<Value>) -> Result<Opened>;
 }
 
-/// Drops each protected row version whose custody group its read revoked, and opens nothing: what a scan of a table
-/// holding protected versions applies where no opener governs it, so that a revoked row reads absent on every path.
-struct RevokedCustody(BTreeSet<[u8; 16]>);
+/// Drops each protected row version whose custody group its read revoked, and hands the rest to the opener governing
+/// the table, if any: the revoked groups include those an ancestor revoked that this database's fold still holds live,
+/// whose rows no opener can explain, so they never reach one.
+struct RevokedCustody {
+    revoked: BTreeSet<[u8; 16]>,
+    governing: Option<Arc<dyn CellOpener>>,
+}
 
 #[async_trait]
 impl CellOpener for RevokedCustody {
-    fn governs(&self, _table: &QualifiedTable) -> Option<Vec<String>> { Some(vec![CUSTODY_GROUP_COLUMN.to_owned()]) }
+    fn governs(&self, table: &QualifiedTable) -> Option<Vec<String>> {
+        let mut needed = self.governing.as_ref().and_then(|opener| opener.governs(table)).unwrap_or_default();
+        if !needed.iter().any(|column| column == CUSTODY_GROUP_COLUMN) { needed.push(CUSTODY_GROUP_COLUMN.to_owned()); }
+        Some(needed)
+    }
 
     async fn open(&self, row: OpenRow<'_>, cells: Vec<Value>) -> Result<Opened> {
         let group = row.columns.iter().position(|name| name == CUSTODY_GROUP_COLUMN).and_then(|index| cells.get(index));
         let revoked = match group {
             Some(Value::Binary(group) | Value::FixedSizeBinary(group)) =>
-                <[u8; 16]>::try_from(group.as_slice()).is_ok_and(|group| self.0.contains(&group)),
+                <[u8; 16]>::try_from(group.as_slice()).is_ok_and(|group| self.revoked.contains(&group)),
             _ => false,
         };
-        Ok(if revoked { Opened::Erased } else { Opened::Cells(cells) })
+        match &self.governing {
+            _ if revoked => Ok(Opened::Erased),
+            Some(opener) => opener.open(row, cells).await,
+            None => Ok(Opened::Cells(cells)),
+        }
     }
 }
 
-/// The revoked-custody filter a scan of `table` applies, where a read of its database revoked a custody group and the
-/// table holds protected versions.
-pub(crate) fn revoked_custody(catalog: &crate::CatalogSnapshot, table: &QualifiedTable) -> Option<(Vec<String>, Arc<dyn CellOpener>)> {
-    let database = catalog.database(&table.database).ok()?;
-    let revoked: BTreeSet<[u8; 16]> = database.partitions().iter()
+/// The opener a scan of `table` applies: `governing`, the one the query installed where it governs `table`, behind a
+/// filter of the custody groups a read of the table's database revoked, where the table holds protected versions.
+pub(crate) fn revoked_custody(
+    catalog: &crate::CatalogSnapshot, table: &QualifiedTable, governing: Option<Arc<dyn CellOpener>>,
+) -> Option<(Vec<String>, Arc<dyn CellOpener>)> {
+    let governing = governing.filter(|opener| opener.governs(table).is_some());
+    let revoked: BTreeSet<[u8; 16]> = catalog.database(&table.database).ok().into_iter()
+        .flat_map(|database| database.partitions().iter())
         .filter(|snapshot| snapshot.column_names(&table.table).contains(CUSTODY_GROUP_COLUMN))
         .flat_map(|snapshot| snapshot.lineage_erasures().revoked_groups().iter().copied())
         .collect();
-    if revoked.is_empty() { return None; }
-    let opener: Arc<dyn CellOpener> = Arc::new(RevokedCustody(revoked));
+    let opener: Arc<dyn CellOpener> = match governing {
+        Some(governing) if revoked.is_empty() => governing,
+        None if revoked.is_empty() => return None,
+        governing => Arc::new(RevokedCustody { revoked, governing }),
+    };
     Some((opener.governs(table)?, opener))
 }
 

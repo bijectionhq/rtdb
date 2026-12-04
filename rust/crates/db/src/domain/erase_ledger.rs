@@ -60,10 +60,58 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 8] {
-    [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 9] {
+    [entries(domain, issuer), revocations(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer), selections(domain, issuer),
         format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer), unjudged_prefix(domain, issuer)]
+}
+
+/// The directory of `issuer`'s custody revocations in `domain`: one create-only record per position of its log that
+/// revoked a group, which a descendant reads by reference as it reads an entry.
+fn revocations(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/revoked/{}", issuer.simple())
+}
+
+/// The custody groups one record of `issuer`'s log revoked.
+#[derive(Serialize, Deserialize)]
+struct Revocation {
+    groups: Vec<[u8; 16]>,
+}
+
+fn revocation_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{position:016x}", revocations(domain, issuer)))?)
+}
+
+/// The positions of `issuer`'s revocation records in `domain`, ascending.
+pub(crate) async fn revocations_listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+    let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(revocations(domain, issuer))?)).await?.into_iter()
+        .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
+        .collect();
+    listed.sort_unstable();
+    Ok(listed)
+}
+
+/// Records, through `sealing`, that `issuer`'s record at `position` revoked `groups`; create-only, so a retry, or a
+/// racing writer's record of the same fold, stands.
+pub(crate) async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, groups: Vec<[u8; 16]>) -> Result<()> {
+    let mut bytes = Vec::new();
+    ciborium::into_writer(&Revocation { groups }, &mut bytes).map_err(corrupt)?;
+    match sealing.put(&revocation_key(domain, issuer, position)?, Bytes::from(bytes)).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Every custody group `issuer`'s revocation records name, with the newest record's position.
+async fn revoked_groups(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<(Option<u64>, BTreeSet<[u8; 16]>)> {
+    let positions = revocations_listed(store, domain, issuer).await?;
+    let mut groups = BTreeSet::new();
+    for position in &positions {
+        let bytes = store.get(&revocation_key(domain, issuer, *position)?).await?;
+        let Revocation { groups: revoked } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+        groups.extend(revoked);
+    }
+    Ok((positions.last().copied(), groups))
 }
 
 /// Where the erase job records each landing of punctures for one of `issuer`'s erases that no keeper witness judged
@@ -323,6 +371,8 @@ pub(crate) async fn write(
 #[derive(Debug, Default)]
 pub(crate) struct LedgerReads {
     ledgers: BTreeMap<Uuid, (Option<u64>, LineageErasures)>,
+    /// Each ancestor's custody revocations, by its newest record: groups its rows of every fork read as absent.
+    revocations: BTreeMap<Uuid, (Option<u64>, BTreeSet<[u8; 16]>)>,
     current: Option<Arc<LineageErasures>>,
 }
 
@@ -343,7 +393,8 @@ impl LedgerReads {
     }
 
     /// Re-reads the ledgers of `chain`, the database and every database whose erase reaches it, every entry of each
-    /// whether it was issued before or after the fork.
+    /// whether it was issued before or after the fork, and the custody revocations of every database of `chain` but
+    /// `own`, whose own revocations its fold holds.
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
     /// `limit` bytes.
     /// `own` is the reading database, whose erases its own log folds; every other ledger's are inherited.
@@ -362,15 +413,26 @@ impl LedgerReads {
             }
             read.insert(*db, (newest, erased));
         }
-        let dropped = self.ledgers.keys().any(|db| !chain.contains(db));
-        if self.current.is_some() && read.is_empty() && !dropped {
+        let mut revoked = BTreeMap::new();
+        for db in chain.iter().filter(|db| **db != own) {
+            let newest = revocations_listed(store, domain, *db).await?.last().copied();
+            if self.revocations.get(db).is_some_and(|(cached, _)| *cached == newest) { continue; }
+            revoked.insert(*db, revoked_groups(store, domain, *db).await?);
+        }
+        let dropped = self.ledgers.keys().chain(self.revocations.keys()).any(|db| !chain.contains(db));
+        if self.current.is_some() && read.is_empty() && revoked.is_empty() && !dropped {
             return Ok(self.current());
         }
         let held = |db: &Uuid| read.get(db).or_else(|| self.ledgers.get(db)).map(|(_, erased)| erased.subjects()).unwrap_or(0);
         within(chain.iter().map(held).sum(), limit)?;
         self.ledgers.retain(|db, _| chain.contains(db));
         self.ledgers.extend(read);
+        self.revocations.retain(|db, _| chain.contains(db));
+        self.revocations.extend(revoked);
         let mut merged = LineageErasures::default();
+        for group in self.revocations.values().flat_map(|(_, groups)| groups) {
+            merged.mask_revoked_group(*group);
+        }
         for (db, (newest, erased)) in &self.ledgers {
             if *db == own {
                 merged.extend(erased);

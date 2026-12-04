@@ -171,6 +171,7 @@ contract DomainCollection {
         -- That replacement, and an original the locators reach, its routed data pages and every search run it carries, are left as they are only where the pass read them whole and found no erased version; one the page budget leaves unread is rewritten.
         -- Coverage is recorded per database and per root, so a root a descendant cuts after a pass, holding a flush of versions at or below t_e, is walked by a later pass.
         -- Every read of a database applies the erases of its lineage chain at once, before any job runs: its own erase ledger, every ancestor's and every lost database id's it succeeds, each read whole, entries issued after the fork included.
+        -- It applies the custody revocations its ancestors' ledgers record the same way.
         -- A read skips every non-erase version of an erased iid at or below its latest t_e, unflushed versions included, and the scan, point reads, ranked search verification and a transaction's read set apply the same rule; the writer's resolver reads its predecessors and constraint counts at a head carrying the erasures its database last read.
         -- A change feed reads through the same rule: no before or after image shows a version it hides, at any position, and a feed whose cursor is below an erase is served before its rewrite runs, as a read at such a cut is.
         -- Only a read or feed below an erase its masks do not hold yet, one whose ledger entry is unwritten or unread while a file or the live index may still hold its rows, refuses `rtdb/erasure-pending`; it clears once the entry is written and read, which is before the erase is acknowledged, never at the rewrite.
@@ -260,7 +261,9 @@ contract DomainCollection {
         -- A unit whose key is missing reads as absent only where the read's fold state explains it: the erase ledger covers the unit's entity at the read's cut, or the unit's custody group is revoked.
         -- Any other missing key refuses `rtdb/unit-unreadable`, a Fault, rather than reading as absent, so a lost key never silently drops live rows.
         -- One decision, `FoldMeta::explain_missing_key`, makes that call for every read that meets a missing key.
-        -- A fork child whose ancestor revoked an inherited group after the fork holds the group live, so once the ancestor's key is gone the child's rows of it refuse `rtdb/unit-unreadable` until the child learns of the revocation.
+        -- A database records each custody revocation of its own history in its erase ledger, as a revocation record naming the groups, once the revocation commits.
+        -- A fork descendant reads its ancestors' revocation records with their ledgers, whether made before or after the fork, and every read of it hides the rows of those groups as it hides its own revoked groups', so no opener meets them.
+        -- A descendant whose fold still holds such a group live owes its revocation, which its next reclaim pass commits in its own fold: its files are then tainted and rewritten without the group's versions.
 
 }
 
@@ -1144,7 +1147,6 @@ deferred SharedKeyringSuccessors
   -- Replacement files are recorded in the keyring every fork reads through, scoped by lineage (EraseCoversTheIssuerAndItsDescendants); what stays deferred is below.
   -- A successor names a whole rewritten file and a replaced object is punctured whole: a reader composing an object from a patch's pages and its original's untouched ones waits for a read path that follows a successor page by page and for descriptors that do not commit to whole-object digests.
   -- Per-page patching comes after M4, and with it the dense rule: an object whose footprint is at most 30% of its pages is patched and punctured on those pages alone, and one above that is replaced whole.
-  -- A descendant sees an ancestor's custody revocation by reference, as it sees an ancestor's erase, whether made before or after the fork.
   -- A database declared lost is succeeded by a fork of it; the scope walk follows that link, so the forks taken of the lost database before the loss are in its successor's scope.
   -- The link is the `DeclaredLoss` birth both lineage manifests record, never a `lost/` marker, which storage does not read.
   -- Second, after PageKeysFromGgmSeed.

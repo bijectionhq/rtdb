@@ -2344,6 +2344,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_fork_child_reads_its_row_of_a_group_its_parent_revoked_after_the_fork_as_absent_with_or_without_opening_it() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        cell.create(parent_id).await;
+        let parent = MultiServing::new(cell.writer(parent_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let cancellation = CancellationToken::new();
+        let group = [5; 16];
+        parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
+        parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
+        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        let mut parent = parent.database().lock().await;
+        let (at, root) = parent.retained_root(None).await.unwrap();
+        parent.fork(rtdb_lineage::LineageDbId(child_id), at).await.unwrap();
+        cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_db::ForkCut::Head, rtdb_db::DEFAULT_HISTORY_WINDOW).await.unwrap();
+        let child = MultiServing::new(cell.writer(child_id, 1).await.with_row_custody().unwrap(), Arc::clone(&cell.memory));
+        let mut protected = note(3, 1, "revoked");
+        let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
+        rows[0].custody_group = Some(group);
+        rows[0].protected_columns = vec!["secret".into()];
+        rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
+        child.transact(protected, &cancellation).await.unwrap();
+
+        let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+        parent.transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+        let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        let installed = view.custody_scan.clone().expect("the child holds custody groups");
+        let mut read = titles(view, &cell).await;
+        read.sort_by_key(|title| format!("{title:?}"));
+        assert_eq!(read, vec![Value::Utf8("kept".into())], "without an opener");
+
+        let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
+        let catalog = CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(&cell.buffers)))]), false).unwrap();
+        let prepared = rtdb_sql::prepare_in("SELECT title FROM notes", &catalog, &Default::default(), &cell.memory).unwrap();
+        let context = QueryContext::new(catalog, Arc::clone(&cell.memory), view.cut.system_time, "UTC", QueryOptions::default(), &cancellation).unwrap();
+        let context = installed.install("xtdb", context).unwrap();
+        let mut rows = PreparedQuery::from_prepared(prepared, &cell.memory).unwrap().execute(context, Vec::new()).await.unwrap();
+        let mut opened = 0;
+        while let Some(result) = rows.next_batch().await.unwrap() { opened += result.batch().num_rows(); }
+        assert_eq!(opened, 1, "through the opener, the revoked row is dropped rather than refused");
+    }
+
+    #[tokio::test]
     async fn a_fork_child_reads_a_row_of_a_group_its_parent_revoked_before_the_fork_as_absent_without_opening_it() {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));

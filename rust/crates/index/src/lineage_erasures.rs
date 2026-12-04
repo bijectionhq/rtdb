@@ -125,6 +125,7 @@ impl LineageErasures {
                 erased.revoked.entry(*iid).or_default().extend(versions.iter().copied());
             }
         }
+        self.revoked_groups.extend(other.revoked_groups.iter().copied());
     }
 
     /// Adds every erase `other`, another database's ledger, holds, as erases this database's own log never folds.
