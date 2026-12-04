@@ -157,9 +157,7 @@ pub struct BranchTable {
     pub visibility: Option<Visibility>,
     #[serde(default)]
     pub single_label_per_tx: bool,
-    /// Declared erasable: the adapter's erase action may name the table. Not written while false, so a table that
-    /// never declared it keeps its encoding.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Declared erasable: the adapter's erase action may name the table.
     pub erasable: bool,
 }
 

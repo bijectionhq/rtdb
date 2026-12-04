@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/, or if `drift_micros` is read outside the Store ordering clock.
+# Fails if a word IDEAL §12 renamed appears in rust/, dev/doc/, allium/ or aws/, if `drift_micros` is read outside the Store ordering clock,
+# or if a field a positional encoding may reach is skipped while serializing.
 # Logkeeper's and Bijection's own names (`journal_contract`, `journal_history`, Logkeeper's `JournalId`, the store's
 # `place_journal_at` and `owned.journal`, the `signed-journal-v2` capability) and third-party text are not ours to rename.
 set -uo pipefail
@@ -78,6 +79,52 @@ drift_hits=$(printf '%s' "$drift_raw" \
 if [[ -n $drift_hits ]]; then
   echo "drift_micros read outside the Store ordering clock and its options plumbing:"
   echo "$drift_hits"
+  failed=1
+fi
+
+# The transaction record, the adapter frame, the replication admission and the catalog pages are positional bincode:
+# a field skipped while serializing shifts every field after it, and the value no longer decodes. In the crates whose
+# types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
+# below by file and field.
+positional_crates=(tx index replication types columnar crypt format plan sql query temporal spatial expr storage metrics trie fold store maintenance)
+self_describing_skips=(
+  'rust/crates/format/src/diagnostics.rs:(code|data|message)'
+  'rust/crates/format/src/trie_retirement.rs:(after_reset|files|matches_publication|terminal_publication|version)'
+  'rust/crates/index/src/fold_meta.rs:(ancestors|attached|count_epochs|custody|custody_transfers|definitions|edge|erase_by|erasures_closed_through|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|inherited_custody|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|store_history_floor|store_holds|store_writer_fences|succeeds_loss|used_custody_placements|witnessed_lo)'
+  'rust/crates/index/src/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
+  'rust/crates/index/src/fold_meta/custody_transfer.rs:dependents'
+  'rust/crates/index/src/store/writer.rs:claim'
+  'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
+  'rust/crates/storage/src/reclaim/image.rs:key_settlements'
+  # The binary record writes a receipt through `record_receipt`, which leaves these two out.
+  'rust/crates/tx/src/transact.rs:(adapter|store_reading)'
+  'rust/crates/tx/src/transact/address_close.rs:(audit|log_erasure)'
+  'rust/crates/tx/src/transact/receipts.rs:(installed|receipt_namespace|timed_store|workload|workload_digest)'
+  'rust/crates/tx/src/transact/workload.rs:authoring_controls'
+  'rust/crates/tx/src/transact/workload/provision.rs:clear_source_tables'
+  'rust/crates/types/src/owned_schema.rs:(lifetime_micros|validity|version)'
+)
+skip_roots=("${positional_crates[@]/#/rust/crates/}")
+skip_roots=("${skip_roots[@]/%//src}")
+skip_attribute='#\[serde\([^\n]*skip_serializing'
+skip_fields=$(rg -U --no-heading --only-matching --glob '*.rs' -r '$1' \
+  -e "$skip_attribute"'[^\n]*\n(?:[ \t]*(?:#\[|///)[^\n]*\n)*[ \t]*(?:pub(?:\([a-z:]+\))? )?([a-z_0-9]+):' "${skip_roots[@]}")
+status=$?
+skip_sites=$(rg --no-heading --count-matches --glob '*.rs' -e "$skip_attribute" "${skip_roots[@]}")
+sites_status=$?
+if ((status > 1 || sites_status > 1)); then
+  echo "lint-vocabulary: rg failed for 'skip_serializing'" >&2
+  exit 2
+fi
+if (($(printf '%s' "$skip_fields" | grep -c .) != $(printf '%s\n' "$skip_sites" | awk -F: '{n += $NF} END {print n + 0}'))); then
+  echo "skip_serializing on something other than a named field, in a crate a positional encoding reaches:"
+  printf '%s\n' "$skip_sites"
+  failed=1
+fi
+skip_hits=$(printf '%s' "$skip_fields" | rg -v -e "^($(IFS='|'; echo "${self_describing_skips[*]}"))\$")
+if [[ -n $skip_hits ]]; then
+  echo "A field a positional (bincode) encoding may reach is skipped while serializing:"
+  echo "$skip_hits"
   failed=1
 fi
 

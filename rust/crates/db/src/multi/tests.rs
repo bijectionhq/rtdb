@@ -1795,7 +1795,7 @@ async fn a_park_right_after_an_erase_hands_over_its_erase_job() {
 }
 
 #[tokio::test]
-async fn a_follower_opened_from_a_catalog_only_root_after_a_definition_folds_it_once() {
+async fn a_follower_opened_from_the_root_cut_after_a_definition_folds_it_once() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1803,10 +1803,11 @@ async fn a_follower_opened_from_a_catalog_only_root_after_a_definition_folds_it_
     writer.flush().await.unwrap().expect("live rows are due");
     let declared = writer.transact(&ttl(2, 1_000_000)).await.unwrap();
     assert!(matches!(declared.outcome, rtdb_tx::transact::Outcome::Then), "{declared:?}");
-    let tenure = writer.authority().unwrap();
-    writer.publish_catalog(tenure).await.unwrap().expect("the definition moved the image past the newest root");
+    assert!(!writer.head().live().last_writes().is_empty(), "the definition writes its receipt and catalog rows");
+    let (at, _) = writer.retained_root(None).await.unwrap();
     let (_, newest) = writer.state().root_publishes.clone().unwrap();
-    assert!(newest.root_publish.through.0 >= declared.basis.position(), "the catalog-only root covers the definition");
+    assert_eq!(newest.root_publish.through.0, at);
+    assert!(newest.root_publish.through.0 >= declared.basis.position(), "the newest root covers the definition");
 
     let follower = cell.reader(DATABASE).await;
     assert_eq!(follower.head().cut(), writer.head().cut());

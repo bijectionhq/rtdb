@@ -42,3 +42,25 @@ pub fn decode<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, bincode::Err
 pub(super) fn decode_prefix<'a, T: Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, bincode::Error> {
     options().allow_trailing_bytes().deserialize(bytes)
 }
+
+#[cfg(test)]
+mod tests {
+    use rtdb_index::fold_meta::{BranchTable, FoldMetaEffect};
+    use rtdb_types::{TableRef, Timestamp};
+
+    use super::super::Effect;
+    use super::*;
+
+    #[test]
+    fn a_declared_definition_and_the_effect_after_it_round_trip_whether_or_not_the_table_is_erasable() {
+        for erasable in [false, true] {
+            let definition = BranchTable { erasable, ..BranchTable::default() };
+            let effects = vec![
+                Effect::Meta(FoldMetaEffect::Define { table: TableRef::new("public", "docs"), definition }),
+                Effect::StoreReading(Timestamp(7)),
+            ];
+            let decoded: Vec<Effect> = decode(&encode(&effects).unwrap()).unwrap();
+            assert_eq!(format!("{decoded:?}"), format!("{effects:?}"), "erasable: {erasable}");
+        }
+    }
+}

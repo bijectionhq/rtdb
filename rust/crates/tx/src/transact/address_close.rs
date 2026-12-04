@@ -118,7 +118,7 @@ pub struct FactClosePolicy {
     covering_member_tags: Vec<String>,
     #[serde(default)]
     audit: Option<FactCloseAudit>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     log_erasure: bool,
 }
 

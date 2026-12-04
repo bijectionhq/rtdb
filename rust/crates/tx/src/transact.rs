@@ -430,7 +430,6 @@ pub enum Op {
     Erase {
         table: TableRef,
         ids: Vec<EntityId>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         permit_digest: Option<[u8; 32]>,
     },
     Declare { table: TableRef, change: Declaration },
