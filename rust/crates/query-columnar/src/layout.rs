@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
-use arrow_schema::{DataType, Field as ArrowField};
+use arrow_schema::{DataType, Field as ArrowField, UnionMode};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, copy_selected_cells};
 use rtdb_types::{LogicalType, Result, ScalarType};
 
@@ -71,7 +71,7 @@ pub fn primitive_numeric(ty: &LogicalType) -> bool {
     }
 }
 
-pub fn readable_numeric_union(field: &Field) -> bool {
+pub fn readable_numeric_union(field: &ArrowField) -> bool {
     let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return false; };
     rtdb_types::ListValue::supports_numeric_arrow(field) && legs.iter().all(|(_, leg)| {
         rtdb_columnar::from_field(leg).is_ok_and(|ty| {
@@ -81,8 +81,8 @@ pub fn readable_numeric_union(field: &Field) -> bool {
     })
 }
 
-pub fn captured_list_child(field: &Field) -> bool {
+pub fn captured_list_child(field: &ArrowField) -> bool {
     rtdb_columnar::lendable_list_child(field) || readable_numeric_union(field)
         || (field.metadata().is_empty()
-            && matches!(field.data_type(), DataType::List(child) if rtdb_columnar::lendable_list_child(child)))
+            && matches!(field.data_type(), DataType::List(child) if rtdb_columnar::lendable_list_child(child.as_ref())))
 }

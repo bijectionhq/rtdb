@@ -79,10 +79,6 @@ impl ColumnBatch {
         (array.data_type() != &DataType::Null).then_some(((array, field, logical, owner), rows))
     }
 
-    pub fn remove_window_partition(&mut self, position: usize) -> (Column, Option<Arc<MemoryReservation>>) {
-        let appended = position.checked_sub(self.columns.len() - self.appended.len());
-        (self.columns.remove(position), appended.map(|index| self.appended.remove(index)))
-    }
 }
 
 pub fn lend_window_spans<'a>(

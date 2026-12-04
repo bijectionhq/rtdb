@@ -374,7 +374,7 @@ impl SelectedRows {
         }
     }
 
-    fn expansion_owners(&self) -> impl Iterator<Item = &Arc<MemoryReservation>> {
+    pub(crate) fn expansion_owners(&self) -> impl Iterator<Item = &Arc<MemoryReservation>> {
         std::iter::successors(Some(self), |rows| match *rows {
             Self::Expanded { input: Some(input), .. } => Some(&input.rows),
             _ => None,
@@ -1092,6 +1092,11 @@ impl ColumnBatch {
     pub fn column_reservation(&self, position: usize) -> &Arc<MemoryReservation> {
         let offset = self.columns.len() - self.appended.len();
         position.checked_sub(offset).map_or(&self.reservation, |position| &self.appended[position])
+    }
+
+    pub fn remove_window_partition(&mut self, position: usize) -> (Column, Option<Arc<MemoryReservation>>) {
+        let appended = position.checked_sub(self.columns.len() - self.appended.len());
+        (self.columns.remove(position), appended.map(|index| self.appended.remove(index)))
     }
 
     pub fn lend_window_span(&self, position: usize, rows: Range<usize>, memory: &Arc<MemoryBudget>)
@@ -2341,7 +2346,7 @@ pub fn gather_cells(children: Vec<Option<StoredVector>>, cells: &Arc<Vec<(usize,
     if uniform {
         let arrays: Vec<&dyn Array> = children.iter().flatten().map(|(array, ..)| array.as_ref()).collect();
         let flat_layout = flat(field.data_type());
-        if flat_layout || arrays.iter().all(|array| can_interleave_nested(*array)) {
+        if flat_layout || arrays.iter().all(|array| can_interleave_layout(*array, false)) {
             match interleave(&arrays, cells) {
                 Ok(array) => return Ok(Column::Arrow { array, field, logical }),
                 Err(error) if flat_layout => return Err(error),
@@ -2364,7 +2369,7 @@ fn joined_nullable(children: &[Option<StoredVector>], cells: &[(usize, usize)],
     for (array, other_field, other_logical, _) in children.iter().flatten() {
         if other_field.data_type() != field.data_type() || other_field.metadata() != field.metadata()
             || other_logical.as_ref().is_none_or(|other| other.clone().maybe() != nullable)
-            || !can_interleave_nested(array.as_ref()) {
+            || !can_interleave_layout(array.as_ref(), false) {
             return Ok(None);
         }
     }
