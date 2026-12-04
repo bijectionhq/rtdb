@@ -117,7 +117,7 @@ impl MultiDatabase {
             publication.keys.publish().await?;
         }
         let Some(sink) = self.options.obligation_sink.clone() else { return Ok(()) };
-        let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: (self.clock)(), reason: super::ObligationReason::Revoke }] };
+        let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: meta.head().system_time, reason: super::ObligationReason::Revoke }] };
         for descendant in crate::domain::lineage::descendants(self.store.as_ref(), self.options.database).await? {
             sink.arm(descendant, &set).await?;
         }
