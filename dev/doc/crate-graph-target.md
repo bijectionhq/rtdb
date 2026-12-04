@@ -135,8 +135,72 @@ flowchart TB
 - Search, vector and spatial implement query's extension trait and are registered by `rtdb-node`.
 - Protocols reach the kernel only through the session, and the session resolves names through the cell.
 
+## God objects and the primitives that replace them
+
+Measured at `813756eeed` by counting inherent methods, trait methods, struct fields and parameters outside test modules.
+Each entry names the target shape; the cut follows the object's role, and the behaviour it sheds moves to the subsystem whose question it answers.
+
+### Capability flags become types
+
+`ObjectStore`, `ServingDriver` and `storage::Log` carry 22 `supports_*`, `requires_*`, `permits_*` and `needs_*` methods between them.
+Each is a runtime question about a state the types could have ruled out.
+A capability is a value the caller holds or does not hold: `Option<Arc<dyn Feed>>`, or a backend type that only implements the trait it can honour.
+A caller that needs a capability takes it as a parameter, so a backend without it cannot be passed.
+
+### `storage::ObjectStore` (83 methods) becomes five primitives
+
+The trait mixes bytes with policy: publication addresses, catalog admission and leases, search staging, erasure custody, the reclamation ledger, replay protection and memory reservation.
+The target is `get(key, range)`, `put(key, bytes, Precondition)`, `delete(key, Precondition)`, `list(prefix, after)` and `head(key)`, with `Precondition = Absent | Version(v) | Any`.
+Reservation is a `BufferPool` wrapper around `get`, sealing is a `keys` wrapper around `put` and `get`, and the policy methods move to fold, erasure, search and the catalog that ask them.
+The S3, GCS, Azure and filesystem leaves implement only the five primitives, which is what keeps them leaves.
+
+### `node::ServingDriver` (65 methods) splits by role
+
+One trait carries every verb of every frontend.
+The target is one capability per role: `Reader` (query at a cut), `Writer` (submit and transact), `Feed` (changes and watch), `StoreSurface` (store reads, watches and holds), `Custody` (receipts and releases) and `Lifecycle` (erase, holds and the purge floor).
+A frontend is handed the capabilities it serves, and a database that lacks one passes `None` rather than answering `false`.
+
+### `storage::Log` (34) and `logkeeper::Log` (24) become one log
+
+Two log abstractions coexist, and the storage one carries recovery-checkpoint, replica-payload and key-retirement policy.
+The target is Logkeeper API-v1's: `append(entries, expected) -> Position | Fenced`, `read(from)`, `head` and `seal(expected_end)`, held through the `Writer` capability.
+The policy moves to the writer and to erasure; size limits become one `Limits` value.
+This waits for API-v1.
+
+### `index::FoldMeta` (168 methods, 31 fields) becomes a product of sub-folds
+
+FoldMeta is rightly one value, because a reader must see one generation of it, but it is one fold over six unrelated concerns.
+The target is a struct of independent sub-values, each a pure fold over the records it cares about:
+
+- `Lineage`: lineage, ancestors, fork depth, fork pins and caps, `succeeds_loss`.
+- `Custody`: custody, transfers, inherited custody, revocation and placements.
+- `Retention`: store history floor, history window, scoped and store holds, pins, kept names and the format floor.
+- `Erasure`: `erase_by`, `erasures_closed_through` and the read masks.
+- `StoreFence`: store writer fences and the last store reading.
+- `Head`: head, edge, witnessed bound, changed catalog and limits.
+
+`FoldMeta::fold(record)` dispatches to each, so each sub-fold is provable on its own and the Verus `fold` area splits along the same lines.
+This is an equivalence change and needs no new state.
+
+### `db::MultiDatabase` (238 methods in 21 files, 32 fields) dissolves
+
+It holds a writer's seat and epoch, tokens, custody, catalogs, parking, the exact mirror, ledger reads and the upload gate at once.
+Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crate-graph.md](crate-graph.md) §7:
+
+- the writer, an Active Object owning the seat, the epoch, append and flush;
+- the fold state, passive, the FoldMeta above;
+- custody and erasure, a passive service over the fold;
+- the park lifecycle, a sealed `Seated | Parking | Parked` replacing the `parking`, `seat` and `assigned` fields.
+
+### Thin protocol services and missing value types
+
+`flight-sql::Service` (141 methods) and `tx::OpenTransaction` (141) each sit at a protocol or resolution boundary and absorb what belongs behind it.
+A protocol service decodes, calls the session and encodes; everything else moves to the session or the writer.
+Functions with ten or more parameters (`storage::read`, `index::apply`, `tx::resolve_store`, `search::open`) are missing a value type: a `ReadRequest`, an `ApplyInput` or a `ResolveContext` that the callers build once.
+
 ## Sequencing
 
 - Wave 1, under way: the equivalence moves of [crate-graph.md](crate-graph.md) §6 fixes 1 and 3–7 and 9, plus the upward-edge ratchet.
 - Wave 2, after the joint M4 pass is green: the Multi split into cell, edge and process, Kafka Connect out of the log backend, `rtdb-db` dissolved into writer, erasure and log, and the §13 crate names.
 - After M4: fixes 10–12, which are design changes — the store and format cut, where admission compiles SQL, and whether store may know page formats — then the session out of `node` and the side indexes as plug-ins.
+- Interface refinements: the FoldMeta sub-folds and the ten-parameter value types are equivalence changes and run with wave 1; the `ObjectStore` primitives, the `ServingDriver` roles and the capability types run with wave 2; the single log follows Logkeeper API-v1; `MultiDatabase` dissolves with `rtdb-db`.
