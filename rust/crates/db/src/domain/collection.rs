@@ -26,7 +26,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, Successors};
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_storage::{Error as StorageError, sealing::{Passthrough, keyrings::UnitKeyrings}};
+use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UnitStore}};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use uuid::Uuid;
 
@@ -123,12 +123,12 @@ impl super::Collection for ByReachability {
         Ok(discharged.into_iter().filter(|owed| owed.origin == db).map(|owed| owed.group).collect())
     }
 
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Arc<dyn FollowedSuccessors> {
-        Arc::new(LineageScope::new(store, keys, database))
+    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+        Arc::new(LineageScope::new(store, units, database))
     }
 
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
-        Arc::new(LineageSuccessors::resolved(store, keys, database, chain))
+    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors> {
+        Arc::new(LineageSuccessors::resolved(store, units, database, chain))
     }
 }
 
@@ -894,7 +894,7 @@ impl Collector {
                     for name in descriptor.object_names() {
                         reachable.insert(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?);
                     }
-                    reachable.extend(super::erasure::successor_objects(self.storage.store.as_ref(), self.storage.units.keys(), descriptor).await?);
+                    reachable.extend(super::erasure::successor_objects(self.storage.store.as_ref(), &self.storage.units, descriptor).await?);
                 }
             }
         }

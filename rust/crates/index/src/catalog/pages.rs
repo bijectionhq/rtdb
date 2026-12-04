@@ -383,26 +383,13 @@ impl TableTries {
             }).collect(),
             revocations: revocations.to_vec(), last_erase }
     }
-    /// The view through `successors`: each file's descriptor as the reading database opens it, and no file an erase
-    /// emptied. The catalog's own names stay in [`TableTries::files`].
-    async fn follow(self, successors: &dyn super::Successors) -> Result<Self> {
-        let Self { table, files, descriptors, firsts, admitted, capped_at, revoked, revocations, last_erase } = self;
-        let mut followed = Self {
-            table, files: Vec::new(), descriptors: Vec::new(), firsts: Vec::new(), admitted: Vec::new(), capped_at: Vec::new(),
-            revoked: Vec::new(), revocations, last_erase,
-        };
-        let files = files.into_iter().zip(descriptors).zip(firsts).zip(admitted).zip(capped_at).zip(revoked);
-        for (((((file, descriptor), first), admitted), capped_at), revoked) in files {
-            if let Some(descriptor) = successors.follow(&descriptor).await? {
-                followed.files.push(file);
-                followed.descriptors.push(descriptor);
-                followed.firsts.push(first);
-                followed.admitted.push(admitted);
-                followed.capped_at.push(capped_at);
-                followed.revoked.push(revoked);
-            }
+    /// The view through `successors`: each file's descriptor as the reading database opens it. The catalog's own names
+    /// stay in [`TableTries::files`].
+    async fn follow(mut self, successors: &dyn super::Successors) -> Result<Self> {
+        for descriptor in &mut self.descriptors {
+            *descriptor = successors.follow(descriptor).await?;
         }
-        Ok(followed)
+        Ok(self)
     }
     pub fn table(&self) -> &TableRef { &self.table }
     pub fn files(&self) -> &[FileMeta] { &self.files }

@@ -50,10 +50,9 @@ Done on `eg-w4/keyring` (part 4a), unverified.
 - The erasure scope: an erase admitted at system time `t_e` in database D covers every version with system time at or below `t_e`, in D and in every descendant of D, a descendant's own post-fork versions included.
   A version written after `t_e`, anywhere, is new data.
 - Each page kind declares a locator (`index/src/footprint.rs`): data, metadata and artefacts by the file summary's `iid` prefix range and earliest system time; catalog pages and roots never, since they are value-free.
-- A data file's pages are not frame-aligned and its descriptor commits to every object's digest, so a successor replaces a whole file.
-  It is recorded on page 0 of the file's data object, names a patch object under `data/<domain>/patches/<issuer>/` holding the replacement descriptor, and is scoped to the issuer.
+- A data file's pages are its Arrow IPC blocks, so a successor replaces one page: it is recorded on the erased page's own leaf, names a page of a patch unit under `data/<domain>/patches/<issuer>/` of the same plaintext length, and is scoped to the issuer; one on the first page of the file's metadata names the metadata rebuilt over the patched pages (`dev/doc/erase-page-patch.md`).
 - `BoundedCatalog::tries` follows the successors scoped to the reading database or any ancestor of it; the catalog keeps naming the file it published.
-- The erase job (`db/src/domain/erasure.rs`, `Collector::run_erasures`) runs from D's Erasure timer on D's pool nodes, reads the newest root of D and of every descendant by listing `db/*/roots`, rewrites what the locators reach with `successor_job`, and records successors by compare-and-swap.
+- The erase job (`db/src/domain/erasure.rs`, `Collector::run_erasures`) runs from D's Erasure timer on D's pool nodes, reads the newest root of D and of every descendant by listing `db/*/roots`, patches the pages the locators reach, and records successors by compare-and-swap.
   It touches no head, name, seal or wake, and wakes no database.
 
 Part 4a2, unverified:

@@ -1,16 +1,14 @@
 # Per-page erase patching
 
-Status: design verified against the code at `915d0341d5`, functional core landed (`rtdb_format::page_patch`), wiring not yet landed.
-The specs carry the target in sections marked as running ahead of the code (`rtdb-multi.allium` `EraseCoversTheIssuerAndItsDescendants`, `db.allium`, `gc.allium`, `trie-cat.allium`).
+Status: landed at FORMAT 80.
+The specs state it (`rtdb-multi.allium` `EraseCoversTheIssuerAndItsDescendants`, `db.allium`, `gc.allium`, `trie-cat.allium`).
 
-## What the erase job does today
+## What the erase job does
 
-The job lives in `rust/crates/db/src/domain/erasure.rs` (wave 2 moves it into the erasure crate).
-For each file a footprint reaches it runs a successor compaction job, writes one CBOR patch object holding the replacement descriptor, and records one `Successor` on page 0 of the original's data object, scoped to the issuer.
-In the same keyring swap it punctures whole (`Puncture::Whole`) every object of the original that no root outside the issuer's subtree reaches: data, metadata and every artefact.
-A reader follows the successor through `LineageSuccessors::follow`, which scans every page of the data object for the nearest scope and swaps in the whole replacement descriptor.
-`Puncture::Pages` exists in `storage/src/sealing/keyrings.rs` and nothing builds it.
-So erasing one row rewrites the whole file and its metadata, and destroys every page of the original for the subtree.
+The job lives in `rust/crates/db/src/domain/erasure.rs`.
+For each file a footprint reaches, as each member of the issuer's subtree reads it, it re-encodes the reached data pages into one page patch, rebuilds the file's metadata over them, and records the successors, scoped to the issuer, in one keyring swap with the punctures.
+It punctures each patched data page, and the file's metadata and derived files whole, wherever no root outside the issuer's subtree reaches the object.
+Every page the erase did not reach stays readable, by everyone, under its original key.
 
 ## Findings that refine the brief
 
@@ -22,7 +20,7 @@ So erasing one row rewrites the whole file and its metadata, and destroys every 
 * The trie metadata object is one record batch (`MetadataFile::write_to`): its pages are the schema, one batch holding every node and leaf statistics, and the footer, whose schema metadata carries the page directory (per-page digests) and the file's column sketches.
   "Patching the metadata pages a leaf's stats live on" therefore means re-encoding that one batch, so the metadata is patched as an object, through a successor on its batch page.
 * The file's column sketches are HyperLogLog registers over every row of every page.
-  A register cannot forget a value and rebuilding it needs every page, so a patched metadata object carries no column sketches; planning reads the file without them, as it reads a replacement today.
+  A register cannot forget a value and rebuilding it needs every page, so a patched metadata object carries no column sketches; planning reads the file without them.
 * `StoredOperation::Redacted` does not fit the slot.
   Its leg exists only in governed schemas (`operation_fields`), so a page of an ungoverned table has nowhere to put one without changing the file's schema page, and it requires the row's entity key and origin, which a governed table derives from the erased identity.
   The slot is instead the payload-free erase every schema carries, at the same iid and system time over all valid time: the shape a flush cut already writes for a version its ledgers hide (`LiveTable::masking_erased`).
@@ -37,17 +35,25 @@ So erasing one row rewrites the whole file and its metadata, and destroys every 
 3. The re-encoded page keeps its original's plaintext length exactly.
    Its IPC message is padded with zero bytes to the original block's metadata and body lengths, so the footer, the block offsets, the unit layout and every byte offset into the object stand, and only the page's digest changes.
    A slot drops buffers and never adds one (the erase leg is `Null`), so the re-encoding cannot outgrow its block; were it ever to, the pass refuses with an incident rather than puncture the page with no successor.
-4. The patch is one sealed Arrow IPC file per file and pass, `patches/<issuer>/<position>-<id>`, holding the re-encoded data pages in page order, and one re-encoded metadata object beside it.
-   Each erased data page `p` of object `O` gets `successor[(O, p)] = (patch, p', issuer, segment)`, and the metadata object's batch page gets one naming the re-encoded metadata.
+4. A pass writes, per file view it patches, three objects under the issuer's publication keyring.
+   The page patch, `data/<domain>/patches/<issuer>/<position>-<id>.pages`, is a sealed Arrow IPC unit holding the re-encoded blocks in page order (`write_prepared_file`), so each patch page has exactly its original page's plaintext length.
+   The rebuilt metadata is published under a fresh `~objects/` name, tagged as an erase upload until the swap names it.
+   The metadata patch, `…/<position>-<id>.meta`, is a CBOR record holding the descriptor body of a file that carries only the rebuilt metadata object and its run index.
+   Each erased data page `p` of object `O` gets `successor[(O, p)] = (patch, p', issuer, segment)`, and page 0 of the metadata object the view reads gets one naming the metadata patch.
+   A successor on page 0 rather than on the batch page keeps the lookup independent of the metadata's layout, and the whole metadata object is punctured anyway (point 7).
 5. The re-encoded metadata rebuilds each patched leaf's statistics from its re-encoded page alone, replaces each patched page's digest in the page directory, drops the column sketches, and carries every other leaf, node and digest byte for byte.
-   No derived artefact is carried: a search run or other derived file of a patched file is dropped from the view and punctured where only the subtree reads it, as a replacement's are today.
+   No derived artefact is carried: a search run or other derived file of a patched file is dropped from the view and punctured where only the subtree reads it.
 6. Readers resolve successors per page.
    `Successors::follow` resolves, for each page of the data object and for the metadata batch page, the successor scoped to the nearest of the reader's lineage, transitively through the patch's own pages, and returns the file with a page overlay: each patched page read from the patch page that replaces it, and the metadata read from its replacement.
    Because the overlay keeps every byte offset, it is applied below the page reader, by the unit store reading a patched view of `O`, so the scan, point and projection paths read through it unchanged.
+   The followed descriptor carries the overlay as `SealedUnder.overlay` on its data object, and the catalog trie reads the data under the view key `<O>/~view/<overlay>` with no expected digest, since the view's bytes match no stored digest and each page authenticates under its own seal.
+   A published descriptor never carries an overlay: `check_seal` refuses one, so only a reader's view has it.
    The view's cache identity is the overlay, so two databases that read different overlays of one object never share a cached page.
-7. The keyring swap punctures exactly the erased leaves: `Puncture::Pages` of `O` for the pages it patched, and `Puncture::Pages` of the metadata object for its batch page, each only where no root outside the issuer's subtree reaches the object.
+7. The keyring swap punctures `Puncture::Pages` of `O` for the pages it patched, and the metadata object and every derived file of the view `Puncture::Whole`, each only where no root outside the issuer's subtree reaches the object.
+   The metadata's leaves and the derived files are built over the erased rows, and nothing in the subtree reads them past the successor, so puncturing them whole loses nothing and removes the column sketches with them.
    Every other page of `O` stays readable by everyone, under its original key.
-8. A file never empties: a page all of whose versions are erased is a page of slots, so `follow` returns a file for every file, and `Patch::files: Vec<Option<_>>` and `Replacement::Emptied` go with the hard cutover.
+8. A file never empties: a page all of whose versions are erased is a page of slots, so `follow` returns a file for every file.
+9. A file the footprint reaches only through a search run, which holds an erased document, gets a metadata patch over no patched page: its derived files leave the view with it, and no data page is touched.
 
 ### Composition across scopes
 
@@ -60,7 +66,7 @@ The pass therefore dedups by the leaf a view reads, not by the file's data key: 
 ### Collection
 
 The original stays reachable for its unpatched pages: the catalog keeps naming it, and its punctured leaves open for no one in the subtree.
-A patch and the re-encoded metadata are reachable while the file whose leaves name them is, read fresh from the key home (`successor_objects`), as patches are today.
+A patch and the re-encoded metadata are reachable while the file whose leaves name them is, read fresh from the key home (`successor_objects`).
 A crash after the patch is written and before the keyring swap leaves an upload tagged pending that no successor names: collection keeps it until the issuer's disposal, and the next pass writes a new patch and swaps, so the earlier one is an orphan that disposal sweeps.
 A crash after the swap leaves the patch named and the pages punctured: the state the pass meant, which the audit then checks.
 There is no state between: successors and punctures land in one compare-and-swap per keyring.
@@ -68,9 +74,10 @@ There is no state between: successors and punctures land in one compare-and-swap
 ### Audit
 
 The audit reads per page.
-For each original only the subtree reads, every page its footprint reached must be punctured or hold no erased version, and its metadata batch page must be punctured; an unpatched page may still open.
-For each file as a database reads it, through the overlay, every routed data page must hold no erased version, and its leaf statistics no erased value: the audit rebuilds the leaf from the page it read and compares.
-`lost_pages` becomes per page: a page is lost where it is punctured and no successor sits on that page, since page 0's successor no longer stands for the file.
+For each original only the subtree reads, every page holding an erased version must be punctured; an unpatched page may still open.
+Where an erase of the issuer's named a successor on an original's metadata, that metadata and the original's derived files must no longer open.
+For each file as a database reads it, through the overlay, every routed data page must hold no erased version: an erase slot is an erase, which the audit does not count.
+`lost_pages` is per page: a page is lost where it is punctured and no successor sits on that page, and the job refuses a file only for a lost page it reached and does not read through an overlay.
 
 ## The logkeeper-c7 rules
 
@@ -83,22 +90,6 @@ For each file as a database reads it, through the overlay, every routed data pag
    Data files write no dictionaries (`ipc.rs`, "Dictionary ... columns, which XTDB never writes"), so no dictionary entry can keep one.
    `a_slot_carries_no_length_hash_or_type_of_the_erased_value` checks that two pages differing only in the erased value, of different lengths, encode byte-identically once redacted.
 
-## Landing plan
+## Landing
 
-Landed: `rtdb_format::page_patch::redact_event_page` and its tests.
-Remaining, as one hard-cutover change with a FORMAT bump (the patch object, the successor's meaning and the punctured leaves are all stored shapes a previous build would misread):
-
-* `ipc`: encode a record-batch message padded to a given block's metadata and body lengths.
-* `storage`: `UnitKeyrings::lost_pages` per page; a patched-view read in `UnitStore`; `ObjectErasure` built with `Puncture::Pages`.
-* `index`: `Successors::follow` returns a file (never `None`) carrying its page overlay; `TableTries::follow` drops nothing.
-* `db` (erasure crate after wave 2): `erase` builds `FilePatch`es from the footprint's pages, `replaced_erasures` becomes per page, `LineageSuccessors` resolves per page, the audit and `successor_objects` read per page.
-* `format_floor.rs`: the next FORMAT above main's, its cutover row, and the decode-refusal test.
-
-Tests that land with it, unrun until the final pass:
-
-* erasing one row of a large file patches only its page (and the metadata batch page);
-* every other page of the data object is byte-identical and still opens, for the subtree and outside it;
-* the erased value is absent from the data, the leaf statistics, the blooms and the bounds, as read through the overlay;
-* reads at every cut, below and above `t_e`, see the row absent;
-* a crash between the patch upload and the keyring swap leaves a pending upload collection keeps and a later pass supersedes;
-* the audit passes after the pass and fails where a patched leaf's page still opens.
+`rtdb_format::page_patch` (`redact_event_page`, `patch_block`, `patch_metadata`, `blooming_blocks`) and the padded IPC encoding landed first, then the page view in `UnitStore`, then the hard cutover at FORMAT 80: the overlay on `SealedUnder`, per-page successors and punctures, the per-page reader, collection and audit, with the whole-file successor job and its CBOR replacement patch deleted.

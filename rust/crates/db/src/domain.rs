@@ -138,10 +138,10 @@ pub trait Collection: Send + Sync {
 
     /// The successors the erase jobs recorded that `database`'s heads read its files through, whichever fold metadata
     /// they are at.
-    fn followed_successors(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Arc<dyn FollowedSuccessors>;
+    fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors>;
 
     /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
-    fn successors_through(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
+    fn successors_through(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Arc<dyn Successors>;
 }
 
 impl DomainStorage {
@@ -396,8 +396,8 @@ impl DomainStorage {
     }
 
     /// Asks the domain's [`Collection`] for the successors `database`'s heads read its files through.
-    pub(crate) fn followed_successors(&self, store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Arc<dyn FollowedSuccessors> {
-        self.collection.followed_successors(store, keys, database)
+    pub(crate) fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
+        self.collection.followed_successors(store, units, database)
     }
 }
 

@@ -82,10 +82,10 @@ impl DomainStorage {
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, &self.store, names, cache).await {
             Ok(catalog) => {
-                let (store, keys) = (Arc::clone(&self.store), Arc::clone(self.units.keys()));
+                let (store, units) = (Arc::clone(&self.store), self.units.clone());
                 let successors = match catalog.fold_meta()? {
-                    Some(meta) => self.collection.followed_successors(store, keys, db_id).of(&meta),
-                    None => self.collection.successors_through(store, keys, db_id, &[]),
+                    Some(meta) => self.collection.followed_successors(store, units, db_id).of(&meta),
+                    None => self.collection.successors_through(store, units, db_id, &[]),
                 };
                 Ok(Some(Arc::new(catalog.with_successors(successors))))
             }

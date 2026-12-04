@@ -201,7 +201,7 @@ value TrieKey {
 --   A `Removed` record then forgets the trie's lifetime in the catalog.
 --   A table retirement (rule RetireTable) also makes every trie of the retired table garbage, with no successor.
 --
--- Target, ahead of the code (dev/doc/erase-page-patch.md): an erase's page patch changes no trie's state.
+-- An erase's page patch changes no trie's state.
 --   The catalog keeps naming the trie it published, live as before, and a patched page keeps the trie's row count and every address its metadata holds into the data file.
 --   A reader in the issuer's subtree reads the trie's patched pages and rebuilt metadata through the successors on their leaves; no catalog record changes.
 

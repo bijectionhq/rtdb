@@ -585,6 +585,9 @@ impl LineageStore {
 
     pub fn keys(&self) -> &Arc<UnitKeyrings> { self.units.keys() }
 
+    /// The confined store, as a unit store.
+    pub fn units(&self) -> &UnitStore { &self.units }
+
     /// The confined store, sealing the units it writes under a new publication keyring of this fork family and tagging
     /// each published object and catalog page with `tag` before uploading it.
     pub fn publication(&self, tag: Arc<dyn UploadTag>) -> (Arc<PublicationKeys>, Arc<dyn ObjectStore>) {

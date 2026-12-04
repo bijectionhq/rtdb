@@ -1,8 +1,9 @@
-//! Successors (IDEAL §6.2 step 3): an erase replaces a file for the issuing database and its descendants by recording,
-//! in the keyring of the file's data object, `successor[page] = (patch, page′, scope)` on each page of the data object
-//! its footprint reached, where entry `page′` of the patch object holds the replacement descriptor.
-//! The catalog keeps naming the file it published; what a reader opens is the descriptor the successors lead to: a
-//! successor on any page of the data object, scoped to the nearest of the reader's lineage, replaces the file.
+//! Successors (IDEAL §6.2 step 3): an erase patches the pages of a file its footprint reached by recording, in the
+//! keyring of each, `successor[page] = (patch, page′, scope)`, where page `page′` of the patch unit holds the page
+//! re-encoded with every version the erase hides replaced by an erase slot, at the same plaintext length; and, on the
+//! first page of the file's metadata object, a successor naming the metadata rebuilt over the patched pages.
+//! The catalog keeps naming the file it published; what a reader opens is the file through the successors scoped to the
+//! nearest of its lineage, page by page, so a file is never emptied and every page no erase reached reads as stored.
 
 use std::{fmt, sync::Arc};
 
@@ -12,9 +13,9 @@ use rtdb_types::Result;
 /// The successors the reading database follows.
 #[async_trait::async_trait]
 pub trait Successors: Send + Sync + fmt::Debug {
-    /// The descriptor that replaces `file` for the reading database, following successor after successor: `file`
-    /// itself where none applies, and `None` where an erase removed every version the file held.
-    async fn follow(&self, file: &Arc<publication::File>) -> Result<Option<Arc<publication::File>>>;
+    /// `file` as the reading database opens it: itself where no successor applies, and otherwise its view through
+    /// every successor it follows, page by page.
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>>;
 
     /// Whether no successor can apply, so that a file view read without following is already the reader's.
     fn none_apply(&self) -> bool { false }
@@ -26,7 +27,7 @@ pub struct NoSuccessors;
 
 #[async_trait::async_trait]
 impl Successors for NoSuccessors {
-    async fn follow(&self, file: &Arc<publication::File>) -> Result<Option<Arc<publication::File>>> { Ok(Some(Arc::clone(file))) }
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> { Ok(Arc::clone(file)) }
 
     fn none_apply(&self) -> bool { true }
 }

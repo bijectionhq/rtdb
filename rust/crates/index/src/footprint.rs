@@ -50,8 +50,7 @@ pub enum PageKind {
     Root,
 }
 
-/// Where an erase reaches one object, in its pages. Until a successor can patch an object page by page, an erase
-/// replaces and punctures every object of a file it reached whole, so the pages only say which file was reached.
+/// Where an erase reaches one object, in its pages: the data pages it patches and punctures.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reach {
     Untouched,
@@ -320,7 +319,7 @@ mod tests {
         publication::PhysicalObject {
             name: Some(ObjectName { database_id: DatabaseId([1; 32]), seq: sequence }.into()),
             sealed: Some(publication::SealedUnder {
-                lineage: Some(vec![2; 16]), keyring: Some(vec![3; 16]), object: Some(0), pages: Some(pages),
+                lineage: Some(vec![2; 16]), keyring: Some(vec![3; 16]), object: Some(0), pages: Some(pages), overlay: None,
             }),
             ..Default::default()
         }

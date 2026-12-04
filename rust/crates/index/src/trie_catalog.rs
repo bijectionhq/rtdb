@@ -48,11 +48,15 @@ pub enum TrieObjects {
     Published { data: PublishedObject, metadata: PublishedObject, derived: Vec<(log_pb::ArtefactRecord, PublishedObject)> },
 }
 
-/// One object a published trie's descriptor names: its name, and what the descriptor records of its stored bytes.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// One object a published trie's descriptor names: its name, the key a reader reads it under, and what the descriptor
+/// records of its stored bytes.
+#[derive(Clone, Debug, PartialEq)]
 pub struct PublishedObject {
     pub name: ObjectName,
-    /// The digest of the object's stored bytes and its length, when the descriptor records the digest.
+    /// The object's own key, or the key of its page view where a reader's view of the descriptor overlays pages of it.
+    pub key: ObjectKey,
+    /// The digest of the object's stored bytes and its length, when the descriptor records the digest; never for a page
+    /// view, whose bytes no stored digest covers.
     pub expected: Option<ExpectedObject>,
 }
 
@@ -62,7 +66,16 @@ impl PublishedObject {
         let name: ObjectName = object.name.clone().ok_or_else(|| invalid(format!("A published file has no {what} object")))?.try_into()?;
         let sha256 = object.sha256.as_deref().map(<[u8; 32]>::try_from).transpose()
             .map_err(|_| invalid(format!("A published file's {what} digest is not 32 bytes")))?;
-        Ok(Self { name, expected: sha256.map(|sha256| ExpectedObject { sha256, length: object.length }) })
+        let key = object_key(published_object_key(name)?)?;
+        match object.sealed.as_ref().and_then(|sealed| sealed.overlay.as_ref()) {
+            Some(overlay) => {
+                let view = rtdb_storage::sealing::view::PageView::of(key, overlay)
+                    .and_then(|view| view.key())
+                    .map_err(|error| invalid(format!("A published file's {what} overlay is malformed: {error}")))?;
+                Ok(Self { name, key: view, expected: None })
+            }
+            None => Ok(Self { name, key, expected: sha256.map(|sha256| ExpectedObject { sha256, length: object.length }) }),
+        }
     }
 }
 
@@ -139,31 +152,31 @@ impl CatalogTrie {
 
     /// The store key of this trie's data file.
     pub fn data_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
-        object_key(match &self.objects {
-            TrieObjects::Keyed => slug.data_key(&self.key),
-            TrieObjects::Published { data, .. } => published_object_key(data.name)?,
-        })
+        match &self.objects {
+            TrieObjects::Keyed => object_key(slug.data_key(&self.key)),
+            TrieObjects::Published { data, .. } => Ok(data.key.clone()),
+        }
     }
 
     /// The store key of this trie's metadata file.
     pub fn metadata_key(&self, slug: &TableSlug) -> Result<ObjectKey> {
-        object_key(match &self.objects {
-            TrieObjects::Keyed => slug.metadata_key(&self.key),
-            TrieObjects::Published { metadata, .. } => published_object_key(metadata.name)?,
-        })
+        match &self.objects {
+            TrieObjects::Keyed => object_key(slug.metadata_key(&self.key)),
+            TrieObjects::Published { metadata, .. } => Ok(metadata.key.clone()),
+        }
     }
 
     /// The store key of the file `record` describes, derived from this trie.
     /// A published trie resolves the record it holds, not its definition version, which several of its files may share.
     pub fn artefact_key(&self, slug: &TableSlug, record: &log_pb::ArtefactRecord) -> Result<ObjectKey> {
-        object_key(match &self.objects {
-            TrieObjects::Keyed => slug.recorded_artefact_key(&self.key, record)?,
+        match &self.objects {
+            TrieObjects::Keyed => object_key(slug.recorded_artefact_key(&self.key, record)?),
             TrieObjects::Published { derived, .. } => {
                 let (_, object) = derived.iter().find(|(held, _)| held == record)
                     .ok_or_else(|| invalid("The trie was published without the derived file a record names"))?;
-                published_object_key(object.name)?
+                Ok(object.key.clone())
             }
-        })
+        }
     }
 
     /// Each file a published trie's descriptor derives from it, with its record; none for a keyed trie.

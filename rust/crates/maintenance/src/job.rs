@@ -242,55 +242,6 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     Ok(jobs)
 }
 
-/// The job that rewrites file `index` of `tries` alone, without the versions `erase` drops: the replacement an erase's
-/// successor names. Its output keeps the file's trie key at the next epoch, as an erasure rewrite's does.
-/// It reads the file under no fork cap: the replacement serves every database of the erase's scope, and each reads it
-/// under its own cap.
-pub fn successor_job(tries: &TableTries, index: usize, base: Pos, erase: ScopedErase) -> Result<SuccessorJob> {
-    let (Some(meta), Some(descriptor), Some(admitted), Some(capped_at)) =
-        (tries.files().get(index), tries.descriptors().get(index), tries.admitted().get(index), tries.capped_at().get(index))
-    else {
-        return Err(crate::invalid("A successor job names a file its table does not hold"));
-    };
-    let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), None)?;
-    let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
-    Ok(SuccessorJob(CompactionJob {
-        table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
-        inputs: vec![input], revoked_custody: BTreeSet::new(), filtered_custody: BTreeSet::new(), erasure: None, horizon: None, scoped_erases: vec![erase],
-    }))
-}
-
-/// A successor rewrite of one file. It preserves recency, which is the only thing that splits a merge's output, so it
-/// writes one file or none; [`Replacement::of`] refuses a record that says otherwise.
-pub struct SuccessorJob(CompactionJob);
-
-impl SuccessorJob {
-    pub fn job(&self) -> &CompactionJob { &self.0 }
-}
-
-/// What a successor rewrite replaces its file with.
-pub enum Replacement {
-    /// The erase removed every version the file held.
-    Emptied,
-    File(Box<publication::File>),
-}
-
-impl Replacement {
-    /// The replacement `record`, the output of a [`SuccessorJob`], describes.
-    pub fn of(record: &PublishRecord) -> Result<Self> {
-        Self::of_outputs(&record.wire().outputs)
-    }
-
-    fn of_outputs(outputs: &[publication::File]) -> Result<Self> {
-        match outputs {
-            [] => Ok(Self::Emptied),
-            [file] => Ok(Self::File(Box::new(file.clone()))),
-            outputs => Err(rtdb_types::Anomaly::fault("rtdb.maintenance/successor-split",
-                format!("A successor rewrite wrote {} files where it replaces one", outputs.len()))),
-        }
-    }
-}
-
 /// Whether any current file is still a fork ancestor's read under a cap at or below `at`: until none is, the fork
 /// has not materialized its capped image.
 pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
@@ -551,16 +502,5 @@ pub(crate) mod tests {
         let (rewrite, compaction) = (rewrite.rank(meta.declares_accelerators(&ordered)), compaction.rank(meta.declares_accelerators(&plain)));
         assert_eq!((rewrite, compaction), (JobRank::RestoreIndexes, JobRank::Compaction));
         assert!(rewrite < compaction);
-    }
-}
-
-#[cfg(test)]
-mod successor_tests {
-    use super::*;
-
-    #[test]
-    fn a_successor_record_with_two_outputs_is_refused() {
-        let file = publication::File::default();
-        assert_eq!(Replacement::of_outputs(&[file.clone(), file]).err().map(|error| error.code), Some("rtdb.maintenance/successor-split".into()));
     }
 }

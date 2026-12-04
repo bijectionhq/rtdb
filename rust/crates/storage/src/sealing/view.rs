@@ -8,6 +8,8 @@
 use std::collections::BTreeMap;
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use rtdb_format::log::proto::publication;
+
 use crate::{Error, ObjectKey, Result};
 
 /// The path segment that separates a view key's base unit from its encoded overlay.
@@ -36,6 +38,26 @@ impl PageView {
             return Err(Error::InvalidKey(format!("{base} is no base of a page view")));
         }
         Ok(Self { base, pages })
+    }
+
+    /// `base` read through the overlay a reader's view of a published object records.
+    pub fn of(base: ObjectKey, overlay: &publication::PageOverlay) -> Result<Self> {
+        let pages = overlay.pages.iter().map(|page| {
+            let patch = ObjectKey::new(page.patch.clone().ok_or_else(|| malformed("an overlaid page names no patch"))?)?;
+            Ok((page.page.ok_or_else(|| malformed("an overlaid page names no page"))?,
+                PatchPage { patch, page: page.patch_page.ok_or_else(|| malformed("an overlaid page names no patch page"))? }))
+        }).collect::<Result<BTreeMap<_, _>>>()?;
+        if pages.len() != overlay.pages.len() { return Err(malformed("an overlay names one page twice")) }
+        Self::new(base, pages)
+    }
+
+    /// The overlay a reader's view of a published object records for this view.
+    pub fn overlay(&self) -> publication::PageOverlay {
+        publication::PageOverlay {
+            pages: self.pages.iter().map(|(page, patch)| publication::OverlaidPage {
+                page: Some(*page), patch: Some(patch.patch.as_str().to_owned()), patch_page: Some(patch.page),
+            }).collect(),
+        }
     }
 
     pub fn base(&self) -> &ObjectKey { &self.base }
@@ -141,6 +163,7 @@ mod tests {
         assert!(named.as_str().starts_with("~objects/a/7/~view/"));
         assert_eq!(PageView::parse(&named).unwrap(), Some(view.clone()));
         assert_eq!(PageView::parse(&key("~objects/a/7")).unwrap(), None);
+        assert_eq!(PageView::of(key("~objects/a/7"), &view.overlay()).unwrap(), view);
     }
 
     #[test]

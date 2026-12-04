@@ -9,7 +9,7 @@ use crate::{keys::TrieKey, log::proto::{self, publication}};
 pub fn sealed_under(seal: Option<(kernel::UnitSeal, u32)>) -> Option<publication::SealedUnder> {
     seal.map(|(seal, pages)| publication::SealedUnder {
         lineage: Some(seal.lineage.0.to_vec()), keyring: Some(seal.keyring.to_vec()), object: Some(u32::from(seal.object)),
-        pages: Some(pages),
+        pages: Some(pages), overlay: None,
     })
 }
 
@@ -137,6 +137,9 @@ impl publication::PhysicalObject {
         let pages = sealed.pages.ok_or_else(|| missing("sealed pages"))?;
         if pages == 0 || pages > 1 << 16 {
             return Err(invalid_publication("Publication sealed pages are not within a keyring object's pages"));
+        }
+        if sealed.overlay.is_some() {
+            return Err(invalid_publication("A published object carries no page overlay: only a reader's view of one does"));
         }
         Ok(())
     }
@@ -719,7 +722,7 @@ mod tests {
 
     #[test]
     fn publication_refuses_malformed_seals_on_every_published_object() {
-        let valid = publication::SealedUnder { lineage: Some(vec![3; 16]), keyring: Some(vec![4; 16]), object: Some(0), pages: Some(3) };
+        let valid = publication::SealedUnder { lineage: Some(vec![3; 16]), keyring: Some(vec![4; 16]), object: Some(0), pages: Some(3), overlay: None };
         let mut files = outputs();
         files[0].data.as_mut().unwrap().sealed = Some(valid.clone());
         files[0].metadata.as_mut().unwrap().sealed = Some(valid.clone());
@@ -742,6 +745,9 @@ mod tests {
             publication::SealedUnder { object: Some(1 << 16), ..valid.clone() },
             publication::SealedUnder { pages: None, ..valid.clone() },
             publication::SealedUnder { pages: Some(0), ..valid.clone() },
+            publication::SealedUnder { overlay: Some(publication::PageOverlay { pages: vec![publication::OverlaidPage {
+                page: Some(1), patch: Some("data/d/patches/i/0000000000000001-p.pages".into()), patch_page: Some(1),
+            }] }), ..valid.clone() },
         ] {
             let mut candidates = files.clone();
             candidates[0].data.as_mut().unwrap().sealed = Some(invalid.clone());

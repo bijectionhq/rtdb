@@ -89,6 +89,20 @@ message Publication {
         bytes keyring = 2;
         uint32 object = 3;
         uint32 pages = 4;
+        // Set only on a reader's view of a published object an erase patched, never on a published one.
+        PageOverlay overlay = 5;
+    }
+
+    // The pages of an object a reader reads from erase patches in their place, each patch page of its original's
+    // plaintext length.
+    message PageOverlay {
+        repeated OverlaidPage pages = 1;
+    }
+
+    message OverlaidPage {
+        uint32 page = 1;
+        string patch = 2;
+        uint32 patch_page = 3;
     }
 
     // `sha256` covers the stored bytes, which are sealed when `sealed` is set; `length` is the plaintext length readers

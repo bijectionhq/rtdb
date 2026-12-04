@@ -231,15 +231,14 @@ rule CollectionPass {
     -- A record goes once nothing it retires is left and every object it retires is punctured.
     -- Before its first deletion, a pass records beside the record the seal of each object it retires, so a pass that failed between its deletions and its punctures has the next puncture them though they are gone.
     -- An object the database uploaded under a writer epoch that has ended goes once no current root of the lineage reaches it and no `Publish` beyond the database's newest root names it; one a root reaches loses its tag instead.
-    -- An erase job's upload, a patch or a replacement file, belongs to no writer epoch: it is tagged pending before it is written, and no pass deletes it while it is pending, whatever the issuer's writer epoch.
-    -- The job re-tags its uploads as named only once its keyring compare-and-swap has recorded the successors naming them, so no successor ever names a replacement a pass has deleted.
+    -- An erase job's upload, a patch or a rebuilt metadata object, belongs to no writer epoch: it is tagged pending before it is written, and no pass deletes it while it is pending, whatever the issuer's writer epoch.
+    -- The job re-tags its uploads as named only once its keyring compare-and-swap has recorded the successors naming them, so no successor ever names an upload a pass has deleted.
     -- A named upload goes once no current root reaches it through a successor, and a pending one goes only with its issuer's disposal.
     -- A writer epoch has ended once its database is disposed or a later writer epoch has registered roots, which it does only after fencing the earlier one.
     -- A deregistered root is current no longer: a read still on it restarts on its database's newest root when a file it needs has gone, and a read that has delivered part of an answer fails.
     -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
-    -- An erase punctures every object of a file it replaces whole, so none of its pages opens again whatever collection has yet to delete.
-    -- Target, ahead of the code (dev/doc/erase-page-patch.md): an erase punctures only the leaves it patched, the erased data pages and the metadata's record-batch page, so the original stays reachable and readable for its other pages.
-    -- A patch, and the metadata object rebuilt beside it, are reachable while a reachable file's leaves name them, read fresh from the key home as today.
+    -- An erase punctures the data pages it patched, and the file's metadata and derived files whole, so none of them opens again whatever collection has yet to delete, and the original stays reachable and readable for its other pages.
+    -- A patch, and the metadata object rebuilt beside it, are reachable while a reachable file's leaves name them, read fresh from the key home, and go with the original once compaction supersedes it.
     -- A pass that stops after its upload and before its swap leaves a pending upload that no successor names, which collection keeps until the issuer's disposal and a later pass supersedes.
     -- The job punctures a sketch page that a current root names as soon as it reaches that root, without waiting for the root to retire, since the root commits to the page by its digest alone and a replica opening from it reads no sketch there.
     -- That digest is of the page's sealed bytes as stored, so the root confirms no guess at the punctured page's registers.

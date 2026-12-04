@@ -1,29 +1,42 @@
-//! The erase job (IDEAL §6.2 steps 2–5): for each erase in a database's ledger, the issuer's pool nodes replace every
-//! file a version at or below the erase's `t_e` reached, in the issuer and in every descendant, and puncture what no
+//! The erase job (IDEAL §6.2 steps 2–5): for each erase in a database's ledger, the issuer's pool nodes patch every
+//! page a version at or below the erase's `t_e` reached, in the issuer and in every descendant, and puncture what no
 //! database outside the issuer's subtree still reads. No database wakes: the job reads roots, catalogs and keyrings,
 //! and writes only objects and keyrings under the domain.
 //!
-//! A file's replacement is a patch object holding its new descriptor, named by a successor recorded on the first page
-//! of the file's data object, scoped to the issuer: the issuer and its descendants read the replacement through
-//! [`LineageSuccessors`], which resolves it across every page before any is opened, and every other database reads the
-//! file itself. Every object of a replaced file that only the subtree reads is punctured whole, however few of its pages
-//! the footprint reached.
+//! A reached page is re-encoded with each erased version replaced by an erase slot, at its original's length, into a
+//! page patch; a successor scoped to the issuer names that patch page on the page it replaces, which is punctured. The
+//! file's metadata, rebuilt over the patched pages without its column sketches, is published under a fresh name and
+//! named by a successor on the first page of the metadata it replaces, which with the file's derived files is punctured
+//! whole. The issuer and its descendants read the file through [`LineageSuccessors`], every other database reads it as
+//! stored, and every page no erase reached reads as stored for all of them.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-use rtdb_format::{keys::{TableSlug, published_object_key}, log::proto::publication};
+use rtdb_format::{
+    keys::{PhysicalObjectName, TableSlug, published_object_key},
+    log::proto::publication,
+    page_layout::ObjectForm,
+    page_patch::{blooming_blocks, patch_block, patch_metadata},
+};
 use rtdb_index::{
     CatalogTrie,
     catalog::{BoundedCatalog, NoSuccessors, Successors},
-    footprint::{ErasedSubjects, PageIndex, PageKind, Site, footprint},
+    footprint::{ErasedSubjects, PageIndex, PageKind, Reach, Site, footprint},
 };
-use rtdb_maintenance::{CompactionExecutor as _, MergeConfig, Replacement, ScopedErase, SegmentCompactor, successor_job};
-use rtdb_storage::sealing::{keyrings::{L_KEY, ObjectErasure, PublicationKeys, Puncture, Successor, UnitKeyrings}, unit_store::UnitStore};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_storage::{
+    ObjectKey, ObjectStore, UnitName,
+    reclaim::names::legacy_database_id,
+    sealing::{
+        keyrings::{L_KEY, ObjectErasure, PublicationKeys, Puncture, Successor},
+        unit::UnitHeader,
+        unit_store::UnitStore,
+        view::{PageView, PatchPage},
+    },
+};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
-    Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp,
+    Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, TableRef, Timestamp, Value,
     kernel::{KeyringId, ObjectName, Pos, UnitSeal},
 };
 use serde::{Deserialize, Serialize};
@@ -33,50 +46,64 @@ use uuid::Uuid;
 use super::{collection::Collector, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}, erase_progress};
 use crate::multi::roots::{ColdRoot, newest_cold};
 
-/// The most successors a read follows from one file: each erase of a lineage adds at most one link per database.
+/// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
 const SUCCESSOR_CHAIN: usize = 64;
 
-/// A patch object: the replacement descriptor of each file an erase replaced, by successor page. `None` replaces a
-/// file every version of which the erase removed.
+/// A metadata patch: the descriptor body of a file holding only the metadata object and run index that replace the
+/// metadata a successor names it on.
 #[derive(Serialize, Deserialize)]
-struct Patch {
-    files: Vec<Option<Vec<u8>>>,
+struct MetadataPatch {
+    file: Vec<u8>,
 }
 
 fn corrupt(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.multi/erasure-patch", error.to_string())
 }
 
-/// A patch of `issuer`'s erase at ledger position `position`, which names the erase that condemned the files it replaces.
-fn patch_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}", issuer.simple(), Uuid::new_v4().simple()))?)
+/// What a patch holds: re-encoded data pages, read in place of the pages that name them, or a [`MetadataPatch`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PatchKind {
+    Pages,
+    Metadata,
 }
 
-/// A patch written and its keyring published: the only source of a [`Successor`] naming it, so a keyring swap that
-/// punctures what the patch replaces cannot be built before the patch is durable.
-pub(crate) struct PublishedPatch {
-    key: ObjectKey,
+impl PatchKind {
+    const fn extension(self) -> &'static str {
+        match self {
+            Self::Pages => "pages",
+            Self::Metadata => "meta",
+        }
+    }
+
+    fn of(patch: &str) -> Result<Self> {
+        match patch.rsplit_once('.') {
+            Some((_, "pages")) => Ok(Self::Pages),
+            Some((_, "meta")) => Ok(Self::Metadata),
+            _ => Err(corrupt(format!("{patch} is no patch an erase writes"))),
+        }
+    }
+}
+
+/// A patch of `issuer`'s erase at ledger position `position`, which names the erase that condemned what it replaces.
+fn patch_key(domain: &str, issuer: Uuid, position: u64, kind: PatchKind) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}.{}", issuer.simple(), Uuid::new_v4().simple(), kind.extension()))?)
+}
+
+/// One publication's patches and replacement metadata, written and its keyring published: the only source of a
+/// [`Successor`] naming one, so a keyring swap that punctures what a patch replaces cannot be built before it is durable.
+pub(crate) struct PublishedPatches {
     scope: [u8; 16],
     segment: u64,
 }
 
-impl PublishedPatch {
-    async fn publish(sealing: &dyn ObjectStore, keys: &PublicationKeys, key: ObjectKey, patch: &Patch, scope: Uuid, segment: u64) -> Result<Self> {
-        let mut bytes = Vec::new();
-        ciborium::into_writer(patch, &mut bytes).map_err(corrupt)?;
-        super::erase_ledger::put_unit(sealing, key.clone(), Bytes::from(bytes)).await?;
+impl PublishedPatches {
+    async fn publish(keys: &PublicationKeys, scope: Uuid, segment: u64) -> Result<Self> {
         keys.publish().await?;
-        Ok(Self { key, scope: *scope.as_bytes(), segment })
+        Ok(Self { scope: *scope.as_bytes(), segment })
     }
 
-    /// A patch at `key` taken as published, for a test of the keyring edits alone.
-    #[cfg(test)]
-    pub(crate) fn assumed(key: ObjectKey, scope: Uuid, segment: u64) -> Self {
-        Self { key, scope: *scope.as_bytes(), segment }
-    }
-
-    fn successor(&self, entry: u32) -> Successor {
-        Successor { patch: self.key.as_str().to_owned(), page: entry, scope: self.scope, segment: self.segment }
+    fn successor(&self, patch: &ObjectKey, page: u32) -> Successor {
+        Successor { patch: patch.as_str().to_owned(), page, scope: self.scope, segment: self.segment }
     }
 }
 
@@ -88,8 +115,8 @@ pub(crate) fn condemned_by(patch: &str) -> Option<(Uuid, u64)> {
     Some((Uuid::try_parse(issuer).ok()?, u64::from_str_radix(position, 16).ok()?))
 }
 
-/// The earliest `erase_by` of the erases that condemned `file`, a sealed data object: those whose successors any of
-/// its pages names in its keyring, read fresh. `None` for a file no erase replaced.
+/// The earliest `erase_by` of the erases that condemned `file`, a sealed object: those whose successors any of its
+/// pages names in its keyring, read fresh. `None` for an object no erase patched.
 pub(crate) async fn condemned_until(store: &dyn ObjectStore, units: &UnitStore, domain: &str, file: &ObjectKey) -> Result<Option<Timestamp>> {
     let header = units.header_of(file).await?;
     let mut until = None;
@@ -106,34 +133,32 @@ pub(crate) fn patch_prefix(domain: &str, issuer: Uuid) -> String {
     format!("data/{domain}/patches/{}", issuer.simple())
 }
 
-/// The data object of `file`, as its key, seal and page count, where it is sealed.
-fn sealed_data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
-    let Some(data) = &file.data else { return Ok(None) };
-    let Some(sealed) = data.sealed.as_ref() else { return Ok(None) };
+/// `object` as its key and seal, where it is sealed.
+fn sealed_object(object: Option<&publication::PhysicalObject>) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
+    let Some(object) = object else { return Ok(None) };
+    let Some(sealed) = object.sealed.as_ref() else { return Ok(None) };
     let Some(seal) = sealed.seal() else { return Ok(None) };
-    let name: ObjectName = data.name.clone().ok_or_else(|| corrupt("a data object without a name"))?.try_into()?;
+    let name: ObjectName = object.name.clone().ok_or_else(|| corrupt("an object without a name"))?.try_into()?;
     Ok(Some((ObjectKey::new(published_object_key(name)?)?, seal, sealed.page_count())))
 }
 
 /// The data object of `file` an erase or its audit reaches, as its key, seal and page count; `None` for a file with no
 /// data object. A data object stored unsealed refuses and raises [`ErasureIncident::Unsealed`].
-fn data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
+pub(crate) fn data_object(file: &publication::File) -> Result<Option<(ObjectKey, UnitSeal, u32)>> {
     let Some(data) = &file.data else { return Ok(None) };
-    match sealed_data_object(file)? {
+    match sealed_object(Some(data))? {
         Some(sealed) => Ok(Some(sealed)),
         None => Err(unsealed(data)),
     }
 }
 
-/// Every object of `file`, as its key and seal. An object stored unsealed refuses and raises
-/// [`ErasureIncident::Unsealed`].
-fn sealed_objects(file: &publication::File) -> Result<Vec<(ObjectKey, ObjectName, UnitSeal)>> {
-    let objects = [file.data.as_ref(), file.metadata.as_ref()].into_iter().flatten()
-        .chain(file.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()));
-    objects.map(|object| {
-        let seal = object.sealed.as_ref().and_then(publication::SealedUnder::seal).ok_or_else(|| unsealed(object))?;
-        let name: ObjectName = object.name.clone().ok_or_else(|| corrupt("an object without a name"))?.try_into()?;
-        Ok((ObjectKey::new(published_object_key(name)?)?, name, seal))
+/// The metadata object and derived files of `file`, as their keys and seals. An object stored unsealed refuses and
+/// raises [`ErasureIncident::Unsealed`].
+pub(crate) fn derived_objects(file: &publication::File) -> Result<Vec<(ObjectKey, UnitSeal)>> {
+    let objects = file.metadata.iter().chain(file.artefacts.iter().filter_map(|artefact| artefact.object.as_ref()));
+    objects.map(|object| match sealed_object(Some(object))? {
+        Some((key, seal, _)) => Ok((key, seal)),
+        None => Err(unsealed(object)),
     }).collect()
 }
 
@@ -147,37 +172,23 @@ fn unsealed(object: &publication::PhysicalObject) -> Anomaly {
     ErasureIncident::failure(&[incident])
 }
 
-/// The keyring edits that retire `old`, a file `successor` replaces whole: the successor on its data object's first
-/// page, and a whole puncture of every object in `old`'s own object table that no root in `outside` reaches, whatever
-/// the locators reached of it.
-pub(crate) fn replaced_erasures(
-    old: &publication::File, patch: &PublishedPatch, entry: u32, outside: &BTreeSet<ObjectKey>,
-) -> Result<Vec<ObjectErasure>> {
-    let (data, _, _) = data_object(old)?.ok_or_else(|| corrupt("a replaced file without a sealed data object"))?;
-    let mut edits = Vec::new();
-    for (object, _, seal) in sealed_objects(old)? {
-        let successors = if object == data { vec![(0, patch.successor(entry))] } else { Vec::new() };
-        // Reachability decides, not who wrote the object: no root outside the subtree reaches it.
-        let puncture = if outside.contains(&object) { Puncture::Keep } else { Puncture::Whole };
-        if successors.is_empty() && puncture == Puncture::Keep { continue; }
-        edits.push(ObjectErasure { object, seal, successors, puncture });
+async fn read_metadata_patch(store: &dyn ObjectStore, successor: &Successor) -> Result<publication::File> {
+    let key = ObjectKey::new(successor.patch.clone())?;
+    if PatchKind::of(key.as_str())? != PatchKind::Metadata {
+        return Err(corrupt(format!("{key} is no metadata patch")));
     }
-    Ok(edits)
-}
-
-async fn read_patch(store: &dyn ObjectStore, successor: &Successor) -> Result<Option<publication::File>> {
-    let bytes = store.get(&ObjectKey::new(successor.patch.clone())?).await?;
-    let Patch { files } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
-    let entry = files.into_iter().nth(usize::try_from(successor.page).map_err(corrupt)?)
-        .ok_or_else(|| corrupt(format!("{} holds no file {}", successor.patch, successor.page)))?;
-    entry.map(|bytes| publication::File::decode_descriptor_body(&bytes)).transpose()
+    let bytes = store.get(&key).await?;
+    let MetadataPatch { file } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
+    let file = publication::File::decode_descriptor_body(&file)?;
+    if file.metadata.is_none() { return Err(corrupt(format!("{key} names no metadata object"))) }
+    Ok(file)
 }
 
 /// The successors one database follows: those scoped to it, to any of its ancestors, or to a lost database id's
 /// successor it descends from through a declared loss, nearest first.
 pub(crate) struct LineageSuccessors {
     store: Arc<dyn ObjectStore>,
-    keys: Arc<UnitKeyrings>,
+    units: UnitStore,
     database: Uuid,
     ancestors: Vec<Uuid>,
     /// The reading database, then its lineage chain through losses, read from the declared losses on first follow.
@@ -187,15 +198,15 @@ pub(crate) struct LineageSuccessors {
 impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
-    pub(crate) fn of(store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, meta: &rtdb_index::fold_meta::FoldMeta) -> Self {
+    pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_index::fold_meta::FoldMeta) -> Self {
         let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        Self { store, keys, database, ancestors, lineage: tokio::sync::OnceCell::new() }
+        Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new() }
     }
 
     /// The successors `database` follows through `chain`, its lineage chain through losses as already resolved.
-    pub(crate) fn resolved(store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid, chain: &[Uuid]) -> Self {
+    pub(crate) fn resolved(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, chain: &[Uuid]) -> Self {
         let lineage = std::iter::once(database).chain(chain.iter().copied()).map(|db| *db.as_bytes()).collect();
-        Self { store, keys, database, ancestors: chain.to_vec(), lineage: tokio::sync::OnceCell::new_with(Some(lineage)) }
+        Self { store, units, database, ancestors: chain.to_vec(), lineage: tokio::sync::OnceCell::new_with(Some(lineage)) }
     }
 
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
@@ -206,24 +217,81 @@ impl LineageSuccessors {
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
     }
+
+    /// `found`, a leased read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
+    /// collected root meets the puncture first; the object's absence is what lets that read restart.
+    async fn leased<T>(&self, object: &ObjectKey, found: rtdb_storage::Result<T>) -> Result<T> {
+        match found {
+            Err(punctured @ rtdb_storage::Error::KeyPunctured { .. }) => match self.store.head(object).await {
+                Err(missing @ rtdb_storage::Error::MissingObject(_)) => Err(missing.into()),
+                _ => Err(punctured.into()),
+            },
+            found => Ok(found?),
+        }
+    }
+
+    /// The successor the reading database follows on page `page` of `object`.
+    async fn successor(&self, object: &ObjectKey, seal: UnitSeal, page: u32) -> Result<Option<Successor>> {
+        let lineage = self.lineage().await?;
+        self.leased(object, self.units.keys().successor(object, seal, page, lineage).await).await
+    }
+
+    /// Each page of `object` the reading database reads from a patch, with the patch page it reads in its place:
+    /// the page its successor names, followed through every successor recorded on that patch page in turn.
+    async fn overlay(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<BTreeMap<u32, PatchPage>> {
+        let lineage = self.lineage().await?;
+        let mut seals: BTreeMap<ObjectKey, UnitSeal> = BTreeMap::new();
+        let mut overlay = BTreeMap::new();
+        for (page, successor) in self.leased(object, self.units.keys().page_successors(object, seal, pages, lineage).await).await? {
+            let mut at = patch_page(&successor)?;
+            for link in 0.. {
+                if link == SUCCESSOR_CHAIN {
+                    return Err(corrupt(format!("Page {page} of {object} links more than {SUCCESSOR_CHAIN} successors")));
+                }
+                let seal = match seals.get(&at.patch).copied() {
+                    Some(seal) => seal,
+                    None => {
+                        let seal = self.units.seal_of(&at.patch).await?;
+                        seals.insert(at.patch.clone(), seal);
+                        seal
+                    }
+                };
+                match self.successor(&at.patch, seal, at.page).await? {
+                    Some(next) => at = patch_page(&next)?,
+                    None => break,
+                }
+            }
+            overlay.insert(page, at);
+        }
+        Ok(overlay)
+    }
+}
+
+/// The patch page `successor` names, refusing one that names no page patch.
+fn patch_page(successor: &Successor) -> Result<PatchPage> {
+    let patch = ObjectKey::new(successor.patch.clone())?;
+    if PatchKind::of(patch.as_str())? != PatchKind::Pages {
+        return Err(corrupt(format!("A data page's successor names {patch}, no page patch")));
+    }
+    Ok(PatchPage { patch, page: successor.page })
 }
 
 /// The successors one database's heads follow, whichever fold metadata they are at.
 pub(crate) struct LineageScope {
     store: Arc<dyn ObjectStore>,
-    keys: Arc<UnitKeyrings>,
+    units: UnitStore,
     database: Uuid,
 }
 
 impl LineageScope {
-    pub(crate) fn new(store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Self {
-        Self { store, keys, database }
+    pub(crate) fn new(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Self {
+        Self { store, units, database }
     }
 }
 
 impl crate::head::FollowedSuccessors for LineageScope {
     fn of(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Arc<dyn Successors> {
-        Arc::new(LineageSuccessors::of(Arc::clone(&self.store), Arc::clone(&self.keys), self.database, meta))
+        Arc::new(LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, meta))
     }
 }
 
@@ -235,48 +303,46 @@ impl std::fmt::Debug for LineageSuccessors {
 
 #[async_trait::async_trait]
 impl Successors for LineageSuccessors {
-    async fn follow(&self, file: &Arc<publication::File>) -> Result<Option<Arc<publication::File>>> {
-        let mut current = Arc::clone(file);
-        for _ in 0..SUCCESSOR_CHAIN {
-            let Some((key, seal, pages)) = sealed_data_object(&current)? else { return Ok(Some(current)) };
-            let found = match self.keys.object_successor(&key, seal, pages, self.lineage().await?).await {
-                // Collection punctures what it deletes, so a reader still on a collected root meets the puncture
-                // first; the file's absence is what lets that read restart.
-                Err(punctured @ rtdb_storage::Error::KeyPunctured { .. }) => match self.store.head(&key).await {
-                    Err(missing @ rtdb_storage::Error::MissingObject(_)) => return Err(missing.into()),
-                    _ => return Err(punctured.into()),
-                },
-                found => found?,
-            };
-            let Some((_, successor)) = found else { return Ok(Some(current)) };
-            match read_patch(self.store.as_ref(), &successor).await? {
-                Some(next) => current = Arc::new(next),
-                None => return Ok(None),
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+        let mut followed: Option<publication::File> = None;
+        let mut metadata = sealed_object(file.metadata.as_ref())?;
+        let mut links = 0;
+        while let Some((key, seal, _)) = metadata {
+            let Some(successor) = self.successor(&key, seal, 0).await? else { break };
+            links += 1;
+            if links > SUCCESSOR_CHAIN {
+                return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
+            }
+            let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
+            let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
+            replaced.metadata = patch.metadata;
+            replaced.run_index = patch.run_index;
+            replaced.artefacts.clear();
+            metadata = sealed_object(replaced.metadata.as_ref())?;
+            if metadata.is_none() { return Err(corrupt(format!("{} names an unsealed metadata object", successor.patch))) }
+        }
+        if let Some((key, seal, pages)) = sealed_object(file.data.as_ref())? {
+            let overlay = self.overlay(&key, seal, pages).await?;
+            if !overlay.is_empty() {
+                let view = PageView::new(key, overlay)?;
+                let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
+                let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
+                sealed.overlay = Some(view.overlay());
             }
         }
-        Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))))
+        Ok(followed.map_or_else(|| Arc::clone(file), Arc::new))
     }
 }
 
-/// Every object a successor of `file`, in any scope, keeps reachable: each patch and each object of the descriptors it
-/// holds, transitively. Collection keeps them while the file they replace is reachable, so the keyrings are read fresh:
-/// a leased copy can miss a successor named since, and collection would delete its patch.
-pub(crate) async fn successor_objects(store: &dyn ObjectStore, keyrings: &UnitKeyrings, file: &publication::File) -> Result<Vec<ObjectKey>> {
-    let mut reached = Vec::new();
-    let mut pending = vec![file.clone()];
-    while let Some(file) = pending.pop() {
-        let Some((key, seal, pages)) = sealed_data_object(&file)? else { continue };
-        for (_, successor) in keyrings.fresh_object_successors(&key, seal, pages).await? {
-            reached.push(ObjectKey::new(successor.patch.clone())?);
-            if let Some(next) = read_patch(store, &successor).await? {
-                for name in next.object_names() {
-                    reached.push(ObjectKey::new(published_object_key(name)?)?);
-                }
-                pending.push(next);
-            }
-        }
-    }
-    Ok(reached)
+/// Every object a successor of `file`, in any scope, keeps reachable: each patch, each patch page's own successors,
+/// and each metadata object a metadata patch names, transitively. Collection keeps them while the file they patch is
+/// reachable, so the keyrings are read fresh: a leased copy can miss a successor named since, and collection would
+/// delete its patch.
+pub(crate) async fn successor_objects(store: &dyn ObjectStore, units: &UnitStore, file: &publication::File) -> Result<Vec<ObjectKey>> {
+    let objects: Vec<ObjectKey> = [file.data.as_ref(), file.metadata.as_ref()].into_iter()
+        .map(sealed_object).filter_map(Result::transpose).map(|object| object.map(|(key, _, _)| key)).collect::<Result<_>>()?;
+    let count = objects.len();
+    Ok(with_successors(store, units, objects).await?.split_off(count))
 }
 
 /// `keys`, then every patch and replacement object the successors an erase named for any of them lead to, read fresh.
@@ -294,13 +360,18 @@ pub(crate) async fn with_successors(store: &dyn ObjectStore, units: &UnitStore, 
         };
         for (_, successor) in units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await? {
             let patch = ObjectKey::new(successor.patch.clone())?;
-            if seen.insert(patch.clone()) { all.push(patch); }
-            if let Some(next) = read_patch(store, &successor).await? {
-                for name in next.object_names() {
-                    let object = ObjectKey::new(published_object_key(name)?)?;
-                    if seen.insert(object.clone()) {
-                        all.push(object.clone());
-                        pending.push(object);
+            if !seen.insert(patch.clone()) { continue; }
+            all.push(patch.clone());
+            match PatchKind::of(patch.as_str())? {
+                PatchKind::Pages => pending.push(patch),
+                PatchKind::Metadata => {
+                    let replacement = read_metadata_patch(store, &successor).await?;
+                    for name in replacement.object_names() {
+                        let object = ObjectKey::new(published_object_key(name)?)?;
+                        if seen.insert(object.clone()) {
+                            all.push(object.clone());
+                            pending.push(object);
+                        }
                     }
                 }
             }
@@ -380,8 +451,8 @@ impl PageIndex for RootPages<'_> {
 pub struct EraseOutcome {
     /// The databases whose roots it walked: the issuer and every descendant with a root.
     pub reached: BTreeSet<Uuid>,
-    /// The files it replaced.
-    pub replaced: usize,
+    /// The files it patched.
+    pub patched: usize,
     /// The objects it punctured.
     pub punctured: usize,
     /// The sketch pages of an erased table it punctured.
@@ -390,8 +461,8 @@ pub struct EraseOutcome {
     pub late: Option<Timestamp>,
     /// What the audit after the pass found, where the pass reached a database.
     pub audit: Option<EraseAudit>,
-    /// The files it refused to rewrite, by data object: the pages of each punctured with no successor, whose rows a
-    /// rewrite cannot read.
+    /// The files it refused to patch, by data object: the reached pages of each punctured with no successor, whose rows
+    /// a patch cannot read.
     pub lost: BTreeMap<ObjectKey, BTreeSet<u32>>,
 }
 
@@ -405,9 +476,8 @@ pub enum ErasureIncident {
     /// A disposed database's object, condemned by an erase due at `erase_by`, is still reached by the live database
     /// `reader` past that deadline.
     ReachedPastDeadline { object: ObjectKey, erase_by: Timestamp, reader: Uuid },
-    /// The erase at `position` of `issuer` cannot rewrite `object`, a data object holding an erased version, before
-    /// `erase_by`: its `pages` are punctured with no successor. The job refuses rather than puncture the file whole,
-    /// which would destroy the rows on those pages nobody erased.
+    /// The erase at `position` of `issuer` cannot patch `object`, a data object holding an erased version, before
+    /// `erase_by`: its reached `pages` are punctured with no successor, so their rows cannot be read to re-encode.
     LostPage { issuer: Uuid, position: u64, object: ObjectKey, pages: BTreeSet<u32>, erase_by: Timestamp },
     /// An erase job or its audit reached `object`, a file's object stored unsealed. No puncture makes it unreadable,
     /// so the job refuses rather than skip it.
@@ -447,7 +517,7 @@ impl ErasureIncident {
             Self::LostPage { issuer, position, object, pages, erase_by } => {
                 erasure_incidents::record_lost_page();
                 tracing::error!(metric = erasure_incidents::LOST_PAGE_TOTAL, %issuer, position, %object, ?pages, erase_by = erase_by.0,
-                    "An erase job cannot rewrite a file holding an erased version: pages of it are punctured with no successor");
+                    "An erase job cannot patch a file holding an erased version: pages of it are punctured with no successor");
             }
             Self::Unsealed { object } => {
                 erasure_incidents::record_unsealed();
@@ -477,16 +547,16 @@ impl ErasureIncident {
 /// retained root is walked as its database reads it, through its successors, and every file of an erased table it
 /// reaches is read: the data pages its page index routes a subject to, and every document of each search run it
 /// carries. Each original file only the subtree reads is read as stored too, page by page, so a page holding an erased
-/// version that still opens fails the audit. No file summary or locator is trusted. The erase counts as complete only
-/// once the audit passes.
+/// version that still opens fails the audit, and so does the metadata or a derived file of one the issuer's erases
+/// patched. No file summary or locator is trusted. The erase counts as complete only once the audit passes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EraseAudit {
     /// Data files read whose pages hold a version at or below `t_e` of an erased iid.
     pub data_files: usize,
     /// Search runs read that hold a document of such a version.
     pub search_runs: usize,
-    /// Objects of an original whose data object an erase punctured, which still open where no root outside the subtree
-    /// reaches them: the file's metadata and derived files, built over the rows its replacement erased.
+    /// Objects of an original whose metadata an erase of the issuer's replaced, which still open where no root outside
+    /// the subtree reaches them: the file's metadata and derived files, built over the rows its patches erased.
     pub replaced_objects: usize,
     /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
     pub sketch_pages: usize,
@@ -714,7 +784,7 @@ impl Collector {
             };
             let lost = super::loss_links(self.storage.store.as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
             let chain = super::lineage::through_losses(database, ancestors, &lost);
-            let successors = LineageSuccessors::resolved(Arc::clone(&self.storage.store), Arc::clone(self.storage.units.keys()), database, &chain);
+            let successors = LineageSuccessors::resolved(Arc::clone(&self.storage.store), self.storage.units.clone(), database, &chain);
             let catalog = catalog.with_successors(Arc::new(successors));
             members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });
         }
@@ -1071,9 +1141,9 @@ impl Collector {
                         if content.data_file(table, &slug, descriptor).await? == Read::Holds {
                             files.insert(key.clone());
                         }
-                        if !replaced.insert(key.clone()) || !content.charge() || self.opens(&key).await? { continue; }
-                        for (object, _, _) in sealed_objects(descriptor)? {
-                            if object == key || outside.contains(&object) || leftover.contains(&object) { continue; }
+                        if !replaced.insert(key.clone()) || !content.charge() || !self.patched_by(erased.issuer, descriptor).await? { continue; }
+                        for (object, _) in derived_objects(descriptor)? {
+                            if outside.contains(&object) || leftover.contains(&object) { continue; }
                             if !content.charge() { break; }
                             if self.opens(&object).await? { leftover.insert(object); }
                         }
@@ -1098,6 +1168,13 @@ impl Collector {
         Ok(audit)
     }
 
+    /// Whether an erase of `issuer`'s replaced the metadata of `file`, an original, read fresh.
+    async fn patched_by(&self, issuer: Uuid, file: &publication::File) -> Result<bool> {
+        let Some((metadata, seal, _)) = sealed_object(file.metadata.as_ref())? else { return Ok(false) };
+        let successors = self.storage.units.keys().fresh_successors(&metadata, seal, 0).await?;
+        Ok(successors.iter().any(|successor| condemned_by(&successor.patch).is_some_and(|(by, _)| by == issuer)))
+    }
+
     /// Whether `object` opens to a reader, read from its first byte: a punctured object opens for none, and one that is
     /// absent refuses the audit rather than pass for punctured.
     async fn opens(&self, object: &ObjectKey) -> Result<bool> {
@@ -1116,15 +1193,15 @@ impl Collector {
         for root in super::named_roots(self.storage.store.as_ref(), member.database).await? {
             if root == member.root { continue; }
             let installed = BoundedCatalog::install(root, &self.storage.store, self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
-            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.storage.store), Arc::clone(self.storage.units.keys()), member.database, &member.chain));
+            let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(&self.storage.store), self.storage.units.clone(), member.database, &member.chain));
             catalogs.push(Arc::new(installed.with_successors(successors)));
         }
         Ok(catalogs)
     }
 
-    /// Every object a root outside `subtree` reaches among the files of `tables`, and every sketch page of `tables` such
-    /// a root names: the newest root of each database outside it, and every root its registry names, each read through
-    /// its own successors.
+    /// Every object a root outside `subtree` reaches among the files of `tables`, the patches it reads pages of included,
+    /// and every sketch page of `tables` such a root names: the newest root of each database outside it, and every root
+    /// its registry names, each read through its own successors.
     ///
     /// An ended ancestor of `issuer` counts as inside (IDEAL §6.2 step 4): what of its objects only the subtree reads,
     /// through a root a child pins, is punctured, and a live database outside that reads one is a member of its own.
@@ -1147,6 +1224,10 @@ impl Collector {
                         for name in descriptor.object_names() {
                             reached.insert(ObjectKey::new(published_object_key(name)?)?);
                         }
+                        let overlay = descriptor.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.as_ref());
+                        for page in overlay.iter().flat_map(|overlay| &overlay.pages) {
+                            reached.extend(page.patch.clone().map(ObjectKey::new).transpose()?);
+                        }
                     }
                 }
             }
@@ -1157,9 +1238,10 @@ impl Collector {
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`
     /// whose newest root `covered` does not already reach.
     ///
-    /// A file a database already reads through a successor is a replacement an earlier pass wrote, which a pass after
-    /// a failed or unfinished audit reaches again: `content` reads it first, and it is left as it is only where it was
-    /// read whole and holds none. One whose read the budget leaves undone is rewritten.
+    /// Each file a member reads is patched as that member reads it, once a pass, and each page leaf it reads, a page of
+    /// the file as stored or the patch page an earlier erase put in its place, is re-encoded once a pass. A file a
+    /// database already reads through a patch, which a pass after a failed or unfinished audit reaches again, is read
+    /// first by `content`, and left as it is only where it was read whole and holds none.
     #[allow(clippy::too_many_arguments)]
     async fn erase(
         &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
@@ -1175,113 +1257,181 @@ impl Collector {
         if due.is_empty() { return Ok(outcome); }
         let tables: Vec<_> = subjects.tables.keys().cloned().collect();
         let outside = self.outside_reach(issuer, members, &subtree, &tables).await?;
-        // A replacement is scoped to the issuer, so it masks only the erases the issuer's whole subtree reads: those of
-        // the issuer's chain, never a descendant's own.
-        let own = members.iter().find(|member| member.database == issuer)
-            .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "The erase job's members hold no root of its issuer"))?;
-        let scope_erasures = self.storage.chain_erasures_now(issuer, &own.catalog).await?;
-        let scoped = ScopedErase {
-            t_e: subjects.t_e,
-            iids: Arc::new(subjects.tables.values().flatten().copied().collect()),
-        };
         // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
-        let mut edits: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
+        let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
+        let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
+        let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
         let uploads = super::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
-        self.erase_sketch_pages(erased, &reading, &outside, &mut edits, &mut outcome).await?;
+        self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         for member in due {
             let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), lineage));
             let sealing = self.storage.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
-            let mut files: Vec<Option<Vec<u8>>> = Vec::new();
-            let mut replaced: Vec<(publication::File, u32)> = Vec::new();
-            let catalogs = self.retained_catalogs(member).await?;
-            for catalog in &catalogs {
+            let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
+            let mut written: Vec<WrittenPatch> = Vec::new();
+            for catalog in &self.retained_catalogs(member).await? {
                 for table in &tables {
+                    let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     let tries = catalog.tries(table).await?;
                     let mut published = BTreeSet::new();
                     for descriptor in catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?.descriptors() {
                         published.extend(data_object(descriptor)?.map(|(key, _, _)| key));
                     }
-                    let slug = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone());
                     let index = RootPages {
                         catalog, units: &self.storage.units, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes),
                         memory: Arc::clone(&self.storage.options.memory),
                     };
-                    for (position, descriptor) in tries.descriptors().iter().enumerate() {
-                        let Some((key, _, _)) = data_object(descriptor)? else { continue };
-                        if seen.contains(&key) { continue; }
+                    for descriptor in tries.descriptors() {
+                        let Some((original, seal, pages)) = data_object(descriptor)? else { continue };
+                        let trie = CatalogTrie::published(descriptor)?;
+                        let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
+                        if seen.contains(&view) || seen.contains(&metadata) { continue; }
                         let reached = footprint(&Site::File { table, file: descriptor }, subjects, &index).await?;
                         if reached.is_empty() { continue; }
-                        seen.insert(key.clone());
+                        seen.extend([view.clone(), metadata.clone()]);
                         let runs_only = reached.iter().all(|object| object.kind == PageKind::SearchRun);
-                        // A run over blocks beyond its writer's is one object, so it is kept or replaced whole: the
+                        // A run over blocks beyond its writer's is one object, so it is kept or punctured whole: the
                         // writer is left as it is only where every run it carries was read whole and holds none.
-                        if runs_only && let Some(slug) = &slug
-                            && content.runs(table, slug, descriptor).await?.iter().all(|(_, read)| *read == Read::Clean)
-                        {
+                        if runs_only && content.runs(table, &slug, descriptor).await?.iter().all(|(_, read)| *read == Read::Clean) {
                             continue;
                         }
-                        // A file the locators reach, an original or a replacement an earlier pass wrote, is left as it
-                        // is only where it was read whole and holds none.
-                        if let Some(slug) = &slug {
-                            let skip = if published.contains(&key) {
-                                content.file_clean(table, slug, descriptor).await?
-                            } else {
-                                content.data_file(table, slug, descriptor).await? == Read::Clean
-                            };
-                            if skip { continue; }
-                        }
-                        let (_, seal, pages) = data_object(descriptor)?.ok_or_else(|| corrupt("a reached file without a sealed data object"))?;
-                        let lost = self.storage.units.keys().lost_pages(&key, seal, pages).await?;
+                        let skip = if published.contains(&view) {
+                            content.file_clean(table, &slug, descriptor).await?
+                        } else {
+                            content.data_file(table, &slug, descriptor).await? == Read::Clean
+                        };
+                        if skip { continue; }
+                        let header = self.storage.units.header_of(&original).await?;
+                        let reached_pages: BTreeSet<u32> = match reached.iter().find(|object| object.kind == PageKind::Data).map(|object| &object.reach) {
+                            Some(Reach::Pages(pages)) => pages.clone(),
+                            Some(Reach::Whole) => (0..header.page_count()).collect(),
+                            Some(Reach::Untouched) | None => BTreeSet::new(),
+                        };
+                        let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
+                        let lost: BTreeSet<u32> = self.storage.units.keys().lost_pages(&original, seal, pages).await?.into_iter()
+                            .filter(|page| reached_pages.contains(page) && !overlay.contains_key(page)).collect();
                         if !lost.is_empty() {
-                            outcome.lost.insert(key, lost);
+                            outcome.lost.insert(original, lost);
                             continue;
                         }
-                        let job = successor_job(&tries, position, catalog.at(), scoped.clone())?;
-                        let value = super::jobs::partition_of(
-                            catalog, catalog.at().0, Some(std::slice::from_ref(table)), self.storage.lineage_keys(member.database).await?,
-                            Arc::clone(&scope_erasures),
-                        ).await?;
-                        let compactor = SegmentCompactor::new(Arc::clone(&sealing), Arc::new(super::jobs::AtRoot(value)),
-                            Arc::clone(&self.storage.options.memory), rtdb_format::keys::CURRENT_STORAGE_VERSION,
-                            rtdb_types::StorageEpoch(0), MergeConfig::default())?;
-                        let record = compactor.execute(job.job(), &CancellationToken::new()).await?;
-                        files.push(match Replacement::of(&record)? {
-                            Replacement::Emptied => None,
-                            // A replacement names no derived files: a query reads it by exact scan until an artefact job
-                            // builds its own, so no artefact built over the erased rows is ever served for it.
-                            Replacement::File(mut file) => {
-                                file.artefacts.clear();
-                                Some(file.descriptor_body())
-                            }
-                        });
-                        replaced.push((descriptor.as_ref().clone(), u32::try_from(files.len() - 1).map_err(corrupt)?));
+                        let site = FileView {
+                            descriptor, trie: &trie, view: &view, metadata: &metadata, original: &original, seal, header: &header,
+                            overlay: &overlay, reached: &reached_pages, table, seed,
+                        };
+                        written.push(self.patch_file(&site, subjects, sealing.as_ref(), (issuer, erased.position), &mut leaves).await?);
                     }
                 }
             }
-            if files.is_empty() {
+            if written.is_empty() {
                 keys.publish().await?;
                 continue;
             }
-            let key = patch_key(self.storage.domain.as_str(), issuer, erased.position)?;
             // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered writer epoch stands in for it.
-            let patch = PublishedPatch::publish(sealing.as_ref(), &keys, key, &Patch { files }, issuer, writer_epoch).await?;
-            for (old, entry) in replaced {
-                for edit in replaced_erasures(&old, &patch, entry, &outside)? {
-                    outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
-                    edits.entry(edit.seal.ring()).or_default().push(edit);
+            let published = PublishedPatches::publish(&keys, issuer, writer_epoch).await?;
+            for patch in written {
+                for leaf in patch.pages {
+                    let puncture = if outside.contains(&leaf.object) { Puncture::Keep } else { Puncture::Pages(BTreeSet::from([leaf.page])) };
+                    let successor = published.successor(&leaf.patch, leaf.patch_page);
+                    add_edit(&mut edits, leaf.object, leaf.seal, vec![(leaf.page, successor)], puncture);
                 }
-                outcome.replaced += 1;
+                let whole = |object: &ObjectKey| if outside.contains(object) { Puncture::Keep } else { Puncture::Whole };
+                let (metadata, metadata_seal) = patch.metadata;
+                let puncture = whole(&metadata);
+                add_edit(&mut edits, metadata, metadata_seal, vec![(0, published.successor(&patch.record, 0))], puncture);
+                for (object, seal) in patch.derived {
+                    let puncture = whole(&object);
+                    add_edit(&mut edits, object, seal, Vec::new(), puncture);
+                }
+                outcome.patched += 1;
             }
         }
-        for (ring, edits) in edits {
+        for edit in edits.into_values() {
+            outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
+            by_ring.entry(edit.seal.ring()).or_default().push(edit);
+        }
+        for (ring, edits) in by_ring {
             self.storage.units.erase(ring, &edits).await?;
         }
         uploads.name_all().await?;
         Ok(outcome)
+    }
+
+    /// Writes the patch of `site` under `sealing`: each reached page leaf `leaves` does not already hold, re-encoded
+    /// with every version of a subject at or below `t_e` replaced by an erase slot, into one page patch, and the file's
+    /// metadata rebuilt over every patched page, under a fresh name, with the metadata patch naming it. `leaves` takes
+    /// each page leaf this writes.
+    async fn patch_file(
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, sealing: &dyn ObjectStore, (issuer, position): (Uuid, u64),
+        leaves: &mut BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])>,
+    ) -> Result<WrittenPatch> {
+        let store = self.storage.store.as_ref();
+        let memory = &self.storage.options.memory;
+        let iids = subjects.of(site.table).cloned().unwrap_or_default();
+        let t_e = subjects.t_e;
+        let length = site.descriptor.data.as_ref().and_then(|data| data.length).ok_or_else(|| corrupt("a patched file records no data length"))?;
+        let decoder = footer_decoder(store, site.view, length).await?;
+        let metadata_bytes: Arc<[u8]> = Arc::from(store.get(site.metadata).await?.as_ref());
+        let blooming = blooming_blocks(Arc::clone(&metadata_bytes), site.trie.run_index.as_ref(), memory)?;
+        let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
+            .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
+        let mut blocks = BTreeMap::new();
+        let mut patched = Vec::new();
+        for block in 0..decoder.page_count() {
+            let range = decoder.page_range(block)?;
+            let page = *starts.get(&range.start).ok_or_else(|| corrupt(format!("Block {block} of {} starts no page", site.original)))?;
+            if !site.reached.contains(&page) { continue; }
+            let leaf = match site.overlay.get(&page) {
+                Some(patch) => (patch.patch.clone(), patch.page),
+                None => (site.original.clone(), page),
+            };
+            if let Some(done) = leaves.get(&leaf) {
+                blocks.insert(block, done.clone());
+                continue;
+            }
+            let bytes = store.get_range(site.view, range).await?.to_vec();
+            let hides = |iid: rtdb_types::Iid, system_from: Timestamp| system_from <= t_e && iids.contains(&iid);
+            let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed)? else { continue };
+            blocks.insert(block.block, (block.leaf.clone(), block.digest));
+            leaves.insert(leaf.clone(), (block.leaf.clone(), block.digest));
+            patched.push((leaf, block));
+        }
+        let mut pages = Vec::with_capacity(patched.len());
+        if let Some(schema) = patched.first().map(|(_, block)| Arc::clone(&block.schema)) {
+            let (leaves_of, prepared): (Vec<_>, Vec<_>) = patched.into_iter()
+                .map(|(leaf, block)| (leaf, (block.bytes, block.metadata_length, block.body_length))).unzip();
+            let (bytes, patch_pages) = rtdb_format::ipc::write_prepared_file(schema.as_ref(), &prepared)?;
+            let patch = patch_key(self.storage.domain.as_str(), issuer, position, PatchKind::Pages)?;
+            sealing.put_unit(&UnitName::new(patch.clone())?, ObjectForm::ArrowIpc, Bytes::from(bytes)).await?;
+            for ((object, page), patch_page) in leaves_of.into_iter().zip(patch_pages) {
+                let seal = if object == *site.original { site.seal } else { self.storage.units.seal_of(&object).await? };
+                pages.push(PatchedLeaf { object, seal, page, patch: patch.clone(), patch_page });
+            }
+        }
+        let rebuilt = patch_metadata(metadata_bytes, site.trie.run_index.as_ref(), &blocks, memory)?;
+        let name = PhysicalObjectName { database_id: Uuid::new_v4(), sequence: 0 };
+        let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, ObjectForm::Opaque, Bytes::from(rebuilt.bytes)).await?;
+        let replacement = publication::File {
+            metadata: Some(publication::PhysicalObject {
+                sealed: stored.sealed_under(),
+                name: Some(ObjectName { database_id: legacy_database_id(name.database_id), seq: name.sequence }.into()),
+                sha256: Some(stored.sha256.to_vec()),
+                length: Some(stored.length),
+                version: None,
+            }),
+            run_index: rebuilt.run_index.map(Into::into),
+            ..publication::File::default()
+        };
+        let mut record = Vec::new();
+        ciborium::into_writer(&MetadataPatch { file: replacement.descriptor_body() }, &mut record).map_err(corrupt)?;
+        let record_key = patch_key(self.storage.domain.as_str(), issuer, position, PatchKind::Metadata)?;
+        erase_ledger::put_unit(sealing, record_key.clone(), Bytes::from(record)).await?;
+        let derived = derived_objects(site.descriptor)?.into_iter().filter(|(object, _)| object != site.metadata).collect();
+        let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
+            .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
+        Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal), record: record_key, derived })
     }
 
     /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness
@@ -1346,6 +1496,71 @@ impl Collector {
         }
         Ok(())
     }
+}
+
+/// One file as a member of the erase job's subtree reads it, reached by the erase.
+struct FileView<'a> {
+    descriptor: &'a publication::File,
+    trie: &'a CatalogTrie,
+    /// The key its data is read under: the data object's own, or its page view's.
+    view: &'a ObjectKey,
+    /// The metadata object it reads.
+    metadata: &'a ObjectKey,
+    /// The data object as stored, its seal and its header.
+    original: &'a ObjectKey,
+    seal: UnitSeal,
+    header: &'a UnitHeader,
+    /// The pages of `original` it reads from patch pages.
+    overlay: &'a BTreeMap<u32, PatchPage>,
+    /// The pages of `original` the erase reached.
+    reached: &'a BTreeSet<u32>,
+    table: &'a TableRef,
+    seed: StatsSeed,
+}
+
+/// One page leaf a patch replaces: page `page` of `object`, read from page `patch_page` of `patch` in its place.
+struct PatchedLeaf {
+    object: ObjectKey,
+    seal: UnitSeal,
+    page: u32,
+    patch: ObjectKey,
+    patch_page: u32,
+}
+
+/// One file's patch, written and not yet named by any successor.
+struct WrittenPatch {
+    pages: Vec<PatchedLeaf>,
+    /// The metadata object the metadata patch `record` replaces.
+    metadata: (ObjectKey, UnitSeal),
+    record: ObjectKey,
+    /// The file's derived files, built over the rows its patches erase.
+    derived: Vec<(ObjectKey, UnitSeal)>,
+}
+
+/// Adds to `edits` the successors and puncture of `object`, the leaves of one object punctured once in one edit.
+fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, seal: UnitSeal, successors: Vec<(u32, Successor)>, puncture: Puncture) {
+    if successors.is_empty() && puncture == Puncture::Keep { return }
+    let edit = edits.entry(object.clone()).or_insert_with(|| ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Keep });
+    edit.successors.extend(successors);
+    edit.puncture = match (std::mem::replace(&mut edit.puncture, Puncture::Keep), puncture) {
+        (Puncture::Whole, _) | (_, Puncture::Whole) => Puncture::Whole,
+        (Puncture::Pages(mut left), Puncture::Pages(right)) => {
+            left.extend(right);
+            Puncture::Pages(left)
+        }
+        (Puncture::Keep, other) | (other, Puncture::Keep) => other,
+    };
+}
+
+/// The page decoder of the Arrow file `key` names, `length` bytes long, read from its footer.
+async fn footer_decoder(store: &dyn ObjectStore, key: &ObjectKey, length: u64) -> Result<rtdb_format::ipc::PageDecoder> {
+    const TRAILER: u64 = 10;
+    let end = length.checked_sub(TRAILER).ok_or_else(|| corrupt(format!("{key} is too short to be an Arrow file")))?;
+    let trailer = store.get_range(key, end..length).await?;
+    let footer_length = i32::from_le_bytes(trailer.get(..4).and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| corrupt("a short Arrow trailer"))?);
+    let start = end.checked_sub(u64::try_from(footer_length).map_err(corrupt)?).ok_or_else(|| corrupt(format!("{key}'s footer outruns it")))?;
+    let footer = store.get_range(key, start..end).await?;
+    rtdb_format::ipc::PageDecoder::from_footer(&footer, start, None)
 }
 
 /// A name for one landing of an erase's punctures, unique among its landings.

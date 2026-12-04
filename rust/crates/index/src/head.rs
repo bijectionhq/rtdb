@@ -484,30 +484,44 @@ mod tests {
         assert!(later.covers(Pos(0), Pos(2)));
     }
 
-    /// Every file an erase removed: what a reader whose successors all empty their files follows.
+    /// A successor that reads every file's metadata under its data object's name, so a test sees which descriptor a
+    /// view holds.
     #[derive(Debug)]
-    struct AllErased;
+    struct Followed;
 
     #[async_trait::async_trait]
-    impl crate::catalog::Successors for AllErased {
-        async fn follow(&self, _: &Arc<publication::File>) -> Result<Option<Arc<publication::File>>> { Ok(None) }
+    impl crate::catalog::Successors for Followed {
+        async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+            let mut followed = file.as_ref().clone();
+            followed.metadata.as_mut().expect("a metadata object").name = followed.data.as_ref().and_then(|data| data.name.clone());
+            Ok(Arc::new(followed))
+        }
+    }
+
+    /// Whether `head`'s view names a file of `docs` as published, past its successor.
+    fn reads_unfollowed(head: &HeadState) -> bool {
+        head.snapshot.trie_entries(&docs()).iter().any(|trie| match &trie.objects {
+            crate::TrieObjects::Published { data, metadata, .. } => metadata.name != data.name,
+            crate::TrieObjects::Keyed => true,
+        })
     }
 
     #[tokio::test]
-    async fn a_resident_view_after_a_publish_step_never_shows_a_replaced_file() {
+    async fn a_view_after_a_publish_step_never_reads_a_file_past_its_successors() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let memory = MemoryBudget::new(1 << 24);
         let live = put(&LiveIndex::new(None, TrieConfig::default()), &docs(), 1, &memory).seal();
         let empty = empty(&store);
-        let catalog = empty.catalog.with_allocations_of(&registry()).unwrap().with_successors(Arc::new(AllErased));
+        let catalog = empty.catalog.with_allocations_of(&registry()).unwrap().with_successors(Arc::new(Followed));
         let head = HeadState::from_parts(catalog, Arc::clone(&empty.meta), live, LineageKeys::for_tests()).unwrap();
         let stepped = head.step(Pos(3), &flush(docs(), 1, 10)).unwrap();
-        assert!(stepped.snapshot.trie_entries(&docs()).is_empty(), "the step does not put the unfollowed file in the view");
+        assert!(!reads_unfollowed(&stepped), "the step does not put the unfollowed file in the view");
         let restored = HeadState::from_parts((*stepped.catalog).clone(), Arc::clone(&stepped.meta), LiveIndex::new(None, TrieConfig::default()),
             LineageKeys::for_tests()).unwrap();
-        assert!(restored.snapshot.trie_entries(&docs()).is_empty(), "nor does a head rebuilt from the stepped catalog");
+        assert!(!reads_unfollowed(&restored), "nor does a head rebuilt from the stepped catalog");
         let resident = stepped.make_resident(&[docs()]).await.unwrap();
-        assert!(resident.snapshot.trie_entries(&docs()).is_empty(), "a file every version of which was erased is read by no one");
+        assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1, "a resident head reads the file");
+        assert!(!reads_unfollowed(&resident), "through its successor");
     }
 
     #[tokio::test]

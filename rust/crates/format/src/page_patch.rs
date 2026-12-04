@@ -131,6 +131,22 @@ pub fn patch_block(
     Ok(Some(PatchedBlock { block, bytes, metadata_length, body_length, schema, leaf: redaction.leaf, digest }))
 }
 
+/// The blocks whose leaves in `bytes`, a trie's metadata published with `run_index`, carry blooms beyond `_iid`'s: a
+/// leaf rebuilt in the place of one of them carries them too.
+pub fn blooming_blocks(bytes: Arc<[u8]>, run_index: Option<&RunIndexRef>, memory: &Arc<MemoryBudget>) -> Result<std::collections::BTreeSet<usize>> {
+    let length = u64::try_from(bytes.len()).map_err(invalid)?;
+    let opened = MetadataFile::read_reserved(Cursor::new(bytes), run_index.map(|index| (index, length)), memory)?;
+    let mut blooming = std::collections::BTreeSet::new();
+    for node in opened.file.nodes() {
+        if let MetadataNode::Leaf { data_page_index, columns } = node
+            && columns.statistics()?.has_blooms()
+        {
+            blooming.insert(*data_page_index);
+        }
+    }
+    Ok(blooming)
+}
+
 /// A trie's metadata rebuilt over its patched blocks, in the form it was stored in: its run index where it had one.
 pub struct PatchedMetadata {
     pub bytes: Vec<u8>,

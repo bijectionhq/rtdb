@@ -211,16 +211,15 @@ impl UnitKeyrings {
         Ok(keyring.successor_for(Leaf { object: u32::from(seal.object), page }, lineage).cloned())
     }
 
-    /// The successor a database reads in place of the object `seal` names, of `pages` pages: the one, on any of its
-    /// pages, recorded for the nearest of `lineage`, at the lowest page that nearest scope names.
-    pub async fn object_successor(
+    /// The successor a database reads in place of each of the `pages` pages of the object `seal` names that has one:
+    /// the one recorded for the nearest of `lineage`, through the leased keyring.
+    pub async fn page_successors(
         &self, object: &ObjectKey, seal: UnitSeal, pages: u32, lineage: &[[u8; 16]],
-    ) -> Result<Option<(u32, Successor)>> {
+    ) -> Result<std::collections::BTreeMap<u32, Successor>> {
         let (keyring, _) = self.lease(object, seal).await?;
-        let leaves = (0..pages.max(1)).map(|page| Leaf { object: u32::from(seal.object), page });
-        Ok(lineage.iter().find_map(|database| leaves.clone().find_map(|leaf| {
-            keyring.successors(leaf).find(|successor| successor.scope == *database).map(|successor| (leaf.page, successor.clone()))
-        })))
+        Ok((0..pages.max(1)).filter_map(|page| {
+            keyring.successor_for(Leaf { object: u32::from(seal.object), page }, lineage).map(|successor| (page, successor.clone()))
+        }).collect())
     }
 
     /// Every successor recorded on any of the `pages` pages of the object `seal` names, in any scope, read from the
@@ -234,17 +233,13 @@ impl UnitKeyrings {
         }).collect())
     }
 
-    /// The pages of the `pages`-page object `seal` names that are punctured with no successor to read in their place,
-    /// neither on the page nor on the object's first page: rows no reader can reach again. Read from the key home past
-    /// every lease.
+    /// The pages of the `pages`-page object `seal` names that are punctured with no successor on the page itself to
+    /// read in its place: rows no reader can reach again. Read from the key home past every lease.
     pub async fn lost_pages(&self, object: &ObjectKey, seal: UnitSeal, pages: u32) -> Result<BTreeSet<u32>> {
         let keyring = self.keyrings.read(home(seal.lineage), &keyring_name(seal.keyring)).await
             .map_err(|error| key_error(object, error))?
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })?;
         let leaf = |page| Leaf { object: u32::from(seal.object), page };
-        if keyring.successors(leaf(0)).next().is_some() {
-            return Ok(BTreeSet::new());
-        }
         Ok((0..pages.max(1)).filter(|page| keyring.is_punctured(leaf(*page)) && keyring.successors(leaf(*page)).next().is_none()).collect())
     }
 
@@ -312,9 +307,9 @@ pub struct ObjectErasure {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Puncture {
     Keep,
-    /// The pages named; the erase job punctures none this way until a successor can patch an object page by page.
+    /// The pages named: the data pages an erase patched.
     Pages(std::collections::BTreeSet<u32>),
-    /// Every page: what the erase job punctures of each object of a file it replaces.
+    /// Every page: a patched file's metadata and derived files, and a sketch page.
     Whole,
 }
 
@@ -642,7 +637,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_successor_on_one_page_replaces_the_object_and_a_sparse_puncture_leaves_its_other_pages() {
+    async fn a_successor_replaces_only_its_own_page_and_a_sparse_puncture_leaves_the_objects_other_pages() {
         let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([7; 16]));
         let object = ObjectKey::new("~objects/d/0").unwrap();
@@ -657,9 +652,11 @@ mod tests {
         };
         keyrings.erase(publication.ring(), &[edit]).await.unwrap();
 
-        assert_eq!(keyrings.object_successor(&object, seal, 5, &[child, issuer, parent]).await.unwrap(), Some((3, nearer.clone())),
-            "the nearest scope's successor wins whichever page records it");
-        assert_eq!(keyrings.object_successor(&object, seal, 3, &[issuer]).await.unwrap(), None, "a page past the object's is not read");
+        assert_eq!(keyrings.page_successors(&object, seal, 5, &[child, issuer, parent]).await.unwrap(),
+            BTreeMap::from([(1, farther.clone()), (3, nearer.clone())]), "each page reads the successor on its own leaf");
+        assert_eq!(keyrings.page_successors(&object, seal, 3, &[issuer]).await.unwrap(), BTreeMap::new(), "a page past the object's is not read");
+        assert_eq!(keyrings.page_successors(&object, seal, 5, &[child]).await.unwrap(), BTreeMap::new(), "a scope outside the lineage is not read");
+        assert_eq!(keyrings.lost_pages(&object, seal, 5).await.unwrap(), BTreeSet::new(), "the punctured page has its successor");
         assert_eq!(keyrings.fresh_object_successors(&object, seal, 5).await.unwrap(), vec![(1, farther), (3, nearer)]);
         let (keyring, _) = keyrings.lease(&object, seal).await.unwrap();
         assert!(keyring.is_punctured(Leaf { object: 0, page: 3 }), "the reached page no longer opens");
