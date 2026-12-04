@@ -31,15 +31,13 @@
 #                                                its pool's KEK                  delete (the dropper, when S drops)
 #   kek/<pool>                                   a pool's key-encryption key     node: create-only (first node of
 #                                                                                the pool); read
+#   lineage-kek/<cell>/<pool>                    a pool's lineage KEK            node: create-only; workers: read
 #   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only
-# A lineage key and a pool's KEK are wrapped by `kms:Encrypt` on the domain key under the encryption context
-# `{"domain": <domain>, "keyhome-context": <hex>}` (`AwsKms`), and opened by `kms:Decrypt`; every key a lineage key
-# seals (keyrings, custody group keys) is sealed and opened locally once the lineage key is unwrapped, and every
-# segment key is wrapped and unwrapped locally under the KEK, which each node unwraps once and caches: no KMS call
-# per segment. The KEK path `kek/<pool>` is this module's choice until the Logkeeper staging interface
-# (`journal_contract::next::log::ideal`) names one.
-# Lineage keys are unwrapped at most `L_KEY` (30 s) apart. A GetObject of a name never written must answer 404, which
-# S3 gives only to a caller with `s3:ListBucket`; keyhome reads 403 as "unavailable", never as "absent".
+# KMS wraps each pool's lineage and segment KEKs under the domain key and the exact KEK's context.
+# Each process unwraps a needed pool KEK once and locally wraps and unwraps lineage or segment keys.
+# The lineage key continues to seal keyrings and custody groups locally.
+# A lineage key is leased for at most `L_KEY` (30 s).
+# A GetObject of a name never written must answer 404, which S3 gives only to a caller with s3:ListBucket.
 # BucketKeyService (rust/crates/crypt/src/bucket.rs) still keeps each database's token keys, generation 1 under the
 # context {domain, database_id, generation}, created if-none-match; opening it reads both key buckets' posture and
 # describes both regions' domain keys, so every process that opens domain storage needs those reads.
@@ -47,15 +45,15 @@
 # domain/collection.rs, rust/crates/server resources.rs):
 #   node      creates lineage keys, publishes keyrings (create, then name their objects by If-Match), punctures and
 #             retires them in collection, creates and revokes custody keys, creates token keys. As a Logkeeper
-#             writer it creates its pool's KEK (first node) and each segment's key, and seals payloads under it;
+#             writer it creates its pool's lineage and log KEKs and each segment's key, and seals payloads under it;
 #             as a reader it fetches segment keys; as the dropper (successor writer, parker or timer) it deletes a
 #             dropped segment's key. kms:Encrypt and kms:Decrypt.
 #   worker    `application::jobs`: compaction opens its inputs' keyrings and publishes its outputs' own keyring; the
 #             erase job records successors and punctures by If-Match. Opening or sealing a keyring unwraps its lineage
-#             key, so kms:Decrypt. A job's lineage key already exists (its database's writer created it before
-#             publishing anything), so `ensure_lineage` only reads it: no kms:Encrypt and no lineage write.
+#             key under the birth pool's lineage KEK. The writer already created both keys before publication.
+#             Workers use kms:Decrypt for the lineage KEK.
 #             Workers read no Logkeeper log (no keeper hints or `--log`) and open no custody group: they read only
-#             lineage keys (and each lineage's `destroyed` marker), keyrings and token keys, and are denied
+#             lineage keys (and each lineage's `destroyed` marker), lineage KEKs, keyrings and token keys, and are denied
 #             `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
 #   ingress   no domain storage and no keys.
 #   keeper    no keys and no key-home access (multi_keeper.tf): keepers store ciphertext only.
@@ -73,11 +71,12 @@ locals {
   multi_key_objects   = [for home in local.multi_key_homes : "${home}/*"]
   # `keys/<domain>/<path>` in both key buckets, for each key-home path pattern.
   multi_key_paths = { for name, path in {
-    keyrings = "keyrings/*"
-    lineage  = "lineage/*"
-    custody  = "lineage/*/custody/*"
-    segments = "db/*/seg/*"
-    kek      = "kek/*"
+    keyrings    = "keyrings/*"
+    lineage     = "lineage/*"
+    custody     = "lineage/*/custody/*"
+    segments    = "db/*/seg/*"
+    kek         = "kek/*"
+    lineage_kek = "lineage-kek/*"
     # A token-key generation, `<database id>/<generation>`: the database id is 64 hex digits, which no key-home
     # directory name matches.
     tokens = "${join("", [for _ in range(64) : "?"])}/*"
@@ -187,7 +186,7 @@ locals {
         Sid       = "KeyObjectsCreateOnly"
         Effect    = "Allow"
         Action    = "s3:PutObject"
-        Resource  = concat(local.multi_key_paths.lineage, local.multi_key_paths.keyrings, local.multi_key_paths.segments, local.multi_key_paths.kek, local.multi_key_paths.tokens)
+        Resource  = concat(local.multi_key_paths.lineage, local.multi_key_paths.keyrings, local.multi_key_paths.segments, local.multi_key_paths.kek, local.multi_key_paths.lineage_kek, local.multi_key_paths.tokens)
         Condition = local.multi_key_create_only
       },
       # Replace a keyring read: name its objects at publish, puncture an object, record an erase; and retire it by
@@ -196,7 +195,7 @@ locals {
       # Revoke a custody group: its key is overwritten by a tombstone, If-Match over the key read.
       { Sid = "CustodyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.multi_key_paths.custody, Condition = local.multi_key_if_match },
       local.multi_key_describe,
-      # Encrypt: wrap a new lineage key, pool KEK or token-key generation. Decrypt: unwrap them.
+      # Wrap and unwrap the pool KEKs and token-key generations.
       { Sid = "DomainKeyUse", Effect = "Allow", Action = ["kms:Encrypt", "kms:Decrypt"], Resource = local.multi_domain_keys, Condition = local.multi_key_context },
     ], local.multi_data_sse)
 
@@ -223,9 +222,9 @@ locals {
         Sid      = "KeyObjectsRead"
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = concat(local.multi_key_paths.lineage, local.multi_key_paths.keyrings, local.multi_key_paths.tokens)
+        Resource = concat(local.multi_key_paths.lineage, local.multi_key_paths.lineage_kek, local.multi_key_paths.keyrings, local.multi_key_paths.tokens)
       },
-      # Workers read no Logkeeper log and open no custody group: no segment key, KEK or custody key, whatever else
+      # Workers read no Logkeeper log and open no custody group: no segment key, log KEK or custody key, whatever else
       # grants it (`lineage/*` above spans the custody keys below a lineage).
       {
         Sid      = "WorkersReadNoLogOrCustodyKeys"
@@ -238,9 +237,8 @@ locals {
       { Sid = "KeyringCreateOnly", Effect = "Allow", Action = "s3:PutObject", Resource = local.multi_key_paths.keyrings, Condition = local.multi_key_create_only },
       { Sid = "KeyringCompareAndSwap", Effect = "Allow", Action = "s3:PutObject", Resource = local.multi_key_paths.keyrings, Condition = local.multi_key_if_match },
       local.multi_key_describe,
-      # Decrypt: unwrap the lineage key that seals every keyring it opens or writes. A keyring is sealed locally under
-      # the unwrapped lineage key, so no Encrypt.
-      { Sid = "LineageKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
+      # Unwrap the birth pool's lineage KEK for the keyrings the worker opens or writes.
+      { Sid = "LineageKekUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
     ], local.multi_data_sse)
 
     # Ingress: no domain storage, no keys and no certificate. It reads only membership snapshots

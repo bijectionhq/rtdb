@@ -108,10 +108,13 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
 /// under the domain's KMS key, or directories under one local path keyed by a local file.
 #[cfg(feature = "multi")]
 pub(crate) async fn domain_keyrings(
-    settings: &crate::config::DomainStorageSettings,
+    settings: &crate::config::DomainStorageSettings, scope: &rtdb_identity::Scope,
 ) -> Result<Arc<rtdb_keys::keyrings::UnitKeyrings>> {
-    let (home, kms) = domain_key_home(settings).await?;
-    Ok(Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(home, kms)))))
+    let (primary, replica, kms) = domain_key_media(settings).await?;
+    let lineages = rtdb_keys::storage::crypt::pool_lineage::PoolLineageKms::open(
+        settings.domain.as_str(), scope.to_string(), primary, replica, kms,
+    ).await.map_err(key_home_error)?;
+    Ok(Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(lineages)))
 }
 
 #[cfg(feature = "multi")]

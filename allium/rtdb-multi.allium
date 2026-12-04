@@ -1748,11 +1748,17 @@ deferred ErasureVerification
 
 deferred PageKeysFromGgmSeed
   -- Each publication's page-level keys derive from a GGM seed in the publication's keyring, and puncturing the seed replaces destroying a whole generation.
-  -- A keyring is sealed under its lineage key, one per fork family, which KMS wraps.
+  -- A keyring is sealed under its lineage key, one per fork family.
+  -- Each lineage key is wrapped under a key derived from the birth pool's KEK and the lineage identity.
+  -- The envelope authenticates the birth cell and pool so a same-domain move can reopen the same family key.
+  -- The pool's lineage KEK is created once in the domain's two unversioned key-home buckets under the domain KMS key.
+  -- A node unwraps each needed pool lineage KEK once and keeps it for the process lifetime.
+  -- A node leases a lineage key for at most L_key and refreshes the lease from the family key record.
   -- Keyrings and lineage keys live only in the key home: two unversioned buckets under keys/<domain>/, separate from the data store, both acknowledging every write and delete.
   -- A node opens a key-home bucket only once S3 reports it has never had a versioning configuration, and refuses configuration that names the data bucket as either key-home bucket.
   -- No data-store object key names the key home, so no replica, read tier, peer or disk cache holds key material.
-  -- A process uses a key at most L_key past reading it from the key home, on a clock that counts through suspend; a plaintext cached from a page expires with that key.
+  -- A process uses a lineage key or keyring at most L_key past reading it from the key home, on a clock that counts through suspend.
+  -- A plaintext cached from a page expires with its keyring lease.
   -- L_key bounds when an erasure is final; no read's correctness depends on it.
   -- Every sealing of a page has its own key, derived from the page key and a fresh salt, so a counter nonce never repeats under one key.
   -- Every unit is sealed under its publication's keyring in the key home, and an RootPublish names no keys.

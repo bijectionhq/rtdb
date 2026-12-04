@@ -12,7 +12,12 @@ Nothing in this programme has been built or run yet; every commit is marked unve
 - `keyhome`, now in the Logkeeper workspace (`bijectionhq/logkeeper` `keyhome/`), pinned at `dda679a9` with the contract crates.
 - `KeyHome`: two unversioned buckets under `keys/<domain>/`; every write and tombstone is acknowledged only once both buckets acknowledge it.
 - Nothing in the key home is deleted: a tombstone overwrites retired key material, and a tombstoned name refuses `Punctured` and is never created again.
-- `LineageSecrets`: one key per fork family, wrapped by `Kms` (`AwsKms` over AWS KMS, `MemoryKms` for tests), leased for at most `L_KEY` on a boot-time clock, with one unwrap per lineage at a time.
+- `LineageSecrets`: one random key per fork family, leased for at most `L_KEY` on a boot-time clock.
+  Hosted nodes derive the wrapping key locally from the lineage identity and its birth pool's KEK.
+  The envelope names the birth cell and pool, so a same-domain move can reopen it after the origin pool stops running.
+- The lineage KEK is created under `lineage-kek/<cell>/<pool>` in both unversioned key-home buckets and wrapped by the domain KMS key.
+  Each process shares the first successful unwrap for that pool for its lifetime.
+  Disposal still destroys the independently generated family key record in both buckets.
 - `LineageSecrets::lineage_secret`: a family-wide secret derived from the lineage key, for keyed iids.
 - `Keyring`: a GGM cover over `(object, page)` leaves at 16 + 16 bits, successors and punctures, sealed under the lineage key; `Keyrings::update` merges from a fresh re-read.
 - `PageKey::seal_key(salt)`: a key per sealing of a page, so counter nonces never repeat under one key.
