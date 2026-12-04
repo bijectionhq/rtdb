@@ -598,13 +598,13 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     let (cell, _parent, _child) = erased_in_a_family().await;
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
-    crate::domain::erase_ledger::record_covered(cell.store.as_ref(), "test", DATABASE, position, CHILD, u64::MAX).await.unwrap();
+    crate::domain::erase_progress::record_covered(cell.store.as_ref(), "test", DATABASE, position, CHILD, u64::MAX).await.unwrap();
 
     let failed = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(failed.code, "rtdb.multi/erase-audit-failed", "{failed:?}");
     let audit = Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(audit.data_files > 0, "the child's own file still opens and holds the erased row: {audit:?}");
-    let covered = crate::domain::erase_ledger::covered(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let covered = crate::domain::erase_progress::covered(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
     assert!(!covered.contains_key(&DATABASE), "the issuer's coverage waits for an audit that passes: {covered:?}");
 
     assert!(Collector::over(&cell.storage).run_erasures(DATABASE).await.is_err(), "the next pass audits again and still does not complete");
@@ -1466,7 +1466,7 @@ async fn an_adapter_erases_recorded_selection_holds_no_id_and_its_retry_echoes_i
 
     let erased = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
     assert_eq!((erased.resolved, erased.unmatched.clone()), (1, vec![keys[1].clone()]));
-    let record = crate::domain::erase_ledger::selection(cell.units().as_ref(), "test", DATABASE, &[9; 16]).await.unwrap()
+    let record = crate::domain::erase_progress::selection(cell.units().as_ref(), "test", DATABASE, &[9; 16]).await.unwrap()
         .expect("the selection is recorded");
     for id in [&b"alice@example.com"[..], b"bob@example.com", b"carol@example.com"] {
         assert!(!record.windows(id.len()).any(|window| window == id), "the record holds no id: {}", String::from_utf8_lossy(id));
@@ -1483,7 +1483,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     writer.transact(&put_ids(1, &[EntityId::String("alice@example.com".into())])).await.unwrap();
     writer.transact(&erasable(2)).await.unwrap();
     writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Id(EntityId::String("alice@example.com".into()))])).await.unwrap();
-    let record = crate::domain::erase_ledger::selection_key("test", DATABASE, &[9; 16]).unwrap();
+    let record = crate::domain::erase_progress::selection_key("test", DATABASE, &[9; 16]).unwrap();
     let copy = Arc::new(rtdb_store::MemoryStore::default());
     copy.put(&record, cell.store.get(&record).await.unwrap()).await.unwrap();
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_store::ObjectStore>,

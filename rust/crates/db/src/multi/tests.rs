@@ -4124,7 +4124,7 @@ fn adapter_erase(key: u8, reach: crate::EraseReach) -> crate::EraseRows {
 /// Records `frame` as the frame the erase under `key` answered with, as its first answer does.
 async fn record_erase_frame(writer: &MultiDatabase, key: &[u8], frame: [u8; 32]) {
     let publication = writer.publications().publication();
-    crate::domain::erase_ledger::record_frame(
+    crate::domain::erase_progress::record_frame(
         publication.store.as_ref(), &writer.options.domain, writer.options.database, key, bytes::Bytes::copy_from_slice(&frame),
     ).await.unwrap();
     publication.keys.publish().await.unwrap();

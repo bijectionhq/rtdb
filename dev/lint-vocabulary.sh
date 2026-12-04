@@ -116,6 +116,7 @@ fi
 # each of which only orders or paces work, so a new read anywhere fails.
 clock_files=(
   rust/crates/db/src/domain/erasure.rs rust/crates/db/src/domain/collection.rs rust/crates/db/src/domain/erase_ledger.rs
+  rust/crates/db/src/domain/erase_progress.rs
   rust/crates/db/src/multi/reclaim.rs rust/crates/db/src/multi/due.rs rust/crates/db/src/multi/obligations.rs
   rust/crates/db/src/multi/store_hold.rs rust/crates/db/src/multi/park.rs
 )

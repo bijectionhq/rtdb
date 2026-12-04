@@ -206,7 +206,7 @@ impl MultiDatabase {
     /// under `key`. A retry that cannot tell is refused [`KEY_EXPIRED`] rather than erasing twice.
     async fn never_committed(&self, key: &[u8]) -> Result<bool> {
         if self.recorded_frame(key).await?.is_some() { return Ok(false); }
-        let Some(from) = crate::domain::erase_ledger::attempt(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        let Some(from) = crate::domain::erase_progress::attempt(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
         else { return Ok(true) };
         Ok(self.committed_since(key, from).await? == Some(false))
     }
@@ -215,7 +215,7 @@ impl MultiDatabase {
     async fn record_attempt(&self, key: &[u8]) -> Result<()> {
         let from = self.head().cut().basis.position();
         let publication = self.publications().publication();
-        crate::domain::erase_ledger::record_attempt(publication.store.as_ref(), &self.options.domain, self.options.database, key, from)
+        crate::domain::erase_progress::record_attempt(publication.store.as_ref(), &self.options.domain, self.options.database, key, from)
             .await?;
         Ok(publication.keys.publish().await?)
     }
@@ -263,7 +263,7 @@ impl MultiDatabase {
             position => Some(self.adapter_frame_digest(position).await?),
         };
         let publication = self.publications().publication();
-        crate::domain::erase_ledger::record_frame(
+        crate::domain::erase_progress::record_frame(
             publication.store.as_ref(), &self.options.domain, self.options.database, key,
             digest.map_or_else(bytes::Bytes::new, |digest| bytes::Bytes::copy_from_slice(&digest)),
         ).await?;
@@ -274,7 +274,7 @@ impl MultiDatabase {
 
     /// The frame digest the erase request under `key` answered with, where it has answered: `Some(None)` at position zero.
     async fn recorded_frame(&self, key: &[u8]) -> Result<Option<Option<[u8; 32]>>> {
-        let Some(bytes) = crate::domain::erase_ledger::frame(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        let Some(bytes) = crate::domain::erase_progress::frame(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
         else { return Ok(None) };
         if bytes.is_empty() { return Ok(Some(None)); }
         <[u8; 32]>::try_from(bytes.as_ref()).map(|digest| Some(Some(digest)))
@@ -313,7 +313,7 @@ impl MultiDatabase {
         let (domain, database) = (self.options.domain.as_str(), self.options.database);
         let mut waiting = 0;
         for position in crate::domain::erase_ledger::listed(store, domain, database).await?.into_iter().rev() {
-            if crate::domain::erase_ledger::covered(store, domain, database, position).await?.contains_key(&database) {
+            if crate::domain::erase_progress::covered(store, domain, database, position).await?.contains_key(&database) {
                 break;
             }
             waiting += 1;
@@ -368,7 +368,7 @@ impl MultiDatabase {
     /// key already records another: its receipt, or the erase still in flight under it, is another request's.
     async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
         let publication = self.publications().publication();
-        crate::domain::erase_ledger::claim_selector(
+        crate::domain::erase_progress::claim_selector(
             publication.store.as_ref(), &self.options.domain, self.options.database, key, selector_digest(table, selector),
         ).await?;
         Ok(publication.keys.publish().await?)
@@ -376,7 +376,7 @@ impl MultiDatabase {
 
     /// What the erase request under `key` resolved to, where a first attempt recorded it.
     async fn recorded_selection(&self, key: &[u8]) -> Result<Option<Selection>> {
-        crate::domain::erase_ledger::selection(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+        crate::domain::erase_progress::selection(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
             .map(|bytes| ciborium::from_reader(bytes.as_ref()).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string())))
             .transpose()
     }
@@ -386,7 +386,7 @@ impl MultiDatabase {
         let mut bytes = Vec::new();
         ciborium::into_writer(selection, &mut bytes).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string()))?;
         let publication = self.publications().publication();
-        crate::domain::erase_ledger::record_selection(publication.store.as_ref(), &self.options.domain, self.options.database, key, bytes.into())
+        crate::domain::erase_progress::record_selection(publication.store.as_ref(), &self.options.domain, self.options.database, key, bytes.into())
             .await?;
         publication.keys.publish().await?;
         self.recorded_selection(key).await?

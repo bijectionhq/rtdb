@@ -23,6 +23,7 @@ pub(crate) mod custody_due;
 mod dispatch;
 pub(crate) mod erase_ledger;
 pub(crate) mod erase_predicate;
+pub(crate) mod erase_progress;
 pub(crate) mod erasure;
 mod jobs;
 pub(crate) mod lineage;

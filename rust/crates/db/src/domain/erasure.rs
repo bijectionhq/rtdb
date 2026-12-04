@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Collector, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}};
+use super::{Collector, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}, erase_progress};
 use crate::multi::roots::{ColdRoot, newest_cold};
 
 /// The most successors a read follows from one file: each erase of a lineage adds at most one link per database.
@@ -516,7 +516,7 @@ pub(crate) struct ContentAudit<'a> {
     subjects: &'a ErasedSubjects,
     buffers: Arc<BufferPool>,
     memory: Arc<MemoryBudget>,
-    /// Each object read clean, by [`erase_ledger::audited_name`]: by an earlier pass, or by this one.
+    /// Each object read clean, by [`erase_progress::audited_name`]: by an earlier pass, or by this one.
     clean: BTreeSet<String>,
     /// Each object this pass found holding a subject, so that it is read once.
     held: BTreeSet<String>,
@@ -546,7 +546,7 @@ impl<'a> ContentAudit<'a> {
             return Ok(Read::Holds);
         }
         if let Some(record) = &self.record {
-            erase_ledger::record_audited(record.store.as_ref(), record.domain, record.issuer, record.position, &name).await?;
+            erase_progress::record_audited(record.store.as_ref(), record.domain, record.issuer, record.position, &name).await?;
         }
         self.clean.insert(name);
         Ok(Read::Clean)
@@ -571,7 +571,7 @@ impl<'a> ContentAudit<'a> {
         let erased: &'a ErasedSubjects = self.subjects;
         let Some(subjects) = erased.tables.get(table).filter(|subjects| !subjects.is_empty()) else { return Ok(Read::Clean) };
         let Some(key) = data_key(file, slug)? else { return Ok(Read::Clean) };
-        let name = erase_ledger::audited_name(&key);
+        let name = erase_progress::audited_name(&key);
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
@@ -614,7 +614,7 @@ impl<'a> ContentAudit<'a> {
                 return Err(corrupt("a search run the audit must read names no object"));
             }
             let key = ObjectKey::new(run.object_key()?)?;
-            let name = erase_ledger::audited_name(&key);
+            let name = erase_progress::audited_name(&key);
             let found = match self.known(&name) {
                 Some(known) => known,
                 None if !self.admit() => Read::Unread,
@@ -760,14 +760,14 @@ impl Collector {
         let family = family(issuer, &lost);
         let (mut failed, mut unfinished, mut incidents) = (Vec::new(), Vec::new(), Vec::new());
         for position in positions {
-            let covered = erase_ledger::covered(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let covered = erase_progress::covered(self.storage.store.as_ref(), &domain, issuer, position).await?;
             let (mut entry, mut subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
             if let Some(request) = entry.predicate
                 && self.resolve_predicate_roots(issuer, position, &entry, request, &members, marking.as_ref()).await?
             {
                 (entry, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), &domain, issuer, position).await?;
             }
-            let clean = erase_ledger::audited(self.storage.store.as_ref(), &domain, issuer, position).await?;
+            let clean = erase_progress::audited(self.storage.store.as_ref(), &domain, issuer, position).await?;
             let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = self.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
@@ -800,7 +800,7 @@ impl Collector {
             }
             if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
-                    erase_ledger::record_covered(marking.as_ref(), &domain, issuer, position, member.database, member.through).await?;
+                    erase_progress::record_covered(marking.as_ref(), &domain, issuer, position, member.database, member.through).await?;
                 }
                 if let Some(request) = entry.predicate {
                     self.spend_predicate_key(issuer, position, &entry, request, &members).await?;
@@ -884,7 +884,7 @@ impl Collector {
     /// covered by the job at its newest root, and every one but the issuer completely resolved. Repeatable.
     async fn spend_predicate_key(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member]) -> Result<()> {
         let domain = self.storage.domain.as_str();
-        let recorded = erase_ledger::covered(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let recorded = erase_progress::covered(self.storage.store.as_ref(), domain, issuer, position).await?;
         let covered: BTreeSet<Uuid> = members.iter()
             .filter(|member| recorded.get(&member.database).is_some_and(|through| *through >= member.through))
             .map(|member| member.database).collect();
@@ -967,7 +967,7 @@ impl Collector {
         let mut audits = BTreeMap::new();
         for position in erase_ledger::listed(self.storage.store.as_ref(), domain, issuer).await? {
             let (_, subjects) = erase_ledger::subjects(self.storage.store.as_ref(), domain, issuer, position).await?;
-            let clean = erase_ledger::audited(self.storage.store.as_ref(), domain, issuer, position).await?;
+            let clean = erase_progress::audited(self.storage.store.as_ref(), domain, issuer, position).await?;
             let mut content = self.content_audit(&subjects, clean, None);
             audits.insert(position, self.audit_erased_content(&Erased { issuer, position, subjects: &subjects }, &family, &mut content).await?);
         }
@@ -1226,7 +1226,7 @@ impl Collector {
     async fn judge_punctures(
         &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
-        let unjudged = erase_ledger::unjudged(self.storage.store.as_ref(), domain, issuer, position).await?;
+        let unjudged = erase_progress::unjudged(self.storage.store.as_ref(), domain, issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
         let witnessed = match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
             Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await,
@@ -1237,12 +1237,12 @@ impl Collector {
                 let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
                 outcome.late = (witnessed.lower > deadline).then_some(witnessed.lower);
                 for landing in &unjudged {
-                    erase_ledger::record_judged(marking, domain, issuer, position, landing).await?;
+                    erase_progress::record_judged(marking, domain, issuer, position, landing).await?;
                 }
             }
             Err(error) if outcome.punctured > 0 => {
                 let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
-                erase_ledger::record_unjudged(marking, domain, issuer, position, &landing).await?;
+                erase_progress::record_unjudged(marking, domain, issuer, position, &landing).await?;
                 rtdb_maintenance::gc::erasure_incidents::record_puncture_unjudged();
                 tracing::error!(metric = rtdb_maintenance::gc::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
                     code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");

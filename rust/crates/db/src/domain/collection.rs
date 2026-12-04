@@ -881,7 +881,7 @@ impl Collector {
         // descendant hangs under a fork child that the lineage manifest still lists.
         let ledger_kept = !super::lineage::lineage(store, db_id).await?.children.is_empty();
         if !ledger_kept {
-            prefixes.extend(super::erase_ledger::prefixes(self.storage.domain.as_str(), db_id));
+            prefixes.extend(super::erase_progress::prefixes(self.storage.domain.as_str(), db_id));
             prefixes.push(super::erasure::patch_prefix(self.storage.domain.as_str(), db_id));
         }
         let mut listed = Vec::new();
