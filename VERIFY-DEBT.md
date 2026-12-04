@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(storage): keep the terminal image codec with its unit test` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-storage --tests` and `cargo test --locked -p rtdb-storage --lib ledger_terminal_codec_preserves_the_exact_authenticated_pair`.
 - `tidy(storage): express atomic updates with compare-and-swap loops` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-storage --tests`, `cargo test --locked -p rtdb-storage --lib allocation::tests`, `cargo test --locked -p rtdb-storage --lib staging_counts_against_capacity`, `cargo test --locked -p rtdb-storage --lib cache::view_tests` and `cargo test --locked -p rtdb-storage --test disk_cache published_reads_share_one_provider_request_limit`.
 - `dev(format): remove the test-only search-manifest error from the persisted names` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib search_manifest::tests`.
 - `tidy(index): compile search-manifest recovery helpers for their tests` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib search_manifest::tests`.
