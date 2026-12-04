@@ -344,6 +344,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(log,db): an append refused as equivocation is an incident, never retried` (eg-s6/headsv1): built: no. Run `cargo check --locked -p rtdb-log -p rtdb-db --tests`, `cargo test --locked -p rtdb-log an_unknown_write_is_never_reported_as_a_definite_refusal`; no test yet drives an append refused `Equivocated` through the write pipeline (needs a FaultLog writer answering `Definite(Corrupted)` on append): add it in the final pass.
 - `perf(db): the kept-seal sweep lists only the hours that expired since the last one` (eg-s6/headsv1): built: no. Run `cargo check --locked -p rtdb-db --tests`, `cargo test --locked -p rtdb-db a_kept_seal_is_swept_once_its_receipt_has_expired`, `cargo test --locked -p rtdb-db the_last_expired_hour_is_the_newest_that_ends_by_the_expiry`, `cargo test --locked -p rtdb-db a_disposed_database_ids_kept_adapter_seals`.
 - `dev(proofs): P29 states the HEADS-v1 exact seal, the reseal rule and the custody seals of terminal seals and forks` (eg-s6/headsv1): built: no; text only.
+- `docs(crate-graph): drop fix 12 slice 6 after classic writer deletion` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
+
 
 ## Regressions
 

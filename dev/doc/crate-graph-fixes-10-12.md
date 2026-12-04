@@ -309,8 +309,8 @@ Each slice reruns `ideal.py --check` and deletes the allowlist lines it clears.
 3. `refactor(index,storage,maintenance,search,vector,spatial)`: move `input` to `rtdb-index`.
 4. Dropped: `pack` has no reader outside the store, and moving it to `rtdb-format` would add `store → fold` references rather than remove them.
 5. `refactor(storage,replication)`: move `replica_objects`, `publish_replica_payload` and the recovery-checkpoint methods out of `storage::log` into the writer.
-6. `refactor(storage,reclaim)`: move `CheckpointKeyRetirement` and `log::local::erasure` into the erasure band behind a writer-held port.
-   `log::local::erasure` is an `impl LocalLog` over the log's files and its classic key vault, so it waits for fix 3, which takes `storage → reclaim` away (else `reclaim → storage` closes a cycle), and for slice 7, which takes the vault out of the local log.
+6. Dropped (2026-12-04): the classic replication writer that would hold the checkpoint key retirement port was deleted in `aaa96b6b2f`.
+   `CheckpointKeyRetirement` and the local erasure implementation remain part of the classic log and have no Multi writer caller.
 7. `refactor(crypt,storage,kafka)`: the record-sealing wrapper in `rtdb-crypt`; the local, read-only and Kafka logs take sealed bytes, and the writer's record codec takes the `envelope` reads.
 8. `refactor(log,storage,kafka,replication,node)`: move the log backends and traits into `rtdb-log`, move `ReadReservation` to base, and switch `rtdb-kafka` to `rtdb-log`.
 
