@@ -44,7 +44,7 @@ pub use rtdb_writer::{StoreReadTurn};
 #[async_trait]
 pub trait Adapter: AdapterReader {
     /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterWriter>;
+    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterWriter>;
 
     /// The adapter's submit, under the writer epoch its exchange bound.
     /// With `exact`, an applied submission's seal of the batch it ends, signed before any later write.
@@ -53,7 +53,7 @@ pub trait Adapter: AdapterReader {
     ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_log::WriterSeal>)>;
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterHandoff>;
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterHandoff>;
 
     /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
     /// database.

@@ -1144,7 +1144,7 @@ impl AdapterReader for MultiServing {
 
 #[async_trait]
 impl Adapter for MultiServing {
-    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterWriter> {
+    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterWriter> {
         self.serve(async { self.database.lock().await.writes().adapter_writer().await }).await
     }
 
@@ -1157,7 +1157,7 @@ impl Adapter for MultiServing {
         }).await
     }
 
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_writer::AdapterHandoff> {
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterHandoff> {
         self.serve(async { self.database.lock().await.seat_lifecycle().adapter_handoff(from_epoch).await }).await
     }
 

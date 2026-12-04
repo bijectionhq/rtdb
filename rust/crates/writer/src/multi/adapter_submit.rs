@@ -8,37 +8,12 @@ use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_log::WriterSeal;
-use rtdb_index::meta::Cut;
-use rtdb_tx::{adapter, transact::{Receipt, Transact}};
-use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
+use rtdb_tx::{adapter::{self, AdapterHandoff, AdapterWriter}, transact::{Receipt, Transact}};
+use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result};
 
 use rtdb_tx::log_entry::RecordLog;
 
 use super::{pipeline::{Writes, WriteView}, Role, seat::{SeatLifecycle, Seating}};
-
-/// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AdapterWriter {
-    pub db_log: DatabaseId,
-    pub epoch: u64,
-}
-
-/// A departing writer's handoff: the epoch it departs from, the cut its last batch committed at, and what the successor's
-/// seal needs.
-///
-/// The seal is the cell lifecycle's planned move on the successor node: its seal of the head register at `version`
-/// to `Hot{successor}`, which installs head version `version + 1` as the successor's epoch, then
-/// `SeatLifecycle::open_writer` on the `Won` that seal returns. A seal expecting any other version fails, so no other
-/// seal lands between this handoff and that one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AdapterHandoff {
-    pub epoch: u64,
-    pub cut: Cut,
-    /// The head register's version this writer's seat stands at: the version the successor's seal expects.
-    pub version: u64,
-    /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
-    pub last_writer: [u8; 32],
-}
 
 fn fenced(current: Option<u64>) -> Anomaly {
     let error = Anomaly::new(AnomalyCategory::Conflict, ADAPTER_FENCED, "The adapter writer binding was superseded");
