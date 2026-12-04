@@ -1,6 +1,6 @@
 use super::*;
 use super::state::View;
-use crate::{DecisionClock, DecisionObservation, clock_slot_reading};
+use crate::{DecisionClock, DecisionObservation, system_time::clock_slot_reading};
 use rtdb_types::TimedLogCutoff;
 
 pub(super) mod appointment;

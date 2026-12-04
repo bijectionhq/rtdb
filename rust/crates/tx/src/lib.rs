@@ -19,9 +19,7 @@ mod resolve;
 pub mod resolved_tx;
 pub mod writer;
 pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
-mod system_time;
-#[cfg(not(verus_keep_ghost))]
-pub use system_time::{clock_slot_reading, clock_slot_wait};
+pub mod system_time;
 mod replica;
 mod submission;
 mod inspection;

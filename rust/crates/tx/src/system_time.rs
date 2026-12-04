@@ -33,14 +33,14 @@ pub(crate) fn automatic_time(previous: Option<i64>, candidate: i64) -> Option<i6
 pub const DEFAULT_SYSTEM_TIME_LEAD_MICROS: u64 = 0;
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(crate) enum TimeReq {
+pub enum TimeReq {
     Observed(i64),
     Hint { hint: i64, observed: i64 },
     Explicit { requested: i64, observed: i64 },
 }
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(crate) enum TimeRefusal {
+pub enum TimeRefusal {
     NotAfterPredecessor { predecessor: i64 },
     LeadsTooFar,
     Exhausted,
@@ -105,7 +105,7 @@ verus! {
             Err(_) => true,
         },
 ))]
-pub(crate) fn assign(
+pub fn assign(
     lead: Option<u64>,
     previous: Option<i64>,
     request: TimeReq,
@@ -169,7 +169,7 @@ fn finish_assignment(assigned: i64) -> Result<i64, TimeRefusal> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) fn time_refusal(reason: TimeRefusal) -> rtdb_types::Anomaly {
+pub fn time_refusal(reason: TimeRefusal) -> rtdb_types::Anomaly {
     use rtdb_types::Anomaly;
     match reason {
         TimeRefusal::NotAfterPredecessor { predecessor } => Anomaly::incorrect(

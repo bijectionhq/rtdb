@@ -87,7 +87,7 @@ impl NativeSession {
         if !current.same_history(original) || original.writer_epoch() > current.writer_epoch()
             || self.state.user() != Some(owner) || *fingerprint == [0; 32]
             || !valid_receipt(receipt) || through.0 < 0
-            || rtdb_tx::clock_slot_reading(issued.instant) != Some(reading)
+            || rtdb_tx::system_time::clock_slot_reading(issued.instant) != Some(reading)
         {
             return Err(invalid());
         }

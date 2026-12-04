@@ -68,6 +68,8 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: each area's obligations hold over the moved code, split along the new boundaries where the code split.
 - maps-to: `dev/doc/crate-graph-target.md`
 - mutation-controls: each area keeps its existing controls, re-pointed.
+- Fix 11 system-time port (codex-resolve-prep): confirm the public `assign` contract remains visible through the `system_time` Verus mount.
+  If Verus requires wider spec visibility for the public postcondition, widen the ghost helpers `spec_assign` and `addressable_time` while preserving the system-time laws and their existing mutations.
 
 ## P8 Later, when their source lands
 - status: todo (blocked on source)
