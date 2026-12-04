@@ -70,8 +70,8 @@ impl MultiDatabase {
             let last_masking = self.last_masking().await?.min(end);
             let root = self.cut_root(writer_epoch, end, chain, last_masking).await?;
             let owing = self.owing(root.through != opened).await?;
-            let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), seat.segment(),
-                seat.log.maintenance.fence(seat.segment()).await.map_err(write_anomaly)?)?;
+            let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+                seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
             self.writer_epoch = None;
             self.withdraw_writer();
             if fenced != end {
@@ -93,8 +93,8 @@ impl MultiDatabase {
         self.refresh().await?;
         self.authority()?;
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
-        let (end, _) = fenced_end(seat.log.verifier.as_ref(), seat.segment(),
-            seat.log.maintenance.fence(seat.segment()).await.map_err(write_anomaly)?)?;
+        let (end, _) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
         self.writer_epoch = None;
         self.withdraw_writer();
         self.seat = Seating::Unseated;
@@ -107,9 +107,10 @@ impl MultiDatabase {
     /// `rtdb/chain-mismatch`.
     pub async fn seal_parked(&mut self, parked: ColdParked) -> Result<Versioned<Head>> {
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
-        let writer = self.seat.held().ok_or_else(no_writer)?;
-        let writer_epoch = WriterEpoch { epoch: rtdb_log::db_log::Epoch(writer.version.0) };
-        match seat.log.heads.seal(&seat.log.db, writer.version, parked.root.park(parked.chain)?).await {
+        self.seat.held().ok_or_else(no_writer)?;
+        let version = super::seat::seat_version(&seat).await?;
+        let writer_epoch = WriterEpoch { epoch: rtdb_log::db_log::Epoch(version.0) };
+        match seat.log.heads.seal(&seat.log.db, version, parked.root.park(parked.chain)?).await {
             Ok(sealed) => {
                 self.seat = Seating::Unseated;
                 let head = sealed.into_head();
@@ -128,7 +129,7 @@ impl MultiDatabase {
     /// Refuses `rtdb/park-tail-retained` while one stays, as a drop the log answered `Needed` leaves it.
     async fn drop_rolled_for_park(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let rolled_end = match self.db_log.seat() {
-            Some(seat) if !seat.tail.is_empty() => Lsn(seat.segment().genesis.base.0.saturating_sub(1)),
+            Some(seat) if !seat.stand().tail.is_empty() => Lsn(seat.segment().genesis.base.0.saturating_sub(1)),
             Some(_) => return Ok(()),
             None => return Err(no_writer()),
         };
@@ -138,7 +139,7 @@ impl MultiDatabase {
             self.publish_current_root(writer_epoch).await?;
         }
         self.drop_covered_segments(writer_epoch).await?;
-        if self.db_log.seat().is_some_and(|seat| !seat.tail.is_empty()) {
+        if self.db_log.seat().is_some_and(|seat| !seat.stand().tail.is_empty()) {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-tail-retained",
                 "A rolled segment is still retained; park again once it drops"));
         }

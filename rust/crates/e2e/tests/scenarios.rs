@@ -1353,7 +1353,7 @@ async fn a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks() {
 // Setup: one cell, one node, D_SEG 2s, the writer tick stalled at an hour.
 // Actions and assertions:
 // 1. Create P and write on S1; wait past D_SEG, so S1 expires before any tick rolls it.
-// 2. Send a keyed write (2,"in flight") on P while a fork of P drops P's writer and wakes it onto a fresh segment.
+// 2. Send a keyed write (2,"in flight") on P while a fork of P rolls P's writer onto a fresh segment in place.
 // 3. The write ends acknowledged, refused definitely, or with its outcome unknown; replaying its key until it is
 //    acknowledged applies it exactly once, and the fork is created.
 // Must NOT happen: the write acknowledged and then absent; the write applied twice.
@@ -1385,6 +1385,84 @@ async fn an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost() {
         }
     }
     assert_eq!(versions(&node, parent, 2).await, 1, "the in-flight write applies exactly once");
+    node.kill().await;
+}
+
+// A fork rolls its parent in place.
+// Setup: one cell, one node, D_SEG 2s, the writer tick stalled at an hour.
+// Actions and assertions:
+// 1. Create P and write on S1; wait past D_SEG, so S1 expires before any tick rolls it.
+// 2. Fork P: P's segment rolls off S1.
+// 3. P's writer is the one it had before the fork, never withdrawn, and it writes on.
+// Must NOT happen: the fork dropping P's writer and waking P onto a new one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions {
+        segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
+    }).await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    node.put(parent, &[(1, "one")]).await.unwrap();
+    let (Head::Hot { segment: s1, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke it") };
+    let before = node.lifecycle().writer(parent).expect("the parent is written here");
+    let opened = node.lifecycle().version(parent);
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+
+    assert!(matches!(node.lifecycle().fork("parent", "child", None, CHILD_WINDOW).await.unwrap(), Outcome::Created { .. }));
+    let (Head::Hot { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the parent stays awake") };
+    assert_ne!(segment, s1, "the fork rolled the parent off S1");
+    let after = node.lifecycle().writer(parent).expect("the parent is still written here");
+    assert!(Arc::ptr_eq(&before, &after), "the same writer before and after the fork");
+    assert!(!after.withdrawn());
+    assert_eq!(node.lifecycle().version(parent), opened, "no wake installed another writer");
+    node.put(parent, &[(2, "after the fork")]).await.unwrap();
+    assert_eq!(written(&node, parent).await, BTreeMap::from([(1, "one".to_owned()), (2, "after the fork".to_owned())]));
+    node.kill().await;
+}
+
+// Concurrent appends while a fork rolls the parent.
+// Setup: one cell, one node, D_SEG 2s, the writer tick stalled at an hour.
+// Actions and assertions:
+// 1. Create P and write on S1; wait past D_SEG, so S1 expires before any tick rolls it.
+// 2. Send four keyed writes on P together with a fork of P, which rolls P in place.
+// 3. Replaying each write's key until it is acknowledged applies each exactly once, and the fork is created.
+// Must NOT happen: a write acknowledged and then absent; a write applied twice.
+#[tokio::test(flavor = "multi_thread")]
+async fn concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once() {
+    let cell = Cell::new();
+    let node = cell.start_node_with(NodeOptions {
+        segment_lifetime: Some(Duration::from_secs(2)), writer_tick: Some(Duration::from_secs(3600)), ..NodeOptions::default()
+    }).await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    node.put(parent, &[(1, "one")]).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(2200)).await;
+
+    let keys: [[u8; 16]; 4] = std::array::from_fn(|_| uuid::Uuid::new_v4().into_bytes());
+    let rows: [(i64, &str); 4] = [(2, "a"), (3, "b"), (4, "c"), (5, "d")];
+    let (a, b, c, d, forked) = tokio::join!(
+        node.put_keyed(parent, &[rows[0]], keys[0]),
+        node.put_keyed(parent, &[rows[1]], keys[1]),
+        node.put_keyed(parent, &[rows[2]], keys[2]),
+        node.put_keyed(parent, &[rows[3]], keys[3]),
+        node.lifecycle().fork("parent", "child", None, CHILD_WINDOW),
+    );
+    assert!(matches!(forked.unwrap(), Outcome::Created { .. }), "the fork is created");
+    for written_first in [a, b, c, d] {
+        if let Err(error) = &written_first {
+            assert!(["rtdb/segment-expired", "rtdb/writer-fenced", "rtdb/log-unavailable", "rtdb/no-writer", "rtdb/speculative-write-withdrawn"]
+                .contains(&error.code.as_ref()), "a definite refusal or an unknown outcome: {error:?}");
+        }
+    }
+    for (row, key) in rows.iter().zip(keys) {
+        for _ in 0..100 {
+            match node.put_keyed(parent, &[*row], key).await {
+                Ok(()) => break,
+                Err(error) if error.code == "rtdb/no-writer" => tokio::time::sleep(Duration::from_millis(20)).await,
+                Err(error) => panic!("{error:?}"),
+            }
+        }
+        assert_eq!(versions(&node, parent, row.0).await, 1, "write {} applies exactly once", row.0);
+    }
     node.kill().await;
 }
 

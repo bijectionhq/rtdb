@@ -109,10 +109,10 @@ impl MultiDatabase {
         }
         self.park().await?;
         let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
-        fenced_end(seat.log.verifier.as_ref(), seat.segment(),
-            seat.log.maintenance.fence(seat.segment()).await.map_err(write_anomaly)?)?;
+        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
         let cut = self.head().cut();
-        let version = self.seat.held().ok_or_else(no_writer)?.version.0;
+        let version = super::seat::seat_version(&seat).await?.0;
         let last_writer = seat.segment().genesis.writer;
         self.writer_epoch = None;
         self.withdraw_writer();

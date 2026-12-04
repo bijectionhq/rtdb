@@ -240,11 +240,11 @@ impl MultiDatabase {
     /// the oldest rolled segment, and drops what is covered: an idle awake database so never keeps a segment, or its key,
     /// past a roll. A parked database holds no segment open and needs none.
     async fn cover_rolled(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let Some(seat) = self.db_log.seat() else { return Ok(()) };
-        if seat.tail.is_empty() {
+        let Some(stand) = self.db_log.seat().map(|seat| seat.stand()) else { return Ok(()) };
+        if stand.tail.is_empty() {
             return Ok(());
         }
-        let end = Lsn(seat.tail.get(1).unwrap_or(seat.segment()).genesis.base.0.saturating_sub(1));
+        let end = Lsn(stand.tail.get(1).unwrap_or(&stand.segment).genesis.base.0.saturating_sub(1));
         let covered = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await?
             .is_some_and(|checkpoint| checkpoint.through >= end);
         if !covered {
@@ -568,9 +568,10 @@ impl MultiDatabase {
         let seat = self.db_log.seat().ok_or_else(no_writer)?;
         // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
         let sealed = self.state().cut.as_ref().filter(|cut| cut.through() == root_publish_through).map(|cut| cut.seal);
-        let predecessor = seat.tail.iter().rev().find(|segment| segment.genesis.base <= through);
+        let stand = seat.stand();
+        let predecessor = stand.tail.iter().rev().find(|segment| segment.genesis.base <= through);
         let checkpoint = match (sealed, predecessor) {
-            (Some(seal), Some(predecessor)) if through < seat.segment().genesis.base => logkeeper_contract::Checkpoint::committed_from(
+            (Some(seal), Some(predecessor)) if through < stand.segment.genesis.base => logkeeper_contract::Checkpoint::committed_from(
                 predecessor.genesis.header(), through, seal.chain, digest, last_masking, seal),
             _ => seat.writer.checkpoint(through, digest, last_masking).await
                 .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?,

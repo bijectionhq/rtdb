@@ -178,9 +178,11 @@ fn continues(older: &SegmentRef, predecessor: &Predecessor, verifier: &dyn Ident
         && fence.check_for(older.id, older.genesis.predecessor_end(), &older.genesis.members, verifier).is_ok_and(|(recovered, at, _)| recovered == *end && at == *chain)
 }
 
-/// The head this database writes under: its database and the version its next seal expects.
+/// The head this database opened its writer under.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WriterSeat {
+    /// The head version its own CAS installed, which its epoch names. A roll in place moves the head past it: a seal
+    /// expects the version [`seat_version`] reads.
     pub(crate) version: HeadVersion,
     /// The `through` of the root this writer opened from.
     pub(crate) opened: Lsn,
@@ -262,7 +264,7 @@ impl MultiDatabase {
             self.fresh = Some(super::FreshProbe::new(log.clone()));
         }
         self.db_log = self.db_log.seated(Seat {
-            log, writer: Arc::new(SeatWriter::new(writer)), tail, epoch: writer_epoch.epoch,
+            log, writer: Arc::new(SeatWriter::new(writer, tail)), epoch: writer_epoch.epoch,
             witnessed: Arc::clone(&self.witnessed),
         });
         self.seat = Seating::Seated(WriterSeat { version, opened });
@@ -344,9 +346,26 @@ impl MultiDatabase {
     }
 
     /// A member of this writer's segment fenced or expired it, or was lost, or the segment nears its lifetime: the writer
-    /// must self-seal ([`MultiDatabase::withdraw`], then [`Withdrawn::reseal`]).
+    /// must roll, in place ([`MultiDatabase::roll`]) or by a self-seal ([`MultiDatabase::withdraw`], then
+    /// [`Withdrawn::reseal`]).
     pub fn needs_reseal(&self) -> bool {
         self.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
+    }
+
+    /// The writer's roll in place, when it must roll ([`MultiDatabase::needs_reseal`]): its seat's capability seals the
+    /// head onto a fresh segment and `K_S` ([`SeatWriter::roll`]), handing over the newest checkpoint a root object
+    /// carries in the old segment, while the database, its seat and its epoch stay and the appends in flight on the old
+    /// segment return first. Answers the old segment's end the roll recovered, `None` when nothing needed a roll.
+    /// A refusal decided before any fence leaves the writer on its old segment; after any other, the seat holds no
+    /// capability and appends nothing more, and the next wake seals onward.
+    pub async fn roll(&mut self) -> Result<Option<Lsn>> {
+        if !self.needs_reseal() {
+            return Ok(None);
+        }
+        let seat = self.db_log.seat().cloned().ok_or_else(super::no_writer)?;
+        let from = seat.segment().id;
+        let checkpoint = super::roots::newest_checkpoint_in(self.store.as_ref(), self.options.database, from).await?;
+        seat.writer.roll(from, checkpoint).await.map(Some).map_err(write_anomaly)
     }
 
     /// Withdraws the writer, as a fence of its segment does, and takes the capability to write the segment out of its
@@ -383,6 +402,15 @@ impl MultiDatabase {
     /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
     pub fn handed_off(&self) -> bool {
         matches!(self.seat, Seating::HandedOff)
+    }
+}
+
+/// The head version a seal over `seat` expects: the head's, while it names the seat's segment, else `rtdb/no-writer`.
+pub(super) async fn seat_version(seat: &Seat) -> Result<HeadVersion> {
+    let head = seat.log.head().await.map_err(log_anomaly)?;
+    match head.value {
+        Head::Hot { segment, .. } if segment == seat.segment().id => Ok(head.version),
+        _ => Err(super::no_writer()),
     }
 }
 

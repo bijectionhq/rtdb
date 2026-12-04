@@ -47,8 +47,9 @@ impl Agent {
     /// catches the rest. Then each written database whose pending witness has waited β beacons. A beacon's error is
     /// logged and never fails the tick: a `Fenced` one leaves `needs_reseal` set, and the next tick reseals.
     ///
-    /// An append Logkeeper refused `Expired`, or whose outcome it could not settle (`Unknown(Append)`, a post-send
-    /// `Fenced` among them), leaves the writer's capability needing a reseal (`SeatWriter::needs_reseal`): the call's
+    /// An append whose outcome Logkeeper could not settle (`Unknown(Append)`, a post-send `Fenced` among them), or one
+    /// refused `Expired` that the seat's own roll in place (`SeatWriter::append`) did not clear, leaves the writer's
+    /// capability needing a reseal (`SeatWriter::needs_reseal`): the call's
     /// [`super::InUse`] reseals at once, and the reseal's recovered end decides what landed; a writer busy under its lock
     /// then, which reads as not needing a reseal, is caught by the next tick.
     pub(crate) async fn run_reseal(self: Arc<Self>, cancellation: CancellationToken) {

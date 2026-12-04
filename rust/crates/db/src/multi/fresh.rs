@@ -175,7 +175,12 @@ impl MultiDatabase {
     /// - **A reader** catches up to a `Hot` cut, and answers a `Cold` one only at the root it opened.
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<Lsn> {
         if self.writer.is_some() {
-            let own = self.db_log.seat().map(|seat| seat.segment().id);
+            // A roll of this seat installs its fresh segment before it publishes it, so a cut of another segment waits for
+            // the roll in flight before it reads as the head moving past this writer.
+            let own = match (self.db_log.seat(), &cut) {
+                (Some(seat), FreshCut::Hot { segment, .. }) if *segment != seat.segment().id => Some(seat.writer.settled().await.segment.id),
+                (seat, _) => seat.map(|seat| seat.segment().id),
+            };
             match cut {
                 FreshCut::Hot { segment, target, .. } if Some(segment) == own => {
                     if self.state().head < target {

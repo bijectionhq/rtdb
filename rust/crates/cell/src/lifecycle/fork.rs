@@ -65,17 +65,8 @@ impl CellLifecycle {
                 Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
                 Place::Here => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
-                    // Logkeeper refuses a segment's appends once it is `D_SEG` old, before the writer tick rolls it:
-                    // roll first, and once more from a fresh segment of this node if it expired under the fork.
-                    self.reseal_locked(parent_db).await?;
-                    match self.fork_root(parent_db, db, from, window).await {
-                        Err(error) if decide::expired(&error.code) => {
-                            self.drop_writer(parent_db).await;
-                            self.wake_locked(parent_db, true).await?;
-                            self.fork_root(parent_db, db, from, window).await?
-                        }
-                        point => point?,
-                    }
+                    // The parent's writer rolls in place inside `fork_root` when it must, and stays this node's writer.
+                    self.fork_root(parent_db, db, from, window).await?
                 }
                 Place::Parked { .. } => self.storage.cold_fork_root(parent_db, db, from, window).await?,
             }

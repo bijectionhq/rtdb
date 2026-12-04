@@ -67,7 +67,7 @@ pub struct Options {
 }
 
 struct Held {
-    /// The head version this node's CAS installed: what its next seal expects.
+    /// The head version this node's CAS installed when it opened the writer. A roll in place moves the head past it.
     version: HeadVersion,
     writer: Arc<dyn Writer>,
 }
@@ -97,7 +97,7 @@ impl CellLifecycle {
     /// `db`'s log in this node's pool.
     fn db_log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
 
-    /// The head version this node's CAS installed for `db`, if it writes it.
+    /// The head version this node's CAS installed for `db` when it opened its writer, if it writes it.
     pub fn version(&self, db: Db) -> Option<HeadVersion> { self.held.lock().get(&db).map(|held| held.version) }
 
     /// The databases this node writes.

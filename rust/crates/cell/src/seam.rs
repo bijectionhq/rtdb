@@ -172,9 +172,10 @@ pub trait Writer: Send + Sync {
     /// The fork edge to `child`, then the root it inherits cut `from`: the newest retained root when it reaches the cut,
     /// else one flushed through the head, with the parent writing throughout (storage's `fork_root`), and the child's
     /// root over it, written as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`],
-    /// which names the checkpoint the inherited root's object carries. Storage refuses `rtdb/fork-depth` past its
-    /// limit of 8, and `rtdb/fork-unchecked` when the inherited root is a cold re-root's. The child is born keeping
-    /// `window` resolved over the parent's.
+    /// which names the checkpoint the inherited root's object carries. A writer that must roll rolls its segment in place
+    /// first and stays this node's writer, and a fork from the head then cuts the parent at the rolled segment's end.
+    /// Storage refuses `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when the inherited root is a
+    /// cold re-root's. The child is born keeping `window` resolved over the parent's.
     fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
     /// The system time of the last batch at or below `position` (storage's `restore_cap_time`): the time of the cut a
     /// fork at that position reads. `None` at position zero.

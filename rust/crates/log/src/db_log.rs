@@ -80,13 +80,12 @@ pub struct DbLog {
     seat: Option<Seat>,
 }
 
-/// A writer's segment, the only one its appends go to, and the fenced segments before it that hold the records above
-/// the root it opened from, oldest first.
+/// A writer's seat: its capability, whose stand names the only segment its appends go to and the fenced segments
+/// before it that hold the records above the root it opened from.
 #[derive(Clone)]
 pub struct Seat {
     pub log: crate::DatabaseLog,
     pub writer: Arc<crate::SeatWriter>,
-    pub tail: Vec<SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub epoch: Epoch,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
@@ -95,7 +94,10 @@ pub struct Seat {
 
 impl Seat {
     /// The segment this writer alone appends to.
-    pub fn segment(&self) -> &SegmentRef { self.writer.segment() }
+    pub fn segment(&self) -> SegmentRef { self.writer.segment() }
+
+    /// Its segment and the tail below it, as one value.
+    pub fn stand(&self) -> Arc<crate::Stand> { self.writer.stand() }
 }
 
 /// A fresh round's answer to a seated database (SPEC §5).
@@ -235,8 +237,15 @@ impl DbLog {
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
     pub async fn fresh_head(&self) -> DbLogResult<FreshHead> {
         let seat = self.seated_on()?;
-        match seat.log.reads.fresh(&seat.log.db).await {
-            Ok(Fresh::Hot { segment, query, .. }) if segment.id == seat.segment().id => {
+        let fresh = seat.log.reads.fresh(&seat.log.db).await;
+        // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
+        // than the published one waits for the roll in flight before it reads the seat as fenced.
+        let own = match &fresh {
+            Ok(Fresh::Hot { segment, .. }) if segment.id != seat.writer.stand().segment.id => seat.writer.settled().await,
+            _ => seat.writer.stand(),
+        };
+        match fresh {
+            Ok(Fresh::Hot { segment, query, .. }) if segment.id == own.segment.id => {
                 if !query.committed() {
                     return Ok(FreshHead::Uncommitted);
                 }
@@ -246,7 +255,7 @@ impl DbLog {
             // No round answers while the head still names a fenced segment no successor has replaced yet, nor while the
             // seat's own segment holds records above its commit. The seat's own fence is final, so it settles that this
             // seat no longer writes, though it answers no head; records above the commit are the tail moving.
-            Err(Refusal::Unreachable) => match seat.log.reads.query(seat.segment()).await {
+            Err(Refusal::Unreachable) => match seat.log.reads.query(&own.segment).await {
                 Ok(query) if query.fenced => Ok(FreshHead::Fenced),
                 Ok(query) if !query.committed() => Ok(FreshHead::Uncommitted),
                 Ok(_) | Err(_) => Err(DbLogError::Unavailable),
@@ -261,10 +270,9 @@ impl DbLog {
 
     async fn page(&self, from: Lsn, limit: usize) -> DbLogResult<Page> {
         let seat = self.seated_on()?;
-        // Only the writer drops a segment, and only under a checkpoint through its end, so the oldest segment it names is
-        // the floor a page reports.
-        let floor = seat.tail.first().unwrap_or(seat.segment()).genesis.base;
-        let segments: Vec<_> = std::iter::once(seat.segment()).chain(seat.tail.iter().rev()).collect();
+        let stand = seat.stand();
+        let floor = stand.floor();
+        let segments: Vec<_> = stand.newest_first().collect();
         for (newer, segment) in segments.iter().enumerate() {
             if from < segment.genesis.base {
                 continue;
@@ -331,11 +339,12 @@ impl DbLog {
 
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    pub async fn drop_covered(&mut self, coverage: &logkeeper_contract::Checkpoint) -> DbLogResult<()> {
+    pub async fn drop_covered(&self, coverage: &logkeeper_contract::Checkpoint) -> DbLogResult<()> {
         let seat = self.seated_on()?;
-        let bases = seat.tail.iter().skip(1).chain(std::iter::once(seat.segment())).map(|segment| segment.genesis.base);
-        let mut dropped = 0;
-        for (segment, next) in seat.tail.iter().zip(bases) {
+        let stand = seat.stand();
+        let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
+        let mut dropped = Vec::new();
+        for (segment, next) in stand.tail.iter().zip(bases) {
             if next.0.saturating_sub(1) > coverage.through.0 {
                 break;
             }
@@ -343,12 +352,9 @@ impl DbLog {
                 Err(WriteError::Definite(Refusal::Needed { .. })) => break,
                 result => result.map_err(write_error)?,
             }
-            dropped += 1;
+            dropped.push(segment.id);
         }
-        // A dropped segment holds nothing to read or drop again: the root covers it.
-        if let Some(seat) = self.seat.as_mut() {
-            seat.tail.drain(..dropped);
-        }
+        seat.writer.forget(&dropped);
         Ok(())
     }
 

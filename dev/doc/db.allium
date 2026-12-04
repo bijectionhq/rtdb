@@ -3436,6 +3436,7 @@ rule ForkReincarnatesCatalog {
     -- A child cut at system time c inherits the parent's newest root whose system time reaches c, read as of c: a parked parent's root, or an awake parent's newest retained root, or else a root its writer flushes through the head while it keeps writing.
     -- A cut through a commit position is the cut at the system time of the batch there.
     -- A cut below the parent's restorable range is refused `rtdb/history-window`.
+    -- An awake parent whose writer must roll rolls its segment in place before the fork reads its root, and keeps its writer, so a fork never disrupts the parent's appends in flight; a fork from the head then cuts the parent exactly at the end of the segment the roll fenced.
     -- A declared-loss successor inherits its lost parent's newest durable root whole.
     -- The parent opens the fork edge in its lineage manifest (gc.allium: ForkEdge) before it reads the root the child starts from.
     -- Pages the child has not changed keep naming the parent's stored pages; the child's first write writes only pages under its own database id whose sequence is at or above the image's next page, and its top page.
@@ -3531,7 +3532,7 @@ rule ForkDepthBounded {
 
 rule WriterOpensOnWonHead {
     -- The control plane installs a writer on a `Hot{segment, writer}` head it won by CAS, with the root it opens from, the fenced segments that hold the records above that root, and the writer capability Logkeeper's seal returned with the head (`Sealed::Hot`).
-    -- The capability is the only way to append to the segment: it is not `Clone`, the seat holds it in one monitor its appender and flusher share (`SeatWriter`), and only a reseal takes it out, consuming it.
+    -- The capability is the only way to append to the segment: it is not `Clone`, the seat holds it in one monitor its appender and flusher share (`SeatWriter`), a roll in place swaps it there, and only a self-seal takes it out, consuming it.
     -- The writer reads the head first and appends nothing unless the head names its segment at the version its CAS produced.
     -- Every reader of a `Cold` or `End` head checks its `RootBasis` against the position and chain it records (`checked_head`, Logkeeper's `Head::check_basis`), under the verifier of the cell CA that issued the keepers' identities.
     -- A wake from a `Cold` head whose basis does not admit its recorded end, a head stripped of its basis, a minority certificate on a head that declares no loss, and the adopt of a moved database's `End` failing the same check, are refused `rtdb/fence-certificate`.
@@ -3541,7 +3542,7 @@ rule WriterOpensOnWonHead {
     -- A fork child's writer opening on a `Fork` basis refuses `rtdb/fork-basis` unless the basis names the parent, and the parent root its `ForkRoot` names at its `log_through`; it remembers that parent root, read from the store by the digest, for Logkeeper's `RootFetch`.
     -- A writer opening on a `Reroot` basis refuses `rtdb/reroot-root` unless `prev` names the root object at `prev`'s `through` by its digest, and `rtdb/reroot-leaves` unless its leaves are the one leaf of the `Restored` record the new root's fold carries at its `through`.
     -- A fork child's first writer appends `Forked` as the log record right after its `log_through`, at the application position right after the root it inherits.
-    -- The writer's entries carry the head's version as their epoch, since head versions only grow.
+    -- The writer's entries carry as their epoch the head version its own CAS installed, since head versions only grow; a roll in place keeps it.
     -- See: db/src/multi/seat.rs (MultiDatabase::open_writer)
     when: WriterInstalled(database, head, root, tail)
 
@@ -3602,7 +3603,11 @@ rule WriterCoversRolledSegments {
     -- The log rolls a writer's segment `ROLL_LEAD` before `D_SEG`, or near `MAX_SEGMENT_RECORDS` records, whichever comes first (`Writer::needs_reseal`), and the writer reseals onto a fresh segment, handing over its old segment's newest checkpoint.
     -- An append whose outcome Logkeeper could not settle (`WriteError::Unknown`, which includes a member answering `Fenced` after the batch was sent while another may hold it) is never read as not applied: the writer reseals, and the recovered end decides whether the batch landed.
     -- Only a definite refusal (`WriteError::Definite`) says nothing of the batch was appended.
-    -- The lead is a writer tick and a margin, so the log does not refuse a writer's appends `Expired` at `D_SEG` in the steady state; an `Expired` refusal (`rtdb/segment-expired`) is definite, since the log appended nothing of the batch, leaves the writer installed, and wakes the writer tick, which rolls the segment at once, so the client's retry lands on the fresh one.
+    -- The lead is a writer tick and a margin, so the log does not refuse a writer's appends `Expired` at `D_SEG` in the steady state.
+    -- An `Expired` refusal is definite, since the log appended nothing of the batch: the seat rolls its segment in place and sends the batch once more at the same position on the fresh segment.
+    -- That retry is the only one the seat makes: an `Unknown` outcome goes to the caller's keyed retry, settled by the recovered end, and is never sent again by the seat.
+    -- A roll in place (`SeatWriter::roll`) is the head CAS of a self-seal, `Writer::reseal`, with the fresh `K_S` written before the CAS, taken once every call in flight on the old segment returned; the database, its seat and its epoch stay, and the old segment joins the seat's tail.
+    -- A roll refused before any fence leaves the capability writing the old segment; any other failure leaves the seat with none, and the next wake seals onward.
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
     -- Nothing holds a covered segment back: a Store watch reads its changes from the roots and the fold, never from the log below them.
     -- It is a writer cadence, not a `due/` timer: a database whose writer died is failed over and parked by its `awake` timer.

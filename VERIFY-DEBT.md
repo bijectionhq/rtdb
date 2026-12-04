@@ -11,7 +11,6 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Joint M4 e2e ×5 and the full `verification/run.py` sweep, at the final SHA pair.
 - Fix 11 slice 5: when `tx/src/resolver.rs` moves into `rtdb-resolve`, `verification/run.py`'s mutation target path (the `smooth(log_time)` line, now in `Resolving::db_op`) must follow it in the same commit, or the mutation run silently targets a missing file.
 - Bijection-side changes since 6fd9daa92fb (CC-RV-37, CC-RV-40) were reviewed from source only.
-- (f) in-writer roll: when (f) lands after API-v1, the `drop_writer` + `wake_locked` in `CellLifecycle::fork_as` (dfeed9e3b8) is replaced by the in-writer roll, so a fork no longer disrupts the parent's in-flight appends; `an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost` must stay green across that change.
 - The source-lane tests of `4c0c8435b4`, `4426878162` and `fix(cell): a decided create answers its receipt while its head is awake on another node` compile only after logkeeper-04's cell repin port (`rtdb_cell::testing` onto Logkeeper API-v1, `SourceFold` and `refuse_park` included); the final pass builds and runs them after it.
 
 
@@ -242,6 +241,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(db,maintenance): an erase pass that fails within the margin of its deadline raises PassFailedNearDeadline` (eg-s6/starve2): not built; run `cargo check --locked -p rtdb-db -p rtdb-maintenance --tests`, then `cargo test --locked -p rtdb-db a_pass_whose_audit_runs_out_of_budget`, `cargo test --locked -p rtdb-db a_pass_that_keeps_losing_its_swap`, `cargo test --locked -p rtdb-db multi::tests::erasure` and `cargo test --locked -p rtdb-maintenance erasure_incidents_are_counters`; the new test counts its incident through a thread-local `tracing` subscriber, which needs the default current-thread `tokio::test` runtime.
 - `refactor(directory): split out masking mark registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-db --tests`, `cargo test --locked -p rtdb-directory --lib registers::masking_mark::tests` and `cargo test --locked -p rtdb-db --lib a_descendant_reads_an_ancestors_new_erase`.
 - `refactor(directory): split out named registers` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory -p rtdb-cell -p rtdb-db -p rtdb-multi -p rtdb-e2e --tests` and `cargo test --locked -p rtdb-directory --lib registers::named::tests`.
+
+- `fix(log,db,cell): a fork rolls its parent's segment in place, inside the parent's own writer` (eg-s6/roll): not built; run `cargo check --locked -p rtdb-log -p rtdb-db -p rtdb-cell -p rtdb-multi --tests` and `cargo check --locked -p rtdb-e2e --tests`, then `cargo test --locked -p rtdb-log seat_writer`, `cargo test --locked -p rtdb-db multi::tests::seated`, `cargo test --locked -p rtdb-cell` and `cargo test --locked -p rtdb-e2e --test scenarios fork` (`an_append_in_flight_while_a_fork_rolls_the_parent_is_never_lost`, `concurrent_appends_while_a_fork_rolls_the_parent_each_land_exactly_once`, `a_fork_rolls_its_parent_in_place_and_the_parent_keeps_its_writer`, `a_fork_of_a_parent_whose_segment_expired_rolls_it_and_forks`); proofs: P24 (todo).
 
 ## Regressions
 

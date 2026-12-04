@@ -241,6 +241,8 @@ impl MultiDatabase {
     /// The root a fork of `child` of this awake database inherits, cut `from` (SPEC r4 §3.3 fork step 3), with its
     /// writer: the newest retained root when it reaches the cut, else the root of a flush through the head. The parent
     /// keeps writing throughout, and nothing parks it.
+    /// A writer that must roll rolls in place first ([`MultiDatabase::roll`]), since Logkeeper refuses the appends of a
+    /// segment `D_SEG` old; a fork from the head then cuts the parent exactly at the end of the segment the roll fenced.
     /// The edge goes into this database's lineage manifest first, pinning its newest root by name while it is pending;
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
     /// ([`close_fork_edge`]). A repeat keeps the edge and adds the root it reads.
@@ -249,8 +251,13 @@ impl MultiDatabase {
     /// a cold re-root's, which no checkpoint names.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
+            let rolled = self.roll().await?;
             self.refresh().await?;
             self.authority()?;
+            let from = match (from, rolled) {
+                (ForkFrom::Head, Some(end)) => ForkFrom::Position(self.state().coordinates.position(end)?),
+                (from, _) => from,
+            };
             let depth = child_depth(&self.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
             let newest = self.newest_retained_publish(None).map(|(_, through, root)| (through, root));
