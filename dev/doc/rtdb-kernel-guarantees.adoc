@@ -71,7 +71,9 @@ Logkeeper's own fault campaign exercises the two never-flushed birth forms witho
 In default mode the evidence is a verified checkpoint or backup.
 When the default replica log starts from a retained suffix, recovery takes the preceding cursor and exact first retained offset from the same provider observation.
 A trimmed replay checks its first publication against that offset, including a local file whose record offsets are spaced by byte length. link:../../verification/rtdb/evidence/W2-retained-replay-and-conformance-landed.md[Retained replay tests]
-A persisted local retained base lets the writer and read-only reader reopen surviving frames at their original offsets and positions. link:https://github.com/bijectionhq/rtdb/commit/c30746b1dce6d478992f0f17ff364c5902b28da0[Local retained-base reopen]
+The selected root must cover the retained log's predecessor before recovery opens its catalog image.
+A root through position one with a retained predecessor at position two refuses `rtdb/log-regressed`. link:https://github.com/bijectionhq/rtdb/commit/bf1254122f72d466f7f0bfb9e514280403e2ea3a[Retained floor guard]
+A persisted local retained base lets the writer and read-only reader reopen surviving frames at their original offsets and positions. link:../../verification/rtdb/evidence/W2-local-retained-base-landed.md[Local retained-base reopen tests]
 The declaration names `s`, outcomes above it are unknown, and affected read and await tokens refuse with `rtdb/history-truncated`.
 
 G14.2 Writer replacement::
