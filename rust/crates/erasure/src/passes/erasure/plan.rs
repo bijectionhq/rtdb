@@ -1,8 +1,10 @@
 use rtdb_index::erase_ledger;
 use rtdb_store::ObjectStore as _;
 use rtdb_index::placed_roots::{ColdRoot, newest_cold};
+use rtdb_index::root_registry::{RegisteredRoot, read_registry, root_ref};
 use std::{collections::BTreeSet, sync::Arc};
 
+use rtdb_crypt::lineage::lineage;
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
 use rtdb_index_inventory::CatalogTrie;
@@ -13,7 +15,7 @@ use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::BufferPool;
 use rtdb_unit_store::UnitStore;
 use rtdb_keys::keyrings::PublicationKeys;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::Pos};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::{ObjectRef, Pos}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -187,12 +189,22 @@ impl<'a> ErasePlan<'a> {
         Ok(members)
     }
 
-    /// `member`'s newest root and every root its registry names, the roots its fork children pin included, each read
-    /// through its own successors.
+    async fn retained_roots(&self, database: Uuid) -> Result<Vec<ObjectRef>> {
+        let store = self.storage.store().as_ref();
+        let mut named: BTreeSet<RegisteredRoot> = lineage(store, database).await?
+            .edges.values().flat_map(|edge| edge.pinned().copied()).collect();
+        if let Some(registry) = read_registry(store, database).await? {
+            named.extend(registry.walked().copied());
+        }
+        Ok(named.into_iter().map(|(through, digest)| root_ref(database, through, digest)).collect())
+    }
+
+    /// The member's newest root, the roots its registry names and the roots its open fork edges pin.
+    /// Reads each root through its own successors.
     pub(super) async fn retained_catalogs(&self, member: &Member) -> Result<Vec<Arc<BoundedCatalog>>> {
         let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut catalogs = vec![Arc::clone(&member.catalog)];
-        for root in rtdb_index::root_registry::named_roots(self.storage.store().as_ref(), member.database).await? {
+        for root in self.retained_roots(member.database).await? {
             if root == member.root { continue; }
             let installed = BoundedCatalog::install(root, self.storage.store(), self.storage.object_names(member.database).await?, Arc::clone(&cache)).await?;
             let successors = Arc::new(LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), member.database, &member.chain));

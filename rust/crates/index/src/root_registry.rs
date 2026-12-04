@@ -2,8 +2,6 @@
 //! the roots its fork children pin, under its writer epoch. Collection walks what the registries name, and deregisters
 //! a disposed database's roots.
 
-use std::collections::BTreeSet;
-
 use bytes::Bytes;
 use crate::catalog::root_name;
 use rtdb_log::db_log::Epoch;
@@ -86,17 +84,6 @@ impl Registry {
 /// The writer epoch `db_id`'s registry was last written under, zero for one with no registry.
 pub async fn registered_epoch(store: &dyn ObjectStore, db_id: Uuid) -> Result<u64> {
     Ok(read_registry(store, db_id).await?.map_or(0, |registry| registry.epoch))
-}
-
-/// Every root `db_id`'s registry names, registered or pinned, and every root its open fork edges pin for a child not
-/// yet born; read only.
-pub async fn named_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<Vec<ObjectRef>> {
-    let mut named: BTreeSet<(u64, [u8; 32])> = rtdb_crypt::lineage::lineage(store, db_id).await?.edges.values()
-        .flat_map(|edge| edge.pinned().copied()).collect();
-    if let Some(registry) = read_registry(store, db_id).await? {
-        named.extend(registry.walked().copied());
-    }
-    Ok(named.into_iter().map(|(through, digest)| root_ref(db_id, through, digest)).collect())
 }
 
 /// `db_id`'s registry, if it has one.
