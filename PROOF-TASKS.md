@@ -116,7 +116,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: resolve the cut on one head and check erasure on another; skip the erasure check.
 
 ## P11 A later erase masks; it no longer refuses
-- status: written
+- status: written fe3063f73d
 - claimed: codex-rtdb 2026-12-04T17:02:26+01:00
 - proof: a captured erase masks exactly the matching versions through its `(time, ordinal)` once the erase position is at or below the observed head.
   The shell binds that pair from capture through every snapshot partition and the maximum mark for each table and IID.
