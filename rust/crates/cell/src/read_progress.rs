@@ -30,14 +30,14 @@ impl AppliedProgress {
 
 /// Evidence that an attached mirror still agrees with the live read quorum.
 #[derive(Clone, Copy)]
-pub struct MirrorEvidence(QuorumHead);
+pub(crate) struct MirrorEvidence(QuorumHead);
 
 impl MirrorEvidence {
-    pub async fn probe(source: &FreshProbe) -> Result<Self> {
+    pub(crate) async fn probe(source: &FreshProbe) -> Result<Self> {
         source.quorum_head().await.map(Self)
     }
 
-    pub fn agrees_through(self, position: u64) -> Result<bool> {
+    pub(crate) fn agrees_through(self, position: u64) -> Result<bool> {
         self.0.agrees_through(position)
     }
 }

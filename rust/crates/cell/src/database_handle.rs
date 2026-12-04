@@ -11,7 +11,7 @@ use rtdb_tx::{
     external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind},
     transact::{Outcome, Receipt},
 };
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, source::{SourceBinding, SourceCursor}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, rtdb_v1::At, source::{SourceBinding, SourceCursor}};
 use rtdb_writer::{
     IngestActivity, JobDispatcher, JobPacing, MultiDatabase, Parked, Role, WritePipeline, run_source_ingest,
 };
@@ -19,7 +19,7 @@ use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use crate::read_progress::AppliedProgress;
+use crate::{read_progress::{AppliedProgress, MirrorEvidence}, view_cache::FreshViewCoalescer};
 
 /// A local database's monitor. The log-confirmed head and write pipeline refer to the same placement.
 pub struct DatabaseHandle {
@@ -30,6 +30,8 @@ pub struct DatabaseHandle {
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
+    heads: FreshViewCoalescer<Arc<HeadState>>,
+    quorum_head: FreshViewCoalescer<MirrorEvidence>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     writes: Arc<WritePipeline>,
@@ -64,6 +66,7 @@ impl DatabaseHandle {
         Self {
             database: DatabaseControl(database), writes, database_id, clock, tokens, features, buffers, exact_mirror,
             jobs: Default::default(), source: Default::default(),
+            heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }
     }
 
@@ -74,7 +77,6 @@ impl DatabaseHandle {
     pub(crate) fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
     pub fn read_tokens(&self) -> crate::read_tokens::ReadTokens { self.tokens.clone().into() }
     pub fn write_features(&self) -> &'static [&'static str] { self.features }
-    pub fn exact_mirror(&self) -> ExactQuorumMirror { self.exact_mirror.clone() }
     pub fn control(&self) -> &DatabaseControl { &self.database }
 
     pub fn status(&self) -> AttachmentHealth {
@@ -108,6 +110,29 @@ impl DatabaseHandle {
             }
             reply => reply,
         }
+    }
+
+    pub async fn coalesced_head(&self) -> Result<Arc<HeadState>> {
+        Box::pin(self.heads.run(false, |_| {
+            Box::pin(async move { self.current_head().await.map(Arc::new) })
+        })).await
+    }
+
+    /// The committed head, read without the database lock, for an `Exactly` or `AtLeast` read whose basis it covers.
+    /// Rows written or floors raised past it leave its cuts as they were, but an erase, a custody revocation or
+    /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
+    /// since the head read it, so the read then takes the confirmed path however old its basis.
+    pub async fn mirrored_head(&self, at: At) -> Result<Option<HeadState>> {
+        let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
+        let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
+        let live = self.quorum_head.run(false, |_| {
+            let probe = mirrored.probe.clone();
+            async move { MirrorEvidence::probe(&probe).await }
+        }).await?;
+        if !live.agrees_through(mirrored.committed_head)? || !mirrored.ledgers_unchanged().await? {
+            return Ok(None);
+        }
+        Ok(Some(mirrored.head))
     }
 
     pub async fn confirm_linearizable(&self) -> Result<()> {

@@ -48,8 +48,6 @@ pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRa
 mod adapter_changes;
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, read_adapter_changes};
 
-mod view_cache;
-pub use view_cache::FreshViewCoalescer;
 
 
 mod feed;

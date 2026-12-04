@@ -61,6 +61,7 @@ pub mod peer;
 pub mod rank;
 pub mod seam;
 pub mod timers;
+mod view_cache;
 pub mod wire;
 pub mod work_gate;
 pub mod zone_peers;

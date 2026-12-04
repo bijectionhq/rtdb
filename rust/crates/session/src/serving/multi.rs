@@ -32,11 +32,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::serving::{ Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
 use rtdb_cell::{history::StoreReadTurn, store_reads::{require_unlabelled_store, store_page, store_size_snapshot}};
-use rtdb_cell::{read_progress::{AppliedProgress, MirrorEvidence}, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
+use rtdb_cell::{read_progress::AppliedProgress, timed_store::{TimedStoreReceipt, TimedStoreRequest}};
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}};
 
-use crate::FreshViewCoalescer;
 
 pub struct MultiServing {
     clock: &'static dyn rtdb_types::HostClock,
@@ -51,9 +50,6 @@ pub struct MultiServing {
     route: Option<Arc<dyn MultiWriteRoute>>,
     work_gate: Option<Arc<WriterWorkGate>>,
     writer_gate: Option<WriterWorkGate>,
-    heads: FreshViewCoalescer<Arc<HeadState>>,
-    exact_mirror: rtdb_fold::exact_mirror::ExactQuorumMirror,
-    quorum_head: FreshViewCoalescer<MirrorEvidence>,
 }
 
 pub struct MultiFollower {
@@ -311,7 +307,6 @@ impl MultiServing {
             "sql.history", "sql.search", "sql.search-table", "sql.nearest-table", "sql.cosine-distance",
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT,
         ]);
-        let exact_mirror = handle.exact_mirror();
         Self {
             clock,
             database_id,
@@ -325,9 +320,6 @@ impl MultiServing {
             route: None,
             work_gate: None,
             writer_gate: None,
-            heads: FreshViewCoalescer::default(),
-            exact_mirror,
-            quorum_head: FreshViewCoalescer::default(),
         }
     }
 
@@ -379,12 +371,6 @@ impl MultiServing {
         ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None }
     }
 
-    async fn coalesced_head(&self) -> Result<Arc<HeadState>> {
-        Box::pin(self.heads.run(false, |_| {
-            Box::pin(async move { self.current_head().await.map(Arc::new) })
-        })).await
-    }
-
     /// The head an unscoped read is served from, and what its gates admitted there: the mirrored head where it reads
     /// `source` as the confirmed head would, otherwise the confirmed one.
     async fn admitted_reply(&self, source: &QuerySource) -> Result<(Arc<HeadState>, AdmittedRead)> {
@@ -393,7 +379,7 @@ impl MultiServing {
         }
         let reply = match source.at {
             At::Linearizable => Arc::new(self.linearizable_head().await?),
-            _ => self.coalesced_head().await?,
+            _ => self.handle.coalesced_head().await?,
         };
         let admitted = self.admit_read(&reply, source).await?;
         Ok((reply, admitted))
@@ -403,26 +389,9 @@ impl MultiServing {
     /// A floor raised past the mirror only makes a cut refusable from then on: the mirror's files still hold every
     /// version at it.
     async fn mirror_admits(&self, source: &QuerySource) -> Result<Option<(Arc<HeadState>, AdmittedRead)>> {
-        let Some(reply) = self.mirrored_head(source.at).await? else { return Ok(None) };
+        let Some(reply) = self.handle.mirrored_head(source.at).await? else { return Ok(None) };
         let admitted = self.admit_read(&reply, source).await?;
         Ok(Some((Arc::new(reply), admitted)))
-    }
-
-    /// The committed head, read without the database lock, for an `Exactly` or `AtLeast` read whose basis it covers.
-    /// Rows written or floors raised past it leave its cuts as they were, but an erase, a custody revocation or
-    /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
-    /// since the head read it, so the read then takes the confirmed path however old its basis.
-    async fn mirrored_head(&self, at: At) -> Result<Option<HeadState>> {
-        let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
-        let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
-        let live = self.quorum_head.run(false, |_| {
-            let probe = mirrored.probe.clone();
-            async move { MirrorEvidence::probe(&probe).await }
-        }).await?;
-        if !live.agrees_through(mirrored.committed_head)? || !mirrored.ledgers_unchanged().await? {
-            return Ok(None);
-        }
-        Ok(Some(mirrored.head))
     }
 
     /// The gates of an unscoped read, whichever path produced `head`.
@@ -2061,8 +2030,8 @@ mod tests {
 
     /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
     async fn both_heads(writer: &MultiServing, at: At) -> [Arc<HeadState>; 2] {
-        let mirrored = writer.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
-        [Arc::new(mirrored), writer.coalesced_head().await.unwrap()]
+        let mirrored = writer.handle.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
+        [Arc::new(mirrored), writer.handle.coalesced_head().await.unwrap()]
     }
 
     #[tokio::test]
@@ -2072,7 +2041,7 @@ mod tests {
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
         let ahead = Basis::new(first.basis.database_id(), first.basis.position() + 1);
         for at in [At::Latest, At::Linearizable, At::AsOf(first.system_time), At::Exactly(ahead), At::AtLeast(ahead)] {
-            assert!(writer.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
+            assert!(writer.handle.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
         }
         let [mirrored, confirmed] = both_heads(&writer, At::AtLeast(first.basis)).await;
         assert_eq!(mirrored.cut(), confirmed.cut());
@@ -2137,12 +2106,12 @@ mod tests {
     }
 
     async fn notes_tainted(writer: &MultiServing) -> bool {
-        let reply = writer.coalesced_head().await.unwrap();
+        let reply = writer.handle.coalesced_head().await.unwrap();
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
     }
 
     async fn notes_revoked(writer: &MultiServing) -> bool {
-        let reply = writer.coalesced_head().await.unwrap();
+        let reply = writer.handle.coalesced_head().await.unwrap();
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().revoked().contains(&true)
     }
 
@@ -2206,7 +2175,7 @@ mod tests {
     #[tokio::test]
     async fn a_read_before_an_erase_its_masks_do_not_hold_is_refused_while_a_file_holds_the_row() {
         let (_cell, _, writer, written, _) = erased_in_a_flushed_file().await;
-        let head = writer.coalesced_head().await.unwrap();
+        let head = writer.handle.coalesced_head().await.unwrap();
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = rtdb_cell::read_capture::exact(&head, &writer.storage, written).await.unwrap();
         cut::require_erasures_masked(&head, below, &reads).await.unwrap();
@@ -2357,7 +2326,7 @@ mod tests {
         parent.writes().transact(&erase_note(4, 1)).await.unwrap();
         cell.past_lease();
         child.transact(note(5, 4, "later"), &cancellation).await.unwrap();
-        child.coalesced_head().await.unwrap();
+        child.handle.coalesced_head().await.unwrap();
         for reply in both_heads(&child, At::Exactly(own)).await {
             let view = child.open_view(reply, &notes_at(At::Exactly(own)), false).await.unwrap();
             let mut read = titles(view, &cell).await;
@@ -2438,14 +2407,14 @@ mod tests {
         rows[0].protected_columns = vec!["secret".into()];
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
         let written = child.transact(protected, &cancellation).await.unwrap().basis;
-        let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
+        let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
         let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert!(titles(view, &cell).await.contains(&Value::Utf8("revoked".into())));
 
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
         parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         cell.past_lease();
-        assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's revocation counts as masking past the mirror");
+        assert!(child.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's revocation counts as masking past the mirror");
         let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(titles(view, &cell).await, vec![Value::Utf8("kept".into())]);
     }
@@ -2547,17 +2516,17 @@ mod tests {
         let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
         let written = child.transact(note(2, 1, "pii"), &cancellation).await.unwrap().basis;
-        let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
+        let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
         let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
         clock.store(30, Ordering::Relaxed);
         parent.writes().transact(&erase_note(3, 1)).await.unwrap();
         cell.past_lease();
-        assert!(child.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
+        assert!(child.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
         let view = child.query(notes_at(At::Exactly(written)), false, Timestamp(30), &cancellation).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
-        let mirrored = child.mirrored_head(At::Exactly(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
+        let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("the confirmed read refreshed the mirror's ledgers");
         let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert!(!titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
     }
@@ -2812,7 +2781,7 @@ mod tests {
             successor.writes().transact(&note(key, i64::from(key), "later")).await.unwrap();
         }
 
-        let mirrored = writer.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
+        let mirrored = writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("row writes leave the mirror serving");
         assert!(mirrored.cut().basis < successor.head().cut().basis, "the log ran ahead of the mirror");
         let view = writer.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert_eq!(view.cut.basis, written);
@@ -2859,7 +2828,7 @@ mod tests {
         successor.writes().transact(&erase_note(2, 1)).await.unwrap();
         successor.writes().transact(&note(3, 3, "later")).await.unwrap();
 
-        assert!(writer.mirrored_head(At::Exactly(written)).await.unwrap().is_none());
+        assert!(writer.handle.mirrored_head(At::Exactly(written)).await.unwrap().is_none());
         let view = writer.query(notes_at(At::Exactly(written)), false, Timestamp(10), &CancellationToken::new()).await.unwrap();
         assert_eq!(view.cut.basis, written);
         assert_eq!(titles(view, &cell).await, Vec::<Value>::new());

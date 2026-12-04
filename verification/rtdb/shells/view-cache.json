@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/session/src/view_cache.rs"
+        "rust/crates/cell/src/view_cache.rs"
       ],
       "require": {
         "a waiting round leaves the monitor before its refresh result is published": "(?s)state\\.waiting\\.take\\(\\).*?if let Some\\(round\\) = promoted \\{\\s*let _guard = ActiveRoundGuard\\(self\\);\\s*let result = refresh\\(round\\.extra\\)\\.await;\\s*let _ = round\\.tx\\.send\\(Some\\(result\\.clone\\(\\)\\)\\);"
@@ -18,8 +18,7 @@
       "require": {
         "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(handle: DatabaseHandle, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let clock = handle\\.runtime_clock\\(\\);\\s*let buffers = handle\\.files\\(\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*handle,\\s*storage: buffers,",
         "the serving shell uses the holder-confirmed head": "(?s)async fn linearizable_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.handle\\.linearizable_head\\(\\)\\.await\\s*\\}",
-        "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\)\\)",
-        "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
+        "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.handle\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
         "read admission selects the cut and checks erasure on the same head": "async fn admit_read\\(&self, head: &HeadState, source: &QuerySource\\) -> Result<AdmittedRead> \\{\\s*let selected = rtdb_cell::read_capture::resolve\\(head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*cut::require_erasures_masked\\(head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head,",
         "a query head carries the captured head and its admitted cut": "(?s)async fn open_query_head\\b(?:(?!\\n    \\}).)*?let \\(head, AdmittedRead \\{ selected, custody_scan \\}\\) =\\s*self\\.admitted_reply\\(&QuerySource::new\\(at, cut::Reads::Unknown\\)\\).await\\?;\\s*Ok\\(QueryHead \\{\\s*head: HeadState::clone\\(&head\\), cut: selected,",
         "an active query carries the captured head and its admission into the view": "(?s)async fn open_query_view\\b(?:(?!\\n    \\}).)*?let \\(reply, admitted\\) = self\\.admitted_reply\\(&source\\)\\.await\\?;\\s*self\\.open_admitted\\(reply, admitted, &source, track\\)\\.await",
@@ -35,6 +34,7 @@
       ],
       "require": {
         "the cell captures the buffer pool of the same residence as the writer": "(?s)pub fn open\\(database: MultiDatabase\\) -> Self \\{(?:(?!\\n    \\}).)*?let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);\\s*let writes = Arc::new\\(WritePipeline::start\\(Arc::clone\\(&database\\)\\)\\);\\s*Self \\{\\s*database: DatabaseControl\\(database\\), writes, database_id, clock, tokens, features, buffers,",
+        "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\)\\)",
         "the placed handle uses the holder-confirmed head": "pub async fn linearizable_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\.map_err\\(not_held\\)\\s*\\}",
         "the placed handle watches the database applied head": "pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*let database = self\\.database\\.lock\\(\\)\\.await;\\s*AppliedProgress::watch\\(&database\\)"
       }
