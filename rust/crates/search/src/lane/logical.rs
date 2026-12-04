@@ -8,7 +8,7 @@ use rtdb_format::{Retirement, keys::{ArtefactId, TableSlug, TrieKey}, log::proto
 use rtdb_index::{PartitionValue, Snapshot, StagedDerived, TrieCatalog, catalog::Decision};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index::artefact::{ArtefactDefinition, ArtefactPublisher, SnapshotSource};
-use rtdb_index::input::download;
+use rtdb_index_io::download;
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
 use rtdb_types::AnomalyKind;
@@ -745,7 +745,7 @@ impl SearchBuilder {
             (contents, charge, count) = tokio::task::spawn_blocking(move || {
                 let (mut reader, _opening) = open_search_input(input, if documents { &columns } else { &[] }, &memory)?;
                 for page in 0..reader.page_count() {
-                    let batch = rtdb_index::input::read_page(&mut reader, page, &memory)?;
+                    let batch = rtdb_index_io::read_page(&mut reader, page, &memory)?;
                     let batch = rtdb_format::data::EventBatch::new(batch.batch().clone())?;
                     count = count.checked_add(batch.len() as i64).ok_or_else(|| fault("Search repair row count overflow"))?;
                     record_source(&batch, &columns, analyzer, documents, &mut contents, &mut charge, &token)?;

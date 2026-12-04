@@ -18,6 +18,7 @@ rtdb-trie.workspace = true
 rtdb-format.workspace = true
 rtdb-storage.workspace = true
 rtdb-index.workspace = true
+rtdb-index-io.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true

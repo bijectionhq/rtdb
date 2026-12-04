@@ -11,7 +11,8 @@ use std::{
 use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder, keys::TrieKey};
-use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, StagedDerived, TrieCatalog, TrieState, catalog::Decision, input::read_page};
+use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, StagedDerived, TrieCatalog, TrieState, catalog::Decision};
+use rtdb_index_io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
 use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};

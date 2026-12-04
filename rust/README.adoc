@@ -57,7 +57,7 @@ The local log writer owns its ordered input queue and durable file handle; its d
 Log progress and cache fetch completion are separate monitor objects.
 Readers own their log cursor, and only a successful read at the durable tip may report an empty poll.
 
-`rtdb-index-io` owns the passive object-backed copy-on-write page adapters.
+`rtdb-index-io` owns the passive object-backed copy-on-write page adapters and artefact input reads.
 
 == Verification gate
 

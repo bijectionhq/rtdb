@@ -5615,10 +5615,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "rtdb-columnar",
  "rtdb-format",
  "rtdb-storage",
  "rtdb-types",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -5771,6 +5773,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-io",
  "rtdb-java-date",
  "rtdb-metrics",
  "rtdb-observe",
@@ -5955,6 +5958,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-io",
  "rtdb-java-date",
  "rtdb-observe",
  "rtdb-plan",
@@ -6418,6 +6422,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-io",
  "rtdb-query",
  "rtdb-types",
  "sha2 0.10.9",
@@ -6673,6 +6678,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-io",
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query",

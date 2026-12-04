@@ -292,6 +292,7 @@ Mutable binder state is scoped to the preparation call.
 
 `rtdb-index-io` implements the fold's copy-on-write page storage port over the store.
 Its pooled and fresh page adapters are passive objects.
+Artefact builders also use its passive file input adapters to open Arrow input, download objects and account for their reads.
 
 ## Sequencing
 

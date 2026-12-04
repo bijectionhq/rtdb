@@ -6,7 +6,6 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, keys::ArtefactOwner, log::proto::ArtefactRecord};
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
-use rtdb_index::input;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -84,7 +83,7 @@ impl Builder {
                 if let Some(expected) = catalogued.data_object() {
                     self.0.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
-                input::download(self.0.store.as_ref(), &self.0.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
+                rtdb_index_io::download(self.0.store.as_ref(), &self.0.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
             }
         };
         let output = dir.path().join("generation.arrow");
@@ -156,7 +155,7 @@ pub fn stage_native_generation<W: Write>(
 /// Appends the indexable puts of a stored trie file in page order.
 fn read_indexed_rows(source: impl Read + Seek + Send + 'static, definition: &VectorDefinition, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken, output: &mut IndexedRows, staging: &mut MemoryReservation) -> Result<()> {
-    let (mut reader, _metadata) = input::open_input(source, memory)?;
+    let (mut reader, _metadata) = rtdb_index_io::open_input(source, memory)?;
     let columns = definition.put_columns();
     for page in 0..reader.page_count() {
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }

@@ -11,7 +11,7 @@ use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata:
 use rtdb_types::{AnomalyKind, Iid, Result, StatsSeed, Timestamp};
 use tokio_util::sync::CancellationToken;
 use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, disk_remaining, limit_writer, row_bytes};
-use rtdb_index::input::{create_file, open_input, read_page};
+use rtdb_index_io::{create_file, open_input, read_page};
 use super::planner::bucket;
 
 #[derive(Clone, Debug)]

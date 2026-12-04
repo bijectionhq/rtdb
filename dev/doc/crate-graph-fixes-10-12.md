@@ -260,7 +260,7 @@ What decides it is what each module asks of a format:
 Into the fold:
 - `storage::cow_pages` (`ObjectPageStore`, `FreshPages`) → `rtdb-index-io`; the search crate depends directly on the adapters (landed)
 - `AllocatedPages` writes through the erasure band's `AllocationWriter` under its `Edges`, so it went to `storage::reclaim::pages` beside that writer over any `PageStore`, and leaves the store with fix 3; in the fold it would need `index → reclaim`, an upward edge
-- `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index::input`, beside the artefact lane contract fix 6 put there (landed)
+- `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index-io`, beside the copy-on-write page adapters (landed)
 - the page projections of `ObjectStore` → a passive `PageReader` in `rtdb-index` over `get(key, range)` and `UnitStore::open`, as the read half of the five-primitive cut
 
 Into base:
