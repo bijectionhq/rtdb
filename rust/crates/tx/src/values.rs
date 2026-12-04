@@ -12,8 +12,6 @@ use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Tim
 pub mod arguments;
 mod union;
 
-pub use arguments::valid_argument_union_cell;
-
 #[derive(Clone, Debug)]
 pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
 impl RetainedBytes {

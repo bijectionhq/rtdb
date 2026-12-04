@@ -265,7 +265,7 @@ fn contains_union(layout: &DataType) -> bool {
     }
 }
 
-pub(crate) fn valid_argument_union_cell(field: &Field, array: &dyn Array, row: usize) -> bool {
+fn valid_argument_union_cell(field: &Field, array: &dyn Array, row: usize) -> bool {
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
             let union = array.as_union();
