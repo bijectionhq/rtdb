@@ -10,13 +10,12 @@ use arrow_array::{
 use arrow_buffer::{Buffer, ScalarBuffer};
 use arrow_schema::{DataType, SchemaRef, UnionMode};
 use rtdb_columnar::MemoryBudget;
-use rtdb_types::{Anomaly, EventOp, Iid, Interval, Result, StatsSeed, Timestamp, Value};
+use rtdb_types::{Anomaly, EventOp, Iid, Interval, Result, StatsSeed, Timestamp, Value, frame_digest};
 
 use crate::{
     data::{ENTITY_KEY_FIELD, EventBatch},
     ipc::PageDecoder,
     metadata::{LeafColumns, MetadataFile, MetadataNode},
-    page_directory::frame_digest,
     run_index::RunIndexRef,
 };
 

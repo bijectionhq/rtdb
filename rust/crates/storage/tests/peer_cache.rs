@@ -104,7 +104,7 @@ fn fixture() -> (Vec<u8>, ObjectKey) {
 }
 
 fn frame(bytes: &[u8], range: Range<u64>) -> FrameRange {
-    FrameRange { digest: rtdb_format::page_directory::frame_digest([&bytes[range.start as usize..range.end as usize]]), range }
+    FrameRange { digest: rtdb_types::frame_digest([&bytes[range.start as usize..range.end as usize]]), range }
 }
 
 const FRAMES: [Range<u64>; 2] = [11..277, 277..530];

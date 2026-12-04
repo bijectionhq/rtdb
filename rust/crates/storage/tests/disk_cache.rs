@@ -436,7 +436,7 @@ async fn a_point_read_can_join_a_fast_fetch_while_the_same_scan_has_a_stalled_fe
 
 fn published_frame(bytes: &[u8], range: Range<u64>) -> FrameRange {
     FrameRange {
-        digest: rtdb_format::page_directory::frame_digest([&bytes[range.start as usize..range.end as usize]]),
+        digest: rtdb_types::frame_digest([&bytes[range.start as usize..range.end as usize]]),
         range,
     }
 }
