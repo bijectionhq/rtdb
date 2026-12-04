@@ -858,15 +858,15 @@ async fn erasing_one_entity_punctures_its_whole_file_and_the_rows_past_its_first
 
 #[tokio::test]
 async fn every_object_of_a_replaced_file_is_punctured_whole_from_its_own_object_table() {
-    use rtdb_storage::sealing::keyrings::{Puncture, Successor};
+    use rtdb_storage::sealing::keyrings::Puncture;
     let (cell, writer, data) = one_row_of_many_erased().await;
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
     let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
 
-    let successor = Successor { patch: "data/test/patches/unread".into(), page: 0, scope: *DATABASE.as_bytes(), segment: 1 };
-    let edits = crate::domain::erasure::replaced_erasures(&descriptor, &successor, &BTreeSet::new()).unwrap();
+    let patch = crate::domain::erasure::PublishedPatch::assumed(rtdb_store::ObjectKey::new("data/test/patches/unread").unwrap(), DATABASE, 1);
+    let edits = crate::domain::erasure::replaced_erasures(&descriptor, &patch, 0, &BTreeSet::new()).unwrap();
     assert!(edits.iter().all(|edit| edit.puncture == Puncture::Whole), "{edits:?}");
     for edit in &edits {
         cell.keyrings.erase(edit.seal.ring(), std::slice::from_ref(edit)).await.unwrap();
@@ -981,4 +981,122 @@ async fn a_writers_head_follows_successors_across_its_own_flushes_and_roots() {
         writer.retained_root(None).await.unwrap();
         assert!(!writer.head().catalog.successors().none_apply(), "the head after root {key} still follows successors");
     }
+}
+
+/// Which key-home writes a [`CrashingBucket`] refuses: none, those of one keyring, or every write from the moment one
+/// of that keyring's lands.
+#[derive(Clone)]
+enum Crash {
+    Never,
+    Before(String),
+    After(String),
+}
+
+/// A key-home bucket that stops writing where its [`Crash`] says, as a crashed pass would.
+struct CrashingBucket {
+    inner: keyhome::MemoryKeyBucket,
+    crash: Arc<std::sync::Mutex<Crash>>,
+    crashed: Arc<std::sync::atomic::AtomicBool>,
+    /// Whether the key home writes this bucket second, so that a write here completes the key home's.
+    last: bool,
+}
+
+impl keyhome::KeyBucket for CrashingBucket {
+    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
+
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+        self.inner.get(path)
+    }
+
+    fn put<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
+    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+        let crash = self.crash.lock().unwrap().clone();
+        let refused = self.crashed.load(Ordering::SeqCst) || matches!(&crash, Crash::Before(ring) if path.contains(ring.as_str()));
+        if refused {
+            return Box::pin(async { Err(keyhome::Error::Unavailable("the pass crashed".into())) });
+        }
+        Box::pin(async move {
+            let tag = self.inner.put(path, bytes, condition).await?;
+            if self.last && matches!(&crash, Crash::After(ring) if path.contains(ring.as_str())) {
+                self.crashed.store(true, Ordering::SeqCst);
+            }
+            Ok(tag)
+        })
+    }
+}
+
+/// A cell whose key home crashes where the returned [`Crash`] says, and a way to recover it.
+async fn crashing_cell() -> (Cell, Arc<std::sync::Mutex<Crash>>, Arc<std::sync::atomic::AtomicBool>) {
+    let crash = Arc::new(std::sync::Mutex::new(Crash::Never));
+    let crashed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let bucket = |name: &str| -> Arc<dyn keyhome::KeyBucket> {
+        Arc::new(CrashingBucket {
+            inner: keyhome::MemoryKeyBucket::new(name), crash: Arc::clone(&crash), crashed: Arc::clone(&crashed), last: name == "secondary",
+        })
+    };
+    let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let lineages = Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms));
+    (Cell::with_keyrings(Arc::new(UnitKeyrings::new(lineages))), crash, crashed)
+}
+
+/// Three rows flushed into one file and the first erased: the cell's reader, and that file's data object.
+async fn erased_from_a_small_file(cell: &Cell) -> (MultiDatabase, Stored) {
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_many(1, 1..=3)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let data = published_data(&writer).await.remove(0);
+    cell.at(2_000);
+    writer.transact(&erase(2, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    (writer, data)
+}
+
+fn ring_name(object: &Stored) -> String {
+    object.seal.ring().keyring.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[tokio::test]
+async fn a_pass_that_crashes_after_publishing_its_patch_and_before_its_swap_leaves_every_page_open_and_a_rerun_completes() {
+    let (cell, crash, _) = crashing_cell().await;
+    let (_writer, data) = erased_from_a_small_file(&cell).await;
+    *crash.lock().unwrap() = Crash::Before(ring_name(&data));
+
+    cell.storage.run_erasures(DATABASE).await.expect_err("the swap on the original's keyring does not land");
+    assert!(opening_pages(&cell, &data).await.iter().all(|opens| *opens), "no page is punctured without its swap");
+    assert!(cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap().is_empty(),
+        "and no successor is named without its puncture");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read from the original");
+
+    *crash.lock().unwrap() = Crash::Never;
+    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert!(opening_pages(&cell, &data).await.iter().all(|opens| !*opens), "the rerun punctured the original");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read through the successor");
+}
+
+#[tokio::test]
+async fn a_pass_that_crashes_after_its_swap_leaves_no_page_without_its_successor_and_a_rerun_completes() {
+    let (cell, crash, crashed) = crashing_cell().await;
+    let (_writer, data) = erased_from_a_small_file(&cell).await;
+    *crash.lock().unwrap() = Crash::After(ring_name(&data));
+
+    cell.storage.run_erasures(DATABASE).await.expect_err("the pass stops once its swap has landed");
+    assert!(crashed.load(Ordering::SeqCst), "the swap on the original's keyring landed");
+    assert!(opening_pages(&cell, &data).await.iter().all(|opens| !*opens), "the swap punctured the original");
+    assert!(!cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap().is_empty(),
+        "in the same swap that named its successor");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the kept rows read through the successor");
+
+    *crash.lock().unwrap() = Crash::Never;
+    crashed.store(false, Ordering::SeqCst);
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert_eq!(audit, crate::domain::EraseAudit::default(), "nothing erased reads after the rerun");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2);
 }

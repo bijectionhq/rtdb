@@ -52,6 +52,34 @@ fn patch_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey> {
     Ok(ObjectKey::new(format!("data/{domain}/patches/{}/{position:016x}-{}", issuer.simple(), Uuid::new_v4().simple()))?)
 }
 
+/// A patch written and its keyring published: the only source of a [`Successor`] naming it, so a keyring swap that
+/// punctures what the patch replaces cannot be built before the patch is durable.
+pub(crate) struct PublishedPatch {
+    key: ObjectKey,
+    scope: [u8; 16],
+    segment: u64,
+}
+
+impl PublishedPatch {
+    async fn publish(sealing: &dyn ObjectStore, keys: &PublicationKeys, key: ObjectKey, patch: &Patch, scope: Uuid, segment: u64) -> Result<Self> {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(patch, &mut bytes).map_err(corrupt)?;
+        sealing.put(&key, Bytes::from(bytes)).await?;
+        keys.publish().await?;
+        Ok(Self { key, scope: *scope.as_bytes(), segment })
+    }
+
+    /// A patch at `key` taken as published, for a test of the keyring edits alone.
+    #[cfg(test)]
+    pub(crate) fn assumed(key: ObjectKey, scope: Uuid, segment: u64) -> Self {
+        Self { key, scope: *scope.as_bytes(), segment }
+    }
+
+    fn successor(&self, entry: u32) -> Successor {
+        Successor { patch: self.key.as_str().to_owned(), page: entry, scope: self.scope, segment: self.segment }
+    }
+}
+
 /// The issuer and ledger position of the erase whose patch is `patch`.
 pub(crate) fn condemned_by(patch: &str) -> Option<(Uuid, u64)> {
     let (_, rest) = patch.split_once("/patches/")?;
@@ -98,11 +126,13 @@ fn sealed_objects(file: &publication::File) -> Result<Vec<(ObjectKey, ObjectName
 /// The keyring edits that retire `old`, a file `successor` replaces whole: the successor on its data object's first
 /// page, and a whole puncture of every object in `old`'s own object table that no root in `outside` reaches, whatever
 /// the locators reached of it.
-pub(crate) fn replaced_erasures(old: &publication::File, successor: &Successor, outside: &BTreeSet<ObjectKey>) -> Result<Vec<ObjectErasure>> {
+pub(crate) fn replaced_erasures(
+    old: &publication::File, patch: &PublishedPatch, entry: u32, outside: &BTreeSet<ObjectKey>,
+) -> Result<Vec<ObjectErasure>> {
     let (data, _, _) = data_object(old)?.ok_or_else(|| corrupt("a replaced file without a sealed data object"))?;
     let mut edits = Vec::new();
     for (object, _, seal) in sealed_objects(old)? {
-        let successors = if object == data { vec![(0, successor.clone())] } else { Vec::new() };
+        let successors = if object == data { vec![(0, patch.successor(entry))] } else { Vec::new() };
         // Reachability decides, not who wrote the object: no root outside the subtree reaches it.
         let puncture = if outside.contains(&object) { Puncture::Keep } else { Puncture::Whole };
         if successors.is_empty() && puncture == Puncture::Keep { continue; }
@@ -907,15 +937,11 @@ impl DomainStorage {
                 keys.publish().await?;
                 continue;
             }
-            let patch = patch_key(self.domain.as_str(), issuer, erased.position)?;
-            let mut bytes = Vec::new();
-            ciborium::into_writer(&Patch { files }, &mut bytes).map_err(corrupt)?;
-            sealing.put(&patch, Bytes::from(bytes)).await?;
-            keys.publish().await?;
+            let key = patch_key(self.domain.as_str(), issuer, erased.position)?;
+            // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered tenure stands in for it.
+            let patch = PublishedPatch::publish(sealing.as_ref(), &keys, key, &Patch { files }, issuer, tenure).await?;
             for (old, entry) in replaced {
-                let successor = Successor { patch: patch.as_str().to_owned(), page: entry, scope: *issuer.as_bytes(), segment: tenure };
-                // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered tenure stands in for it.
-                for edit in replaced_erasures(&old, &successor, &outside)? {
+                for edit in replaced_erasures(&old, &patch, entry, &outside)? {
                     outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
                     edits.entry(edit.seal.ring()).or_default().push(edit);
                 }
