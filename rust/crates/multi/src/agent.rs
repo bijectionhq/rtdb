@@ -667,13 +667,15 @@ impl Agent {
         match self.databases.dispose(ended).await {
             Ok(()) => {}
             // Only the disposal waits; the erase's other obligations run on their own timers.
-            Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION => return Ok(Some(now_ms() + 30_000)),
+            Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => {
+                return Ok(Some(now_ms() + 30_000));
+            }
             Err(error) => return Err(error),
         }
         match Reclamation::over(&self.databases.storage()).collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
-            Err(error) if error.code == "rtdb/not-disposed" => Ok(Some(now_ms() + 30_000)),
+            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => Ok(Some(now_ms() + 30_000)),
             Err(error) => Err(error),
         }
     }

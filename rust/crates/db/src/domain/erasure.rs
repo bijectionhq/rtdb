@@ -357,6 +357,9 @@ pub enum ErasureIncident {
     /// A pass that still owed the erase at `position` of `issuer` failed with `code` within [`DEADLINE_MARGIN`] of
     /// `erase_by`, for any reason but a lost swap or another incident.
     PassFailedNearDeadline { issuer: Uuid, position: u64, erase_by: Timestamp, code: String },
+    /// The disposal of `database` is still deferred within [`DEADLINE_MARGIN`] of `deadline`, by which its fork family
+    /// owes the destroy of `origin`'s custody key for `group`, which no pass has executed yet.
+    DisposalAwaitsDestroy { database: Uuid, origin: Uuid, group: [u8; 16], deadline: Timestamp },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -364,8 +367,12 @@ pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
 /// Retryable: a disposal waits for the disposed database's resolution of a predicate erase whose scope names it.
 pub const DISPOSAL_AWAITS_RESOLUTION: &str = "rtdb.multi/disposal-awaits-resolution";
 
+/// Retryable: a disposal deletes nothing while the disposed database's fork family owes a custody key destroy.
+pub const DISPOSAL_AWAITS_DESTROY: &str = "rtdb.multi/disposal-awaits-destroy";
+
 /// How long before an erase's deadline work still owed to it raises an incident: a disposal waiting for its
-/// resolution, [`ErasureIncident::DisposalUnresolved`], or a pass that fails,
+/// resolution, [`ErasureIncident::DisposalUnresolved`], or an owed custody key destroy,
+/// [`ErasureIncident::DisposalAwaitsDestroy`], or a pass that fails,
 /// [`ErasureIncident::PassContended`] and [`ErasureIncident::PassFailedNearDeadline`].
 pub const DEADLINE_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -414,6 +421,11 @@ impl ErasureIncident {
                 tracing::error!(metric = erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, %issuer, position, erase_by = erase_by.0, %code,
                     "An erase pass within the margin of its deadline failed before completing the erase");
             }
+            Self::DisposalAwaitsDestroy { database, origin, group, deadline } => {
+                erasure_incidents::record_disposal_awaits_destroy();
+                tracing::error!(metric = erasure_incidents::DISPOSAL_AWAITS_DESTROY_TOTAL, %database, %origin, ?group, deadline = deadline.0,
+                    "A disposal deferred while its fork family owes a custody key destroy is within the margin of the destroy's deadline");
+            }
         }
     }
 
@@ -431,7 +443,7 @@ fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectK
 
 /// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a fresh keeper witness. Unwitnessed, it
 /// cannot tell it is clear of the margin, so it pages rather than wait silently.
-async fn within_margin(storage: &super::DomainStorage, erase_by: Timestamp) -> bool {
+pub(super) async fn within_margin(storage: &super::DomainStorage, erase_by: Timestamp) -> bool {
     let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
     let paging_from = Timestamp(erase_by.0.saturating_sub(margin));
     match storage.collection_witnesses.as_ref().or(storage.time_witnesses.as_ref()) {

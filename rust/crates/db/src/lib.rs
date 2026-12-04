@@ -13,7 +13,7 @@ pub use domain::{
 };
 pub use domain::collection::{Audit, ByReachability, Collected, DisposalProgress, Reclamation};
 pub use domain::collector::Collector;
-pub use domain::erasure::DISPOSAL_AWAITS_RESOLUTION;
+pub use domain::erasure::{DISPOSAL_AWAITS_DESTROY, DISPOSAL_AWAITS_RESOLUTION};
 pub use log_ended::{EndWitness, LogEnded, NOT_ENDED};
 pub use terminal::{TerminalMode, TerminalReply, seal_terminal};
 pub use multi::{

@@ -146,6 +146,36 @@ impl<'a> Reclamation<'a> {
         }
     }
 
+    /// Executes what `db_id`'s fork family owes that it can, as [`Self::discharge_custody_destroys`] does, then refuses
+    /// [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while any destroy is still owed: until then
+    /// the disposal deletes nothing, so the revocation that explains a destroyed key, the manifests and the birth records
+    /// its family's lineage key is found through all outlive the destroy.
+    async fn discharge_before_disposal(&self, db_id: Uuid) -> Result<()> {
+        match super::lineage_secrets::lineage_of(self.storage.store.as_ref(), db_id).await {
+            Ok(lineage) => {
+                self.discharge_family_destroys(lineage).await?;
+                self.refuse_while_owed(db_id, lineage).await
+            }
+            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Refuses [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while the fork family `lineage`
+    /// owes a destroy, raising [`super::erasure::ErasureIncident::DisposalAwaitsDestroy`] once the earliest owed
+    /// deadline is within [`DEADLINE_MARGIN`](super::erasure::DEADLINE_MARGIN).
+    async fn refuse_while_owed(&self, database: Uuid, lineage: Uuid) -> Result<()> {
+        let owed = super::custody_due::owed(self.storage.store.as_ref(), lineage).await?;
+        let Some(due) = owed.iter().min_by_key(|owed| owed.deadline) else { return Ok(()) };
+        if super::erasure::within_margin(self.storage, due.deadline).await {
+            super::erasure::ErasureIncident::DisposalAwaitsDestroy {
+                database, origin: due.destroy.origin, group: due.destroy.group, deadline: due.deadline,
+            }.raise();
+        }
+        Err(Anomaly::new(rtdb_types::AnomalyCategory::Busy, super::erasure::DISPOSAL_AWAITS_DESTROY, format!(
+            "{database} is not disposed while its fork family owes {} custody key destroys, the first due by {}", owed.len(), due.deadline.0)))
+    }
+
     async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<super::custody_due::OwedDestroy>> {
         let store = self.storage.store.as_ref();
         let mut masked = std::collections::BTreeMap::<Uuid, super::erase_ledger::MaskedThrough>::new();
@@ -622,7 +652,7 @@ impl Reclamation<'_> {
 
     async fn dispose_pass(&self, db_id: Uuid) -> Result<(Collected, DisposalProgress)> {
         let store = self.storage.store.as_ref();
-        self.discharge_custody_destroys(db_id).await?;
+        self.discharge_before_disposal(db_id).await?;
         self.seal_disposal(db_id).await?;
         self.finish_disposal(db_id).await?;
         let mut family = Family::of(self, db_id).await?;
@@ -817,15 +847,14 @@ impl Reclamation<'_> {
         loop {
             let lineage = super::lineage::lineage(store, ended).await?;
             if !lineage.children.is_empty() { return Ok(()); }
+            // The founder goes last, once every member below it has gone with its birth record: its family is over.
+            if lineage.parent().is_none() {
+                self.discharge_family_destroys(ended).await?;
+                self.refuse_while_owed(db_id, ended).await?;
+            }
             super::lineage::remove(store, ended).await?;
             super::lineage_secrets::forget_birth(store, ended).await?;
-            // The founder goes last, once every member below it has gone with its birth record: its family is over.
             let Some(parent) = lineage.parent() else {
-                self.discharge_family_destroys(ended).await?;
-                if !super::custody_due::owed(store, ended).await?.is_empty() {
-                    return Err(Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb/custody-destroy-owed",
-                        "The fork family still owes a custody key destroy its masking marks do not name yet; its lineage key stays"));
-                }
                 return self.storage.families.destroy(ended).await;
             };
             super::lineage::forget_child(store, parent, ended).await?;

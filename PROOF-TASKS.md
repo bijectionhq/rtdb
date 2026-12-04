@@ -36,7 +36,7 @@ No prover runs until the final pass: a written task names its checker command in
 - files: `collection/custody-due` record writer and executor, `erase_ledger::MaskedThrough`, the key-home destroy (`538d2899b2`, `adee66a136`, `2dab06fb12`)
 - obligation: no disposal removes a lineage's domain while an unexecuted custody-due record remains; a destroy executes only once its revocation is durable and the origin's masking mark covers it; hence no reader meets a destroyed key before a revocation explains it, and a missing key with no revocation or erase still Faults.
 - maps-to: `dev/doc/gc.allium` `OwedDestroysOutliveNoLineage`; the missing-key law (`explain_missing_key`, 161289a7b1)
-- mutation-controls: destroy before the mark advances; disposal ignoring a due record; revocation acked before the due record is written.
+- mutation-controls: destroy before the mark advances; disposal ignoring a due record; revocation acked before the due record is written; delete-before-check: a disposal pass that sweeps, or removes a manifest or birth record, before its owed-destroy check (`discharge_before_disposal` moved after `sweep_disposed`, or `forget_ended`'s founder check moved after `forget_birth`); a disposal that proceeds after `discharge_family_destroys` skips an uncovered destroy; a deferral that raises `DisposalAwaitsDestroy` clear of the margin, or never raises it — each must fail.
 
 ## P5 TypedRange ordering
 - status: written 6c550c63bb

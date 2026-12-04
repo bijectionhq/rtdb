@@ -2805,6 +2805,69 @@ async fn a_key_destroy_whose_revocation_no_masking_mark_names_yet_is_deferred_an
     assert_eq!(owed_destroys(&cell).await.len(), 1, "the destroy stays owed until the mark names its revocation");
 }
 
+/// An ended founder whose family owes the destroy of group `[6; 16]` at a revocation no masking mark will name, due by
+/// `deadline`, with its log's end.
+async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, crate::LogEnded, crate::domain::custody_due::OwedDestroy) {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "kept")).await.unwrap();
+    drop(writer);
+    cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, deadline).await.unwrap();
+    let lineage = crate::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let ended = cell.end(DATABASE).await;
+    (cell, ended, crate::domain::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
+}
+
+async fn stored_keys(cell: &Cell) -> std::collections::BTreeSet<rtdb_storage::ObjectKey> {
+    rtdb_storage::ObjectStore::list(cell.store.as_ref(), None).await.unwrap().into_iter().map(|object| object.key).collect()
+}
+
+#[tokio::test]
+async fn a_disposal_whose_family_owes_a_destroy_deletes_nothing_and_defers() {
+    let (cell, ended, _) = an_ended_founder_owing_a_stuck_destroy(Timestamp(i64::MAX)).await;
+    let before = stored_keys(&cell).await;
+    let refused = Collector::over(&cell.storage).dispose(ended).await.unwrap_err();
+    assert_eq!((refused.code.as_str(), refused.category), (crate::DISPOSAL_AWAITS_DESTROY, rtdb_types::AnomalyCategory::Busy));
+    let refused = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap_err();
+    assert_eq!(refused.code, crate::DISPOSAL_AWAITS_DESTROY);
+    let after = stored_keys(&cell).await;
+    assert!(before.is_subset(&after), "nothing was deleted: {:?}", before.difference(&after).collect::<Vec<_>>());
+    crate::lineage_of(cell.store.as_ref(), DATABASE).await.expect("the birth record that finds the lineage key stays");
+    assert_eq!(owed_destroys(&cell).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_disposal_deferred_on_an_owed_destroy_raises_an_incident_within_the_margin_of_its_deadline() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let deadline = Timestamp(1_000_000_000_000_000);
+    let (cell, ended, _) = an_ended_founder_owing_a_stuck_destroy(deadline).await;
+    let margin = i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
+    let paging_from = deadline.0 - margin;
+
+    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
+    let before = erasure_incidents::disposal_awaits_destroy();
+    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::DISPOSAL_AWAITS_DESTROY);
+    assert_eq!(erasure_incidents::disposal_awaits_destroy(), before, "a deferral clear of the margin waits without paging");
+    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::DISPOSAL_AWAITS_DESTROY);
+    assert!(erasure_incidents::disposal_awaits_destroy() > before, "a deferral within the margin of the deadline pages");
+}
+
+#[tokio::test]
+async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_discharged() {
+    let (cell, ended, stuck) = an_ended_founder_owing_a_stuck_destroy(Timestamp(i64::MAX)).await;
+    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::DISPOSAL_AWAITS_DESTROY);
+    crate::domain::custody_due::discharged(cell.store.as_ref(), stuck).await.unwrap();
+    let mut progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
+    for _ in 0..8 {
+        if progress == crate::DisposalProgress::Gone { break; }
+        progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
+    }
+    assert_eq!(progress, crate::DisposalProgress::Gone);
+    assert_eq!(crate::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
+}
+
 async fn owed_destroys(cell: &Cell) -> Vec<rtdb_storage::StoredObject> {
     rtdb_storage::ObjectStore::list(cell.store.as_ref(), Some(&rtdb_storage::ObjectKey::new("collection/custody-due").unwrap())).await.unwrap()
 }
