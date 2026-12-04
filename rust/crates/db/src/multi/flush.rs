@@ -367,7 +367,9 @@ impl MultiDatabase {
         for issuer in chain {
             for erase in crate::domain::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
                 self.append_control(tenure, Record::Punctured { issuer, erase }).await?;
-                crate::domain::erase_ledger::record_logged_puncture(store.as_ref(), &domain, issuer, erase, database).await?;
+                let publication = self.publications().publication();
+                crate::domain::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
+                publication.keys.publish().await?;
             }
         }
         Ok(())

@@ -163,9 +163,11 @@ impl MultiDatabase {
     /// Records the digest of `selector` over `table` under the erase's `key`, refusing `rtdb/idempotency-key` where the
     /// key already records another: its receipt, or the erase still in flight under it, is another request's.
     async fn record_selector(&self, key: &[u8], table: &TableRef, selector: &EraseSelector) -> Result<()> {
+        let publication = self.publications().publication();
         crate::domain::erase_ledger::claim_selector(
-            self.store.as_ref(), &self.options.domain, self.options.database, key, selector_digest(table, selector),
-        ).await
+            publication.store.as_ref(), &self.options.domain, self.options.database, key, selector_digest(table, selector),
+        ).await?;
+        Ok(publication.keys.publish().await?)
     }
 
     /// The receipt recorded under `key`, or `None` while none is.

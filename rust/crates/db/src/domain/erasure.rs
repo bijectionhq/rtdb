@@ -582,7 +582,11 @@ impl DomainStorage {
         let tenure = super::registered_tenure(self.store.as_ref(), issuer).await?;
         let members = self.members(issuer).await?;
         let Some(own) = members.iter().find(|member| member.database == issuer) else { return Ok(outcomes) };
-        if own.catalog.fold_meta()?.is_none() { return Ok(outcomes) }
+        let Some(own_meta) = own.catalog.fold_meta()? else { return Ok(outcomes) };
+        // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), own_meta.lineage()));
+        let marking = self.units.sealing(Arc::clone(&marks),
+            super::tags::EraseUploads::new(Arc::clone(&self.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = super::loss_links(self.store.as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
@@ -591,10 +595,13 @@ impl DomainStorage {
             let covered = erase_ledger::covered(self.store.as_ref(), &domain, issuer, position).await?;
             let (entry, subjects) = erase_ledger::subjects(self.store.as_ref(), &domain, issuer, position).await?;
             let clean = erase_ledger::audited(self.store.as_ref(), &domain, issuer, position).await?;
-            let record = AuditRecord { store: Arc::clone(&self.store), domain: &domain, issuer, position };
+            let record = AuditRecord { store: Arc::clone(&marking), domain: &domain, issuer, position };
             let mut content = self.content_audit(&subjects, clean, Some(record));
             let erased = Erased { issuer, position, subjects: &subjects };
             let mut outcome = self.erase(&erased, &family, tenure, &members, &covered, entry.erase_by, &mut content).await?;
+            if outcome.punctured > 0 {
+                erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
+            }
             if let Some(landed) = outcome.late {
                 let incident = ErasureIncident::PunctureLate { issuer, position, erase_by: entry.erase_by, landed };
                 incident.raise();
@@ -613,9 +620,10 @@ impl DomainStorage {
             }
             if outcome.audit.as_ref().is_none_or(EraseAudit::passed) {
                 for member in members.iter().filter(|member| outcome.reached.contains(&member.database)) {
-                    erase_ledger::record_covered(self.store.as_ref(), &domain, issuer, position, member.database, member.through).await?;
+                    erase_ledger::record_covered(marking.as_ref(), &domain, issuer, position, member.database, member.through).await?;
                 }
             }
+            marks.publish().await?;
             outcomes.insert(position, outcome);
         }
         // The timer that ran this pass stays armed, and coverage was not recorded, so the next pass walks them again.
@@ -910,9 +918,6 @@ impl DomainStorage {
             self.units.keys().erase(ring, &edits).await?;
         }
         uploads.name_all().await?;
-        if outcome.punctured > 0 {
-            erase_ledger::record_punctured(self.store.as_ref(), self.domain.as_str(), issuer, erased.position).await?;
-        }
         let now = (self.options.clock)();
         let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
         if outcome.punctured > 0 && now > deadline {
