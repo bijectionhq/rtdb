@@ -15,7 +15,7 @@ aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
 gcs = ["hosted", "dep:rtdb-gcs"]
 checkpoint-bench = ["rtdb-session/checkpoint-bench", "rtdb-metrics/checkpoint-bench", "rtdb-store-fs?/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
-multi = ["dep:rtdb-store-fs", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "serde_json/arbitrary_precision"]
+multi = ["dep:rtdb-store-fs", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-identity", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka-connect = ["multi", "dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 s3 = ["dep:rtdb-s3", "rtdb-keys/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
@@ -63,7 +63,7 @@ rtdb-kafka = { workspace = true, optional = true }
 rtdb-kafka-connect = { workspace = true, optional = true }
 rtdb-pg-source = { workspace = true, optional = true }
 rtdb-writer = { path = "../writer", optional = true }
-rtdb-erasure.workspace = true
+rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
 rtdb-search.workspace = true
 tempfile.workspace = true

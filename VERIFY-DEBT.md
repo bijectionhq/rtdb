@@ -1530,3 +1530,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - H6 parked provenance, terminal recovery and keeper quorum: run `python3 verification/rtdb/shell_gate.py seal-evidence && (cd verification/rtdb && python3 -m unittest shell_gate.ShellTests.test_terminal_fence_is_kept_from_the_parked_register && lake build RTDB.Serve.SealEvidence) && (cd rust && cargo test --locked -p rtdb-cell --lib lifecycle::terminal::order)`.
 - `tidy(node): drop the unused reclaim test dependency` (wire-observe). Built: no. Run `cargo check --locked -p rtdb-node --tests`.
+
+- `build(host): enable erasure with Multi assembly` (wire-observe). Built: no. Run `cargo check --locked -p rtdb-host --no-default-features` and `cargo check --locked -p rtdb-host --features hosted --tests`.
