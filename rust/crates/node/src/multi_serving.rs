@@ -1184,6 +1184,13 @@ impl Adapter for MultiServing {
     async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
         self.serve(async { self.database.lock().await.seat_lifecycle().adapter_handoff(from_epoch).await }).await
     }
+
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_db::TipSeal>> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async { self.database.lock().await.write_view().tip_seal().await })
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
 }
 
 #[async_trait]

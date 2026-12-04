@@ -72,6 +72,7 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             batch_digest: Bytes::copy_from_slice(&batch_digest),
+            sealed: None,
         }),
         tx::Recorded::Refused { head, cause } => SubmitResult::RecordedRefusal {
             cut: cut(database, head),

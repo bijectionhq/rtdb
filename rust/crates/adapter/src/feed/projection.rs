@@ -113,6 +113,7 @@ impl FeedPage<'_, FeedValue<'_>> {
             groups,
             admitted_through: basis.cut,
             through: Some(through),
+            sealed: None,
         };
         Ok((page, rows.finish()?))
     }

@@ -509,6 +509,10 @@ pub trait Adapter: Send + Sync {
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
     async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff>;
+
+    /// The writer's seal of its committed tip, with its segment's genesis; `None` where this node does not write the
+    /// database.
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_db::TipSeal>>;
 }
 
 /// Store appends decided before a deadline that the log's cell limits let a witness bound.

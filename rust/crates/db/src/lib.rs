@@ -33,7 +33,7 @@ pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, E
 pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::flush::{FlushRead, FlushWriter};
 pub use multi::pipeline::{WriteView, Writes};
-pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
+pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter, TipSeal};
 pub use multi::ingest::{
     IngestBatch, IngestPort, IngestRow, Ingested, SourceCredentials, SourceDriver, SourceFactories, SourceFactory, SourceSecret, SourceStart,
     SourceWrite,

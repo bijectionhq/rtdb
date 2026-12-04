@@ -160,6 +160,72 @@ message Applied {
   bool took_alternative = 2;
   // SHA-256 of the committed frame bytes at cut.position.
   bytes batch_digest = 3;
+  // The writer's seal of its committed tip when it replied, whose last is at
+  // or above cut.position: a seal a custody consequence can anchor to. Absent
+  // when the writer could not seal its tip. A submit exchange carries each
+  // segment's genesis once, on the first reply sealed in it.
+  SealEvidence sealed = 4;
+}
+
+// The segment writer's own signed word on the history through one batch end,
+// with the segment genesis that names its key. Logkeeper's keepers do not
+// certify it and RTDB adds no signature: the writer signs it, and two seals
+// that cannot lie on one history are the writer's proof of equivocation.
+//
+// The bytes are Logkeeper's canonical encodings, decoded with
+// logkeeper_contract: genesis with SegmentGenesis::decode, seal with
+// BatchSeal::decode. A seal binds segment ‖ last ‖ previous ‖ chain ‖ commit:
+// chain is the segment's ciphertext chain digest at the batch's last position,
+// previous the chain digest at the end of the batch before it, which is
+// chain_base(segment) for the segment's first batch, and commit the writer's
+// commit index when it signed.
+//
+// To verify one seal:
+//   1. Hold the segment's genesis: the one this message carries, or one an
+//      earlier reply carried for the same segment_id. Check that genesis.id()
+//      is segment_id.
+//   2. Check seal.verifies_batch(&genesis.header()): an Ed25519 signature
+//      under genesis.segment_key with SignKind::Batch.
+//   3. Check genesis.base <= seal.last. The seal a reply anchors to also has
+//      seal.last <= seal.commit: the writer signed its batch as committed. A
+//      path's seals, signed as their batches were appended, may carry a lower
+//      commit; a later seal whose commit reaches them confirms them.
+//
+// Continuity within a segment: seal B extends seal A of the same segment when
+// verified seals A = S0, S1, ..., Sk = B have S(i).previous = S(i-1).chain and
+// S(i).last > S(i-1).last. The writer signs a batch end again with a higher
+// commit (a beacon, or a seal taken later); seals with equal last and chain
+// are the same batch end, and each extends the other.
+//
+// Continuity across segments: a segment's genesis names what it continues in
+// genesis.predecessor, and its id digests that, so the successor's first
+// previous, chain_base(segment_id), binds it. For Predecessor::Segment{id,
+// base, end, chain, seal, fence}: the predecessor is the segment whose
+// genesis has that id; seal, when present, verifies under the predecessor's
+// genesis with last = end and chain = chain, and the history in the
+// predecessor extends to it; absent, the predecessor holds no batch, end is
+// base - 1 and chain is chain_base(id). fence is the keepers' quorum
+// certificate that the predecessor stopped at end, which a client that
+// relies on the writer's signatures alone need not check. For
+// Predecessor::Checkpoint or Root the history below base is a root, and its
+// through and chain are those of the parked head the segment woke from.
+//
+// Equivocation: two verified seals of one segment with equal last and
+// different chains, or with equal previous and different chains, cannot both
+// lie on one history, and the pair is the writer's own proof that it
+// equivocated. A history rolled back and rewritten shows as such a pair where
+// the two seal paths from the segment's first batch part. A seal of a
+// predecessor segment whose last is above its successor's predecessor end, and
+// at or below its commit, contradicts the roll.
+message SealEvidence {
+  // 16 bytes: the segment id, SegmentGenesis::id.
+  bytes segment_id = 1;
+  // SegmentGenesis::bytes, or empty when the exchange already carried the
+  // genesis of segment_id.
+  bytes genesis = 2;
+  // BatchSeal::put. Empty while the segment holds no batch: genesis.predecessor
+  // then carries the evidence of the history below genesis.base.
+  bytes seal = 3;
 }
 
 message Validated {
@@ -218,6 +284,10 @@ message ReadCutEvidence {
     Record record = 1;
     Empty genesis = 2;
   }
+  // The writer's seal of its committed tip when the read was answered, whose
+  // last is at or above the cut's position, with its segment's genesis.
+  // Present when the serving node writes the database and has sealed its tip.
+  SealEvidence sealed = 3;
 }
 
 message RowOrigin {
@@ -326,6 +396,8 @@ message ChangesRequest {
   // Maximum selected batch groups. Zero selects the server default.
   uint32 limit_groups = 7;
   Table table = 8;
+  // Require the writer's seal of its tip with each page (ChangePage.sealed).
+  bool require_seal_evidence = 9;
 }
 
 message Touch {
@@ -356,6 +428,10 @@ message ChangePage {
   // Admission basis used for projection and erasure checks.
   // The inspected through position may stop earlier.
   uint64 admitted_through = 5;
+  // With require_seal_evidence: the writer's seal of its committed tip when the
+  // page was answered, whose last is at or above through.position. Absent when
+  // the serving node could not seal it.
+  SealEvidence sealed = 6;
 }
 
 message ChangesReply {

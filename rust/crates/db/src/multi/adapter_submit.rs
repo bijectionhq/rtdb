@@ -4,6 +4,7 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
+use logkeeper_contract::{BatchSeal, SegmentGenesis};
 use rtdb_index::head::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
@@ -34,6 +35,14 @@ pub struct AdapterHandoff {
     pub version: u64,
     /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
     pub last_writer: [u8; 32],
+}
+
+/// The writer's own evidence of its committed tip: the genesis of the segment it writes, and its seal of the tip, or none
+/// while it has appended nothing to that segment, whose genesis then names the history below it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TipSeal {
+    pub genesis: SegmentGenesis,
+    pub seal: Option<BatchSeal>,
 }
 
 fn fenced(current: Option<u64>) -> Anomaly {
@@ -114,6 +123,20 @@ impl WriteView<'_> {
             return Ok(batch_digest);
         }
         Ok(rtdb_fold::digest::stored_frame_digest(&bytes))
+    }
+
+    /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
+    /// database whose writer this node does not hold.
+    pub async fn tip_seal(&self) -> Result<Option<TipSeal>> {
+        let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
+        let genesis = seat.segment().genesis;
+        let head = self.database.state().head;
+        if head < genesis.base {
+            return Ok(Some(TipSeal { genesis, seal: None }));
+        }
+        let seal = seat.writer.committed_seal(head).await
+            .map_err(|error| rtdb_log::db_log::db_log_error(rtdb_log::db_log::log_error(error)))?;
+        Ok(Some(TipSeal { genesis, seal: Some(seal) }))
     }
 
     fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {

@@ -298,3 +298,18 @@ async fn a_cut_names_the_digest_of_the_frame_committed_at_it() {
     let beyond = writer.write_view().adapter_frame_digest(second.basis.position() + 1).await;
     assert_eq!(beyond.unwrap_err().code, "rtdb.adapter/frame-unavailable");
 }
+
+#[tokio::test]
+async fn the_writers_tip_seal_verifies_under_its_segment_and_covers_its_last_commit() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let applied = submit(&mut writer, epoch, write).await;
+    let tip = writer.write_view().tip_seal().await.unwrap().expect("the writer holds its seat");
+    let seal = tip.seal.expect("the writer appended to its segment");
+    assert!(seal.verifies_batch(&tip.genesis.header()), "signed by the segment's writer key");
+    assert!(seal.last.0 >= applied.basis.position() && seal.commit >= seal.last, "a committed batch end at or above the cut");
+    let again = writer.write_view().tip_seal().await.unwrap().unwrap().seal.unwrap();
+    assert_eq!((again.last, again.chain, again.previous), (seal.last, seal.chain, seal.previous), "the same tip, sealed again");
+}

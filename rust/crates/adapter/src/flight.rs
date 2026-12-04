@@ -459,6 +459,7 @@ fn submit_frames(
     try_stream! {
         let options = IpcWriteOptions::default();
         let mut requests = Box::pin(requests);
+        let mut carried_genesis: Option<Bytes> = None;
         yield SchemaAsIpc::new(&SCHEMA, &options).into();
         while let Some(frame) = requests.next().await {
             let (request, rows) = decode_frame::<proto::SubmitRequest>(frame?)?;
@@ -474,8 +475,14 @@ fn submit_frames(
                 Err(reason) => Err(reason.clone()),
             };
             let outcome = match resolved {
-                Ok(SubmitResult::Applied(applied)) => {
+                Ok(SubmitResult::Applied(mut applied)) => {
                     validate::applied(&applied, &database, requested)?;
+                    if let Some(sealed) = applied.sealed.as_mut() {
+                        match carried_genesis.as_ref() == Some(&sealed.segment_id) {
+                            true => sealed.genesis = Bytes::new(),
+                            false => carried_genesis = Some(sealed.segment_id.clone()),
+                        }
+                    }
                     Outcome::Applied(applied)
                 }
                 Ok(SubmitResult::Validated(mut validated)) => {

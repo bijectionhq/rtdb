@@ -98,7 +98,10 @@ impl AdapterRoute for NodeRead {
             selected.extend(page.rows);
         }
         let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        let evidence = request.require_cut_evidence.then(|| cut_evidence(read.frame_digest));
+        let evidence = match request.require_cut_evidence {
+            true => Some(cut_evidence(read.frame_digest, tip_evidence(&call).await)),
+            false => None,
+        };
         let origins = match request.require_row_origins {
             true => selected.iter().map(|(_, _, origin)| proto::RowOrigin {
                 database_id: origin.database.map(|database| bytes::Bytes::copy_from_slice(&database)),
@@ -182,14 +185,24 @@ fn read_rows(rows: &[AdapterRow], keys_only: bool) -> Result<Rows, arrow_schema:
     Rows::new(batch).ok_or_else(|| arrow_schema::ArrowError::SchemaError("not the adapter row schema".into()))
 }
 
-/// The frame identity of a cut: its frame's digest, or genesis at position zero.
-fn cut_evidence(frame_digest: Option<[u8; 32]>) -> proto::ReadCutEvidence {
+/// The frame identity of a cut: its frame's digest, or genesis at position zero, with the writer's seal of a tip at or
+/// above it.
+fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEvidence>) -> proto::ReadCutEvidence {
     use proto::read_cut_evidence::{Anchor, Record};
     let anchor = match frame_digest {
         Some(digest) => Anchor::Record(Record { frame_digest: bytes::Bytes::copy_from_slice(&digest) }),
         None => Anchor::Genesis(proto::Empty {}),
     };
-    proto::ReadCutEvidence { anchor: Some(anchor) }
+    proto::ReadCutEvidence { anchor: Some(anchor), sealed }
+}
+
+/// The writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above
+/// that cut. None where the attachment does not write the database or could not seal its tip: the evidence is the
+/// writer's to give, and its absence refuses nothing.
+async fn tip_evidence(call: &AdapterCall) -> Option<proto::SealEvidence> {
+    let adapter = call.database.serving_driver().adapter()?;
+    let tip = adapter.adapter_tip_seal(&call.cancellation).await.ok()??;
+    Some(rtdb_adapter::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref()))
 }
 
 /// The adapter's erase action on an admitted database route.
@@ -257,7 +270,7 @@ impl AdapterEraseRoute for NodeErase {
             erase_by_micros: erased.erase_by.0,
             resolved: erased.resolved,
             unmatched: erased.unmatched.into_iter().map(unmatched_key).collect(),
-            evidence: Some(cut_evidence(erased.frame_digest)),
+            evidence: Some(cut_evidence(erased.frame_digest, tip_evidence(call).await)),
             inflight_micros: u64::try_from(erased.inflight.as_micros()).unwrap_or(u64::MAX),
         })
     }
@@ -403,7 +416,10 @@ impl AdapterSubmitRoute for NodeSubmit {
         let receipt = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
             .adapter_submit(writer.epoch.0, principal, submit, &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
-        receipt_submit(writer.database, &receipt)
+        match receipt_submit(writer.database, &receipt)? {
+            SubmitResult::Applied(applied) => Ok(SubmitResult::Applied(proto::Applied { sealed: tip_evidence(call).await, ..applied })),
+            answered => Ok(answered),
+        }
     }
 }
 
@@ -564,7 +580,10 @@ impl AdapterChangesRoute for NodeChanges {
         let inspected = page.inspected_through();
         let time = times.get(&inspected).ok_or_else(incomplete)?;
         let cut = proto::Cut { database_id: database.to_wire(), position: inspected, time_micros: (inspected > 0).then_some(time.0) };
-        let (page, rows) = page.into_wire(table, cut)?;
+        let (mut page, rows) = page.into_wire(table, cut)?;
+        if request.require_seal_evidence {
+            page.sealed = tip_evidence(call).await;
+        }
         Ok(Poll::Ready(ChangeResponse::Page(page, rows)))
     }
 

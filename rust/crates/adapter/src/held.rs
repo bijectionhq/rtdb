@@ -56,6 +56,7 @@ pub fn held_cut_evidence<V>(
     };
     Ok(proto::ReadCutEvidence {
         anchor: Some(anchor),
+        sealed: None,
     })
 }
 

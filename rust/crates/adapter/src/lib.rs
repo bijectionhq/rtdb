@@ -13,6 +13,7 @@ mod flight;
 mod held;
 mod native;
 mod retention;
+pub mod seal_evidence;
 mod validate;
 
 pub use anomaly::anomaly_refusal;

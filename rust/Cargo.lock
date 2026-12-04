@@ -4984,6 +4984,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "logkeeper-contract",
  "prost",
  "prost-build",
  "protoc-bin-vendored",

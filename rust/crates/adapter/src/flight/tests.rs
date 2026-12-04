@@ -254,6 +254,7 @@ impl ChangesBackend for TestBackend {
                 seen: 7,
                 admitted_through: 7,
                 groups: vec![],
+                sealed: None,
             },
             Rows::empty(),
         )))
@@ -399,6 +400,81 @@ impl SubmitBackend for SubmitOnly {
     ) -> Outcome<SubmitResult> {
         self.backend.submit(writer, request, rows).await
     }
+}
+
+/// Applies every submission at its requested time as its position, sealed in the segment `segments` names for it.
+struct SealedSubmits {
+    segments: Vec<(logkeeper_contract::Signer, logkeeper_contract::SegmentGenesis)>,
+}
+
+impl SealedSubmits {
+    fn new(segments: usize) -> Self {
+        let segments = (0..segments).map(|index| {
+            let signer = logkeeper_contract::Signer::generate();
+            let genesis = crate::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
+            (signer, genesis)
+        }).collect();
+        Self { segments }
+    }
+}
+
+#[async_trait::async_trait]
+impl SubmitBackend for SealedSubmits {
+    fn bind_writer(&self) -> Outcome<WriterBinding> {
+        TestBackend::new().bind_writer()
+    }
+
+    async fn submit(&self, _: WriterBinding, request: proto::SubmitRequest, _: Rows) -> Outcome<SubmitResult> {
+        let time = request.requested_micros.unwrap();
+        let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
+        let chain = logkeeper_contract::chain_base(genesis.id());
+        let last = u64::try_from(time).unwrap();
+        let seal = crate::seal_evidence::tests::seal(signer, genesis, last, chain, chain, last);
+        Ok(SubmitResult::Applied(proto::Applied {
+            cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: last, time_micros: Some(time) }),
+            took_alternative: false,
+            batch_digest: Bytes::from_static(&[9; 32]),
+            sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&seal))),
+        }))
+    }
+}
+
+#[tokio::test]
+async fn a_submit_exchange_carries_each_segments_genesis_once() {
+    use proto::submit_reply::Outcome;
+
+    let mut output = submit_exchange(
+        SealedSubmits::new(2),
+        schema("rtdb.adapter.v1.submit"),
+        stream::iter([1, 2, 11].map(|time| frame(submit(time), Rows::empty()))),
+    )
+    .unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let mut carried = Vec::new();
+    while let Some(reply) = output.next().await {
+        let reply: proto::SubmitReply = decode_control(reply.unwrap()).unwrap();
+        let Some(Outcome::Applied(applied)) = reply.outcome else { panic!("every submission applies") };
+        carried.push(!applied.sealed.unwrap().genesis.is_empty());
+    }
+    assert_eq!(carried, [true, false, true], "the first reply sealed in each segment carries its genesis");
+}
+
+#[test]
+fn an_applied_receipt_sealed_below_its_cut_is_refused() {
+    let segments = SealedSubmits::new(1);
+    let (signer, genesis) = &segments.segments[0];
+    let chain = logkeeper_contract::chain_base(genesis.id());
+    let applied = |last: u64| proto::Applied {
+        cut: Some(cut(3)),
+        took_alternative: false,
+        batch_digest: Bytes::from_static(&[9; 32]),
+        sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&crate::seal_evidence::tests::seal(signer, genesis, last, chain, chain, last)))),
+    };
+    assert!(validate::applied(&applied(3), &DATABASE, Some(51)).is_ok());
+    assert!(validate::applied(&applied(2), &DATABASE, Some(51)).is_err(), "a seal of a batch end below the cut does not cover it");
+    let mut other = applied(3);
+    other.sealed.as_mut().unwrap().segment_id = Bytes::from_static(&[0; 16]);
+    assert!(validate::applied(&other, &DATABASE, Some(51)).is_err(), "the genesis digests to the segment id it names");
 }
 
 #[tokio::test]
@@ -1064,6 +1140,7 @@ fn adapter_contract_applied_receipt_requires_exact_time_and_frame_digest() {
         cut: Some(cut(1)),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
+        sealed: None,
     };
     assert!(validate::applied(&applied, &DATABASE, Some(51)).is_ok());
     assert!(validate::applied(&applied, &DATABASE, Some(52)).is_err());
@@ -1246,6 +1323,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         seen: 10,
         admitted_through: 8,
         groups: vec![],
+        sealed: None,
     };
     let rows = Rows::empty();
     assert!(validate::change_page(&page, &rows, &request).is_ok());
@@ -1447,6 +1525,7 @@ fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
                 frame_digest: Bytes::from(vec![byte; 32]),
             },
         )),
+        sealed: None,
     }
 }
 
@@ -1653,9 +1732,10 @@ fn adapter_erase_reply_names_its_cut_frame_and_genesis_only_for_nothing_resolved
         evidence,
         inflight_micros: 3_600_000_000,
     };
-    let genesis = Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(proto::Empty {})) });
+    let genesis = Some(proto::ReadCutEvidence { anchor: Some(Anchor::Genesis(proto::Empty {})), sealed: None });
     let short = Some(proto::ReadCutEvidence {
         anchor: Some(Anchor::Record(Record { frame_digest: Bytes::from(vec![1; 31]) })),
+        sealed: None,
     });
     assert!(validate::erase_recorded(&recorded(10, Some(51), 1, Some(held_evidence(1))), &DATABASE).is_ok());
     assert!(validate::erase_recorded(&recorded(0, None, 0, genesis.clone()), &DATABASE).is_ok());

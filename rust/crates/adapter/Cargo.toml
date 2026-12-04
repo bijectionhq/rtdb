@@ -16,6 +16,7 @@ async-stream.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 futures.workspace = true
+logkeeper-contract.workspace = true
 prost.workspace = true
 rtdb-fold = { path = "../fold" }
 rtdb-reclaim = { path = "../reclaim" }

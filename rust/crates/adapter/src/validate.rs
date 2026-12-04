@@ -187,7 +187,23 @@ pub(super) fn applied(
             "adapter commit has invalid frame identity or time",
         ));
     }
-    Ok(())
+    sealed(applied.sealed.as_ref(), cut.map_or(0, |cut| cut.position))
+}
+
+/// Seal evidence a backend returns for a cut at `covers`: a genesis that digests to its segment id, and a seal of a batch
+/// end at or above the cut, or, while the segment holds no batch, a segment that begins above it.
+pub(super) fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), Status> {
+    let Some(sealed) = sealed else { return Ok(()) };
+    let invalid = || Status::internal("adapter seal evidence is malformed or does not cover its cut");
+    let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let reaches = match seal {
+        Some(seal) => seal.last.0,
+        None => genesis.predecessor_end().0,
+    };
+    match reaches >= covers {
+        true => Ok(()),
+        false => Err(invalid()),
+    }
 }
 
 pub(super) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {
@@ -291,6 +307,7 @@ pub(super) fn read_provenance(
     if !valid_anchor || (require_rows || !origins.is_empty()) && origins.len() != rows {
         return Err(invalid());
     }
+    sealed(evidence.and_then(|evidence| evidence.sealed.as_ref()), cut.position)?;
     if origins.iter().any(|origin| {
         let database = origin.database_id.as_ref().unwrap_or(&cut.database_id);
         database.len() != 16
@@ -393,9 +410,11 @@ pub(super) fn change_page(
         || !(page.after..=page.admitted_through).contains(&through)
         || (keys_only && page.groups.len() > 1)
         || (request.limit_groups != 0 && page.groups.len() > request.limit_groups as usize)
+        || (page.sealed.is_some() && !request.require_seal_evidence)
     {
         return Err(invalid());
     }
+    sealed(page.sealed.as_ref(), through)?;
     let mut previous = page.after;
     let mut row_index = 0;
     for group in &page.groups {
@@ -515,7 +534,10 @@ pub(super) fn erase_recorded(recorded: &proto::EraseRecorded, database: &[u8]) -
     if !valid {
         return Err(Status::internal("adapter erase has an invalid recorded cut, deadline or frame identity"));
     }
-    Ok(())
+    sealed(
+        recorded.evidence.as_ref().and_then(|evidence| evidence.sealed.as_ref()),
+        recorded.cut.as_ref().map_or(0, |cut| cut.position),
+    )
 }
 
 pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {

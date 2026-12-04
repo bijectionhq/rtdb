@@ -1,0 +1,123 @@
+use logkeeper_contract::{
+    BatchSeal, CellId, DbId, DbRef, Digest32, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId,
+    Predecessor, SegmentGenesis, Signer, chain_base, chain_link,
+};
+
+use super::*;
+
+fn members() -> Vec<Member> {
+    (1..=3).map(|n| Member { keeper: KeeperId(n), zone: format!("zone-{n}") }).collect()
+}
+
+pub(crate) fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
+    SegmentGenesis {
+        format: LOG_FORMAT,
+        db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
+        writer: [1; 32],
+        writer_node: NodeId(1),
+        segment_key: signer.public_key(),
+        base: Lsn(base),
+        predecessor,
+        members: members(),
+        masking_base: Lsn(0),
+        nonce: 1,
+    }
+}
+
+fn leaves(from: Digest32, leaves: &[u8]) -> Digest32 {
+    leaves.iter().fold(from, |chain, leaf| chain_link(&chain, &[*leaf; 32]))
+}
+
+/// The writer's seal of `genesis`'s batch ending at `last`, after the batch end whose chain is `previous`.
+pub(crate) fn seal(signer: &Signer, genesis: &SegmentGenesis, last: u64, previous: Digest32, chain: Digest32, commit: u64) -> BatchSeal {
+    BatchSeal::sign_batch(signer, genesis.id(), Lsn(last), previous, chain, Lsn(commit))
+}
+
+/// What a client holds of a reply: the evidence decoded against the genesis it already has, then verified.
+fn received(evidence: &proto::SealEvidence, known: Option<&SegmentGenesis>) -> (SegmentGenesis, VerifiedSeal) {
+    let (genesis, seal) = decode(evidence, known).unwrap();
+    let verified = verify(&genesis, &seal.expect("the evidence carries a seal")).unwrap();
+    (genesis, verified)
+}
+
+fn without_genesis(mut evidence: proto::SealEvidence) -> proto::SealEvidence {
+    evidence.genesis = Bytes::new();
+    evidence
+}
+
+#[test]
+fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
+    let first_writer = Signer::generate();
+    let first = genesis(&first_writer, 1, Predecessor::Empty);
+    let base = chain_base(first.id());
+    let two = leaves(base, &[1, 2]);
+    let three = leaves(two, &[3]);
+    let sealed_two = seal(&first_writer, &first, 2, base, two, 2);
+    let sealed_three = seal(&first_writer, &first, 3, two, three, 3);
+
+    let (held, floor) = received(&seal_evidence(&first, Some(&sealed_two)), None);
+    let (_, tip) = received(&without_genesis(seal_evidence(&first, Some(&sealed_three))), Some(&held));
+    assert!(BatchEnd::genesis(&first).reaches(&[floor, tip], &tip.end()), "the segment's first batch names its chain base");
+    assert!(floor.end().reaches(&[tip], &tip.end()), "the second batch names the first's chain as its previous");
+    let resealed = verify(&first, &seal(&first_writer, &first, 3, two, three, 9)).unwrap();
+    assert!(tip.end().reaches(&[resealed], &tip.end()), "a later seal of the same batch end extends it");
+
+    let second_writer = Signer::generate();
+    let second = genesis(&second_writer, 4, Predecessor::Segment {
+        id: first.id(), base: Lsn(1), end: Lsn(3), members: members(), chain: three, seal: Some(sealed_three),
+        fence: FenceCertificate::default(), checkpoint: None,
+    });
+    let rolled = continues(&first, &second).unwrap();
+    assert!(floor.end().reaches(&[tip], &rolled), "the floor's path reaches the end the successor continues");
+    let four = leaves(chain_base(second.id()), &[4]);
+    let (_, after_roll) = received(&seal_evidence(&second, Some(&seal(&second_writer, &second, 4, chain_base(second.id()), four, 4))), None);
+    assert!(BatchEnd::genesis(&second).reaches(&[after_roll], &after_roll.end()));
+    assert_eq!(verify(&second, &sealed_three), Err(SealRefused::BadSignature), "a seal verifies only under its own segment's writer key");
+}
+
+#[test]
+fn an_equivocating_seal_is_detectable() {
+    let writer = Signer::generate();
+    let segment = genesis(&writer, 1, Predecessor::Empty);
+    let base = chain_base(segment.id());
+    let two = leaves(base, &[1, 2]);
+    let floor = verify(&segment, &seal(&writer, &segment, 2, base, two, 2)).unwrap();
+    let three = verify(&segment, &seal(&writer, &segment, 3, two, leaves(two, &[3]), 3)).unwrap();
+    let forked = verify(&segment, &seal(&writer, &segment, 3, two, leaves(two, &[30]), 3)).unwrap();
+    assert!(three.equivocates_with(&forked), "one batch end under two chains");
+    assert!(!floor.end().reaches(&[forked], &three.end()), "the forked seal leads elsewhere");
+
+    let rewritten = verify(&segment, &seal(&writer, &segment, 5, two, leaves(two, &[31, 32, 33]), 5)).unwrap();
+    assert!(three.equivocates_with(&rewritten), "a history rolled back to the floor and rewritten names the floor twice as its previous");
+    assert!(!three.end().reaches(&[rewritten], &rewritten.end()), "the rewrite does not extend the seal it replaced");
+
+    let resealed = verify(&segment, &seal(&writer, &segment, 3, two, three.seal.chain, 8)).unwrap();
+    assert!(!three.equivocates_with(&resealed), "a batch end sealed again at a higher commit is the same batch end");
+
+    let forger = Signer::generate();
+    assert_eq!(verify(&segment, &seal(&forger, &segment, 3, two, leaves(two, &[3]), 3)), Err(SealRefused::BadSignature));
+    assert!(three.committed());
+    assert!(!verify(&segment, &seal(&writer, &segment, 3, two, leaves(two, &[3]), 2)).unwrap().committed(), "an append's seal carries the commit before its batch");
+}
+
+#[test]
+fn a_roll_that_names_another_end_than_its_predecessors_final_seal_is_refused() {
+    let writer = Signer::generate();
+    let first = genesis(&writer, 1, Predecessor::Empty);
+    let base = chain_base(first.id());
+    let two = leaves(base, &[1, 2]);
+    let final_seal = seal(&writer, &first, 2, base, two, 2);
+    let rolled = |end: u64, chain: Digest32| genesis(&Signer::generate(), end + 1, Predecessor::Segment {
+        id: first.id(), base: Lsn(1), end: Lsn(end), members: members(), chain, seal: Some(final_seal),
+        fence: FenceCertificate::default(), checkpoint: None,
+    });
+    assert_eq!(continues(&first, &rolled(2, leaves(base, &[9]))), Err(SealRefused::Discontinuous));
+    assert_eq!(continues(&first, &rolled(2, two)), Ok(BatchEnd { segment: first.id(), last: Lsn(2), chain: two }));
+    let unrelated = genesis(&Signer::generate(), 1, Predecessor::Empty);
+    assert_eq!(continues(&unrelated, &rolled(2, two)), Err(SealRefused::OtherSegment));
+    let empty = genesis(&Signer::generate(), 1, Predecessor::Segment {
+        id: first.id(), base: Lsn(1), end: Lsn(0), members: members(), chain: base, seal: None,
+        fence: FenceCertificate::default(), checkpoint: None,
+    });
+    assert_eq!(continues(&first, &empty), Ok(BatchEnd::genesis(&first)), "a predecessor that held no batch ends before its base");
+}
