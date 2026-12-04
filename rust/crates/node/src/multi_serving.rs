@@ -2430,7 +2430,7 @@ mod tests {
         let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
         writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
         writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
-        writer.database().lock().await.flush().await.unwrap();
+        writer.database().lock().await.retained_root(None).await.unwrap();
         writer.transact(erase_note(3, 1), &cancellation).await.unwrap();
         let objects = || async {
             raw.list(Some(&rtdb_store::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
