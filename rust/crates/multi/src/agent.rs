@@ -803,6 +803,16 @@ impl Storage for NodeStorage {
         })
     }
 
+    fn root_cut(&self, db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> {
+        Box::pin(async move {
+            let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
+            database.load_newest_root().await?;
+            let cut = database.head().cut();
+            let position = cut.basis.position();
+            Ok(rtdb_directory::SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })
+        })
+    }
+
     /// From the parent's lineage manifest alone, whether the parent is awake here, elsewhere or parked.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         Box::pin(async move {

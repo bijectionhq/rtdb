@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_directory::{Db, DueKind, Millis};
+use rtdb_directory::{Db, DueKind, Millis, SurvivingCut};
 use rtdb_logkeeper::log::{DurablePoint, Head, HeadVersion, Log, Lsn, RootBasis, Versioned};
 use serde::{Deserialize, Serialize};
 
@@ -225,6 +225,10 @@ pub trait Storage: Send + Sync {
     /// Every case names `lost` in its root (`ColdRoot::lost`), so [`Storage::may_serve`] holds it until `lost`'s `End`
     /// names it.
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint>;
+
+    /// The cut a cold database's newest root reads at: a loss successor's, before it serves, is the prefix it shares
+    /// with the lost database.
+    fn root_cut(&self, db: Db) -> Fut<'_, SurvivingCut>;
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.

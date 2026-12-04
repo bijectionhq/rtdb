@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Db, DueKind, DueMarker};
+use rtdb_directory::{Db, DueKind, DueMarker, SurvivingCut};
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, segment_members};
 use logkeeper_contract::next::log::{Head as Register, HeadRecord};
 use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
@@ -303,6 +303,42 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
             "the successor starts at its birth root, which has no `docs`: {error:?}"),
     }
     assert!(matches!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Present(_)), "no checkpoint covers S1, so its K_S survives");
+    node.kill().await;
+}
+
+// A declared loss's surviving prefix.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D, write (1,"kept") at position p and time t, and park it, so a checkpoint covers p.
+// 2. Write (2,"lost") at position q, which wakes D; stop two of its segment's keepers.
+// 3. The declaration answers the successor and the prefix D and it share: the checkpoint's position, in [p, q), and
+//    time t, since the park's own records are no batches.
+// Must NOT happen: a prefix past the checkpoint, which the successor does not hold.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    let (kept, kept_micros) = node.put_recorded(db, &[(1, "kept")]).await.unwrap();
+    node.checkpoint(db).await.unwrap();
+    let (lost_at, _) = node.put_recorded(db, &[(2, "lost")]).await.unwrap();
+
+    let lost: Vec<_> = segment_members(node.lifecycle().log(), db).await.unwrap().into_iter().take(2).collect();
+    for keeper in &lost {
+        cell.keepers().stop(*keeper);
+    }
+    let evidence = LossEvidence {
+        keepers: lost.iter().map(|keeper| keeper.0).collect(),
+        terminated: vec!["i-keeper-a".into(), "i-keeper-b".into()],
+        statement: "both instances terminated by the operator".into(),
+        confirmed: true,
+    };
+    let (Outcome::Created { .. }, surviving) = node.lifecycle().declare_lost_surviving("orders", &evidence).await.unwrap() else {
+        panic!("the declaration made no successor")
+    };
+    let SurvivingCut { position, time_micros } = surviving.expect("a successor shares a prefix");
+    assert!((kept..lost_at).contains(&position), "the checkpoint's cut, {position}, holds {kept} and not {lost_at}");
+    assert_eq!(time_micros, Some(kept_micros), "the last batch at or below the cut is the kept write");
     node.kill().await;
 }
 

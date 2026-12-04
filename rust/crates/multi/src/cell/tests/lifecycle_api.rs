@@ -9,7 +9,7 @@ use bytes::Bytes;
 use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope};
-use rtdb_directory::{Cell, Db, NameRecord, NamedRecord, Pool, Registers, RetryId, Tier, now_ms};
+use rtdb_directory::{Cell, Db, LossRecord, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, Tier, now_ms};
 use rtdb_logkeeper::log::memory::MemoryLog;
 use rtdb_logkeeper::log::{Log, WriterKey};
 
@@ -17,7 +17,7 @@ use super::{FakeStorage, Node, RESTORED, cut_time_at, key, node, pool, registers
 use crate::cell::edge::Control;
 use crate::cell::seam::Fut;
 use crate::cell::wire::{self, Act, Acted, Answered};
-use crate::lifecycle_api::{Acts, Caller, LifecycleApi, LifecycleOptions, RETRY_FOR};
+use crate::lifecycle_api::{self, Acts, Caller, LifecycleApi, LifecycleOptions, RETRY_FOR};
 use crate::peer::NodeRef;
 
 /// The control process's acts, run on one node of the pool. `fail_after_acting` answers `Unavailable` after that many
@@ -48,7 +48,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -77,7 +77,7 @@ fn db_of(wire: &[u8]) -> Db { Db(uuid::Uuid::from_slice(wire).expect("16 bytes")
 fn gone_with(cause: GoneCause, pool: Option<&str>, database: Option<Db>) -> Reason {
     Reason::Gone(Gone {
         cause: cause.into(),
-        rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(|db| Bytes::copy_from_slice(db.0.as_bytes())) }),
+        rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(|db| Bytes::copy_from_slice(db.0.as_bytes())), surviving_prefix: None }),
     })
 }
 
@@ -302,14 +302,28 @@ async fn outcomes_map_to_the_adapters_refusals() {
     let api = scripted(&registers, Answered::Gone);
     assert_eq!(api.bind("a").drop_database(drop_request(db, 4)).await, Err(Reason::Gone(Gone { cause: GoneCause::Dropped.into(), rescope: None })));
 
-    // A declared loss: the name binds the successor `named/` records, so the lost database is Gone{LOST} to it.
+    // A declared loss: `named/` keeps the loss, so the lost database is Gone{LOST} to the successor, with the prefix they
+    // share, even once the name binds another database.
     let lost = Db(uuid::Uuid::from_u128(2));
     let successor = Db(uuid::Uuid::from_u128(3));
     let cell = Cell::new("c");
-    registers.put_named(&cell, lost, None, &NamedRecord { lost_successor: Some(successor), ..NamedRecord::new("l") }).await.unwrap();
+    let surviving = SurvivingCut { position: 9, time_micros: Some(900) };
     Control { registers: registers.clone(), cell: cell.clone() }.route_new("l", &pool("p"), Tier::Standard).await.unwrap();
     registers.put_name(&pool("p"), "l", None, &NameRecord::bound(successor)).await.unwrap();
-    assert_eq!(api.bind("a").drop_database(drop_request(lost, 5)).await, Err(gone_with(GoneCause::Lost, None, Some(successor))));
+    lifecycle_api::name_loss(&registers, &cell, &pool("p"), lost, LossRecord { successor, surviving }, "l").await.unwrap();
+    let lost_to = Err(Reason::Gone(Gone {
+        cause: GoneCause::Lost.into(),
+        rescope: Some(Rescope {
+            pool: None,
+            database_id: Some(Bytes::copy_from_slice(successor.0.as_bytes())),
+            surviving_prefix: Some(proto::Cut { database_id: Bytes::copy_from_slice(lost.0.as_bytes()), position: 9, time_micros: Some(900) }),
+        }),
+    }));
+    assert_eq!(api.bind("a").drop_database(drop_request(lost, 5)).await, lost_to);
+    assert_eq!(registers.named(&cell, successor).await.unwrap().map(|named| named.value.name), Some("l".to_owned()), "the successor is named");
+    let observed = registers.name(&pool("p"), "l").await.unwrap();
+    registers.put_name(&pool("p"), "l", observed.as_ref(), &NameRecord::bound(Db(uuid::Uuid::from_u128(4)))).await.unwrap();
+    assert_eq!(api.bind("a").drop_database(drop_request(lost, 7)).await, lost_to, "the loss outlives the name's next binding");
 
     // An id no `named/` record knows is Gone with no cause.
     assert_eq!(api.bind("a").drop_database(drop_request(Db(uuid::Uuid::from_u128(77)), 6)).await,

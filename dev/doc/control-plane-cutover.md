@@ -552,14 +552,17 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
   it. There is no second window step. Without `--lifecycle-pool` a create is refused `Unsupported{create.pool}`.
 - **The fork's cut time.** After the fork, the node reads the parent's last batch at or below `at` (`CellLifecycle::cut_time`) and the act answers it beside the outcome; at position zero there is none.
   A batch at or below a fork's position stays, so a re-driven retry answers the same time.
-- **Ids to names.** `named/<cell>/<db> = {name, lost_successor?}` is a reverse index of `name/`: a hint, never
+- **Ids to names.** `named/<cell>/<db> = {name, loss?, fork_decision?}` is a reverse index of `name/`: a hint, never
   authority. The control process writes it only after `name/<pool>/<name>` binds the database (an adapter or admin
   create, fork, kept fork, or declared-loss successor), and `name_database` writes nothing when the name does not bind
-  it; a record naming another name is repaired. A declared loss also sets the lost database's `lost_successor` hint,
-  once the name binds the successor. Every reader confirms the hint: it follows `route/<cell>/<name>` to the pool and
+  it; a record naming another name is repaired. Every reader confirms the hint: it follows `route/<cell>/<name>` to the pool and
   reads `name/<pool>/<name>`, which must bind the id. A stale entry (a crash between the bind and the `named/` write,
   a rebind, a drop) resolves to `Gone`, never to the name. A crash before the `named/` write is repaired by the retry's
   re-drive, which finds the name bound and writes it.
+- **A declared loss is kept.** Before the seal decides a loss, the node reads the cut of the successor's root (`Storage::root_cut`): the prefix the lost database and the successor share, a position and the system time of its last batch, none at position zero.
+  `CellLifecycle::declare_lost_surviving` answers it beside the outcome, and `Acted.surviving` carries it to the control process.
+  The control process then writes `loss: {successor, surviving}` into the lost database's `named/` record.
+  That is a copy of the immutable `End{successor, lost}` decision, not a hint: no later binding of the name changes it.
 - **Planned ids.** A create, fork or kept fork's database id is chosen before it acts and recorded under its retry
   key (`CellLifecycle::{create_as, fork_as, restore_as}`, `Act::{Create, Fork}.db`, `Act::Restore.kept`). A repeat
   finds the head and the name its earlier attempt made and finishes it. A planned head its timer already ended
@@ -589,9 +592,9 @@ The child's drop, by the adapter or the admin API, deletes the record its `named
 The mode is not part of the request's digest; an unknown mode is refused `Unsupported{mode}`.
 
 **Outcomes.** `Created` is `Created`. `Redirect{writer}` is `Redirect{node, addr}` of the writer's member.
-`Elsewhere{pool}` is `Gone{MOVED, rescope.pool}`. `Gone` reads the name: `Gone{LOST, rescope.database_id =
-successor}` when it binds the `lost_successor` that `named/` records (the hint counts only while the name confirms it;
-the control process cannot read the `End{successor, lost}` head itself); `Gone{REBOUND}` to another database it binds;
+`Elsewhere{pool}` is `Gone{MOVED, rescope.pool}`. A database whose `named/` record keeps a loss is `Gone{LOST,
+rescope.database_id = successor, rescope.surviving_prefix}`, whatever the name binds since; `surviving_prefix` is a
+`Cut` of the lost database. Otherwise `Gone` reads the name: `Gone{REBOUND}` to another database it binds;
 `Gone{MOVED}` for a moved name; otherwise `Gone{DROPPED}`. An id `named/` does not know is `Gone` with no cause. A
 repeated drop that finds its database dropped answers `Dropped`. Anomalies map through
 `rtdb_adapter::anomaly_refusal`, then `rtdb/name-taken` and forbidden requests to `Forbidden` (a taken name moves to

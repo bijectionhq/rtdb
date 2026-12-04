@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged, Tier};
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, SurvivingCut, Tagged, Tier};
 use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, Predecessor, RootBasis, SegmentRef, Versioned, WriterKey};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -1024,6 +1024,12 @@ impl CellLifecycle {
     /// quorum, so it was not lost. Past one further seal (a reseal after the failover) the retry makes a `D′`, the seal
     /// refuses it (`NotSilent`, `UnprovenLoss` or `NotLost`), and that `D′` is disposed of too.
     pub async fn declare_lost(&self, name: &str, evidence: &LossEvidence) -> Result<Outcome> {
+        self.declare_lost_surviving(name, evidence).await.map(|(outcome, _)| outcome)
+    }
+
+    /// [`CellLifecycle::declare_lost`], with the prefix the lost database and the successor it made share: the cut of
+    /// the successor's root, read before the seal decides the loss.
+    pub async fn declare_lost_surviving(&self, name: &str, evidence: &LossEvidence) -> Result<(Outcome, Option<SurvivingCut>)> {
         if !evidence.is_complete() {
             return Err(Anomaly::new(
                 AnomalyCategory::Forbidden, "rtdb.multi/loss-unconfirmed",
@@ -1033,7 +1039,7 @@ impl CellLifecycle {
         }
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
-            Err(outcome) => return Ok(outcome),
+            Err(outcome) => return Ok((outcome, None)),
         };
         let turn = self.turn(db);
         let _turn = turn.lock().await;
@@ -1063,7 +1069,7 @@ impl CellLifecycle {
             return match self.own.seal(db_id(db), current.version, lost).await {
                 Ok(_) => {
                     self.release(db).await;
-                    Ok(Outcome::Gone)
+                    Ok((Outcome::Gone, None))
                 }
                 Err(LogError::NotLost) => {
                     self.fail_over_not_lost(db).await;
@@ -1083,6 +1089,7 @@ impl CellLifecycle {
             RootBasis::Empty => self.own.create(db_id(successor), point.fork_root).await.map(drop).map_err(log_error)?,
             basis => rtdb_db::adopt_child(self.own.as_ref(), db_id(successor), point.fork_root, basis).await.map(drop).map_err(log_error)?,
         }
+        let surviving = self.storage.root_cut(successor).await?;
         // Step 3: the fence timer, then the decision.
         // The timer carries the segment's members: an r4 fence addresses the segment by its genesis.
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
@@ -1114,7 +1121,7 @@ impl CellLifecycle {
             self.registers.put_name(&self.options.pool, name, observed.as_ref(), &NameRecord::bound(successor)).await?;
         }
         self.clear(&timer).await;
-        Ok(Outcome::Created { db: successor })
+        Ok((Outcome::Created { db: successor }, Some(surviving)))
     }
 
     /// A declared loss whose fence reached a quorum: nothing was lost, and the segment is fenced. The same path as a

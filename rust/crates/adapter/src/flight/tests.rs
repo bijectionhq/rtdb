@@ -583,6 +583,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
                 rescope: Some(proto::refusal::Rescope {
                     pool: None,
                     database_id: Some(Bytes::from_static(&DATABASE)),
+                    surviving_prefix: None,
                 }),
             })
         )))

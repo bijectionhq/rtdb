@@ -35,7 +35,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Cell, Db, Domain, NameRecord, Pool, Registers, Tier, now_ms};
+use rtdb_directory::{Cell, Db, Domain, LossRecord, NameRecord, Pool, Registers, Tier, now_ms};
 use rtdb_identity::{Certified, NodeIdentity};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -226,9 +226,11 @@ impl ControlPlane {
                 let pool = self.edge.route(&name).await?;
                 let db = self.bound(&pool, &name).await?;
                 let act = Act::DeclareLost { name: name.clone(), keepers, terminated, statement, confirmed };
-                let reply = self.created(&name, self.act(&pool, db, &act).await?)?;
-                if let (Some(lost), Reply::Created { db: successor, .. }) = (db, &reply)
-                    && let Err(error) = lifecycle_api::name_loss(self.registers(), &self.control.cell, &pool, lost, *successor, &name).await
+                let acted = self.act(&pool, db, &act).await?;
+                let surviving = acted.surviving;
+                let reply = self.created(&name, acted)?;
+                if let (Some(lost), Reply::Created { db: successor, .. }, Some(surviving)) = (db, &reply, surviving)
+                    && let Err(error) = lifecycle_api::name_loss(self.registers(), &self.control.cell, &pool, lost, LossRecord { successor: *successor, surviving }, &name).await
                 {
                     tracing::warn!(target: "rtdb_multi::control", code = %error.code, %name, "The loss is declared, but named/ does not record it; a lifecycle request for the lost database answers Gone{{REBOUND}}");
                 }

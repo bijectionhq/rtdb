@@ -56,7 +56,7 @@ use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
-use rtdb_directory::{Cell, Db, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
+use rtdb_directory::{Cell, Db, LossRecord, Millis, NameRecord, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, Tier, now_ms};
 use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
@@ -617,7 +617,7 @@ impl LifecycleApi {
             }
             Outcome::Elsewhere { pool } => Err(Reason::Gone(Gone {
                 cause: GoneCause::Moved.into(),
-                rescope: Some(Rescope { pool: Some(pool.to_string()), database_id: None }),
+                rescope: Some(Rescope { pool: Some(pool.to_string()), database_id: None, surviving_prefix: None }),
             })),
             Outcome::Gone => {
                 let state = self.registers().name(pool, name).await?.map(|observed| observed.value);
@@ -781,16 +781,17 @@ pub(crate) async fn forget_fork_decision(registers: &Registers, cell: &Cell, db:
     Ok(())
 }
 
-/// A declared loss of `lost`, once the name binds `successor`: the successor's `named/` record, and `lost`'s
-/// `lost_successor` hint, which a reader trusts only while the name binds that successor.
-pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, pool: &Pool, lost: Db, successor: Db, name: &str) -> Result<()> {
-    if registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) != Some(successor) { return Ok(()); }
-    name_database(registers, cell, pool, successor, name).await?;
+/// A declared loss of `lost`, decided by its `End{successor, lost}`: `lost`'s `named/` record keeps the loss, and the
+/// successor's records the name, while the name binds it.
+pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, pool: &Pool, lost: Db, loss: LossRecord, name: &str) -> Result<()> {
+    if registers.name(pool, name).await?.and_then(|observed| observed.value.serving()) == Some(loss.successor) {
+        name_database(registers, cell, pool, loss.successor, name).await?;
+    }
     for _ in 0..4 {
         let observed = registers.named(cell, lost).await?;
         let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
-        if record.lost_successor == Some(successor) { return Ok(()); }
-        record.lost_successor = Some(successor);
+        if record.loss == Some(loss) { return Ok(()); }
+        record.loss = Some(loss);
         if let Put::Applied(_) = registers.put_named(cell, lost, observed.as_ref().map(|observed| &observed.tag), &record).await? {
             return Ok(());
         }
@@ -798,23 +799,29 @@ pub(crate) async fn name_loss(registers: &Registers, cell: &Cell, pool: &Pool, l
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/named", format!("{lost}'s named record kept changing; retry")))
 }
 
-/// The `Gone` for a database the name no longer binds, read from `state`, the authoritative `name/<pool>/<name>`:
-/// `LOST` when the name binds the successor the `named/` hint records for a declared loss (a hint the name confirms;
-/// the control process cannot read the `End{successor, lost}` head itself), `REBOUND` to any other database the name
-/// binds, `MOVED` to the pool a moved name names, else `DROPPED`. A stale hint is never answered as the name.
+/// The `Gone` for a database the name no longer binds: `LOST` to the successor and the surviving prefix of a declared
+/// loss its `named/` record keeps, whatever the name binds since; else, read from `state`, the authoritative
+/// `name/<pool>/<name>`, `REBOUND` to any other database the name binds, `MOVED` to the pool a moved name names, else
+/// `DROPPED`.
 fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
     let rescoped = |cause: GoneCause, pool: Option<String>, db: Option<Db>| Reason::Gone(Gone {
         cause: cause.into(),
-        rescope: Some(Rescope { pool, database_id: db.map(wire) }),
+        rescope: Some(Rescope { pool, database_id: db.map(wire), surviving_prefix: None }),
     });
     match (subject, state) {
-        (Some((db, named)), Some(NameRecord::Bound { db: other, .. })) if other != db => {
-            if named.lost_successor == Some(other) {
-                rescoped(GoneCause::Lost, None, Some(other))
-            } else {
-                rescoped(GoneCause::Rebound, None, Some(other))
-            }
-        }
+        (Some((db, NamedRecord { loss: Some(loss), .. })), _) => Reason::Gone(Gone {
+            cause: GoneCause::Lost.into(),
+            rescope: Some(Rescope {
+                pool: None,
+                database_id: Some(wire(loss.successor)),
+                surviving_prefix: Some(proto::Cut {
+                    database_id: wire(db),
+                    position: loss.surviving.position,
+                    time_micros: loss.surviving.time_micros,
+                }),
+            }),
+        }),
+        (Some((db, _)), Some(NameRecord::Bound { db: other, .. })) if other != db => rescoped(GoneCause::Rebound, None, Some(other)),
         (_, Some(NameRecord::Moved { pool })) => rescoped(GoneCause::Moved, Some(pool.to_string()), None),
         _ => gone(GoneCause::Dropped),
     }
@@ -871,6 +878,7 @@ fn not_hex() -> Anomaly { Anomaly::incorrect("rtdb.multi/lifecycle-request", "A 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_directory::SurvivingCut;
 
     #[test]
     fn replies_round_trip_through_their_encoding() {
@@ -902,16 +910,28 @@ mod tests {
     #[test]
     fn gone_tells_a_drop_a_loss_a_rebind_and_a_move_apart() {
         let (db, successor, other) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)), Db(uuid::Uuid::from_u128(3)));
-        let lost = NamedRecord { lost_successor: Some(successor), ..NamedRecord::new("n") };
+        let surviving = SurvivingCut { position: 7, time_micros: Some(70) };
+        let lost = NamedRecord { loss: Some(LossRecord { successor, surviving }), ..NamedRecord::new("n") };
+        let named = NamedRecord::new("n");
         let gone_with = |cause: GoneCause, pool: Option<&str>, database: Option<Db>| Reason::Gone(Gone {
             cause: cause.into(),
-            rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(wire) }),
+            rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(wire), surviving_prefix: None }),
         });
-        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::Dropped { db })), gone(GoneCause::Dropped));
-        assert_eq!(gone_for(Some((db, &lost)), None), gone(GoneCause::Dropped));
-        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::bound(successor))), gone_with(GoneCause::Lost, None, Some(successor)));
-        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::bound(other))), gone_with(GoneCause::Rebound, None, Some(other)));
-        assert_eq!(gone_for(Some((db, &lost)), Some(NameRecord::bound(db))), gone(GoneCause::Dropped), "an ended head the name still binds");
+        let lost_to = Reason::Gone(Gone {
+            cause: GoneCause::Lost.into(),
+            rescope: Some(Rescope {
+                pool: None,
+                database_id: Some(wire(successor)),
+                surviving_prefix: Some(proto::Cut { database_id: wire(db), position: 7, time_micros: Some(70) }),
+            }),
+        });
+        assert_eq!(gone_for(Some((db, &named)), Some(NameRecord::Dropped { db })), gone(GoneCause::Dropped));
+        assert_eq!(gone_for(Some((db, &named)), None), gone(GoneCause::Dropped));
+        assert_eq!(gone_for(Some((db, &named)), Some(NameRecord::bound(other))), gone_with(GoneCause::Rebound, None, Some(other)));
+        assert_eq!(gone_for(Some((db, &named)), Some(NameRecord::bound(db))), gone(GoneCause::Dropped), "an ended head the name still binds");
+        for state in [Some(NameRecord::bound(successor)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: successor }), None] {
+            assert_eq!(gone_for(Some((db, &lost)), state.clone()), lost_to, "a loss is its End's decision, whatever the name binds since: {state:?}");
+        }
         assert_eq!(gone_for(None, Some(NameRecord::Moved { pool: Pool::new("b") })), gone_with(GoneCause::Moved, Some("b"), None));
     }
 

@@ -174,6 +174,16 @@ impl MultiDatabase {
         }).await
     }
 
+    /// Installs this database's newest root object, a root it cut or the birth root it was created with, as the head a
+    /// read of a parked database answers from. A database opened without a seat holds an empty head until then.
+    pub async fn load_newest_root(&mut self) -> Result<()> {
+        let image = super::roots::newest_object(self.store.as_ref(), self.options.database).await?
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::NotFound, "rtdb/no-root", "The database has no root object"))?;
+        let state = Committed::from_cold(self.options.database, &self.catalogs, &image.decode()?).await?;
+        self.install_committed(state);
+        Ok(())
+    }
+
     /// The system time of the batch at `position`, the newest batch at or below a restore's cap: the time a change
     /// feed reports the restore went back to. `None` at position zero, below every batch.
     pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {

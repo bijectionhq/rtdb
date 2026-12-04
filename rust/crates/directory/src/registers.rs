@@ -928,16 +928,35 @@ impl Registers {
 #[serde(deny_unknown_fields)]
 pub struct NamedRecord {
     pub name: String,
-    /// The successor a declared loss of this database bound the name to.
+    /// The declared loss of this database, recorded once its `End` names the successor.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub lost_successor: Option<Db>,
+    pub loss: Option<LossRecord>,
     /// The kept retry record of the fork that made this database, which its drop deletes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_decision: Option<RetryId>,
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), lost_successor: None, fork_decision: None } }
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, fork_decision: None } }
+}
+
+/// A declared loss, as its `End` decided it: the successor that continues the history, and the prefix the lost
+/// database and the successor share. Copied from an immutable decision, so it never goes stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LossRecord {
+    pub successor: Db,
+    pub surviving: SurvivingCut,
+}
+
+/// The highest commit position a lost database and its successor share, and the system time of its last batch at or
+/// below it. Position zero is the empty prefix, with no time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurvivingCut {
+    pub position: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_micros: Option<i64>,
 }
 
 /// The kind component of a retry record's expiry timer, `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Pool timers
@@ -1321,13 +1340,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_named_record_is_created_once_and_carries_a_loss_successor() {
+    async fn a_named_record_is_created_once_and_carries_a_loss() {
         let registers = registers();
         let cell = Cell::new("c");
         registers.put_named(&cell, db(1), None, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
         assert_eq!(registers.put_named(&cell, db(1), None, &NamedRecord::new("other")).await.unwrap(), Put::Conflict);
         let observed = registers.named(&cell, db(1)).await.unwrap().unwrap();
-        let lost = NamedRecord { lost_successor: Some(db(2)), ..observed.value.clone() };
+        let loss = LossRecord { successor: db(2), surviving: SurvivingCut { position: 7, time_micros: Some(70) } };
+        let lost = NamedRecord { loss: Some(loss), ..observed.value.clone() };
         registers.put_named(&cell, db(1), Some(&observed.tag), &lost).await.unwrap().applied().unwrap();
         assert_eq!(registers.named(&cell, db(1)).await.unwrap().unwrap().value, lost);
     }

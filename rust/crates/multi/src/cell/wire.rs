@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use rtdb_directory::{Db, Pool};
+use rtdb_directory::{Db, Pool, SurvivingCut};
 use rtdb_logkeeper::log::WriterKey;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -111,6 +111,9 @@ pub struct Acted {
     /// For a fork at a position, the system time of the parent's cut there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_time_micros: Option<i64>,
+    /// For a declared loss that made a successor, the prefix the lost database and the successor share.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surviving: Option<SurvivingCut>,
 }
 
 impl From<Outcome> for Answered {
@@ -161,7 +164,7 @@ pub fn parse_keeper(text: &str) -> Result<u128> {
 
 /// Runs one act on this node's lifecycle.
 pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
-    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None };
+    let plain = |outcome: Outcome| Acted { outcome: outcome.into(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None };
     Ok(match act {
         Act::Create { name, window_secs, db } => plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), db).await?),
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
@@ -176,19 +179,20 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         }
         Act::Restore { name, as_of_micros, keep_as, kept } => {
             let (outcome, kept, restored) = lifecycle.restore_as(&name, as_of_micros, keep_as.as_deref(), kept).await?;
-            Acted { outcome: outcome.into(), kept, points: None, restored, cut_time_micros: None }
+            Acted { outcome: outcome.into(), kept, points: None, restored, cut_time_micros: None, surviving: None }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),
         Act::AdoptMoved { name, from, db } => plain(lifecycle.adopt_moved(&name, &from, db).await?),
         Act::MarkMoved { name, to } => plain(lifecycle.mark_moved(&name, &to).await?),
         Act::DeclareLost { name, keepers, terminated, statement, confirmed } => {
             let keepers = keepers.iter().map(|keeper| parse_keeper(keeper)).collect::<Result<Vec<_>>>()?;
-            plain(lifecycle.declare_lost(&name, &LossEvidence { keepers, terminated, statement, confirmed }).await?)
+            let (outcome, surviving) = lifecycle.declare_lost_surviving(&name, &LossEvidence { keepers, terminated, statement, confirmed }).await?;
+            Acted { surviving, ..plain(outcome) }
         }
         Act::SetHistoryWindow { name, window_secs } => plain(lifecycle.set_history_window(&name, Duration::from_secs(window_secs)).await?),
         Act::RestorePoints { name } => {
             let (outcome, points) = lifecycle.restore_points(&name).await?;
-            Acted { outcome: outcome.into(), kept: None, points, restored: None, cut_time_micros: None }
+            Acted { outcome: outcome.into(), kept: None, points, restored: None, cut_time_micros: None, surviving: None }
         }
     })
 }

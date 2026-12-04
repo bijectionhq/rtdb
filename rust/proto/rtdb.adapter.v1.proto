@@ -644,6 +644,12 @@ message Refusal {
     // database bound to the name. State kept for the requested database does
     // not carry over to it.
     optional bytes database_id = 2;
+    // For LOST alone: the highest position the requested database and its
+    // successor share, in the requested database, with the time of its last
+    // batch at or below it; position zero is the empty prefix. It is the
+    // loss's own decision, so it stays the same however the successor
+    // advances, moves or ends.
+    Cut surviving_prefix = 3;
   }
   enum GoneCause {
     GONE_CAUSE_UNSPECIFIED = 0;

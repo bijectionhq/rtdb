@@ -126,6 +126,9 @@ async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
 /// The system time the fakes record for a cut at `position`.
 pub(crate) fn cut_time_at(position: u64) -> Option<i64> { (position > 0).then(|| position as i64 * 100) }
 
+/// The cut the storage double reads every cold root at.
+pub(crate) const ROOT_CUT: rtdb_directory::SurvivingCut = rtdb_directory::SurvivingCut { position: 42, time_micros: Some(4_200) };
+
 /// The root bytes the fakes cut through `through`: a park's and a flush's alike, so a checkpoint's root is known from
 /// its position.
 fn root_at(through: Lsn) -> Bytes { Bytes::from(format!("root@{}", through.0)) }
@@ -432,6 +435,8 @@ impl Storage for FakeStorage {
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }
+
+    fn root_cut(&self, _db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> { ok(ROOT_CUT) }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         if self.refuse_close.load(Ordering::SeqCst) {
@@ -1366,7 +1371,10 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
     assert_eq!(o.lifecycle.wake(orphan, false).await.unwrap_err().code, LOSS_UNDECLARED);
     assert_eq!(registers.name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(db));
 
-    let Outcome::Created { db: successor } = o.lifecycle.declare_lost("n", &evidence()).await.expect("declare") else { panic!("no successor") };
+    let (Outcome::Created { db: successor }, surviving) = o.lifecycle.declare_lost_surviving("n", &evidence()).await.expect("declare") else {
+        panic!("no successor")
+    };
+    assert_eq!(surviving, Some(ROOT_CUT), "the prefix D and D′ share is D′'s root's cut");
     let Head::End { successor: Some((_, named)), lost: true, .. } = head(&o.log, db).await.head else { panic!("D did not end lost") };
     assert_eq!(named, db_id(successor), "the head records the successor link");
     let Head::Cold { basis: RootBasis::Fork { parent, cap }, through, .. } = head(&o.log, successor).await.head else {
