@@ -1,6 +1,6 @@
 use super::*;
 use super::state::Rows;
-use rtdb_index_meta::CustodyReleasePhase;
+use rtdb_index::meta::CustodyReleasePhase;
 
 pub const CUSTODY_RELEASE_NAMESPACE: [u8; 32] = *b"rtdb/v1/custody-release-receipt\0";
 

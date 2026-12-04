@@ -300,7 +300,7 @@ impl Control {
             }
         }
         let cap = tier.max_history_window();
-        if cap >= rtdb_index_meta::MAX_HISTORY_WINDOW { return Ok(Outcome::Done); }
+        if cap >= rtdb_index::meta::MAX_HISTORY_WINDOW { return Ok(Outcome::Done); }
         match side.history_window(name).await? {
             None => Ok(Outcome::Gone),
             Some(window) if window > cap => side.set_history_window(name, cap).await,

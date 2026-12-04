@@ -1,7 +1,6 @@
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{EntityId, Iid, Result, TableIids, TableRef};
 
-#[path = "../../fold/src/store_rows/effect_key.rs"]
 mod effect_key;
 
 pub use effect_key::{STORE_RELATION, STORE_SCHEMA};

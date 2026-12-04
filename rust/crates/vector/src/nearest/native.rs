@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::BTreeSet, io::Write, sync::Arc};
 use arrow_array::{ArrayRef, Float64Array, builder::BinaryBuilder};
 use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, estimate_scalar_builder_bytes};
-use rtdb_index_meta::RankedIndexDeclaration;
+use rtdb_index::meta::RankedIndexDeclaration;
 use rtdb_plan::{Binder, Catalog, Expr, QualifiedTable, Relation, Scan, Schema, TemporalFilter};
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
 use rtdb_query_scan::CandidateIids;

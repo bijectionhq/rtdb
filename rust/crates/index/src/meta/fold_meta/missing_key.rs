@@ -36,7 +36,7 @@ mod tests {
     use rtdb_types::AnomalyCategory;
 
     use super::*;
-    use crate::fold_meta::{FoldMeta, FoldMetaEffect};
+    use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect};
 
     const INC: [u8; 16] = [7; 16];
     const GROUP: [u8; 16] = [8; 16];

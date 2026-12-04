@@ -9,7 +9,7 @@ use crate::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
 use rtdb_index_live::LiveIndex;
 use rtdb_fold::table_catalog::TableCatalog;
-use rtdb_index_meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
+use crate::meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
 
 mod sketches;
 
@@ -349,12 +349,12 @@ impl crate::snapshot::ReadBasis for HeadState {
     }
 }
 
-impl rtdb_index_meta::erase_inflight::EraseBasis for HeadState {
+impl crate::meta::erase_inflight::EraseBasis for HeadState {
     fn erase_position(&self) -> u64 { self.cut().basis.position() }
     fn erase_masks(&self) -> Arc<rtdb_fold::erase_mask::LineageErasures> { crate::read::masks(self) }
 }
 
-impl rtdb_index_meta::erase_inflight::EraseHead for HeadState {
+impl crate::meta::erase_inflight::EraseHead for HeadState {
     fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> { self.meta.erasure().erases_above(position) }
 }
 

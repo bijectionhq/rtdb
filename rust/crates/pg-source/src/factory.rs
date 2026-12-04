@@ -4,7 +4,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use prost_types::Any;
 use rtdb_columnar::MemoryBudget;
-use rtdb_index_meta::{SourceBinding, SourceCursor};
+use rtdb_index::meta::{SourceBinding, SourceCursor};
 use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::SourceFactory;
 use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE, upstream_past};

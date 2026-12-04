@@ -6,13 +6,13 @@ use async_trait::async_trait;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
-use rtdb_index_meta::Cut;
+use rtdb_index::meta::Cut;
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_session::{AdapterReader, ChangePage, Changes, CustodyContributors, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
 use rtdb_index::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
-use rtdb_index_meta::CustodyGroupId;
+use rtdb_index::meta::CustodyGroupId;
 pub use rtdb_log::LogId;
 pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_types::{
@@ -377,7 +377,7 @@ pub trait ServingDriver: Send + Sync {
 
     /// Refuses `rtdb/erased-since-basis` once work opened under `basis` has outlived `T_INFLIGHT` past an erase its
     /// masks miss; a route over no erase ledger has none to miss.
-    async fn check_erased_since(&self, _basis: &rtdb_index_meta::erase_inflight::InflightBasis, _cancellation: &CancellationToken) -> Result<()> {
+    async fn check_erased_since(&self, _basis: &rtdb_index::meta::erase_inflight::InflightBasis, _cancellation: &CancellationToken) -> Result<()> {
         Ok(())
     }
 

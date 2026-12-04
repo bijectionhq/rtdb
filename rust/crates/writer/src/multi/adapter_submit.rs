@@ -8,7 +8,7 @@ use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_log::WriterSeal;
-use rtdb_index_meta::Cut;
+use rtdb_index::meta::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
 

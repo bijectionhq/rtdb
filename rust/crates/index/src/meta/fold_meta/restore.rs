@@ -216,7 +216,7 @@ impl Lineage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Cut;
+    use crate::meta::Cut;
     use rtdb_types::rtdb_v1::Basis;
 
     fn at(position: u64, time: i64) -> FoldMeta {
@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn a_revocation_after_the_restores_time_stays_in_force_and_a_group_created_after_it_is_gone() -> Result<()> {
-        use crate::fold_meta::{CustodyGroupAt, FoldMetaEffect};
+        use crate::meta::fold_meta::{CustodyGroupAt, FoldMetaEffect};
         let cut = |position, time| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) };
         let (revoked, created_late) = ([5; 16], [6; 16]);
         let meta = at(1, 100).apply(FoldMetaEffect::CreateCustodyGroup { group: revoked })?

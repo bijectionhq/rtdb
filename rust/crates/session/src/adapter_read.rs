@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use crate::{AdapterChanges, AdapterChangesRequest};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
-use rtdb_index_meta::Cut;
+use rtdb_index::meta::Cut;
 use rtdb_index_reader::{KeySeek, OrderedWork, TableWork};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;

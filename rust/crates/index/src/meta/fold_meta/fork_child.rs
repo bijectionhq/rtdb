@@ -123,8 +123,8 @@ mod tests {
     };
 
     use super::*;
-    use crate::fold_meta::ForkCap;
-    use crate::fold_meta::{Addresses, BranchTable, CustodyGroupAt, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
+    use crate::meta::fold_meta::ForkCap;
+    use crate::meta::fold_meta::{Addresses, BranchTable, CustodyGroupAt, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];
@@ -157,7 +157,7 @@ mod tests {
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: [6; 16] })?
             .apply(FoldMetaEffect::ReclaimStoreHistory { keep_from: 2 })?
             .apply(FoldMetaEffect::SetHistoryWindow { micros: 5 })?
-            .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: crate::fold_meta::PinnedRoot { at: 1, root: [3; 32] } })?
+            .apply(FoldMetaEffect::ForkPinned { child: [9; 16], pin: crate::meta::fold_meta::PinnedRoot { at: 1, root: [3; 32] } })?
             .record_store_reading(Timestamp(150))?
             .raise_format_floor(3)
             .advance(timed(3, 300))
@@ -165,9 +165,9 @@ mod tests {
 
     #[test]
     fn a_fork_child_holds_its_parents_source_cursor_and_runs_no_source() -> Result<()> {
-        let binding = crate::fold_meta::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
+        let binding = crate::meta::fold_meta::SourceBinding { owner: PARENT, kind: "xtdb.kafka.proto.KafkaSourceConfig".into(), settings: Vec::new(),
             credential: rtdb_types::source::CredentialRef::new("lineage/source/1")?, rewound: false, bound_at: 0, snapshot_until: None };
-        let cursor = crate::fold_meta::SourceCursor::Partitions([(0, 7)].into_iter().collect());
+        let cursor = crate::meta::fold_meta::SourceCursor::Partitions([(0, 7)].into_iter().collect());
         let parent = parent()?.apply(FoldMetaEffect::BindSource { binding, cursor: Some(cursor.clone()) })?;
         assert!(parent.running_source().is_some());
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
@@ -295,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_restore_to_a_cut_holds_only_the_custody_placements_made_by_the_cut() -> Result<()> {
-        let restore = crate::fold_meta::Restore { position: 1, cap: Timestamp(150), at: 4, through: 3, root: [9; 32], kept: None };
+        let restore = crate::meta::fold_meta::Restore { position: 1, cap: Timestamp(150), at: 4, through: 3, root: [9; 32], kept: None };
         let restored = placed_after_the_cut()?.restored(restore)?;
         assert_eq!(restored.custody().placements(restored.head().basis).count(), 0);
         Ok(())

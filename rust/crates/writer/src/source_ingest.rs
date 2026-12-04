@@ -6,7 +6,7 @@ use std::{sync::Arc, time::{Duration, Instant}};
 use async_trait::async_trait;
 use crate::{MultiDatabase, WritePipeline};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
-use rtdb_index_meta::SourceCursor;
+use rtdb_index::meta::SourceCursor;
 use rtdb_types::Result;
 use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;

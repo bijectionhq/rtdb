@@ -107,7 +107,7 @@ impl LogCell {
 
     /// Creates `db_id`'s head, born `Cold` on the empty root with the default window.
     pub async fn create(&self, db_id: Uuid) -> Result<Versioned<Head>> {
-        self.create_windowed(db_id, rtdb_index_meta::DEFAULT_HISTORY_WINDOW).await
+        self.create_windowed(db_id, rtdb_index::meta::DEFAULT_HISTORY_WINDOW).await
     }
 
     /// Creates `db_id`'s head, born `Cold` on the empty root keeping `window`, as its creator does: its root object

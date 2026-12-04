@@ -1092,7 +1092,7 @@ mod tests {
     use rtdb_index::PartitionState;
     use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
     use rtdb_index::artefact_contracts::DerivedPublisher;
-    use rtdb_index_meta::FoldMeta;
+    use rtdb_index::meta::FoldMeta;
     use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;

@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 use async_trait::async_trait;
 use rtdb_fold::table_catalog::Admission;
 use rtdb_tx::transact::{session_ops, unnamed_entities};
-use rtdb_index_meta::CustodyGroupId;
+use rtdb_index::meta::CustodyGroupId;
 use rtdb_resolve::{SqlResolve, WriterBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::ScheduledOperation;
@@ -50,7 +50,7 @@ impl OpenWriteBackend for PlacedWrite {
         let capture = TransactionCapture {
             attachment: self.attachment.clone(),
             read: self.batch.read()?,
-            inflight: rtdb_index_meta::erase_inflight::InflightBasis::of(self.batch.base()),
+            inflight: rtdb_index::meta::erase_inflight::InflightBasis::of(self.batch.base()),
             groups: self.groups.clone(),
             current_time: self.batch.system_time()?,
             claim_reads: Arc::clone(self.batch.claim_reads()),

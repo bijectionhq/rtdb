@@ -7,7 +7,7 @@ mod page;
 mod range;
 #[path = "../../../rust/crates/tx/src/transact/store_writer/close_cut.rs"]
 mod close_cut;
-#[path = "../../../rust/crates/fold/src/visibility/winner.rs"]
+#[path = "../../../rust/crates/index/src/meta/visibility/winner.rs"]
 mod winner;
 
 use range::{LowerBound, UpperBound};

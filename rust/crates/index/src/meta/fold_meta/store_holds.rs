@@ -64,7 +64,7 @@ mod tests {
     use rtdb_format::db_log::{OrderedStoreWatchTurn, StoreWatchReceiver};
     use rtdb_types::rtdb_v1::Basis;
 
-    use crate::fold_meta::FoldMeta;
+    use crate::meta::fold_meta::FoldMeta;
 
     use super::*;
 

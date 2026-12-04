@@ -2,7 +2,6 @@ mod cut;
 pub mod erase_inflight;
 mod fold_meta;
 mod format_floor;
-#[path = "../../fold/src/visibility.rs"]
 mod visibility;
 pub mod store_rows;
 

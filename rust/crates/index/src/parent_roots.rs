@@ -241,7 +241,7 @@ mod tests {
     #[tokio::test]
     async fn a_root_object_in_the_store_is_fetched_by_its_digest_and_none_before_the_store_is_given() {
         let store: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
-        let image = ColdImage::empty(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        let image = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
         crate::placed_roots::root_object(db, logkeeper_contract::Lsn(0)).unwrap()
             .write(store.as_ref(), image.object().encode().unwrap()).await.unwrap();
@@ -260,7 +260,7 @@ mod tests {
     #[test]
     fn a_remembered_root_object_is_fetched_with_the_chain_its_basis_derives() {
         let roots = ParentRoots::cached();
-        let image = ColdImage::empty(rtdb_index_meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        let image = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         roots.remember_object(parent(), &image);
 
         let fetched = roots.fetch_root(&parent(), &root_digest(&image.root)).unwrap();

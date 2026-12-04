@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index_meta::{CustodyGroupId, Cut, RestoreMark};
+use rtdb_index::meta::{CustodyGroupId, Cut, RestoreMark};
 use rtdb_log::AppliedWatch;
 use rtdb_index::head::HeadState;
 use rtdb_index_reader::{ReadKey, ReadSet};

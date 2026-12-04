@@ -47,7 +47,6 @@ rtdb-keys.workspace = true
 rtdb-store-fs.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
-rtdb-index-meta.workspace = true
 rtdb-metrics.workspace = true
 rtdb-vector.workspace = true
 rtdb-testkit.workspace = true

@@ -17,7 +17,7 @@ pub struct DomainStorageSettings {
     /// How often a writer plans and dispatches its jobs (`MultiServing::run_jobs`).
     pub job_interval: Duration,
     /// `T_INFLIGHT`: how long past an erase's admission work opened before it is still served
-    /// (`rtdb_index_meta::erase_inflight`).
+    /// (`rtdb_index::meta::erase_inflight`).
     pub erase_inflight: Duration,
     pub key_service: KeyServiceSettings,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
@@ -117,7 +117,7 @@ impl DomainStorageSettings {
             return Err(invalid("domainStorage.jobInterval must be positive"));
         }
         #[cfg(feature = "multi")]
-        rtdb_index_meta::erase_inflight::EraseInflight::new(erase_inflight, rtdb_index_meta::erase_inflight::ERASE_REWRITE_BOUND)
+        rtdb_index::meta::erase_inflight::EraseInflight::new(erase_inflight, rtdb_index::meta::erase_inflight::ERASE_REWRITE_BOUND)
             .map_err(|error| invalid(format!("domainStorage.eraseInflight: {}", error.message.unwrap_or_default())))?;
         let objects = match (&key_service, bucket, prefix, azure, gcs) {
             (KeyServiceSettings::Buckets { primary_bucket, replica_bucket, .. }, Some(bucket), prefix, None, None) => {

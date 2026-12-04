@@ -43,7 +43,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `index-ledger` | 849 | fold | erase ledger storage adapter and masking marks | index |
 | `index-live` | 2,171 | fold | immutable live row batches, addresses and lineage | fold |
 | `index-mask` | 477 | fold | lineage erase and revocation masks | fold |
-| `index-meta` | 3,967 | fold | fold metadata and its sub-folds | fold |
+| `index-meta` | 3,967 | fold | fold metadata and its sub-folds | index |
 | `index-pages` | 2,700 | fold | catalog images, paged table lives and admission | index |
 | `index-reader` | 2,307 | fold | Persisted scan sources, file reads, prefetch and retained batch times | query (scan adapter) |
 | `index-snapshot` | 573 | fold | snapshot read custody and memo lifetimes | index |

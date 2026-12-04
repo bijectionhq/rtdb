@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_index::HeadState;
 use rtdb_format::data::StoredEvent;
-use rtdb_index_meta::{Cut, FoldMeta, store_rows::StoreReads};
+use rtdb_index::meta::{Cut, FoldMeta, store_rows::StoreReads};
 use rtdb_index::store::{
     KeyRange, StoreChangedKeys, StoreChanges, StorePage, StoreRead, StoreView,
     closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check},
@@ -37,7 +37,7 @@ pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, re
     let range = read.range.page_range(read.after.as_deref(), read.reverse);
     let markers = closure_marker_ranges(std::slice::from_ref(&read.range), at.basis);
     let keys = std::iter::once(range).chain(markers.iter().cloned())
-        .map(|range| ReadKey::Range { table: rtdb_index_meta::store_rows::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
+        .map(|range| ReadKey::Range { table: rtdb_index::meta::store_rows::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
         .collect();
     let reads = rtdb_index_reader::read_with_limit(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
@@ -51,7 +51,7 @@ pub async fn require_store_closure_ready(
         return ranges.iter().try_for_each(KeyRange::check);
     }
     let cut = head.cut();
-    let key = ReadKey::Range { table: rtdb_index_meta::store_rows::store_table(), lo: Vec::new(), hi: Vec::new() };
+    let key = ReadKey::Range { table: rtdb_index::meta::store_rows::store_table(), lo: Vec::new(), hi: Vec::new() };
     let reads = rtdb_index_reader::read_with_limit(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&WholeStore(&reads), &head.meta, cut, head.snapshot.lineage_keys()).require_store_closure_ready_at(ranges, served)
 }
@@ -75,16 +75,16 @@ impl StoreReads for WholeStore<'_> {
     }
 }
 
-/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_index_meta::Lineage::feed_bound`] allows: a
+/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_index::meta::Lineage::feed_bound`] allows: a
 /// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub async fn store_touches(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
 ) -> Result<StoreTouches> {
-    let store = BTreeSet::from([rtdb_index_meta::store_rows::store_table()]);
+    let store = BTreeSet::from([rtdb_index::meta::store_rows::store_table()]);
     let bound = if after.position() <= through.position() {
         head.meta.lineage().feed_bound(after.position(), through.position())?
     } else {
-        rtdb_index_meta::FeedBound { restored: None, through: through.position(), stop: None }
+        rtdb_index::meta::FeedBound { restored: None, through: through.position(), stop: None }
     };
     let batches = read_applied_batches(head, storage, memory, &store, after.position(), bound.through).await?;
     Ok(StoreTouches {
@@ -100,7 +100,7 @@ pub async fn changed_store_keys(
 ) -> Result<StoreChangedKeys> {
     require_store_closure_ready(head, storage, changes.ranges(), changes.after).await?;
     let through = head.cut().basis;
-    let store = BTreeSet::from([rtdb_index_meta::store_rows::store_table()]);
+    let store = BTreeSet::from([rtdb_index::meta::store_rows::store_table()]);
     let upper = changes.through().position().min(through.position());
     let bound = head.meta.lineage().feed_bound(changes.after.position(), upper.max(changes.after.position()))?;
     let restarted;

@@ -1,7 +1,7 @@
 //! Retiring superseded root objects, `db/<db>/roots/<through>`, one database at a time, as part of its collection pass.
 //!
 //! - The floor it retires below is the database's read floor, lowered by its live pins, scoped holds and Store holds.
-//!   Each is judged against a keeper witness the collector fetched itself ([`rtdb_index_meta::FoldMeta::live_pins`],
+//!   Each is judged against a keeper witness the collector fetched itself ([`rtdb_index::meta::FoldMeta::live_pins`],
 //!   `live_scoped_hold_floor`, `live_hold_floor`), so nothing need be written to let an idle or parked database's expired
 //!   pin or hold go; with no witness, only the folded one judges a pin, and every folded hold counts.
 //! - A root object is retired by [`placed_roots::retired`]: never the newest published root's nor the one before it, never
@@ -38,7 +38,7 @@ pub(crate) async fn retire_root_objects(
         return Ok(0);
     }
     let catalog = BoundedCatalog::install(root_ref(db, newest.root_publish.through.0, newest.root_publish.root), store.clone(), names, cache).await?;
-    let meta = catalog.fold_meta::<rtdb_index_meta::FoldMeta>()?;
+    let meta = catalog.fold_meta::<rtdb_index::meta::FoldMeta>()?;
     let floor = [
         Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
         meta.as_ref().and_then(|meta| meta.retention().live_scoped_hold_floor(witnessed)),
@@ -65,7 +65,7 @@ pub(crate) async fn retire_root_objects(
 /// The read floor the newest root's `RootPublish` would have folded with no pin in force (`FoldImage::fold_publish`):
 /// a pin held `read_floor` down when it was folded, and the pins still live are lowered in again by the caller, so an
 /// expired one keeps nothing.
-fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_index_meta::FoldMeta>) -> Timestamp {
+fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtdb_index::meta::FoldMeta>) -> Timestamp {
     let Some(meta) = meta else { return read_floor };
     let window = i64::try_from(meta.retention().readable_window().as_micros()).unwrap_or(i64::MAX);
     read_floor.max(Timestamp(t_through.0.saturating_sub(window)))

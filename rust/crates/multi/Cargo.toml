@@ -15,7 +15,7 @@ aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
 gcs = ["hosted", "dep:rtdb-gcs"]
 checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-store-fs?/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
-multi = ["dep:rtdb-store-fs", "dep:rtdb-fold", "dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
+multi = ["dep:rtdb-store-fs", "dep:rtdb-fold", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka-connect = ["multi", "dep:rtdb-kafka-connect"]
 s3 = ["dep:rtdb-s3", "rtdb-keys/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
@@ -40,7 +40,6 @@ sha2 = { workspace = true, optional = true }
 rtdb-fold = { workspace = true, optional = true }
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
-rtdb-index-meta = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 dhat = { version = "=0.3.3", optional = true }
 mimalloc = { version = "=0.1.52", default-features = false }

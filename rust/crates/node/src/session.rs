@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use rtdb_index::read::Read;
-use rtdb_index_meta::Cut;
+use rtdb_index::meta::Cut;
 use rtdb_session::{HeldQueryRead, QueryCapture, SessionCapture};
 use rtdb_types::{Result, TableRef};
 
@@ -40,7 +40,7 @@ mod capture_tests {
     use rtdb_index::head::HeadState;
     use rtdb_index_live::{LiveIndex, StagedWrite, TableWrite};
     use rtdb_index_live::IndexBatch;
-    use rtdb_index_meta::FoldMeta;
+    use rtdb_index::meta::FoldMeta;
     use rtdb_query::StatementResidency;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{ObjectStore};

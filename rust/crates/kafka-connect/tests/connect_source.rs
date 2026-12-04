@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 use rdkafka::{ClientConfig, Message, Offset, TopicPartitionList, consumer::{BaseConsumer, Consumer}, message::Headers, mocking::MockCluster,
     producer::{FutureProducer, FutureRecord}};
 use rtdb_columnar::MemoryBudget;
-use rtdb_index_meta::{SourceCursor, SourcePosition};
+use rtdb_index::meta::{SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceDriver as _, SourceStart, SourceWrite};
 use rtdb_kafka::KafkaClusterConfig;
 use rtdb_kafka_connect::{DateEnvironment, DateEnvironmentInput, DocsIndexer, PluginRegistry, SourceConfig, SourceDriver, SourceOptions, watermarks};

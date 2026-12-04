@@ -2,7 +2,7 @@ use std::{cell::RefCell, collections::BTreeSet, sync::Arc};
 
 use rtdb_index::snapshot::Snapshot;
 use rtdb_index::{head::HeadState, read::Read};
-use rtdb_index_meta::Cut;
+use rtdb_index::meta::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
@@ -213,7 +213,7 @@ mod tests {
 
     use rtdb_index::pages::PageCache;
     use rtdb_index::head::HeadState;
-    use rtdb_index_meta::FoldMeta;
+    use rtdb_index::meta::FoldMeta;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::{ObjectStore};
     use rtdb_types::object_keys::legacy_database_id;

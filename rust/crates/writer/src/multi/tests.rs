@@ -319,7 +319,7 @@ async fn a_fork_child_born_with_a_narrower_window_than_its_parents_publishes_und
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
-    parent.set_history_window(rtdb_index_meta::MAX_HISTORY_WINDOW).await.unwrap();
+    parent.set_history_window(rtdb_index::meta::MAX_HISTORY_WINDOW).await.unwrap();
     parent.writes().transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     let floor = parent.history_floor();
@@ -355,7 +355,7 @@ async fn a_database_born_with_a_one_day_window_has_a_one_day_floor_from_its_firs
 #[tokio::test]
 async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
     let cell = Cell::new();
-    for window in [Duration::ZERO, rtdb_index_meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
+    for window in [Duration::ZERO, rtdb_index::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
@@ -978,7 +978,7 @@ async fn visible_docs(writer: &MultiDatabase) -> u64 {
 }
 
 /// How many `docs` rows `writer`'s head reads as of `cut`.
-async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_index_meta::Cut) -> u64 {
+async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_index::meta::Cut) -> u64 {
     present_at(writer, cut, "text").await
 }
 
@@ -988,7 +988,7 @@ async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
 }
 
 /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
-async fn present_at(writer: &MultiDatabase, cut: rtdb_index_meta::Cut, column: &str) -> u64 {
+async fn present_at(writer: &MultiDatabase, cut: rtdb_index::meta::Cut, column: &str) -> u64 {
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_index_reader::{CountRange, ReadKey};
     let head = writer.head();
@@ -1001,13 +1001,13 @@ async fn present_at(writer: &MultiDatabase, cut: rtdb_index_meta::Cut, column: &
 
 /// A database with one flushed row at `c`, the time this returns, and a second row after it.
 /// It also returns the undone write's cut.
-async fn written_past(cell: &Cell) -> (MultiDatabase, Timestamp, rtdb_index_meta::Cut) {
+async fn written_past(cell: &Cell) -> (MultiDatabase, Timestamp, rtdb_index::meta::Cut) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.writes().transact(&put(1, 1, "before the restore point")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
     let c = writer.head().cut().system_time;
     let undone = writer.writes().transact(&put(2, 2, "undone")).await.unwrap();
-    (writer, c, rtdb_index_meta::Cut { basis: undone.basis, system_time: undone.system_time })
+    (writer, c, rtdb_index::meta::Cut { basis: undone.basis, system_time: undone.system_time })
 }
 
 #[tokio::test]
@@ -1257,7 +1257,7 @@ async fn compact_all(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase) {
 
 /// The latest expiry a pin at `time` may take.
 fn longest(time: Timestamp) -> Timestamp {
-    Timestamp(time.0 + i64::try_from(rtdb_index_meta::MAX_HISTORY_WINDOW.as_micros()).unwrap())
+    Timestamp(time.0 + i64::try_from(rtdb_index::meta::MAX_HISTORY_WINDOW.as_micros()).unwrap())
 }
 
 /// A database whose one-microsecond window has passed the first of three flushed writes, a second apart, with a pin
@@ -2285,7 +2285,7 @@ async fn the_history_floor_trails_the_newest_root_by_the_default_window_on_write
         flushed_through.push(writer.state().root_publishes.clone().unwrap().1.root_publish.t_through);
     }
     assert!(flushed_through[0] < flushed_through[1]);
-    let window = i64::try_from(rtdb_index_meta::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
+    let window = i64::try_from(rtdb_index::meta::DEFAULT_HISTORY_WINDOW.as_micros()).unwrap();
     let floor = Timestamp(flushed_through[1].0 - window);
     assert_eq!(writer.history_floor(), floor);
     assert_eq!(cell.reader(DATABASE).await.history_floor(), floor, "a follower reads the same floor");
@@ -2299,7 +2299,7 @@ async fn publish_root(writer: &mut MultiDatabase, key: u8) {
 
 #[tokio::test]
 async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_lowers_it() {
-    let limits = rtdb_index_meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let limits = rtdb_index::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
     let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2322,7 +2322,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     assert_eq!(writer.head().meta.definitions().definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
-    writer.set_history_window(rtdb_index_meta::MAX_HISTORY_WINDOW).await.unwrap();
+    writer.set_history_window(rtdb_index::meta::MAX_HISTORY_WINDOW).await.unwrap();
     publish_root(&mut writer, 14).await;
     assert_eq!(writer.history_floor(), narrow, "widening the window does not lower the floor");
 
@@ -2337,10 +2337,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut first = cell.writer(DATABASE, 1).await;
-    assert_eq!(first.history_window(), rtdb_index_meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
-    let refused = first.set_history_window(rtdb_index_meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
+    assert_eq!(first.history_window(), rtdb_index::meta::DEFAULT_HISTORY_WINDOW, "a database is born with its window");
+    let refused = first.set_history_window(rtdb_index::meta::MAX_HISTORY_WINDOW + Duration::from_micros(1)).await.unwrap_err();
     assert_eq!(refused.code, "rtdb.multi/history-window");
-    assert_eq!(first.history_window(), rtdb_index_meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
+    assert_eq!(first.history_window(), rtdb_index::meta::DEFAULT_HISTORY_WINDOW, "a refused window appends nothing");
 
     let window = Duration::from_secs(60 * 60);
     first.set_history_window(window).await.unwrap();
@@ -2355,10 +2355,10 @@ async fn a_history_window_survives_failover_from_a_root_and_a_follower_reads_it(
 
     let mut second = cell.writer(DATABASE, 2).await;
     assert_eq!(second.history_window(), window, "the root carries the window across the failover");
-    second.set_history_window(rtdb_index_meta::MAX_HISTORY_WINDOW).await.unwrap();
+    second.set_history_window(rtdb_index::meta::MAX_HISTORY_WINDOW).await.unwrap();
     let mut follower = cell.reader(DATABASE).await;
     follower.refresh().await.unwrap();
-    assert_eq!(follower.history_window(), rtdb_index_meta::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
+    assert_eq!(follower.history_window(), rtdb_index::meta::MAX_HISTORY_WINDOW, "a follower replays the record past its root");
 }
 
 #[tokio::test]
@@ -3153,7 +3153,7 @@ fn lost_to(lost: Uuid, successor: Uuid) -> rtdb_log::LostEnd {
 }
 
 /// `DATABASE` with one row rooted at the root its declared-loss successor `CHILD` is born on, and `DATABASE`'s writer.
-async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_index_meta::Cut) {
+async fn a_lost_database_and_its_successor() -> (Cell, MultiDatabase, rtdb_index::meta::Cut) {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut lost = cell.writer(DATABASE, 1).await;
@@ -3625,7 +3625,7 @@ fn ttl(key: u8, micros: u64) -> Transact {
 
 #[tokio::test]
 async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_whatever_the_clock() {
-    let limits = rtdb_index_meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
+    let limits = rtdb_index::meta::FoldMetaLimits { definitions_per_table: 2, ..Default::default() };
     let cell = Cell::with_fold_meta_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 }, limits);
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -3864,7 +3864,7 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
     let cell = Cell::new();
     let fork = ForkRoot {
         parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1,
-        window: rtdb_index_meta::DEFAULT_HISTORY_WINDOW,
+        window: rtdb_index::meta::DEFAULT_HISTORY_WINDOW,
     };
     let ordinary = ColdRoot::Fork(fork);
     let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: fork.parent }, ..fork });
@@ -4451,7 +4451,7 @@ async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u
 
 #[tokio::test]
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
-    use rtdb_index_meta::store_rows::StoreReads as _;
+    use rtdb_index::meta::store_rows::StoreReads as _;
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_index_reader::ReadKey;
     use rtdb_types::EntityId;
@@ -4506,7 +4506,7 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 
 #[tokio::test]
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
-    use rtdb_index_meta::store_rows::StoreReads as _;
+    use rtdb_index::meta::store_rows::StoreReads as _;
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     use rtdb_index_reader::ReadKey;
     use std::collections::BTreeSet;
@@ -4864,7 +4864,7 @@ async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
 
 /// The store keys `db`'s head lists across the whole key space.
 async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
-    use rtdb_index_meta::{store_rows::StoreReads as _, store_rows::store_table};
+    use rtdb_index::meta::{store_rows::StoreReads as _, store_rows::store_table};
     use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
     let head = db.head();
     let key = rtdb_index_reader::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };

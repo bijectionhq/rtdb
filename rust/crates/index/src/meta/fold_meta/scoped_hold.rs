@@ -200,8 +200,8 @@ mod tests {
     use rtdb_types::{Interval, StructFields, Value};
 
     use super::*;
-    use crate::fold_meta::FoldMetaEffect;
-    use crate::Cut;
+    use crate::meta::fold_meta::FoldMetaEffect;
+    use crate::meta::Cut;
     use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
     use rtdb_fold::table_catalog::TableCatalog;
 

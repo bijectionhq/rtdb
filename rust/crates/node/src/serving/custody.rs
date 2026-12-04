@@ -6,15 +6,15 @@ use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_format::data::StoredOperation;
 use rtdb_index::snapshot::Snapshot;
 use rtdb_index::head::HeadState;
-use rtdb_index_meta::store_rows::StoreReads;
+use rtdb_index::meta::store_rows::StoreReads;
 use rtdb_fold::table_catalog::Admission;
-use rtdb_index_meta::FoldMeta;
+use rtdb_index::meta::FoldMeta;
 use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{Outcome, Receipt};
-use rtdb_index_meta::{CustodyGroupId, CustodyOccurrence};
+use rtdb_index::meta::{CustodyGroupId, CustodyOccurrence};
 use rtdb_format::protected_row::CustodyPayload;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
@@ -159,7 +159,7 @@ impl CustodyScan {
     fn admission(&self) -> Result<Admission> { rtdb_index_reader::read_admission(self.bytes) }
 
     /// The sealed cells, or `None` where the group is revoked in the read's fold state, or its key is missing and
-    /// [`rtdb_index_meta::Custody::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.
+    /// [`rtdb_index::meta::Custody::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.
     async fn open(&self, sealed: Sealed, admission: &Mutex<Admission>) -> Result<Option<StructFields<Value>>> {
         if !self.meta.custody().group_live(sealed.group)? { return Ok(None); }
         let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
@@ -511,7 +511,7 @@ mod tests {
             let (head, vault, _, retirement) = sealed().await;
             vault.destroy(GROUP, &retirement, &condemn(vault.generation(GROUP))).await.unwrap();
             let scan = CustodyScan::at(&head, vault).unwrap();
-            assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_index_meta::UNIT_UNREADABLE);
+            assert_eq!(rows(&head, Some(&scan)).await.unwrap_err().code, rtdb_index::meta::UNIT_UNREADABLE);
         }
 
         #[tokio::test]

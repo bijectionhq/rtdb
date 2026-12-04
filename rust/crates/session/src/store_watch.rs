@@ -3,7 +3,7 @@ use std::{future::Future, sync::Arc};
 use rtdb_index::HeadState;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_log::AppliedWatch;
-use rtdb_index_meta::RestoreMark;
+use rtdb_index::meta::RestoreMark;
 use rtdb_index::store::{KeyRange, store_watch_window, watch::StoreWatchIndex};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, rtdb_v1::Basis};
 use tokio::time::Instant;
@@ -28,7 +28,7 @@ pub struct StoreWatchResult {
 }
 
 /// The store keys each batch of a feed's page touched, the position the page reads through, and the restore marker
-/// [`rtdb_index_meta::Lineage::feed_bound`] reports for it.
+/// [`rtdb_index::meta::Lineage::feed_bound`] reports for it.
 pub struct StoreTouches {
     pub index: StoreWatchIndex,
     pub through: Basis,

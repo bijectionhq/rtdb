@@ -16,7 +16,6 @@ rtdb-format.workspace = true
 rtdb-fold.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-index-live.workspace = true
-rtdb-index-meta.workspace = true
 rtdb-index.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true

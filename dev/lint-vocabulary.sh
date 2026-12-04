@@ -152,12 +152,12 @@ fi
 # a field skipped while serializing shifts every field after it, and the value no longer decodes. In the crates whose
 # types those encodings reach, a field may be skipped only where its type is encoded self-describingly alone, as named
 # below by file and field.
-positional_crates=(tx index index-inventory index-live index-meta types columnar format plan sql query spatial expr keys metrics trie fold maintenance)
+positional_crates=(tx index index-inventory index-live types columnar format plan sql query spatial expr keys metrics trie fold maintenance)
 self_describing_skips=(
   'rust/crates/index/src/ledger/erase_ledger.rs:source_cursor'
   'rust/crates/format/src/diagnostics.rs:(code|data|message)'
-  'rust/crates/index-meta/src/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|source|source_cursor|source_reinstated|source_replay_below|store_history_floor|store_holds|store_writer_fences|succeeds_loss|used_custody_placements|witnessed_lo)'
-  'rust/crates/index-meta/src/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
+  'rust/crates/index/src/meta/fold_meta.rs:(ancestors|attached|count_epochs|custody|definitions|edge|erase_by|erasures_closed_through|evicted_restore|fork_caps|fork_depth|fork_pins|format_floor|history_window_micros|index_since|kept_names|last_store_reading|latest_custody_revocation|pins|restores|scoped_holds|source|source_cursor|source_reinstated|source_replay_below|store_history_floor|store_holds|store_writer_fences|succeeds_loss|used_custody_placements|witnessed_lo)'
+  'rust/crates/index/src/meta/fold_meta/custody.rs:(created_at|original|releases|reservations|revoked_at)'
   'rust/crates/fold/src/store_writer.rs:claim'
   'rust/crates/plan/src/relation.rs:(ascending_id|corpus|nullness|offset|ordered_top_k|score)'
   'rust/crates/storage/src/reclaim/image.rs:key_settlements'

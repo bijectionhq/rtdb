@@ -138,7 +138,7 @@
     },
     {
       "paths": [
-        "rust/crates/index-meta/src/erase_inflight.rs"
+        "rust/crates/index/src/meta/erase_inflight.rs"
       ],
       "require": {
         "equality at the witnessed deadline is admitted": "if\\s+witnessed_lower\\s+<=\\s+deadline\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}",
@@ -156,13 +156,13 @@
         "rust/crates/index/src/head.rs"
       ],
       "require": {
-        "the applied head supplies read masks": "impl\\s+rtdb_index_meta::erase_inflight::EraseBasis\\s+for\\s+HeadState\\s+\\{[^}]*\\}\\s+fn\\s+erase_masks\\(&self\\)\\s+->\\s+Arc<rtdb_fold::erase_mask::LineageErasures>\\s+\\{\\s+crate::read::masks\\(self\\)\\s+\\}",
-        "the applied head supplies folded own erases beyond the captured position": "impl\\s+rtdb_index_meta::erase_inflight::EraseHead\\s+for\\s+HeadState\\s+\\{\\s+fn\\s+erases_above\\(&self,\\s+position:\\s+u64\\)\\s+->\\s+Vec<\\(u64,\\s+Timestamp\\)>\\s+\\{\\s+self\\.meta\\.erasure\\(\\)\\.erases_above\\(position\\)\\s+\\}"
+        "the applied head supplies read masks": "impl\\s+crate::meta::erase_inflight::EraseBasis\\s+for\\s+HeadState\\s+\\{[^}]*\\}\\s+fn\\s+erase_masks\\(&self\\)\\s+->\\s+Arc<rtdb_fold::erase_mask::LineageErasures>\\s+\\{\\s+crate::read::masks\\(self\\)\\s+\\}",
+        "the applied head supplies folded own erases beyond the captured position": "impl\\s+crate::meta::erase_inflight::EraseHead\\s+for\\s+HeadState\\s+\\{\\s+fn\\s+erases_above\\(&self,\\s+position:\\s+u64\\)\\s+->\\s+Vec<\\(u64,\\s+Timestamp\\)>\\s+\\{\\s+self\\.meta\\.erasure\\(\\)\\.erases_above\\(position\\)\\s+\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/index-meta/src/fold_meta/erasure.rs"
+        "rust/crates/index/src/meta/fold_meta/erasure.rs"
       ],
       "require": {
         "an erase closed above the work basis forces the earliest timestamp": "if\\s+let\\s+Some\\(closed\\)\\s+=\\s+self\\.closed_through\\.filter\\(\\|closed\\|\\s+\\*closed\\s+>\\s+position\\)\\s+\\{\\s+return\\s+vec!\\[\\(closed,\\s+Timestamp::MIN\\)\\];\\s+\\}",
@@ -192,7 +192,7 @@
         "rust/crates/node/src/multi_serving.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper lower bound": "let\\s+mut\\s+bounds\\s+=\\s+BTreeMap::new\\(\\);\\s+for\\s+\\(position,\\s+_\\)\\s+in\\s+\\&missed\\.own\\s+\\{\\s+bounds\\.insert\\(\\*position,\\s+database\\.erasure\\(\\)\\.recorded_inflight\\(\\*position\\)\\.await\\?\\);\\s+\\}\\s+\\(missed\\.deadline\\(\\|position\\|\\s+Ok\\(bounds\\[\\&position\\]\\)\\)\\?,\\s+witnesses\\)\\s+\\};\\s+match\\s+rtdb_log::signed_time::fresh\\(witnesses\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+rtdb_index_meta::erase_inflight::require_within\\(deadline,\\s+now\\.lower\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper lower bound": "let\\s+mut\\s+bounds\\s+=\\s+BTreeMap::new\\(\\);\\s+for\\s+\\(position,\\s+_\\)\\s+in\\s+\\&missed\\.own\\s+\\{\\s+bounds\\.insert\\(\\*position,\\s+database\\.erasure\\(\\)\\.recorded_inflight\\(\\*position\\)\\.await\\?\\);\\s+\\}\\s+\\(missed\\.deadline\\(\\|position\\|\\s+Ok\\(bounds\\[\\&position\\]\\)\\)\\?,\\s+witnesses\\)\\s+\\};\\s+match\\s+rtdb_log::signed_time::fresh\\(witnesses\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+rtdb_index::meta::erase_inflight::require_within\\(deadline,\\s+now\\.lower\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -208,7 +208,7 @@
         "rust/crates/multi/src/config/domain_storage.rs"
       ],
       "require": {
-        "cell configuration validates against the rewrite bound": "rtdb_index_meta::erase_inflight::EraseInflight::new\\(erase_inflight,\\s+rtdb_index_meta::erase_inflight::ERASE_REWRITE_BOUND\\)"
+        "cell configuration validates against the rewrite bound": "rtdb_index::meta::erase_inflight::EraseInflight::new\\(erase_inflight,\\s+rtdb_index::meta::erase_inflight::ERASE_REWRITE_BOUND\\)"
       }
     }
   ]

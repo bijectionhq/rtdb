@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_session::auth::Secret;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::config::{Yaml, YamlFields};
-use rtdb_index_meta::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
+use rtdb_index::meta::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
 use rtdb_node::serving::custody_release::{
     CarrierObservation, ClosureSurvivorAttestation, ClosureSurvivorRequest, CustodyProviderInstallation,
     EpochDerivativePage, EpochDerivativePageRequest,

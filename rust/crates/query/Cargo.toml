@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-store.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-index-live.workspace = true
-rtdb-index-meta.workspace = true
 rtdb-query-aggregate.workspace = true
 rtdb-query-columnar.workspace = true
 rtdb-query-functions.workspace = true

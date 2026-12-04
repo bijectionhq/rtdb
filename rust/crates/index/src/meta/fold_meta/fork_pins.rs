@@ -45,8 +45,8 @@ mod tests {
     use rtdb_types::{AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
     use super::*;
-    use crate::fold_meta::{FoldMeta, FoldMetaEffect, FoldMetaLimits};
-    use crate::Cut;
+    use crate::meta::fold_meta::{FoldMeta, FoldMetaEffect, FoldMetaLimits};
+    use crate::meta::Cut;
 
     fn pinned(child: u8, at: u64) -> FoldMetaEffect {
         FoldMetaEffect::ForkPinned { child: [child; 16], pin: PinnedRoot { at, root: [child; 32] } }

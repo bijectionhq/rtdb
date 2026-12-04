@@ -7,7 +7,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use prost::Message as _;
 use rtdb_session::auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
 use rtdb_keys::storage::crypt::tokens::CustodyReadProof;
-use rtdb_index_meta::{
+use rtdb_index::meta::{
     CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration,
     CustodyResponseAdmission, CustodyResponsePart,
 };

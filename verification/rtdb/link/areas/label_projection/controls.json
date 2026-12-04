@@ -1,14 +1,14 @@
 [
   {
     "name": "emit_hidden_winner",
-    "file": "rust/crates/fold/src/visibility.rs",
+    "file": "rust/crates/index/src/meta/visibility.rs",
     "find": "ensures out == if can_read { Some(winner) } else { None },",
     "replace": "ensures out == Some(winner),",
     "theorem": "link_project"
   },
   {
     "name": "remove_visible_winner",
-    "file": "rust/crates/fold/src/visibility.rs",
+    "file": "rust/crates/index/src/meta/visibility.rs",
     "find": "ensures out == if can_read { Some(winner) } else { None },",
     "replace": "ensures out == if can_read { None } else { Some(winner) },",
     "theorem": "link_project"

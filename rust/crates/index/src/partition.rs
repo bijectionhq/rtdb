@@ -12,7 +12,7 @@ use crate::pages::BoundedCatalog;
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_fold::search::ServingSearch;
 use rtdb_index_live::{FrozenLive, LiveIndex, StagedWrite};
-use rtdb_index_meta::FoldMeta;
+use crate::meta::FoldMeta;
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::LineageErasures;
 
@@ -467,7 +467,7 @@ mod tests {
             rtdb_testkit::keys::lineage_keys().object_names().clone(), crate::pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
-            .advance(rtdb_index_meta::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
+            .advance(crate::meta::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, rtdb_types::HISTORY_WINDOW,

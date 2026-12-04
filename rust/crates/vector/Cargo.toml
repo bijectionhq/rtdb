@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-keys.workspace = true
 rtdb-index-inventory.workspace = true
-rtdb-index-meta.workspace = true
 rtdb-fold.workspace = true
 rtdb-query-scan.workspace = true
 arrow-array.workspace = true

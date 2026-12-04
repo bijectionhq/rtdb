@@ -2048,7 +2048,7 @@ impl PartitionScan {
     /// Loads page `index`; a file page whose key is lost reads as absent where the read law explains it.
     async fn load(&mut self, index: usize, wire: Option<CacheLease>, filter: Option<&Schema>) -> Result<()> {
         match self.load_page(index, wire, filter).await {
-            Err(error) if error.code == rtdb_index_meta::UNIT_UNREADABLE => {
+            Err(error) if error.code == rtdb_index::meta::UNIT_UNREADABLE => {
                 let page = &self.pages.entries[index];
                 let PageSource::File { .. } = page.source else { return Err(error) };
                 let Some(temporal) = page.summary.temporal else { return Err(error) };

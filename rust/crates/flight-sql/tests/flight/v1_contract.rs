@@ -2989,20 +2989,20 @@ struct CustodyMountObservations(std::sync::OnceLock<rtdb_node::serving::custody_
 #[async_trait]
 impl rtdb_node::serving::custody_release::OriginalCarrierObservations for CustodyMountObservations {
     async fn confirmed_writer(
-        &self, _: rtdb_index_meta::CustodyCarrierAuthority, _: &tokio_util::sync::CancellationToken,
+        &self, _: rtdb_index::meta::CustodyCarrierAuthority, _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_node::serving::custody_release::OriginalReceipt> {
         self.0.get().cloned().ok_or_else(|| rtdb_types::Anomaly::unsupported("test/no-writer", "The fixture writer is not confirmed"))
     }
 
     async fn registered_response(
-        &self, _: rtdb_index_meta::CustodyCarrierAuthority, _: rtdb_index_meta::CustodyResponsePart,
+        &self, _: rtdb_index::meta::CustodyCarrierAuthority, _: rtdb_index::meta::CustodyResponsePart,
         _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_node::serving::custody_release::RegisteredCustodyResponse> {
         Err(rtdb_types::Anomaly::unsupported("test/no-response", "This fixture only mounts the original writer"))
     }
 
     async fn registered_carrier(
-        &self, _: rtdb_index_meta::CustodyReleaseRegistration, _: &tokio_util::sync::CancellationToken,
+        &self, _: rtdb_index::meta::CustodyReleaseRegistration, _: &tokio_util::sync::CancellationToken,
     ) -> Result<rtdb_node::serving::custody_release::OriginalCarrierReceipt> {
         Err(rtdb_types::Anomaly::unsupported("test/no-carrier", "This fixture only mounts the original writer"))
     }
@@ -3010,7 +3010,7 @@ impl rtdb_node::serving::custody_release::OriginalCarrierObservations for Custod
 
 #[tokio::test]
 async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
-    use rtdb_index_meta::CustodyCarrierAuthority;
+    use rtdb_index::meta::CustodyCarrierAuthority;
     use rtdb_node::serving::custody_release::{
         CustodyProviderInstallation, OriginalReceipt, OriginalWriterPoint, original_writer_commitment,
     };

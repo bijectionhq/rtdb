@@ -4,7 +4,7 @@ use rtdb_node::{Database, serving::ServingDriver};
 use rtdb_session::ServingScope;
 use rtdb_session::auth::DatabaseAccess;
 use rtdb_tx::transact::{Outcome, Transact};
-use rtdb_index_meta::{HoldRequest, PublicationRow, ScopedHoldCommand};
+use rtdb_index::meta::{HoldRequest, PublicationRow, ScopedHoldCommand};
 use rtdb_types::{EntityId, TableRef, Timestamp, rtdb_v1::Basis};
 use serde::Deserialize;
 use tonic::Status;
@@ -149,7 +149,7 @@ impl Service {
         driver: &dyn ServingDriver,
         scope: &ServingScope,
         handle: &[u8],
-    ) -> Result<rtdb_index_meta::ScopedHold, Status> {
+    ) -> Result<rtdb_index::meta::ScopedHold, Status> {
         let id = handle.try_into().map_err(|_| hold_unavailable())?;
         let head = rtdb_node::serving::custody(driver)
             .map_err(error::anomaly)?
@@ -163,7 +163,7 @@ impl Service {
     }
 }
 
-fn hold_reply(hold: &rtdb_index_meta::ScopedHold) -> serde_json::Value {
+fn hold_reply(hold: &rtdb_index::meta::ScopedHold) -> serde_json::Value {
     serde_json::json!({
         "hold_id": hold.id,
         "basis": hold.basis.to_bytes(),

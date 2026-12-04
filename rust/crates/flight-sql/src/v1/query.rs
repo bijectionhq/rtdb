@@ -20,14 +20,14 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_keys::storage::crypt::tokens::{PageToken, TokenIssuer};
-use rtdb_index_meta::erase_inflight::InflightBasis;
+use rtdb_index::meta::erase_inflight::InflightBasis;
 use rtdb_node::{Database, serving::{CustodyScan, QueryView, ServingDriver, ranked_ivf}};
 use rtdb_session::{ScopedLabels, ServingScope};
 use rtdb_session::{PreparedSql, ResultSignaturePolicy, auth::SessionIdentity, cut::{QuerySource, Reads}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_index_meta::CustodyGroupId;
+use rtdb_index::meta::CustodyGroupId;
 use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
@@ -1552,7 +1552,7 @@ mod tests {
 
         use rtdb_index::PartitionState;
         use rtdb_index_live::TransactionBuffer;
-        use rtdb_index_meta::Visibility;
+        use rtdb_index::meta::Visibility;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId};

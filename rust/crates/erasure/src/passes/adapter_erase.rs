@@ -30,9 +30,9 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::data::StoredOperation;
-use rtdb_index_meta::store_rows::StoreReads as _;
+use rtdb_index::meta::store_rows::StoreReads as _;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
-use rtdb_index_meta::EraseBy;
+use rtdb_index::meta::EraseBy;
 use rtdb_index_reader::ReadKey;
 use rtdb_tx::adapter::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
 use rtdb_tx::transact::{Erasure, Op, Outcome, Transact, Window};
@@ -303,7 +303,7 @@ impl AdapterErase<'_> {
 impl AdapterErase<'_> {
     /// Whether this database holds its lineage family's root authority: it has no ancestor, or every ancestor it has
     /// was declared lost and succeeded, through the losses, by this database.
-    async fn is_lineage_root(&self, meta: &rtdb_index_meta::FoldMeta) -> Result<bool> {
+    async fn is_lineage_root(&self, meta: &rtdb_index::meta::FoldMeta) -> Result<bool> {
         let ancestors: Vec<uuid::Uuid> = meta.lineage().ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if ancestors.is_empty() { return Ok(true); }
         let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;

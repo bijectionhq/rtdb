@@ -103,9 +103,9 @@ impl Snapshot {
     pub fn iids(&self, table: &TableRef) -> TableIids { self.visible.lineage_keys.table(table) }
 
     /// The iids `table`'s rows are found under by their `_id`.
-    /// Refuses [`rtdb_index_meta::store_rows::store_keys_table`], whose rows carry the store table's iids.
+    /// Refuses [`crate::meta::store_rows::store_keys_table`], whose rows carry the store table's iids.
     pub fn id_iids(&self, table: &TableRef) -> Result<TableIids> {
-        if *table == rtdb_index_meta::store_rows::store_keys_table() {
+        if *table == crate::meta::store_rows::store_keys_table() {
             return Err(Anomaly::fault("rtdb.index/store-keys-not-id-keyed", "The store key index is not keyed by its rows' _id"));
         }
         Ok(self.iids(table))
@@ -149,8 +149,8 @@ impl Snapshot {
     pub fn stats_seed(&self) -> StatsSeed { self.visible.lineage_keys.stats_seed() }
 
     /// The oids and keyed iids fold metadata names this snapshot's rows by.
-    pub fn addresses(&self) -> rtdb_index_meta::Addresses<'_> {
-        rtdb_index_meta::Addresses::new(self.visible.table_catalog.as_ref(), &self.visible.lineage_keys)
+    pub fn addresses(&self) -> crate::meta::Addresses<'_> {
+        crate::meta::Addresses::new(self.visible.table_catalog.as_ref(), &self.visible.lineage_keys)
     }
 
     fn mutate_visible(&mut self, mutate: impl FnOnce(&mut VisibleState) -> Result<()>) -> Result<()> {
@@ -248,7 +248,7 @@ impl Snapshot {
     /// refuses `rtdb/history-window`.
     pub fn with_system_time_cap(mut self, cap: Option<Timestamp>) -> Result<Self> {
         if let Some(cap) = cap && cap < self.visible.read_floor {
-            return Err(rtdb_index_meta::history_window(self.visible.read_floor));
+            return Err(crate::meta::history_window(self.visible.read_floor));
         }
         if cap.is_some_and(|cap| self.visible.basis.is_none_or(|basis| cap > basis.system_time)) {
             return Err(Anomaly::incorrect("rtdb.index/future-read-basis", "Query basis exceeds the captured partition head"));
@@ -462,9 +462,9 @@ fn schema_sources_bound<'a>(
 fn the_store_key_index_refuses_iids_derived_from_its_id() {
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()),
         Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
-    let refused = snapshot.id_iids(&rtdb_index_meta::store_rows::store_keys_table()).unwrap_err();
+    let refused = snapshot.id_iids(&crate::meta::store_rows::store_keys_table()).unwrap_err();
     assert_eq!(refused.code, "rtdb.index/store-keys-not-id-keyed");
-    assert!(snapshot.id_iids(&rtdb_index_meta::store_rows::store_table()).is_ok());
+    assert!(snapshot.id_iids(&crate::meta::store_rows::store_table()).is_ok());
 }
 
 

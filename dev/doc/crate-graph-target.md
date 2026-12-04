@@ -408,7 +408,7 @@ The build contract takes those values when it prepares an artefact against a cap
 The composed partition supplies its read, database and staged write types through the artefact view port.
 `rtdb-fold` defines the serving-search value and deltas shared by the live index and builders.
 
-`rtdb-index-meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
+`rtdb-index::meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
 The in-flight erasure check compares the passive captured erase basis with the current masks and folded erase history.
 The fold addresses rows through the table registry's passive oid lookup.
 A read keeps its typed mask memo with the fold-metadata version it read.

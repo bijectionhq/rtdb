@@ -8,7 +8,7 @@ use rtdb_format::db_log::Record;
 use rtdb_index::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_index::store::KeyRange;
-use rtdb_index_meta::{FoldMetaEffect, Cut};
+use rtdb_index::meta::{FoldMetaEffect, Cut};
 use logkeeper_contract::Lsn;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_tx::transact::{
@@ -90,7 +90,7 @@ pub struct MultiOptions {
     /// The bounds of this database's writer memory (bounded-writer-cutover §1).
     pub limits: Limits,
     /// The caps on the fold metadata's maps.
-    pub fold_meta_limits: rtdb_index_meta::FoldMetaLimits,
+    pub fold_meta_limits: rtdb_index::meta::FoldMetaLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
     /// This database's share of node `cache_bytes`, for its catalog pages.
@@ -119,7 +119,7 @@ pub struct MultiOptions {
     pub adapter_receipt_retention: Duration,
     /// `T_INFLIGHT`: past an erase's admission time plus this, work whose masks miss the erase is refused
     /// `rtdb/erased-since-basis`; the erase's receipt states it.
-    pub erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_index::meta::erase_inflight::EraseInflight,
     /// The domain's units confined to the database's fork family, which every read the database makes goes through
     /// and a writer seals its publications under.
     pub units: rtdb_keys::storage::unit_store::LineageStore,
@@ -336,7 +336,7 @@ impl MultiDatabase {
     pub fn token_authority(&self) -> TokenAuthority { self.custody.tokens().clone() }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
-    /// current files, from the record this appends on; refuses a window past [`rtdb_index_meta::MAX_HISTORY_WINDOW`].
+    /// current files, from the record this appends on; refuses a window past [`rtdb_index::meta::MAX_HISTORY_WINDOW`].
     pub async fn set_history_window(&mut self, window: Duration) -> Result<()> {
         self.require_admitted(false)?;
         let writer_epoch = self.authority()?;

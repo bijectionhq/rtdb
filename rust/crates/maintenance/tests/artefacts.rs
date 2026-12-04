@@ -8,7 +8,7 @@ use rtdb_index::{PartitionState, PartitionValue};
 use rtdb_index::pages::{BoundedCatalog, PageCache};
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index::artefact_contracts::DerivedPublisher;
-use rtdb_index_meta::FoldMeta;
+use rtdb_index::meta::FoldMeta;
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_format::PublishRecord;
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};

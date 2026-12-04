@@ -58,14 +58,14 @@
     "ignore_the_physical_basis": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/visibility/winner.rs",
+          "file": "rust/crates/index/src/meta/visibility/winner.rs",
           "find": "event.generation == generation && event.basis_applies && event.lower",
           "replace": "event.generation == generation && event.lower"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/visibility/winner.rs",
+          "file": "rust/crates/index/src/meta/visibility/winner.rs",
           "function": "first_at",
           "category": "postcondition not satisfied"
         }
@@ -75,14 +75,14 @@
     "skip_a_winning_tombstone": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/visibility/winner.rs",
+          "file": "rust/crates/index/src/meta/visibility/winner.rs",
           "find": "&& event.lower <= at && at < event.upper {",
           "replace": "&& event.lower <= at && at < event.upper && event.image.is_some() {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/visibility/winner.rs",
+          "file": "rust/crates/index/src/meta/visibility/winner.rs",
           "function": "first_at",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -92,14 +92,14 @@
     "admit_the_exclusive_upper_time": {
       "mutate": [
         {
-          "file": "rust/crates/fold/src/visibility/winner.rs",
+          "file": "rust/crates/index/src/meta/visibility/winner.rs",
           "find": "&& event.lower <= at && at < event.upper {",
           "replace": "&& event.lower <= at && at <= event.upper {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/fold/src/visibility/winner.rs",
+          "file": "rust/crates/index/src/meta/visibility/winner.rs",
           "function": "first_at",
           "category": "postcondition not satisfied"
         }

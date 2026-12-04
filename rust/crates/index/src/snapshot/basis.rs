@@ -1,4 +1,4 @@
-use rtdb_index_meta::Cut;
+use crate::meta::Cut;
 use rtdb_types::{Result, TableRef};
 
 use crate::snapshot::Snapshot;

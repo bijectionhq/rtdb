@@ -31,3 +31,5 @@ pub mod io;
 pub mod artefact_contracts;
 
 pub mod snapshot;
+
+pub mod meta;

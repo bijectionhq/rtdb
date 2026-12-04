@@ -386,7 +386,7 @@ impl Node {
             clock: self.runtime_clock,
             catalog: Arc::clone(&self.catalog), name: database.to_owned(), attachment: capture.attachment.clone(),
             token: Arc::clone(held.placement_token()), groups: read.custody_groups.clone(),
-            inflight: Some(rtdb_index_meta::erase_inflight::InflightBasis::of(&read.head)),
+            inflight: Some(rtdb_index::meta::erase_inflight::InflightBasis::of(&read.head)),
         });
         let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
             .with_delivery_guard(guard);

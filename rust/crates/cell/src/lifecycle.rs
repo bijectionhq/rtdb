@@ -528,7 +528,7 @@ impl CellLifecycle {
     /// database: the binding is the writer's own logged `BindSource`, under `retry_key`. Answers the position of the
     /// record that bound it.
     pub async fn bind_source(
-        &self, name: &str, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_index_meta::SourceCursor>,
+        &self, name: &str, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_index::meta::SourceCursor>,
     ) -> Result<(Outcome, Option<u64>)> {
         let writer = match self.on_writer(name).await? {
             Ok(writer) => writer,

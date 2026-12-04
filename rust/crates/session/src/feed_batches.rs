@@ -4,9 +4,9 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
-use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_key};
+use rtdb_index::meta::{store_rows::StoreReads, store_rows::store_key};
 use rtdb_index::store::watch::StoreWatchIndex;
-use rtdb_index_meta::Cut;
+use rtdb_index::meta::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_index_reader::ReadKey;
 use rtdb_keys::storage::cache::BufferPool;

@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use prost::Message;
 use rtdb_columnar::MemoryBudget;
 use rtdb_types::source::CredentialRef;
-use rtdb_index_meta::{SourceBinding};
+use rtdb_index::meta::{SourceBinding};
 use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_format::postgres::proto::PostgresSourceConfig;
 use rtdb_pg_source::PostgresCredential;

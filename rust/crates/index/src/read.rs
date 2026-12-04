@@ -25,7 +25,7 @@ use crate::HeadState;
 use rtdb_index_live::TransactionBuffer;
 use crate::snapshot::Snapshot;
 use rtdb_index_live::StagedWrite;
-use rtdb_index_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
+use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::{LineageErasures, MissingPage, RevokedVersion};
 
@@ -116,7 +116,7 @@ impl Read {
     }
 }
 
-impl rtdb_index_meta::erase_inflight::EraseBasis for Read {
+impl crate::meta::erase_inflight::EraseBasis for Read {
     fn erase_position(&self) -> u64 { self.head().cut().basis.position() }
     fn erase_masks(&self) -> Arc<LineageErasures> { Arc::clone(self.snapshot().lineage_erasures()) }
 }
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
         use rtdb_index_live::LiveIndex;
-        use rtdb_index_meta::FoldMetaEffect;
+        use crate::meta::FoldMetaEffect;
         use rtdb_types::{TransactionKey, TxId};
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
         let old = BranchTable { generation: 1, ..BranchTable::default() };
@@ -302,7 +302,7 @@ mod tests {
         use rtdb_types::{EntityId, Interval};
         use sha2::{Digest, Sha256};
         use rtdb_index_live::LiveIndex;
-        use rtdb_index_meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
+        use crate::meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
         use rtdb_fold::table_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;
         let keys = rtdb_testkit::keys::lineage_keys();
