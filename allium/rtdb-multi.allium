@@ -250,6 +250,7 @@ contract DomainCollection {
         -- `T_INFLIGHT` is the cell's `domainStorage.eraseInflight`, one hour unless named, from one minute to one day; a cell is refused one that with the erase job's rewrite bound of 28 days passes `LEGAL_ERASURE_BOUND`.
         -- Each erase's ledger entry records the cell's `T_INFLIGHT` when the erase is recorded, and the bound that erase's t_e is judged against is that recorded value, whatever the cell's bound is later; a change of the cell's bound affects only later erases.
         -- An erase's receipt states the bound its entry recorded, so the bound enforced for each erase equals the bound its receipt stated; every value a cell can take keeps the legal deadline.
+        -- Work that misses several erases of one entity is held to the earliest of their recorded deadlines, though its masks keep only the latest t_e that names the entity.
 
     @invariant PinsHoldTheirTime
         -- A pin is a folded, named hold on a time in the database's own restorable range, held until it is released or its folded expiry, at most the 35-day maximum window after its time; a database holds a bounded number, and a pin past the quota is refused as busy.

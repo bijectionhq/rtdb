@@ -172,15 +172,25 @@ impl LineageErasures {
     /// The earliest in-flight deadline of an erase these masks hold and `held` does not: an iid `held` masks through
     /// an earlier `t_e`, or not at all. Each erase's own recorded deadline counts, and `unrecorded` gives one for an
     /// erase that recorded none. Masks that read every ledger through the same entries hold the same erases.
+    ///
+    /// An iid keeps only the latest `t_e` that names it, so the erases of it `held` misses are not told apart from the
+    /// others admitted in between: every deadline recorded for a `t_e` above what `held` masks it through, up to the
+    /// retained one, counts. That is never later than the earliest missed erase's own.
     pub fn earliest_unheld_deadline(&self, held: &Self, unrecorded: impl Fn(Timestamp) -> Timestamp) -> Option<Timestamp> {
+        use std::ops::Bound::{Excluded, Included, Unbounded};
         if self.own_read_through == held.own_read_through && self.read_through == held.read_through { return None; }
-        let missed: BTreeSet<Timestamp> = self.tables.iter().flat_map(|(table, iids)| {
+        let missed: BTreeSet<(Option<Timestamp>, Timestamp)> = self.tables.iter().flat_map(|(table, iids)| {
             let held = held.tables.get(table);
-            iids.erased.iter()
-                .filter(move |(iid, t_e)| held.and_then(|held| held.t_e(**iid)).is_none_or(|held| held < **t_e))
-                .map(|(_, t_e)| *t_e)
+            iids.erased.iter().filter_map(move |(iid, t_e)| {
+                let through = held.and_then(|held| held.t_e(*iid));
+                through.is_none_or(|through| through < *t_e).then_some((through, *t_e))
+            })
         }).collect();
-        missed.into_iter().map(|t_e| self.inflight_until.get(&t_e).copied().unwrap_or_else(|| unrecorded(t_e))).min()
+        missed.into_iter().filter_map(|(through, t_e)| {
+            let from = through.map_or(Unbounded, Excluded);
+            let retained = self.inflight_until.get(&t_e).copied().unwrap_or_else(|| unrecorded(t_e));
+            self.inflight_until.range((from, Included(t_e))).map(|(_, until)| *until).chain([retained]).min()
+        }).min()
     }
 
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of

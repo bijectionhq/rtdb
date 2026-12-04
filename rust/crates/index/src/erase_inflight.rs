@@ -178,6 +178,28 @@ mod tests {
     }
 
     #[test]
+    fn a_read_missing_two_erases_of_one_iid_is_held_to_the_earlier_ones_shorter_bound() {
+        let (hour, day) = (i64::try_from(HOUR.as_micros()).unwrap(), i64::try_from((24 * HOUR).as_micros()).unwrap());
+        let mut held = LineageErasures::default();
+        held.read_own_through(Some(1));
+        let mut current = LineageErasures::default();
+        current.add(&erased(100, &[1]));
+        current.record_inflight_until(Timestamp(100), Timestamp(100 + hour));
+        current.add(&erased(200, &[1]));
+        current.record_inflight_until(Timestamp(200), Timestamp(200 + day));
+        current.read_own_through(Some(3));
+        let unrecorded = |t_e: Timestamp| Timestamp(t_e.0 + day);
+        assert_eq!(current.earliest_unheld_deadline(&held, unrecorded), Some(Timestamp(100 + hour)),
+            "the iid keeps only the later t_e, and the earlier erase's shorter bound still holds the read");
+        assert_eq!(require_within(Timestamp(100 + hour), Timestamp(100 + hour + 1)).unwrap_err().code, ERASED_SINCE_BASIS);
+
+        let mut through_first = held.clone();
+        through_first.add(&erased(100, &[1]));
+        assert_eq!(current.earliest_unheld_deadline(&through_first, unrecorded), Some(Timestamp(200 + day)),
+            "masks that hold the earlier erase miss only the later one");
+    }
+
+    #[test]
     fn each_missed_erase_is_held_to_the_bound_it_recorded_not_the_cells_bound_now() {
         let hour = i64::try_from(HOUR.as_micros()).unwrap();
         let mut held = LineageErasures::default();
