@@ -388,13 +388,13 @@ verification/lean/ReplicaHoldClose.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Gr
 verification/lean/ReplicaPrefix.lean	-	lean	port	r-w1-log-link	RTDB.Log.Kafka	design	active
 verification/lean/ReplicaTrimAdmission.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
 verification/lean/ResidenceReaderRetention.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.ReaderRetention and the six checked case routes at 48d0b30be3	design	retired
-verification/lean/RetirementCertificate.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
-verification/lean/RetirementIdentity.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Minimality / Safety	design	active
+verification/lean/RetirementCertificate.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
+verification/lean/RetirementIdentity.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Minimality / Safety	design	retired
 verification/lean/RunEncoding.lean	-	lean	keep	r-w5-compaction	RTDB.Query / representation	inferred	active
 verification/lean/SearchMemberBounds.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/SearchWindows.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
 verification/lean/SharedPlans.lean	-	lean	keep	r-w4-query	RTDB.Query	inferred	active
-verification/lean/SharedReferenceRevision.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	active
+verification/lean/SharedReferenceRevision.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/SnapshotOwnership.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
 verification/lean/StagedPrefix.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
 verification/lean/SystemTime.lean	-	lean	port	r-w4-temporal	RTDB.Core.History.Time (f31c593176)	design	retired
@@ -665,10 +665,10 @@ verification/tla/LineageRetirementAdmission.cfg	-	tla	port	r-w7-erase	RTDBErase.
 verification/tla/LineageRetirementAdmission.tla	-	tla	port	r-w7-erase	RTDBErase.tla / RTDB.Erase (lineage with W8)	inferred	active
 verification/tla/LocalReplayPackRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/LocalReplayPackRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
-verification/tla/MonotoneReferenceManifest.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/MonotoneReferenceManifest.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/OffloadedReplicaReclamation.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/OffloadedReplicaReclamation.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/MonotoneReferenceManifest.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/MonotoneReferenceManifest.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/OffloadedReplicaReclamation.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/OffloadedReplicaReclamation.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/OrderedReaderRelease.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/OrderedReaderRelease.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/OwnedRetirementAuthorization.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	design	active
@@ -1115,14 +1115,14 @@ verification/tla/ReplaySourceHandoff.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla 
 verification/tla/ReplaySourceHandoff.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/ReplayedReset.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/ReplayedReset.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
-verification/tla/ReplicaHoldLifecycle.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/ReplicaHoldLifecycle.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/ReplicaHoldLifecycle.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/ReplicaHoldLifecycle.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/ReplicaTrimAdmission.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/ReplicaTrimAdmission.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
-verification/tla/ReplicaTrimArchive.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/ReplicaTrimArchive.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/ResetRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/ResetRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/ReplicaTrimArchive.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/ReplicaTrimArchive.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/ResetRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/ResetRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/ResidenceComposition.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/ResidenceComposition.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/ResidenceCompositionReplay.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
@@ -1132,14 +1132,14 @@ verification/tla/ResidenceRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.t
 verification/tla/ResidenceRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/Resolution.cfg	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	design	active
 verification/tla/Resolution.tla	-	tla	port	r-w1-log-link	RTDB.Core.Resolve	design	active
-verification/tla/RetainedReleaseReceipt.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/RetainedReleaseReceipt.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/RetainedReleaseReceipt.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/RetainedReleaseReceipt.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/RetirementPublication.cfg	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/RetirementPublication.tla	-	tla	port	r-w3-reclaim	RTDB.Reclaim.Safety	inferred	retired
 verification/tla/S3KeyCustody.cfg	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
 verification/tla/S3KeyCustody.tla	-	tla	keep	r-w7-erase	keystore-file qualification	design	active
-verification/tla/SharedReferenceRevision.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/SharedReferenceRevision.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/SharedReferenceRevision.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/SharedReferenceRevision.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/SourceRetirementSettlement.cfg	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
 verification/tla/SourceRetirementSettlement.tla	-	tla	retire	r-w9-retire-docs	Bijection Laws/* funded settlement restatement (J27, J32); retire after the port	inferred	active
 verification/tla/SystemClock.cfg	-	tla	port	r-w4-temporal	Strict time and completed-prefix replay in RTDB.Core.History.Time (f31c593176, 290777425b)	design	retired
@@ -1154,8 +1154,8 @@ verification/tla/TombstoneDisposal.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel
 verification/tla/TombstoneDisposal.tla	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/tla/TrieGcRetry.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
 verification/tla/TrieGcRetry.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	design	retired
-verification/tla/UnversionedRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
-verification/tla/UnversionedRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	active
+verification/tla/UnversionedRetirement.cfg	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
+verification/tla/UnversionedRetirement.tla	-	tla	retire	r-w3-reclaim	RTDBReclaim.tla / RTDB.Reclaim	inferred	retired
 verification/tla/WriterClockLease.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/WriterClockLease.tla	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired
 verification/tla/WriterClockLease_control_fence_last_stamp.cfg	-	tla	retire	r-w6-tenure	RTDBTakeover.tla / RTDB.Serve.Lease	design	retired

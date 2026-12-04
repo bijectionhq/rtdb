@@ -2780,7 +2780,7 @@ Apalache 0.63.0 checked safety through nine transitions and reproduced the desce
 Lean 4.36.0 proved four laws over arbitrary finite publication histories. Both controls failed the declared laws.
 Verus checked six functions in the new directory area. Its eight production and joint controls matched their declared diagnostics.
 All 39 Verus areas passed and matched 201 controls.
-The records are under `/private/tmp/rtdb-formal.QMjPSJsX/shared-reference-formal-v7i5_30v/`. link:https://github.com/bijectionhq/rtdb/blob/555fe7ec62c8bb45d495573120382147f464fe1d/verification/tla/SharedReferenceRevision.tla[Publication and inventory model] link:../lean/SharedReferenceRevision.lean[Shared revision laws]
+The records are under `/private/tmp/rtdb-formal.QMjPSJsX/shared-reference-formal-v7i5_30v/`. link:https://github.com/bijectionhq/rtdb/blob/555fe7ec62c8bb45d495573120382147f464fe1d/verification/tla/SharedReferenceRevision.tla[Publication and inventory model] link:https://github.com/bijectionhq/rtdb/blob/555fe7ec62c8bb45d495573120382147f464fe1d/verification/lean/SharedReferenceRevision.lean[Shared revision laws]
 
 The separate authority model checks one immutable source version, one direct reader, and one shared fork through preparation, transfer, removal and settlement.
 TLC explored all 19 states and rejected four controls.
