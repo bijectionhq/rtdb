@@ -70,7 +70,7 @@ pub(crate) struct BindInput<'a> {
     pub cast_timezone: Option<&'a str>,
     temporal: &'a [TemporalClause],
     inline_xtql: &'a [crate::inline_xtql::InlineXtql],
-    pub(crate) wildcard_renames: &'a [crate::wildcard::WildcardRename],
+    wildcard_renames: &'a [crate::wildcard::WildcardRename],
     period_columns: &'a BTreeSet<String>,
 }
 
@@ -917,7 +917,8 @@ impl Context<'_> {
                     projected.push(NamedExpr { field, expr: expression });
                 }
                 ast::SelectItem::QualifiedWildcard(ast::SelectItemQualifiedWildcardKind::ObjectName(name), options) => {
-                    projected.extend(self.wildcard(input.relational_schema()?, Some(name), options, &BTreeSet::new())?);
+                    projected.extend(crate::wildcard::bind(input.relational_schema()?, Some(name), options, &BTreeSet::new(),
+                        self.input.wildcard_renames, &mut self.columns, &mut self.ids)?);
                 }
                 _ => return Err(grammar_rejected("An expression wildcard or multi-alias projection")),
             }
@@ -926,7 +927,8 @@ impl Context<'_> {
         if let Some((index, options)) = wildcards.first() {
             if wildcards.len() != 1 || (*index != 0 && *index + 1 != projection.len()) { return Err(error("Unqualified wildcard must occur once, at the beginning or end of the projection")); }
             let explicit_names = projected.iter().map(|projection| projection.field.name.clone()).collect::<BTreeSet<_>>();
-            let mut expanded = self.wildcard(input.relational_schema()?, None, options, &explicit_names)?;
+            let mut expanded = crate::wildcard::bind(input.relational_schema()?, None, options, &explicit_names,
+                self.input.wildcard_renames, &mut self.columns, &mut self.ids)?;
             expanded.extend(projected);
             projected = expanded;
         }

@@ -2,7 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_plan::{ColumnId, Identifier, NamedExpr, Schema};
 use rtdb_types::Result;
 use sqlparser::{ast, tokenizer::{Span, Token, TokenWithSpan}};
-use crate::{bind::{Context, error, grammar_rejected, identifier, identifiers, unsupported}, parse::{sql_error, word}};
+use crate::bind::{error, grammar_rejected, identifier, identifiers, unsupported};
+use crate::column_bindings::ColumnBindings;
+use crate::parse::{sql_error, word};
+use crate::plan_ids::PlanIds;
 
 #[derive(Clone, Debug)]
 pub(crate) struct WildcardRename { source: Span, columns: Vec<Identifier> }
@@ -106,47 +109,52 @@ fn exclude_end(tokens: &[TokenWithSpan], mut index: usize, source: &str) -> Resu
     }
 }
 
-impl Context<'_> {
-    pub(crate) fn wildcard(&mut self, schema: &Schema, qualifier: Option<&ast::ObjectName>, options: &ast::WildcardAdditionalOptions, explicit_names: &BTreeSet<String>) -> Result<Vec<NamedExpr>> {
-        if options.opt_ilike.is_some() || options.opt_except.is_some() || options.opt_replace.is_some() || options.opt_alias.is_some() { return Err(grammar_rejected("A wildcard ILIKE, EXCEPT, REPLACE or alias")); }
-        let qualifier = qualifier.map(|name| {
-            let names = identifiers(name)?;
-            if names.len() != 1 { return Err(unsupported("Schema-qualified wildcard")); }
-            Ok(names[0].clone())
-        }).transpose()?;
-        let mut excludes = explicit_names.clone();
-        let excluded: &[ast::ObjectName] = match &options.opt_exclude { None => &[], Some(ast::ExcludeSelectItem::Single(name)) => std::slice::from_ref(name), Some(ast::ExcludeSelectItem::Multiple(names)) => names };
-        for name in excluded {
-            let names = identifiers(name)?;
-            if names.len() != 1 { return Err(error("Wildcard EXCLUDE requires unqualified identifiers")); }
-            excludes.insert(names[0].normalized());
-        }
-        let (selected, renames) = if let Some(qualifier) = &qualifier {
-            let selected = self.columns.wildcard_columns(schema, Some(&qualifier.normalized()), &excludes, &mut self.ids)?;
-            if selected.is_empty() { return Err(error(format!("Table not found: {}", qualifier.normalized()))); }
-            let renames = self.wildcard_rename_map(schema, Some(qualifier), options)?;
-            (selected, renames)
-        } else {
-            let renames = self.wildcard_rename_map(schema, None, options)?;
-            (self.columns.wildcard_columns(schema, None, &excludes, &mut self.ids)?, renames)
-        };
-        selected.into_iter().enumerate().map(|(index, (field, expr))| {
-            let name = renames.get(&field.id).cloned().unwrap_or_else(|| if field.unnamed { format!("_column_{}", index + 1) } else { field.name });
-            Ok(NamedExpr { field: self.ids.field(name, None, field.data_type)?, expr })
-        }).collect()
+pub(crate) fn bind(
+    schema: &Schema, qualifier: Option<&ast::ObjectName>, options: &ast::WildcardAdditionalOptions,
+    explicit_names: &BTreeSet<String>, wildcard_renames: &[WildcardRename],
+    columns: &mut ColumnBindings, ids: &mut PlanIds,
+) -> Result<Vec<NamedExpr>> {
+    if options.opt_ilike.is_some() || options.opt_except.is_some() || options.opt_replace.is_some() || options.opt_alias.is_some() { return Err(grammar_rejected("A wildcard ILIKE, EXCEPT, REPLACE or alias")); }
+    let qualifier = qualifier.map(|name| {
+        let names = identifiers(name)?;
+        if names.len() != 1 { return Err(unsupported("Schema-qualified wildcard")); }
+        Ok(names[0].clone())
+    }).transpose()?;
+    let mut excludes = explicit_names.clone();
+    let excluded: &[ast::ObjectName] = match &options.opt_exclude { None => &[], Some(ast::ExcludeSelectItem::Single(name)) => std::slice::from_ref(name), Some(ast::ExcludeSelectItem::Multiple(names)) => names };
+    for name in excluded {
+        let names = identifiers(name)?;
+        if names.len() != 1 { return Err(error("Wildcard EXCLUDE requires unqualified identifiers")); }
+        excludes.insert(names[0].normalized());
     }
+    let (selected, renames) = if let Some(qualifier) = &qualifier {
+        let selected = columns.wildcard_columns(schema, Some(&qualifier.normalized()), &excludes, ids)?;
+        if selected.is_empty() { return Err(error(format!("Table not found: {}", qualifier.normalized()))); }
+        let renames = wildcard_rename_map(schema, Some(qualifier), options, wildcard_renames, columns)?;
+        (selected, renames)
+    } else {
+        let renames = wildcard_rename_map(schema, None, options, wildcard_renames, columns)?;
+        (columns.wildcard_columns(schema, None, &excludes, ids)?, renames)
+    };
+    selected.into_iter().enumerate().map(|(index, (field, expr))| {
+        let name = renames.get(&field.id).cloned().unwrap_or_else(|| if field.unnamed { format!("_column_{}", index + 1) } else { field.name });
+        Ok(NamedExpr { field: ids.field(name, None, field.data_type)?, expr })
+    }).collect()
+}
 
-    fn wildcard_rename_map(&mut self, schema: &Schema, qualifier: Option<&Identifier>, options: &ast::WildcardAdditionalOptions) -> Result<BTreeMap<ColumnId, String>> {
-        let pairs: &[ast::IdentWithAlias] = match &options.opt_rename { None => &[], Some(ast::RenameSelectItem::Single(pair)) => std::slice::from_ref(pair), Some(ast::RenameSelectItem::Multiple(pairs)) => pairs };
-        let mut renames = BTreeMap::new();
-        for pair in pairs {
-            let mut columns = self.input.wildcard_renames.iter().find(|rename| rename.source == pair.ident.span).map(|rename| rename.columns.clone()).unwrap_or_else(|| vec![identifier(&pair.ident)]);
-            if let Some(qualifier) = qualifier {
-                if columns.len() != 1 { return Err(error("A qualified wildcard renames unqualified columns")); }
-                columns.insert(0, qualifier.clone());
-            }
-            if let Some(id) = self.columns.wildcard_source_id(&columns, schema)? { renames.insert(id, identifier(&pair.alias).normalized()); }
+fn wildcard_rename_map(
+    schema: &Schema, qualifier: Option<&Identifier>, options: &ast::WildcardAdditionalOptions,
+    wildcard_renames: &[WildcardRename], bindings: &mut ColumnBindings,
+) -> Result<BTreeMap<ColumnId, String>> {
+    let pairs: &[ast::IdentWithAlias] = match &options.opt_rename { None => &[], Some(ast::RenameSelectItem::Single(pair)) => std::slice::from_ref(pair), Some(ast::RenameSelectItem::Multiple(pairs)) => pairs };
+    let mut renames = BTreeMap::new();
+    for pair in pairs {
+        let mut columns = wildcard_renames.iter().find(|rename| rename.source == pair.ident.span).map(|rename| rename.columns.clone()).unwrap_or_else(|| vec![identifier(&pair.ident)]);
+        if let Some(qualifier) = qualifier {
+            if columns.len() != 1 { return Err(error("A qualified wildcard renames unqualified columns")); }
+            columns.insert(0, qualifier.clone());
         }
-        Ok(renames)
+        if let Some(id) = bindings.wildcard_source_id(&columns, schema)? { renames.insert(id, identifier(&pair.alias).normalized()); }
     }
+    Ok(renames)
 }
