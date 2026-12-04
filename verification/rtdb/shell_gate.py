@@ -352,6 +352,20 @@ class ShellTests(unittest.TestCase):
             scoped, ("",),
         )
 
+    def test_loss_release_retry_cannot_collect_before_deregistration(self):
+        resume = "self.finish_disposal(db_id).await?;\n        }\n        self.collect_db(db_id).await"
+        self.check_rejected_replacements(
+            "lost-roots", "an interrupted marked release finishes deregistration before collecting",
+            resume, (resume.replace("self.finish_disposal(db_id).await?;", ""),),
+        )
+
+    def test_loss_release_must_wait_on_its_origin_when_a_lineage_member_lives(self):
+        live = "if !super::disposed(store, member).await? { return Ok(false); }"
+        self.check_rejected_replacements(
+            "lost-roots", "one live lineage member makes the disposal origin scoped",
+            live, (live.replace("Ok(false)", "Ok(true)"),),
+        )
+
     def test_loss_release_cannot_sweep_a_databases_prefix(self):
         manifest = RULES / "lost-roots.json"
         check = next(check for check in json.loads(manifest.read_text())["checks"] if "forbid" in check)

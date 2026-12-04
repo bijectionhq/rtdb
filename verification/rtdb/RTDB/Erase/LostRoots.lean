@@ -1,4 +1,4 @@
-import Std
+import RTDB.Erase.CustodyDestroy
 
 namespace RTDB.Erase.LostRoots
 
@@ -41,6 +41,64 @@ theorem a_successor_without_its_own_root_refuses_before_other_work
     (destroyOwed resolutionOwed : Bool) :
     authorize (.lost (some successor)) registered destroyOwed resolutionOwed = .error .unrooted := by
   simp [authorize, unrooted]
+
+def authorizeRelease (lost : Nat) (head : End) (registered : Nat → Bool)
+    (owed : List CustodyDestroy.Due) (resolutionOwed : Bool) : Except Refusal Nat :=
+  authorize head registered (!CustodyDestroy.disposalMayDelete lost false owed) resolutionOwed
+
+theorem a_lost_release_waits_on_exactly_its_own_destroys {lost successor : Nat}
+    {registered : Nat → Bool} (rooted : registered successor = true) (owed : List CustodyDestroy.Due) :
+    authorizeRelease lost (.lost (some successor)) registered owed false = .ok successor ↔
+      ∀ due ∈ owed, due.origin ≠ lost := by
+  rw [← CustodyDestroy.a_nonfinal_disposal_waits_exactly_on_its_origin lost owed]
+  cases ready : CustodyDestroy.disposalMayDelete lost false owed <;>
+    simp [authorizeRelease, authorize, rooted, ready]
+
+theorem an_unresolved_predicate_prevents_release {lost successor : Nat} {registered : Nat → Bool}
+    (rooted : registered successor = true) (owed : List CustodyDestroy.Due)
+    (clear : CustodyDestroy.disposalMayDelete lost false owed = true) :
+    authorizeRelease lost (.lost (some successor)) registered owed true = .error .awaitsResolution := by
+  simp [authorizeRelease, authorize, rooted, clear]
+
+inductive Phase where
+  | beforeRecord | recorded | marked
+  deriving DecidableEq
+
+inductive Action where
+  | record | mark | deregister | collect
+  deriving DecidableEq
+
+def resume (phase : Phase) (permission : Except Refusal Nat) : List Action :=
+  match phase with
+  | .marked => [.deregister, .collect]
+  | .beforeRecord | .recorded =>
+    match permission with
+    | .error _ => []
+    | .ok _ => (if phase = .beforeRecord then [.record] else []) ++ [.mark, .deregister, .collect]
+
+theorem a_refused_first_release_makes_no_release_edits (reason : Refusal) :
+    resume .beforeRecord (.error reason) = [] := rfl
+
+theorem a_pre_marker_retry_reuses_its_record (successor : Nat) :
+    resume .recorded (.ok successor) = [.mark, .deregister, .collect] := rfl
+
+theorem a_marked_retry_deregisters_before_collection (permission : Except Refusal Nat) :
+    resume .marked permission = [.deregister, .collect] := rfl
+
+def finishPins (children : List Nat) (disposed registered : Nat → Bool) : List Nat :=
+  children.filter fun child => !disposed child && !registered child
+
+theorem finishing_keeps_exactly_the_pins_a_child_needs (children : List Nat)
+    (disposed registered : Nat → Bool) (child : Nat) :
+    child ∈ finishPins children disposed registered ↔
+      child ∈ children ∧ disposed child = false ∧ registered child = false := by
+  simp [finishPins, Bool.and_eq_true]
+
+theorem repeating_deregistration_with_the_same_child_status_is_idempotent
+    (children : List Nat) (disposed registered : Nat → Bool) :
+    finishPins (finishPins children disposed registered) disposed registered =
+      finishPins children disposed registered := by
+  simp [finishPins, List.filter_filter]
 
 structure Root where
   owner : Nat

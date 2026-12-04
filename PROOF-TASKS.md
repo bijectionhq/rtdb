@@ -299,7 +299,12 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: rebind the existing controls for put and delete order, staged counter reads, stamp offsets, and exact replay cuts to the current owners.
 
 ## P27 The release of a declared loss's roots
-- status: todo (loss witness proof c213b78faa; destroy scope and retry open)
+- status: todo (witness, destroy scope and retry path written; pre-marker settlement open)
+- claimed: codex-rtdb 2026-12-04T17:05:24+01:00
+- proof: the loss release uses the nonfinal disposal origin rule, and a marked retry runs deregistration before collection, keeping the pins a child still needs.
+- question: `CellLifecycle` can declare a loss from the birth basis before the lost database cuts a root.
+  In that case `current_roots` attributes an inherited fork root to its parent, and `settle_records` tests only roots whose owner is the lost database before settling `DISPOSED_AT`.
+  Can an ordinary `collect_db` pass for the lost database settle the record between its creation and `loss-released`, or is there a separate fence for that interleaving?
 - answered: (3) the origin filter is right. Releasing a lost D's roots is not the lineage's last disposal: its successor D′ lives, and the destroys D′ owes keep their evidence in D′, so the release waits, as a disposal that leaves a member live does, only on the destroys D originated; the lineage's final disposal still waits family-wide. The law text in `dev/doc/gc.allium` `ReleaseLostRoots` and clause (3) below now state disposal's origin rule; the code is right.
 - answered: (4) yes: a retry after `loss-released` reruns `finish_disposal`, which is idempotent, before `collect_db`, so the release resumes at every step: before the marker it repeats whole and finds its record written, after it it deregisters the missed live entries. Fixed in the source (`Reclamation::release_lost`).
 - files: `rust/crates/db/src/log_ended.rs` (`LostEnd::checked`, `Ended`), `rust/crates/db/src/domain/collection.rs` (`Reclamation::{release_lost, release, lost_predecessor, discharge_before_disposal, settle_records, collect_orphans}`, `SuccessorRooted::read`, `current_roots`, `released`), `rust/crates/db/src/domain/erasure/plan.rs` (`ErasePlan::resolve_before_disposal`); callers for context: `rust/crates/multi/src/agent.rs` (`NodeStorage::collect`, `Agent::lost_end`).
