@@ -1,16 +1,13 @@
 //! Catalog roots, fork caps and the batch times a catalog serves.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
 use rtdb_index_pages::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
-use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_live::LiveIndex;
 use rtdb_index_meta::{FoldMeta, Cut};
-use crate::read_set::{ReadKey, prefetch};
 use rtdb_cache::cache::BufferPool;
-use rtdb_temporal::time_map::batches_table;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
@@ -38,6 +35,7 @@ pub struct Catalogs {
     pub lineage_keys: rtdb_types::LineageKeys,
     /// The successors each head of the database reads its files through.
     pub successors: Arc<dyn FollowedSuccessors>,
+    pub batch_times: Arc<dyn ForkBatchTime>,
 }
 
 impl Catalogs {
@@ -52,6 +50,12 @@ impl Catalogs {
 /// The erasure band records successors; a head only reads through them.
 pub trait FollowedSuccessors: Send + Sync {
     fn of(&self, meta: &FoldMeta) -> Arc<dyn Successors>;
+}
+
+/// Resolves a requested fork time against the opened parent's retained batches.
+#[async_trait::async_trait]
+pub trait ForkBatchTime: Send + Sync {
+    async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64>;
 }
 
 /// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
@@ -214,78 +218,14 @@ async fn capped_cut(
         LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()),
         catalogs.lineage_keys.clone())?;
     let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES));
-    let position = batch_at(&head, &storage, time).await?;
+    let position = catalogs.batch_times.batch_at(&head, &storage, time).await?;
     if position < parent_meta.store().history_floor() {
         return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's store history floor"));
     }
     Ok(Cut { basis: Basis::new(parent, position), system_time: time })
 }
 
-/// The system time of `head`'s batch at `position`.
-pub async fn batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
-    resident_batch_time(&with_batches(head).await?, storage, position).await
-}
 
-/// The system time of `head`'s last batch at or below `position`, `None` where no batch at or below it assigned one: an
-/// empty log's, or a root whose records are none of them batches.
-pub async fn recorded_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
-    if position == 0 { return Ok(None); }
-    resident_recorded_time(&with_batches(head).await?, storage, position).await
-}
-
-/// `head` with its batch table's files resident: a head installed from a root has no table's leaves resident, and a
-/// lookup reads only resident files.
-async fn with_batches(head: &HeadState) -> Result<HeadState> {
-    head.make_resident(&[batches_table()]).await
-}
-
-/// [`batch_time`] over a head [`with_batches`] has made resident. The lookup decodes one `rtdb$batches` data page, so
-/// it may take what one scan through `storage` may.
-async fn resident_batch_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
-    resident_recorded_time(head, storage, position).await?.ok_or_else(|| Anomaly::new(
-        AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is no longer retained",
-    ))
-}
-
-async fn resident_recorded_time(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
-    let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|_| Anomaly::fault("rtdb/scan-limit", "The scan byte limit exceeds u64"))?;
-    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
-    let reads = prefetch(head, storage, &BTreeSet::from([ReadKey::BatchTime { pos: position }]), head.cut(), &mut admission).await?;
-    reads.batch_time(position)
-}
-
-/// The time of `head`'s first batch at or above `position`, `Timestamp::MIN` for position 0, or `None` when no batch
-/// through the head is at or above it.
-pub async fn first_batch_time_from(head: &HeadState, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
-    if position == 0 { return Ok(Some(Timestamp::MIN)); }
-    let last = head.cut().basis.position();
-    if position > last { return Ok(None); }
-    let head = &with_batches(head).await?;
-    let below = resident_batch_time(head, storage, position - 1).await?;
-    let at = resident_batch_time(head, storage, position).await?;
-    if at > below { return Ok(Some(at)); }
-    // No batch at `position`: bisect `(position, last]` for the first whose time moves past it.
-    let (mut low, mut high) = (position + 1, last);
-    if low > high || resident_batch_time(head, storage, high).await? <= at { return Ok(None); }
-    while low < high {
-        let middle = low + (high - low) / 2;
-        if resident_batch_time(head, storage, middle).await? > at { high = middle } else { low = middle + 1 }
-    }
-    resident_batch_time(head, storage, low).await.map(Some)
-}
-
-/// The last of `head`'s batches at or before `time`. Batch times rise with position, so this bisects `[0, head]`.
-pub async fn batch_at(head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
-    let current = head.cut();
-    if time >= current.system_time { return Ok(current.basis.position()); }
-    let head = &with_batches(head).await?;
-    let (mut low, mut high) = (0, current.basis.position());
-    while low < high {
-        let middle = low + (high - low).div_ceil(2);
-        if resident_batch_time(head, storage, middle).await? <= time { low = middle } else { high = middle - 1 }
-    }
-    Ok(low)
-}
 
 /// The root an `RootPublish` names: the top page named for its cut `through`.
 pub fn root(database: Uuid, root_publish: &RootPublish) -> ObjectRef {
@@ -342,9 +282,19 @@ mod tests {
     const CHILD: Uuid = Uuid::from_u128(2);
     const GROUP: [u8; 16] = [5; 16];
 
+    struct BatchTimes;
+
+    #[async_trait::async_trait]
+    impl ForkBatchTime for BatchTimes {
+        async fn batch_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+            rtdb_index_reader::batch_at(head, storage, time).await
+        }
+    }
+
     fn catalogs() -> Catalogs {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
+            batch_times: Arc::new(BatchTimes),
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_testkit::keys::lineage_keys(),
             successors: Arc::new(NoneFollowed),

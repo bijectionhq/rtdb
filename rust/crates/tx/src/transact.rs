@@ -35,7 +35,7 @@ mod funding;
 pub mod db_writer;
 pub use db_writer::{Effect, HeadState, receipts_table};
 pub(crate) use rtdb_index_meta::{Cut, FoldMeta, FoldMetaEffect};
-use rtdb_index::read_set::{ReadKey, ReadSet};
+use rtdb_index_reader::{ReadKey, ReadSet};
 pub mod peer;
 mod pipeline;
 mod publication;

@@ -161,7 +161,7 @@ fn preparation(request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Adap
     let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
     let mut tables = Vec::with_capacity(work.len());
     for (table, work) in work {
-        let Some(rtdb_index::read_set::TableWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
+        let Some(rtdb_index_reader::TableWork { files, versions: Some(versions) }) = work.scan else { return unavailable };
         tables.push((table, files, versions, work.ordered));
     }
     let files = tables.iter().map(|(_, files, _, _)| files).sum::<u64>();
@@ -1264,8 +1264,8 @@ mod tests {
         };
         let request = ReadRequest { ranges: vec![ranged(2), ranged(0)], preparation_estimate: true, ..Default::default() };
         let work = |versions| AdapterWork {
-            scan: Some(rtdb_index::read_set::TableWork { files: 2, versions }),
-            ordered: rtdb_index::read_set::OrderedWork { pages: 1, versions: 3 },
+            scan: Some(rtdb_index_reader::TableWork { files: 2, versions }),
+            ordered: rtdb_index_reader::OrderedWork { pages: 1, versions: 3 },
         };
         let scanned = BTreeMap::from([(table.clone(), work(Some(5)))]);
         let Some(Estimate::Compared(compared)) = preparation(&request, &scanned).estimate else { panic!("the catalog counts every version") };

@@ -222,7 +222,7 @@ impl<'a> ForkHistory<'a> {
         let head = self.database.state().transactions.head().clone();
         let through = head.meta.head().system_time;
         let floor = self.database.state().store_purge_floor.max(head.meta.store().history_floor());
-        let store_from = rtdb_index::catalog::roots::first_batch_time_from(&head, &self.database.buffers, floor).await?.unwrap_or(through);
+        let store_from = rtdb_index_reader::first_batch_time_from(&head, &self.database.buffers, floor).await?.unwrap_or(through);
         Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
     }
 }
@@ -366,7 +366,7 @@ impl Forks<'_> {
             ForkFrom::Head => return Ok(None),
             ForkFrom::AsOf(time) => time,
             ForkFrom::Position(position) if position >= head.cut().basis.position() => return Ok(None),
-            ForkFrom::Position(position) => rtdb_index::catalog::roots::batch_time(&head, &self.database.buffers, position).await?,
+            ForkFrom::Position(position) => rtdb_index_reader::batch_time(&head, &self.database.buffers, position).await?,
         };
         let range = self.database.fork_history().restorable_range().await?;
         if time < range.from {

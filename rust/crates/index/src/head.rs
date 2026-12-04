@@ -335,6 +335,20 @@ impl HeadState {
 }
 
 /// The live index without the rows at or below `hi`, once every table holding such rows has published them.
+#[async_trait::async_trait]
+impl rtdb_index_snapshot::ReadBasis for HeadState {
+    fn snapshot(&self) -> &Snapshot { &self.snapshot }
+    fn cut(&self) -> Cut { HeadState::cut(self) }
+
+    fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
+        HeadState::unresident(self, tables)
+    }
+
+    async fn make_resident(&self, tables: &[TableRef]) -> Result<Self> {
+        HeadState::make_resident(self, tables).await
+    }
+}
+
 fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Option<LiveIndex>> {
     let tx_id = i64::try_from(hi.0).map(TxId)
         .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"))?;

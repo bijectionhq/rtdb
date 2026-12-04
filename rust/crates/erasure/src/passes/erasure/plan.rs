@@ -120,7 +120,7 @@ impl PageIndex for RootPages<'_> {
         let Some(slug) = self.catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { return Ok(None) };
         let Some(key) = data_key(file, &slug)? else { return Ok(None) };
         let trie = CatalogTrie::published(file)?;
-        let found = rtdb_index::page_reader::erased_pages_of(&self.buffers, &self.memory, &CancellationToken::new(), &slug, &trie, subjects, erased.t_e, true).await?;
+        let found = rtdb_index_reader::erased_pages_of(&self.buffers, &self.memory, &CancellationToken::new(), &slug, &trie, subjects, erased.t_e, true).await?;
         let ranges: Vec<_> = found.holding.into_values().collect();
         Ok(Some(self.units.header_of(&key).await?.pages_covering(&key, &ranges)?))
     }
@@ -287,7 +287,7 @@ impl<'a> ErasePlan<'a> {
             for descriptor in catalog.tries(table).await?.descriptors() {
                 if descriptor.data.is_none() { continue; }
                 let trie = CatalogTrie::published(descriptor)?;
-                match rtdb_index::page_reader::predicate_iids_of(&buffers, &self.storage.options().memory, &cancellation, &slug, &trie, predicate, t_e).await {
+                match rtdb_index_reader::predicate_iids_of(&buffers, &self.storage.options().memory, &cancellation, &slug, &trie, predicate, t_e).await {
                     Ok(found) => iids.extend(found),
                     // A punctured page holds only what an erase already names.
                     Err(error) if error.code == "rtdb/unit-unreadable" => {}

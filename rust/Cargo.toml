@@ -42,6 +42,7 @@ rtdb-cache = { path = "crates/cache" }
 rtdb-unit-store = { path = "crates/unit-store" }
 rtdb-identity = { path = "crates/identity" }
 rtdb-index = { path = "crates/index" }
+rtdb-index-reader = { path = "crates/index-reader" }
 rtdb-index-snapshot = { path = "crates/index-snapshot" }
 rtdb-index-live = { path = "crates/index-live" }
 rtdb-index-artefact = { path = "crates/index-artefact" }

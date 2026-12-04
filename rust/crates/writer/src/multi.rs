@@ -425,6 +425,7 @@ impl MultiDatabase {
         let tokens = TokenAuthority::new(options.database, Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone())
             .with_custody_keys(Arc::clone(&options.custody_keys));
         let catalogs = Catalogs {
+            batch_times: Arc::new(ForkBatchTimes),
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.domain_storage.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
@@ -862,3 +863,15 @@ fn missing_receipt() -> Anomaly {
 
 #[cfg(test)]
 mod tests;
+
+
+struct ForkBatchTimes;
+
+#[async_trait::async_trait]
+impl rtdb_index::catalog::roots::ForkBatchTime for ForkBatchTimes {
+    async fn batch_at(
+        &self, head: &HeadState, storage: &Arc<rtdb_cache::cache::BufferPool>, time: Timestamp,
+    ) -> Result<u64> {
+        rtdb_index_reader::batch_at(head, storage, time).await
+    }
+}

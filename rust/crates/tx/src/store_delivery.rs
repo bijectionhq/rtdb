@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use rtdb_cache::cache::BufferPool;
 use rtdb_format::db_log::Record;
-use rtdb_index::{head::HeadState, read_set::{ReadKey, prefetch}};
+use rtdb_index::head::HeadState;
+use rtdb_index_reader::{ReadKey, prefetch};
 use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::store_rows::store_table;
 use rtdb_index_store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check}};

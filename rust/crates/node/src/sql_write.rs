@@ -309,7 +309,7 @@ async fn finish(database: &Database, batch: WriterBatch, cancellation: &Cancella
     for (table, iids) in unnamed_entities(&staged)? {
         reads.record_iids(&table, &iids);
         let mut admission = Admission::read(&database.memory)?;
-        let found = rtdb_index::read_set::entities_ever(base.head(), &database.storage, &table, None, &iids, &mut admission).await?;
+        let found = rtdb_index_reader::entities_ever(base.head(), &database.storage, &table, None, &iids, &mut admission).await?;
         ids.insert(table, found);
     }
     let meta = &base.head().meta;

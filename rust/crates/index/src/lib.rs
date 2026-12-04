@@ -3,9 +3,7 @@ pub mod catalog;
 pub mod erase_inflight;
 pub mod erase_ledger;
 pub mod head;
-pub mod page_reader;
 pub mod read;
-pub mod read_set;
 mod partition;
 #[cfg(test)]
 mod row_address;

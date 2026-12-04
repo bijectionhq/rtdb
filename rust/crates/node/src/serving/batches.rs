@@ -8,7 +8,7 @@ use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_key};
 use rtdb_index_store::watch::StoreWatchIndex;
 use rtdb_index_meta::Cut;
 use rtdb_format::protected_row::written_basis;
-use rtdb_index::read_set::ReadKey;
+use rtdb_index_reader::ReadKey;
 use rtdb_cache::cache::BufferPool;
 use rtdb_temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
@@ -84,7 +84,7 @@ pub(crate) async fn read(
     let mut unplaced = Vec::<(TableRef, StoredEvent)>::new();
     for table in tables {
         let mut keep = |event: StoredEvent| -> Result<()> {
-            if rtdb_index::read::hides_stored_event(erased, &table, &event) { return Ok(()); }
+            if rtdb_index_snapshot::hides_stored_event(erased, &table, &event) { return Ok(()); }
             match recorded_position(&event) {
                 Some(position) if position <= window.after || position > window.upper => return Ok(()),
                 None if event.system_from <= window.from || event.system_from > window.through => return Ok(()),
@@ -104,7 +104,7 @@ pub(crate) async fn read(
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
         for trie in snapshot.trie_entries_covering(&table, Pos(window.after), Pos(window.upper)) {
-            rtdb_index::page_reader::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
+            rtdb_index_reader::visit_full_trie_events(storage, memory, &cancellation, &entry.slug, trie, |events| {
                 for row in 0..events.len() {
                     let event = events.read_event(row)?;
                     if trie.hides(&event.header()) { continue; }

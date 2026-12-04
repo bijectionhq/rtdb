@@ -5012,6 +5012,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-flight-wire",
  "rtdb-index",
+ "rtdb-index-reader",
  "rtdb-log",
  "rtdb-native-api",
  "rtdb-node",
@@ -5331,6 +5332,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
+ "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
@@ -5770,6 +5772,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
+ "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-keys",
  "rtdb-lineage",
@@ -5939,10 +5942,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-index-reader"
+version = "0.1.0"
+dependencies = [
+ "arrow-buffer",
+ "bytes",
+ "rtdb-cache",
+ "rtdb-columnar",
+ "rtdb-format",
+ "rtdb-index-catalog",
+ "rtdb-index-inventory",
+ "rtdb-index-live",
+ "rtdb-index-meta",
+ "rtdb-index-snapshot",
+ "rtdb-storage",
+ "rtdb-store",
+ "rtdb-temporal",
+ "rtdb-types",
+ "tokio-util",
+]
+
+[[package]]
 name = "rtdb-index-snapshot"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "parking_lot",
+ "rtdb-format",
  "rtdb-index-catalog",
  "rtdb-index-inventory",
  "rtdb-index-live",
@@ -6280,6 +6306,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
+ "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-index-store",
  "rtdb-index-writer",
@@ -6539,6 +6566,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
+ "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-java-date",
  "rtdb-keys",
@@ -7180,6 +7208,7 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-meta",
  "rtdb-index-pages",
+ "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-keys",
  "rtdb-lineage",
@@ -7274,6 +7303,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
+ "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-index-store",
  "rtdb-index-writer",
@@ -7412,6 +7442,7 @@ dependencies = [
  "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-meta",
+ "rtdb-index-reader",
  "rtdb-index-snapshot",
  "rtdb-plan",
  "rtdb-query",
@@ -7457,6 +7488,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-pages",
+ "rtdb-index-reader",
  "rtdb-index-store",
  "rtdb-index-writer",
  "rtdb-keys",

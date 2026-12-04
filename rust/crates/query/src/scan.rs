@@ -32,10 +32,9 @@ use rtdb_index_inventory::{CatalogTrie, TrieState};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::{LiveTable, LocatedRows};
 use rtdb_index_live::{IndexBatch, RowSource};
-use rtdb_index::page_reader::{DataProjection, MAX_IID_DEPTH, PageReader, RoutedPages, file_iid_range, page_buffer, path_range,
-    point_cancelled, read_metadata, read_point_directory, route_pages};
+use rtdb_index_reader::{DataProjection, MAX_IID_DEPTH, PageReader, RoutedPages, file_iid_range, page_buffer, path_range, point_cancelled, read_metadata, read_point_directory, route_pages};
 #[cfg(test)]
-use rtdb_index::page_reader::arrow_footer_length;
+use rtdb_index_reader::arrow_footer_length;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_store::{FrameRange, ObjectKey};
 use rtdb_storage::ReadPriority;
@@ -3747,7 +3746,7 @@ mod tests {
         assert_eq!(visit_trie_iids(context, Arc::clone(&storage), &slug, &published, 3, |iid| { iids.push(iid); Ok(()) }).await.unwrap(), Some(3));
         assert_eq!(iids, expected);
         let (lower, upper) = (*expected.iter().min().unwrap(), *expected.iter().max().unwrap());
-        use rtdb_index::{page_reader::trie_events_in, read_set::EventSelection};
+        use rtdb_index_reader::{trie_events_in, EventSelection};
         let mut routed = Vec::new();
         trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, EventSelection::Span(lower, upper), None,
             |event| { routed.push(event.iid); Ok(()) }).await.unwrap();

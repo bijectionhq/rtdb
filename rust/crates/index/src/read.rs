@@ -19,7 +19,6 @@
 
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
-use rtdb_format::{custody_group, data::{StoredEvent, StoredOperation}};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
 use crate::HeadState;
@@ -77,14 +76,6 @@ pub fn with_own_writes(base: &Read, buffer: &TransactionBuffer<Snapshot>) -> Res
 /// of its fold metadata, for a path that reads events from `root` without a [`Read`].
 pub fn masks(root: &HeadState) -> Arc<LineageErasures> {
     read_masks(root.snapshot.lineage_erasures(), &root.meta, root.snapshot.shared_table_catalog())
-}
-
-/// Applies lineage and custody masks to a decoded event while retaining erase markers.
-pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> bool {
-    if matches!(event.operation, StoredOperation::Erase) { return false; }
-    let groups = masks.revoked_groups();
-    masks.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time)
-        || !groups.is_empty() && custody_group(event).is_some_and(|group| groups.contains(&group))
 }
 
 impl Read {
@@ -197,6 +188,8 @@ fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatal
 
 #[cfg(test)]
 mod tests {
+    use rtdb_format::data::{StoredEvent, StoredOperation};
+    use rtdb_index_snapshot::hides_stored_event;
     use rtdb_types::HISTORY_WINDOW;
     use std::collections::BTreeMap;
 

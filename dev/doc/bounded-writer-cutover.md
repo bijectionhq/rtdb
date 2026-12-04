@@ -130,7 +130,7 @@ impl BoundedCatalog {
 `TrieCatalog` survives as the per-table file view handed to scans (`TableTries`); it is no longer the persisted root.
 `BlockCatalog`, `TableBlock`, `block_key`, `BlockBoundary`, `BlockUploaded` and `TriesAdded` are deleted; compaction publishes `Publish{inputs, outputs}`, and GC appends `Removed{names}`.
 
-### 2.5 Reads during resolve (`rust/crates/index/src/read_set.rs`)
+### 2.5 Reads during resolve (`rust/crates/index-reader/src/read_set.rs`)
 
 Resolve is synchronous and deterministic over a prefetched read set, as in Calvin: the writer first computes what a request reads, fetches it asynchronously within its reservation, then decides.
 

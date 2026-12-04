@@ -439,6 +439,10 @@ The captured snapshot implements the transaction base port that supplies the ini
 `rtdb-index-snapshot` owns captured read views over the passive trie inventory and live row segments.
 The snapshot cap and read admission share the fold's history-window refusal.
 
+`rtdb-index-reader` owns the passive file adapter and read sets that service point, range and retained batch-time lookups.
+The head supplies the capture and makes the requested tables resident through the read basis port.
+The writer supplies the retained batch lookup when opening a fork at a time.
+
 `rtdb-index` owns the installed `HeadState` and the read that composes it with the requested cut.
 The composed partition supplies its snapshots to artefact builders.
 

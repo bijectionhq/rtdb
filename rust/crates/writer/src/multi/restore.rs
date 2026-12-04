@@ -64,7 +64,7 @@ impl Forks<'_> {
             if let Some(kept) = &kept {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
-            let position = rtdb_index::catalog::roots::batch_at(&point.head, &self.database.buffers, point.cap).await?;
+            let position = rtdb_index_reader::batch_at(&point.head, &self.database.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
             self.database.writes().append_control(writer_epoch, record).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
@@ -155,7 +155,7 @@ impl Forks<'_> {
             }
             let at = next(through)?;
             let restore = rtdb_index_meta::Restore {
-                position: rtdb_index::catalog::roots::batch_at(&current, &self.database.buffers, time).await?,
+                position: rtdb_index_reader::batch_at(&current, &self.database.buffers, time).await?,
                 cap: time,
                 at: state.coordinates.position(at)?,
                 through: parked.root_publish.through.0,
@@ -211,7 +211,7 @@ impl ForkHistory<'_> {
     /// reports the restore went back to, and the time a `seal_terminal` expects at its cut. `None` where no batch at or
     /// below `position` assigned one, position zero included.
     pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        rtdb_index::catalog::roots::recorded_time(self.database.state().transactions.head(), &self.database.buffers, position).await
+        rtdb_index_reader::recorded_time(self.database.state().transactions.head(), &self.database.buffers, position).await
     }
 
     /// The head's last restore, from its fold.

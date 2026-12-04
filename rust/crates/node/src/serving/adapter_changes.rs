@@ -18,7 +18,7 @@ use rtdb_index::head::HeadState;
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_meta::{FeedRestore, RestoreCoverage};
 use rtdb_index_mask::EraseMark;
-use rtdb_index::read_set::ReadKey;
+use rtdb_index_reader::ReadKey;
 use rtdb_cache::cache::BufferPool;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
@@ -165,7 +165,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
                 }
                 if event.system_from <= after_time || event.system_from > through_time { continue; }
                 let hidden = |event: &StoredEvent| {
-                    rtdb_index::read::hides_stored_event(&erasures, table, event)
+                    rtdb_index_snapshot::hides_stored_event(&erasures, table, event)
                         || erased_from.is_some_and(|mark| mark.covers(event.system_from, event.header().ordinal()))
                 };
                 let (stamped, change) = match &event.operation {

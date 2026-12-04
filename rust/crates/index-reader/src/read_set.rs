@@ -2,7 +2,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_snapshot::Snapshot;
-use crate::{StoredEvent, StoredOperation, head::HeadState};
+use crate::{StoredEvent, StoredOperation};
+use rtdb_index_snapshot::{ReadBasis, hides_stored_event};
 use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_keys_table, store_rows::store_table};
 use rtdb_index_catalog::Admission;
 use rtdb_index_meta::Cut;
@@ -161,7 +162,7 @@ fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a 
 /// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
 /// installed from a root reads only the tables its reads name.
 pub async fn prefetch(
-    head: &HeadState, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
 ) -> Result<ReadSet> {
     let mut named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
     // A store range nominates its keys from the key index.
@@ -232,7 +233,7 @@ pub async fn prefetch(
 /// one of `iids`, at any system or valid time: deleted entities and those only a historical file holds included, those
 /// the lineage's erasures already hide excepted. Every event matched is charged to `admission`.
 pub async fn entities_ever(
-    head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, predicate: Option<&ErasePredicate>, iids: &BTreeSet<Iid>,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, predicate: Option<&ErasePredicate>, iids: &BTreeSet<Iid>,
     admission: &mut Admission,
 ) -> Result<BTreeMap<Iid, EntityId>> {
     let named = BTreeSet::from([table.clone()]);
@@ -285,7 +286,7 @@ pub struct TableWork {
 
 /// The [`TableWork`] of a [`ReadKey::Range`] over `table` at `at`, read off `head`, which has to hold `table` resident.
 /// `None` for the store table, whose ranges route through its key index instead.
-pub fn range_work(head: &HeadState, table: &TableRef, at: Cut) -> Result<Option<TableWork>> {
+pub fn range_work(head: &impl ReadBasis, table: &TableRef, at: Cut) -> Result<Option<TableWork>> {
     if *table == store_table() { return Ok(None); }
     if !head.unresident([table]).is_empty() {
         return Err(Anomaly::fault("rtdb/range-work-unresident", "A range's work is read off a head that holds its table"));
@@ -390,7 +391,7 @@ pub struct RangeSeek {
 /// once no page left unread can hold a key before it; a seek stops once `wanted` of its resolved histories `count`.
 /// Every event of a resolved history is charged to `admission`.
 pub async fn seek_ranges(
-    head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, table: &TableRef, at: Cut, seeks: &[KeySeek<'_>],
     counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
 ) -> Result<RangeSeek> {
     if !head.unresident([table]).is_empty() {
@@ -402,11 +403,11 @@ pub async fn seek_ranges(
 }
 
 /// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
-fn view_at(head: &HeadState, cut: Cut) -> Result<(Snapshot, i64, bool)> {
+fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64, bool)> {
     let position = i64::try_from(cut.basis.position())
         .map_err(|_| Anomaly::unsupported("rtdb/query-basis", "SQL does not support this log position"))?;
-    let at_head = head.snapshot.tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
-    let snapshot = if at_head { head.snapshot.clone() } else { head.snapshot.clone().with_system_time_cap(Some(cut.system_time))? };
+    let at_head = head.snapshot().tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
+    let snapshot = if at_head { head.snapshot().clone() } else { head.snapshot().clone().with_system_time_cap(Some(cut.system_time))? };
     Ok((snapshot, position, at_head))
 }
 
@@ -421,7 +422,7 @@ fn files_at<'s>(snapshot: &'s Snapshot, at_head: bool, table: &TableRef, iid: Op
 
 /// The projected basis of `cut` under `scope`: how many batches at or below it wrote a label the scope reads.
 pub async fn projected_basis(
-    head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
 ) -> Result<u64> {
     let reader = Reader::new(head, storage, cut, Arc::clone(memory))?;
     let mut visible = 0u64;
@@ -505,13 +506,13 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(head: &HeadState, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
+    fn new(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
         let (snapshot, position, at_head) = view_at(head, cut)?;
         Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head })
     }
 
     /// A reader of every version at or below `head`'s cut, historical files included.
-    fn history(head: &HeadState, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Self> {
+    fn history(head: &impl ReadBasis, storage: &'a Arc<BufferPool>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let mut reader = Self::new(head, storage, head.cut(), memory)?;
         reader.at_head = false;
         Ok(reader)
@@ -537,7 +538,7 @@ impl<'a> Reader<'a> {
         // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
         let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            if !crate::read::hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+            if !hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {
             if let Some(iid) = selected.point() {
@@ -567,7 +568,7 @@ impl<'a> Reader<'a> {
     async fn visit_keys(&self, table: &TableRef, lo: &[u8], hi: &[u8], visit: &mut Visit<'_>) -> Result<()> {
         let erased = self.snapshot.lineage_erasures();
         let mut admitted = |event: StoredEvent| {
-            if !crate::read::hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
+            if !hides_stored_event(erased, table, &event) && self.admits(&event) { visit(event) } else { Ok(()) }
         };
         for segment in self.snapshot.iter_segments(table) {
             for row in segment.ordered_events()? { admitted(row.source.event()?)?; }
@@ -687,7 +688,7 @@ impl<'a> Reader<'a> {
         let mut work = OrderedWork::default();
         if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work }); }
         let erased = self.snapshot.lineage_erasures();
-        let admitted = |event: &StoredEvent| !crate::read::hides_stored_event(erased, table, event) && self.admits(event);
+        let admitted = |event: &StoredEvent| !hides_stored_event(erased, table, event) && self.admits(event);
         let identity = ["_id".to_owned()];
         let mut held = 4096usize;
         let mut scratch = self.memory.reserve(held)?;
@@ -789,7 +790,7 @@ impl<'a> Reader<'a> {
         decoded: &mut BTreeMap<(usize, usize), u64>, charge: &mut ChargeEvent<'_>,
     ) -> Result<Vec<Vec<StoredEvent>>> {
         let erased = self.snapshot.lineage_erasures();
-        let admitted = |event: &StoredEvent| !crate::read::hides_stored_event(erased, table, event) && self.admits(event);
+        let admitted = |event: &StoredEvent| !hides_stored_event(erased, table, event) && self.admits(event);
         let selected = EventSelection::Selected(iids);
         let mut histories = vec![Vec::new(); iids.len()];
         let mut keep = |event: StoredEvent, histories: &mut Vec<Vec<StoredEvent>>| -> Result<()> {
@@ -887,8 +888,8 @@ impl<'a> Reader<'a> {
         Ok(groups.into_values().max().unwrap_or(0).max(total))
     }
 
-    async fn batch_time(&self, head: &HeadState, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
-        let live = head.snapshot.live();
+    async fn batch_time(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
+        let live = head.snapshot().live();
         let flushed = match live.flushed() {
             Some(key) => u64::try_from(key.tx_id.0).map_err(|error| {
                 Anomaly::fault("rtdb/query-flushed-position", error.to_string())

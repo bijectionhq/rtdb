@@ -36,7 +36,7 @@ use std::collections::{BTreeMap, VecDeque};
 use rtdb_index_live::StagedWrite;
 
 use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
-use rtdb_index::read_set::{ReadKey, ReadSet};
+use rtdb_index_reader::{ReadKey, ReadSet};
 use super::state::{Input, Resolved, refused_terminal};
 use super::*;
 
@@ -766,11 +766,11 @@ mod reclaim_tests {
         let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let head = pipeline.read_head(request)?;
         let keys = pipeline.read_keys(request, None);
-        let mut reads = rtdb_index::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
+        let mut reads = rtdb_index_reader::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
         loop {
             match pipeline.decide(frame, request, &reads, Timestamp(1_000), &[], &NoClaims)? {
                 Decision::NeedReads(more) =>
-                    reads.merge(rtdb_index::read_set::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
+                    reads.merge(rtdb_index_reader::prefetch(&head, &storage, &more, reads.cut(), &mut admission).await?)?,
                 decided => return Ok(decided),
             }
         }
@@ -801,7 +801,7 @@ mod reclaim_tests {
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let prefetched =
-            rtdb_index::read_set::prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
+            rtdb_index_reader::prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
 
         let Lookup::Found(found) = pipeline.tx_status(&prefetched, &key, None)? else {
             panic!("the receipt was already prefetched");
@@ -852,7 +852,7 @@ mod reclaim_tests {
         ]);
         let storage = Arc::new(rtdb_cache::cache::BufferPool::new(store, 1 << 20));
         let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
-        let prefetched = rtdb_index::read_set::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
+        let prefetched = rtdb_index_reader::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
         let reads = db_writer::Reads::new(&prefetched, &head);
 
         assert_eq!(
@@ -934,7 +934,7 @@ mod reclaim_tests {
         let budget = MemoryBudget::new(1 << 20);
         let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
-        let reads = rtdb_index::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
+        let reads = rtdb_index_reader::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let events = rtdb_index_meta::store_rows::StoreReads::point(&reads, &table, iid).unwrap();
         let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
         assert_eq!(rtdb_index_meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,

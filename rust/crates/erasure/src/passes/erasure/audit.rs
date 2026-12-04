@@ -151,7 +151,7 @@ impl<'a> ContentAudit<'a> {
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
         let cancellation = CancellationToken::new();
-        let read = |routed| rtdb_index::page_reader::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
+        let read = |routed| rtdb_index_reader::erased_pages_of(&self.buffers, &self.memory, &cancellation, slug, &trie,
             subjects, erased.t_e, routed);
         let found = match read(true).await {
             Err(error) if error.code == "rtdb/unit-unreadable" => read(false).await?,

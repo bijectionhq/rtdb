@@ -9,7 +9,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroUsize, sync::Arc};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
 use rtdb_index_meta::Cut;
-use rtdb_index::read_set::{KeySeek, OrderedWork, TableWork};
+use rtdb_index_reader::{KeySeek, OrderedWork, TableWork};
 use rtdb_cache::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
@@ -121,11 +121,11 @@ pub(crate) async fn read(
             seeks.push(KeySeek { range: bounds, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
         }
         let counts = |events: &[StoredEvent]| {
-            visible(events, cut.system_time, |event| rtdb_index::read::hides_stored_event(&erasures, &table, event)).is_some()
+            visible(events, cut.system_time, |event| rtdb_index_snapshot::hides_stored_event(&erasures, &table, event)).is_some()
         };
-        let seek = rtdb_index::read_set::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
+        let seek = rtdb_index_reader::seek_ranges(head, storage, &table, cut, &seeks, &counts, &mut admission).await?;
         for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
-        let scan = rtdb_index::read_set::range_work(head, &table, cut)?;
+        let scan = rtdb_index_reader::range_work(head, &table, cut)?;
         work.insert(table, AdapterWork { scan, ordered: seek.work });
     }
     let own = current.basis.database_id();
@@ -134,7 +134,7 @@ pub(crate) async fn read(
         let mut rows = Vec::new();
         for (id, events) in entries {
             let EntityId::Binary(key) = id else { return Err(not_a_byte_table(&range.table)) };
-            let Some(version) = visible(&events, cut.system_time, |event| rtdb_index::read::hides_stored_event(&erasures, &range.table, event)) else { continue };
+            let Some(version) = visible(&events, cut.system_time, |event| rtdb_index_snapshot::hides_stored_event(&erasures, &range.table, event)) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },

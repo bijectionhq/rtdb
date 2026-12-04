@@ -11,7 +11,7 @@ use rtdb_types::kernel::{Cut as KernelCut, Pos};
 use super::candidate::Candidate;
 use super::decide::Decision;
 use super::db_writer::{Cut, Effect, Version, point, visible};
-use rtdb_index::read_set::ReadKey;
+use rtdb_index_reader::ReadKey;
 use super::state::{View, current_generation};
 use super::*;
 use crate::adapter::{

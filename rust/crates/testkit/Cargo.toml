@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-index-reader.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-index-pages.workspace = true

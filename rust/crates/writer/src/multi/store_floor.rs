@@ -4,7 +4,7 @@ use rtdb_index_store::{KeyRange, StoreView};
 use rtdb_index_meta::store_rows::store_table;
 use rtdb_index_catalog::Admission;
 use rtdb_index_writer::StoreWriterClaim;
-use rtdb_index::read_set::{ReadKey, prefetch};
+use rtdb_index_reader::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
 use super::store_hold::StoreRetention;
@@ -82,7 +82,7 @@ impl StoreRetention<'_> {
     async fn check_pinned_store_floor(&self, keep_from: u64) -> Result<()> {
         let head = self.database.state().transactions.head().clone();
         let Some(pin) = head.meta.live_pins(None).map(|(_, pin)| pin.time).min() else { return Ok(()) };
-        if keep_from > rtdb_index::catalog::roots::batch_at(&head, &self.database.buffers, pin).await? {
+        if keep_from > rtdb_index_reader::batch_at(&head, &self.database.buffers, pin).await? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/pinned", "A pin holds the Store's history below the purge floor"));
         }
         Ok(())

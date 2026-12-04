@@ -21,8 +21,8 @@ use rtdb_index_mask::LineageErasures;
 use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_key_iid, store_rows::store_keys_table, store_rows::store_table};
 use rtdb_index_store::StoreView;
 use rtdb_index_store::{sizes::SIZE_COLUMNS, sizes::SizeBalance, sizes::SizeBucket, sizes::store_sizes_table};
-use rtdb_index::read_set::{ReadKey, ReadSet};
-use rtdb_index::read_set::CountRange as CountKey;
+use rtdb_index_reader::{ReadKey, ReadSet};
+use rtdb_index_reader::CountRange as CountKey;
 use rtdb_temporal::time_map::{RECEIPT_BODY, RECEIPT_KEY, RECEIPT_NAMESPACE, receipt_id, receipts_columns};
 pub use rtdb_temporal::time_map::receipts_table;
 use rtdb_types::{
