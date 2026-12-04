@@ -4,6 +4,8 @@ pub mod cell;
 pub mod identity;
 pub mod keys;
 pub mod placed;
+mod placed_attempt;
+pub mod replica;
 pub mod snapshot;
 pub mod visible_rows;
 

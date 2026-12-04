@@ -3,16 +3,18 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions};
+use arrow_buffer::Buffer;
 use arrow_schema::Schema;
+use bytes::Bytes;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, OwnedBatch};
 use rtdb_format::catalog::{DECLARED_COLUMNS, schema_declarations};
 use rtdb_format::{data::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
 use rtdb_index::{StagedWrite, TableWrite};
 use rtdb_index_live::IndexBatch;
 use rtdb_types::{Anomaly, EntityId, EventOp, LineageKeys, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
-use rtdb_format::PlacedAttempt;
+use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
 
-use crate::{RetainedAnomaly, TransactionResult};
+use rtdb_tx::{RECEIPT_WINDOW_MICROS, RetainedAnomaly, TransactionResult};
 use crate::placed_attempt::PlacedTerminal;
 
 const ADOPTED_HISTORY_METADATA: &str = "rtdb:adopted-history";
@@ -75,7 +77,7 @@ pub fn decode_replica(
         if TableRef::retired_owned_schema(schema) {
             return Err(invalid("Resolved transaction targets a retired owned relation"));
         }
-        let pages = crate::ipc::decode(bytes, memory)?;
+        let pages = decode_pages(bytes, memory)?;
         if pages.len() != 1 { return Err(invalid("Resolved transaction table must contain exactly one record batch")); }
         let page = pages.into_iter().next().ok_or_else(|| invalid("Replica table has no batch"))?;
         let schema = page.batch().schema_ref();
@@ -99,6 +101,10 @@ pub fn decode_replica(
         check_placed_outcome(&tables, attempt, direct_receipt_time, &result, memory, lineage_keys)?;
     }
     Ok(ReplayedTransaction { writes: StagedWrite::new(key, predecessor, tables)?, result, source_position, placed_attempt: placed })
+}
+
+fn decode_pages(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<Vec<OwnedBatch>> {
+    Ok(OwnedStream::read_buffer(Buffer::from(bytes.clone()), memory)?.into_pages())
 }
 
 fn strip_replay_metadata(page: OwnedBatch) -> Result<OwnedBatch> {
@@ -194,7 +200,7 @@ fn check_placed_outcome(
         if header.op != EventOp::Put || header.iid != expected || proof.is_some()
             || direct_receipt_time.is_some_and(|receipt_time| {
                 header.valid_time.lower() != receipt_time
-                    || header.valid_time.upper() != Timestamp(receipt_time.0.saturating_add(crate::RECEIPT_WINDOW_MICROS))
+                    || header.valid_time.upper() != Timestamp(receipt_time.0.saturating_add(RECEIPT_WINDOW_MICROS))
             })
         {
             return Err(mismatch());
@@ -225,6 +231,7 @@ fn invalid(message: impl Into<String>) -> Anomaly { Anomaly::fault("rtdb.tx/inva
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_tx::ipc;
     use rtdb_format::data::{StoredEvent, owned_event_batch};
     use rtdb_index::{PartitionState, TransactionBuffer};
     use rtdb_types::{EntityId, Iid};
@@ -233,11 +240,11 @@ mod tests {
     fn a_replica_targeting_a_retired_owned_relation_is_refused() {
         let retired = ResolvedTx {
             src_msg_id: Some(1),
-            table_data: [("rtdb_owned_v1/old_relation".into(), prost::bytes::Bytes::new())].into_iter().collect(),
+            table_data: [("rtdb_owned_v1/old_relation".into(), Bytes::new())].into_iter().collect(),
             ..Default::default()
         };
         let memory = MemoryBudget::new(1 << 20);
-        let refused = decode_replica(&retired, None, &memory, &rtdb_testkit::keys::lineage_keys()).err().unwrap();
+        let refused = decode_replica(&retired, None, &memory, &crate::keys::lineage_keys()).err().unwrap();
         assert_eq!(refused.code, "rtdb.tx/invalid-replica-transaction");
         assert_eq!(refused.message.as_deref(), Some("Resolved transaction targets a retired owned relation"));
     }
@@ -245,7 +252,7 @@ mod tests {
     #[test]
     fn a_replica_preserves_only_explicit_declarations_as_provenance() -> Result<()> {
         let memory = MemoryBudget::new(1 << 24);
-        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys())?;
+        let state = PartitionState::empty(Default::default(), crate::keys::lineage_keys())?;
         let table = TableRef::new("public", "orders");
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut transaction = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory))?;
@@ -260,7 +267,7 @@ mod tests {
         let batch = write.batch().unwrap().arrow();
         let schema = rtdb_format::catalog::schema_with_declarations(batch.schema_ref().as_ref().clone(), write.declared_columns())?;
         let batch = batch.clone().with_schema(Arc::new(schema)).unwrap();
-        let bytes = crate::ipc::encode(batch.schema_ref(), [&batch], &memory)?;
+        let bytes = ipc::encode(batch.schema_ref(), [&batch], &memory)?;
         let mut frame = ResolvedTx {
             tx_id: Some(key.tx_id.0),
             src_msg_id: Some(key.tx_id.0),
@@ -268,8 +275,8 @@ mod tests {
             committed: Some(true),
             ..Default::default()
         };
-        frame.table_data.insert(table.schema_and_table(), bytes.into_parts().0);
-        let replayed = decode_replica(&frame, None, &memory, &rtdb_testkit::keys::lineage_keys())?;
+        frame.table_data.insert(table.schema_and_table(), bytes.into_bytes());
+        let replayed = decode_replica(&frame, None, &memory, &crate::keys::lineage_keys())?;
         let replayed_batch = replayed.writes.tables()[&table].batch().unwrap();
         assert!(!replayed_batch.arrow().schema_ref().metadata().contains_key(DECLARED_COLUMNS));
         state.apply(&replayed.writes)?;
@@ -294,10 +301,10 @@ mod tests {
         let source = page.batch();
         let schema = Schema::new_with_metadata(source.schema_ref().fields().clone(), metadata);
         let source = source.clone().with_schema(Arc::new(schema)).unwrap();
-        let bytes = crate::ipc::encode(source.schema_ref(), [&source], &memory)?.into_bytes();
+        let bytes = ipc::encode(source.schema_ref(), [&source], &memory)?.into_bytes();
 
         let replay_memory = MemoryBudget::new(memory.limit_bytes());
-        let decoded = crate::ipc::decode(&bytes, &replay_memory)?.pop().unwrap();
+        let decoded = decode_pages(&bytes, &replay_memory)?.pop().unwrap();
         let arrays = decoded.batch().columns().to_vec();
         let fields = decoded.batch().schema_ref().fields().clone();
         let decoded_bytes = replay_memory.used_bytes();

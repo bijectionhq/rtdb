@@ -6769,6 +6769,9 @@ dependencies = [
 name = "rtdb-testkit"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
  "async-trait",
  "bytes",
  "futures",
@@ -6777,9 +6780,11 @@ dependencies = [
  "parking_lot",
  "rcgen",
  "rtdb-cell",
+ "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-directory",
  "rtdb-erasure",
+ "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
  "rtdb-index-meta",

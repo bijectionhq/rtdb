@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(tx): move the replica decoder to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-testkit -p rtdb-tx -p rtdb-resolve --tests; cargo test --locked -p rtdb-testkit --lib replica::tests; cargo test --locked -p rtdb-resolve --test resolution --test submission
+
 - `tidy(crate-graph): align dependency declarations with their uses` (codex-edges-zero): built: no. Run `cargo check --locked -p rtdb-adapter -p rtdb-auth -p rtdb-cell -p rtdb-flight-sql -p rtdb-index -p rtdb-kafka-connect -p rtdb-maintenance -p rtdb-multi -p rtdb-node -p rtdb-pg-source -p rtdb-s3 -p rtdb-search -p rtdb-server --all-features --tests` and `cargo check --locked -p rtdb-flight-sql -p rtdb-kafka-connect -p rtdb-node -p rtdb-pg-source -p rtdb-s3 -p rtdb-server --no-default-features --lib`.
 - `refactor(query): move ranked work admission into the accelerator crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-accelerate ranking`, `cargo test --locked -p rtdb-query-accelerate rank_cutoff`, `cargo test --locked -p rtdb-query scan`, and `cargo test --locked -p rtdb-node --test search`.
 - `dev(crate-graph): place object-store backends in the process leaf band` (codex-cg-depth): built: no. No Cargo verification applies. Verified the backend mapping and its current consumers with the crate-graph ratchet.

@@ -23,8 +23,6 @@ pub mod resolved_tx;
 pub mod writer;
 pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, ScheduledWrite, TransactionAuthorization, tx_id};
 pub mod system_time;
-#[cfg(any(test, feature = "test-support"))]
-pub mod replica;
 mod inspection;
 pub use inspection::{OperationRows, OperationValue, decode_operation_rows};
 
@@ -37,9 +35,5 @@ pub use bounded_retry::BOUNDED_RETRY_METADATA_KEY;
 
 pub mod funded_control;
 pub use funded_control::FundedControl;
-
-#[cfg(any(test, feature = "test-support"))]
-mod placed_attempt;
-
 
 pub fn overflow() -> rtdb_types::Anomaly { rtdb_types::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }

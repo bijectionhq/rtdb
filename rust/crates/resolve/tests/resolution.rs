@@ -9,7 +9,7 @@ use rtdb_query::QueryOptions;
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_resolve::{ResolveContext, SqlResolve, installed_receipt_time, prepare_submission};
 use rtdb_tx::*;
-use rtdb_tx::replica::{ReplayedTransaction, decode_replica};
+use rtdb_testkit::replica::{ReplayedTransaction, decode_replica};
 use rtdb_tx::source::{SourceGuard, SourceTransaction};
 use rtdb_tx::resolved_tx::ResolvedTx;
 use rtdb_tx::writer::{TransactionWriter, WriteTransaction, WriterPublication, WriterResult};
