@@ -127,6 +127,14 @@ impl HeadState {
 
     /// Loads the leaves of `tables` through the page cache and puts their files in the snapshot's view.
     /// The view keeps the other tables only while their leaves stay resident, so it never outgrows the cache.
+    /// Those of `tables` whose files the catalog holds and this head's view does not read yet.
+    pub fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
+        tables.into_iter()
+            .filter(|table| self.catalog.flushed(table).is_some() && self.catalog.retirement(table).is_none()
+                && !self.snapshot.trie_catalog().holds(table))
+            .cloned().collect()
+    }
+
     pub async fn make_resident(&self, tables: &[TableRef]) -> Result<HeadState> {
         let mut loaded = Vec::with_capacity(tables.len());
         for table in tables {

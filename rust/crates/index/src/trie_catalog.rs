@@ -431,6 +431,7 @@ impl TrieCatalog {
         self.tables.get_mut(table).map(Arc::make_mut)
     }
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> { self.tables.keys() }
+    pub fn holds(&self, table: &TableRef) -> bool { self.tables.contains_key(table) }
 
     /// Whether any file in this view is read under a fork's cap.
     pub fn fork_capped(&self) -> bool { self.tables.values().any(|tries| tries.capped > 0) }

@@ -649,7 +649,6 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &MemoryLogHandle) -> MultiDatab
 }
 
 #[tokio::test]
-#[ignore = "s0 lane: a fork child of a parked parent reads none of the parked root's rows, collection or not"]
 async fn a_collection_pass_racing_a_fork_keeps_every_file_the_childs_root_names() {
     let cell = Cell::new();
     let log = MemoryLog::default();
@@ -661,7 +660,6 @@ async fn a_collection_pass_racing_a_fork_keeps_every_file_the_childs_root_names(
 }
 
 #[tokio::test]
-#[ignore = "s0 lane: a fork child of a parked parent reads none of the parked root's rows, collection or not"]
 async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_nothing_that_root_names() {
     let cell = Cell::new();
     let log = MemoryLog::default();
@@ -680,7 +678,6 @@ async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_n
 }
 
 #[tokio::test]
-#[ignore = "s0 lane: a fork child of a parked parent reads none of the parked root's rows, collection or not"]
 async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_before_its_first_flush() {
     let cell = Cell::new();
     let log = MemoryLog::default();

@@ -361,7 +361,7 @@ async fn park_can_publish_an_empty_database() {
     let parked = writer.park().await.unwrap();
     assert_eq!(parked.through.0 + 1, parked.publish_at.0);
 
-    let woken = cell.writer(DATABASE, 2).await;
+    let mut woken = cell.writer(DATABASE, 2).await;
     assert_eq!(woken.head().cut(), empty);
 }
 
@@ -610,6 +610,41 @@ async fn a_disposed_child_cannot_be_forked() {
     let (at, _) = parent.retained_root(None).await.unwrap();
     cell.storage.dispose(CHILD).await.unwrap();
     assert_eq!(parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap_err().code, "rtdb/fork-child-disposed");
+}
+
+#[tokio::test]
+async fn a_database_woken_on_a_cold_cache_with_an_empty_tail_reads_its_receipts_and_rows() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "flushed")).await.unwrap();
+    writer.park().await.unwrap();
+
+    let mut woken = cell.writer(DATABASE, 2).await;
+    assert!(woken.tx_status(&[1; 16]).await.is_ok(), "the receipt is read from the parked root's files");
+    assert_eq!(visible_docs(&woken).await, 1, "and so is the row");
+}
+
+#[tokio::test]
+async fn a_fork_childs_read_of_one_table_loads_only_that_tables_files() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    let notes = TableRef::new("public", "notes");
+    let mut note = put(2, 2, "a note");
+    let Op::Put { table: noted, .. } = &mut note.ops[0] else { unreachable!() };
+    *noted = notes.clone();
+    parent.transact(&put(1, 1, "a doc")).await.unwrap();
+    parent.transact(&note).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+
+    cell.child(DATABASE, at, root).await;
+    let child = cell.writer(CHILD, 1).await;
+    let resident = |child: &MultiDatabase| (child.head().catalog.is_resident(&table()), child.head().catalog.is_resident(&notes));
+    assert_eq!(resident(&child), (false, false), "the child opens with none of the parent's tables loaded");
+    assert_eq!(visible_docs(&child).await, 1);
+    assert_eq!(resident(&child), (true, false), "reading docs loads docs, and not notes");
 }
 
 #[tokio::test]
@@ -2928,7 +2963,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
 }
 
 #[tokio::test]
-#[ignore = "s0 lane: a fork child's reader refuses tx_status rtdb/log-unavailable, collection or not"]
+#[ignore = "s0 lane: a reader's replay of a fork child never woken refuses rtdb/log-unavailable before it reads"]
 async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_registry_says() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

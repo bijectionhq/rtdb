@@ -28,6 +28,17 @@ pub enum ReadKey {
     BatchTime { pos: u64 },
 }
 
+impl ReadKey {
+    /// The table whose files the key reads.
+    pub fn table(&self) -> TableRef {
+        match self {
+            Self::Point { table, .. } | Self::Range { table, .. } | Self::Count { table, .. } => table.clone(),
+            Self::Receipt { .. } => receipts_table(),
+            Self::BatchTime { .. } => batches_table(),
+        }
+    }
+}
+
 /// The rows a count constraint counts, each evaluated on the row version visible at `valid_at`, or at the cut's system time.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CountRange {
@@ -147,9 +158,18 @@ fn miss() -> Anomaly { Anomaly::fault("rtdb/read-set-miss", "The resolve read a 
 /// Fetches `keys` at `at`, charging every retained event to `admission`.
 /// A read set the admission cannot grow to hold refuses `Overloaded{UnpublishedBytes}` before any effect.
 /// Head reads use class Live ∪ L0 ∪ Current; an older exact cut reads every live file under the system-time cap.
+/// A table the keys name whose files `head`'s view does not read yet is made resident for this read alone, so a head
+/// installed from a root reads only the tables its reads name.
 pub async fn prefetch(
     head: &HeadState, storage: &Arc<BufferPool>, keys: &BTreeSet<ReadKey>, at: Cut, admission: &mut Admission,
 ) -> Result<ReadSet> {
+    let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
+    let missing = head.unresident(&named);
+    let resident;
+    let head = if missing.is_empty() { head } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
     let memory = Arc::clone(admission.reservation_mut().budget());
     let reader = Reader::new(head, storage, at, memory)?;
     let mut set = ReadSet::new(at);
