@@ -93,6 +93,7 @@ contract DomainCollection {
         -- Disposing a database id deregisters every live root; a pin a fork child still needs is the exception (ForkPinsReleased).
         -- A disposed database id's registry is deleted once it holds no pin; no other registry is deleted.
         -- The pass that deletes it also deletes everything under the database id's own prefixes that no root reaches, its catalog pages, log and database objects and ledgers among them, re-checking before each deletion that the database id is disposed.
+        -- Its tombstone goes last, once the database id has left its lineage and no registry pins it, so no record of a disposed database grows with the databases ever created but its `End` head and its drop's deadline (gc.allium: TombstoneCollection).
         -- An erase ledger entry names each subject by its keyed iid, never by an id; every fork descendant shares the issuer's lineage key, so the entry names the descendant's copies by the same iids.
         -- Every published object, catalog page, erase ledger entry and erasure patch is sealed under its own publication's keyring, and a pass retires a keyring once it has deleted every object the keyring covers (gc.allium RetireEmptiedKeyring).
         -- A publication leases its keyring before it seals each object after the first, as a read does, so a keyring retired or a lineage destroyed while it runs refuses its next object within `L_KEY`.
@@ -1408,6 +1409,7 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- A create is born under the database id the request names, or one the control process plans, and a chosen id is never planned again, so a create whose chosen id's database ended is Gone.
     -- Its retry record is kept under one admin principal and keyed by that id, so an id is claimed for one name across every administrator, and a retry answers the first call's decision.
     -- A create's first attempt claims its id, and the node that creates it judges the claim only from authoritative state read fresh, never from `named/`: unless the name already binds the id, a head of it that is live or parked, or a birth root, is `Forbidden`, and an ended head or a tombstone is `Gone`.
+    -- The ended head is the id's lasting record of its use: the log deletes no head, so a disposal's tombstone may go once its disposal has finished (gc.allium: TombstoneCollection) and the claim still answers `Gone`.
     -- The head's create is create-only, so of two claims of one id exactly one is born and the other is refused `Forbidden`; a retry of the claimant's own attempt, which its retry record names, accepts the head that attempt made.
     -- A drop or delete is authorised against the pool whose `name/` record binds the id, the `named/` hint only locating that record.
     -- Past the retry record, the name that binds the chosen id answers the create, as a retried create of a planned id is answered.

@@ -2,7 +2,7 @@ use rtdb_types::{Anomaly, Result};
 
 /// The writer format this build writes, and the highest one it reads.
 /// Every change to an on-disk encoding raises it; `dev/doc/bounded-writer-cutover.md` §11.4 registers what each brought.
-pub const FORMAT_VERSION: u32 = 89;
+pub const FORMAT_VERSION: u32 = 90;
 
 /// The lowest format this build reads: with no backward compatibility, the one it writes.
 const MIN_READ_FORMAT_VERSION: u32 = FORMAT_VERSION;
@@ -52,6 +52,11 @@ mod tests {
             assert_eq!(refused.code, FORMAT_BELOW_FLOOR, "format {floor}");
             assert_eq!(refused.category, rtdb_types::AnomalyCategory::Unsupported);
         }
+    }
+
+    #[test]
+    fn a_format_89_store_whose_tombstones_predate_their_disposal_records_is_refused() {
+        assert_eq!(require_format(89).unwrap_err().code, FORMAT_BELOW_FLOOR);
     }
 
     #[test]

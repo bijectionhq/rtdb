@@ -182,18 +182,22 @@ impl Forks<'_> {
 
     /// Appends `ForkReleased` for every pinned child that has a registered root of its own or has been disposed: the
     /// child's own roots then reach what it inherited, or nothing needs it, so the pin need not keep the parent root.
+    /// Once the registry no longer pins them, the tombstone of each released child that has left the lineage goes.
     pub(super) async fn release_forks(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
         let children: Vec<Uuid> = self.database.state().transactions.head().meta.retention().fork_pins().map(|(child, _)| Uuid::from_bytes(child)).collect();
-        let mut released = false;
+        let mut released = Vec::new();
         for child in children {
             let store = self.database.store.as_ref();
             if crate::domain::disposed(store, child).await? || crate::domain::has_registered_root(store, child).await? {
                 self.database.writes().append_control(writer_epoch, Record::ForkReleased { child }).await?;
-                released = true;
+                released.push(child);
             }
         }
-        if released {
+        if !released.is_empty() {
             self.database.flush_read().register_roots(writer_epoch, None).await?;
+            for child in released {
+                crate::domain::forget_left_child(self.database.store.as_ref(), self.database.options.database, child).await?;
+            }
             self.database.flush_read().collect_or_warn().await;
         }
         Ok(())

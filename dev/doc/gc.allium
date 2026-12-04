@@ -148,7 +148,7 @@ entity RetirementRecord {
     -- `retired` holds what the superseded root reaches and this root does not: catalog pages, the superseded top page and published objects.
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
     -- It is computed from the writer's committed catalog, so it is true whether or not the `RootPublish` lands.
-    -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them.
+    -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them, before its tombstone.
     -- See: db/src/domain/collection/retirements.rs, db/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
     database: Bytes
     at: Integer
@@ -321,8 +321,8 @@ rule RetireRootObject {
 
 rule DisposalPass {
     -- `collect_disposed`, run by a disposal and by each `dispose` timer until it answers `Gone`.
-    -- A disposal writes its final `RetirementRecord` before it deregisters the database's roots, keeping each pin whose child is neither disposed nor registered.
-    -- A marker that outlives that record says it was written, so a repeat after the record settled does not write it again from root objects whose pages are gone.
+    -- A disposal writes its final `RetirementRecord` before its tombstone, and deregisters the database's roots after it, keeping each pin whose child is neither disposed nor registered.
+    -- So a tombstone says the record was written, and a repeat never writes it again from root objects whose pages are gone.
     -- Once no pin is needed and every record is carried out, the pass sweeps the database's own prefixes, keeping what a lineage member's current root reaches.
     -- A kept file an erase condemned, one whose keyring names a successor on any of its pages, sets the next pass no later than that erase's `erase_by`, read from the ledger entry its patch's name gives.
     -- Past that deadline a kept condemned file raises an `ErasureIncident::ReachedPastDeadline` naming the live member whose own roots, or birth root, reach it, counted as `rtdb_erasure_reached_past_deadline_total`, and the pass fails with it.
@@ -335,6 +335,7 @@ rule DisposalPass {
     -- So no sweep removes a revocation's evidence while a destroy it explains is owed, and one skipped because its origin's masking mark does not name its revocation yet defers the disposal rather than letting it proceed.
     -- A deferral within `DEADLINE_MARGIN` of the earliest deadline it waits on raises `ErasureIncident::DisposalAwaitsDestroy`, counted as `rtdb_erasure_disposal_awaits_destroy_total`, judged on the upper bound of a fresh keeper witness; a deferral no witness can judge raises it too.
     -- Before each ended member's manifest and BirthRecord go, the pass checks again for the destroys that member originated, and the founder's last pass for every one, before it destroys the lineage key.
+    -- The tombstone goes last (TombstoneCollection), and a pass over an id with no tombstone, no root object and no release answers `Gone`.
     when: DisposalPass(database)
 
     requires: disposed(database)
@@ -343,6 +344,27 @@ rule DisposalPass {
         CollectionPass(database)
         for ancestor in lineage_ancestors(database) where not disposed(ancestor):
             CollectionPass(ancestor)
+}
+
+rule TombstoneCollection {
+    -- A disposed database's tombstone, `disposed/<database>`, is the last record of its disposal in the domain's store, and nothing lists it: every reader asks by id.
+    -- It goes once the database has left its lineage and nothing reads it: its lineage manifest and BirthRecord are gone, it is no longer among its parent's children, and no registry of its parent pins it.
+    -- A founder's goes after its family's lineage key is destroyed, so a disposal that stops before then finds its tombstone and repeats whole.
+    -- A tombstone a registered pin still needs stays, and the release of that pin, by the parent writer's `ForkReleased` or by the parent's own disposal, deletes it.
+    -- A pin is never released for a child that is neither disposed nor registered, so a pin taken before the child's birth root, while the child is not yet among the parent's children, keeps it whatever the child's tombstone.
+    -- Once it has gone the id has no tombstone, no root object and no release: `Collector::dispose` and `collect_disposed` answer it done, a `collect` pass finds nothing, and an erase pass over it as issuer is done.
+    -- Only a caller that knows the id was born reads that as finished: a disposal holds the `LogEnded` its checked drop `End` built, and an erase issuer has a ledger.
+    -- The `End` head stays in the log, whose contract deletes no head, so a create that claims the id still answers `Gone` from it (rtdb-multi.allium: DeploymentAdministrationIsTheLifecycleApi).
+    -- So what a finished disposal leaves per database id is its `End` head, its drop's `dropped/` record and the key home's `lineage/<l>/destroyed` marker of a founder, each holding ids, positions and deadlines only.
+    -- See: db/src/domain.rs (Disposal, forget_left_child, forget_tombstone), db/src/domain/collection.rs (forget_ended, finish_disposal), db/src/multi/fork.rs (release_forks)
+    when: DatabaseLeftLineage(database)
+
+    requires: disposed(database)
+    requires: not lineage_children(lineage_parent(database)).contains(database)
+    requires: not registered_pins(lineage_parent(database)).contains(database)
+
+    ensures:
+        not disposed(database)
 }
 
 rule ReleaseLostRoots {

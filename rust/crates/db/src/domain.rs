@@ -443,3 +443,22 @@ pub(crate) async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<boo
         Err(error) => Err(error.into()),
     }
 }
+
+/// Deletes the tombstone of the disposed `child`, which has left `parent`'s children, once no registry of `parent` pins
+/// it: nothing reads it any more, and its `End` head answers every later claim of its id.
+/// A tombstone a pin still needs stays, and the release of that pin, by the parent's writer or by the parent's own
+/// disposal, comes back for it.
+pub(crate) async fn forget_left_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+    if !disposed(store, child).await? || lineage::lineage(store, parent).await?.children.contains(&child) {
+        return Ok(());
+    }
+    let pinned = root_registry::read_registry(store, parent).await?
+        .is_some_and(|registry| registry.pins.iter().any(|pin| pin.child == child));
+    if pinned { return Ok(()); }
+    forget_tombstone(store, child).await
+}
+
+/// Deletes `db_id`'s tombstone, the last record of its disposal in the domain's store.
+pub(crate) async fn forget_tombstone(store: &dyn ObjectStore, db_id: Uuid) -> Result<()> {
+    versioned::delete_missing_ok(store, tombstone(db_id)?.key()).await
+}

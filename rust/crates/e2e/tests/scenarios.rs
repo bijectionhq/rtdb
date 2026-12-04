@@ -576,7 +576,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let id = [successor.0.to_string(), successor.0.simple().to_string()];
     let names = |text: &str| id.iter().any(|form| text.contains(form.as_str()));
     let mut left: Vec<String> = Vec::new();
-    // The tombstones below outlive D′ for good, so each holds ids, cuts, positions and digests only: no database name,
+    // The records below outlive D′ for good, so each holds ids, cuts, positions and digests only: no database name,
     // no operator label, no request payload.
     let payload = |bytes: &[u8]| [&b"zebraname"[..], b"zebrainstance", b"zebrastatement"].iter().any(|text| contains(bytes, text));
     let (ended, _) = node.head_version(successor).await.unwrap();
@@ -592,11 +592,10 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     assert_eq!(head_keys.len(), 1, "{head_keys:?}");
     let (head_bytes, _) = register_store.get(&head_keys[0]).await.unwrap().expect("the End head stays");
     assert!(!payload(&head_bytes), "D′'s End head holds a name or a label");
-    // The tombstones a disposal leaves by design, written out here: they name D′ and hold none of its data or keys.
+    // What a finished disposal leaves by design, written out here: its `End` head names D′ and holds none of its data
+    // or keys. Its `disposed/` tombstone went last, since no registry of the parent pins D′.
     let simple = successor.0.simple();
-    let tombstones = [
-        format!("register head/{POOL}/"), format!("object disposed/{simple}"), format!("object collection/disposal-sealed/{simple}"),
-    ];
+    let tombstones = [format!("register head/{POOL}/")];
     let keys_destroyed = |path: &str| path.ends_with(&format!("/keys/e2e/lineage/{simple}/destroyed.obj"));
     for key in register_store.list("", None, usize::MAX).await.unwrap() {
         if names(&key) { left.push(format!("register {key}")); }
@@ -606,9 +605,6 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         let key = object.key.to_string();
         if !names(&key) { continue; }
         left.push(format!("object {key}"));
-        if key.starts_with("disposed/") || key.starts_with("collection/disposal-sealed/") {
-            assert!(raw.get(&object.key).await.unwrap().is_empty(), "{key} is an empty marker");
-        }
     }
     let mut pending = vec![cell.key_files().to_path_buf()];
     while let Some(dir) = pending.pop() {

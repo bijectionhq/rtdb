@@ -16,9 +16,12 @@ impl Collector {
         Self { storage: storage.clone() }
     }
 
-    /// Marks the database whose log `ended` disposed, records everything its roots reached as retired, and runs its first
-    /// disposal pass; repeatable. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
+    /// Records everything the roots of the database whose log `ended` reached as retired, marks it disposed, and runs its
+    /// first disposal pass; repeatable. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
     /// until it has resolved every predicate erase whose scope names it, which it records first.
+    /// The record goes before the tombstone, so a tombstone means the record was written, and a repeat never recomputes
+    /// it from roots whose pages a pass has deleted since. An id whose tombstone has already gone with the rest of its
+    /// disposal is done.
     /// Its own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
     /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
@@ -26,12 +29,16 @@ impl Collector {
     pub async fn dispose(&self, ended: crate::LogEnded) -> Result<()> {
         let db_id = ended.db();
         let store = self.storage.store.as_ref();
-        if !super::disposed(store, db_id).await? {
-            ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
-        }
-        super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
         let reclamation = Reclamation::over(&self.storage);
-        reclamation.seal_disposal(db_id).await?;
+        match super::collection::disposal(store, db_id).await? {
+            super::collection::Disposal::Absent => return Ok(()),
+            super::collection::Disposal::Undisposed => {
+                ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
+                reclamation.record_disposal(db_id).await?;
+                super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
+            }
+            super::collection::Disposal::Disposing => {}
+        }
         reclamation.collect_disposed(db_id).await?;
         Ok(())
     }

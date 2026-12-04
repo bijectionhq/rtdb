@@ -368,14 +368,16 @@ impl<'a> ErasePlan<'a> {
     }
 
     /// Answers a pass over `issuer`'s erases at `positions` where `issuer` has no root: done only for a disposed
-    /// issuer that nothing reads any more, whose ledger its sweep removes. An issuer still to cut its first root is
-    /// retried; a disposed one a fork child or an open fork edge still reads raises
+    /// issuer that nothing reads any more, whose ledger its sweep removes, or one whose disposal finished. An issuer
+    /// still to cut its first root is retried; a disposed one a fork child or an open fork edge still reads raises
     /// [`ErasureIncident::IssuerUnresolved`]. Either error leaves the Erasure timer armed.
     pub(super) async fn unresolved_issuer(&self, issuer: Uuid, positions: Vec<u64>) -> Result<()> {
         let store = self.storage.store.as_ref();
-        if !domain::disposed(store, issuer).await? {
-            return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
-                format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet")));
+        match domain::collection::disposal(store, issuer).await? {
+            domain::collection::Disposal::Undisposed => return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-issuer-unrooted",
+                format!("{issuer} has cut no root its erases at {positions:?} can be scoped by yet"))),
+            domain::collection::Disposal::Absent => return Ok(()),
+            domain::collection::Disposal::Disposing => {}
         }
         let lineage = domain::lineage::lineage(store, issuer).await?;
         if lineage.children.is_empty() && lineage.edges.is_empty() {

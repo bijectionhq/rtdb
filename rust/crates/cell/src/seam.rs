@@ -288,8 +288,9 @@ pub trait Storage: Send + Sync {
     /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// Whether storage has tombstoned `db` (`disposed/<db>`, read fresh): its disposal began, and its `dispose` timer
-    /// owns the rest. The timers' disposal backstop arms nothing for such a database. Refuses [`DISPOSED_UNKNOWN`] while
-    /// storage does not answer it.
+    /// owns the rest. The timers' disposal backstop arms nothing for such a database. The tombstone goes last once the
+    /// disposal has finished, and a marker the backstop arms after that settles at once. Refuses [`DISPOSED_UNKNOWN`]
+    /// while storage does not answer it.
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
     /// Whether `db` has a birth root or any root in the domain's store, read fresh: whether anything was ever born
     /// under it.

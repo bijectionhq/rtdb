@@ -2470,12 +2470,63 @@ async fn collecting_a_disposed_database_id_is_gone_once_no_child_needs_its_pins(
 }
 
 #[tokio::test]
-async fn a_database_reads_as_disposed_only_once_disposed() {
+async fn a_database_reads_as_disposed_once_disposed_while_a_live_fork_child_keeps_it_in_its_lineage() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.writes().transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.writer(CHILD, 1).await.flush_writer().park().await.unwrap();
+    drop(parent);
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
-    assert!(cell.storage.disposed(DATABASE).await.unwrap());
+    assert!(cell.storage.disposed(DATABASE).await.unwrap(), "the tombstone stays while the child keeps its parent in the lineage");
+}
+
+/// The keys under `prefix` in the cell's store.
+async fn listed(cell: &Cell, prefix: &str) -> Vec<rtdb_storage::ObjectKey> {
+    cell.store.list(Some(&rtdb_storage::ObjectKey::new(prefix).unwrap())).await.unwrap().into_iter().map(|object| object.key).collect()
+}
+
+#[tokio::test]
+async fn a_finished_disposal_leaves_no_tombstone_and_a_repeat_writes_none() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (_writer, _root, _files) = flushed(&cell).await;
+    let ended = cell.end(DATABASE).await;
+    Collector::over(&cell.storage).dispose(ended).await.unwrap();
+    assert_eq!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert!(listed(&cell, "disposed").await.is_empty(), "the tombstone goes last");
+    assert!(listed(&cell, "collection").await.is_empty(), "no disposal record or marker outlives the disposal");
+    assert!(!cell.storage.disposed(DATABASE).await.unwrap());
+
+    Collector::over(&cell.storage).dispose(ended).await.unwrap();
+    assert_eq!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.storage).collect_db(DATABASE).await.unwrap(), crate::Collected::default());
+    assert!(listed(&cell, "disposed").await.is_empty(), "a repeat after the disposal finished writes no tombstone");
+    assert!(listed(&cell, "collection").await.is_empty());
+}
+
+#[tokio::test]
+async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_and_goes_with_the_pin() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.writes().transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+
+    Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
+    assert_eq!(Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap(), crate::DisposalProgress::Gone);
+    assert!(!crate::domain::lineage_manifest(cell.store.as_ref(), DATABASE).await.unwrap().children.contains(&CHILD), "the child has left the lineage");
+    assert!(cell.storage.disposed(CHILD).await.unwrap(), "the parent's registered pin still reads the child's tombstone");
+
+    parent.erasure_work().reclaim_keys().await.unwrap();
+    assert!(!cell.storage.disposed(CHILD).await.unwrap(), "the release of the pin takes the tombstone");
+    assert_eq!(Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap(), crate::DisposalProgress::Gone);
 }
 
 /// A pass that deletes what a retirement record retires and fails before puncturing it keeps the record, and the next
