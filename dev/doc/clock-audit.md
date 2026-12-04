@@ -11,7 +11,7 @@ Lines are as of the commit that adds this file.
 
 Pacing reads the runtime's clock, written out as `tokio::time::Instant::now`.
 Tests pause and advance it (`#[tokio::test(start_paused = true)]`, `tokio::time::advance`) and so does the simulator, so it is the injected clock for pacing.
-`purity.py` does not count it, so a reviewer finds those reads with `grep -rn 'tokio::time::Instant::now' rust/crates`, and each one in a kernel crate is listed below.
+`purity.py` counts it as its own category, runtime clock (pacing), with its own allowlist, `tools/crate-graph/runtime-clock.allow`, under the same ratchet: counts only fall, and a new read fails `purity.py --check` until it is recorded there and in the table below.
 Certificate validity reads `rtdb_identity::Clock`, which the process root sets to `SystemClock` and the simulator replaces.
 
 ## Classification
@@ -25,7 +25,7 @@ Kinds:
 
 Status:
 
-- **runtime clock**: now reads `tokio::time::Instant::now`, which `purity.py` no longer counts.
+- **runtime clock**: now reads `tokio::time::Instant::now`, counted in `runtime-clock.allow`.
 - **injected**: now reads an injected `rtdb_identity::Clock`.
 - **kept**: still read, and still in `purity.allow`.
 
@@ -45,17 +45,17 @@ Status:
 | `multi/src/agent/admission.rs:274` | `Instant::now` | pacing | How long an activation may queue. | runtime clock |
 | `multi/src/agent/admission.rs:284` | `Instant::now` | pacing | Same deadline, checked per tick. | runtime clock |
 | `multi/src/agent/admission.rs:308` | `Instant::now` | pacing | Refills the buckets and ages the unwrap lease. | runtime clock |
-| `multi/src/databases.rs:168` | `Instant::now` | pacing | How long a read of the worker records answers. | runtime clock |
-| `multi/src/format_gate.rs:65` | `Instant::now` | pacing | How long a read of the neighbourhood answers the format gate. | runtime clock |
+| `cell/src/databases.rs:168` | `Instant::now` | pacing | How long a read of the worker records answers. | runtime clock |
+| `cell/src/format_gate.rs:65` | `Instant::now` | pacing | How long a read of the neighbourhood answers the format gate. | runtime clock |
 | `multi/src/main.rs:379` | `SystemTime::now` | decision | Certificate validity when the identity is loaded; X.509 is defined on wall time, and a keeper witness is only reachable over TLS. | injected |
 | `multi/src/main.rs:387` | `SystemTime::now` | decision | Same, for an issued identity. | injected |
 | `multi/src/main.rs:408` | `SystemTime::now` | decision | The standing of a certificate that is never renewed. | injected |
 | `multi/src/main.rs:411` | `SystemTime::now` | pacing | When to look at that standing again. | injected |
 | `multi/src/main.rs:414` | `SystemTime::now` | decision | The standing again. | injected |
-| `multi/src/peer.rs:225` | `SystemTime::now` | decision | A dialled peer's certificate validity. | injected (`Dialer::with_clock`) |
-| `multi/src/peer.rs:269` | `SystemTime::now` | decision | An accepted peer's certificate validity. | injected (`peer::serve`) |
-| `multi/src/zone_peers.rs:95` | `Instant::now` | pacing | When the zone's peer roster was read. | runtime clock |
-| `multi/src/zone_peers.rs:98` | `Instant::now` | pacing | Same, after a failed read. | runtime clock |
+| `cell/src/peer.rs:225` | `SystemTime::now` | decision | A dialled peer's certificate validity. | injected (`Dialer::with_clock`) |
+| `cell/src/peer.rs:269` | `SystemTime::now` | decision | An accepted peer's certificate validity. | injected (`peer::serve`) |
+| `cell/src/zone_peers.rs:95` | `Instant::now` | pacing | When the zone's peer roster was read. | runtime clock |
+| `cell/src/zone_peers.rs:98` | `Instant::now` | pacing | Same, after a failed read. | runtime clock |
 | `replication/src/appender.rs:504` | `Utc::now` | pacing | The production `ReplicationClock` the driver is given; it stamps an ordering hint, and `store_clock` holds it above the inherited floor. | kept: it is the injected clock's production source |
 | `replication/src/driver/apply.rs:122` | `Instant::now` | metrics | The replica process timer. | kept |
 | `storage/src/cache.rs:481` | `Instant::now` | metrics | Scan-range read timing. | kept |
@@ -96,7 +96,7 @@ The certificate checks are the only decisions on a clock, and they read the inje
 - `a_skewed_node_clock_cannot_delete_what_a_disposed_parents_live_fork_child_reads` (`db/src/multi/tests.rs`): a node clock far ahead deletes nothing a live fork child reads.
 - `an_expired_pin_on_a_parked_database_lets_its_roots_be_collected_with_no_record_written` (`db/src/multi/tests.rs`): a node clock past a pin's expiry expires nothing.
 - `a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_by_and_raised_past_it` and `a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_clock` (`db/src/multi/tests/erasure.rs`).
-- `a_spent_unwrap_pace_refills_on_the_runtime_clock` (`multi/src/agent/admission.rs`) and `a_cached_read_falls_due_on_the_runtime_clock` (`multi/src/format_gate.rs`) run the pacing on a paused runtime clock.
+- `a_spent_unwrap_pace_refills_on_the_runtime_clock` (`multi/src/agent/admission.rs`) and `a_cached_read_falls_due_on_the_runtime_clock` (`cell/src/format_gate.rs`) run the pacing on a paused runtime clock.
 
 ## Left to do
 

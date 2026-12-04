@@ -1,16 +1,17 @@
 """purity.py: effects in the crates IDEAL §13 wants pure, and the node's clock in the kernel crates.
 
-usage: purity.py [--meta META] [--allow PATH] (--print | --write | --write-moves | --check)
+usage: purity.py [--meta META] [--allow PATH] [--pacing-allow PATH] (--print | --write | --write-moves | --check)
 
 purity  In the PURE crates (the base, value and compatibility primitives, columnar, format and trie, the fold, plan,
         expr, sql, xtql, query and the side indexes), production code may not reach the runtime, the file system,
         the network, the clock, a sleep, a thread, the environment or ambient randomness (EFFECTS).
 clock   In every kernel crate (log, store, keys, fold, writer, erasure, cell), production code may not read the node's
-        clock: deadlines and holds take witnessed time, and drift_micros is an ordering hint only. Pacing reads the
-        runtime's clock, written out as `tokio::time::Instant::now`, which tests and the simulator pause and advance;
-        it is not counted, and dev/doc/clock-audit.md lists what each such read paces.
-Test code and the test-only features are skipped. `purity.allow` holds today's counts, one `check<TAB>file<TAB>kind<TAB>
-count` per line; `--check` fails when a file has more of a kind than it lists, and reports the counts that fell, which
+        clock: deadlines and holds take witnessed time, and drift_micros is an ordering hint only.
+pacing  In the same crates, each read of the runtime clock, `tokio::time::Instant::now`, which tests and the simulator
+        pause and advance. Only pacing may read it; dev/doc/clock-audit.md says what each read paces, and
+        `runtime-clock.allow` holds the counts, so a new read is recorded and reviewed like a node-clock read.
+Test code and the test-only features are skipped. `purity.allow` (and `runtime-clock.allow` for pacing) holds today's
+counts, one `check<TAB>file<TAB>kind<TAB>count` per line; `--check` fails when a file has more of a kind than it lists, and reports the counts that fell, which
 `--write` records. After moving files, `--write-moves` re-records the allowlist only if no crate's total of any kind
 rose, so a move cannot launder a new effect. A crate directory that is gone, and whose allowlisted files all reappear at
 the same paths under one other crate directory, counts as renamed to it.
@@ -29,7 +30,7 @@ PURE = ['rtdb-types', 'rtdb-text', 'rtdb-affinity', 'rtdb-temporal', 'rtdb-linea
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
 # clock for retries and backoff, and are not here.
 KERNEL = ['rtdb-logkeeper', 'rtdb-directory', 'rtdb-storage', 'rtdb-store', 'rtdb-crypt', 'rtdb-index',
-          'rtdb-maintenance', 'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-log', 'rtdb-reclaim', 'rtdb-multi']
+          'rtdb-maintenance', 'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-log', 'rtdb-reclaim', 'rtdb-multi', 'rtdb-cell', 'rtdb-edge']
 CLOCK = re.compile(r'\b(?<!tokio::time::)(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
 EFFECTS = {
     'runtime': re.compile(r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'),
@@ -44,7 +45,8 @@ EFFECTS = {
 }
 
 ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
-CLOCK_ONLY = re.compile(f'(?P<clock>{CLOCK.pattern})')
+PACING = re.compile(r'\btokio\s*::\s*time\s*::\s*Instant\s*::\s*now\b')
+KERNEL_CLOCKS = re.compile(f'(?P<pacing>{PACING.pattern})|(?P<clock>{CLOCK.pattern})')
 
 # Every match of ALL contains a match of HINT and starts at most 300 characters before it, so ALL only has to run
 # around HINT's matches; a whole-file scan with ALL is ten times slower.
@@ -71,20 +73,22 @@ def counts(crates, repo):
         for p, f in sorted(c.files.items()):
             if f.region in (cg.TEST, cg.BUILD) or set(f.features) & TEST_FEATURES: continue
             rel = os.path.relpath(p, repo)
-            rx = ALL if n in PURE else CLOCK_ONLY
+            rx = ALL if n in PURE else KERNEL_CLOCKS
             for m in matches(rx, f.code):
                 region, feats = f.region_at(m.start())
                 if region in (cg.TEST, cg.BUILD) or set(feats) & TEST_FEATURES: continue
                 kind = m.lastgroup
-                hits = ([('purity', kind)] if n in PURE else []) + ([('clock', 'clock')] if n in KERNEL and kind == 'clock' else [])
+                hits = (([('purity', kind)] if n in PURE else []) + ([('clock', 'clock')] if n in KERNEL and kind == 'clock' else [])
+                        + ([('pacing', 'runtime-clock')] if n in KERNEL and kind == 'pacing' else []))
                 for check, k in hits:
                     e = out[(check, rel, k)]; e[0] += 1; e[1].append(f.line_of(m.start()))
     return dict(out)
 
 
-def read_allow(path):
+def read_allow(*paths):
     allowed = {}
-    if os.path.exists(path):
+    for path in paths:
+        if not os.path.exists(path): continue
         for line in open(path):
             if line.startswith('#') or not line.strip(): continue
             check, f, kind, k = line.rstrip('\n').split('\t')
@@ -115,9 +119,11 @@ def main(argv=None, loaded=None):
     ap = argparse.ArgumentParser(prog='purity.py')
     ap.add_argument('--meta'); ap.add_argument('--repo', default=REPO)
     ap.add_argument('--allow', default=os.path.join(HERE, 'purity.allow'))
+    ap.add_argument('--pacing-allow')
     mode = ap.add_mutually_exclusive_group(required=True)
     for x in ('--print', '--write', '--write-moves', '--check'): mode.add_argument(x, action='store_true')
     a = ap.parse_args(argv)
+    pacing_allow = a.pacing_allow or os.path.join(os.path.dirname(a.allow), 'runtime-clock.allow')
     if loaded is None: loaded = cg.load(a.meta or cg.workspace_meta(a.repo))[1:]
     found = counts(loaded[1], a.repo)
     t = totals(found)
@@ -133,13 +139,18 @@ def main(argv=None, loaded=None):
         for (check, f, kind), (k, _) in found.items():
             if check == 'clock': by_crate[f.split('/')[2]] += k
         print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
-        for check in ('purity', 'clock'):
+        print(f"RUNTIME CLOCK (pacing): {t['pacing']} reads of tokio's clock in {len(KERNEL)} kernel crates")
+        by_crate = collections.Counter()
+        for (check, f, kind), (k, _) in found.items():
+            if check == 'pacing': by_crate[f.split('/')[2]] += k
+        print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
+        for check in ('purity', 'clock', 'pacing'):
             print(f'\n{check.upper()} sites:')
             for (c, f, kind), (k, lines) in sorted(found.items()):
                 if c == check: print(f'  {f} {kind} {k}: lines {", ".join(map(str, lines[:12]))}')
         return 0
     if a.write_moves:
-        allowed = read_allow(a.allow)
+        allowed = read_allow(a.allow, pacing_allow)
         renamed = renamed_crates({f for _, f, _ in allowed}, {f for _, f, _ in found}, a.repo)
         def per_crate(entries, renamed={}):
             t = collections.Counter()
@@ -157,15 +168,22 @@ def main(argv=None, loaded=None):
         with open(a.allow, 'w') as out:
             out.write('# Effects in pure crates and node-clock reads in kernel crates that predate purity.py --check.\n'
                       '# check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.\n')
-            for key, (k, _) in sorted(found.items()): out.write('\t'.join(key) + f'\t{k}\n')
-        print(f"purity: allowlisted {t['purity']} effects and {t['clock']} clock reads"); return 0
-    allowed = read_allow(a.allow)
+            for key, (k, _) in sorted(found.items()):
+                if key[0] != 'pacing': out.write('\t'.join(key) + f'\t{k}\n')
+        with open(pacing_allow, 'w') as out:
+            out.write('# Runtime-clock (tokio::time::Instant::now) reads in kernel crates, each pacing work; dev/doc/clock-audit.md\n'
+                      '# says what each paces. check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.\n')
+            for key, (k, _) in sorted(found.items()):
+                if key[0] == 'pacing': out.write('\t'.join(key) + f'\t{k}\n')
+        print(f"purity: allowlisted {t['purity']} effects, {t['clock']} clock reads and {t['pacing']} runtime-clock reads"); return 0
+    allowed = read_allow(a.allow, pacing_allow)
     over = sorted((key, k, lines) for key, (k, lines) in found.items() if k > allowed.get(key, 0))
     fell = sum(k - found.get(key, (0,))[0] for key, k in allowed.items() if found.get(key, (0,))[0] < k)
     if fell: print(f'purity: {fell} allowlisted effects or clock reads are gone; lower purity.allow with purity.py --write')
     if not over: return 0
     for (check, f, kind), k, lines in over:
         what = (f'{kind} effect in a pure crate' if check == 'purity'
+                else "read of the runtime clock in a kernel crate; pacing only, recorded in dev/doc/clock-audit.md" if check == 'pacing'
                 else "read of the node's clock in a kernel crate; use witnessed time")
         print(f'purity: {f}: {k - allowed.get((check, f, kind), 0)} new {what} (lines {", ".join(map(str, lines))})')
     return 1

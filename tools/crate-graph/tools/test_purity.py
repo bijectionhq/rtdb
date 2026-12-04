@@ -14,6 +14,8 @@ fn fake() { let _ = std::time::Instant::now(); }
 '''
 KERNEL = '''pub fn g() { let _ = std::time::Instant::now(); tokio::spawn(async {}); }
 '''
+PACED = '''pub fn p() { let _ = tokio::time::Instant::now(); }
+'''
 with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
     root = Path(d)
     def crate(name, src):
@@ -21,7 +23,7 @@ with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
         (root / f'rust/crates/{name}/src/lib.rs').write_text(src)
         return {'id': name, 'name': f'rtdb-{name}', 'manifest_path': str(root / f'rust/crates/{name}/Cargo.toml'),
                 'dependencies': [], 'targets': [{'kind': ['lib'], 'name': f'rtdb_{name}', 'src_path': str(root / f'rust/crates/{name}/src/lib.rs')}]}
-    pkgs = [crate('types', PURE), crate('storage', KERNEL), crate('node', KERNEL)]
+    pkgs = [crate('types', PURE), crate('storage', KERNEL), crate('node', KERNEL), crate('log', PACED)]
     meta = root / 'meta.json'
     meta.write_text(json.dumps({'workspace_root': str(root / 'rust'), 'workspace_members': [p['id'] for p in pkgs], 'packages': pkgs}))
     allow = root / 'allow'
@@ -36,10 +38,24 @@ with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
         'purity: rust/crates/types/src/lib.rs: 1 new clock effect in a pure crate (lines 2)',
         'purity: rust/crates/types/src/lib.rs: 1 new runtime effect in a pure crate (lines 2)',
         "purity: rust/crates/storage/src/lib.rs: 1 new read of the node's clock in a kernel crate; use witnessed time (lines 1)",
+        'purity: rust/crates/log/src/lib.rs: 1 new read of the runtime clock in a kernel crate; pacing only, recorded in dev/doc/clock-audit.md (lines 1)',
     ])
     checks = [('production effects in pure crates and clock reads in kernel crates fail', rc == 1 and lines == want, out)]
     run('--write')
     checks.append(('allowlisted counts pass', run('--check')[0] == 0, None))
+    paced = (root / 'runtime-clock.allow').read_text()
+    checks.append(('runtime-clock reads have their own allowlist',
+                   'pacing\trust/crates/log/src/lib.rs\truntime-clock\t1' in paced and 'pacing' not in allow.read_text(), paced))
+    q = root / 'rust/crates/log/src/lib.rs'
+    q.write_text(PACED + 'pub fn q() { let _ = tokio::time::Instant::now(); }\n')
+    rc, out = run('--check')
+    checks.append(('a second runtime-clock read fails until it is recorded', rc == 1 and 'new read of the runtime clock' in out, out))
+    rc, out = run('--write-moves')
+    checks.append(('--write-moves refuses a rise in runtime-clock reads', rc == 1 and 'pacing runtime-clock in log rose from 1 to 2' in out, out))
+    q.write_text('\n')
+    rc, out = run('--check')
+    checks.append(('a removed runtime-clock read is reported, not failed', rc == 0 and '1 allowlisted' in out, out))
+    q.write_text(PACED)
     p = root / 'rust/crates/storage/src/lib.rs'
     p.write_text(KERNEL + 'pub fn h() { let _ = chrono::Utc::now(); }\n')
     rc, out = run('--check')
