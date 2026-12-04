@@ -262,7 +262,7 @@ pub(super) struct Staged {
 
 impl Staged {
     pub(super) fn new(dir: tempfile::TempDir, file: std::path::PathBuf, record: ArtefactRecord) -> Result<Self> {
-        let sha256 = rtdb_format::file_sha256(&file)?;
+        let sha256 = rtdb_index::derived::staged_file_sha256(&file)?;
         let length = std::fs::metadata(&file).map_err(fault)?.len();
         Ok(Self { _dir: dir, file, sha256, length, record })
     }

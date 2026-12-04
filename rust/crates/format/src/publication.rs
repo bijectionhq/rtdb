@@ -229,14 +229,6 @@ pub struct PublishRecord {
     filtered_custody: std::collections::BTreeSet<crate::CustodyGroup>,
 }
 
-/// The SHA-256 of the file at `path`, which a builder records as its derived file's digest.
-pub fn file_sha256(path: &std::path::Path) -> Result<Digest> {
-    let mut file = std::fs::File::open(path).map_err(invalid_descriptor)?;
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut file, &mut hasher).map_err(invalid_descriptor)?;
-    Ok(hasher.finalize().into())
-}
-
 /// One live trie a derived publication extends, and the derived files it adds, each with the name of its object.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Derivation {

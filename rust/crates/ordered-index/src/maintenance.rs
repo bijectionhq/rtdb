@@ -228,7 +228,7 @@ impl OrderedIndexMaintenance {
         let directory = tempfile::tempdir().map_err(format_error)?;
         let path = directory.path().join("ordered-index.pack");
         let length = tree.pages.write_pack(&path, &manifest)?;
-        let sha256 = rtdb_format::file_sha256(&path)?;
+        let sha256 = rtdb_index::derived::staged_file_sha256(&path)?;
         let record = pack::record(definition, span, length)?;
         let catalog = value.trie_catalog();
         let anchors = newest_live(catalog, &definition.table);

@@ -180,7 +180,7 @@ impl Builder {
                 .open(&bundle)
                 .map_err(fault)?;
             let (size, root) = postings.write(writer, &cancel)?;
-            Ok((size, root, rtdb_format::file_sha256(&bundle)?))
+            Ok((size, root, rtdb_index::derived::staged_file_sha256(&bundle)?))
         })
         .await
         .map_err(fault)??;

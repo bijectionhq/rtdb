@@ -95,7 +95,7 @@ impl Builder {
         let (written, sha256) = tokio::task::spawn_blocking(move || {
             let writer = std::fs::File::options().write(true).create_new(true).open(&target).map_err(fault)?;
             let written = write_generation(source, &definition, &memory, &cancel, writer)?;
-            Ok::<_, Anomaly>((written, rtdb_format::file_sha256(&target)?))
+            Ok::<_, Anomaly>((written, rtdb_index::derived::staged_file_sha256(&target)?))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }
         Ok(Staged {

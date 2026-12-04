@@ -16,7 +16,6 @@ purity	rust/crates/expr/src/temporal_functions.rs	runtime	1
 purity	rust/crates/expr/src/transit_object/legacy_date_text.rs	clock	1
 purity	rust/crates/expr/src/volatile.rs	random	1
 purity	rust/crates/format/src/ipc.rs	fs	1
-purity	rust/crates/format/src/publication.rs	fs	2
 purity	rust/crates/java-date/src/date_platform.rs	env	2
 purity	rust/crates/java-date/src/date_platform.rs	fs	4
 purity	rust/crates/java-date/src/zone.rs	fs	2

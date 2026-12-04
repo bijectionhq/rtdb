@@ -7,8 +7,17 @@ use rtdb_format::{Retirement, derived_retirement, keys::{TrieKey, published_obje
 use rtdb_storage::{ObjectKey, ObjectStore, UnitName, allocation::ObjectAllocator};
 use rtdb_format::{catalog::TableEntry, page_layout::ObjectForm};
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, ObjectName, Pos}};
+use sha2::{Digest as _, Sha256};
 
 use crate::{TrieCatalog, TrieObjects, catalog::{Decision, DerivedPublisher}};
+
+pub fn staged_file_sha256(path: &Path) -> Result<Digest> {
+    let invalid_descriptor = |error: std::io::Error| Anomaly::fault("rtdb.format/publication-descriptor", error.to_string());
+    let mut file = std::fs::File::open(path).map_err(invalid_descriptor)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher).map_err(invalid_descriptor)?;
+    Ok(hasher.finalize().into())
+}
 
 /// A derived file its builder has written to local disk, with the digest and length of those bytes.
 pub struct StagedDerived<'a> {
@@ -136,7 +145,7 @@ mod tests {
         let store = MemoryStore::default();
         let publisher = Recording::default();
         let record = ArtefactRecord { kind: Some("spatial".into()), definition_ordinal: Some(16_390), encoding: Some("geo".into()), definition_version: Some(1), ..Default::default() };
-        let staged = StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
 
         assert_eq!(publish_derived_file(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
@@ -155,10 +164,10 @@ mod tests {
         assert_eq!(trie.artefact_key(&slug, &record).unwrap(), ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap());
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
-        let staged = StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
         publish_derived_file(&store, &publisher, &rebuilt_over, &entry, Pos(4), &[key.clone()], staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
-        let staged = StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8, record: record.clone() };
+        let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
         publish_derived_run(&store, &publisher, &rebuilt_over, &entry, Pos(4), &[key.clone()], staged, Vec::new()).await.unwrap();
         assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
 
@@ -212,7 +221,7 @@ mod tests {
         std::fs::write(&file, b"postings").unwrap();
         let store = PublicationRequired::default();
         let publisher = Recording::default();
-        let staged = |kind: &str| StagedDerived { file: &file, sha256: rtdb_format::file_sha256(&file).unwrap(), length: 8,
+        let staged = |kind: &str| StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8,
             record: ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() } };
 
         let refused = publish_derived_run(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()],
