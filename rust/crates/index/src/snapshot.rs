@@ -148,6 +148,15 @@ impl Snapshot {
     /// The iids of `table` in this database.
     pub fn iids(&self, table: &TableRef) -> TableIids { self.visible.lineage_keys.table(table) }
 
+    /// The iids `table`'s rows are found under by their `_id`.
+    /// Refuses [`crate::store::store_keys_table`], whose rows carry the store table's iids.
+    pub fn id_iids(&self, table: &TableRef) -> Result<TableIids> {
+        if *table == crate::store::store_keys_table() {
+            return Err(Anomaly::fault("rtdb.index/store-keys-not-id-keyed", "The store key index is not keyed by its rows' _id"));
+        }
+        Ok(self.iids(table))
+    }
+
     /// The erases of this database's lineage chain its reads apply: every version they name at or below their `t_e`
     /// reads as absent, unflushed rows included.
     pub fn lineage_erasures(&self) -> &Arc<crate::LineageErasures> { &self.visible.erased }
@@ -503,6 +512,16 @@ fn schema_sources_bound<'a>(
         }
     }
     bytes.checked_mul(16).ok_or_else(overflow)
+}
+
+#[cfg(test)]
+#[test]
+fn the_store_key_index_refuses_iids_derived_from_its_id() {
+    let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()),
+        Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), LineageKeys::for_tests());
+    let refused = snapshot.id_iids(&crate::store::store_keys_table()).unwrap_err();
+    assert_eq!(refused.code, "rtdb.index/store-keys-not-id-keyed");
+    assert!(snapshot.id_iids(&crate::store::store_table()).is_ok());
 }
 
 #[cfg(test)]

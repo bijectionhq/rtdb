@@ -1862,7 +1862,8 @@ impl ScanCursor {
         let fixed_iids = scan.iids.is_some() || restricted_iids.is_some();
         let accelerate = accelerate && !execution.context.catalog.uses_owned_event_cut();
         if !fixed_iids && let Some(snapshot) = database_partitions.first() {
-            scan.iids = id_selection(&scan, execution.parameters.evaluator(), &snapshot.iids(&scan.table.name.table));
+            scan.iids = snapshot.id_iids(&scan.table.name.table).ok()
+                .and_then(|iids| id_selection(&scan, execution.parameters.evaluator(), &iids));
         }
         let bytes = scan.table.name.database.len().checked_add(scan.table.name.table.schema.len()).and_then(|bytes| bytes.checked_add(scan.table.name.table.table.len())).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(|| invalid("scan-size", "Scan labels exceed allocation range"))?;
         let reservation = execution.context.memory.reserve(bytes)?;

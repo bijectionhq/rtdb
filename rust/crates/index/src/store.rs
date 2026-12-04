@@ -52,6 +52,7 @@ pub fn store_keys_table() -> TableRef { TableRef::new(STORE_SCHEMA, "keys") }
 
 /// A key's iid in [`store_keys_table`]: the keyed iid of its row in [`store_table`], under `iids`, that table's, so an
 /// erase of the row names its nomination by the same iid. It reveals neither the key's bytes nor its place in key order.
+/// It is not the iid the nomination's own `_id` derives, which [`crate::Snapshot::id_iids`] refuses to give.
 pub fn store_key_iid(iids: &TableIids, key: &[u8]) -> Iid { iids.of(&EntityId::Binary(key.to_vec())) }
 
 /// A half-open key range `[start, end)`. `None` leaves the end unbounded.

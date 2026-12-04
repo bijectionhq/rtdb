@@ -58,8 +58,9 @@ impl DatabaseSnapshot {
 
     /// The iids of `table` in this database, which every partition derives under the same lineage key.
     pub fn iids(&self, table: &TableRef) -> Result<rtdb_types::TableIids> {
-        self.partitions.first().map(|snapshot| snapshot.iids(table))
-            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))
+        self.partitions.first()
+            .ok_or_else(|| Anomaly::fault("rtdb.query/no-partition", "A database snapshot has no partition to derive iids under"))?
+            .id_iids(table)
     }
 
     /// The seeds this database's meta-file blooms are hashed under, which every partition shares with its lineage.
