@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod decision_clock;
 pub mod transact;
 pub mod adapter;

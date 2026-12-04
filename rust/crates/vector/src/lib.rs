@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! Opt-in approximate nearest-neighbour search: immutable IVF generations over current tries, built by the artefact lane,
 //! and a scan accelerator that probes them, ranks the frontier exactly and leaves the final ranking to the query.
 //! Exact `COSINE_DISTANCE` ranking stays the default and the fallback.

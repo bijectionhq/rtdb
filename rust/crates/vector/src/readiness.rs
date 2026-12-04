@@ -95,8 +95,12 @@ pub(crate) async fn visit_native_generations(
         bytes_read = bytes_read.saturating_add(size);
         if bytes_read > MAX_BYTES { return Ok(false); }
         let key = trie.artefact_key(&table_entry.slug, record)?;
+        let published = match record.published_version.as_ref().map(|version| version.physical_version()) {
+            Some(None) => return Ok(false),
+            published => published.flatten(),
+        };
         let Some(bytes) = database.storage.get_published_exact_or(&key, size as usize,
-            record.published_version.as_ref(), &context.memory).await? else { return Ok(false); };
+            published.as_ref(), &context.memory).await? else { return Ok(false); };
         let directory = verified_directory(&bytes, &locator, &context.memory, &context.cancellation)?;
         visit(bytes, directory)?;
         found = true;
