@@ -7,7 +7,7 @@ use rtdb_index::{
     fold_meta::{FoldMeta, RestoreMark},
     head::{Cut, HeadState},
     read::Read,
-    store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, closure_fence::needs_closure_check, sizes::StorageSizes},
+    store::{KeyRange, StorePage, StoreRead, StoreWriterClaim, StoreWriterHandoff, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::StorageSizes},
 };
 use rtdb_index::store::watch::StoreWatchIndex;
 use rtdb_index::store::{StoreReads, StoreView};
@@ -824,12 +824,15 @@ pub trait ServingDriver: Send + Sync {
 /// The bytes one Store page may prefetch; a page whose range reads more refuses `Overloaded` before any effect.
 const STORE_PAGE_READ_BYTES: u64 = 8 << 20;
 
-/// One Store page at `cut`, read as a prefetched range of the store relation.
+/// One Store page at `cut`, read as a prefetched range of the store relation beside the closure markers its fence reads.
 pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, read: &StoreRead) -> Result<StorePage> {
     let range = read.range.page_range(read.after.as_deref(), read.reverse);
-    let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: range.start, hi: range.end.unwrap_or_default() };
-    let reads = reads::read(head, storage, &BTreeSet::from([key]), at, STORE_PAGE_READ_BYTES).await?;
-    StoreView::new(&reads, &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
+    let markers = closure_marker_ranges(std::slice::from_ref(&read.range), at.basis);
+    let keys = std::iter::once(range).chain(markers.iter().cloned())
+        .map(|range| ReadKey::Range { table: rtdb_index::store::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
+        .collect();
+    let reads = reads::read(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
+    StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
 }
 
 /// Refuses while a store closure over `ranges` is still building at `served`.
