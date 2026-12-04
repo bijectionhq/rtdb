@@ -185,7 +185,7 @@ The controls remove the predecessor or source-order requirement, discard the pub
 
 A native regression runs the same admitted frames through a staging leader and a decoding follower.
 After each of five transactions it compares published tables, schemas, typed events, transaction results and source progress.
-The sequence includes a zero-row declaration, a transaction writing two tables, an abort after a write, an update and a delete. [Native replication tests](../../rust/crates/replication/src/tests.rs)
+The sequence includes a zero-row declaration, a transaction writing two tables, an abort after a write, an update and a delete. [Native replication tests](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/tests.rs)
 
 Full refinement still needs the production Arrow and Transit codecs to establish logical-body preservation across supported types, plus composition with block adoption, restart and the JVM path.
 
@@ -208,12 +208,12 @@ Admission of durable replay candidates remains a term-fence obligation. [Lean re
 
 The native regressions exercise the appender and driver with an absent transaction ID at transaction zero, changed transaction metadata and error bytes, a control or unrecognized body at a pending transaction's sequence, a missing append or staged head, and a changed table payload or sequence fetched behind an oversized envelope.
 They check that a rejected record leaves the transaction's partition state, catalog effects and applied progress untouched.
-The positive oversized case reaches the original caller with the corresponding transaction result. [Native replication tests](../../rust/crates/replication/src/tests.rs)
+The positive oversized case reaches the original caller with the corresponding transaction result. [Native replication tests](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/tests.rs)
 
 The native interleaving regressions confirm a transaction while the provider's enqueue call still holds back its receipt, and reject a changed frame while an in-flight resolution owns the resolver queue.
 The second regression checks that demotion has no mismatched held transaction to replay.
 The resolver laws allow matching read-back to publish before the append reply and prove that discarded staging refuses further read-back.
-The acknowledgment law requires a positive position at or below both the durable and applied watermarks, with read-back confirmed. [Lean resolver laws](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Lean acknowledgment law](../../verification/rtdb/RTDB/Read/Ack.lean) · [Native interleaving regressions](../../rust/crates/replication/src/tests.rs)
+The acknowledgment law requires a positive position at or below both the durable and applied watermarks, with read-back confirmed. [Lean resolver laws](../../verification/rtdb/RTDB/Core/Resolve.lean) · [Lean acknowledgment law](../../verification/rtdb/RTDB/Read/Ack.lean) · [Native interleaving regressions](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/tests.rs)
 
 End-to-end refinement still needs to connect the concurrent appender and driver to these laws, including a provider append that becomes durable after cancellation and replay through a later term.
 The frame check applies to the native driver when it admits read-back at the current leader's term.
@@ -236,7 +236,7 @@ Cancelling one pending wait preserves the other subscription and the shared snap
 
 The native regression polls two waiting subscriptions, cancels one, then publishes a transaction and source progress to the other.
 It checks the surviving wait's transaction result, source position and resume token together, and checks that an older transaction ID receives no newer result.
-Existing native coverage exercises the reached-prefix and unmet-fault cases. [Native progress tests](../../rust/crates/replication/tests/progress.rs) · [Kotlin watchers](../../core/src/main/kotlin/xtdb/api/log/Watchers.kt)
+Existing native coverage exercises the reached-prefix and unmet-fault cases. [Native progress tests](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/tests/progress.rs) · [Kotlin watchers](../../core/src/main/kotlin/xtdb/api/log/Watchers.kt)
 
 Scheduler liveness, concurrent notification and cancellation races, and restart refinement remain open.
 

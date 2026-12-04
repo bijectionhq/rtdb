@@ -89,18 +89,6 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/serving/default.rs"
-      ],
-      "require": {
-        "the native driver provides its writer role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn writer\\(&self\\) -> Option<&dyn Writer> \\{ Some\\(self\\) \\}",
-        "the native driver provides its feed role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn feed\\(&self\\) -> Option<&dyn Feed> \\{ Some\\(self\\) \\}",
-        "the native driver provides its custody role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn custody\\(&self\\) -> Option<&dyn Custody> \\{ Some\\(self\\) \\}",
-        "the native driver provides its store role": "(?s)impl ServingDriver for DefaultServing \\{(?:(?!\\n\\}).)*?fn store\\(&self\\) -> Option<&dyn StoreSurface> \\{ Some\\(self\\) \\}",
-        "the native writer refuses writes on read-only attachments": "(?s)impl Writer for DefaultServing \\{(?:(?!\\n\\}).)*?async fn transact\\(&self, mut request: Transact, cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*if !self\\.writable \\{\\s*return Err\\(Anomaly::unsupported\\(\"rtdb/default-serving-read-only\","
-      }
-    },
-    {
-      "paths": [
         "rust/crates/node/src/serving.rs"
       ],
       "require": {

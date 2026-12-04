@@ -20,14 +20,6 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/serving/default.rs"
-      ],
-      "require": {
-        "the native feed reads and opens each page on its selected view": "(?s)impl Feed for DefaultServing \\{(?:(?!\\n\\}).)*?let view = self\\.handle\\.view\\(At::Latest, cancellation\\)\\.await\\?;\\s*let head = view\\.head\\.cut\\(\\)\\.basis;\\s*let page = change_page\\(self\\.change_source\\(&view\\), &request\\)\\.await\\?;(?:(?!\\n\\}).)*?return self\\.open_change_page\\(&view, page\\)\\.await;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/flight-sql/src/v1.rs"
       ],
       "require": {

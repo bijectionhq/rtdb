@@ -219,7 +219,7 @@ Independent base bundle sizes represent the point projection and exclude primary
 ### Reproducing the runs
 
 The benchmark example uses real RTDB writes, snapshot queries, compaction, and the bundled search reader.
-[Benchmark source](../../rust/crates/node/examples/fts_architecture_bench.rs)
+[Benchmark source](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/node/examples/fts_architecture_bench.rs)
 The first command runs the merge workload with six timed query shapes.
 The second runs checkpoint capture and replay under temporal churn.
 The third compares the native SQL path and direct ranking at three file counts, with warm and reader-cold measurements.

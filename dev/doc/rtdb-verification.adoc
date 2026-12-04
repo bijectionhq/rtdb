@@ -83,7 +83,7 @@ Record the expected refusals and observable answers with the trace.
 * Treat availability and eventual reclamation as liveness claims under explicit delivery, storage and scheduling assumptions.
   The first study covers safety.
 
-The initial production seams are the term fence in `rust/crates/replication/src/admission.rs`, atomic partition publication in `rust/crates/index/src/partition.rs`, and the temporal resolver in `rust/crates/temporal/src/lib.rs`.
+The initial production seams are atomic partition publication in `rust/crates/index/src/partition.rs`, and the temporal resolver in `rust/crates/temporal/src/lib.rs`.
 The query scan and compaction merge both call the resolver.
 Search narrows the scan earlier and therefore owes a refinement argument of its own.
 Audit all callers and adapters before claiming that a verified decision is unavoidable.

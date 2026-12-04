@@ -36,6 +36,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(verification,docs): references to the deleted classic files point at a pinned revision` (eg-s6/b2): docs and harness only; run `python3 verification/run.py --check-case-list` and the change-feed and view-cache shell gates; the six deregistered Verus areas still mount replication files (P25).
+- `tidy(bindings): the JVM tests alias the native namespace as `native`` (eg-s6/b2): not run; run the JVM binding tests that load `xtdb.rust-test`, `xtdb.rust.corpus` and `xtdb.rust.property-corpus` once Gradle is allowed.
 - `refactor(db): split the serialized write pipeline from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-db --lib multi::tests::adapter`, `cargo test --locked -p rtdb-db --lib funded`, `cargo test --locked -p rtdb-db --lib timed`, `cargo test --locked -p rtdb-db --lib waiting_tests`.
 - `refactor(db): split flush cuts and root publication from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi --tests` and `cargo test --locked -p rtdb-db --lib flush`, `cargo test --locked -p rtdb-db --lib multi::tests::seated`, `cargo test --locked -p rtdb-db --lib multi::tests::erasure`.
 - `refactor(db): split the seat lifecycle from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-multi -p rtdb-node -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-db --lib multi::tests::seated`, `cargo test --locked -p rtdb-db --lib multi::tests::adapter`, `cargo test --locked -p rtdb-e2e --test scenarios roll`.

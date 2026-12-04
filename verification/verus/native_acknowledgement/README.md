@@ -1,6 +1,6 @@
 # R12 · Native acknowledgement
 
-Verus loads [the shipped decisions](../../../rust/crates/replication/src/readback_identity.rs) directly through [the fold harness](../fold/proof.rs).
+Verus loads [the shipped decisions](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/readback_identity.rs) directly through [the fold harness](../fold/proof.rs).
 The [fold area harness](../fold/proof.rs) runs the production module and the independent [transaction completion laws](../fold/transaction_completion.rs).
 Each control weakens both a shipped function and its contract, so the verifier has to reject the defect at the named law.
 
@@ -22,9 +22,9 @@ The model has an exact-read-back reachability witness and concrete counterexampl
 
 ## Native wiring and PX1
 
-[The appender](../../../rust/crates/replication/src/appender.rs) stamps each pending write with its assigned sequence and, for a resolved transaction, the SHA-256 of the encoded frame before provider enqueue.
-[PartitionLogs](../../../rust/crates/replication/src/logs.rs) fingerprints the delivered bytes for inline read-back and the recovered transaction frame for an oversized record.
-[The driver](../../../rust/crates/replication/src/driver.rs) validates admitted read-back before the block and resolution buffers.
+[The appender](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/appender.rs) stamps each pending write with its assigned sequence and, for a resolved transaction, the SHA-256 of the encoded frame before provider enqueue.
+[PartitionLogs](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/logs.rs) fingerprints the delivered bytes for inline read-back and the recovered transaction frame for an oversized record.
+[The driver](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/driver.rs) validates admitted read-back before the block and resolution buffers.
 The own-transaction apply branch checks that the pending append still owns the resolver head, applies the partition and any committed catalog effect, and publishes progress.
 Only then does it supply `ApplyFinished(Ok(result))`, forwarding the same `Arc<TransactionResult>` through `complete_record` that it published in applied progress.
 The provider receipt has its own channel and can fail a pending write.

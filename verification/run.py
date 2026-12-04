@@ -706,28 +706,6 @@ def capture_production(source):
     archive_sources(source, ("rust", "core", "api", "modules", "src", "verification"))
 
 
-def verify_recovery_conformance(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    command = [
-        "cargo", "test", "--locked", "-p", "rtdb-conformance", "--features=", "--test", "node_faults",
-        "--test", "recovery",
-    ]
-    tests = (
-        "lost_source_acknowledgement_recovers_the_original_write_exactly_once",
-        "a_follower_cursor_keeps_its_files_while_the_window_keeps_them",
-        "a_follower_cursor_on_a_catalog_older_than_the_window_finds_its_files_gone",
-        "isolated_closed_history_recovery_checks_exact_manifest_before_opening",
-    )
-    baseline = run_case(command, source / "rust", args.evidence, "rust-recovery-conformance", env)
-    if baseline.returncode or any(f"{test} ... ok" not in baseline.stdout for test in tests):
-        raise ValueError("native recovery conformance replay failed")
-
-
 def prepare_residence_projector(args, scratch):
     source = scratch / "residence-projector"
     source.mkdir()
@@ -1354,8 +1332,6 @@ def main():
         "rust/crates/maintenance/src/merge/planner.rs",
         "rust/crates/trie/src/bucketer.rs",
         "rust/crates/conformance/src/faults.rs",
-        "rust/crates/conformance/tests/node_faults.rs",
-        "rust/crates/conformance/tests/recovery.rs",
         "rust/crates/node/tests/native.rs",
         "rust/crates/node/tests/statement.rs",
         "rust/crates/node/src/database.rs",
@@ -1392,7 +1368,6 @@ def main():
         "rust/crates/pg-source/src/stream.rs",
         "rust/crates/pg-source/src/token.rs",
         "rust/crates/directory/src/lib.rs",
-        "rust/crates/node/src/resources.rs",
         "rust/crates/node/src/node.rs",
         "rust/crates/node/src/placed_receipts.rs",
         "rust/crates/multi/src/agent.rs",
@@ -1432,7 +1407,6 @@ def main():
         if args.native_replay:
             replay_rank_witness(args, directory)
             replay_rust_trace(args)
-            verify_recovery_conformance(args, source)
             verify_trie_naming_epoch(args, source)
             verify_s3_object_version(args, source)
             verify_s3_exact_retirement(args, source)

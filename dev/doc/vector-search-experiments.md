@@ -68,7 +68,7 @@ curl -fL https://ann-benchmarks.com/glove-100-angular.hdf5 \
 for rows in 100000 1000000; do
   OPENBLAS_NUM_THREADS=4 VECLIB_MAXIMUM_THREADS=4 \
     uv run --no-project --with numpy==2.5.5 --with h5py==3.16.0 --with pyarrow==22.0.0 \
-    python rust/crates/node/examples/support/vector_benchmark_data.py \
+    python <(curl -fsSL https://raw.githubusercontent.com/bijectionhq/rtdb/be4116f4c52e3d238fdffd6d008e359549297dcb/rust/crates/node/examples/support/vector_benchmark_data.py) \
     build/vector-search/glove-100-angular.hdf5 "build/vector-search/glove-$rows" --rows "$rows"
 done
 

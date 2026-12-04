@@ -263,7 +263,7 @@ Their remaining markers settle from exact absence of the retired version.
 L0-bearing and spill packs remain outside this path. Old path-only pack releases and unversioned stores still need a retirement contract.
 Administrative paths still need verification across old snapshots, overlapping provider effects and live hosted dependencies.
 
-The bounded open reads the newest retained root publication, loads its named root and checks the installed catalog against the published cut. [Replication open](../rust/crates/replication/src/open.rs)
+The bounded open reads the newest retained root publication, loads its named root and checks the installed catalog against the published cut. [Replication open](https://github.com/bijectionhq/rtdb/blob/bc14576ce4bc8992e6c7e9155681981c3758a47d/rust/crates/replication/src/open.rs)
 The recovery proof binds the selected root publication to its committed frame and the exact installed suffix. [Root publication selection](rtdb/RTDB/Recovery/Select.lean) · [Recovery installation](rtdb/RTDB/System/Execution.lean)
 The earlier typed replay cases checked exact recovery dependencies, exclusion of expired receipt tries from a checkpoint, and adoption of the first publication without an installed checkpoint. [Archived case manifest](https://github.com/bijectionhq/rtdb/blob/f24e2f64f826e3ff2779851684c585771eff11a6/verification/cases/lean-ReplayClosure.json)
 The maintained coverage law identifies the first required physical position.
