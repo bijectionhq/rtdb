@@ -44,7 +44,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: integer encoding without the sign flip; little-endian integers; a length prefix on strings.
 
 ## P6 Erase applies at most once per key, and re-issue is safe
-- status: claimed: codex-rtdb 2026-12-04T13:20:02+0100
+- status: written 8baea3172f
 - files: the adapter erase path in db (`erase-ledger/attempts`, frame records) (`15c90516d1`, `65a2b858f1`)
 - obligation: under one retry key at most one erase commits; a retry with no receipt erases only when no attempt under the key committed, else refuses `key_expired`; re-issuing under a new key always ends with the rows erased.
 - maps-to: `dev/doc/tx.allium` erase receipts
