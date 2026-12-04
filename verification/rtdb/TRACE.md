@@ -8,6 +8,7 @@
 | P2 `CustodyIndexNeverASubset` | `format/src/custody_index.rs` `of_file` and `Summary::custody`, and `index/src/catalog` `TableCat::custody` and `BoundedCatalog::put_table` | `missing_index_is_any`, `table_covers_each_live_file`, `any_live_file_makes_table_any`, `table_records_known_live_files` |
 | P3 `NativeSqlCheckpointReads` | `node/src/catalog.rs` `PlacementToken::{placed, rolled, continues}` and `DatabaseCatalog::placement_for` | `RTDB.Serve.Placement` `continues_minted_iff`, `rolled_chain`, `fresh_head_refuses_an_earlier_placement` |
 | P5 `TypedRange` ordering | `types/src/id.rs` `EntityId::{handle_parts, handle_bytes}` and `TypedRange::{contains, between}` | `RTDB.Query.TypedRange` `handle_bytes_order`, `contains_iff_half_open`, `typed_endpoints_membership`, `between_refuses_mixed_endpoints` |
+| P6 adapter erase receipts | `db/src/multi/adapter_erase.rs` `erase_rows`, `never_committed`, `committed_since`, and `db/src/domain/erase_progress.rs` `record_attempt` | `RTDB.Erase.AdapterRetry` `at_most_one_erase_per_key`, `committed_without_receipt_expires`, `fresh_key_reissue_masks_its_subjects` |
 
 P1's trigger uses `CustodyIndex::may_hold` for both an index listing the group and `Any`, with P2 covering index membership.
 Its witness uses explicit output listings, with `Any` left to the plan-position check as `DecideRevokedInput` specifies.
@@ -29,3 +30,9 @@ P5 uses `Core.Values` for unsigned lexicographic byte order and the sign-flip le
 It models text and keyword comparisons over their UTF-8 bytes and UUIDs over sixteen bytes.
 The correspondence to Rust's derived comparisons and `to_be_bytes` is by source review.
 The controls reverse the expected order when the sign flip is omitted, the byte order is reversed, or text carries a length prefix.
+
+P6 projects the log onto the positions committed under one principal-scoped retry key.
+It models `erase_rows` under the serialized writer and its log fence, with the retained suffix either scanned completely or reported unknown.
+A crash after `record_attempt` can leave the anchor without an append, and receipt expiry leaves the anchor and committed-position history intact.
+The new-key result concerns a completed erase of its selected subjects and retains every prior mask.
+The correspondence to the storage and log ports is by source review.
