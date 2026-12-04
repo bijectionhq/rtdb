@@ -105,53 +105,6 @@ pub use crate::functions::FloatMath;
 pub use crate::temporal_functions::RangeBins;
 pub use crate::period::validate_period_bounds;
 
-/// A scalar function with a column-at-a-time form, resolved once from its call's name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Function { Extract, Round, Abs, Upper, Lower, Length, OctetLength, Substring, Floor, Ceil, Mod, Nullif, Greatest, Least, Float(FloatMath) }
-
-impl Function {
-    /// The function a call of `name`, in any case and with hyphens or underscores, runs here.
-    pub fn resolve(name: &str) -> Option<Self> {
-        let name = crate::functions::canonical_name(name);
-        Some(match &*name {
-            "extract" => Self::Extract,
-            "round" => Self::Round,
-            "abs" => Self::Abs,
-            "upper" => Self::Upper,
-            "lower" => Self::Lower,
-            "length" | "character_length" | "char_length" => Self::Length,
-            "octet_length" => Self::OctetLength,
-            "substring" => Self::Substring,
-            "floor" => Self::Floor,
-            "ceil" | "ceiling" => Self::Ceil,
-            "mod" => Self::Mod,
-            "nullif" => Self::Nullif,
-            "greatest" => Self::Greatest,
-            "least" => Self::Least,
-            name => Self::Float(FloatMath::resolve(name)?),
-        })
-    }
-
-    /// The function of one double this is, if it is one: the float math of one argument, `floor`, `ceil` and `abs`.
-    /// An integer argument reaches these functions as the double nearest it.
-    pub fn double(self) -> Option<fn(f64) -> f64> {
-        match self {
-            Self::Floor => Some(f64::floor),
-            Self::Ceil => Some(f64::ceil),
-            Self::Abs => Some(f64::abs),
-            Self::Float(math) => math.unary(),
-            Self::Extract | Self::Round | Self::Upper | Self::Lower | Self::Length | Self::OctetLength | Self::Substring | Self::Mod
-                | Self::Nullif | Self::Greatest | Self::Least => None,
-        }
-    }
-
-    /// The function of two doubles this is, if it is one: LOG and POWER, taking their arguments in call order.
-    /// Integer arguments reach it as the doubles nearest them.
-    pub fn double2(self) -> Option<fn(f64, f64) -> f64> {
-        match self { Self::Float(math) => math.binary(), _ => None }
-    }
-}
-
 /// `function` of each double.
 pub fn doubles(function: fn(f64) -> f64, values: &Float64Array) -> Float64Array { values.unary(function) }
 
@@ -562,11 +515,13 @@ mod tests {
         let doubles = || cells.iter().map(|cell| cell.map_or(Value::Null, Value::F64));
         for name in ["sqrt", "exp", "ln", "log10", "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "floor", "ceil", "ceiling", "abs"] {
             let expected = scalar(&call(name, vec![column.clone()]), &schema, doubles()).expect(name);
-            let function = Function::resolve(name).and_then(Function::double).expect(name);
+            let function: fn(f64) -> f64 = match name {
+                "floor" => f64::floor,
+                "ceil" | "ceiling" => f64::ceil,
+                "abs" => f64::abs,
+                name => FloatMath::resolve(name).and_then(FloatMath::unary).expect(name),
+            };
             same(&expected, super::doubles(function, &values).iter().map(|cell| cell.map_or(Value::Null, Value::F64)));
-        }
-        for name in ["power", "log", "round", "upper", "extract"] {
-            assert!(Function::resolve(name).and_then(Function::double).is_none(), "{name}");
         }
         let float64s = |array: Float64Array| array.iter().map(|cell| cell.map_or(Value::Null, Value::F64)).collect::<Vec<_>>();
         for scale in [-400, -3, -1, 0, 1, 2, 5, 15, 300, 400] {
@@ -575,14 +530,6 @@ mod tests {
         }
         let expected = scalar(&call("round", vec![column.clone()]), &schema, doubles()).unwrap();
         same(&expected, round_doubles(&values, 0, None).unwrap().iter().map(|cell| cell.map_or(Value::Null, Value::F64)));
-    }
-
-    #[test]
-    fn function_names_resolve_in_every_spelling() {
-        assert_eq!(Function::resolve("CHARACTER-LENGTH"), Some(Function::Length));
-        assert_eq!(Function::resolve("Ceiling"), Some(Function::Ceil));
-        assert_eq!(Function::resolve("log10"), Some(Function::Float(FloatMath::Log10)));
-        assert_eq!(Function::resolve("coalesce"), None);
     }
 
     #[test]

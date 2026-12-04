@@ -5,6 +5,7 @@ pub use comparison::{Cell, CellKind, all_identical, cell_kinds, identical, order
 pub mod calendar;
 mod calendar_input;
 mod evaluator;
+mod function;
 pub mod parameters;
 pub mod periods;
 

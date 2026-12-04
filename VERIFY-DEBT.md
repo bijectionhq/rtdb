@@ -1382,3 +1382,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): own the adapter hold and erase port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-writer --lib adapter_erase`, `cargo test --locked -p rtdb-adapter-server --lib adapter_feed_hold`, and `cargo check --locked -p rtdb-cell -p rtdb-erasure -p rtdb-session -p rtdb-adapter-server --all-features --tests`.
 - `refactor(session): own shared SQL preparation` (cut-query): built: no. Run `cargo test --locked -p rtdb-session --lib statement`, `cargo test --locked -p rtdb-sql --test query_execution`, `cargo test --locked -p rtdb-query --lib scan::tests`, `cargo test --locked -p rtdb-query --lib entity_sort_key_borrows`, and `cargo check --locked -p rtdb-pgwire -p rtdb-flight-sql -p rtdb-ffi`.
+
+- `refactor(query-functions): own batch function selection` (cut-query): built: no. Run `cargo test --locked -p rtdb-query-functions --lib function::tests` and `cargo test --locked -p rtdb-expr --lib double_functions_and_rounding_agree`.

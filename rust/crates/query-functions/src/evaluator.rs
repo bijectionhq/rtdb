@@ -17,7 +17,9 @@ use arrow_array::{Array, ArrayRef, BooleanArray, Date32Array, Float64Array, Int3
 use arrow_buffer::NullBuffer;
 use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_expr::kernels::{self, Function, LikeMatcher, Selection};
+use rtdb_expr::kernels::{self, LikeMatcher, Selection};
+
+use crate::function::Function;
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic_type};
 use rtdb_types::{Instant, ZoneId};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};

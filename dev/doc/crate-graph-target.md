@@ -37,6 +37,7 @@ flowchart TB
     FFI["rtdb-ffi"]
   end
   SES["rtdb-session<br/>connections · tx model · auth"]
+  RESOLVE["rtdb-resolve · pure<br/>submission checks · transaction resolution"]
 
   subgraph K["Kernel · IDEAL §13"]
     direction TB
@@ -44,7 +45,7 @@ flowchart TB
     CELL["7 · cell<br/>names · routes · members · timers · lifecycle"]
     ERA["6 · erasure · rtdb-erasure<br/>ledger · footprint · patch · puncture · audit"]
     WR["5 · writer<br/>admit · sequence · append · flush · compact · GC"]
-    RESOLVE["rtdb-resolve · pure<br/>submission checks · transaction resolution"]
+    TX["rtdb-tx<br/>admission · replay · resolution port"]
     FOLD["4 · fold · pure<br/>catalog · read law · locators · rank · admit"]
     KEYS["3 · keys<br/>lineage keys · keyrings · K_S · GGM · successors"]
     STORE["2 · store<br/>objects · CAS registers · key home · KMS port"]
@@ -90,13 +91,14 @@ flowchart TB
 
   PG & FL & NA & SA & AD & FFI --> SES
   SES --> CELL & SQL & XTQL & QRY
-  NODE --> RESOLVE
+  SES --> RESOLVE
 
   EDGE --> CELL
   CELL --> ERA
   ERA --> WR
   WR --> FOLD
-  RESOLVE --> WR & SQL & QRY
+  WR --> TX
+  RESOLVE --> TX & SQL & QRY
   FOLD --> KEYS
   KEYS --> STORE
   STORE --> BASE
@@ -144,7 +146,8 @@ Resolved writes carry their effects into the writer band; the serve-band resolve
 
 ### Dependency boundaries
 
-- The writer's crate never depends on SQL or query: it resolves DML in sequence through a `Resolve` port that `rtdb-resolve` implements and `rtdb-node` injects ([fix 11](crate-graph-fixes-10-12.md#fix-11-where-admission-compiles-sql)), and its own reads go through fold's read interface.
+- The writer sequences DML through the `Resolve` port in `rtdb-tx`, with the implementation supplied by the session's database assembly.
+  The writer's own reads go through fold's read interface.
 - Query depends on fold and never on the writer; the writer exposes its live state to readers through the same fold interface.
 - Store knows nothing of erasure or reclamation: ledger state lives in fold and ledger acts in erasure.
 - The store is a leaf of the kernel: it depends on base only and knows no page, record or key format ([fix 12](crate-graph-fixes-10-12.md#fix-12-what-the-store-knows-of-pages)).
@@ -190,8 +193,11 @@ Catalog lookup recording and replay remain passive plan contracts in `rtdb-plan`
   Funded result schemas publish batches that retain the reservations of borrowed Arrow columns.
   The shared Arrow IPC codec frames batches for delegated scans and spill replay.
   The cross-join cursor retains its left pages and advances its right input on the caller’s task.
-- `rtdb-query-functions` owns typed vector expression binding, funded parameter bindings, calendar and period kernels, and evaluation.
-  Bound kernels and comparable cells are passive values.
+- `rtdb-expr` owns scalar built-in semantics, name normalization and the shared value and plain Arrow kernels.
+  Kernel inputs, outputs and function identities are passive values.
+- `rtdb-query-functions` owns batch function selection, typed expression plans, funded parameter bindings and Arrow projection.
+  Each bound plan chooses how to apply the evaluator's kernels to the admitted layout and input selection.
+  Bound plans and comparable cells are passive values.
   Parameter bindings are passive, and a monitor protects each lazily decoded Arrow cell.
   Evaluation receives a session timezone and clock reading with its input.
   Arrow expression projections borrow parameters, a session value and funded batch work from the executor.

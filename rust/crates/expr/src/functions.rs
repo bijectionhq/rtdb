@@ -98,7 +98,7 @@ pub(crate) enum ScalarFunction {
 
 impl ScalarFunction {
     pub(crate) fn resolve(name: &str) -> Option<Self> {
-        let canonical = canonical_name(name);
+        let canonical = canonical_function_name(name);
         Self::from_canonical(&canonical)
     }
 
@@ -357,7 +357,7 @@ impl<'a> ResolvedFunction<'a> {
     pub(crate) fn canonical_name(self) -> Cow<'a, str> {
         match self {
             Self::Known(function) => Cow::Borrowed(function.canonical_name()),
-            Self::Unknown(name) => canonical_name(name),
+            Self::Unknown(name) => canonical_function_name(name),
         }
     }
 
@@ -645,7 +645,7 @@ pub(crate) fn call_resolved(function: ResolvedFunction<'_>, args: &[Value], cont
 
 /// The one spelling a function name is matched in: lower case, with underscores for hyphens. A name already so
 /// spelled, as a call's name is once canonicalized, is borrowed rather than copied on every call of every row.
-pub(crate) fn canonical_name(name: &str) -> Cow<'_, str> {
+pub fn canonical_function_name(name: &str) -> Cow<'_, str> {
     if name.bytes().all(|byte| byte.is_ascii() && !byte.is_ascii_uppercase() && byte != b'-') { return Cow::Borrowed(name); }
     Cow::Owned(name.to_lowercase().replace('-', "_"))
 }
