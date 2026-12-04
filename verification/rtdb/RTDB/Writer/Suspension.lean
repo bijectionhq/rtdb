@@ -110,14 +110,18 @@ theorem a_retired_call_is_gone (record : Record) (epoch : Nat) (retired : epoch 
   simp [scopeDecision, retired]
 
 inductive Operation where
-  | erase | other
+  | erase | revokeCustody | other
   deriving DecidableEq
 
-def erasesOnly (first fallback : List Operation) : Prop :=
-  first ≠ [] ∧ ∀ op ∈ first ++ fallback, op = .erase
+def Operation.erasure : Operation → Prop
+  | .erase | .revokeCustody => True
+  | .other => False
+
+def erasureOnly (first fallback : List Operation) : Prop :=
+  first ≠ [] ∧ ∀ op ∈ first ++ fallback, op.erasure
 
 inductive Effect where
-  | erase | tally | other
+  | erase | revokeCustody | tally | other
   deriving DecidableEq
 
 inductive Entry where
@@ -137,9 +141,14 @@ theorem the_append_backstop_rejects_non_erasure (record : Record) (entry : Entry
     ¬appendAdmitted record entry :=
   fun admitted => admitted suspended ordinary
 
-theorem a_legal_erasure_and_its_tally_survive_both_checks (record : Record) :
-    erasesOnly [.erase] [] ∧ appendAdmitted record (.transaction [.erase, .tally]) := by
-  simp [erasesOnly, appendAdmitted, Entry.commitsBeyondErasure]
+theorem erasures_and_custody_revocations_survive_both_checks (record : Record) :
+    erasureOnly [.erase, .revokeCustody] [] ∧
+      appendAdmitted record (.transaction [.erase, .revokeCustody, .tally]) := by
+  simp [erasureOnly, Operation.erasure, appendAdmitted, Entry.commitsBeyondErasure]
+
+theorem maintenance_records_survive_the_append_check (record : Record) :
+    appendAdmitted record .control := by
+  simp [appendAdmitted, Entry.commitsBeyondErasure]
 
 theorem verification_extends_only_a_clean_prefix (entries : Nat → Entry) (fence verified through : Nat)
     (prior : ∀ pos, fence < pos → pos ≤ verified → ¬(entries pos).commitsBeyondErasure)
@@ -149,6 +158,15 @@ theorem verification_extends_only_a_clean_prefix (entries : Nat → Entry) (fenc
   by_cases earlier : pos ≤ verified
   · exact prior pos afterFence earlier
   · exact checked pos (by omega) atMostThrough
+
+theorem both_park_reads_extend_the_verified_prefix (entries : Nat → Entry)
+    (fence verified first parked : Nat)
+    (prior : ∀ pos, fence < pos → pos ≤ verified → ¬(entries pos).commitsBeyondErasure)
+    (beforePark : ∀ pos, verified < pos → pos ≤ first → ¬(entries pos).commitsBeyondErasure)
+    (afterPark : ∀ pos, first < pos → pos ≤ parked → ¬(entries pos).commitsBeyondErasure) :
+    ∀ pos, fence < pos → pos ≤ parked → ¬(entries pos).commitsBeyondErasure :=
+  verification_extends_only_a_clean_prefix entries fence first parked
+    (verification_extends_only_a_clean_prefix entries fence verified first prior beforePark) afterPark
 
 theorem a_read_before_the_flag_cannot_seal_after_the_park
     (headAt : Nat → Nat) (read admission flag park seal : Nat)

@@ -1085,10 +1085,10 @@ class ShellTests(unittest.TestCase):
             (wake.replace("current.value, admission", "current.value, WriterAdmission::Serving { retired_through: 0 }"),
              after),
         )
-        admission = "self.database.require_admitted(request.erases_only())?;"
+        admission = "self.database.require_admitted(request.erasure_only())?;"
         self.check_rejected_replacements(
             "suspension", "transaction admission requires erase only operations", admission,
-            ("", admission.replace("erases_only", "uses_erasure")),
+            ("", admission.replace("erasure_only", "uses_erasure")),
         )
         append = ("for write in &writes {\n"
                   "            self.database.write_view().require_append_admitted(&write.entry.record)?;\n        }")
@@ -1112,7 +1112,20 @@ class ShellTests(unittest.TestCase):
             ("the resumed epoch must exceed every retired epoch",
              "successor_epoch > *retired_through", "successor_epoch >= *retired_through"),
             ("the verification CAS requires a successful scan and uses the parked cut",
-             "(Some(from), true, Some(record))", "(Some(from), _, Some(record))"),
+             "verify_from.filter(|_| verified == Some(through))", "verify_from"),
+            ("the park reads the retained prefix before parking and reads the new suffix thereafter",
+             "Some(from) => Some(self.read_suspended(db, &*writer, from).await?),", "Some(from) => Some(from),"),
+            ("the park reads the retained prefix before parking and reads the new suffix thereafter",
+             "Some(read) => Some(self.read_suspended(db, &*writer, read).await?),", "Some(read) => Some(read),"),
+            ("resume clears at the verified park before waking",
+             "(_, Some(from)) => observed.value.verified(from, resumed.position).ok_or_else(busy)?,",
+             "(_, Some(_)) => observed.value.clone(),"),
+            ("dropping covered segments honours suspension retention",
+             "if self.database.keeps_segments() { return Ok(()); }", ""),
+            ("a non erasure increments the incident metric and names its position",
+             "rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();", ""),
+            ("the cold restore refuses a head changed since admission",
+             "if head.version != expected {", "if false {"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
@@ -1128,11 +1141,14 @@ class ShellTests(unittest.TestCase):
              "self.call.bound_scope().await?;\n        self.route.erase(&self.call, request).await",
              "self.route.erase(&self.call, request).await"),
             ("a suspended transaction checks both operation branches",
-             "all(|op| matches!(op, Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. }))",
-             "all(|op| matches!(op, Op::EraseIids { .. } | Op::EraseScope { .. }))"),
+             "Op::Erase { .. } | Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))",
+             "Op::EraseIids { .. } | Op::EraseScope { .. } | Op::RevokeCustodyGroup { .. }))"),
+            ("a suspended transaction checks both operation branches",
+             "| Op::RevokeCustodyGroup { .. }))", "))"),
             ("erase tallies may pass but puts are commits",
-             "Effect::StoreSize { .. } | Effect::CountGroup { .. } => false,",
-             "Effect::StoreSize { .. } | Effect::CountGroup { .. } => true,"),
+             "| Effect::StoreSize { .. } | Effect::CountGroup { .. }\n            | Effect::Meta(rtdb_index::fold_meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,",
+             "| Effect::Meta(rtdb_index::fold_meta::FoldMetaEffect::RevokeCustodyGroup { .. }) => false,\n"
+             "            Effect::StoreSize { .. } | Effect::CountGroup { .. } => true,"),
             ("erase tallies may pass but puts are commits",
              "Effect::Put { .. } | Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,",
              "Effect::Put { .. } => false, Effect::Delete { .. } | Effect::Meta(_) | Effect::StoreReading(_) | Effect::StoreKey(_) => true,"),

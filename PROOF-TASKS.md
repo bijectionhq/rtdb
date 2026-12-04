@@ -447,20 +447,27 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P35 No commit after a suspension receipt until its resume
 
-- status: todo (register, writer, and scan-prefix laws written; cross-route and retry questions open)
+- status: todo (register, restore, erasure obligations, and two-scan laws written; durable scan, scope, and retry questions open)
 - claimed: codex-rtdb 2026-12-04T17:34:12+01:00
 - proof: The register transition preserves the retired epoch floor, clears only at the verified cut and installs a strictly newer epoch.
   The writer admits only erase requests and rejects non-erasure records at append.
   Bound route checks, old-version seal exclusion and exact scan-prefix extension have separate laws and source bindings.
+- proof: The cold restore now uses the version observed before the flag read through its re-root CAS.
+  The updated writer admits custody revocations and erasure tallies.
+  The two scans join at the exact pre-park cut, and a resume applies its own successful reading at the verified cut when the park did not persist it.
 - question: Can a cold restore bind its admission read to the exact Cold version it re-roots?
   `restore_as` currently checks `require_unsuspended` before taking its turn or reading the head.
   A restore can pause there, then suspend can park and return its receipt, then restore can read that new Cold head and commit a `Restored` re-root.
   The CAS in `db/src/multi/restore.rs` currently uses a fresh head read with no suspension check.
-  Answered (eg-s7/suspend2): `restore_as` now reads the register after the head, under its turn, as a wake does, so a suspend's park after that read moves the version the cold re-root's CAS expects.
+- answered: In `8a62612469`, `restore_as` reads the register after the head, under its turn, as a wake does, so a suspend's park after that read moves the version the cold re-root's CAS expects.
 - question: Is clause (4) restricted to database routes?
   Flight parses the epoch header, but dispatches `Heads` and lifecycle verbs before `bound_scope`, and the Allium rule says any call naming an epoch is refused.
 - question: Is clause (5) based on contiguous readable records from the register's verified cut regardless of where the writer opened?
   `park_settled` passes the verified cut to `erasures_only_since` without comparing it to the opening head.
+  The second source revision still uses the verified cut and explicitly rechecks the suffix after the first read.
+  Can an ordinary park durably record its verified prefix before dropping the final segment?
+  The current order drops it before the verification CAS. If the task fails or crashes between the two, the next park starts at the old register cut and may see a missing part of the range.
+  A crash after `park_cold` drops a rolled segment but before the second read can similarly lose the in-memory proof of the first range.
   Also, clause (6)'s retirement covers the resume park's version, but another node can wake into a suspended epoch above that version between the park and the `Resuming` CAS.
   Does that epoch have to be `Gone` as well, or is fencing it on the next serving seal sufficient?
 - question: What is the retry horizon in clause (7)?
