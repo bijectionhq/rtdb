@@ -266,15 +266,13 @@ pub enum Record {
     HistoryWindow {
         micros: u64,
     },
-    /// A flush cut froze the live rows through the transaction at `tx_lsn`: later rows go to a new live segment, and
-    /// the cut's `Publish` records and its `RootPublish`, through this record, follow.
+    /// A flush cut froze the live rows through the transaction at `tx_lsn` and the fold at the record before this one,
+    /// the committed tip `T` the cut's root covers: later rows go to a new live segment, and the cut's `Publish` records
+    /// and its `RootPublish` through `T` follow. `seal` is the cutting writer's committed seal over `T`, a batch end of
+    /// its own segment, from which any later writer builds the root's checkpoint.
     FlushCut {
         tx_lsn: u64,
-    },
-    /// The pending flush cut's `FlushCut` is committed, and `seal` is its writer's committed seal over that record's
-    /// batch end: a later writer builds the cut's checkpoint from it once that writer's segment is sealed.
-    CutSeal {
-        seal: [u8; CUT_SEAL_BYTES],
+        seal: [u8; BATCH_SEAL_BYTES],
     },
     /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that
     /// append's keeper-witnessed interval folds into a signed entry's header.
@@ -286,8 +284,8 @@ pub enum Record {
     },
 }
 
-/// The bytes of a [`Record::CutSeal`]'s seal: Logkeeper's batch seal, `last ‖ chain ‖ commit ‖ signature`.
-pub const CUT_SEAL_BYTES: usize = 8 + 32 + 8 + 64;
+/// The bytes of a [`Record::FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ chain ‖ commit ‖ signature`.
+pub const BATCH_SEAL_BYTES: usize = 8 + 32 + 8 + 64;
 
 /// One table of a `SketchesDropped`: its catalog oid, and the latest admission time, in microseconds, of an inherited
 /// erase naming it that the drop covers.

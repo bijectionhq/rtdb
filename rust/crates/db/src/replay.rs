@@ -124,8 +124,9 @@ pub(crate) struct Committed {
     pub(crate) cut: Option<PendingCut>,
     /// The catalog the newest root names: the base the next cut writes its page delta against.
     pub(crate) root_catalog: Option<Arc<BoundedCatalog>>,
-    /// Opened from a flush root object at its `FlushCut`, whose `RootPublish` has not been applied: the publications
-    /// between the two are already in the root's catalog. Cleared by the next `FlushCut` or `RootPublish`.
+    /// Opened from a flush root object at its cut's tip, whose `RootPublish` has not been applied: the cut's `FlushCut`
+    /// and the publications before that `RootPublish` are already in the root. Cleared by a later `FlushCut` or the
+    /// `RootPublish`.
     opened_before_publish: bool,
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
@@ -138,17 +139,22 @@ pub(crate) struct Committed {
 }
 
 /// A flush cut between its `FlushCut` and its `RootPublish`: the live rows through `hi` are frozen in their own segment, and
-/// the root the cut publishes is the catalog with the cut's publications and `meta`, the fold metadata at the `FlushCut`
-/// record at `at`.
+/// the root the cut publishes is the catalog with the cut's publications and `meta`, the fold metadata at the tip the
+/// `FlushCut` record at `at` follows.
 #[derive(Clone)]
 pub(crate) struct PendingCut {
     pub(crate) at: u64,
     pub(crate) hi: TransactionKey,
     pub(crate) meta: Arc<FoldMeta>,
-    /// The cut's writer's committed seal over its `FlushCut`, once its `CutSeal` folds: what a writer of a later
-    /// segment builds the cut's checkpoint from.
-    pub(crate) seal: Option<rtdb_logkeeper::log::BatchSeal>,
+    /// The cutting writer's committed seal over the tip: what any later writer builds the root's checkpoint from.
+    pub(crate) seal: rtdb_logkeeper::log::BatchSeal,
 }
+
+impl PendingCut {
+    /// The committed tip `T` the cut's root covers: the record its `FlushCut` follows.
+    pub(crate) fn through(&self) -> u64 { self.at - 1 }
+}
+
 
 /// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
 /// parent's system time `cap` when the fork is at a cut below the root.
@@ -662,7 +668,8 @@ impl Committed {
     }
 
     /// Whether `event` at `lsn` is a catalog record the root object this state opened from already folds. A flush
-    /// root's object names its `FlushCut`, and the flush's own records follow that cut before its `RootPublish`: the
+    /// root's object covers the tip its `FlushCut` follows, and the flush's own records follow that cut before its
+    /// `RootPublish`: the
     /// catalog decides a folded publication `AlreadyApplied`, which stepping again would refuse, and a folded removal
     /// names no lifetime it still holds, which stepping again would only move the catalog's position for. A later
     /// writer's record is never already folded, so a root object that was never published skips nothing of its
@@ -850,30 +857,25 @@ impl Committed {
                     self.step_catalog(lsn, event)?;
                 }
             }
-            Record::FlushCut { tx_lsn } => {
-                self.opened_before_publish = false;
-                if !self.rooted(lsn)? {
+            Record::FlushCut { tx_lsn, seal } => {
+                let position = self.coordinates.position(lsn)?;
+                // The opened flush root's own cut, whose root covers the tip this record follows.
+                let own = self.opened_before_publish && self.rooted_through().is_some_and(|through| through + 1 == position);
+                self.opened_before_publish &= own;
+                if !own && !self.rooted(lsn)? {
                     let hi = self.transactions.head().live().latest_completed_tx()
                         .filter(|hi| u64::try_from(hi.tx_id.0).ok() == self.coordinates.position(Lsn(*tx_lsn)).ok())
                         .ok_or_else(|| invalid("A flush cut must freeze the live head"))?;
                     if self.cut.is_some() || self.transactions.recover_pending().is_some() {
                         return Err(invalid("A flush cut begins while another is unpublished or a write is undecided"));
                     }
-                    let head = self.transactions.head().seal_live();
-                    self.cut = Some(PendingCut { at: self.coordinates.position(lsn)?, hi, meta: Arc::clone(&head.meta), seal: None });
-                    self.transactions.rebase(head)?;
-                }
-            }
-            Record::CutSeal { seal } => {
-                if !self.rooted(lsn)? {
-                    let seal = rtdb_logkeeper::log::BatchSeal::decode(seal).ok_or_else(|| invalid("A cut seal does not decode"))?;
-                    let coordinates = &self.coordinates;
-                    match self.cut.as_mut() {
-                        Some(cut) if cut.seal.is_none() && coordinates.lsn(cut.at)? == seal.last => cut.seal = Some(seal),
-                        // The opened flush root's own cut, whose `FlushCut` the root object already holds.
-                        None if self.opened_before_publish => {}
-                        _ => return Err(invalid("A cut seal names no unsealed pending flush cut")),
+                    let seal = rtdb_logkeeper::log::BatchSeal::decode(seal).ok_or_else(|| invalid("A flush cut's seal does not decode"))?;
+                    if next(seal.last)? != lsn {
+                        return Err(invalid("A flush cut's seal is not over the tip it follows"));
                     }
+                    let head = self.transactions.head().seal_live();
+                    self.cut = Some(PendingCut { at: position, hi, meta: Arc::clone(&head.meta), seal });
+                    self.transactions.rebase(head)?;
                 }
             }
             Record::RootPublish(root_publish) => {
@@ -883,9 +885,9 @@ impl Committed {
                 if !self.rooted_catalog(lsn) && !own {
                     // A re-publication names the newest root again, whose own publication the head has since folded.
                     let republished = self.root_publishes.as_ref().is_some_and(|(_, newest)| newest.names_root_of(root_publish));
-                    // A data root is the state at its `FlushCut`: the catalog with the cut's publications, and the fold
+                    // A data root is the state at its cut's tip: the catalog with the cut's publications, and the fold
                     // metadata frozen there. A catalog-only root is the state after the record before its publication.
-                    let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.through.0 == cut.at).cloned();
+                    let cut = self.cut.as_ref().filter(|cut| !republished && root_publish.through.0 == cut.through()).cloned();
                     if !republished && cut.is_none() && root_publish.through.0 != self.coordinates.position(lsn)? - 1 {
                         return Err(invalid("The publication names a position other than the one its root covers"));
                     }
@@ -1035,7 +1037,7 @@ mod format_floor_tests {
     #[test]
     fn an_unrooted_log_whose_first_write_precedes_any_format_floor_is_refused_below_the_floor() {
         let floor = Record::FormatFloor { version: rtdb_format::FORMAT_VERSION.into() };
-        let write = Record::FlushCut { tx_lsn: 2 };
+        let write = Record::FlushCut { tx_lsn: 2, seal: [0; rtdb_format::db_log::BATCH_SEAL_BYTES] };
         assert_eq!(require_floor_before_writes([&Record::Commissioned, &write]).unwrap_err().code,
             rtdb_format::FORMAT_BELOW_FLOOR);
         require_floor_before_writes([&Record::Commissioned, &floor, &write]).unwrap();

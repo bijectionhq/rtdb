@@ -55,7 +55,7 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::ForkReleased { child: Uuid::from_u128(7) },
         Record::FormatFloor { version: 2 },
         Record::HistoryWindow { micros: 35 * 24 * 60 * 60 * 1_000_000 },
-        Record::FlushCut { tx_lsn: u64::MAX },
+        Record::FlushCut { tx_lsn: u64::MAX, seal: [12; BATCH_SEAL_BYTES] },
         Record::Beacon,
         Record::HistoryPin { name: "nightly".into(), time: 150, expires: 300, after: None },
         Record::HistoryPin { name: "feed".into(), time: 150, expires: 300, after: Some(7) },
@@ -65,10 +65,9 @@ fn record_kinds_round_trip_with_fixed_tags() {
         Record::EraseRecorded { at: u64::MAX },
         Record::SketchesDropped { tables: vec![DroppedSketches { oid: 3, through: 150 }, DroppedSketches { oid: 9, through: i64::MAX }] },
         Record::Punctured { issuer: Uuid::from_u128(11), erase: 4 },
-        Record::CutSeal { seal: [12; CUT_SEAL_BYTES] },
     ];
-    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 18, 19, 20 and 27 belonged to removed records and stay unused.
-    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39, 40];
+    // Fields 2, 3, 6, 9, 10, 11, 12, 13, 18, 19, 20, 27 and 40 belonged to removed records and stay unused.
+    let fields = [1u32, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 25, 32, 29, 26, 28, 31, 36, 33, 33, 34, 35, 35, 37, 38, 39];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let encoded = record.encode().unwrap();

@@ -9,7 +9,7 @@ use crate::log::proto;
 pub(super) struct Record {
     // Exactly the tags of `Kind`'s variants: prost decodes only the tags listed here into the oneof, and panics on a
     // listed tag no variant has. The tags left out belonged to removed records and stay unused.
-    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40")]
+    #[prost(oneof = "Kind", tags = "1, 4, 5, 7, 8, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
     kind: Option<Kind>,
 }
 
@@ -67,8 +67,6 @@ enum Kind {
     SketchesDropped(SketchesDropped),
     #[prost(message, tag = "39")]
     Punctured(Punctured),
-    #[prost(message, tag = "40")]
-    CutSeal(CutSeal),
 }
 
 #[derive(Message)]
@@ -143,15 +141,11 @@ struct ForkMaterialized {
 struct Beacon {}
 
 #[derive(Message)]
-struct CutSeal {
-    #[prost(bytes = "vec", tag = "1")]
-    seal: Vec<u8>,
-}
-
-#[derive(Message)]
 struct FlushCut {
     #[prost(uint64, tag = "1")]
     tx_lsn: u64,
+    #[prost(bytes = "vec", tag = "2")]
+    seal: Vec<u8>,
 }
 
 
@@ -339,9 +333,8 @@ impl TryFrom<&super::Record> for Record {
             }),
             FormatFloor { version } => Kind::FormatFloor(self::FormatFloor { version: *version }),
             HistoryWindow { micros } => Kind::HistoryWindow(self::HistoryWindow { micros: *micros }),
-            FlushCut { tx_lsn } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn }),
+            FlushCut { tx_lsn, seal } => Kind::FlushCut(self::FlushCut { tx_lsn: *tx_lsn, seal: seal.to_vec() }),
             Beacon => Kind::Beacon(self::Beacon {}),
-            CutSeal { seal } => Kind::CutSeal(self::CutSeal { seal: seal.to_vec() }),
             EraseRecorded { at } => Kind::EraseRecorded(self::EraseRecorded { at: *at }),
             Punctured { issuer, erase } => Kind::Punctured(self::Punctured { issuer: issuer.as_bytes().to_vec(), erase: *erase }),
             SketchesDropped { tables } => Kind::SketchesDropped(self::SketchesDropped {
@@ -437,11 +430,11 @@ impl TryFrom<Record> for super::Record {
                 },
                 Kind::FormatFloor(floor) => Self::FormatFloor { version: floor.version },
                 Kind::HistoryWindow(window) => Self::HistoryWindow { micros: window.micros },
-                Kind::FlushCut(cut) => Self::FlushCut { tx_lsn: cut.tx_lsn },
-                Kind::Beacon(_) => Self::Beacon,
-                Kind::CutSeal(sealed) => Self::CutSeal {
-                    seal: sealed.seal.try_into().map_err(|_| invalid("A cut seal has its batch seal's bytes"))?,
+                Kind::FlushCut(cut) => Self::FlushCut {
+                    tx_lsn: cut.tx_lsn,
+                    seal: cut.seal.try_into().map_err(|_| invalid("A flush cut's seal has a batch seal's bytes"))?,
                 },
+                Kind::Beacon(_) => Self::Beacon,
                 Kind::EraseRecorded(recorded) => Self::EraseRecorded { at: recorded.at },
                 Kind::Punctured(punctured) => Self::Punctured {
                     issuer: Uuid::from_slice(&punctured.issuer).map_err(|_| invalid("A puncture names its issuer by 16 bytes"))?,

@@ -403,7 +403,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
     let mut parent = cell.writer(DATABASE, 1).await;
     let forked = parent.transact(&put(1, 1, "shared")).await.unwrap();
     let (at, root) = parent.retained_root(None).await.unwrap();
-    assert!(at > forked.basis.position(), "the pinned root covers the write and the publications after it");
+    assert_eq!(at, forked.basis.position(), "the pinned root covers the committed tip, the write");
     assert_eq!(parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap(), (at, root));
     assert_eq!(parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap(), (at, root), "a repeat returns the first pin");
     parent.transact(&put(2, 2, "parent only")).await.unwrap();
@@ -1982,8 +1982,8 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let upload = writer.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
     let cut = writer.state().cut.clone().expect("the FlushCut folded");
     let mut prefix = writer.stream.read(Lsn(1)).await.unwrap();
-    prefix.records.retain(|(lsn, _)| lsn.0 <= cut.at);
-    assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.at));
+    prefix.records.retain(|(lsn, _)| lsn.0 <= cut.through());
+    assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.records.iter().fold(
         rtdb_fold::digest::chain_seed(crate::head::database_id(DATABASE)),
         |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
@@ -1995,7 +1995,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     let uploaded = upload.upload().await.unwrap();
     writer.finish_cut(tenure, uploaded).await.unwrap().expect("the cut is published");
     let (_, newest) = writer.state().root_publishes.clone().unwrap();
-    assert_eq!(newest.root_publish.through.0, cut.at, "a data root is the state at its FlushCut");
+    assert_eq!(newest.root_publish.through.0, cut.through(), "a data root is the state at its cut's tip");
     assert_eq!(newest.root_publish.t_through, cut.meta.head().system_time);
     assert_eq!(newest.root_publish.chain, chain);
     assert!(writer.state().cut.is_none());
@@ -2174,7 +2174,7 @@ async fn a_compaction_submitted_while_a_cut_uploads_under_a_continuous_writer_wa
     assert_eq!(held.load(Ordering::SeqCst), 0, "the gap after the RootPublish empties the slot");
     assert!(published(&*database.lock().await).await, "the compaction's outputs are in the catalog");
     let root_published = database.lock().await.state().root_publishes.clone().unwrap().1.root_publish.through.0;
-    assert!(root_published >= cut.at, "the cut the compaction waited for is published, with at most one more let through");
+    assert!(root_published >= cut.through(), "the cut the compaction waited for is published, with at most one more let through");
 
     gate.add_permits(1 << 16);
     tokio::time::timeout(Duration::from_secs(30), writes).await.expect("the writer finishes").unwrap();

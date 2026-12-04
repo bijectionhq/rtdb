@@ -1009,8 +1009,8 @@ async fn a_root_written_whose_publish_never_commits_does_not_advance_the_trim() 
     let root_published = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
 
     writer.transact(&put(3, 3, "unpublished")).await.unwrap();
-    log.limit_appends(KEY, 3);
-    writer.flush().await.expect_err("the crash: the cut's FlushCut, CutSeal and Publish records commit, its RootPublish does not");
+    log.limit_appends(KEY, 2);
+    writer.flush().await.expect_err("the crash: the cut's FlushCut and Publish records commit, its RootPublish does not");
     let orphan = crate::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root").through;
     assert!(orphan > root_published, "the root object was written ahead of its RootPublish");
 
@@ -1420,7 +1420,45 @@ async fn an_open_erases_deadline_ends_a_watchs_retention_drops_its_segment_and_r
 }
 
 #[tokio::test]
-async fn a_cut_its_writer_left_below_a_rolled_segments_end_publishes_from_its_seal_after_failover() {
+async fn a_cut_another_writer_froze_publishes_from_its_seal_and_its_checkpoint_drops_and_forks() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "on S0")).await.unwrap();
+    let s0 = segment(&handle).await;
+    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
+    second.transact(&put(2, 2, "under the cut")).await.unwrap();
+    let at_cut = second.head().cut().system_time;
+    let tenure = second.authority().unwrap();
+    second.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let tip = second.state().cut.as_ref().unwrap().through();
+    second.transact(&put(3, 3, "past the cut")).await.unwrap();
+    drop(second);
+
+    let (mut third, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    assert!(won.tail.contains(&s0), "the failover's tail holds the segment the cut's tip covers");
+    let tenure = third.authority().unwrap();
+    let upload = third.begin_cut(tenure, flush::Trigger::Policy).await.unwrap().expect("the successor resumes the pending cut");
+    third.finish_cut(tenure, upload.upload().await.unwrap()).await.unwrap().expect("and publishes it from its predecessor's seal");
+    let newest = crate::multi::roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root");
+    assert_eq!(newest.through, Lsn(tip), "the root covers the tip its FlushCut follows");
+    assert!(matches!(newest.basis.checkpoint(), Some(Checkpoint { evidence: CheckpointEvidence::Committed { .. }, .. })),
+        "the checkpoint is built from the seal, not sealed by the successor");
+    assert_eq!(super::visible_docs(&third).await, 3);
+    assert!(!log.holds_key(s0.id), "the drop of the segment below the tip verified against the checkpoint");
+
+    let basis = third.fork_root(CHILD, ForkFrom::AsOf(at_cut)).await.unwrap();
+    assert_eq!(basis.parent.through, Lsn(tip), "the child inherits the root the seal checkpoints");
+    let forked = basis.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
+    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &forked).await.unwrap();
+    adopt_child(&handle, DbId(CHILD), forked.root.clone(), basis.basis()).await.expect("the fork basis verifies");
+    let child = wake_db(&cell, &handle, CHILD).await;
+    assert_eq!(super::visible_docs(&child).await, 2, "the child reads the parent as of the cut");
+}
+
+#[tokio::test]
+async fn records_after_a_cuts_tip_replay_once_onto_its_root_after_failover() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
@@ -1428,20 +1466,47 @@ async fn a_cut_its_writer_left_below_a_rolled_segments_end_publishes_from_its_se
     first.transact(&put(1, 1, "under the cut")).await.unwrap();
     let tenure = first.authority().unwrap();
     first.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
-    assert!(first.state().cut.as_ref().is_some_and(|cut| cut.seal.is_some()), "the cut's writer sealed its FlushCut");
-    first.transact(&put(2, 2, "past the cut on S1")).await.unwrap();
-    let s1 = segment(&handle).await;
-    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
-    second.transact(&put(3, 3, "on S2")).await.unwrap();
-    drop(second);
+    first.transact(&put(2, 2, "past the cut")).await.unwrap();
+    first.transact(&super::ttl(3, 1_000_000)).await.unwrap();
+    drop(first);
 
-    let (mut third, won) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
-    assert!(won.tail.contains(&s1), "the failover's tail holds the cut's segment");
-    third.flush().await.unwrap().expect("the successor publishes the cut from its predecessor's seal");
-    assert!(third.state().cut.is_none());
-    let newest = crate::multi::roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().expect("a root");
-    assert!(newest.basis.checkpoint().is_some(), "the root carries a checkpoint");
-    assert_eq!(super::visible_docs(&third).await, 3);
+    let (mut third, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    third.flush().await.unwrap().expect("the successor publishes the cut");
+    let mut reopened = fail_over(&cell, &log, WriterKey([2; 32]), WriterKey([3; 32])).await.0;
+    for writer in [&mut third, &mut reopened] {
+        assert_eq!(super::visible_docs(writer).await, 2);
+        let head = writer.head();
+        assert_eq!(head.meta.definition_at(&super::table(), head.cut().system_time).and_then(|definition| definition.ttl_micros),
+            Some(1_000_000));
+    }
+    assert_eq!(reopened.head().image().unwrap().fold_digest().unwrap(), third.head().image().unwrap().fold_digest().unwrap(),
+        "a writer opened from the cut's root folds what the one that published it did");
+}
+
+#[tokio::test]
+async fn a_cut_whose_root_never_publishes_leaves_its_upload_to_collection() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "under the cut")).await.unwrap();
+    let tenure = first.authority().unwrap();
+    let upload = first.begin_cut(tenure, flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let abandoned = upload.upload().await.unwrap();
+    let files = abandoned.publications.iter().map(|record| match record {
+        Record::Publish(record) => flush::published_keys(record).unwrap(),
+        other => panic!("{other:?}"),
+    }).collect::<Vec<_>>().concat();
+    assert!(!files.is_empty());
+    drop(first);
+
+    let (mut second, _) = fail_over(&cell, &log, KEY, WriterKey([2; 32])).await;
+    second.flush().await.unwrap().expect("the successor uploads the cut again and publishes it");
+    super::collect_all(&cell).await;
+    for file in &files {
+        assert!(cell.store.get(file).await.is_err(), "no root names {file}, so collection deletes it");
+    }
+    assert_eq!(super::visible_docs(&second).await, 1);
 }
 
 #[tokio::test]

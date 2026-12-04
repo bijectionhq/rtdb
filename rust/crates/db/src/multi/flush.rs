@@ -1,7 +1,7 @@
 //! The writer's flush cut (bounded-writer-cutover §2.3).
 //!
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
-//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the `FlushCut`, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
+//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
@@ -137,7 +137,8 @@ impl PublicationStores for CutPublications {
 /// One flush cut's upload, taken from the head at its `FlushCut` and run off the writer: the frozen rows, the catalog
 /// they publish against, the seed their meta blooms hash under, and the publications and memory the upload runs in.
 pub(crate) struct CutUpload {
-    at: u64,
+    /// The cut's tip: the position its root covers.
+    through: u64,
     frozen: FrozenLive,
     catalog: Arc<BoundedCatalog>,
     seed: StatsSeed,
@@ -150,20 +151,20 @@ pub(crate) struct CutUpload {
     gate: Option<Arc<tokio::sync::Semaphore>>,
 }
 
-/// The `Publish` records of the cut whose `FlushCut` is at `at`, with the keyrings their objects are sealed under.
+/// The `Publish` records of the cut whose root covers `through`, with the keyrings their objects are sealed under.
 pub(crate) struct UploadedCut {
-    pub(super) at: u64,
+    pub(super) through: u64,
     pub(super) publications: Vec<Record>,
     pub(super) keys: Vec<Arc<PublicationKeys>>,
 }
 
 impl CutUpload {
     pub(super) fn new(
-        at: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
+        through: u64, frozen: FrozenLive, catalog: Arc<BoundedCatalog>, seed: StatsSeed, publications: Publications, memory: Arc<MemoryBudget>,
         store: Arc<dyn ObjectStore>, database: uuid::Uuid,
     ) -> Self {
         Self {
-            at, frozen, catalog, seed, publications, memory, store, database,
+            through, frozen, catalog, seed, publications, memory, store, database,
             #[cfg(test)]
             gate: None,
         }
@@ -185,10 +186,10 @@ impl CutUpload {
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
             let records = flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-            crate::domain::record_unrooted(self.store.as_ref(), self.database, self.at, &keys).await?;
+            crate::domain::record_unrooted(self.store.as_ref(), self.database, self.through, &keys).await?;
             records.into_iter().map(Record::Publish).collect()
         };
-        Ok(UploadedCut { at: self.at, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
+        Ok(UploadedCut { through: self.through, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
     }
 }
 
@@ -270,16 +271,19 @@ impl MultiDatabase {
     }
 
     /// Begins a flush cut if policy calls for one, or resumes the one a `FlushCut` left unpublished, and returns its
-    /// upload. A new cut appends `FlushCut` through the newest completed transaction, which seals the live index there:
-    /// later writes apply to a new segment while the upload runs. Only an undecided timed write holds a cut back.
+    /// upload. A new cut covers the committed tip `T`: it appends `FlushCut`, carrying the evidence that checkpoints `T`,
+    /// as the record after `T` with nothing in flight, so the fold it freezes is the fold at `T`. It freezes the live
+    /// index through the newest completed transaction: later writes apply to a new segment while the upload runs. Only
+    /// an undecided timed write, or an append still in flight, holds a cut back.
     pub(super) async fn begin_cut(&mut self, tenure: Tenure, trigger: Trigger) -> Result<Option<CutUpload>> {
         if self.state().cut.is_none() {
+            let settled = self.settled_for_flush(tenure)?;
             let state = self.state();
-            if state.transactions.recover_pending().is_some() {
+            if !settled {
                 return match trigger {
                     Trigger::Policy => Ok(None),
                     Trigger::Park => Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/flush-unsettled",
-                        "A flush cut waits for the undecided timed write")),
+                        "A flush cut waits for the writes in flight to settle")),
                 };
             }
             let head = state.transactions.head();
@@ -289,9 +293,9 @@ impl MultiDatabase {
             let Some(hi) = head.live().latest_completed_tx() else { return Ok(None) };
             let position = u64::try_from(hi.tx_id.0).map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?;
             let tx_lsn = state.coordinates.lsn(position)?;
-            self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0 }]).await?;
+            let seal = self.seal_tip(tenure).await?;
+            self.append_group(tenure, vec![Record::FlushCut { tx_lsn: tx_lsn.0, seal }]).await?;
         }
-        self.seal_cut(tenure).await?;
         self.cut_upload().await.map(Some)
     }
 
@@ -305,7 +309,7 @@ impl MultiDatabase {
         let cut = state.cut.clone().ok_or_else(|| Anomaly::fault("rtdb/flush", "The flush cut did not fold"))?;
         let head = state.transactions.head();
         let upload = CutUpload::new(
-            cut.at,
+            cut.through(),
             head.live().freeze(cut.hi)?.masking_erased(&erased, &self.flush_cut.memory)?,
             Arc::new(head.with_staged_allocations()?),
             head.snapshot.stats_seed(),
@@ -352,29 +356,27 @@ impl MultiDatabase {
         Ok(UploadedCut { publications, ..reuploaded })
     }
 
-    /// Appends the pending cut's `CutSeal` if its `FlushCut` is in this writer's own segment and none has folded, so that
-    /// a writer of a later segment can build the cut's checkpoint after this one is gone.
-    async fn seal_cut(&mut self, tenure: Tenure) -> Result<()> {
-        let Some(cut) = self.state().cut.clone().filter(|cut| cut.seal.is_none()) else { return Ok(()) };
-        let Some(seat) = self.stream.seat() else { return Ok(()) };
-        let through = self.state().coordinates.lsn(cut.at)?;
-        if through < seat.segment.genesis.base {
-            return Ok(());
+    /// This writer's committed seal over the committed tip, which a new cut covers. A writer that has appended nothing to
+    /// its own segment can seal no tip of it, so it appends a `Beacon` there first.
+    async fn seal_tip(&mut self, tenure: Tenure) -> Result<[u8; rtdb_format::db_log::BATCH_SEAL_BYTES]> {
+        let base = self.stream.seat().ok_or_else(no_writer)?.segment.genesis.base;
+        if self.state().head < base {
+            self.append_group(tenure, vec![Record::Beacon]).await?;
         }
-        let seal = seat.log.committed_seal(&seat.segment, through)
+        let seat = self.stream.seat().ok_or_else(no_writer)?;
+        let seal = seat.log.committed_seal(&seat.segment, self.state().head)
             .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error)))?;
-        let mut bytes = Vec::with_capacity(rtdb_format::db_log::CUT_SEAL_BYTES);
+        let mut bytes = Vec::with_capacity(rtdb_format::db_log::BATCH_SEAL_BYTES);
         seal.put(&mut bytes);
-        let seal = bytes.try_into().map_err(|_| Anomaly::fault("rtdb/flush", "A batch seal is not a cut seal's size"))?;
-        self.append_group(tenure, vec![Record::CutSeal { seal }]).await.map(drop)
+        bytes.try_into().map_err(|_| Anomaly::fault("rtdb/flush", "A batch seal is not a flush cut seal's size"))
     }
 
     /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the
-    /// live index absorbs at the last of them, then its `RootPublish` through the `FlushCut`. A keyring that fails to
+    /// live index absorbs at the last of them, then its `RootPublish` through the tip the `FlushCut` follows. A keyring that fails to
     /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
     pub(super) async fn finish_cut(&mut self, tenure: Tenure, uploaded: UploadedCut) -> Result<Option<Lsn>> {
-        let Some(cut) = self.state().cut.clone().filter(|cut| cut.at == uploaded.at) else { return Ok(None) };
+        let Some(cut) = self.state().cut.clone().filter(|cut| cut.through() == uploaded.through) else { return Ok(None) };
         let uploaded = self.absorbing_later_erases(uploaded).await?;
         for keys in &uploaded.keys {
             keys.publish().await?;
@@ -382,7 +384,7 @@ impl MultiDatabase {
         if !uploaded.publications.is_empty() {
             self.append_group(tenure, uploaded.publications).await?;
         }
-        let root_published = self.publish_root(tenure, RootCut::Flush { through: Pos(cut.at), meta: Arc::clone(&cut.meta) }).await?;
+        let root_published = self.publish_root(tenure, RootCut::Flush { through: Pos(cut.through()), meta: Arc::clone(&cut.meta) }).await?;
         self.drop_covered_segments(tenure).await?;
         self.register_roots(tenure, None).await?;
         Ok(Some(root_published))
@@ -553,17 +555,19 @@ impl MultiDatabase {
         }
     }
 
-    /// Writes the root `publish` names as `db/<db>/roots/<through>`, exact at the position of its `FlushCut`, with the
+    /// Writes the root `publish` names as `db/<db>/roots/<through>`, exact at its cut's tip, the record its `FlushCut` follows, with the
     /// newest masking position at or below it and the fork depth the fold carries, before the `RootPublish` is appended.
     /// The log checkpoints the root's bytes at `through` first (IDEAL §0.2), and the object carries that checkpoint as
     /// its basis: one checkpoint per root.
     async fn put_root_object(&self, tenure: Tenure, root_publish: RootPublish, depth: u32) -> Result<()> {
-        let through = self.state().coordinates.lsn(root_publish.through.0)?;
+        let root_publish_through = root_publish.through.0;
+        let through = self.state().coordinates.lsn(root_publish_through)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = super::roots::RootRef { root_publish, through, last_masking, depth };
         let digest = rtdb_logkeeper::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.stream.seat().ok_or_else(no_writer)?;
-        let sealed = self.state().cut.as_ref().and_then(|cut| cut.seal).filter(|seal| seal.last == through);
+        // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
+        let sealed = self.state().cut.as_ref().filter(|cut| cut.through() == root_publish_through).map(|cut| cut.seal);
         let predecessor = seat.tail.iter().rev().find(|segment| segment.genesis.base <= through);
         let checkpoint = match (sealed, predecessor) {
             (Some(seal), Some(predecessor)) if through < seat.segment.genesis.base => rtdb_logkeeper::log::Checkpoint::committed_from(
@@ -800,7 +804,7 @@ pub(crate) fn cut_in_progress() -> Anomaly {
 }
 
 /// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.
-fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
+pub(super) fn published_keys(record: &PublishRecord) -> Result<Vec<ObjectKey>> {
     record.wire().outputs.iter().flat_map(|file| file.object_names())
         .chain(record.derivations().iter().flat_map(|derivation| derivation.artefacts().iter().map(|(name, _)| *name)))
         .map(|name| -> Result<ObjectKey> { Ok(ObjectKey::new(rtdb_format::keys::published_object_key(name)?)?) })

@@ -533,7 +533,7 @@ pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<boo
         Record::Punctured { .. } => true,
         Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
         Record::FormatFloor { .. } => false,
-        Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } | Record::CutSeal { .. } => false,
+        Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
         // Sketches feed planning's estimates, never a row a cut reads.
         Record::SketchesDropped { .. } => false,
         Record::Pin(_) | Record::Unpin { .. } | Record::StoreHold { .. } => false,
@@ -682,7 +682,7 @@ mod tests {
             assert!(!effect_masks(&Effect::Meta(change.clone())), "{change:?}");
         }
 
-        for record in [Record::FlushCut { tx_lsn: 1 }, Record::Refuse { tx_lsn: 1 }, Record::EraseRecorded { at: 3 },
+        for record in [Record::FlushCut { tx_lsn: 1, seal: [0; rtdb_format::db_log::BATCH_SEAL_BYTES] }, Record::Refuse { tx_lsn: 1 }, Record::EraseRecorded { at: 3 },
             Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 },
             Record::FormatFloor { version: 2 }]
         {
@@ -714,7 +714,7 @@ mod tests {
             .map(|(at, _)| at)
             .last()
             .unwrap_or(committed - 1);
-        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { tx_lsn: 11 }, root_publish()];
+        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { tx_lsn: 11, seal: [0; rtdb_format::db_log::BATCH_SEAL_BYTES] }, root_publish()];
         let head = crate::multi::QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
         assert!(head.agrees_through(committed).unwrap());
 

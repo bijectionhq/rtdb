@@ -478,7 +478,7 @@ impl Authority {
             use rtdb_format::db_log::StoreHoldChange;
             match &writes[0].entry.record {
                 Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::FlushCut { .. }
-                | Record::CutSeal { .. } | Record::SketchesDropped { .. } => LogAppend::Flush,
+                | Record::SketchesDropped { .. } => LogAppend::Flush,
                 Record::Unpin { .. } | Record::Settle { .. } | Record::Refuse { .. } | Record::ForkReleased { .. } | Record::HistoryPinReleased { .. }
                 | Record::EraseRecorded { .. }
                 | Record::StoreHold { change: StoreHoldChange::Release(_) | StoreHoldChange::DrainedWatch { .. }, .. }
