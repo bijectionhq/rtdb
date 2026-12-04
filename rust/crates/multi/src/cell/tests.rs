@@ -2179,3 +2179,50 @@ async fn the_keepers_transport_presents_the_node_certificates_key() {
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();
 }
+
+#[tokio::test]
+async fn fresh_read_reports_the_probed_cut_when_local_apply_is_ahead() {
+    use super::fresh::{Answered, FreshProbes, Freshness, Local, position};
+
+    struct Applied(Lsn);
+
+    impl Local for Applied {
+        fn applied(&self) -> Lsn {
+            self.0
+        }
+
+        fn reach(&self, at: Lsn, _within: Duration) -> Fut<'_, bool> {
+            ok(self.0 >= at)
+        }
+    }
+
+    let db = Db(uuid::Uuid::from_u128(1));
+    let writer = key(1);
+    let log: Arc<dyn Log> = Arc::new(MemoryLog::default().as_writer(writer));
+    let probe = FreshProbes::new(Arc::clone(&log)).of(db);
+    let local = Applied(Lsn(2));
+    let cold = log.create(db_id(db), Bytes::new()).await.unwrap();
+
+    assert_eq!(
+        position(&probe, &local, Freshness::Fresh, Duration::ZERO)
+            .await
+            .unwrap(),
+        Answered { at: Lsn(0), fresh: true },
+    );
+
+    let hot = log
+        .seal(db_id(db), cold.version, Next::Hot { writer, checkpoint: None })
+        .await
+        .unwrap();
+    let segment = hot.head.segment().unwrap();
+    log.append(&segment, Lsn(1), vec![Record::plain(Bytes::new())])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        position(&probe, &local, Freshness::Fresh, Duration::ZERO)
+            .await
+            .unwrap(),
+        Answered { at: Lsn(1), fresh: true },
+    );
+}

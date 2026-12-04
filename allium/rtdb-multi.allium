@@ -1026,6 +1026,7 @@ rule UnsetCellLimitsFailClosed {
 
 rule FreshReadAnswersByOneRule {
     -- A fresh read answers only from a fresh round sent after the read was invoked, from a quorum that is all unfenced and shows commit at or above target.
+    -- The residence applies through the position confirmed for the read and answers at that position.
     -- A writer answers by the same rule: a round on its own segment that its applied state covers, and any other round withdraws it.
     -- A writer's self-seal is hygiene and never a second reader rule.
     -- Concurrent fresh reads of one database on one node share rounds: a read joins the round not yet sent, or sends one when none is in flight, and never joins a round already in flight.

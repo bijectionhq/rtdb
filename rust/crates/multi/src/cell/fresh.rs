@@ -86,7 +86,7 @@ pub async fn position(probe: &FreshProbe, local: &dyn Local, freshness: Freshnes
 pub async fn fresh(probe: &FreshProbe, local: &dyn Local, within: Duration) -> Result<Answered> {
     let at = probe.cut().await?.position();
     if local.applied() >= at || local.reach(at, within).await? {
-        return Ok(Answered { at: local.applied(), fresh: true });
+        return Ok(Answered { at, fresh: true });
     }
     Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/read-behind",
         format!("{}: this node is behind the committed log; retry at the writer", Db(probe.db().0))))
