@@ -393,7 +393,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Trie lint cleanup in the verified sort and split
 
-- status: written
+- status: written 3fc92a534f
 - claimed: codex-rtdb 2026-12-04T17:25:00+01:00
 - proof: grouping still returns the first failed lookup, and the zero-IID mutation now targets its early-return operator.
   The child split takes the grouped page limit and recursion mode, with the original split postcondition and nonempty-child control.
