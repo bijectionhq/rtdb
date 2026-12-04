@@ -4,6 +4,8 @@ use std::collections::BTreeMap;
 
 use rtdb_types::kernel::Pos;
 
+use crate::domain::erasure::plan::ErasePlan;
+
 use super::*;
 
 /// A parent with rows 1 and 2, forked at its root into `CHILD`, which writes its own version of row 1 before the
@@ -684,7 +686,7 @@ async fn the_audit_reads_an_erased_version_in_a_file_whose_summary_says_it_holds
         misleading.summary.get_or_insert_with(Default::default).metadata.get_or_insert_with(Default::default)
             .temporal_metadata.get_or_insert_with(Default::default).min_system_from = Some(i64::MAX);
         let site = Site::File { table: &table, file: &misleading };
-        assert!(DataLocator.reach(&site, &subjects, &crate::domain::erasure::Unrouted).await.unwrap().is_empty(),
+        assert!(DataLocator.reach(&site, &subjects, &crate::domain::erasure::plan::Unrouted).await.unwrap().is_empty(),
             "the summary says the file holds no version at or below t_e");
         assert!(Collector::over(&cell.storage).content_holds(&table, &slug, &misleading, &subjects).await.unwrap(),
             "the audit finds the erased version in the file's pages whatever its summary says");
@@ -999,7 +1001,7 @@ async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte
     let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
     let original = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
-    let holding = Collector::over(&cell.storage).erased_data_pages(&catalog, &table(), &original, &subjects).await.unwrap()
+    let holding = ErasePlan::over(&cell.storage).erased_data_pages(&catalog, &table(), &original, &subjects).await.unwrap()
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
 
@@ -1149,7 +1151,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let table = table();
     let catalog = child.head().catalog.clone();
     let site = Site::Catalog { table: &table, catalog: &catalog, issuer: crate::head::database_id(DATABASE), position: Pos(position) };
-    let reached = SketchLocator.reach(&site, &subjects, &crate::domain::erasure::Unrouted).await.unwrap();
+    let reached = SketchLocator.reach(&site, &subjects, &crate::domain::erasure::plan::Unrouted).await.unwrap();
     let oid = catalog.table_catalog().entry(&table).unwrap().oid;
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
         [(PageKind::Sketch, catalog.sketch_page_key(oid).unwrap())], "the child's sketch page may hold the erased row's values");
@@ -1158,7 +1160,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let reader = cell.reader(CHILD).await;
     let after = reader.head().catalog.clone();
     let site = Site::Catalog { table: &table, catalog: &after, issuer: crate::head::database_id(DATABASE), position: Pos(position) };
-    assert!(SketchLocator.reach(&site, &subjects, &crate::domain::erasure::Unrouted).await.unwrap().is_empty()
+    assert!(SketchLocator.reach(&site, &subjects, &crate::domain::erasure::plan::Unrouted).await.unwrap().is_empty()
         || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
         "once punctured, the child reads no sketch of the erased table");
 }
@@ -1171,7 +1173,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().descriptors().iter().find(|descriptor| stored(descriptor.data.as_ref().unwrap()).key == data.key).unwrap().clone();
-    let holding = Collector::over(&cell.storage).erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
+    let holding = ErasePlan::over(&cell.storage).erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
         .expect("the file has a page index");
     assert_eq!(holding.len(), 1, "one row is on one page: {holding:?}");
 
@@ -1723,7 +1725,7 @@ async fn a_family_with_rows_in_range() -> (Cell, MultiDatabase, MultiDatabase) {
 /// Whether the predicate key of the erase under the request key `[key; 16]` is destroyed.
 async fn predicate_key_destroyed(cell: &Cell, key: u8) -> bool {
     let request = crate::domain::erase_predicate::request_digest(&[key; 16]);
-    cell.storage.collector().predicate_vault(DATABASE).destroyed(crate::domain::erase_predicate::key_id(DATABASE, request)).await.unwrap()
+    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroyed(crate::domain::erase_predicate::key_id(DATABASE, request)).await.unwrap()
 }
 
 #[tokio::test]
@@ -1845,7 +1847,7 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
     let position = erased.basis.position();
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the child ended before the erase and never refreshed its ledgers");
 
-    let vault = cell.storage.collector().predicate_vault(DATABASE);
+    let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
     let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
@@ -1878,7 +1880,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     let ended = cell.end(CHILD).await;
     let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
-    cell.storage.collector().predicate_vault(DATABASE).revoke(key).await.unwrap();
+    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
     let margin = i64::try_from(crate::domain::erasure::DISPOSAL_RESOLUTION_MARGIN.as_micros()).unwrap();
     let paging_from = erased.erase_by.0 - margin;
@@ -1897,7 +1899,7 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
-    cell.storage.collector().predicate_vault(DATABASE).revoke(key).await.unwrap();
+    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
     let before = erasure_incidents::predicate_spent();
     cell.past_lease();

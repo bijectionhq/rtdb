@@ -30,7 +30,7 @@ use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::Uni
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use uuid::Uuid;
 
-use super::{erasure::{LineageScope, LineageSuccessors}, versioned::delete_missing_ok};
+use super::{erasure::{LineageScope, LineageSuccessors, plan::ErasePlan}, versioned::delete_missing_ok};
 use crate::head::FollowedSuccessors;
 
 mod retirement_seals;
@@ -149,7 +149,7 @@ impl Collector {
         let db_id = ended.db();
         let store = self.storage.store.as_ref();
         if !super::disposed(store, db_id).await? {
-            self.resolve_before_disposal(ended).await?;
+            ErasePlan::over(&self.storage).resolve_before_disposal(ended).await?;
         }
         super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
         self.seal_disposal(db_id).await?;
