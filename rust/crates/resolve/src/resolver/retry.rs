@@ -193,13 +193,13 @@ impl ReceiptLookup {
 
 impl OpenTransaction<'_> {
     pub(super) fn write_bounded_receipt(&mut self, receipt: BoundedReceipt, observed: Timestamp) -> Result<()> {
-        let key = self.tx_key();
+        let key = self.writes.tx_key();
         let row = StructFields::from([
             ("_id".into(), Value::Utf8(receipt.id)),
             ("digest".into(), Value::Utf8(receipt.digest)),
             ("tx_id".into(), Value::I64(key.tx_id.0)),
             ("tx_system_time".into(), time_value(key.system_time)),
         ]);
-        self.buffer.put(bounded_receipts_table(), row, interval(observed, receipt.cutoff)?)
+        self.writes.buffer.put(bounded_receipts_table(), row, interval(observed, receipt.cutoff)?)
     }
 }

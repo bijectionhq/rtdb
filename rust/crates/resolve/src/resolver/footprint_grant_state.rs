@@ -278,7 +278,7 @@ impl OpenTransaction<'_> {
 
     async fn scan_ss8_grants(&self, mut retain: Option<RetainFootprint<'_>>) -> Result<GrantScan> {
         let table = ss8_footprint_grants_table();
-        if !self.snapshot()?.contains_table(&table) {
+        if !self.writes.snapshot()?.contains_table(&table) {
             return Ok(GrantScan::Complete(Vec::new()));
         }
         let mut query = self
@@ -359,7 +359,7 @@ impl OpenTransaction<'_> {
 
     pub(super) async fn load_ss8_debit(&self, work_key: &str) -> Result<Option<(u64, u8)>> {
         let table = ss8_work_debits_table();
-        if !self.snapshot()?.contains_table(&table) {
+        if !self.writes.snapshot()?.contains_table(&table) {
             return Ok(None);
         }
         let mut query = self
@@ -389,18 +389,18 @@ impl OpenTransaction<'_> {
         let valid = interval(Timestamp(0), Timestamp::MAX)?;
         let staged = row.positioned_footprint.take().is_some_and(|source| {
             row.positioned_document(&source, &self.context.memory).ok().flatten().is_some_and(|document| {
-                let iid = self.buffer.iids(&table).of(&EntityId::String(row.work_key.clone()));
-                self.try_stage_control_put(&table, iid, valid, document)
+                let iid = self.writes.buffer.iids(&table).of(&EntityId::String(row.work_key.clone()));
+                self.writes.try_stage_control_put(&table, iid, valid, document)
             })
         });
         if staged {
             return Ok(());
         }
-        self.buffer.put(table, row.to_document(), valid)
+        self.writes.buffer.put(table, row.to_document(), valid)
     }
 
     fn delete_ss8_grant_row(&mut self, work_key: &str) -> Result<()> {
-        self.buffer.delete(
+        self.writes.buffer.delete(
             ss8_footprint_grants_table(),
             &EntityId::String(work_key.to_owned()),
             interval(Timestamp(0), Timestamp::MAX)?,
@@ -408,7 +408,7 @@ impl OpenTransaction<'_> {
     }
 
     fn delete_ss8_debit_row(&mut self, work_key: &str) -> Result<()> {
-        self.buffer.delete(
+        self.writes.buffer.delete(
             ss8_work_debits_table(),
             &EntityId::String(work_key.to_owned()),
             interval(Timestamp(0), Timestamp::MAX)?,
@@ -475,9 +475,9 @@ impl OpenTransaction<'_> {
             ("_id".into(), Value::Utf8(work_key.to_owned())),
             ("work_age".into(), Value::I64(retained_age as i64)),
             ("remaining_credits".into(), Value::I64(i64::from(next_credits))),
-            ("last_conflict_tx".into(), Value::I64(self.tx_key().tx_id.0)),
+            ("last_conflict_tx".into(), Value::I64(self.writes.tx_key().tx_id.0)),
         ]);
-        self.buffer.put(
+        self.writes.buffer.put(
             ss8_work_debits_table(),
             row,
             interval(Timestamp(0), Timestamp::MAX)?,
@@ -548,7 +548,7 @@ impl OpenTransaction<'_> {
                         work_key: work_key.clone(),
                         work_age: *work_age,
                         writer_attempt: *attempt,
-                        reopened_cut: self.tx_key().tx_id.0,
+                        reopened_cut: self.writes.tx_key().tx_id.0,
                         progress_step: 0,
                         footprint: requested,
                         active: false,
@@ -569,7 +569,7 @@ impl OpenTransaction<'_> {
                         && winner == entry.as_waiter()
                     {
                         entry.active = true;
-                        entry.reopened_cut = self.tx_key().tx_id.0;
+                        entry.reopened_cut = self.writes.tx_key().tx_id.0;
                     }
                 }
                 self.write_ss8_grant_row(entry)
@@ -699,7 +699,7 @@ impl OpenTransaction<'_> {
         }
         if let Some(mut promoted) = promoted {
             promoted.active = true;
-            promoted.reopened_cut = self.tx_key().tx_id.0;
+            promoted.reopened_cut = self.writes.tx_key().tx_id.0;
             self.write_ss8_grant_row(promoted)?;
         }
         Ok(())
@@ -799,7 +799,7 @@ mod tests {
         baseline.put(table.clone(), waiter.to_document(), valid)?;
 
         let expected = baseline.stage()?;
-        let actual = transaction.buffer.stage()?;
+        let actual = transaction.writes.buffer.stage()?;
         let encode = |batch: &RecordBatch| rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory);
         let expected = expected.tables()[&table].batch().unwrap().arrow();
         let actual = actual.tables()[&table].batch().unwrap().arrow();
@@ -835,7 +835,7 @@ mod tests {
             let mut promoted = waiter.clone();
             promoted.positioned_footprint = Some(rtdb_columnar::retain_array(Arc::clone(&array), &memory.reserve(footprint_bytes)?)?);
             transaction.stage_ss8_rotation("released", Some(promoted))?;
-            assert!(transaction.buffer.has_pending_table(&table));
+            assert!(transaction.writes.buffer.has_pending_table(&table));
             assert_eq!(memory.used_bytes(), put_bytes + delete_bytes);
         }
         Ok(())

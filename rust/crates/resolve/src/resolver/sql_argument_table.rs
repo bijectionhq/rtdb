@@ -202,7 +202,7 @@ impl OpenTransaction<'_> {
         }
         drop(cursor);
         drop(parameter);
-        let iids = self.buffer.iids(table);
+        let iids = self.writes.buffer.iids(table);
         let (first, _first_iids) = {
             let derived = with_put_iids(&first, &iids, memory)?;
             drop(first);
@@ -210,13 +210,13 @@ impl OpenTransaction<'_> {
         };
         let (rest, _rest_iids): (Vec<_>, Vec<_>) = rest.into_iter()
             .map(|page| with_put_iids(&page, &iids, memory)).collect::<Result<Vec<_>>>()?.into_iter().unzip();
-        let Some(put) = mutation_put_batches(first.batch(), &rest, self.tx_key().system_time, memory)? else {
+        let Some(put) = mutation_put_batches(first.batch(), &rest, self.writes.tx_key().system_time, memory)? else {
             return Ok(ArgumentTable::Unsupported);
         };
         drop(rest);
         drop(inventory);
         drop(first);
-        self.buffer.append_batch(table, put)?;
+        self.writes.buffer.append_batch(table, put)?;
         Ok(ArgumentTable::Applied)
     }
 }

@@ -40,7 +40,7 @@ impl OpenTransaction<'_> {
             Some(time)
         } else {
             if let Some(predecessor) = self.base.tx_basis() {
-                let context = self.context.query_context(self.base.clone(), self.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
+                let context = self.context.query_context(self.base.clone(), self.writes.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
                 installed_receipt_time(context, predecessor).await?
             } else {
                 None
@@ -159,7 +159,7 @@ fn metadata_erasure_keys_preserve_v1_framing() {
 impl OpenTransaction<'_> {
     pub(super) async fn retire_unit_metadata(&mut self, table: &TableRef, iid: Iid, key: Option<&[u8]>) -> Result<()> {
         let receipts = super::receipts_table();
-        if !self.buffer.base_snapshot().column_names(&receipts).contains(METADATA_ERASURE_UNIT) { return Ok(()); }
+        if !self.writes.buffer.base_snapshot().column_names(&receipts).contains(METADATA_ERASURE_UNIT) { return Ok(()); }
         let value = Value::Utf8(metadata_erasure_key(table, iid, key));
         let mut cursor = self.open_query(
             "SELECT _id FROM xt.idempotency_receipts FOR ALL VALID_TIME WHERE metadata_erasure_unit = ?",
@@ -173,10 +173,10 @@ impl OpenTransaction<'_> {
 
     pub(super) async fn historical_guard_original(&self, key: &str, submitted_at: Timestamp) -> Result<Option<rtdb_types::TransactionKey>> {
         let markers = rtdb_types::TableRef::new("public", "rtdb_idempotency_keys");
-        if !self.snapshot()?.contains_table(&markers) { return Ok(None); }
+        if !self.writes.snapshot()?.contains_table(&markers) { return Ok(None); }
         let mut cursor = self.open_query(
             super::HISTORICAL_KEYED_TRANSACTION_SQL,
-            vec![super::time_value(self.tx_key().system_time), super::time_value(submitted_at), Value::Utf8(key.into())],
+            vec![super::time_value(self.writes.tx_key().system_time), super::time_value(submitted_at), Value::Utf8(key.into())],
         ).await?;
         while let Some(page) = cursor.next_batch().await? {
             let page = page.batch();
@@ -193,10 +193,10 @@ impl OpenTransaction<'_> {
     /// Progressively replaces expired payloads with committed erase events.
     /// Legacy retries admitted in different windows have independent stored identities.
     pub(super) async fn retire_expired_receipts(&mut self, clock: RetentionClock) -> Result<()> {
-        if !clock.collect_at(self.tx_key().tx_id) { return Ok(()); }
+        if !clock.collect_at(self.writes.tx_key().tx_id) { return Ok(()); }
         let observed = clock.time;
         let receipts = super::receipts_table();
-        if self.buffer.contains_table(&receipts) {
+        if self.writes.buffer.contains_table(&receipts) {
             self.retire_receipt_rows(
                 receipts,
                 "SELECT _id FROM xt.idempotency_receipts FOR ALL VALID_TIME GROUP BY _id HAVING MAX(_valid_to) <= ? ORDER BY CAST(_id AS TEXT) LIMIT 128",
@@ -204,7 +204,7 @@ impl OpenTransaction<'_> {
             ).await?;
         }
         let bounded = rtdb_tx::bounded_retry::bounded_receipts_table();
-        if self.buffer.contains_table(&bounded) {
+        if self.writes.buffer.contains_table(&bounded) {
             self.retire_receipt_rows(
                 bounded,
                 "SELECT _id FROM xt.bounded_retry_receipts FOR ALL VALID_TIME WHERE _valid_to <= ? ORDER BY _id LIMIT 128",
@@ -212,7 +212,7 @@ impl OpenTransaction<'_> {
             ).await?;
         }
         let private = rtdb_tx::replay_submission::replay_table();
-        if self.buffer.contains_table(&private) {
+        if self.writes.buffer.contains_table(&private) {
             self.retire_receipt_rows(
                 private,
                 "SELECT _id FROM xt.rtdb_replay_keys FOR ALL VALID_TIME GROUP BY _id HAVING MAX(_valid_to) <= ? ORDER BY CAST(_id AS TEXT) LIMIT 128",
@@ -224,7 +224,7 @@ impl OpenTransaction<'_> {
 
     pub(super) async fn retire_placed_outcomes(&mut self, clock: RetentionClock) -> Result<()> {
         let outcomes = rtdb_types::TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE);
-        if !clock.collect_at(self.tx_key().tx_id) || !self.buffer.contains_table(&outcomes) {
+        if !clock.collect_at(self.writes.tx_key().tx_id) || !self.writes.buffer.contains_table(&outcomes) {
             return Ok(());
         }
         self.retire_receipt_rows(
@@ -246,9 +246,9 @@ impl OpenTransaction<'_> {
         if page.num_rows() == 0 { return Ok(()); }
         let ids = page.column(0).as_ref();
         let reader = ColumnReader::new(page.schema_ref().field(0))?;
-        let iids = self.buffer.iids(table);
+        let iids = self.writes.buffer.iids(table);
         for row in 0..page.num_rows() {
-            self.buffer.erase_iid(table, receipt_erasure_iid(&iids, &reader, ids, row)?)?;
+            self.writes.buffer.erase_iid(table, receipt_erasure_iid(&iids, &reader, ids, row)?)?;
         }
         Ok(())
     }

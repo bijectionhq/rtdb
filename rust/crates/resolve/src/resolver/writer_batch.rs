@@ -57,7 +57,7 @@ impl WriterBatch {
         let buffer = self.buffer.take().ok_or_else(failed)?;
         let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
         tx.apply(&Operation::Public(operation)).await?;
-        self.buffer = Some(tx.buffer);
+        self.buffer = Some(tx.writes.buffer);
         Ok(())
     }
 
