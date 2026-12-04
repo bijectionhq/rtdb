@@ -12,7 +12,9 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell::{LocalAttachment, PlacementToken};
 
 use crate::NodeOptions;
-use rtdb_session::serving::ServingDriver;
+use rtdb_session::serving::{
+    ServingDriver, custody_release::{CustodyAttachment, CustodyProviderSlot},
+};
 use rtdb_session::auth::Clock;
 
 /// Cell routing coordinates. The directory epoch identifies the placement
@@ -43,7 +45,7 @@ pub struct Database {
     serving: Arc<dyn ServingDriver>,
     application_placement: ApplicationPlacement,
     placement_token: Arc<PlacementToken>,
-    pub(crate) custody_provider: crate::serving::custody_release::CustodyProviderSlot,
+    custody_provider: CustodyProviderSlot,
     pub(crate) await_authority: AwaitAuthority,
     submitted_bytes: AtomicU64,
     query_cpu: Arc<rtdb_query::QueryCpu>,
@@ -55,20 +57,6 @@ impl Database {
     pub fn application_placement(&self) -> ApplicationPlacement { self.application_placement }
     pub(crate) fn placement_token(&self) -> &Arc<PlacementToken> { &self.placement_token }
     pub fn serving_driver(&self) -> &dyn ServingDriver { self.serving.as_ref() }
-
-    pub(crate) fn original_custody_carrier_log<'a>(
-        &'a self,
-        authority: crate::serving::custody_release::CustodyCarrierAuthority,
-        writer: rtdb_erasure::custody_retirement::OriginalWriterPoint,
-        original: &'a dyn rtdb_erasure::custody_retirement::OriginalCarrierObservations,
-    ) -> Result<crate::serving::custody_release::AttachedCustodyCarrierLog<'a>> {
-        use crate::serving::custody_release::AttachedCustodyCarrierLog;
-        use rtdb_erasure::custody_retirement::release_unavailable;
-        if self.cancellation.is_cancelled() || !self.serving.features().contains(&"transact") {
-            return Err(release_unavailable());
-        }
-        AttachedCustodyCarrierLog::new(self.serving.as_ref(), authority, writer, original)
-    }
 
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.database_id()) }
 
@@ -108,7 +96,6 @@ impl Database {
         self.custody_provider.close(&self.cancellation);
     }
 
-    pub(crate) fn custody_provider_lifetime(&self) -> CancellationToken { self.cancellation.child_token() }
     pub(crate) fn require_writable(&self) -> Result<()> {
         if self.cancellation.is_cancelled() { return Err(closed()); }
         Ok(())
@@ -121,6 +108,13 @@ impl LocalAttachment for Database {
     fn placement_token(&self) -> &Arc<PlacementToken> { Database::placement_token(self) }
 
     fn cancel(&self) { Database::cancel(self); }
+}
+
+impl CustodyAttachment for Database {
+    fn serving_driver(&self) -> &dyn ServingDriver { Database::serving_driver(self) }
+    fn custody_provider(&self) -> &CustodyProviderSlot { &self.custody_provider }
+    fn custody_cancellation(&self) -> &CancellationToken { &self.cancellation }
+    fn token_authority(&self) -> Result<rtdb_keys::storage::crypt::tokens::TokenAuthority> { Database::token_authority(self) }
 }
 
 impl rtdb_session::AdapterAttachment for Database {

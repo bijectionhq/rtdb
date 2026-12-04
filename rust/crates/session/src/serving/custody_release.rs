@@ -1,4 +1,4 @@
-use rtdb_session::CustodyContributors;
+use crate::CustodyContributors;
 use async_trait::async_trait;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::Admission;
@@ -9,18 +9,19 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::serving::{Custody, ServingDriver};
-use rtdb_session::auth::Clock;
+use crate::serving::{Custody, ServingDriver};
+use crate::auth::Clock;
 
 mod mounted;
 mod original;
+#[cfg(test)]
+mod fixture;
 
-pub(crate) use mounted::CustodyProviderSlot;
 pub use mounted::{
-    CapturedCustodyRank, CustodyProviderInstallation, CustodyProviderMount,
+    CapturedCustodyRank, CustodyAttachment, CustodyProviderInstallation, CustodyProviderMount, CustodyProviderSlot,
     CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement, MountedResponseRelease,
 };
-pub use original::AttachedCustodyCarrierLog;
+use original::AttachedCustodyCarrierLog;
 
 use rtdb_erasure::custody_retirement::{CarrierObservation, release_unavailable};
 pub(crate) use rtdb_fold::meta::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
@@ -339,7 +340,7 @@ async fn writer_matches(
     custody_lookup(custody, head, BTreeSet::from([key]), cancellation, |set| writer.matches_at(head, set, now)).await
 }
 
-pub(crate) async fn check_release_cut(
+pub async fn check_release_cut(
     custody: &dyn Custody,
     head: &HeadState,
     writer: &CustodyWriterFence,
@@ -391,10 +392,10 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::serving::reads::apply_test_transaction;
-    use rtdb_session::QueryView;
-    use rtdb_session::cut::QuerySource;
-    use rtdb_session::Writer;
+    use super::fixture::apply_test_transaction;
+    use crate::QueryView;
+    use crate::cut::QuerySource;
+    use crate::Writer;
 
     const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];

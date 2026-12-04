@@ -12,9 +12,10 @@ use rtdb_fold::meta::{
     CustodyResponseAdmission, CustodyResponsePart,
 };
 use rtdb_session::serving::ConfirmedCustodyOccurrence;
-use rtdb_node::{Database, serving::custody_release::{
+use rtdb_node::Database;
+use rtdb_session::serving::custody_release::{
     CustodyProviderInstallation, CustodyProviderMount, CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement,
-}};
+};
 use rtdb_erasure::custody_retirement::{
     ClosureSurvivorAttestation, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
     OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
@@ -103,7 +104,7 @@ impl ScopedReads {
 pub struct CustodyProviderRoute {
     installation: CustodyProviderInstallation,
     owner: Option<String>,
-    mount: Mutex<Option<CustodyProviderMount>>,
+    mount: Mutex<Option<CustodyProviderMount<Database>>>,
 }
 impl fmt::Debug for CustodyProviderRoute {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -138,7 +139,7 @@ impl CustodyProviderRoute {
         service: &Service,
         call: &Call,
         database: &Arc<Database>,
-    ) -> Result<CustodyResponseOwner, Status> {
+    ) -> Result<CustodyResponseOwner<Database>, Status> {
         let mut active = call
             .cancellation
             .run_until_cancelled(self.mount.lock())
@@ -171,7 +172,7 @@ impl CustodyProviderRoute {
         Ok(owner)
     }
 
-    pub(super) fn proof_owner(&self, owner: &CustodyResponseOwner) -> [u8; 32] {
+    pub(super) fn proof_owner(&self, owner: &CustodyResponseOwner<Database>) -> [u8; 32] {
         let authority = self.installation.authority;
         let mut hash = Sha256::new();
         hash.update(b"rtdb/v1/custody-read-owner\0");
@@ -303,8 +304,8 @@ impl OriginalContributor {
 }
 
 enum RetirementStream<'read, 'mount> {
-    Fact(Option<MountedFactRetirement<'read, 'mount>>),
-    Epoch(Option<MountedEpochRetirement<'read, 'mount>>),
+    Fact(Option<MountedFactRetirement<'read, 'mount, Database>>),
+    Epoch(Option<MountedEpochRetirement<'read, 'mount, Database>>),
 }
 
 #[derive(Serialize)]

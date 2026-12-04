@@ -3,7 +3,7 @@ use rtdb_types::Value;
 
 use super::*;
 
-impl MountedResponseRelease<'_> {
+impl<A: CustodyAttachment> MountedResponseRelease<'_, A> {
     pub async fn require_inherited_family(
         &self,
         point: &InheritedFamilyPoint,
@@ -54,7 +54,7 @@ impl MountedResponseRelease<'_> {
             }
             let vault = self.owner.database.token_authority()?.custody_vault();
             let cells =
-                rtdb_session::open_custody_payload(&vault, point.read.scope.group, payload).await?;
+                crate::open_custody_payload(&vault, point.read.scope.group, payload).await?;
             let mut carrier = None;
             let mut link = None;
             let mut remaining = 128_usize * 1024;

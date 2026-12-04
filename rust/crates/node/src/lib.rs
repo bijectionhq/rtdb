@@ -11,7 +11,6 @@ mod metrics;
 
 pub use config::*;
 pub use database::{ApplicationPlacement, Database};
-pub mod serving;
 mod multi_serving;
 pub use rtdb_writer::ReclaimedKeys;
 pub use multi_serving::{MultiFollower, MultiServing, MultiWriteAdmission, MultiWriteRoute};

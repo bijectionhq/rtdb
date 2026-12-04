@@ -4,7 +4,7 @@ use rtdb_erasure::custody_retirement::{
     original_writer_commitment,
 };
 
-pub struct AttachedCustodyCarrierLog<'a> {
+pub(super) struct AttachedCustodyCarrierLog<'a> {
     attachment: &'a dyn ServingDriver,
     authority: CustodyCarrierAuthority,
     writer: OriginalWriterPoint,
@@ -13,7 +13,7 @@ pub struct AttachedCustodyCarrierLog<'a> {
 }
 
 impl<'a> AttachedCustodyCarrierLog<'a> {
-    pub(crate) fn new(
+    pub(super) fn new(
         attachment: &'a dyn ServingDriver,
         authority: CustodyCarrierAuthority,
         writer: OriginalWriterPoint,

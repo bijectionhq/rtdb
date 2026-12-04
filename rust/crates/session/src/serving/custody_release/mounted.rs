@@ -1,4 +1,4 @@
-use rtdb_session::QueryView;
+use crate::QueryView;
 use std::{
     future::Future,
     sync::{Arc, Weak},
@@ -23,12 +23,12 @@ use rtdb_erasure::custody_retirement::{
     PredecessorClosingStore, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
     confirms_mounted_epoch_terminal, confirms_survivor_readiness, custody_frame_commitment, same_original_installation,
 };
-use rtdb_cell::LocalCatalog;
-use crate::Database;
+use rtdb_cell::{LocalAttachment, LocalCatalog};
+use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 
 mod inherited;
 
-use rtdb_session::{CustodyContributors, cut::QuerySource};
+use crate::{CustodyContributors, cut::QuerySource};
 
 #[derive(Clone)]
 pub struct CustodyProviderInstallation {
@@ -44,10 +44,10 @@ struct InstalledProvider {
 }
 
 #[derive(Default)]
-pub(crate) struct CustodyProviderSlot(Mutex<Option<Arc<InstalledProvider>>>);
+pub struct CustodyProviderSlot(Mutex<Option<Arc<InstalledProvider>>>);
 
 impl CustodyProviderSlot {
-    pub(crate) fn close(&self, database: &CancellationToken) {
+    pub fn close(&self, database: &CancellationToken) {
         let mut state = self.0.lock();
         database.cancel();
         if let Some(provider) = state.take() {
@@ -56,22 +56,42 @@ impl CustodyProviderSlot {
     }
 }
 
+pub trait CustodyAttachment: LocalAttachment {
+    fn serving_driver(&self) -> &dyn ServingDriver;
+    fn custody_provider(&self) -> &CustodyProviderSlot;
+    fn custody_cancellation(&self) -> &CancellationToken;
+    fn token_authority(&self) -> Result<TokenAuthority>;
+}
+
+fn original_custody_carrier_log<'a>(
+    attachment: &'a impl CustodyAttachment,
+    authority: CustodyCarrierAuthority,
+    writer: OriginalWriterPoint,
+    original: &'a dyn OriginalCarrierObservations,
+) -> Result<AttachedCustodyCarrierLog<'a>> {
+    let serving = attachment.serving_driver();
+    if attachment.custody_cancellation().is_cancelled() || !serving.features().contains(&"transact") {
+        return Err(release_unavailable());
+    }
+    AttachedCustodyCarrierLog::new(serving, authority, writer, original)
+}
+
 #[must_use = "dropping the mount withdraws its provider"]
-pub struct CustodyProviderMount {
-    database: Weak<Database>,
+pub struct CustodyProviderMount<A: CustodyAttachment> {
+    database: Weak<A>,
     provider: Arc<InstalledProvider>,
 }
 
-impl CustodyProviderMount {
-    pub fn is_for(&self, attachment: &Arc<Database>) -> bool {
+impl<A: CustodyAttachment> CustodyProviderMount<A> {
+    pub fn is_for(&self, attachment: &Arc<A>) -> bool {
         !self.provider.lifetime.is_cancelled() && self.database.ptr_eq(&Arc::downgrade(attachment))
     }
 }
 
-impl Drop for CustodyProviderMount {
+impl<A: CustodyAttachment> Drop for CustodyProviderMount<A> {
     fn drop(&mut self) {
         if let Some(database) = self.database.upgrade() {
-            let mut state = database.custody_provider.0.lock();
+            let mut state = database.custody_provider().0.lock();
             if state
                 .as_ref()
                 .is_some_and(|provider| Arc::ptr_eq(provider, &self.provider))
@@ -85,23 +105,24 @@ impl Drop for CustodyProviderMount {
     }
 }
 
-pub struct CustodyResponseOwner {
-    catalog: Arc<LocalCatalog<Database>>,
-    database: Arc<Database>,
+pub struct CustodyResponseOwner<A: CustodyAttachment> {
+    catalog: Arc<LocalCatalog<A>>,
+    database: Arc<A>,
     provider: Arc<InstalledProvider>,
 }
 
-impl CustodyProviderMount {
+impl<A: CustodyAttachment> CustodyProviderMount<A> {
     pub async fn install(
-        catalog: &Arc<LocalCatalog<Database>>,
+        catalog: &Arc<LocalCatalog<A>>,
         database: &str,
         installation: CustodyProviderInstallation,
         clock: &dyn Clock,
         cancellation: &CancellationToken,
-    ) -> Result<CustodyProviderMount> {
+    ) -> Result<Self> {
         let attachment = catalog.database(database)?;
-        let lifetime = attachment.custody_provider_lifetime();
-        let db_log = attachment.original_custody_carrier_log(
+        let lifetime = attachment.custody_cancellation().child_token();
+        let db_log = original_custody_carrier_log(
+            attachment.as_ref(),
             installation.authority,
             installation.writer.clone(),
             installation.observations.as_ref(),
@@ -122,7 +143,7 @@ impl CustodyProviderMount {
             .await
             .ok_or_else(release_unavailable)??;
         catalog.with_current_attachment(&attachment, || {
-            let mut state = attachment.custody_provider.0.lock();
+            let mut state = attachment.custody_provider().0.lock();
             if state.is_some() || lifetime.is_cancelled() || cancellation.is_cancelled() {
                 return Err(release_unavailable());
             }
@@ -140,11 +161,11 @@ impl CustodyProviderMount {
     }
 }
 
-impl CustodyResponseOwner {
-    pub fn acquire(catalog: &Arc<LocalCatalog<Database>>, database: &str) -> Result<Self> {
+impl<A: CustodyAttachment> CustodyResponseOwner<A> {
+    pub fn acquire(catalog: &Arc<LocalCatalog<A>>, database: &str) -> Result<Self> {
         let attachment = catalog.database(database)?;
         catalog.with_current_attachment(&attachment, || {
-            let state = attachment.custody_provider.0.lock();
+            let state = attachment.custody_provider().0.lock();
             let provider = state
                 .as_ref()
                 .filter(|provider| !provider.lifetime.is_cancelled())
@@ -169,16 +190,16 @@ impl CapturedCustodyRank {
     }
 }
 
-pub struct MountedResponseRelease<'a> {
+pub struct MountedResponseRelease<'a, A: CustodyAttachment> {
     runtime_clock: &'static dyn rtdb_types::HostClock,
-    owner: &'a CustodyResponseOwner,
+    owner: &'a CustodyResponseOwner<A>,
     db_log: AttachedCustodyCarrierLog<'a>,
     clock: &'a dyn Clock,
     cancellation: &'a CancellationToken,
 }
 
-pub struct MountedFactRetirement<'read, 'mount> {
-    reader: &'read MountedResponseRelease<'mount>,
+pub struct MountedFactRetirement<'read, 'mount, A: CustodyAttachment> {
+    reader: &'read MountedResponseRelease<'mount, A>,
     memory: &'read Arc<MemoryBudget>,
     original: Option<OriginalFactClose>,
     writer: CustodyWriterFence,
@@ -192,7 +213,7 @@ fn optional_native_coverage(observed: Result<Option<NativeClosureCoverage>>) -> 
     })
 }
 
-impl MountedFactRetirement<'_, '_> {
+impl<A: CustodyAttachment> MountedFactRetirement<'_, '_, A> {
     pub async fn next(&mut self) -> Result<Option<FactRetirementFrame>> {
         let reader = self.reader;
         let installed = &reader.owner.provider.installation;
@@ -242,8 +263,8 @@ impl MountedFactRetirement<'_, '_> {
     }
 }
 
-pub struct MountedEpochRetirement<'read, 'mount> {
-    reader: &'read MountedResponseRelease<'mount>,
+pub struct MountedEpochRetirement<'read, 'mount, A: CustodyAttachment> {
+    reader: &'read MountedResponseRelease<'mount, A>,
     memory: &'read Arc<MemoryBudget>,
     original: Option<OriginalEpochClose>,
     writer: CustodyWriterFence,
@@ -251,7 +272,7 @@ pub struct MountedEpochRetirement<'read, 'mount> {
     scan: Option<EpochRetirement>,
 }
 
-impl MountedEpochRetirement<'_, '_> {
+impl<A: CustodyAttachment> MountedEpochRetirement<'_, '_, A> {
     pub async fn next(&mut self) -> Result<Option<EpochRetirementFrame>> {
         let reader = self.reader;
         let installed = &reader.owner.provider.installation;
@@ -295,12 +316,12 @@ impl MountedEpochRetirement<'_, '_> {
     }
 }
 
-impl CustodyResponseOwner {
+impl<A: CustodyAttachment> CustodyResponseOwner<A> {
     pub fn mount_id(&self) -> Uuid {
         self.provider.id
     }
 
-    pub fn is_for(&self, attachment: &Arc<Database>, authority: CustodyCarrierAuthority) -> bool {
+    pub fn is_for(&self, attachment: &Arc<A>, authority: CustodyCarrierAuthority) -> bool {
         Arc::ptr_eq(attachment, &self.database)
             && self.provider.installation.authority == authority
             && !self.provider.lifetime.is_cancelled()
@@ -311,16 +332,11 @@ impl CustodyResponseOwner {
         clock: &'a dyn Clock,
         runtime_clock: &'static dyn rtdb_types::HostClock,
         cancellation: &'a CancellationToken,
-    ) -> Result<MountedResponseRelease<'a>> {
+    ) -> Result<MountedResponseRelease<'a, A>> {
         let installed = &self.provider.installation;
-        let db_log = self
-            .database
-            .original_custody_carrier_log(
-                installed.authority,
-                installed.writer.clone(),
-                installed.observations.as_ref(),
-            )?
-            .with_lifetime(&self.provider.lifetime)?;
+        let db_log = original_custody_carrier_log(
+            self.database.as_ref(), installed.authority, installed.writer.clone(), installed.observations.as_ref(),
+        )?.with_lifetime(&self.provider.lifetime)?;
         Ok(MountedResponseRelease {
             owner: self,
             db_log,
@@ -332,7 +348,7 @@ impl CustodyResponseOwner {
 
     fn with_live_mount(&self, handoff: impl FnOnce() -> Result<()>) -> Result<()> {
         self.catalog.with_current_attachment(&self.database, || {
-            let state = self.database.custody_provider.0.lock();
+            let state = self.database.custody_provider().0.lock();
             if self.provider.lifetime.is_cancelled()
                 || !state
                     .as_ref()
@@ -345,7 +361,7 @@ impl CustodyResponseOwner {
     }
 }
 
-impl<'mount> MountedResponseRelease<'mount> {
+impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
     pub fn release(&self) -> ResponseRelease<'_> {
         ResponseRelease {
             driver: self.db_log.attachment(),
@@ -411,7 +427,7 @@ impl<'mount> MountedResponseRelease<'mount> {
 
     pub async fn open_fact_retirement<'read>(
         &'read self, request: FactCloseRetirementRequest, memory: &'read Arc<MemoryBudget>,
-    ) -> Result<Option<MountedFactRetirement<'read, 'mount>>> {
+    ) -> Result<Option<MountedFactRetirement<'read, 'mount, A>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
         if request.original != authority.database_id {
@@ -429,7 +445,7 @@ impl<'mount> MountedResponseRelease<'mount> {
 
     pub async fn open_retired_fact_retirement<'read>(
         &'read self, request: RetiredFactCloseRequest, memory: &'read Arc<MemoryBudget>,
-    ) -> Result<Option<MountedFactRetirement<'read, 'mount>>> {
+    ) -> Result<Option<MountedFactRetirement<'read, 'mount, A>>> {
         let authority = self.owner.provider.installation.authority;
         let release = self.release();
         let (_, writer) = self.while_mounted(release.current_with_writer(authority)).await?;
@@ -441,7 +457,7 @@ impl<'mount> MountedResponseRelease<'mount> {
     pub async fn open_epoch_retirement<'read>(
         &'read self, close: EpochCloseRetirementRequest, retired: Option<(RetiredEpochSource, Vec<ClosureRoute>)>,
         predecessor: Option<RetiredEpochSource>, memory: &'read Arc<MemoryBudget>,
-    ) -> Result<Option<MountedEpochRetirement<'read, 'mount>>> {
+    ) -> Result<Option<MountedEpochRetirement<'read, 'mount, A>>> {
         let installed = &self.owner.provider.installation;
         let authority = installed.authority;
         let closing = retired.as_ref().map(|(source, _)| *source);
