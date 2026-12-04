@@ -98,6 +98,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(format,storage): the page patch and the cache tests name frame_digest in rtdb-types` (w5-cg1012, follow-up to fix 12 slice 1): not built; run `cargo check --locked -p rtdb-format -p rtdb-storage --tests`, `cargo test --locked -p rtdb-format page_patch`, `cargo test --locked -p rtdb-storage --test disk_cache` and `cargo test --locked -p rtdb-storage --test peer_cache`.
 - `refactor(storage,replication): the writer puts its offloaded replica payloads, and the dead replica custody leaves the log` (w5-cg1012, fix 12 slice 5): not built; run `cargo check --locked -p rtdb-storage -p rtdb-replication -p rtdb-kafka -p rtdb-node --tests`, `cargo test --locked -p rtdb-replication oversized`, `cargo test --locked -p rtdb-replication offload` and `cargo test --locked -p rtdb-storage log::`.
 - `refactor(storage,query): delete the store page projections no store produced` (w5-iface5): run `cargo check --locked -p rtdb-storage --features remote --tests`, `cargo check --locked -p rtdb-query --tests`, `cargo test --locked -p rtdb-query scan` and `cargo test --locked -p rtdb-query point`; nothing was compiled.
+- `docs(dev): the pack stays in the store, and fix 12 slice 6 waits for fix 3` (w5-cg1012): docs and the concepts table only, nothing to run.
 
 ## Regressions
 

@@ -24,7 +24,6 @@ MODULES = {
     # fold
     'node::ordered_index': 'fold',
     'types::owned_world': 'fold', 'types::owned_schema': 'fold', 'types::owned_changes': 'fold', 'types::fixed_range': 'fold',
-    'storage::pack': 'fold', 'storage::read_tiers': 'fold', 'storage::publication_batch': 'fold',
     # writer
     'db': 'writer', 'store::objects': 'writer', 'types::placed_attempt': 'writer', 'types::assertion': 'writer',
     # erasure

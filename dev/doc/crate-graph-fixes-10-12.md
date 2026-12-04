@@ -224,7 +224,8 @@ No `store → fold` codec edge is accepted, and the target graph drops `store �
 
 What decides it is what each module asks of a format:
 - the disk cache, read tiers and peer cache keep ciphertext objects as stored, in blocks and extents, and the one format question they ask, whether a fetched frame matches its digest, is a hash any layer can own;
-- `cow_pages`, `input` and `pack` interpret bytes as the fold's trees, Arrow files and packs, which is the fold's question;
+- `cow_pages` and `input` interpret bytes as the fold's trees and Arrow files, which is the fold's question;
+- `pack` is the local catalog's segment container, written and read only by `segments`, `publication_batch` and the local store, so it stays in the store;
 - the page reads left on `ObjectStore` (`SealedPages`, the `ObjectForm` parameters) are fold reads that the five-primitive cut takes off the trait; the scan and point projections and checkpoint column nullness are deleted, since no store produced them, and `search_staging_owner` has left the trait for the `SearchStaging` capability.
 
 For `storage::log`, the log band takes the backends, and the policy and record knowledge leave them first.
@@ -237,7 +238,6 @@ Into the fold:
 - `storage::cow_pages` (`ObjectPageStore`, `FreshPages`) → `rtdb-index::cow_pages`; its consumers `query` and `search` already depend on `rtdb-index` (landed)
 - `AllocatedPages` writes through the erasure band's `AllocationWriter` under its `Edges`, so it went to `storage::reclaim::pages` beside that writer over any `PageStore`, and leaves the store with fix 3; in the fold it would need `index → reclaim`, an upward edge
 - `storage::input` (the artefact lanes' object input reads over Arrow IPC) → `rtdb-index::input`, beside the artefact lane contract fix 6 put there (landed)
-- `storage::pack` (`encode_pack`, `PackIndex`, `PackWriter`, `pack::extent`) → `rtdb-format::pack`, a pure codec read by `index::derived`
 - the page projections of `ObjectStore` → a passive `PageReader` in `rtdb-index` over `get(key, range)` and `UnitStore::open`, as the read half of the five-primitive cut
 
 Into base:
@@ -245,7 +245,7 @@ Into base:
 - `storage::object_store::ReadReservation` → base beside `IoRegion` (fix 4), so the log's ranges name no store type
 
 Staying in the store:
-- `object_store` (the five primitives), `cache` (`BufferPool`), `disk_cache`, `read_tiers`, `peer_cache`, `remote`, `remote_catalog`, `remote_version_step`, `segments`, `durability`, `read_lease`, `write_vectored`, `local_catalog`, `publication_batch`, `io_lane`, `error`, `cache_metrics`
+- `object_store` (the five primitives), `cache` (`BufferPool`), `disk_cache`, `read_tiers`, `pack`, `peer_cache`, `remote`, `remote_catalog`, `remote_version_step`, `segments`, `durability`, `read_lease`, `write_vectored`, `local_catalog`, `publication_batch`, `io_lane`, `error`, `cache_metrics`
 - `cache` takes a store-owned object version in place of `format::log::proto::PublishedObjectVersion`, and the fold caller converts
 
 Into the log band (`rtdb-log`), after the policy has left:
@@ -268,7 +268,7 @@ Out of `rtdb-kafka`, leaving the log backend over `rtdb-log` and base:
 ### Roles
 
 - `ObjectPageStore` is passive: it writes one build's directory pages on its caller's coroutine and keeps their allocation receipts until publication.
-- `PageReader`, the input reads and the pack codec are passive; the pack codec is pure functions.
+- `PageReader` and the input reads are passive.
 - The disk cache stays a Monitor Object: a reader waits on another reader's fetch of the same object through its `Claims` signal, and it stays in the store.
 - The local log's driver is an Active Object, a thread that selects over appends and shutdown, and moves whole into `rtdb-log`.
 - The memory log, read-only log and intake are passive.
@@ -293,9 +293,10 @@ Each slice reruns `ideal.py --check` and deletes the allowlist lines it clears.
 1. `refactor(types,format,storage)`: move `frame_digest` to `rtdb-types`, and give `cache` its own object version value.
 2. `refactor(index,storage,query,search)`: move `cow_pages` to `rtdb-index`.
 3. `refactor(index,storage,maintenance,search,vector,spatial)`: move `input` to `rtdb-index`.
-4. `refactor(format,storage,index)`: move `pack` to `rtdb-format`.
+4. Dropped: `pack` has no reader outside the store, and moving it to `rtdb-format` would add `store → fold` references rather than remove them.
 5. `refactor(storage,replication)`: move `replica_objects`, `publish_replica_payload` and the recovery-checkpoint methods out of `storage::log` into the writer.
 6. `refactor(storage,reclaim)`: move `CheckpointKeyRetirement` and `log::local::erasure` into the erasure band behind a writer-held port.
+   `log::local::erasure` is an `impl LocalLog` over the log's files and its classic key vault, so it waits for fix 3, which takes `storage → reclaim` away (else `reclaim → storage` closes a cycle), and for slice 7, which takes the vault out of the local log.
 7. `refactor(crypt,storage,kafka)`: the record-sealing wrapper in `rtdb-crypt`; the local, read-only and Kafka logs take sealed bytes, and the writer's record codec takes the `envelope` reads.
 8. `refactor(log,storage,kafka,replication,node)`: move the log backends and traits into `rtdb-log`, move `ReadReservation` to base, and switch `rtdb-kafka` to `rtdb-log`.
 
