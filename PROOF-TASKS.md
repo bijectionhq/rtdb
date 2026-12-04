@@ -660,7 +660,13 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Scoped delivery under the segment head lease
 
-- status: todo
+- status: blocked (delivery point for the head-lease guarantee)
+- question: Does the head-lease guarantee linearize at the final scope check, or must it hold when the response frame is handed off?
+  `SeatWriter::has_head_lease` returns a boolean and releases its guard.
+  A scoped read can pass `admitted.bound_scope()` in `adapter_read_exchange` just before the lease ends, then be delayed until a successor has fenced the segment before `call.handoff` and the frame yield.
+  `AdmittedChanges::changes` also returns after its scope check, before encoding and `unary_response` yields the frame.
+  Neither path carries a head-lease deadline to handoff, and the read's existing delivery grant checks a separate custody bound.
+  The sampled guard cannot prove the obligation at frame handoff without a source change or an explicit delivery linearization point.
 - fence obligation: Prove a read admitted locally under the lease cannot be delivered under that lease after a successor's fence of that writer's segment could have succeeded.
   Prove delivery revalidates the scope and checks the current head remotely once the lease cannot exclude a fence.
   Prove the bound from an intersecting acknowledgement and fence quorum, keeper receipt time, local send time, clock rate and timer precision.
