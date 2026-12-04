@@ -4,7 +4,7 @@ mod format;
 pub(crate) use engine::Running;
 
 use md5::Md5;
-use rtdb_format::keys::CURRENT_STORAGE_VERSION;
+use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
 use rtdb_types::Anomaly;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};

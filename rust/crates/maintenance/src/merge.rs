@@ -953,7 +953,7 @@ mod tests {
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?),
             Arc::clone(&memory),
-            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            rtdb_storage::layout::CURRENT_STORAGE_VERSION,
             StorageEpoch(0),
             MergeConfig::default(),
         )?;
@@ -1011,7 +1011,7 @@ mod tests {
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?),
             Arc::clone(&memory),
-            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            rtdb_storage::layout::CURRENT_STORAGE_VERSION,
             StorageEpoch(0),
             MergeConfig::default(),
         )?;
@@ -1055,7 +1055,7 @@ mod tests {
             Arc::new(rtdb_storage::MemoryStore::default()),
             Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?),
             Arc::clone(&memory),
-            rtdb_format::keys::CURRENT_STORAGE_VERSION,
+            rtdb_storage::layout::CURRENT_STORAGE_VERSION,
             StorageEpoch(0),
             MergeConfig::default(),
         )?;

@@ -3,8 +3,7 @@ mod retirement;
 
 use std::sync::Arc;
 use object_store::gcp::GoogleCloudStorageBuilder;
-use rtdb_format::generated::xtdb::gcp::proto::GcsObjectStoreConfig;
-use rtdb_format::keys::StorageRoot;
+use rtdb_storage::layout::StorageRoot;
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, remote::RemoteStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -43,13 +42,5 @@ impl GcsConfig {
             .with_catalog_ledger()?
             .with_exact_allocation_deletion(Arc::new(retirement));
         Ok(Arc::new(store))
-    }
-
-    pub fn to_proto(&self) -> GcsObjectStoreConfig {
-        GcsObjectStoreConfig { project_id: Some(self.project_id.clone()), bucket: Some(self.bucket.clone()), prefix: self.prefix.clone() }
-    }
-
-    pub fn from_proto(config: &GcsObjectStoreConfig) -> Self {
-        Self { project_id: config.project_id.clone().unwrap_or_default(), bucket: config.bucket.clone().unwrap_or_default(), prefix: config.prefix.as_ref().filter(|prefix| !prefix.is_empty()).cloned() }
     }
 }

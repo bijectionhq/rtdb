@@ -349,6 +349,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `perf(db): the kept-seal sweep lists only the hours that expired since the last one` (eg-s6/headsv1): built: no. Run `cargo check --locked -p rtdb-db --tests`, `cargo test --locked -p rtdb-db a_kept_seal_is_swept_once_its_receipt_has_expired`, `cargo test --locked -p rtdb-db the_last_expired_hour_is_the_newest_that_ends_by_the_expiry`, `cargo test --locked -p rtdb-db a_disposed_database_ids_kept_adapter_seals`.
 - `dev(proofs): P29 states the HEADS-v1 exact seal, the reseal rule and the custody seals of terminal seals and forks` (eg-s6/headsv1): built: no; text only.
 - `docs(crate-graph): drop fix 12 slice 6 after classic writer deletion` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
+- `refactor(storage): own the bucket layout and take the fold name check at the boundary` (codex-cg): built: no. Run `cargo check --locked -p rtdb-storage -p rtdb-format -p rtdb-db -p rtdb-maintenance -p rtdb-search -p rtdb-tx -p rtdb-conformance -p rtdb-s3 -p rtdb-gcs -p rtdb-azure --tests`, `cargo test --locked -p rtdb-storage partition_roots_preserve`, `cargo test --locked -p rtdb-storage local_catalog`, `cargo test --locked -p rtdb-storage --test storage local_checkpoint`, and the `config` integration test in each provider crate.
 
 - `tidy(cell): the keepers pool has only its own doc comment` (codex-myclippy): built: no. Cargo check/test filters: none (doc comment only). Run `cargo clippy --locked -p rtdb-cell --lib -- -D warnings`.
 

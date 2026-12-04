@@ -75,3 +75,6 @@ pub use rtdb_base::Timestamp;
 mod calendar_value;
 #[cfg(feature = "arrow")]
 pub use calendar_value::CalendarValue;
+
+mod ordered_hex;
+pub use ordered_hex::lex_hex;

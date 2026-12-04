@@ -11,8 +11,7 @@ mod retirement;
 use std::sync::Arc;
 use std::time::Duration;
 use object_store::{ClientOptions, StaticCredentialProvider, azure::{AzureAuthorizer, AzureCredentialProvider, MicrosoftAzure, MicrosoftAzureBuilder}, client::{HttpConnector, HttpRequest, HttpRequestBody, ReqwestConnector}};
-use rtdb_format::generated::xtdb::azure::proto::AzureBlobStorageConfig;
-use rtdb_format::keys::StorageRoot;
+use rtdb_storage::layout::StorageRoot;
 use rtdb_storage::{IoRegion, ObjectKey, ObjectStore, remote::RemoteStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -109,20 +108,6 @@ impl AzureConfig {
             .with_catalog_ledger()?
             .with_exact_allocation_deletion(Arc::new(retirement));
         Ok(Arc::new(store))
-    }
-
-    pub fn to_proto(&self) -> Result<AzureBlobStorageConfig> {
-        if self.remote.is_some() && self.storage_account_key.is_some() { return Err(Anomaly::incorrect("xtdb.azure/conflicting-config", "Azure has both remote and inline account key")); }
-        Ok(AzureBlobStorageConfig { storage_account: Some(self.storage_account.clone()), container: Some(self.container.clone()), prefix: self.prefix.clone(),
-            storage_account_key: self.storage_account_key.clone(), user_managed_identity_client_id: self.user_managed_identity_client_id.clone(),
-            storage_account_endpoint: self.storage_account_endpoint.clone(), remote: self.remote.clone() })
-    }
-
-    pub fn from_proto(config: &AzureBlobStorageConfig) -> Self {
-        let nonempty = |value: &Option<String>| value.as_ref().filter(|value| !value.is_empty()).cloned();
-        Self { storage_account: config.storage_account.clone().unwrap_or_default(), container: config.container.clone().unwrap_or_default(),
-            prefix: nonempty(&config.prefix), storage_account_key: nonempty(&config.storage_account_key), user_managed_identity_client_id: nonempty(&config.user_managed_identity_client_id),
-            storage_account_endpoint: nonempty(&config.storage_account_endpoint), remote: nonempty(&config.remote) }
     }
 }
 

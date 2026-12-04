@@ -102,7 +102,9 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
    - the local and read-only logs stop naming `ClassicKeyVault`, because they take sealed bytes (fix 12, slice 7);
    - `CachedStore` and `RemoteStore` drop `get_expecting_sealed`, whose callers already go through `UnitStore`.
 4. `refactor(reclaim,crypt)`: move `storage::sealing::classic::{local_erasure, kafka_retirement, kafka_references}` into `rtdb-reclaim`, so `crypt` names no erasure type.
-5. `refactor(storage)`: move the bucket layout from `format::keys` into `storage::layout`, inject the local catalog's terminal test, and give the leaves options values built in the process band.
+5. Landed (2026-12-04): `storage::layout` owns the bucket layout, and local catalog and batch callers supply the terminal-name check.
+   The process already constructs provider options directly.
+   Classic config deletion left the provider protobuf conversions with test-only callers, so the conversions are retired.
 6. `refactor(storage,crypt)`: introduce `KeyHome` and the `Kms` port, and move the key-home and KMS reads and writes of `crypt` onto them.
    This lands with SEAL-ALL commit 6, which splits `RawStore` from `UnitStore`, so the key home is never reachable as a `RawStore`.
    The slice that moves keys into `rtdb-crypt` asserts that exactly one lease cache reads through a `KeyHome`, as a crate-graph check that fails on a second.

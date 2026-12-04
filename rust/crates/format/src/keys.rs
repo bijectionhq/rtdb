@@ -2,12 +2,10 @@ use std::fmt;
 use std::str::FromStr;
 
 use rtdb_types::kernel::{DatabaseId, ObjectName};
-use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion, kernel::Pos};
+use rtdb_types::{Anomaly, Result, kernel::Pos, lex_hex};
 use rtdb_java_date::CivilDate;
 use serde::Serialize;
 use uuid::{Uuid, Variant};
-
-pub const CURRENT_STORAGE_VERSION: StorageVersion = StorageVersion(6);
 
 /// Retirement intents and installed receipts belong to the storage that writes them.
 pub const TRIE_RETIREMENT_DIRECTORY: &str = "~trie-retirements";
@@ -17,11 +15,6 @@ pub fn is_trie_retirement_object(key: &str) -> bool {
         .is_some_and(|suffix| suffix.starts_with('/'))
 }
 
-
-pub fn lex_hex(value: u64) -> String {
-    let body = format!("{value:x}");
-    format!("{:x}{body}", body.len() - 1)
-}
 
 pub fn parse_lex_hex(value: &str) -> Result<u64> {
     let bytes = value.as_bytes();
@@ -117,55 +110,6 @@ impl FromStr for PhysicalObjectName {
             return Err(invalid_key(key));
         }
         Ok(name)
-    }
-}
-
-pub fn storage_root(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<String> {
-    Ok(StorageRoot::partitioned(version, epoch, partition, partitions)?.key())
-}
-
-/// Where one partition's objects live in a store: the storage version and epoch, and the partition when there are several.
-/// Every object key a database writes is relative to its root, and a provider's configured prefix goes above it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StorageRoot { version: u64, epoch: u64, partition: u32, partitions: u32 }
-
-impl StorageRoot {
-    pub fn new(version: StorageVersion, epoch: StorageEpoch) -> Result<Self> { Self::partitioned(version, epoch, 0, 1) }
-
-    pub fn partitioned(version: StorageVersion, epoch: StorageEpoch, partition: u32, partitions: u32) -> Result<Self> {
-        if partitions == 0 {
-            return Err(Anomaly::incorrect("xtdb/invalid-total-partitions", "totalPartitions must be >= 1, got 0")
-                .with_context("total-partitions", partitions.into()));
-        }
-        if partition >= partitions {
-            return Err(Anomaly::incorrect(
-                "xtdb/invalid-partition",
-                format!("partition must be in 0..<{partitions}, got {partition}"),
-            )
-            .with_context("partition", partition.into())
-            .with_context("total-partitions", partitions.into()));
-        }
-        Ok(Self { version: nonnegative(i64::from(version.0), "storage version")?, epoch: nonnegative(i64::from(epoch.0), "storage epoch")?, partition, partitions })
-    }
-
-    /// The root as a key prefix: `v06`, `v06_e110`, `parts/2/v06`.
-    pub fn key(&self) -> String {
-        let mut root = format!("v{}", lex_hex(self.version));
-        if self.epoch > 0 { root.push_str(&format!("_e{}", lex_hex(self.epoch))); }
-        if self.partitions == 1 { root } else { format!("parts/{}/{root}", self.partition) }
-    }
-
-    /// `root` (a root's key) under a provider's configured prefix, if it has a non-empty one.
-    pub fn under_prefix(prefix: Option<&str>, root: &str) -> String {
-        match prefix { Some(prefix) if !prefix.is_empty() => format!("{prefix}/{root}"), _ => root.to_owned() }
-    }
-}
-
-pub fn require_readable_version(version: StorageVersion) -> Result<()> {
-    if version == CURRENT_STORAGE_VERSION {
-        Ok(())
-    } else {
-        Err(Anomaly::unsupported("rtdb.format/storage-version", format!("Unsupported storage version {}", version.0)))
     }
 }
 

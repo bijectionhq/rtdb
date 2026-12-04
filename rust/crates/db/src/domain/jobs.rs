@@ -12,7 +12,8 @@
 
 use std::sync::{Arc, Mutex};
 
-use rtdb_format::{PublishRecord, keys::CURRENT_STORAGE_VERSION};
+use rtdb_format::PublishRecord;
+use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
 use rtdb_index::{
     LiveIndex, PartitionValue, catalog::{BoundedCatalog, Decision, root_name},
     head::HeadState,

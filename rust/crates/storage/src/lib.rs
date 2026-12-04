@@ -6,6 +6,7 @@ pub mod cache_metrics;
 pub mod error;
 mod io_lane;
 pub mod io_region;
+pub mod layout;
 pub mod log;
 pub mod object_store;
 pub mod pack;

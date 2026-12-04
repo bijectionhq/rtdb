@@ -1611,7 +1611,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalStore::open(directory.path()).unwrap();
         assert!(!builder(Arc::new(local)).can_stage_logical().await.unwrap());
-        let local = LocalStore::open(directory.path()).unwrap().with_catalog_ledger(StorageEpoch(0));
+        let local = LocalStore::open(directory.path()).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_format::keys::is_compacted_primary_file);
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
         for builder in [builder(Arc::new(local)), builder(Arc::new(MemoryStore::default()))] {

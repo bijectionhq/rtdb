@@ -838,15 +838,15 @@ impl LocalStore {
 
     /// Admits scratch writes for a local checkpoint until the batch finishes or is dropped.
     /// Returns no batch when the platform or descriptor limit precludes staging.
-    pub async fn begin_checkpoint_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
-        crate::LocalPublicationBatch::open(self, false).await
+    pub async fn begin_checkpoint_publication(&self, terminal_name: fn(&str) -> bool) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
+        crate::LocalPublicationBatch::open(self, false, terminal_name).await
     }
 
     /// Admits a batch whose staged objects are published together as segment files.
     /// With `checkpoint-bench`, `RTDB_BENCH_SEGMENT_WRITEV=false` selects streaming writes for buffered members.
     /// `RTDB_BENCH_SEGMENT_PUBLISHERS` limits concurrent segment publications per process in that build.
-    pub async fn begin_segment_publication(&self) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
-        crate::LocalPublicationBatch::open(self, true).await
+    pub async fn begin_segment_publication(&self, terminal_name: fn(&str) -> bool) -> Result<Option<crate::LocalPublicationBatch<'_>>> {
+        crate::LocalPublicationBatch::open(self, true, terminal_name).await
     }
 
     /// Reads a published local checkpoint under the caller's current recovery view.
@@ -888,8 +888,8 @@ impl LocalStore {
     pub fn apple_sync(&self) -> AppleSync { self.apple_sync }
     pub(crate) fn segments(&self) -> &Arc<crate::segments::Segments> { &self.segments }
     /// Joins the retirement and erasure ledger on a shared local filesystem.
-    pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_types::StorageEpoch) -> Self {
-        self.catalog = Some(Arc::new(crate::local_catalog::LocalCatalogLedger::new(self.root.clone(), replica_epoch, self.apple_sync)));
+    pub fn with_catalog_ledger(mut self, replica_epoch: rtdb_types::StorageEpoch, terminal_name: fn(&str) -> bool) -> Self {
+        self.catalog = Some(Arc::new(crate::local_catalog::LocalCatalogLedger::new(self.root.clone(), replica_epoch, self.apple_sync, terminal_name)));
         self
     }
     /// Synchronizes an existing immutable object and its directory entries through the storage root.

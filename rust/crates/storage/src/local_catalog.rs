@@ -4,14 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fs2::FileExt;
-use rtdb_format::keys::is_compacted_primary_file;
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, StorageEpoch};
 
 use crate::{AppleSync, Error};
-
-pub(crate) fn terminal_name(key: &str) -> bool {
-    is_compacted_primary_file(key)
-}
 
 /// The retirement and erasure ledger of one local storage root, shared by every process on that filesystem.
 /// Readers register nothing here: a superseded file stays readable for the garbage-collection window, and only an
@@ -21,24 +16,25 @@ pub(crate) struct LocalCatalogLedger {
     root: Arc<PathBuf>,
     replica_epoch: StorageEpoch,
     apple_sync: AppleSync,
+    terminal_name: fn(&str) -> bool,
     search_witness: parking_lot::Mutex<Option<(uuid::Uuid, File)>>,
 }
 
 impl LocalCatalogLedger {
-    pub(crate) fn new(root: Arc<PathBuf>, replica_epoch: StorageEpoch, apple_sync: AppleSync) -> Self {
-        Self { directory: root.join(".tmp/catalog-ledger"), root, replica_epoch, apple_sync,
+    pub(crate) fn new(root: Arc<PathBuf>, replica_epoch: StorageEpoch, apple_sync: AppleSync, terminal_name: fn(&str) -> bool) -> Self {
+        Self { directory: root.join(".tmp/catalog-ledger"), root, replica_epoch, apple_sync, terminal_name,
             search_witness: parking_lot::Mutex::new(None) }
     }
 
     pub(crate) fn with_apple_sync(&self, apple_sync: AppleSync) -> Self {
-        Self::new(Arc::clone(&self.root), self.replica_epoch, apple_sync)
+        Self::new(Arc::clone(&self.root), self.replica_epoch, apple_sync, self.terminal_name)
     }
 
     /// Records an installed retirement and closes the publication of each exact path it names, so a retired name is never
     /// published again. No reader holds a catalog here, so every candidate is released.
     pub(crate) fn close_admission(&self, cut: CatalogCut, paths: &[Option<&str>]) -> Result<Vec<bool>> {
         let _gate = self.lock()?;
-        if paths.iter().flatten().any(|path| !terminal_name(path)) {
+        if paths.iter().flatten().any(|path| !(self.terminal_name)(path)) {
             return Err(invalid("Invalid local catalog retirement"));
         }
         self.check_cut(cut)?;
@@ -99,7 +95,7 @@ impl LocalCatalogLedger {
 
     /// The same gate serializes immutable creation and terminal retirement.
     pub(crate) fn publication_gate(&self, key: &crate::ObjectKey) -> crate::Result<Option<File>> {
-        if !terminal_name(key.as_str()) { return Ok(None); }
+        if !(self.terminal_name)(key.as_str()) { return Ok(None); }
         let gate = self.lock()?;
         if self.is_terminal(key.as_str())? { return Err(Error::ConflictingObject(key.to_string())); }
         Ok(Some(gate))
@@ -218,7 +214,8 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::keys::{CURRENT_STORAGE_VERSION, TableSlug, TrieKey};
+    use crate::layout::CURRENT_STORAGE_VERSION;
+    use rtdb_format::keys::{TableSlug, TrieKey, is_compacted_primary_file};
 
     fn cut(epoch: StorageEpoch, offset: i64) -> CatalogCut {
         CatalogCut {
@@ -233,7 +230,7 @@ mod tests {
     fn a_retirement_releases_every_candidate_and_closes_each_exact_name_for_good() {
         let root = tempfile::tempdir().unwrap();
         let epoch = StorageEpoch(0);
-        let ledger = LocalCatalogLedger::new(Arc::new(root.path().to_owned()), epoch, AppleSync::Full);
+        let ledger = LocalCatalogLedger::new(Arc::new(root.path().to_owned()), epoch, AppleSync::Full, is_compacted_primary_file);
         let name = |block| TableSlug::recorded("public$docs").unwrap()
             .data_key(&TrieKey::new(1, None, Vec::new(), rtdb_types::kernel::Pos(block)).unwrap());
         let (retired, other) = (name(2), name(3));
@@ -248,7 +245,7 @@ mod tests {
     fn only_an_erasure_floor_refuses_an_older_catalog() {
         let root = tempfile::tempdir().unwrap();
         let epoch = StorageEpoch(0);
-        let ledger = LocalCatalogLedger::new(Arc::new(root.path().to_owned()), epoch, AppleSync::Full);
+        let ledger = LocalCatalogLedger::new(Arc::new(root.path().to_owned()), epoch, AppleSync::Full, is_compacted_primary_file);
         ledger.close_erasure_admission(cut(epoch, 8)).unwrap();
         assert_eq!(ledger.require_erasure_admission(Some(cut(epoch, 7))).unwrap_err().code, "rtdb/erased-under-view");
         assert_eq!(ledger.require_erasure_admission(None).unwrap_err().code, "rtdb/erased-under-view");

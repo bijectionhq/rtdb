@@ -31,6 +31,7 @@ pub struct LocalPublicationBatch<'a> {
     pending: Option<Vec<StagedObject>>,
     segment_bytes: Vec<(ObjectKey, Bytes)>,
     segmented: bool,
+    terminal_name: fn(&str) -> bool,
     #[cfg(target_vendor = "apple")]
     preceding: Option<apple::InstalledPhase>,
     _admission: crate::io_region::IoAdmission,
@@ -74,7 +75,7 @@ impl Directory {
 }
 
 impl<'a> LocalPublicationBatch<'a> {
-    pub(crate) async fn open(store: &'a LocalStore, segmented: bool) -> Result<Option<Self>> {
+    pub(crate) async fn open(store: &'a LocalStore, segmented: bool, terminal_name: fn(&str) -> bool) -> Result<Option<Self>> {
         let Some(capacity) = staging_capacity() else { return Ok(None); };
         let admission = store.io_region().admit()?;
         let path = store.root().to_path_buf();
@@ -85,7 +86,7 @@ impl<'a> LocalPublicationBatch<'a> {
             Ok((Arc::new(root), scratch))
         }).await?;
         Ok(Some(Self {
-            store, root, scratch, capacity, pending: Some(Vec::new()), segment_bytes: Vec::new(), segmented, _admission: admission,
+            store, root, scratch, capacity, pending: Some(Vec::new()), segment_bytes: Vec::new(), segmented, terminal_name, _admission: admission,
             #[cfg(target_vendor = "apple")]
             preceding: None,
         }))
@@ -113,7 +114,7 @@ impl<'a> LocalPublicationBatch<'a> {
         self.pending_files()?;
         if !self.segmented { return Err(Error::Task("Checkpoint batch has no segment writer".into())); }
         let objects: Vec<_> = objects.into_iter().collect();
-        if let Some((key, _)) = objects.iter().find(|(key, _)| crate::local_catalog::terminal_name(key.as_str())) {
+        if let Some((key, _)) = objects.iter().find(|(key, _)| (self.terminal_name)(key.as_str())) {
             return Err(Error::InvalidKey(key.to_string()));
         }
         self.segment_bytes.extend(objects);
@@ -200,14 +201,14 @@ impl<'a> LocalPublicationBatch<'a> {
     fn can_stage<'key>(&self, count: usize, mut keys: impl Iterator<Item = &'key ObjectKey>) -> Result<bool> {
         let occupied = self.pending_files()?.len() + self.preceding_file_count();
         if count > self.capacity - occupied { return Ok(false); }
-        if let Some(key) = keys.find(|key| crate::local_catalog::terminal_name(key.as_str())) {
+        if let Some(key) = keys.find(|key| (self.terminal_name)(key.as_str())) {
             return Err(Error::InvalidKey(key.to_string()));
         }
         Ok(true)
     }
 
     async fn new_staged_file(&mut self, key: ObjectKey) -> Result<StagedObject> {
-        if crate::local_catalog::terminal_name(key.as_str()) {
+        if (self.terminal_name)(key.as_str()) {
             return Err(Error::InvalidKey(key.to_string()));
         }
         if self.pending_files()?.len() + self.preceding_file_count() == self.capacity { self.flush().await?; }

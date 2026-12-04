@@ -10,8 +10,7 @@ pub use versions::{CreateAttemptPublication, NeverVersionedObject, NeverVersione
 use std::sync::Arc;
 use aws_credential_types::provider::SharedCredentialsProvider;
 use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
-use rtdb_format::generated::xtdb::aws::proto as pb;
-use rtdb_format::keys::StorageRoot;
+use rtdb_storage::layout::StorageRoot;
 use rtdb_storage::{
     IoRegion, ObjectKey, ObjectStore,
     remote::RemoteStore,
@@ -367,23 +366,6 @@ impl S3Config {
             Ok::<_, Anomaly>(endpoint)
         }).transpose()?;
         Ok((endpoint, virtual_hosted))
-    }
-
-    pub fn to_proto(&self) -> Result<pb::S3ObjectStoreConfig> {
-        if self.terminal_scope.is_some() {
-            return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "The classic S3 configuration cannot encode a terminal allocation"));
-        }
-        if self.remote.is_some() && self.credentials.is_some() { return Err(Anomaly::incorrect("xtdb.aws/conflicting-config", "S3 has both remote and inline credentials")); }
-        Ok(pb::S3ObjectStoreConfig { bucket: Some(self.bucket.clone()), region: self.region.clone(), prefix: self.prefix.clone(),
-            credentials: self.credentials.as_ref().map(|credentials| pb::S3Credentials { access_key: Some(credentials.access_key.clone()), secret_key: Some(credentials.secret_key.clone()) }),
-            endpoint: self.endpoint.clone(), path_style_access_enabled: Some(self.path_style_access_enabled), remote: self.remote.clone() })
-    }
-
-    pub fn from_proto(config: &pb::S3ObjectStoreConfig) -> Self {
-        let nonempty = |value: &Option<String>| value.as_ref().filter(|value| !value.is_empty()).cloned();
-        Self { bucket: config.bucket.clone().unwrap_or_default(), region: nonempty(&config.region), prefix: nonempty(&config.prefix),
-            credentials: config.credentials.as_ref().map(|credentials| S3Credentials { access_key: credentials.access_key.clone().unwrap_or_default(), secret_key: credentials.secret_key.clone().unwrap_or_default() }),
-            endpoint: nonempty(&config.endpoint), path_style_access_enabled: config.path_style_access_enabled.unwrap_or_default(), remote: nonempty(&config.remote), terminal_scope: None }
     }
 }
 
