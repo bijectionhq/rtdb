@@ -1386,12 +1386,12 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
 
 /// The newest revision of `db`'s lineage manifest in the storage double's objects, as storage frames it: one format
 /// byte, then JSON.
-async fn manifest(objects: &rtdb_storage::MemoryStore, db: Db) -> serde_json::Value {
+async fn lineage_manifest(objects: &rtdb_storage::MemoryStore, db: Db) -> serde_json::Value {
     use rtdb_storage::ObjectStore;
     let prefix = rtdb_storage::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
     let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))
-        .expect("a manifest");
-    serde_json::from_slice(&objects.get_fresh(&newest).await.unwrap()[1..]).expect("a manifest body")
+        .expect("a lineage manifest");
+    serde_json::from_slice(&objects.get_fresh(&newest).await.unwrap()[1..]).expect("a lineage manifest body")
 }
 
 /// `db`, awake on `x` and never flushed, whose segment's keepers the operator terminated: declared lost from `o`.
@@ -1430,8 +1430,8 @@ async fn a_never_flushed_created_databases_loss_creates_an_empty_successor() {
 }
 
 /// A fork child lost before any flush of its own: what survives is its birth, `Fork{parent, cap}`. The keepers record
-/// `Lost{durable: Fork}`; the successor adopts that same basis, the fork edge to it is in the parent's manifest, and it
-/// joins the parent's family; the name binds it.
+/// `Lost{durable: Fork}`; the successor adopts that same basis, the fork edge to it is in the parent's lineage manifest,
+/// and it joins the parent's family; the name binds it.
 #[tokio::test]
 async fn a_never_flushed_fork_childs_loss_adopts_its_fork_basis_with_the_parents_edge() {
     let (registers, storage, o, parent, child, born, successor) = lost_fork_child().await;
@@ -1444,8 +1444,8 @@ async fn a_never_flushed_fork_childs_loss_adopts_its_fork_basis_with_the_parents
     let Head::Cold { basis, .. } = head(&o.log, successor).await.head else { panic!("the successor is born parked") };
     assert_eq!(basis, born, "the successor adopts the lost child's fork basis");
     assert_eq!(registers.name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
-    assert!(manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
-        "the fork edge to the successor is in the parent's manifest");
+    assert!(lineage_manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
+        "the fork edge to the successor is in the parent's lineage manifest");
     assert_eq!(rtdb_db::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
 }
 
@@ -1461,7 +1461,7 @@ async fn a_never_flushed_fork_childs_loss_successor_serves() {
 #[tokio::test]
 async fn a_never_flushed_fork_childs_loss_successor_edge_is_named_as_close_fork_edge_closes_it() {
     let (_, storage, _, parent, _, _, successor) = lost_fork_child().await;
-    assert!(manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some());
+    assert!(lineage_manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some());
 }
 
 /// A parent parked on a root of its own, its fork child `c`, and that child lost before any flush of its own: the
@@ -2254,7 +2254,7 @@ async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_other_objects()
         let key = format!("keeper/cell/{}/00/{:032x}", hint.zone, hint.keeper.0);
         store.put(&key, hint.bytes(), rtdb_directory::Expect::Absent).await.unwrap();
     }
-    store.put("keeper/cell/manifest/0000000001/x", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
+    store.put("keeper/cell/epoch/0000000001/x", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
     store.put("keeper/other/a/00/x", hint(9, "a", far).bytes(), rtdb_directory::Expect::Absent).await.unwrap();
     let mut read = super::keeper_hints(store.as_ref(), "cell").await.unwrap();
     read.sort_by_key(|hint| hint.keeper.0);

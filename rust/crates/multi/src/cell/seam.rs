@@ -216,10 +216,10 @@ pub trait Storage: Send + Sync {
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.
     fn durable(&self, db: Db) -> Fut<'_, Option<Durable>>;
-    /// A declared-loss successor's root, written as its root object and recorded in the lost database's manifest as
-    /// born of its declared loss, on the basis its head takes:
+    /// A declared-loss successor's root, written as its root object and recorded in the lost database's lineage
+    /// manifest as born of its declared loss, on the basis its head takes:
     /// - over a checkpoint, a fork of the root object it names, on `Fork { durable, cap: durable.through }`;
-    /// - over a fork child's birth, that birth's `Fork { parent, cap }`, with the edge in `parent`'s manifest;
+    /// - over a fork child's birth, that birth's `Fork { parent, cap }`, with the edge in `parent`'s lineage manifest;
     /// - over an empty birth, an empty root on `Empty`, which the lifecycle creates rather than adopts.
     ///
     /// Every case names `lost` in its root (`ColdRoot::lost`), so [`Storage::may_serve`] holds it until `lost`'s `End`
