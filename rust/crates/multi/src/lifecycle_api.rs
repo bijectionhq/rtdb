@@ -99,7 +99,7 @@ use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, LossStep, ServingScope, SuspensionAnswer, SuspensionRefusal, TerminalAnswer};
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension, SuspensionRecord};
-use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
+use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
@@ -1154,12 +1154,22 @@ impl LifecycleApi {
         let cut = |position: u64, time_micros: Option<i64>| proto::Cut { database_id: request.database_id.clone(), position, time_micros };
         let decided = |decision: &TerminalDecision| (Bytes::copy_from_slice(decision.successor.0.as_bytes()), cut(decision.expected.position, decision.expected.time_micros));
         match acted.terminal {
-            Some(TerminalAnswer::Sealed(sealed)) => {
+            Some(TerminalAnswer::Sealed { decision: sealed, evidence }) => {
+                use proto::terminal_sealed::Evidence;
                 let (successor_database_id, final_cut) = decided(&sealed);
+                let (evidence, writer_epoch, fenced_chain) = match evidence {
+                    Some(TerminalEvidence::Exact(sealed)) => (
+                        custody_seal(Some(&sealed)).map_err(|error| refusal(&error))?.map(Evidence::Exact), None, Bytes::new(),
+                    ),
+                    Some(TerminalEvidence::FenceBacked { writer_epoch, chain, parked }) => (
+                        Some(Evidence::FenceBacked(rtdb_adapter_server::protocol::seal_evidence::fence_backed(parked))),
+                        Some(writer_epoch), Bytes::copy_from_slice(&chain),
+                    ),
+                    None => (None, None, Bytes::new()),
+                };
                 Ok(proto::TerminalSealed {
                     database_id: request.database_id.clone(), successor_database_id, r#final: Some(final_cut),
-                    capture_digest: Bytes::copy_from_slice(&sealed.capture_digest),
-                    sealed: custody_seal(acted.sealed.as_deref()).map_err(|error| refusal(&error))?,
+                    capture_digest: Bytes::copy_from_slice(&sealed.capture_digest), evidence, writer_epoch, fenced_chain,
                 })
             }
             Some(TerminalAnswer::Terminal(stands)) => {

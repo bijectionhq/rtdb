@@ -40,6 +40,14 @@ A retained read at the same adapter cut reports that receipt's frame digest as i
 A write-free validation carries both the requested time and the confirmed cut's history time.
 
 An applied receipt, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal with the segment genesis that names the writer key; `seal_evidence` is the client's check of a seal, of the seal chain within a segment and across a roll, and of an equivocating pair.
+
+A positive terminal cut can carry either Exact writer-batch evidence or FenceBacked evidence of an empty continuation's fenced end.
+The FenceBacked arm retains the parked Logkeeper checkpoint and its signing keepers' certificate chains, which a verifier can check offline using the trusted cell CA.
+The settled head supplies terminality and the parked writer epoch.
+Among custody receipts, only the terminal receipt can carry FenceBacked evidence.
+Erase, revocation and fork receipts use Exact anchors.
+A parked heads answer can also carry FenceBacked evidence of its checkpoint's certified end.
+Its Exact coverage check accepts only the writer's signed batch.
 A seal is covering or exact (`SealKind`).
 A covering seal is the writer's seal of its committed tip, at or above the cut: it shows the cut is committed, and an auditor reaches the cut from it only through a seal path that may not survive the segment's drop.
 An exact seal is the seal of the batch that holds the cut, `previous_last < cut <= last`, which verifies on its own with its genesis: it is what a consequence a third party audits later anchors to.
@@ -59,10 +67,11 @@ The original stored seal's signed commit watermark may be lower than its batch e
 The response's cut records the committed position.
 
 - A parked database's committed checkpoint carries the writer's seal at its end, with the genesis its parker kept, so a `seal_terminal`, and a fork at that end, carry an exact seal after the segment is dropped.
-- A fork reply omits its seal only at position zero, at a cut inside an older batch of a dropped segment, or where the parked checkpoint is the keepers' fence certificate; a `seal_terminal` only in the last two of those cases at its final cut; a custody consumer refuses to anchor on a reply without one.
+- A fork reply can omit its seal at position zero, at a cut inside an older batch of a dropped segment, or where the parked checkpoint only has a keeper fence certificate.
+- A terminal reply at cut zero carries no seal.
 - No seal holds a segment: segments drop on their own schedule.
-- The keepers' fence certificate in a genesis predecessor shows only "committed at or before its end": RTDB never sends it as seal evidence, and a custody receipt must refuse it.
-`heads` serves no database route: it answers each named database from its head register, authorized as a read of it, and never wakes one.
+
+`heads` answers each named database from its head register, authorized as a read of it, and never wakes one.
 
 A bound drop accepts an opaque caller label of at most 256 bytes.
 Its first receipt fixes that label and the witnessed unreadability deadline.
@@ -148,8 +157,8 @@ Budget reads belong to RTDB's budget surface.
 
 `heads` returns each database's serving scope, recorded cut and its frame digest from one version of the head register.
 For an awake database the cut is the end preceding the registered segment.
-For a parked checkpoint it includes the retained genesis and Exact batch seal matched to the checkpoint.
-A fence-only checkpoint receives `CutUnsealable`, and a retired head receives `CutRetired`.
+A parked checkpoint carries the retained genesis and Exact batch seal matched to the cut, or FenceBacked evidence of its certified end.
+A retired head receives `CutRetired`.
 The read never wakes or attaches a database.
 `pool_watch` serves batch paths.
 

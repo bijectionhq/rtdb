@@ -1,7 +1,7 @@
 //! The adapter's batched head read (`rtdb.adapter.v1.heads`) on a node, for databases of any pool of its cell.
 //!
-//! Each authorized database is answered from one head register observation. A parked checkpoint's
-//! retained Exact seal is matched to that checkpoint.
+//! Each authorized database is answered from one head register observation. Parked evidence
+//! matches the cut of that observation.
 
 use std::sync::{Arc, OnceLock};
 
@@ -9,9 +9,9 @@ use bytes::Bytes;
 use futures::{StreamExt, stream};
 use logkeeper_contract::{Head, Refusal};
 use rtdb_adapter_server::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
-use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
+use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::{fence_backed, seal_evidence}};
 use rtdb_session::auth::{CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
-use rtdb_cell::{Logs, head_evidence};
+use rtdb_cell::{Logs, head_evidence::{self, ParkedEvidence}};
 use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_log::{PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_types::{Anomaly, Result};
@@ -64,13 +64,7 @@ impl NodeHeads {
         if let Some(epoch) = writer_epoch {
             head_evidence::require_scope(&self.registers, &self.cell, &log, db, &observed, epoch).await.map_err(|error| refusal(&error))?;
         }
-        let head = self.evidence(db, &observed).await.map_err(|error| {
-            if error.code == rtdb_types::CUT_UNSEALABLE {
-                Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut.clone()) })
-            } else {
-                refusal(&error)
-            }
-        })?;
+        let head = self.evidence(&log, db, &observed).await.map_err(|error| refusal(&error))?;
         let scope = proto::ServingScope::placed(
             proto::ScopeRef { database_id: query.database_id.clone(), writer_epoch: observed.writer_epoch }, pool.as_str(), self.cell.as_str(),
         );
@@ -115,22 +109,25 @@ impl NodeHeads {
         Ok(Ok((db, pool)))
     }
 
-    async fn evidence(&self, db: Db, observed: &HeadObservation) -> Result<Kind> {
+    async fn evidence(&self, pool: &PoolLog, db: Db, observed: &HeadObservation) -> Result<Kind> {
         Ok(match &observed.head.value {
             Head::Hot { genesis, .. } => Kind::Awake(proto::AwakeHead {
                 sealed: Some(seal_evidence(genesis, None, proto::SealKind::Covering)),
                 path: Vec::new(),
             }),
-            head @ Head::Cold { root, through, chain, basis, last_masking } => {
-                let exact = head_evidence::parked_exact(&self.registers, &self.cell, db, head).await?
-                    .map(|kept| seal_evidence(&kept.genesis, kept.seal.as_ref(), proto::SealKind::Exact));
+            Head::Cold { root, through, chain, basis, last_masking } => {
+                use proto::parked_head::Evidence;
+                let evidence = head_evidence::parked(&self.registers, &self.cell, pool, db, observed).await?.map(|evidence| match evidence {
+                    ParkedEvidence::Exact(kept) => Evidence::Exact(seal_evidence(&kept.genesis, kept.seal.as_ref(), proto::SealKind::Exact)),
+                    ParkedEvidence::FenceBacked(fenced) => Evidence::FenceBacked(fence_backed(fenced)),
+                });
                 Kind::Parked(proto::ParkedHead {
                     through: through.0,
                     chain: Bytes::copy_from_slice(chain),
                     root: root.clone(),
                     basis: basis_bytes(basis),
                     last_masking: last_masking.0,
-                    exact,
+                    evidence,
                 })
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/heads", "A retired head cannot supply live head evidence")),

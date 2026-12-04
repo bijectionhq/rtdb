@@ -1,22 +1,27 @@
-//! `parked-seal/<cell>/<db>`: the exact seal of the batch ending at a database's newest parked end, with its segment
-//! genesis, kept by the node that parked it before it drops the segment.
-//!
-//! A parked head's checkpoint carries the writer's seal at its end but only the segment's header; the genesis that a
-//! self-contained seal inlines goes with the segment. The parker keeps both, replacing the previous park's, so a
-//! terminal seal or a fork at that end carries an exact seal after the drop.
+//! `parked-seal/<cell>/<db>`: evidence of a database's newest parked end, kept before the parker drops the segment.
+//! The parker keeps the full genesis with a writer seal, or the Sealed checkpoint with its keeper certificate chains.
 
 use serde::{Deserialize, Serialize};
 
-use super::{Db, cas, component, read};
+use super::{Db, SEAL_REGISTER_FORMAT, cas_at, component, read_at};
 use crate::directory::Cell;
 use crate::directory::store::{ConditionalStore, Put};
-use rtdb_types::Result;
+use rtdb_types::{Result, fence_backed::FenceBacked};
 
-/// The value of `parked-seal/<cell>/<db>`: a writer seal with its segment genesis, as `rtdb_types::writer_seal::WriterSeal::bytes`
-/// encodes them.
+/// The evidence retained at the parked head's epoch.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ParkedSeal {
-    pub sealed: Vec<u8>,
+pub enum ParkedSeal {
+    Exact { writer_epoch: u64, sealed: Vec<u8> },
+    FenceBacked(FenceBacked),
+}
+
+impl ParkedSeal {
+    fn writer_epoch(&self) -> u64 {
+        match self {
+            Self::Exact { writer_epoch, .. } => *writer_epoch,
+            Self::FenceBacked(evidence) => evidence.writer_epoch,
+        }
+    }
 }
 
 pub struct ParkedSealRegisters<'a> {
@@ -31,14 +36,18 @@ impl ParkedSealRegisters<'_> {
 
     /// The seal kept at `db`'s newest park, if any.
     pub async fn parked_seal(&self, cell: &Cell, db: Db) -> Result<Option<ParkedSeal>> {
-        Ok(read::<ParkedSeal>(self.store, &Self::parked_seal_key(cell, db)?).await?.map(|kept| kept.value))
+        Ok(read_at::<ParkedSeal>(self.store, &Self::parked_seal_key(cell, db)?, SEAL_REGISTER_FORMAT).await?.map(|kept| kept.value))
     }
 
     /// Keeps `seal` for `db`, replacing the previous park's. A racing write refuses: the parker retries its park.
     pub async fn keep_parked_seal(&self, cell: &Cell, db: Db, seal: &ParkedSeal) -> Result<Put> {
         let key = Self::parked_seal_key(cell, db)?;
-        let observed = read::<ParkedSeal>(self.store, &key).await?;
-        cas(self.store, &key, observed.as_ref().map(|kept| &kept.tag), seal).await
+        let observed = read_at::<ParkedSeal>(self.store, &key, SEAL_REGISTER_FORMAT).await?;
+        if let Some(kept) = &observed {
+            if kept.value == *seal { return Ok(Put::Applied(kept.tag.clone())); }
+            if kept.value.writer_epoch() >= seal.writer_epoch() { return Ok(Put::Conflict); }
+        }
+        cas_at(self.store, &key, observed.as_ref().map(|kept| &kept.tag), seal, SEAL_REGISTER_FORMAT).await
     }
 }
 
@@ -52,10 +61,21 @@ mod tests {
         let registers = registers();
         let cell = Cell::new("cell");
         assert_eq!(registers.parked_seals().parked_seal(&cell, db(1)).await.unwrap(), None);
-        for sealed in [vec![1], vec![2]] {
-            let put = registers.parked_seals().keep_parked_seal(&cell, db(1), &ParkedSeal { sealed: sealed.clone() }).await.unwrap();
+        let older = ParkedSeal::Exact { writer_epoch: 1, sealed: vec![1] };
+        let newer = ParkedSeal::FenceBacked(FenceBacked { writer_epoch: 2, checkpoint: vec![2] });
+        for seal in [&older, &newer] {
+            let put = registers.parked_seals().keep_parked_seal(&cell, db(1), seal).await.unwrap();
             assert!(matches!(put, Put::Applied(_)));
-            assert_eq!(registers.parked_seals().parked_seal(&cell, db(1)).await.unwrap(), Some(ParkedSeal { sealed }));
+            assert_eq!(registers.parked_seals().parked_seal(&cell, db(1)).await.unwrap().as_ref(), Some(seal));
         }
+        assert_eq!(registers.parked_seals().keep_parked_seal(&cell, db(1), &older).await.unwrap(), Put::Conflict);
+        assert_eq!(registers.parked_seals().parked_seal(&cell, db(1)).await.unwrap(), Some(newer));
+    }
+
+    #[test]
+    fn the_old_parked_seal_format_is_refused() {
+        let old = br#"{"format":1,"value":{"sealed":[1]}}"#;
+        assert_eq!(super::super::decode_at::<ParkedSeal>(SEAL_REGISTER_FORMAT, old).unwrap_err().code,
+            "rtdb.directory/format-unsupported");
     }
 }

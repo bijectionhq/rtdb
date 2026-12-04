@@ -305,6 +305,39 @@ No prover runs until the final pass: a written task names its checker command in
 - bounded-time callers: `judge_punctures` judges lateness by `bounded_time`'s upper bound and `within_margin` pages by its upper bound (both widened, not nonce-bound), so widening only flags lateness or pages earlier; history pins retire by its lower bound, widened down, so later. No obligation may assume these reads are fresh.
 - Wave 5: bind the content audit to the injected `SearchAudit` port and its `SearchRunAudit` implementation, preserving full run traversal and value-bearing record detection.
 
+## H6 FenceBacked evidence for an empty continuation's terminal cut
+
+- status: todo
+- find: HEADS-v1 H6's exact-batch rule names terminal cuts alongside erase, revocation and fork cuts.
+- replace: Erase, revocation and fork receipts anchor on the exact writer batch.
+  At a positive cut backed only by an empty continuation's fence, a terminal receipt instead carries the separately tagged FenceBacked arm with the parked Sealed checkpoint and its signing members' cell-CA certificate chains.
+  The settled head supplies terminality, the parked epoch and the expected cut and chain.
+- obligation: In both `Begin::Resume` and `settle_other`, show that `settle_sealed` keeps the checkpoint read from the parked-seal register, with the same database, epoch, positive cut and chain as the settled decision, before it publishes `Sealed`.
+  Show that `Checkpoint::verify_evidence` under trusted keeper identities requires distinct signing members and a quorum for that exact fenced end.
+  The fence proves the end and confers no writer signature or batch coverage.
+  A positive cut without either arm stays pending with retryable terminal-unsealed.
+- mutation-controls: Accept a foreign or tampered checkpoint, accept a different database, epoch, cut or chain, use a checkpoint taken directly from the ended head in place of the parked register, or publish a positive-cut decision without either arm.
+
+## SEALREC-v1 Terminal receipt replay and fence verification
+
+- status: todo
+- find: The SEALREC-v1 custody rule in P29 clause (5) admits only an inlined exact writer seal for every custody receipt.
+- replace: Preserve that requirement for every writer-signed anchor.
+  Among custody receipts, only the terminal receipt can carry FenceBacked evidence, and only for the certified end of an empty continuation.
+  Erase, revocation and fork receipts can never carry FenceBacked evidence.
+  The terminal receipt carries the Sealed checkpoint and its members' certificate chains so a verifier can check the certified cut offline with the trusted cell CA.
+  The create-only evidence register supplies the same bytes on replay, including after a drop.
+- obligation: Model `TerminalSealed.evidence` as Exact or FenceBacked and keep the writer-batch validator restricted to Exact.
+  Prove that the offline check binds the checkpoint and segment header to the receipt's database and matches the epoch, through and chain against the settled decision.
+  The receipt's cut equals the certified through, and the proof confers no batch coverage.
+- mutation-controls: FenceBacked accepted on a non-terminal receipt, fence evidence admitted by a batch-coverage check, or terminal replay sourcing evidence anew.
+- heads obligation: `ParkedHead.evidence` uses the same FenceBacked checkpoint arm, verified against the observed scope, cut, chain and basis.
+  `verify_parked_exact` must refuse that arm before returning any batch evidence.
+- shell self-test follow-up: In `verification/rtdb/shell_gate.py::test_terminal_recovery_checks_exact_kept_evidence`, replace the retired definite-refusal controls with mutations of `parked.verify(log.db.db, writer_epoch, at, chain, log.verifier.as_ref()).as_ref() == Some(checkpoint)` to `true` and `head.version.0.checked_sub(1) == Some(writer_epoch)` to `true`.
+  Rename the settlement and competing-decider law strings to match `shells/seal-evidence.json`.
+  In the stored-winner mutation replace `Put::Conflict => Ok(terminals.terminal_seal(cell, db).await?.is_some_and(kept_exact)),` with `Put::Conflict => Ok(terminals.terminal_seal(cell, db).await?.as_ref().is_some_and(check)),`.
+  In the inline custody control replace `crate::seal_evidence::verify` with `crate::protocol::seal_evidence::verify`.
+
 ## P22 The terminal register and the disposal witness of a sealed database
 - status: written 4ae8daa1a4
 - files: `rust/crates/directory/src/registers/terminal.rs` (`TerminalRecord::{begin, replay, sealed, refused, dropping, dropped}`), `rust/crates/db/src/log_ended.rs` (`LogEnded::checked`, `EndWitness`), `rust/crates/log/src/terminal.rs` (`TerminalMemo::{encode, decode}`, `recorded`); callers for context: `rust/crates/db/src/terminal.rs` (`seal_terminal`), `rust/crates/directory/src/registers/terminal.rs` (`TerminalRegisters::drop_terminal`).

@@ -529,7 +529,9 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     fixture.roots.0.lock().unwrap().push(FetchedRoot { bytes: root.clone(), db: address, through: Lsn(1), chain: end.chain, basis: basis.clone() });
     let kept = WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) };
     fixture.registers.parked_seals().keep_parked_seal(&Cell::new("cell"), db,
-        &rtdb_store::directory::registers::parked_seal::ParkedSeal { sealed: kept.bytes().unwrap() }).await.unwrap();
+        &rtdb_store::directory::registers::parked_seal::ParkedSeal::Exact {
+            writer_epoch: parked.version.0, sealed: kept.bytes().unwrap(),
+        }).await.unwrap();
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
     fixture.take();
 
@@ -540,30 +542,37 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let Some(Kind::Parked(evidence)) = &heads[0].head else { panic!("expected parked evidence: {heads:?}") };
     assert_eq!(evidence.root, root);
     assert_eq!(RootBasis::decode(&evidence.basis), Some(basis));
-    let exact = evidence.exact.as_ref().unwrap();
+    let Some(proto::parked_head::Evidence::Exact(exact)) = &evidence.evidence else { panic!("expected Exact evidence") };
     assert_eq!(exact.kind, i32::from(proto::SealKind::Exact));
     assert_eq!(decode(exact, None).unwrap(), (kept.genesis, kept.seal));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 }
 
 #[tokio::test]
-async fn heads_refuses_an_empty_fenced_checkpoint_as_unsealable() {
+async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
+    use rtdb_adapter_server::protocol::seal_evidence::{verify_parked_exact, verify_parked_fence};
+
     let fixture = Fixture::new();
     let db = fixture.create("parked", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
-    let hot = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
-    let segment = hot.value.segment().unwrap();
-    fixture.log.seal(&address, hot.version, Next::Park {
-        root: Bytes::from_static(b"empty checkpoint"), through: Lsn(0), chain: chain_base(segment.id), last_masking: Lsn(0),
-    }).await.unwrap();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let at = writer.unwrap().append(Lsn(1), vec![Record::plain(Bytes::copy_from_slice(&9i64.to_be_bytes()))]).await.unwrap().end;
+    let continuation = fixture.log.seal(&address, hot.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let segment = continuation.value.segment().unwrap();
+    let parked = fixture.log.seal(&address, continuation.version, Next::Park {
+        root: Bytes::from_static(b"empty checkpoint"), through: at, chain: chain_base(segment.id), last_masking: Lsn(0),
+    }).await.unwrap().into_head();
     fixture.take();
 
-    let query = query(db, None);
-    let heads = fixture.read(reader(&["parked"]).await, &[query.clone()]).await;
-    assert_eq!(heads[0].head, Some(refused(Reason::CutUnsealable(proto::refusal::CutUnsealable {
-        cut: Some(proto::Cut { database_id: query.database_id, position: 0, time_micros: None }),
-    }))));
+    let heads = fixture.read(reader(&["parked"]).await, &[query(db, None)]).await;
+    let Some(Kind::Parked(head)) = &heads[0].head else { panic!("expected a parked head: {heads:?}") };
+    assert!(matches!(&head.evidence, Some(proto::parked_head::Evidence::FenceBacked(_))));
+    assert_eq!(head.through, at.0);
+    let log = fixture.heads.logs.of(&Pool::new("pool")).unwrap().database(db.0);
+    let checkpoint = verify_parked_fence(&heads[0], log.verifier.as_ref()).unwrap();
+    assert_eq!(Some(&checkpoint), parked.value.checkpoint());
+    assert!(verify_parked_exact(&heads[0]).is_err());
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
 }
 

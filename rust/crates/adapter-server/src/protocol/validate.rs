@@ -601,7 +601,7 @@ pub(super) fn heads(request: &proto::HeadsRequest) -> Result<(), Status> {
 
 pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadEvidence]) -> Result<(), Status> {
     use proto::head_evidence::Head;
-    use crate::protocol::seal_evidence::{decode, verify};
+    use crate::protocol::seal_evidence::{decode, parked_fence, verify_parked_exact};
 
     let invalid = || Status::internal("invalid adapter head evidence");
     if heads.len() != request.databases.len() { return Err(invalid()); }
@@ -629,15 +629,10 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
                 if parked.chain.len() != 32 || parked.through != cut.position || scope.writer_epoch != evidence.version {
                     return Err(invalid());
                 }
-                if let Some(exact) = &parked.exact {
-                    seal_kind(Some(exact), proto::SealKind::Exact)?;
-                    let (genesis, seal) = decode(exact, None).map_err(|_| invalid())?;
-                    let seal = seal.ok_or_else(invalid)?;
-                    let verified = verify(&genesis, &seal).map_err(|_| invalid())?;
-                    if !verified.holds(Lsn(cut.position)) || seal.last.0 != cut.position || seal.chain.as_slice() != parked.chain.as_ref()
-                        || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
-                        || evidence.frame_digest.is_none()
-                    { return Err(invalid()); }
+                match &parked.evidence {
+                    Some(proto::parked_head::Evidence::Exact(_)) => { verify_parked_exact(evidence).map_err(|_| invalid())?; }
+                    Some(proto::parked_head::Evidence::FenceBacked(_)) => { parked_fence(evidence).map_err(|_| invalid())?; }
+                    None => {}
                 }
             }
             _ => return Err(invalid()),
@@ -685,15 +680,23 @@ pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), 
     require(request.database_id != request.successor_database_id, "adapter seal_terminal names the database as its own successor")
 }
 
-/// A seal answers the decision asked for: the same database, successor and digest, at the expected head, with at most
-/// a self-contained exact seal of the batch holding that head.
+/// A seal answers the decision asked for, with Exact or FenceBacked evidence at a positive cut.
 pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
     if sealed.database_id != asked.database_id || sealed.successor_database_id != asked.successor_database_id
         || sealed.capture_digest != asked.capture_digest || sealed.r#final != asked.expected_head
     {
         return Err(Status::internal("adapter seal_terminal answered another decision"));
     }
-    custody_seal(sealed.sealed.as_ref(), sealed.r#final.as_ref().map_or(0, |cut| cut.position))
+    use proto::terminal_sealed::Evidence;
+    let at = sealed.r#final.as_ref().ok_or_else(|| Status::internal("adapter terminal decision has no cut"))?.position;
+    let fence_context = sealed.writer_epoch.is_some() || !sealed.fenced_chain.is_empty();
+    match &sealed.evidence {
+        Some(Evidence::Exact(evidence)) if !fence_context => custody_seal(Some(evidence), at),
+        Some(Evidence::FenceBacked(_)) => crate::protocol::seal_evidence::terminal_fence(sealed).map(|_| ())
+            .map_err(|_| Status::internal("adapter terminal decision has mismatched fence evidence")),
+        None if at == 0 && !fence_context => Ok(()),
+        _ => Err(Status::internal("adapter terminal decision has inconsistent cut evidence")),
+    }
 }
 
 fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Status> {
@@ -939,6 +942,7 @@ mod restore_tests {
 #[cfg(test)]
 mod seal_terminal_tests {
     use super::*;
+    use proto::terminal_sealed::Evidence;
 
     fn request() -> proto::SealTerminalRequest {
         proto::SealTerminalRequest {
@@ -962,13 +966,14 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_seal_answers_only_the_decision_asked_for() {
-        let asked = request();
+        let mut asked = request();
+        asked.expected_head.as_mut().unwrap().position = 0;
         let sealed = proto::TerminalSealed {
             database_id: asked.database_id.clone(),
             successor_database_id: asked.successor_database_id.clone(),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
-            sealed: None,
+            ..Default::default()
         };
         assert!(terminal_sealed(&sealed, &asked).is_ok());
         assert!(terminal_sealed(&proto::TerminalSealed { successor_database_id: vec![3; 16].into(), ..sealed.clone() }, &asked).is_err());
@@ -994,20 +999,21 @@ mod seal_terminal_tests {
             successor_database_id: asked.successor_database_id.clone(),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
-            sealed: Some(exact.clone()),
+            evidence: Some(Evidence::Exact(exact.clone())),
+            ..Default::default()
         };
         assert!(terminal_sealed(&sealed, &asked).is_ok(), "the head at 4 lies inside the batch (2, 5]");
         let (held, alone) = seal_evidence::decode(&exact, None).unwrap();
         let verified = seal_evidence::verify(&held, &alone.unwrap()).unwrap();
         assert!(verified.holds(Lsn(4)) && !verified.holds(Lsn(2)), "the receipt alone proves which batch held the cut");
         let covering = seal_evidence::seal_evidence(&segment, Some(&batch), proto::SealKind::Covering);
-        assert!(terminal_sealed(&proto::TerminalSealed { sealed: Some(covering), ..sealed.clone() }, &asked).is_err());
+        assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(covering)), ..sealed.clone() }, &asked).is_err());
         let mut stripped = exact.clone();
         stripped.genesis = Default::default();
-        assert!(terminal_sealed(&proto::TerminalSealed { sealed: Some(stripped), ..sealed.clone() }, &asked).is_err());
+        assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(stripped)), ..sealed.clone() }, &asked).is_err());
         let earlier = seal(&writer, &segment, 0, 2, chain_base(segment.id()), two, 2);
         let other_batch = seal_evidence::seal_evidence(&segment, Some(&earlier), proto::SealKind::Exact);
-        assert!(terminal_sealed(&proto::TerminalSealed { sealed: Some(other_batch.clone()), ..sealed }, &asked).is_err());
+        assert!(terminal_sealed(&proto::TerminalSealed { evidence: Some(Evidence::Exact(other_batch.clone())), ..sealed }, &asked).is_err());
 
         let parent = asked.database_id.clone();
         let reply = |position: u64, sealed: proto::SealEvidence| proto::Forked {
@@ -1036,11 +1042,91 @@ mod seal_terminal_tests {
             successor_database_id: asked.successor_database_id.clone(),
             r#final: asked.expected_head.clone(),
             capture_digest: asked.capture_digest.clone(),
-            sealed: Some(seal_evidence::seal_evidence(&segment, Some(batch), proto::SealKind::Exact)),
+            evidence: Some(Evidence::Exact(seal_evidence::seal_evidence(&segment, Some(batch), proto::SealKind::Exact))),
+            ..Default::default()
         };
         assert!(terminal_sealed(&reply(&batch), &asked).is_ok());
         batch.signature.0[0] ^= 1;
         assert!(terminal_sealed(&reply(&batch), &asked).is_err());
+    }
+
+    #[test]
+    fn a_terminal_fence_receipt_verifies_offline_and_cannot_anchor_an_erase() {
+        use crate::protocol::seal_evidence::{self, tests::genesis};
+        use logkeeper_contract::{
+            Checkpoint, CheckpointEvidence, ED25519, FenceCertificate, IdentitySignature, IdentityVerifier,
+            KeeperId, Predecessor, SignKind, Signature, SignedFenced, Signer, chain_base, verify_signature,
+        };
+        use prost::Message as _;
+
+        struct TrustedKeepers([[u8; 32]; 2]);
+
+        impl IdentityVerifier for TrustedKeepers {
+            fn verify_identity(&self, keeper: KeeperId, _: u64, kind: SignKind, message: &[u8], signature: &IdentitySignature) -> bool {
+                let key = match keeper.0 {
+                    1 => &self.0[0],
+                    2 => &self.0[1],
+                    _ => return false,
+                };
+                let Ok(bytes) = signature.signature.as_slice().try_into() else { return false };
+                signature.scheme == ED25519 && verify_signature(key, kind, message, &Signature(bytes))
+            }
+        }
+
+        let first = Signer::generate();
+        let second = Signer::generate();
+        let verifier = TrustedKeepers([first.public_key(), second.public_key()]);
+        let mut asked = request();
+        let mut segment = genesis(&Signer::generate(), 5, Predecessor::Empty);
+        segment.db.db = logkeeper_contract::DbId(u128::from_be_bytes(asked.database_id.as_ref().try_into().unwrap()));
+        let at = Lsn(4);
+        let chain = chain_base(segment.id());
+        let reply = |keeper, signer: &Signer| SignedFenced {
+            keeper, accepted: at, chain, at_ms: 100,
+            signature: IdentitySignature {
+                chain: vec![signer.public_key().to_vec()], scheme: ED25519,
+                signature: signer.sign(SignKind::Fenced, &SignedFenced::message(segment.id(), keeper, at, &chain, 100)).0.to_vec(),
+            },
+        };
+        let checkpoint = Checkpoint {
+            db: segment.db.clone(), through: at, chain, root: [0; 32], last_masking: Lsn(0),
+            evidence: CheckpointEvidence::Sealed {
+                genesis: segment.header(), fence_certificate: FenceCertificate { replies: vec![reply(KeeperId(1), &first), reply(KeeperId(2), &second)] },
+            },
+        };
+        let fence = |checkpoint: &Checkpoint| proto::FenceBacked { writer_epoch: 7, checkpoint: checkpoint.bytes().into() };
+        let receipt = proto::TerminalSealed {
+            database_id: asked.database_id.clone(), successor_database_id: asked.successor_database_id.clone(),
+            r#final: asked.expected_head.clone(), capture_digest: asked.capture_digest.clone(),
+            evidence: Some(Evidence::FenceBacked(fence(&checkpoint))), writer_epoch: Some(7), fenced_chain: chain.to_vec().into(),
+        };
+        let receipt = proto::TerminalSealed::decode(receipt.encode_to_vec().as_slice()).unwrap();
+        assert!(terminal_sealed(&receipt, &asked).is_ok());
+        assert_eq!(seal_evidence::verify_terminal_fence(&receipt, &verifier), Ok(checkpoint.clone()));
+        assert!(seal_evidence::verify_terminal_fence(&proto::TerminalSealed { writer_epoch: Some(8), ..receipt.clone() }, &verifier).is_err());
+        assert!(terminal_sealed(&proto::TerminalSealed { evidence: None, ..receipt.clone() }, &asked).is_err());
+        let mut damaged = checkpoint.clone();
+        let CheckpointEvidence::Sealed { fence_certificate, .. } = &mut damaged.evidence else { unreachable!() };
+        fence_certificate.replies[0].signature.signature[0] ^= 1;
+        assert!(seal_evidence::verify_terminal_fence(&proto::TerminalSealed {
+            evidence: Some(Evidence::FenceBacked(fence(&damaged))), ..receipt.clone()
+        }, &verifier).is_err());
+
+        asked.expected_head.as_mut().unwrap().time_micros = Some(10);
+        let erase = |sealed| proto::EraseRecorded {
+            cut: asked.expected_head.clone(), erase_by_micros: 11, inflight_micros: 1,
+            evidence: Some(proto::ReadCutEvidence {
+                anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![1; 32].into() })),
+                sealed,
+            }),
+            ..Default::default()
+        };
+        assert!(erase_recorded(&erase(None), &asked.database_id).is_ok());
+        let disguised = proto::SealEvidence {
+            kind: proto::SealKind::Exact.into(), segment_id: segment.id().0.to_be_bytes().to_vec().into(),
+            genesis: segment.bytes().into(), seal: fence(&checkpoint).encode_to_vec().into(),
+        };
+        assert!(erase_recorded(&erase(Some(disguised)), &asked.database_id).is_err());
     }
 }
 

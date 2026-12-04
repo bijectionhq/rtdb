@@ -4,7 +4,14 @@ use logkeeper_contract::{CheckpointEvidence, Head};
 use rtdb_fold::placed_roots::ColdRoot;
 use rtdb_log::{PoolLog, log_error, scoped_head::HeadObservation};
 use rtdb_store::directory::{Cell, Db, Registers};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, writer_seal::WriterSeal};
+use rtdb_store::directory::registers::parked_seal::ParkedSeal;
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, fence_backed::FenceBacked, writer_seal::WriterSeal};
+
+/// Evidence attached to an observed parked head.
+pub enum ParkedEvidence {
+    Exact(WriterSeal),
+    FenceBacked(FenceBacked),
+}
 
 pub async fn observe(pool: &PoolLog, db: Db) -> Result<HeadObservation> {
     let log = pool.database(db.0);
@@ -20,28 +27,35 @@ pub async fn require_scope(
     admission.require_scope(&pool.database(db.0).db, observed.writer_epoch, asked_epoch)
 }
 
-pub async fn parked_exact(registers: &Registers, cell: &Cell, db: Db, head: &Head) -> Result<Option<WriterSeal>> {
-    let Some(checkpoint) = head.checkpoint() else { return Ok(None); };
-    let through = checkpoint.through;
+pub async fn parked(
+    registers: &Registers, cell: &Cell, pool: &PoolLog, db: Db, observed: &HeadObservation,
+) -> Result<Option<ParkedEvidence>> {
+    let Head::Cold { through, chain, .. } = &observed.head.value else { return Ok(None) };
+    let Some(checkpoint) = observed.head.value.checkpoint() else { return Ok(None) };
     let header = checkpoint.genesis();
-    if through < header.base {
-        return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE,
-            "The fenced segment held no writer batch at its checkpoint cut").with_context("position", through.0.into()));
+    if *through >= header.base && observed.cut.frame_digest.is_some()
+        && let Some(ParkedSeal::Exact { sealed, .. }) = registers.parked_seals().parked_seal(cell, db).await?
+        && let Some(kept) = WriterSeal::decode(&sealed)
+        && &kept.genesis.header() == header && kept.seal.is_some_and(|seal| {
+            seal.holds(*through) && seal.last == *through && seal.chain == *chain
+                && seal.span_valid(header.base) && seal.verifies_batch(header)
+                && match &checkpoint.evidence {
+                    CheckpointEvidence::Committed { batch_seal, .. } => seal.reseals(batch_seal),
+                    CheckpointEvidence::Sealed { .. } => true,
+                }
+        })
+    {
+        return Ok(Some(ParkedEvidence::Exact(kept)));
     }
-    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
-        "The observed checkpoint's exact seal is unavailable");
-    let kept = registers.parked_seals().parked_seal(cell, db).await?.ok_or_else(unavailable)?;
-    let kept = WriterSeal::decode(&kept.sealed).ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
-    let matches_checkpoint = &kept.genesis.header() == header && kept.seal.is_some_and(|seal| {
-        seal.holds(through) && seal.last == through && seal.chain == checkpoint.chain
-            && seal.span_valid(header.base) && seal.verifies_batch(header)
-            && match &checkpoint.evidence {
-                CheckpointEvidence::Committed { batch_seal, .. } => seal.reseals(batch_seal),
-                CheckpointEvidence::Sealed { .. } => true,
-            }
-    });
-    if !matches_checkpoint { return Err(unavailable()); }
-    Ok(Some(kept))
+    if matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. }) {
+        let log = pool.database(db.0);
+        let fenced = FenceBacked { writer_epoch: observed.writer_epoch, checkpoint: checkpoint.bytes() };
+        fenced.verify(log.db.db, observed.writer_epoch, *through, *chain, log.verifier.as_ref())
+            .filter(|checkpoint| checkpoint.db.same_database(&log.db)).ok_or_else(rtdb_log::fence_refused)?;
+        return Ok(Some(ParkedEvidence::FenceBacked(fenced)));
+    }
+    Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/seal-unavailable",
+        "The observed checkpoint's exact seal is unavailable"))
 }
 
 pub(crate) fn cold_root_time(bytes: &[u8]) -> Option<i64> {

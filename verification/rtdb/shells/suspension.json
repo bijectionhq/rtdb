@@ -204,7 +204,7 @@
         "rust/crates/cell/src/lifecycle/terminal/order.rs"
       ],
       "require": {
-        "a terminal seal checks admission after rereading the head": "let\\s+head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*terminal::replayed\\(memo,\\s*expected_end,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(terminal::decision\\(expected_end,\\s*memo\\.encode\\(\\)\\)\\);\\s*match\\s+log\\.heads\\.seal\\(&log\\.db,\\s*head\\.version,\\s*next\\)\\.await"
+        "a terminal seal checks admission after rereading the head": "let\\s+head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*terminal::replayed\\(memo,\\s*expected_end,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(&log\\.db\\)\\?;\\s*if\\s+fence_only\\(\\&head\\.value,\\s+expected_end\\)\\.is_some\\(\\)\\s+\\{\\s+super::super::keep_parked_fence\\(registers,\\s+cell,\\s+log,\\s+\\&head\\)\\.await\\?;\\s+\\}\\s*let\\s+next\\s*=\\s*Next::End\\(terminal::decision\\(expected_end,\\s*memo\\.encode\\(\\)\\)\\);\\s*match\\s+log\\.heads\\.seal\\(&log\\.db,\\s*head\\.version,\\s*next\\)\\.await"
       }
     }
   ]

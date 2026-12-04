@@ -1689,9 +1689,9 @@ async fn a_terminal_seals_database_is_disposed_only_after_its_drop() {
     let successor = forked(&x, "n", "s").await;
     let decision = TerminalDecision { successor, expected: parked_cut(&x, db).await, capture_digest: [5; 32] };
     let (_, answer) = x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
-    assert_eq!(answer, Some(TerminalAnswer::Sealed(decision)));
+    assert!(matches!(&answer, Some(TerminalAnswer::Sealed { decision: sealed, .. }) if *sealed == decision));
     let (_, replayed) = x.lifecycle.seal_terminal("n", decision, true).await.expect("replay");
-    assert_eq!(replayed, Some(TerminalAnswer::Sealed(decision)), "a replay answers the decision that stands");
+    assert_eq!(replayed, answer, "a replay answers the decision that stands");
     assert!(matches!(head(&x.log, db).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()));
 
     let early = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Dispose, db);
@@ -1781,7 +1781,7 @@ impl Forks {
 
         let decision = self.decision(self.exact);
         let (_, sealed) = self.x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
-        assert_eq!(sealed, Some(TerminalAnswer::Sealed(decision)));
+        assert!(matches!(sealed, Some(TerminalAnswer::Sealed { decision: kept, .. }) if kept == decision));
         assert!(matches!(head(&self.x.log, self.parent).await.value, Head::End { cause: EndCause::Terminal { .. }, .. }));
     }
 }
@@ -1834,7 +1834,7 @@ async fn a_terminal_seal_checks_the_expected_time_whether_or_not_a_batch_assigne
         assert_eq!(moved, Some(TerminalAnswer::HeadMoved { position: cut.position, time_micros: cut.time_micros }), "expected {wrong:?}");
     }
     let (_, sealed) = x.lifecycle.seal_terminal("n", decision(cut.time_micros), false).await.expect("seal_terminal");
-    assert_eq!(sealed, Some(TerminalAnswer::Sealed(decision(cut.time_micros))));
+    assert!(matches!(sealed, Some(TerminalAnswer::Sealed { decision: kept, .. }) if kept == decision(cut.time_micros)));
 }
 
 /// An awake database is parked before its seal, so the expected cut is checked against an exact head: a cut it has
@@ -1860,7 +1860,7 @@ async fn a_terminal_seal_of_an_awake_database_parks_it_and_checks_the_exact_head
     assert_eq!(x.lifecycle.wake(parent, false).await.expect("wake"), Outcome::Writing { db: parent });
     let decision = TerminalDecision { successor, expected: cut, capture_digest: [5; 32] };
     let (_, sealed) = x.lifecycle.seal_terminal("n", decision, false).await.expect("seal_terminal");
-    assert_eq!(sealed, Some(TerminalAnswer::Sealed(decision)));
+    assert!(matches!(sealed, Some(TerminalAnswer::Sealed { decision: kept, .. }) if kept == decision));
 }
 
 // -------------------------------------------------------------------------------------------------

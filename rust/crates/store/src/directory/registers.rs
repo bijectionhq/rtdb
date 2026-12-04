@@ -13,11 +13,11 @@
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then CAS; retain an expired fork key |
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | the control plane | create only, before the record; delete once done |
-//! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): the exact seal at the newest parked end, with its genesis | the node that parks it | CAS, before it drops the segment |
+//! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): evidence of the newest parked end | the node that parks it | CAS, before it drops the segment |
 //! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS |
 //! | `quarantine/<cell>/<db>` | [`QuarantineRecord`](quarantine::QuarantineRecord): writer equivocation, its seals and its resolution | the cell's nodes | create-only, then CAS |
 //! | `terminal/<cell>/<db>` | [`TerminalRecord`](terminal::TerminalRecord): a terminal seal decision and its later drop | the node serving the lifecycle operation | CAS |
-//! | `terminal-seal/<cell>/<db>` | [`TerminalSeal`](terminal::TerminalSeal): the exact seal at the terminal decision's cut | the node sealing the database | create-only |
+//! | `terminal-seal/<cell>/<db>` | [`TerminalEvidence`](terminal::TerminalEvidence): evidence of the terminal decision's cut | the node sealing the database | create-only |
 //! | `masking-mark/<domain>/<db>` | [`MaskingMark`](masking_mark::MaskingMark): the acknowledged positions of the erase and revocation ledgers | the database's writer | CAS |
 //!
 //! Layout as SPEC revision 4 (`docs/endgame/SPEC-r4-authority.md` in Logkeeper) §5.1. The pool leads every pool-written
@@ -56,6 +56,7 @@ pub mod parked_seal;
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
 const PROVISIONING_FORMAT: u32 = 2;
+const SEAL_REGISTER_FORMAT: u32 = 2;
 
 /// A database id: one history, never reused. The RTDB id `rtdb_types::log_address::db_ref` addresses Logkeeper by, as text in keys.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -87,6 +88,7 @@ struct Envelope<T> {
     value: T,
 }
 
+#[cfg(test)]
 fn encode<T: Serialize>(value: &T) -> Result<Vec<u8>> {
     encode_at(FORMAT, value)
 }
@@ -95,6 +97,7 @@ fn encode_at<T: Serialize>(format: u32, value: &T) -> Result<Vec<u8>> {
     serde_json::to_vec(&Envelope { format, value }).map_err(|error| Anomaly::fault("rtdb.directory/codec", error.to_string()))
 }
 
+#[cfg(test)]
 fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T> {
     decode_at(FORMAT, bytes)
 }
@@ -120,24 +123,31 @@ fn component(what: &str, value: &str) -> Result<()> {
 }
 
 async fn read<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
+    read_at(store, key, FORMAT).await
+}
+
+async fn read_at<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str, format: u32) -> Result<Option<Tagged<T>>> {
     match store.get(key).await? {
         None => Ok(None),
-        Some((bytes, tag)) => Ok(Some(Tagged { value: decode(&bytes)?, tag })),
+        Some((bytes, tag)) => Ok(Some(Tagged { value: decode_at(format, &bytes)?, tag })),
     }
 }
 
 async fn cas<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
+    cas_at(store, key, observed, value, FORMAT).await
+}
+
+async fn cas_at<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T, format: u32) -> Result<Put> {
     let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
-    store.put(key, encode(value)?, expect).await
+    store.put(key, encode_at(format, value)?, expect).await
 }
 
 async fn read_provisioning<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
-    store.get(key).await?.map(|(bytes, tag)| Ok(Tagged { value: decode_at(PROVISIONING_FORMAT, &bytes)?, tag })).transpose()
+    read_at(store, key, PROVISIONING_FORMAT).await
 }
 
 async fn cas_provisioning<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
-    let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
-    store.put(key, encode_at(PROVISIONING_FORMAT, value)?, expect).await
+    cas_at(store, key, observed, value, PROVISIONING_FORMAT).await
 }
 
 /// Every key under `prefix`, paging through the listing.

@@ -11,15 +11,14 @@
 //! A replay answers the decision only from `Sealed` or `Dropped`, and `NoDecision` from anything else. The drop is a
 //! later lifecycle step of the sealed database: it changes neither the decision nor what a replay answers.
 //!
-//! `terminal-seal/<cell>/<db>` keeps the exact seal of the batch ending at the decision's cut, create-only, written
-//! before the register moves to `Sealed`, so every answer to the decision carries the same one.
+//! `terminal-seal/<cell>/<db>` keeps the decision's evidence, create-only, before the register moves to `Sealed`.
 
 use serde::{Deserialize, Serialize};
 
-use super::{Db, Tagged, cas, component, read};
+use super::{Db, SEAL_REGISTER_FORMAT, Tagged, cas, cas_at, component, read, read_at};
 use crate::directory::Cell;
 use crate::directory::store::{ConditionalStore, Put, Tag};
-use rtdb_types::Result;
+use rtdb_types::{Result, fence_backed::FenceBacked};
 
 /// A position of the database's history and the time of its last batch at or below it: `None` where no batch at or below
 /// it assigned one, as an empty log or a root with no batch of its own reads.
@@ -57,11 +56,13 @@ pub enum TerminalRecord {
     Dropped(TerminalDecision),
 }
 
-/// The value of `terminal-seal/<cell>/<db>`: a writer seal with its segment genesis, as `rtdb_types::writer_seal::WriterSeal::bytes`
-/// encodes them.
+/// The evidence retained for a positive-cut terminal decision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TerminalSeal {
-    pub sealed: Vec<u8>,
+pub enum TerminalEvidence {
+    /// The writer seal and its segment genesis, encoded as `WriterSeal::bytes`.
+    Exact(Vec<u8>),
+    /// The decision's parked epoch and chain, with the checkpoint read from the parked-seal register.
+    FenceBacked { writer_epoch: u64, chain: [u8; 32], parked: FenceBacked },
 }
 
 /// What an ordered request may do against the register as it stands.
@@ -184,19 +185,26 @@ impl TerminalRegisters<'_> {
     }
 
     /// The seal kept for `db`'s decision, if one was.
-    pub async fn terminal_seal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalSeal>> {
-        Ok(read::<TerminalSeal>(self.store, &Self::terminal_seal_key(cell, db)?).await?.map(|kept| kept.value))
+    pub async fn terminal_seal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalEvidence>> {
+        Ok(read_at::<TerminalEvidence>(self.store, &Self::terminal_seal_key(cell, db)?, SEAL_REGISTER_FORMAT).await?.map(|kept| kept.value))
     }
 
     /// Keeps `seal` for `db`'s decision, create-only: a racing decider's kept seal stands.
-    pub async fn keep_terminal_seal(&self, cell: &Cell, db: Db, seal: &TerminalSeal) -> Result<Put> {
-        cas(self.store, &Self::terminal_seal_key(cell, db)?, None, seal).await
+    pub async fn keep_terminal_seal(&self, cell: &Cell, db: Db, seal: &TerminalEvidence) -> Result<Put> {
+        cas_at(self.store, &Self::terminal_seal_key(cell, db)?, None, seal, SEAL_REGISTER_FORMAT).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_old_terminal_seal_format_is_refused() {
+        let old = br#"{"format":1,"value":{"sealed":[1]}}"#;
+        assert_eq!(super::super::decode_at::<TerminalEvidence>(SEAL_REGISTER_FORMAT, old).unwrap_err().code,
+            "rtdb.directory/format-unsupported");
+    }
 
     fn decision(successor: u128) -> TerminalDecision {
         TerminalDecision {

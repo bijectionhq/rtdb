@@ -23,11 +23,13 @@ use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::{Cell, Db, Millis, NodeId, Pool, Put, Registers, Tagged};
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
+use rtdb_store::directory::registers::parked_seal::ParkedSeal;
 use rtdb_store::directory::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::{ScopeRef, WriterAdmission};
 use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_types::writer_seal::WriterSeal;
+use rtdb_types::fence_backed::FenceBacked;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
 use rtdb_types::{lineage::LineageDbId, log_address};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -389,7 +391,10 @@ impl CellLifecycle {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
         };
         // The segment this park leaves behind: the one the `Hot{me}` head names as the park begins.
-        let segment = self.db_log(db).head().await.ok().and_then(|read| decide::parked_segment(&read.value, self.options.me));
+        let log = self.db_log(db);
+        let observed = log.head().await.ok();
+        let segment = observed.as_ref().and_then(|read| decide::parked_segment(&read.value, self.options.me));
+        let parked_epoch = observed.as_ref().and_then(|read| read.version.0.checked_add(1));
         let before = self.read_tail(db, &*writer).await?;
         if let Some(reading) = &before {
             if !self.record_reading(db, reading).await {
@@ -417,8 +422,10 @@ impl CellLifecycle {
                 }),
                 _ => None,
             };
-            if let Some(exact) = kept { self.keep_parked_seal(db, exact).await?; }
-            let kept = kept.is_some();
+            if let Some((exact, epoch)) = kept.zip(parked_epoch) {
+                self.keep_parked_exact(db, epoch, exact).await?;
+            }
+            let kept = kept.is_some() && parked_epoch.is_some();
             Ok((writer.seal_parked().await?, after, settled, kept))
         }.await;
         self.drop_writer(db).await;
@@ -439,7 +446,9 @@ impl CellLifecycle {
         };
         if let Some(segment) = &segment {
             if !kept && let Some(seal) = &at_park {
-                self.keep_parked_seal(db, seal).await?;
+                self.keep_parked_exact(db, head.version.0, seal).await?;
+            } else if !kept {
+                keep_parked_fence(&self.registers, &self.options.cell, &log, &head).await?;
             }
             if recorded {
                 self.drop_parked_segment(segment, &head).await?;
@@ -509,15 +518,10 @@ impl CellLifecycle {
         }
     }
 
-    /// Keeps `seal`, the writer's seal at the end a park recovered with the genesis of the segment the park is about to
-    /// drop, at `parked-seal/<cell>/<db>`. A failed write keeps the segment for the next park or writer.
-    async fn keep_parked_seal(&self, db: Db, seal: &rtdb_types::writer_seal::WriterSeal) -> Result<()> {
+    async fn keep_parked_exact(&self, db: Db, writer_epoch: u64, seal: &WriterSeal) -> Result<()> {
         let sealed = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A parked seal carries no seal"))?;
-        let kept = rtdb_store::directory::registers::parked_seal::ParkedSeal { sealed };
-        match self.registers.parked_seals().keep_parked_seal(&self.options.cell, db, &kept).await? {
-            Put::Applied(_) => Ok(()),
-            Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
-        }
+        let kept = ParkedSeal::Exact { writer_epoch, sealed };
+        keep_parked_seal(&self.registers, &self.options.cell, db, &kept).await
     }
 
     /// The exact seal of the batch holding `at` that `head`, parked or ended, still carries. Its committed checkpoint
@@ -528,8 +532,8 @@ impl CellLifecycle {
     pub(crate) async fn parked_seal_at(&self, db: Db, head: &Head, at: Lsn) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         let Some(checkpoint) = head.checkpoint() else { return Ok(None) };
         let CheckpointEvidence::Committed { genesis: header, batch_seal } = &checkpoint.evidence else { return Ok(None) };
-        if let Some(kept) = self.registers.parked_seals().parked_seal(&self.options.cell, db).await? {
-            let kept = rtdb_types::writer_seal::WriterSeal::decode(&kept.sealed)
+        if let Some(ParkedSeal::Exact { sealed, .. }) = self.registers.parked_seals().parked_seal(&self.options.cell, db).await? {
+            let kept = rtdb_types::writer_seal::WriterSeal::decode(&sealed)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/parked-seal", "A kept parked seal does not decode"))?;
             if kept.seal.is_some_and(|seal| seal.holds(at) && seal.last == checkpoint.through && seal.chain == checkpoint.chain) {
                 return Ok(Some(kept));
@@ -916,5 +920,24 @@ fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_types::wri
             Some(rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
         }
         CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
+    }
+}
+
+/// Keep the checkpoint before a park drops its segment or a terminal decision replaces the parked head.
+async fn keep_parked_fence(registers: &Registers, cell: &Cell, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+    let Head::Cold { through, .. } = &head.value else { return Ok(()) };
+    let Some(checkpoint) = head.value.checkpoint() else { return Ok(()) };
+    if *through == Lsn(0) || !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { genesis, .. } if *through < genesis.base) {
+        return Ok(());
+    }
+    log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
+    let evidence = FenceBacked { writer_epoch: head.version.0, checkpoint: checkpoint.bytes() };
+    keep_parked_seal(registers, cell, Db(log.database()), &ParkedSeal::FenceBacked(evidence)).await
+}
+
+async fn keep_parked_seal(registers: &Registers, cell: &Cell, db: Db, kept: &ParkedSeal) -> Result<()> {
+    match registers.parked_seals().keep_parked_seal(cell, db, kept).await? {
+        Put::Applied(_) => Ok(()),
+        Put::Conflict => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.multi/parked-seal", format!("{db}'s parked seal moved; park again"))),
     }
 }

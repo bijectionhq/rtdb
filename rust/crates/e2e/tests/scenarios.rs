@@ -1898,7 +1898,7 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut() {
     use rtdb_cell::wire::TerminalAnswer;
-    use rtdb_store::directory::registers::terminal::TerminalCut;
+    use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalEvidence};
 
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -1912,8 +1912,10 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
         other => panic!("the fork answered {other:?}"),
     };
     let sealed = seal_terminal(&node, "parked", successor, at).await;
-    assert!(matches!(sealed.terminal, Some(TerminalAnswer::Sealed(_))), "{:?}", sealed.terminal);
-    assert_eq!(exact_seal(sealed.sealed, at.position).last, through, "the batch ending at the parked end");
+    let Some(TerminalAnswer::Sealed { evidence: Some(TerminalEvidence::Exact(sealed)), .. }) = sealed.terminal else {
+        panic!("the parked terminal decision's exact evidence")
+    };
+    assert_eq!(exact_seal(Some(sealed), at.position).last, through, "the batch ending at the parked end");
 
     let awake = node.create("awake").await.unwrap();
     node.put(awake, &[(1, "written")]).await.unwrap();
@@ -1926,8 +1928,10 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
         other => panic!("the fork answered {other:?}"),
     };
     let sealed = seal_terminal(&node, "awake", successor, TerminalCut { position, time_micros }).await;
-    assert!(matches!(sealed.terminal, Some(TerminalAnswer::Sealed(_))), "{:?}", sealed.terminal);
-    assert_eq!(exact_seal(sealed.sealed, position).last.0, position, "the batch ending at the head the request parked");
+    let Some(TerminalAnswer::Sealed { evidence: Some(TerminalEvidence::Exact(sealed)), .. }) = sealed.terminal else {
+        panic!("the awake terminal decision's exact evidence")
+    };
+    assert_eq!(exact_seal(Some(sealed), position).last.0, position, "the batch ending at the head the request parked");
     node.kill().await;
 }
 

@@ -1,7 +1,6 @@
 mod order;
 
 use order::{TerminalMode, TerminalReply};
-use rtdb_types::writer_seal::WriterSeal;
 use rtdb_store::directory::Db;
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRefusal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -34,7 +33,7 @@ impl CellLifecycle {
         if replay {
             let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::ReplayOnly, None)
                 .await?;
-            return Ok((Outcome::Done, Some(self.answer(name, reply).await)));
+            return Ok((Outcome::Done, Some(self.answer(name, db, reply).await?)));
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
         self.require_unsuspended(db).await?;
@@ -65,14 +64,7 @@ impl CellLifecycle {
         let parked_seal = self.parked_seal_at(db, &current.value, current.value.recorded()).await?;
         let reply = order::seal_terminal(&self.registers, &self.options.cell, &self.db_log(db), decision, TerminalMode::Order,
             parked_seal.as_ref()).await?;
-        Ok((Outcome::Done, Some(self.answer(name, reply).await)))
-    }
-
-    /// The exact seal kept for the sealed decision of the database `name` binds ([`order::terminal_seal`]); `None` where
-    /// none was kept, or the name binds no database here.
-    pub async fn terminal_seal(&self, name: &str) -> Result<Option<WriterSeal>> {
-        let Ok((db, _)) = self.bound(name).await? else { return Ok(None) };
-        order::terminal_seal(&self.registers, &self.options.cell, db).await
+        Ok((Outcome::Done, Some(self.answer(name, db, reply).await?)))
     }
 
     /// The successor check of [`Self::seal_terminal`]: `NotForkedAt` unless the lineage manifests record the decision's
@@ -94,9 +86,11 @@ impl CellLifecycle {
     }
 
     /// `reply` on the wire; a moved head carries the time this node reads at its position, when it reads one.
-    async fn answer(&self, name: &str, reply: TerminalReply) -> TerminalAnswer {
-        match reply {
-            TerminalReply::Sealed(decision) => TerminalAnswer::Sealed(decision),
+    async fn answer(&self, name: &str, db: Db, reply: TerminalReply) -> Result<TerminalAnswer> {
+        Ok(match reply {
+            TerminalReply::Sealed(decision) => TerminalAnswer::Sealed {
+                decision, evidence: order::terminal_evidence(&self.registers, &self.options.cell, &self.db_log(db), &decision).await?,
+            },
             TerminalReply::Terminal(decision) => TerminalAnswer::Terminal(decision),
             TerminalReply::Refused(TerminalRefusal::HeadMoved { position }) => {
                 TerminalAnswer::HeadMoved { position, time_micros: self.cut_time(name, position).await.ok().flatten() }
@@ -104,7 +98,7 @@ impl CellLifecycle {
             TerminalReply::Refused(TerminalRefusal::NotForkedAt { fork_cut }) => TerminalAnswer::NotForkedAt { fork_cut },
             TerminalReply::Refused(TerminalRefusal::Gone) => TerminalAnswer::Gone,
             TerminalReply::NoDecision => TerminalAnswer::NoDecision,
-        }
+        })
     }
 }
 

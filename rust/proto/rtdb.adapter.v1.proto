@@ -214,10 +214,9 @@ message Applied {
 //   - SealUnavailable is retryable for a committed frame whose seal is pending.
 //   - No seal holds a segment: a segment is dropped on its own schedule,
 //     whatever a client still holds.
-//   - The keepers' fence certificate in a genesis predecessor shows only
-//     that the history was committed at or before its end: weaker evidence,
-//     for a cut that never got a receipt. RTDB never sends it as a
-//     SealEvidence, and a custody receipt must refuse it.
+//   - A keeper fence certificate proves its exact fenced end.
+//     Parked heads and terminal receipts label it FenceBacked, separate from SealEvidence.
+//     Exact writer-batch checks require the writer's batch signature.
 //
 // Requests choose with seal_evidence, COVERING by default. Erase replies
 // always carry EXACT.
@@ -704,7 +703,7 @@ message EraseReply {
 // any node of the cell for databases of any pool, with no database route.
 // Each database's scope, cut, recorded time and frame digest come from a
 // single observation of its head register. The read never wakes or attaches
-// a database. A parked checkpoint also reads its matching retained seal.
+// a database. A parked checkpoint carries its matching retained Exact seal or its verified FenceBacked evidence.
 // Each database is authorized as a read of it is; one the principal may not
 // read is refused Unauthorized in its own entry, and the others are answered.
 message HeadsRequest {
@@ -818,9 +817,13 @@ message ParkedHead {
   // Sealed evidence is the keepers' fence certificate of the parked segment.
   bytes basis = 4;
   uint64 last_masking = 5;
-  // The retained inline genesis and Exact batch seal at the checkpoint cut.
-  // A checkpoint fenced before its first batch returns CutUnsealable.
-  SealEvidence exact = 6;
+  oneof evidence {
+    // The retained inline genesis and Exact batch seal at the checkpoint cut.
+    SealEvidence exact = 6;
+    // The checkpoint's certified fenced end, with the signing keepers' certificate chains.
+    // It binds scope.writer_epoch and cut, and confers no batch coverage.
+    FenceBacked fence_backed = 7;
+  }
 }
 
 // Retired heads return CutRetired.
@@ -1102,10 +1105,9 @@ message RestoreReply {
 //
 // A drop of the sealed database is a later lifecycle step and does not change
 // the decision: REPLAY_ONLY after the drop answers the same TerminalSealed.
-// Every ordered request publishes a positive-cut decision only after keeping its Exact seal.
+// Every ordered request publishes a positive-cut decision only after keeping its Exact or FenceBacked evidence.
 // At cut zero the log is empty and genesis-only evidence suffices.
 // A recoverable missing seal returns Unavailable, subject to the lifecycle retry limit.
-// A positive cut with only fence evidence for an empty continuation returns TerminalUnsealedFenceOnly.
 // REPLAY_ONLY answers NoDecision while the register stays in Deciding.
 message SealTerminalRequest {
   // The database being sealed.
@@ -1133,10 +1135,28 @@ message TerminalSealed {
   // The database's final cut, equal to expected_head.
   Cut final = 3;
   bytes capture_digest = 4;
-  // The Exact seal of the batch holding final is kept beside the terminal register before publication.
-  // The inlined genesis lets each reply, including a replay after a drop, carry the same self-contained evidence.
-  // At cut zero the log is empty and the batch seal is absent.
-  SealEvidence sealed = 5;
+  // Evidence is kept beside the terminal decision before publication and returned on replay, including after a drop.
+  // At cut zero the log is empty and evidence is absent.
+  oneof evidence {
+    // The writer's Exact seal of the batch holding final, with its inline segment genesis.
+    SealEvidence exact = 5;
+    // The empty continuation's exact fenced end, proved by a keeper quorum.
+    FenceBacked fence_backed = 6;
+  }
+  // The epoch and chain of the parked cut settled by the terminal decision, present for FenceBacked evidence.
+  optional uint64 writer_epoch = 7;
+  bytes fenced_chain = 8;
+}
+
+// An exact fenced end proved by a keeper quorum. It carries no writer signature and confers no batch coverage.
+// Among custody receipts, only TerminalSealed can carry this arm. Erase, revocation and fork receipts use Exact anchors.
+message FenceBacked {
+  // Canonical Logkeeper Checkpoint bytes, with Sealed evidence and the signing members' cell-CA certificate chains.
+  // Verify the checkpoint offline against the trusted cell CA, including its database, cut and chain.
+  // Terminality and the RTDB epoch come from the settled head.
+  bytes checkpoint = 1;
+  // The epoch of the parked checkpoint. For a terminal receipt it equals the decision's writer_epoch.
+  uint64 writer_epoch = 2;
 }
 
 message SealTerminalReply {
@@ -1534,11 +1554,6 @@ message Refusal {
     Suspended suspended = 44;
     // This attempt applied nothing. The database is quarantined after a writer equivocation.
     Empty writer_quarantined = 45;
-    // seal_terminal: a positive cut has only the fence certificate of an empty continuation.
-    // DEFINITE: the caller must not retry this request.
-    // Leave the database parked or in Deciding until Logkeeper supports a successor-signed empty continuation seal.
-    // This refusal is TEMPORARY pending that support (lane lk-empty-seal).
-    Empty terminal_unsealed_fence_only = 46;
     WriterEpochStale writer_epoch_stale = 47;
     CutRetired cut_retired = 48;
     CutUnsealable cut_unsealable = 49;
@@ -1553,6 +1568,8 @@ message Refusal {
   reserved "budget";
   // A database id mismatch is Gone{REBOUND}.
   reserved 19;
+  reserved 46;
+  reserved "terminal_unsealed_fence_only";
   // Present for a refusal durably recorded in Submit history.
   Cut recorded_cut = 25;
 }

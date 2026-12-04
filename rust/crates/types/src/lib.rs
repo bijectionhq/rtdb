@@ -19,7 +19,7 @@ pub mod numeric;
 
 pub use error::{
     Anomaly, AnomalyCategory, AnomalyKind, CUT_RETIRED, CUT_UNSEALABLE, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause, REPLICA_BEHIND,
-    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, SUSPENDED, TERMINAL_UNSEALED, TERMINAL_UNSEALED_FENCE_ONLY, UNKNOWN_TABLE,
+    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, SUSPENDED, TERMINAL_UNSEALED, UNKNOWN_TABLE,
     ADAPTER_FENCED, WRITER_EPOCH_STALE, WRITER_QUARANTINED,
 };
 pub use allocation::AllocationScope;
@@ -133,6 +133,7 @@ pub mod adapter;
 pub mod adapter_erase;
 pub mod tenant_access;
 pub mod log_address;
+pub mod fence_backed;
 pub mod writer_seal;
 pub mod lost_end;
 pub mod terminal_memo;

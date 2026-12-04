@@ -2,11 +2,12 @@
 //! checks it for itself — one seal under its segment's genesis, the path that links two batch ends of one segment, a
 //! roll's link to the segment before it, and the pair of seals that proves the writer equivocated.
 //!
-//! Nothing here trusts RTDB or the keepers: every check is against the writer key the genesis names, and the genesis
-//! against the segment id it digests to.
+//! Writer evidence checks the writer key in the segment genesis and the segment id that genesis digests to.
+//! FenceBacked evidence checks the certified cut under trusted keeper identities.
 
 use bytes::Bytes;
-use logkeeper_contract::{BatchSeal, Digest32, Lsn, Predecessor, SegmentGenesis, SegmentId, chain_base};
+use logkeeper_contract::{BatchSeal, Checkpoint, DbId, Digest32, IdentityVerifier, Lsn, Predecessor, RootBasis, SegmentGenesis, SegmentId, chain_base};
+use rtdb_types::fence_backed::FenceBacked;
 
 use crate::protocol::proto;
 
@@ -22,6 +23,79 @@ pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: p
         seal: Bytes::from(sealed),
         kind: kind.into(),
     }
+}
+
+pub fn fence_backed(evidence: FenceBacked) -> proto::FenceBacked {
+    proto::FenceBacked { writer_epoch: evidence.writer_epoch, checkpoint: Bytes::from(evidence.checkpoint) }
+}
+
+/// Verify a terminal receipt's fenced cut offline with the cell's trusted CA.
+/// The receipt supplies the terminal decision's database, parked epoch, cut and chain.
+pub fn verify_terminal_fence(receipt: &proto::TerminalSealed, verifier: &dyn IdentityVerifier) -> Result<Checkpoint, SealRefused> {
+    let checkpoint = terminal_fence(receipt)?;
+    checkpoint.verify_evidence(verifier).map_err(|_| SealRefused::BadSignature)?;
+    Ok(checkpoint)
+}
+
+pub(super) fn terminal_fence(receipt: &proto::TerminalSealed) -> Result<Checkpoint, SealRefused> {
+    let Some(proto::terminal_sealed::Evidence::FenceBacked(evidence)) = &receipt.evidence else { return Err(SealRefused::Malformed) };
+    let cut = receipt.r#final.as_ref().filter(|cut| cut.database_id == receipt.database_id && cut.position > 0)
+        .ok_or(SealRefused::Malformed)?;
+    let writer_epoch = receipt.writer_epoch.ok_or(SealRefused::Malformed)?;
+    let checkpoint = fence_checkpoint(evidence, &receipt.database_id, writer_epoch, cut.position, &receipt.fenced_chain)?;
+    (checkpoint.through < checkpoint.genesis().base).then_some(checkpoint).ok_or(SealRefused::Malformed)
+}
+
+fn fence_checkpoint(
+    evidence: &proto::FenceBacked, database: &[u8], writer_epoch: u64, through: u64, chain: &[u8],
+) -> Result<Checkpoint, SealRefused> {
+    let database = DbId(u128::from_be_bytes(database.try_into().map_err(|_| SealRefused::Malformed)?));
+    let chain = chain.try_into().map_err(|_| SealRefused::Malformed)?;
+    let evidence = FenceBacked { writer_epoch: evidence.writer_epoch, checkpoint: evidence.checkpoint.to_vec() };
+    evidence.checkpoint_for(database, writer_epoch, Lsn(through), chain).ok_or(SealRefused::Malformed)
+}
+
+/// Verify the signed batch holding the cut of a parked heads answer.
+pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, SealRefused> {
+    let Some(proto::head_evidence::Head::Parked(parked)) = &head.head else { return Err(SealRefused::Malformed) };
+    let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence else { return Err(SealRefused::Malformed) };
+    let cut = head.cut.as_ref().filter(|cut| cut.position == parked.through && cut.database_id == head.database_id)
+        .ok_or(SealRefused::Malformed)?;
+    if exact.kind() != proto::SealKind::Exact || head.frame_digest.as_ref().is_none_or(|digest| digest.len() != 32) {
+        return Err(SealRefused::Malformed);
+    }
+    let (genesis, seal) = decode(exact, None)?;
+    let seal = seal.ok_or(SealRefused::Malformed)?;
+    let verified = verify(&genesis, &seal)?;
+    if !verified.holds(Lsn(cut.position)) || seal.last.0 != cut.position || seal.chain.as_slice() != parked.chain.as_ref()
+        || genesis.db.db.0.to_be_bytes().as_slice() != head.database_id.as_ref()
+    {
+        return Err(SealRefused::Discontinuous);
+    }
+    Ok(verified)
+}
+
+/// Verify the fenced end of a parked heads answer offline with trusted keeper identities.
+pub fn verify_parked_fence(head: &proto::HeadEvidence, verifier: &dyn IdentityVerifier) -> Result<Checkpoint, SealRefused> {
+    let checkpoint = parked_fence(head)?;
+    checkpoint.verify_evidence(verifier).map_err(|_| SealRefused::BadSignature)?;
+    Ok(checkpoint)
+}
+
+pub(super) fn parked_fence(head: &proto::HeadEvidence) -> Result<Checkpoint, SealRefused> {
+    let Some(proto::head_evidence::Head::Parked(parked)) = &head.head else { return Err(SealRefused::Malformed) };
+    let Some(proto::parked_head::Evidence::FenceBacked(evidence)) = &parked.evidence else { return Err(SealRefused::Malformed) };
+    let cut = head.cut.as_ref().filter(|cut| cut.position == parked.through && cut.database_id == head.database_id)
+        .ok_or(SealRefused::Malformed)?;
+    let scope = head.scope.as_ref().and_then(|scope| scope.r#ref.as_ref())
+        .filter(|scope| scope.database_id == head.database_id && scope.writer_epoch == head.version)
+        .ok_or(SealRefused::Malformed)?;
+    let checkpoint = fence_checkpoint(evidence, &head.database_id, scope.writer_epoch, cut.position, &parked.chain)?;
+    let basis = RootBasis::decode(&parked.basis).ok_or(SealRefused::Malformed)?;
+    if basis.checkpoint() != Some(&checkpoint) || !checkpoint.names(&parked.root) {
+        return Err(SealRefused::Malformed);
+    }
+    Ok(checkpoint)
 }
 
 /// Why a client refuses seal evidence.

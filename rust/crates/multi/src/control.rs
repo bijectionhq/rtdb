@@ -479,17 +479,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn terminal_evidence_refusals_select_the_lifecycle_retry_and_adapter_outcomes() {
+    fn missing_terminal_evidence_is_retryable_through_the_lifecycle() {
         use rtdb_adapter_server::protocol::proto::{Empty, refusal::Reason};
-        use rtdb_types::{TERMINAL_UNSEALED, TERMINAL_UNSEALED_FENCE_ONLY};
+        use rtdb_types::TERMINAL_UNSEALED;
 
         let missing = Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED, "");
         assert!(retryable(&missing));
         assert_eq!(lifecycle_api::refusal(&missing), Reason::Unavailable(Empty {}));
 
-        let fence_only = Anomaly::new(AnomalyCategory::Unavailable, TERMINAL_UNSEALED_FENCE_ONLY, "");
-        assert!(!retryable(&fence_only));
-        assert_eq!(lifecycle_api::refusal(&fence_only), Reason::TerminalUnsealedFenceOnly(Empty {}));
     }
 
     #[tokio::test]

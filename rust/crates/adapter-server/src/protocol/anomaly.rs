@@ -2,7 +2,7 @@
 
 use rtdb_types::{
     ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE,
-    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, TERMINAL_UNSEALED_FENCE_ONLY, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED,
+    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED,
 };
 
 use crate::protocol::proto::{
@@ -65,7 +65,6 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         // A refusal relayed by its code alone names no scope.
         SUSPENDED => Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
         WRITER_QUARANTINED => Some(Reason::WriterQuarantined(Empty {})),
-        TERMINAL_UNSEALED_FENCE_ONLY => Some(Reason::TerminalUnsealedFenceOnly(Empty {})),
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),

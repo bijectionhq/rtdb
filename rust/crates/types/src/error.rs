@@ -94,11 +94,8 @@ pub const SUSPENDED: &str = "rtdb/suspended";
 /// A writer equivocated and the database is awaiting operator resolution.
 pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
 
-/// A terminal decision is waiting for its exact seal.
+/// A terminal decision is waiting for evidence of its cut.
 pub const TERMINAL_UNSEALED: &str = "rtdb/terminal-unsealed";
-
-/// A positive terminal cut has only the fence certificate of an empty continuation.
-pub const TERMINAL_UNSEALED_FENCE_ONLY: &str = "rtdb/terminal-unsealed-fence-only";
 
 /// The table is not defined in the database.
 pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";

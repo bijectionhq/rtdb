@@ -581,6 +581,7 @@ The register of formats:
 | 110 | Drop requests and receipts bind to the original writer epoch. Format 109 stores, requests carrying only a database id, and drop records missing the scope field are refused. |
 | 111 | Restore requests and cell acts identify the serving epoch and the exact surviving cut. Format 110 stores and timestamp-only Restore requests and acts are refused. |
 | 112 | The head register stores the recorded cut's batch time and frame digest beside its scope and head. Format 111 head registers are refused. |
+| 113 | Parked-seal and terminal-seal registers use envelope format 2 with typed Exact and FenceBacked evidence. Format 112 stores and format 1 seal registers are refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

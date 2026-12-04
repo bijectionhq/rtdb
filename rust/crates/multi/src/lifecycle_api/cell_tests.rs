@@ -1162,7 +1162,7 @@ impl Acts for TerminalScripted {
         self.acts.lock().unwrap().push(act.clone());
         let acted = Acted {
             outcome: Answered::Done, kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None,
-            bound_at: None, terminal: self.answer, sealed: None, suspension: None, scope: None, fork_time_micros: None,
+            bound_at: None, terminal: self.answer.clone(), sealed: None, suspension: None, scope: None, fork_time_micros: None,
         };
         Box::pin(async move { Ok(acted) })
     }
@@ -1197,7 +1197,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
     };
     let order = seal_terminal_request(db, successor, proto::LifecycleMode::Order);
 
-    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed(decision)));
+    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision, evidence: None }));
     let sealed = api.bind("a").seal_terminal(order.clone()).await.expect("sealed");
     assert_eq!((sealed.r#final, sealed.capture_digest.as_ref()), (order.expected_head.clone(), &[9; 32][..]), "the final cut is the expected head");
     assert_eq!(db_of(&sealed.successor_database_id), successor);
@@ -1221,7 +1221,7 @@ async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_t
         successor_database_id: Bytes::copy_from_slice(other.successor.0.as_bytes()), r#final: order.expected_head.clone(),
     })), "the decision that stands");
 
-    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed(decision)));
+    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed { decision, evidence: None }));
     let short = proto::SealTerminalRequest { capture_digest: Bytes::from(vec![9; 31]), ..order };
     assert!(matches!(api.bind("a").seal_terminal(short).await, Err(Reason::Unsupported(_))), "a malformed decision is refused");
     assert!(acts.acts.lock().unwrap().is_empty(), "and reaches no node");
@@ -1236,7 +1236,7 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
     bound(&registers, db).await;
     let decision = TerminalDecision { successor, expected: TerminalCut { position: 0, time_micros: None }, capture_digest: [9; 32] };
-    let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed(decision)), acts: Default::default() });
+    let acts = Arc::new(TerminalScripted { answer: Some(wire::TerminalAnswer::Sealed { decision, evidence: None }), acts: Default::default() });
     let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options(), crate::process_runtime::process_clock());
     let untimed = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 0, time_micros: None };
     let order = proto::SealTerminalRequest {

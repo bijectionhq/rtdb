@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use rtdb_store::directory::registers::suspension::{Resume, ScopeRef, Suspension};
-use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision};
+use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalEvidence};
 use rtdb_store::directory::{Cell, Db, Millis, Pool};
 use rtdb_store::directory::registers::route::Tier;
 use rtdb_store::directory::registers::{dropped::DropOrigin, named::SurvivingCut};
@@ -174,11 +174,11 @@ pub enum SuspensionRefusal {
 }
 
 /// A terminal seal's answer, as [`Acted::terminal`] carries it to the control process.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "terminal", rename_all = "snake_case", deny_unknown_fields)]
 pub enum TerminalAnswer {
     /// This decision stands.
-    Sealed(TerminalDecision),
+    Sealed { decision: TerminalDecision, evidence: Option<TerminalEvidence> },
     /// Another decision stands.
     Terminal(TerminalDecision),
     /// The head is not the expected cut: it is at `position`, whose recorded time is `time_micros` when this node read
@@ -283,8 +283,7 @@ pub struct Acted {
     /// For a terminal seal that reached its decision, the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalAnswer>,
-    /// For a fork at a position, and a terminal seal that this decision stands for, the exact seal of the batch holding
-    /// its cut with its segment genesis (`rtdb_types::writer_seal::WriterSeal::bytes`), where one was had.
+    /// For a fork at a position, the exact seal of the batch holding its cut with its segment genesis, where kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<Vec<u8>>,
     /// For a suspend or a resume that reached its register, the answer.
@@ -434,11 +433,7 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         Act::UnbindSource { name, retry_key } => plain(lifecycle.unbind_source(&name, retry_key).await?),
         Act::SealTerminal { name, decision, replay } => {
             let (outcome, terminal) = lifecycle.seal_terminal(&name, decision, replay).await?;
-            let sealed = match &terminal {
-                Some(TerminalAnswer::Sealed(_)) => lifecycle.terminal_seal(&name).await?.and_then(|seal| seal.bytes()),
-                _ => None,
-            };
-            Acted { terminal, sealed, ..plain(outcome) }
+            Acted { terminal, ..plain(outcome) }
         }
         Act::Suspend { name, scope, retry_key } => {
             let (outcome, suspension) = lifecycle.suspend(&name, scope, retry_key).await?;
@@ -507,11 +502,12 @@ mod tests {
         assert_eq!(serde_json::from_str::<Act>(&serde_json::to_string(&act).unwrap()).unwrap(), act);
         assert_eq!(act.name(), "n");
         for answer in [
-            TerminalAnswer::Sealed(decision), TerminalAnswer::Terminal(decision), TerminalAnswer::HeadMoved { position: 9, time_micros: None },
+            TerminalAnswer::Sealed { decision, evidence: Some(TerminalEvidence::Exact(vec![4; 8])) },
+            TerminalAnswer::Terminal(decision), TerminalAnswer::HeadMoved { position: 9, time_micros: None },
             TerminalAnswer::NotForkedAt { fork_cut: Some(TerminalCut { position: 3, time_micros: Some(300) }) }, TerminalAnswer::Gone,
             TerminalAnswer::NoDecision,
         ] {
-            let acted = Acted { terminal: Some(answer), sealed: Some(vec![4; 8]), ..Acted {
+            let acted = Acted { terminal: Some(answer), ..Acted {
                 outcome: Answered::Done, kept: None, points: None, restored: None, restore_to: None, cut_time_micros: None, surviving: None,
                 bound_at: None, terminal: None, sealed: None, suspension: None, scope: None, fork_time_micros: None,
             } };
