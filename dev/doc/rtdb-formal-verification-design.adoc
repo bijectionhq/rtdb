@@ -373,11 +373,12 @@ Recovered observations equal the durable history through the correct replay path
 |DUR-1, DUR-2
 
 |A07
-|Produce a four-member compaction group and apply output notifications in different allowed orders.
-Churn an overlapping write or search artefact at the same time.
-|A coherent serving catalog has complete coverage.
-A query pinned to either complete representation agrees with the reference evaluator.
-|COMPACT-1, FTS-1
+|Publish a compaction job with four outputs in one record and replay the record after an interrupted apply.
+Vary which uploads arrive first and interleave an overlapping write or search artefact.
+|One applied catalog exposes the complete replacement of its named inputs.
+A query at the same admissible cut and cap agrees with the reference evaluator through either representation.
+A partial replacement violates `ExactCoverage`. link:../../verification/rtdb/evidence/W5-group-landed.md[Atomic publication control]
+|COMPACT-1, FTS-1, CL-12, CL-16
 
 |A08
 |Admit a reader, start a storage read, replace the generation, and advance collection eligibility.
@@ -1288,9 +1289,9 @@ Re-run the original trace and the affected composed checks.
 |A06 and the native interruption and Azure controls.
 
 |COMPACT-1
-|Expose a nascent sibling as serving output before the group covers its input.
-|A query has a gap or double coverage relative to the reference basis.
-|A07 over the catalog state machine and real group publication.
+|Apply a strict subset of the outputs named by one publication record.
+|The serving representation has a gap or double coverage at the same basis.
+|A07 checks the bounded catalog control and calls for native coverage of the same publication and replay path.
 
 |GC-2
 |Allow a retired cache load to publish at a live pathname or let an obsolete delete target a replacement identity.
