@@ -389,26 +389,10 @@ impl MultiServing {
     }
 
     async fn store_watch(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let mut applied = self.database.lock().await.watch_applied();
-                loop {
-                    applied.mark_seen();
-                    let head = self.current_head().await?;
-                    require_unlabelled_store(&head.meta)?;
-                    let floor = Basis::new(self.database_id, head.meta.store().history_floor());
-                    let through = head.cut().basis;
-                    rtdb_session::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
-                    let touches = rtdb_session::store_touches(&head, &self.storage, &self.memory, watch.after, through).await?;
-                    let result = watch.inspect_page(&touches, floor)?;
-                    if StoreWatch::answers(&result) || self.runtime_now() >= watch.deadline {
-                        return Ok(result);
-                    }
-                    drop(head);
-                    applied.changed(watch.deadline).await?;
-                }
-            }).await.ok_or_else(interrupted)?
-        }).await
+        self.serve(watch.poll_attachment(
+            self.watch_applied(), || self.current_head(), || self.runtime_now(), interrupted,
+            &self.storage, &self.memory, self.database_id, cancellation,
+        )).await
     }
 
     async fn serve<T>(&self, operation: impl Future<Output = Result<T>>) -> Result<T> {

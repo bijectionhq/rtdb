@@ -1,7 +1,15 @@
+use std::{future::Future, sync::Arc};
+
+use rtdb_index::HeadState;
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_log::AppliedWatch;
 use rtdb_index_meta::RestoreMark;
 use rtdb_index_store::{KeyRange, store_watch_window, watch::StoreWatchIndex};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, rtdb_v1::Basis};
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use crate::store_read::{require_store_closure_ready, require_unlabelled_store, store_touches};
 
 pub struct StoreWatch {
     pub ranges: Vec<KeyRange>,
@@ -28,6 +36,34 @@ pub struct StoreTouches {
 }
 
 impl StoreWatch {
+    pub async fn poll_attachment<Head>(
+        &self, applied: impl Future<Output = AppliedWatch>, mut current_head: impl FnMut() -> Head,
+        now: impl Fn() -> Instant, interrupted: impl FnOnce() -> Anomaly,
+        storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, database_id: [u8; 16], cancellation: &CancellationToken,
+    ) -> Result<StoreWatchResult>
+    where
+        Head: Future<Output = Result<HeadState>>,
+    {
+        cancellation.run_until_cancelled(async {
+            let mut applied = applied.await;
+            loop {
+                applied.mark_seen();
+                let head = current_head().await?;
+                require_unlabelled_store(&head.meta)?;
+                let floor = Basis::new(database_id, head.meta.store().history_floor());
+                let through = head.cut().basis;
+                require_store_closure_ready(&head, storage, &self.ranges, self.after).await?;
+                let touches = store_touches(&head, storage, memory, self.after, through).await?;
+                let result = self.inspect_page(&touches, floor)?;
+                if Self::answers(&result) || now() >= self.deadline {
+                    return Ok(result);
+                }
+                drop(head);
+                applied.changed(self.deadline).await?;
+            }
+        }).await.ok_or_else(interrupted)?
+    }
+
     fn inspect(&self, watches: &StoreWatchIndex, floor: Basis, through: Basis) -> Result<StoreWatchResult> {
         if floor.database_id() != through.database_id() {
             return Err(Anomaly::fault("rtdb.store/watch-cut", "The Store watch floor belongs to another database id"));
@@ -54,13 +90,13 @@ impl StoreWatch {
     }
 
     /// The watch over one feed page: what [`StoreWatch::inspect`] finds in it, carrying the page's restore marker.
-    pub fn inspect_page(&self, touches: &StoreTouches, floor: Basis) -> Result<StoreWatchResult> {
+    fn inspect_page(&self, touches: &StoreTouches, floor: Basis) -> Result<StoreWatchResult> {
         let result = self.inspect(&touches.index, floor, touches.through)?;
         Ok(StoreWatchResult { restored: touches.restored, ..result })
     }
 
     /// Whether the watch answers now rather than wait for another applied batch.
-    pub fn answers(result: &StoreWatchResult) -> bool {
+    fn answers(result: &StoreWatchResult) -> bool {
         result.touched.is_some() || result.restored.is_some()
     }
 }

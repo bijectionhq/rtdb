@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): session polls held Store watches` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests`, `cargo test --locked -p rtdb-session --lib store_watch` and `cargo test --locked -p rtdb-node --lib store_watch`.
+
 - `refactor(session): session polls held change feeds` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-node --lib changes`.
 
 - `fix(node): remove the retired quarantine test declaration` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-node --all-features --tests`.
