@@ -16,7 +16,6 @@ kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 [dependencies]
 rtdb-index-reader.workspace = true
 rtdb-index-snapshot.workspace = true
-rtdb-index-artefact.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true

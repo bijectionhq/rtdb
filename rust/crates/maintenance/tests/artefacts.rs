@@ -7,15 +7,15 @@ use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_index::{PartitionState, PartitionValue};
 use rtdb_index::pages::{BoundedCatalog, PageCache};
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index_artefact::DerivedPublisher;
+use rtdb_index::artefact_contracts::DerivedPublisher;
 use rtdb_index_meta::FoldMeta;
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_format::PublishRecord;
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::ArtefactDriver;
-use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};
+use rtdb_index::artefact_contracts::{ArtefactBuilder, SnapshotSource};
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefacts};
-use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
+use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_trie::TrieConfig;
@@ -69,7 +69,7 @@ struct Builder { state: Arc<PartitionState>, built: Mutex<Vec<ArtefactJob>> }
 #[async_trait]
 impl ArtefactBuilder<PartitionValue> for Builder {
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
-    async fn build_derived(&self, job: &ArtefactJob, _: rtdb_index_artefact::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, _: rtdb_index::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
         _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> {
         self.built.lock().unwrap().push(job.clone());
         self.state.add_artefacts(&job.definition.table, job.tries().into_iter().map(|trie| (trie, record(&job.definition.id.encoding))).collect());
@@ -113,7 +113,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
         async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
             Ok(vec![definition("body")])
         }
-        async fn build_derived(&self, _: &ArtefactJob, _: rtdb_index_artefact::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
+        async fn build_derived(&self, _: &ArtefactJob, _: rtdb_index::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
             _: &dyn DerivedPublisher, _: &CancellationToken,
         ) -> Result<Decision> {
             self.started.notify_one();
@@ -238,7 +238,7 @@ struct Deciding(Decision);
 #[async_trait]
 impl ArtefactBuilder<PartitionValue> for Deciding {
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
-    async fn build_derived(&self, _: &ArtefactJob, _: rtdb_index_artefact::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
+    async fn build_derived(&self, _: &ArtefactJob, _: rtdb_index::artefact_contracts::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
         _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> { Ok(self.0.clone()) }
 }
 

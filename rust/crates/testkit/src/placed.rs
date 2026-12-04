@@ -10,7 +10,7 @@ use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::{ByReachability, Collector};
 
 use rtdb_index::PartitionValue;
-use rtdb_index_artefact::ArtefactKind;
+use rtdb_index::artefact_contracts::ArtefactKind;
 use rtdb_fold::table_catalog::Limits;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_keys::keyrings::L_KEY;

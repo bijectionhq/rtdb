@@ -9,10 +9,10 @@ use rtdb_keys::UnitName;
 use rtdb_types::catalog::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{ObjectName, Pos}};
-use rtdb_index_artefact::{DerivedCatalog, DerivedInput, StagedDerived};
+use crate::artefact_contracts::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index_artefact::DerivedPublisher;
+use crate::artefact_contracts::DerivedPublisher;
 use rtdb_index_inventory::{TrieCatalog, TrieObjects};
 
 pub struct TriePublication<'a>(pub &'a TrieCatalog);
@@ -115,7 +115,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use std::path::Path;
 
-    use rtdb_index_artefact::staged_file_sha256;
+    use crate::artefact_contracts::staged_file_sha256;
     use rtdb_store::ObjectRead;
     use parking_lot::Mutex;
     use rtdb_format::PublishRecord;

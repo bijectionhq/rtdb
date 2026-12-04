@@ -34,7 +34,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `unit-store` | 1,131 | keys | opens and publishes sealed units over the object store | keys |
 | `fold` | 2,048 | fold | pure fold decisions | fold |
 | `index` | 2,989 | fold | catalog, fold meta, live index, snapshots | fold |
-| `index-artefact` | 230 | fold | artefact job and staged-file contracts | fold |
+| `index-artefact` | 230 | fold | artefact job and staged-file contracts | index |
 | `index-catalog` | 605 | fold | table definitions, identities and statistics | fold |
 | `index-contract` | 12 | fold | passive index component contracts | fold |
 | `index-footprint` | 297 | fold | erased version and page locators | fold |

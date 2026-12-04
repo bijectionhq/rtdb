@@ -79,7 +79,6 @@ rust/crates/fold/src/table_catalog/**	r-w5-compaction
 rust/crates/fold/src/store_writer.rs	r-w9-retire-docs
 rust/crates/fold/src/writer_fence.rs	r-w9-retire-docs
 rust/crates/index-meta/**	r-w2-fold
-rust/crates/index-artefact/**	r-w5-compaction
 rust/crates/index-live/**	r-w4-query
 rust/crates/index-reader/**	r-w4-query
 rust/crates/index-snapshot/**	r-w4-query

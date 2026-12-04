@@ -10,10 +10,10 @@ use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::Arro
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
 use rtdb_index::{PartitionValue, read::Read};
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index_artefact::DerivedPublisher;
-use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking, staged_reader_sha256};
-use rtdb_index_artefact::ArtefactBuilder;
-use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
+use rtdb_index::artefact_contracts::DerivedPublisher;
+use rtdb_index::artefact_contracts::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking, staged_reader_sha256};
+use rtdb_index::artefact_contracts::ArtefactBuilder;
+use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
@@ -44,7 +44,7 @@ impl SearchArtefacts {
     pub fn with_runtime(runtime: Arc<crate::SearchRuntime>) -> Self { Self { runtime } }
 }
 
-impl rtdb_index_artefact::ArtefactKind<PartitionValue> for SearchArtefacts {
+impl rtdb_index::artefact_contracts::ArtefactKind<PartitionValue> for SearchArtefacts {
     fn name(&self) -> &str { KIND }
     fn enables_event_history(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
     fn builder(&self, database: rtdb_index::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
@@ -158,7 +158,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         }
     }
 
-    async fn maintain_independent(&self, snapshots: &dyn rtdb_index_artefact::SnapshotSource<PartitionValue>, publisher: &dyn rtdb_index_artefact::ArtefactPublisher,
+    async fn maintain_independent(&self, snapshots: &dyn rtdb_index::artefact_contracts::SnapshotSource<PartitionValue>, publisher: &dyn rtdb_index::artefact_contracts::ArtefactPublisher,
         _storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         if self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION {
             let before = snapshots.snapshot();
@@ -242,7 +242,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
 
     async fn wait_for_work(&self) { self.runtime.repairs().reported(&self.database).await }
 
-    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_index_artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_index::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
         let staged = if definition.id.encoding.ends_with("f16w") {
@@ -278,7 +278,7 @@ impl Staged {
 }
 
 impl SearchBuilder {
-    async fn stage(&self, job: &ArtefactJob, source: rtdb_index_artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
+    async fn stage(&self, job: &ArtefactJob, source: rtdb_index::artefact_contracts::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
         let definition = &job.definition;
         let history = definition.id.encoding.ends_with("f16h");
         let format = definition.id.encoding.rsplit_once('f').and_then(|(_, format)| {
@@ -310,7 +310,7 @@ impl SearchBuilder {
         let stager = self.runtime.stager;
         let workdir = stager.directory("rtdb-search-").map_err(fault)?;
         let seal = match (&job.owner, source) {
-            (ArtefactOwner::Trie(trie), rtdb_index_artefact::ArtefactSource::Local { .. })
+            (ArtefactOwner::Trie(trie), rtdb_index::artefact_contracts::ArtefactSource::Local { .. })
                 if format == crate::file::PACKED_FORMAT_VERSION && trie.level() == 0 => {
                     let view = snapshot.snapshot();
                     view.iter_segments(&definition.table).next().cloned()

@@ -5584,7 +5584,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-format",
- "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-meta",
@@ -5603,19 +5602,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "rtdb-index-artefact"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "rtdb-columnar",
- "rtdb-fold",
- "rtdb-format",
- "rtdb-types",
- "sha2 0.10.9",
- "tokio-util",
 ]
 
 [[package]]
@@ -5886,7 +5872,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-meta",
@@ -6007,7 +5992,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-meta",
@@ -6078,7 +6062,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-reader",
@@ -6519,7 +6502,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-meta",
@@ -6633,7 +6615,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-reader",
  "rtdb-query",
  "rtdb-types",
@@ -6760,7 +6741,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-live",
  "rtdb-index-meta",
  "rtdb-index-reader",
@@ -6947,7 +6927,6 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-meta",
  "rtdb-index-reader",
@@ -6985,7 +6964,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
- "rtdb-index-artefact",
  "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-meta",

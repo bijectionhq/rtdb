@@ -35,7 +35,6 @@ MAP = {
     'rtdb-format': ('base', 3, 'file formats: keys, pages, catalog, IPC, envelopes'),
     'rtdb-index-inventory': ('fold', 2, 'resident trie inventory and derived file membership'),
     'rtdb-index-meta': ('fold', 2, 'fold metadata and its sub-folds'),
-    'rtdb-index-artefact': ('fold', 2, 'artefact job and staged-file contracts'),
     'rtdb-index-live': ('fold', 2, 'immutable live row batches, addresses and lineage'),
     'rtdb-index-reader': ('fold', 4, 'Persisted scan sources, file reads, prefetch and retained batch times.'),
     'rtdb-index-snapshot': ('fold', 2, 'snapshot read custody and memo lifetimes'),

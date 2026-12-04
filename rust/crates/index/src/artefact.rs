@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_index_artefact::{ArtefactView, SnapshotSource};
+use crate::artefact_contracts::{ArtefactView, SnapshotSource};
 
 use crate::{PartitionState, PartitionValue};
 

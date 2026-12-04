@@ -830,7 +830,7 @@ impl MultiServing {
     }
 
     pub async fn build_derived(
-        &self, builders: &[Arc<dyn rtdb_index_artefact::ArtefactBuilder<rtdb_index::PartitionValue>>],
+        &self, builders: &[Arc<dyn rtdb_index::artefact_contracts::ArtefactBuilder<rtdb_index::PartitionValue>>],
         cancellation: &CancellationToken,
     ) -> Result<()> {
         if !self.is_writer().await { return Ok(()); }

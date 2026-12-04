@@ -1,6 +1,6 @@
 //! A node's shared search state: what scans and the lane reuse across queries, jobs and databases.
 
-use rtdb_index_artefact::{ArtefactStager, stage_blocking};
+use rtdb_index::artefact_contracts::{ArtefactStager, stage_blocking};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 

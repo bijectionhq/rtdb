@@ -2,7 +2,7 @@
 -- Opt-in approximate nearest-neighbour search over a table's vector column.
 -- Table events and capture follow db.allium and allium/live-index.allium.
 -- Generations are artefacts of kind `vector`: trie-cat.allium records them on trie entries, the database's writer appends them as derived publications (db.allium: WriterPublishesDerived), and gc.allium reclaims them once no retained root names them.
--- See rust/crates/vector, rust/crates/index-artefact/src/build.rs, rust/crates/maintenance/src/artefact.rs and rust/crates/query/src/accelerate.rs.
+-- See rust/crates/vector, rust/crates/index/src/artefact_contracts/build.rs, rust/crates/maintenance/src/artefact.rs and rust/crates/query/src/accelerate.rs.
 
 entity VectorIndexDefinition {
     name: String

@@ -27,3 +27,5 @@ pub mod pages;
 pub mod ledger;
 
 pub mod io;
+
+pub mod artefact_contracts;

@@ -10,10 +10,10 @@ use rtdb_index::PartitionValue;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index_artefact::{StagedDerived, StagingDirectory, stage_blocking};
+use rtdb_index::artefact_contracts::{StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
-use rtdb_index_artefact::{ArtefactPublisher, SnapshotSource};
-use rtdb_index_artefact::ArtefactDefinition;
+use rtdb_index::artefact_contracts::{ArtefactPublisher, SnapshotSource};
+use rtdb_index::artefact_contracts::ArtefactDefinition;
 use rtdb_index::io::download;
 use rtdb_keys::storage::{HeldView, IoRegion};
 use rtdb_types::store::ObjectKey;
@@ -1091,7 +1091,7 @@ mod tests {
     use rtdb_index::pages::{BoundedCatalog, PageCache};
     use rtdb_index::PartitionState;
     use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
-    use rtdb_index_artefact::DerivedPublisher;
+    use rtdb_index::artefact_contracts::DerivedPublisher;
     use rtdb_index_meta::FoldMeta;
     use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
@@ -1434,7 +1434,7 @@ mod tests {
         assert_eq!(builder.unmergeable.lock().len(), 1);
         assert!(published.records.lock().is_empty());
 
-        use rtdb_index_artefact::ArtefactBuilder;
+        use rtdb_index::artefact_contracts::ArtefactBuilder;
         builder.maintain_independent(&published.partition, &published, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
 
         assert!(index.records(&published.partition.value().snapshot()).is_empty());

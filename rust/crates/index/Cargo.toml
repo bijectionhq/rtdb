@@ -20,7 +20,6 @@ logkeeper-contract.workspace = true
 rtdb-log.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-index-live.workspace = true
-rtdb-index-artefact.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true
 rtdb-trie.workspace = true

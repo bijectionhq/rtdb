@@ -31,7 +31,7 @@ use rtdb_keys::storage::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReserva
 use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
-use rtdb_index_artefact::SnapshotSource;
+use rtdb_index::artefact_contracts::SnapshotSource;
 use rtdb_index::io::{create_file, download_sized, open_input, read_input_bytes, read_page, try_reserve_input_read};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};

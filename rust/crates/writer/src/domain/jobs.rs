@@ -20,10 +20,10 @@ use rtdb_index_live::LiveIndex;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_fold::erase_mask::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
-use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};
+use rtdb_index::artefact_contracts::{ArtefactBuilder, SnapshotSource};
 use rtdb_index::artefact::ArtefactDatabase;
 use rtdb_maintenance::{available_artefact_jobs, retired_artefacts};
-use rtdb_index_artefact::ArtefactSource;
+use rtdb_index::artefact_contracts::ArtefactSource;
 use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_trie::TrieConfig;
@@ -55,7 +55,7 @@ impl SnapshotSource<PartitionValue> for AtRoot {
 struct Captured { record: Mutex<Option<PublishRecord>>, stop: CancellationToken }
 
 #[async_trait::async_trait]
-impl rtdb_index_artefact::DerivedPublisher for Captured {
+impl rtdb_index::artefact_contracts::DerivedPublisher for Captured {
     async fn publish_derived(&self, record: PublishRecord) -> Result<Decision> {
         let mut captured = self.record.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if captured.is_some() {

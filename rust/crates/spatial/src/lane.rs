@@ -6,11 +6,11 @@ use rtdb_format::{data::EventBatch, ipc::ArrowFileWriter, log::proto::ArtefactRe
 use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index_artefact::DerivedPublisher;
-use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
-use rtdb_index_artefact::{ArtefactBuilder, ArtefactKind};
+use rtdb_index::artefact_contracts::DerivedPublisher;
+use rtdb_index::artefact_contracts::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
+use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_index::artefact::ArtefactDatabase;
-use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -188,7 +188,7 @@ impl Builder {
                 |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(writer, schema, limit, memory),
                 &cancel,
             )?;
-            Ok((size, root, rtdb_index_artefact::staged_reader_sha256(&mut stager.open(&bundle).map_err(fault)?)?))
+            Ok((size, root, rtdb_index::artefact_contracts::staged_reader_sha256(&mut stager.open(&bundle).map_err(fault)?)?))
         })
         .await
         .map_err(fault)??;

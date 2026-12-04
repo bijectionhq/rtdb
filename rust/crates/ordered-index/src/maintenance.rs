@@ -16,8 +16,8 @@ use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_index::PartitionValue;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index_artefact::DerivedPublisher;
-use rtdb_index_artefact::StagedDerived;
+use rtdb_index::artefact_contracts::DerivedPublisher;
+use rtdb_index::artefact_contracts::StagedDerived;
 use rtdb_index::io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
@@ -216,8 +216,8 @@ impl OrderedIndexMaintenance {
         }
         let live = live_tries(catalog, &definition.table);
         if let Err(refusal) = admit_rebuild(&live, &self.memory) {
-            rtdb_index_artefact::refusals::record_ordered_index_rebuild_refused();
-            tracing::warn!(metric = rtdb_index_artefact::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
+            rtdb_index::artefact_contracts::refusals::record_ordered_index_rebuild_refused();
+            tracing::warn!(metric = rtdb_index::artefact_contracts::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
                 table = %definition.table.schema_and_table(), index = %definition.name, bytes = refusal.bytes, budget = refusal.budget,
                 "Ordered index rebuild refused: its table's live data exceeds the rebuild budget, so the table is read without the index");
             return Ok(());
@@ -258,7 +258,7 @@ impl OrderedIndexMaintenance {
         let directory = tempfile::tempdir().map_err(format_error)?;
         let path = directory.path().join("ordered-index.pack");
         let length = tree.pages.write_pack(&path, &manifest)?;
-        let sha256 = rtdb_index_artefact::staged_file_sha256(&path)?;
+        let sha256 = rtdb_index::artefact_contracts::staged_file_sha256(&path)?;
         let record = pack::record(definition, span, length)?;
         let catalog = value.trie_catalog();
         let anchors = newest_live(catalog, &definition.table);

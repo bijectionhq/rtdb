@@ -7,11 +7,11 @@ use rtdb_format::{data::EventBatch, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
 use rtdb_index::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
-use rtdb_index_artefact::DerivedPublisher;
-use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
-use rtdb_index_artefact::{ArtefactBuilder, ArtefactKind};
+use rtdb_index::artefact_contracts::DerivedPublisher;
+use rtdb_index::artefact_contracts::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
+use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactKind};
 use rtdb_index::artefact::ArtefactDatabase;
-use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -108,7 +108,7 @@ impl Builder {
         let (written, sha256) = stage_blocking(stager, move || {
             let writer = stager.create(&target).map_err(fault)?;
             let written = write_generation(source, &definition, &memory, &cancel, writer)?;
-            Ok::<_, Anomaly>((written, rtdb_index_artefact::staged_reader_sha256(&mut stager.open(&target).map_err(fault)?)?))
+            Ok::<_, Anomaly>((written, rtdb_index::artefact_contracts::staged_reader_sha256(&mut stager.open(&target).map_err(fault)?)?))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }
         Ok(Staged {

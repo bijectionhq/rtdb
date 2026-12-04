@@ -11,7 +11,6 @@ rtdb-index-reader.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-keys.workspace = true
 rtdb-index-inventory.workspace = true
-rtdb-index-artefact.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-fold.workspace = true
 rtdb-query-scan.workspace = true

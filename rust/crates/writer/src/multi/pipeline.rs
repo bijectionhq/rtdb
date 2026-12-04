@@ -18,7 +18,7 @@ use rtdb_tx::transact::{
     Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
 use rtdb_index::{PartitionValue, head::HeadState};
-use rtdb_index_artefact::{ArtefactBuilder, ArtefactSource};
+use rtdb_index::artefact_contracts::{ArtefactBuilder, ArtefactSource};
 use rtdb_index::store::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
@@ -473,7 +473,7 @@ pub struct PlannedPublisher<'a> {
 }
 
 #[async_trait::async_trait]
-impl rtdb_index_artefact::DerivedPublisher for PlannedPublisher<'_> {
+impl rtdb_index::artefact_contracts::DerivedPublisher for PlannedPublisher<'_> {
     async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
         self.pipeline.publish_job(record, self.planned.clone()).await
     }

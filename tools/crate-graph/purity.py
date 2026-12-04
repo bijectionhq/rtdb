@@ -38,7 +38,7 @@ PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-types', 'rtdb-text', 'r
 # The kernel crates of the log, store, keys, fold, writer, erasure and cell bands that are not in PURE (whose clock
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's
 # clock for retries and backoff, and are not here.
-KERNEL = ['rtdb-keys', 'rtdb-store', 'rtdb-logkeeper', 'rtdb-index', 'rtdb-index-snapshot', 'rtdb-index-live', 'rtdb-index-artefact', 'rtdb-index-meta', 'rtdb-index-mask',
+KERNEL = ['rtdb-keys', 'rtdb-store', 'rtdb-logkeeper', 'rtdb-index', 'rtdb-index-snapshot', 'rtdb-index-live', 'rtdb-index-meta', 'rtdb-index-mask',
           'rtdb-ordered-index', 'rtdb-maintenance', 'rtdb-tx', 'rtdb-writer', 'rtdb-log', 'rtdb-reclaim', 'rtdb-erasure', 'rtdb-host', 'rtdb-cell', 'rtdb-edge']
 INJECTED = {
     'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-flight-sql', 'rtdb-pgwire', 'rtdb-host',

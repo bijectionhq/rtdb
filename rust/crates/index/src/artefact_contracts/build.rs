@@ -7,7 +7,7 @@ use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion};
 use tokio_util::sync::CancellationToken;
 
-use crate::{ArtefactDefinition, ArtefactJob, ArtefactSource, DerivedPublisher};
+use crate::artefact_contracts::{ArtefactDefinition, ArtefactJob, ArtefactSource, DerivedPublisher};
 
 pub trait ArtefactView: Send + Sync + 'static {
     type Read: Send + 'static;
