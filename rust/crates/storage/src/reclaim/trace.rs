@@ -1,7 +1,8 @@
 use rtdb_reclaim::{
-    Cuts, DisposalImage, Epoch, Grant, DatabaseId, LocalId, Name, Position, Settled,
-    SourcePosition, Src, erase::TerminalReadback,
+    Cuts, Epoch, Grant, DatabaseId, LocalId, Name, Position, Settled, SourcePosition, Src,
 };
+#[cfg(test)]
+use rtdb_reclaim::{DisposalImage, erase::TerminalReadback};
 use rtdb_metrics::dst_trace;
 use rtdb_types::{
     Result,
@@ -15,12 +16,14 @@ pub(super) enum CasChange {
         session: DatabaseId,
         transition: SessionTransition,
     },
+    #[cfg(test)]
     TerminalArm {
         terminal: TerminalReadback,
         attempt: u64,
         deadline_micros: i64,
         acknowledged: bool,
     },
+    #[cfg(test)]
     TerminalDisposal {
         marker: DisposalImage,
         applied_at_micros: i64,
@@ -77,13 +80,16 @@ impl CasChange {
         match self {
             Self::Other(label) => label,
             Self::Session { transition, .. } => transition.label(),
+            #[cfg(test)]
             Self::TerminalArm { .. } => "erasure_disposal_arm",
+            #[cfg(test)]
             Self::TerminalDisposal { .. } => "erasure_dispose",
             Self::TrimReplica(_) => "trim_replica",
             Self::TrimSource { .. } => "trim_source",
         }
     }
 
+    #[cfg(test)]
     fn terminal_fields(&self, expected_revision: u64) -> Option<Value> {
         match self {
             Self::TerminalArm {
@@ -114,10 +120,9 @@ impl CasChange {
 
     fn trim_fields(&self) -> Option<Value> {
         match self {
-            Self::Other(_)
-            | Self::Session { .. }
-            | Self::TerminalArm { .. }
-            | Self::TerminalDisposal { .. } => None,
+            Self::Other(_) | Self::Session { .. } => None,
+            #[cfg(test)]
+            Self::TerminalArm { .. } | Self::TerminalDisposal { .. } => None,
             Self::TrimReplica(through) => Some(json!({"replica": {"through": through}})),
             Self::TrimSource { source, through } => {
                 let identity = match source {
@@ -154,6 +159,7 @@ pub(super) fn observe_cas(
     });
 }
 
+#[cfg(test)]
 fn terminal_identity(terminal: &TerminalReadback) -> Value {
     json!({
         "database_id": database_id(terminal.database_id),
@@ -204,6 +210,7 @@ fn cas_fields(
                 })).collect::<Vec<_>>(),
             });
         }
+        #[cfg(test)]
         if let Some(fields) = context.change.terminal_fields(expected) {
             event["terminal"] = fields;
         }

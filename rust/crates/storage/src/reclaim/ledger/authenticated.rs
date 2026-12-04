@@ -346,6 +346,7 @@ impl ReclamationSnapshot {
         self.storage.revision()
     }
 
+    #[cfg(test)]
     /// Prepares the subrecord from this snapshot before submitting the CAS.
     /// A birth and its prepared image must name the same generation.
     /// The preparation only computes bytes. Provider effects follow confirmed publication.
@@ -359,6 +360,7 @@ impl ReclamationSnapshot {
             .await
     }
 
+    #[cfg(test)]
     /// Commits erasure state with an observation checked against the prepared subrecord.
     pub(in crate::reclaim) async fn commit_erasure_change(
         mut self,
