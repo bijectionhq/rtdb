@@ -237,7 +237,7 @@ fn fork_basis(head: &Head) -> (Checkpoint, Lsn) {
 }
 
 #[tokio::test]
-async fn a_re_root_whose_basis_names_another_previous_root_or_other_leaves_is_refused_at_open() {
+async fn a_re_root_naming_another_previous_root_is_refused_at_adopt_and_one_naming_other_leaves_at_open() {
     let cell = Cell::new();
     let log = MemoryLog::default();
     let (handle, cold) = born(&cell, &log).await;
@@ -253,27 +253,28 @@ async fn a_re_root_whose_basis_names_another_previous_root_or_other_leaves_is_re
         panic!("a cold restore re-roots the parked root")
     };
 
-    // The register's compare-and-set never inspects what it installs, so another log holds the same root on a basis
-    // that only Logkeeper's own check admits.
-    let forged = [
-        ((Checkpoint { root: [9; 32], ..(*prev).clone() }, leaves.clone()), crate::multi::seat::REROOT_ROOT),
-        (((*prev).clone(), vec![[7; 32]]), crate::multi::seat::REROOT_LEAVES),
-    ];
-    for ((prev, leaves), code) in forged {
-        let other = MemoryLog::default();
-        let other = other.as_writer(KEY);
-        let chain = chain_fold_leaves(prev.chain, &leaves);
-        let adopted = other.adopt(db(), root.clone(), through, chain, RootBasis::Reroot { prev: Box::new(prev), leaves }, last_masking, HeadVersion(0))
-            .await.unwrap();
-        let won = other.seal(db(), adopted.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
-        let segment = won.head.segment().expect("the wake installs a Hot head");
-        let mut database = residence(&cell).await;
-        let refused = database.open_writer(Won {
-            log: Arc::new(other.clone()), db: db(), version: won.version, segment,
-            root: ColdImage::of_cold_head(&adopted.head).unwrap(), tail: Vec::new(),
-        }).await.unwrap_err();
-        assert_eq!(refused.code, code);
-    }
+    let other = log.sharing_identities().as_writer(KEY);
+    other.set_root_fetch(cell.storage.parent_roots());
+    let forged = Checkpoint { root: [9; 32], ..(*prev).clone() };
+    let chain = chain_fold_leaves(forged.chain, &leaves);
+    let reroot = RootBasis::Reroot { prev: Box::new(forged), leaves: leaves.clone() };
+    assert!(other.adopt(db(), root.clone(), through, chain, reroot, last_masking, HeadVersion(0)).await.is_err(),
+        "Logkeeper fetches the root a re-root's prev names, so a prev naming another root is refused at adopt");
+
+    // Logkeeper checks only that the leaves fold the previous chain onto the new one, so another log holds the same
+    // root on leaves its fold does not carry.
+    let leaves = vec![[7; 32]];
+    let chain = chain_fold_leaves(prev.chain, &leaves);
+    let adopted = other.adopt(db(), root.clone(), through, chain, RootBasis::Reroot { prev, leaves }, last_masking, HeadVersion(0))
+        .await.unwrap();
+    let won = other.seal(db(), adopted.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
+    let segment = won.head.segment().expect("the wake installs a Hot head");
+    let mut database = residence(&cell).await;
+    let refused = database.open_writer(Won {
+        log: Arc::new(other.clone()), db: db(), version: won.version, segment,
+        root: ColdImage::of_cold_head(&adopted.head).unwrap(), tail: Vec::new(),
+    }).await.unwrap_err();
+    assert_eq!(refused.code, crate::multi::seat::REROOT_LEAVES);
 }
 
 #[tokio::test]

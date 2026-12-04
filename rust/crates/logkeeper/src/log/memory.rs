@@ -259,6 +259,12 @@ impl MemoryLog {
         MemoryLogHandle { log: self.clone(), key }
     }
 
+    /// A second register, empty, whose keepers share this one's identities: it admits a basis this one's keepers
+    /// signed, as another register under the same cell CA would.
+    pub fn sharing_identities(&self) -> Self {
+        Self { state: Arc::default(), identities: Arc::clone(&self.identities) }
+    }
+
     /// The verifier of these keepers' identities, which every handle checks bases under; a test forges a reply with
     /// [`TestIdentities::untrusted`].
     pub fn identities(&self) -> Arc<TestIdentities> {
