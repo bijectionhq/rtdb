@@ -67,3 +67,10 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: for any upstream sequence and any interleaving of crash, park, roll, move, failover, fork and restore, every upstream row at or above a binding's start cursor commits at most once, and every row an upstream acknowledgement covered commits exactly once; a record commits a batch's rows and its `AdvanceSource` together or neither; the folded cursor never moves backwards except by a rebind; a batch read under a replaced binding commits nothing; only the binding's owner advances its cursor, so a fork child ingests nothing until bound; a restore stops ingest until a rebind; and a replay below any erase's recorded cursor, whether after a restore or a rebind at an explicit cursor, commits no row that erase matched and drops no row it did not.
 - maps-to: `dev/doc/multi-external-sources.md` "Exactly-once argument" and "Replay over an erase"; `allium/rtdb-multi.allium` `IngestCommitsRowsAndCursorTogether`, `SourceRunsOnlyOnItsOwnersWriter`
 - mutation-controls: `admits` with `>` in place of `>=`; `advanced_by` that takes `end` instead of the maximum; an ingest key without `bound_at`; `advance_source` without the `bound_at` check; acknowledging upstream before the append returns; a replay filter skipped when the rebind names an explicit cursor — each must fail.
+
+## P10 Read admission shell after the native transfer deletion
+- status: todo
+- files: `verification/rtdb/shells/view-cache.json` ("read admission selects the cut and checks erasure on the same head"), `MultiServing::admit_read` in `rust/crates/node/src/multi_serving.rs` (w5-custody D5)
+- obligation: read admission resolves the cut and checks erasure masking on the same head it returns; the shell regex was re-pointed only to drop the deleted `require_local_custody` gate, and it still names `require_erasures_rewritten` where the code calls `require_erasures_masked`, so re-bind it to the code.
+- maps-to: `dev/doc/db.allium` read admission
+- mutation-controls: resolve the cut on one head and check erasure on another; skip the erasure check.

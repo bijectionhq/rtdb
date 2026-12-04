@@ -292,7 +292,6 @@ impl MultiFollower {
 }
 
 fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
-    meta.require_local_custody()?;
     if meta.has_custody_groups() || meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }
@@ -547,7 +546,6 @@ impl MultiServing {
 
     /// The gates of an unscoped read, whichever path produced `head`.
     async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
-        head.meta.require_local_custody()?;
         let selected = cut::resolve(head, &self.storage, source.at).await?;
         cut::require_erasures_masked(head, selected, &source.reads).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_vault()) })
@@ -605,9 +603,7 @@ impl MultiServing {
     async fn custody_head(&self, cancellation: &CancellationToken) -> Result<HeadState> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
-                head.meta.require_local_custody()?;
-                Ok(head)
+                self.current_head().await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -851,7 +847,6 @@ impl ServingDriver for MultiServing {
             let started = std::time::Instant::now();
             if !groups.is_empty() {
                 let head = self.current_head().await?;
-                head.meta.require_local_custody()?;
                 crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
@@ -887,7 +882,6 @@ impl ServingDriver for MultiServing {
                     loop {
                         applied.mark_seen();
                         let head = self.current_head().await?;
-                        head.meta.require_local_custody()?;
                         let mut page = change_page(self.change_source(&head), &request).await?;
                         if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
                             scan.open_changes(&mut page).await?;
@@ -943,7 +937,6 @@ impl Workload for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                head.meta.require_local_custody()?;
                 if head.meta.has_visibility_history() || cut.basis.database_id() != self.database_id {
                     return Err(workload::denied());
                 }
@@ -977,7 +970,6 @@ impl Workload for MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 let meta = &head.meta;
-                meta.require_local_custody()?;
                 if meta.has_visibility_history() || cut.database_id() != self.database_id
                     || meta.has_custody_groups() && (request.tables.is_empty()
                         || request.tables.iter().any(|table| meta.has_custody_relation(table, &head.snapshot.addresses())))
@@ -1011,7 +1003,6 @@ impl Adapter for MultiServing {
             let view = PlaintextView::new(Arc::clone(&self.memory));
             let rows = cancellation.run_until_cancelled(view.reading(async {
                 let head = Arc::new(self.current_head().await?);
-                head.meta.require_local_custody()?;
                 let held = HeldView::catalog_at(
                     self.storage.object_store().as_ref(), head.clone(),
                     head.snapshot.catalog_cut(), head.snapshot.catalog_checkpoint(),
@@ -1035,7 +1026,6 @@ impl Adapter for MultiServing {
     ) -> Result<crate::serving::AdapterChanges> {
         self.serve(async {
             let head = self.current_head().await?;
-            head.meta.require_local_custody()?;
             crate::serving::adapter_changes::changes(&head, &self.storage, &request).await
         }).await
     }
@@ -1229,7 +1219,6 @@ impl Custody for MultiServing {
                 let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
                 for &group in groups { vault.check_readable(group).await?; }
-                head.meta.require_local_custody()?;
                 crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&crate::SystemClock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1271,7 +1260,6 @@ impl RowVisibility for MultiServing {
                 loop {
                     applied.mark_seen();
                     let head = self.current_head().await?;
-                    head.meta.require_local_custody()?;
                     match scope.query(&head, &self.storage, &self.memory, source.clone(), now).await {
                         Ok((mut view, raw)) => {
                             if track {
@@ -1313,7 +1301,6 @@ impl RowVisibility for MultiServing {
                 loop {
                     applied.mark_seen();
                     let head = self.current_head().await?;
-                    head.meta.require_local_custody()?;
                     let mut page = scope.changes(self.change_source(&head), &request).await?;
                     if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
                         scan.open_changes(&mut page).await?;
@@ -1333,9 +1320,6 @@ impl RowVisibility for MultiServing {
 fn require_ordinary_request(request: &Transact) -> Result<()> {
     if request.contains_response_release() {
         return Err(crate::serving::custody_release::release_unavailable());
-    }
-    if request.contains_native_custody_transfer() {
-        return Err(Anomaly::unsupported("rtdb/native-checkpoint-command", "Native checkpoint custody commands require the installed custody provider"));
     }
     Ok(())
 }

@@ -276,7 +276,6 @@ pub(super) fn authenticate_native_coverage(
     {
         return Ok(None);
     }
-    index.meta().require_local_custody()?;
     let view = index.store_at(Basis::new(original, observed_at))?;
     let closure = close.position();
     let custody = first_custody.as_ref().unwrap_or(&close);
@@ -358,7 +357,6 @@ fn original_entry(entry: &StoreEntry, position: OrderedPosition, cut: Basis) -> 
 
 impl PreparedScan {
     pub(in crate::transact) fn take(index: &View<'_>, route: ClosureRoute) -> Result<Option<Self>> {
-        index.meta().require_local_custody()?;
         let predecessor = index.cut;
         let view = index.store_at(predecessor.basis)?;
         let progress_key = route.scan_key(SCAN_PROGRESS);
@@ -492,7 +490,6 @@ impl PreparedScan {
         -> Result<(ResolvedTransact, Cut)>
     {
         let format = CANONICAL;
-        index.meta().require_local_custody()?;
         let predecessor = self.predecessor;
         if index.cut != predecessor || position <= predecessor.basis.position() {
             return Err(invalid());

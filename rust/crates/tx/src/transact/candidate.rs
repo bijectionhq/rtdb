@@ -243,14 +243,6 @@ impl<'a> Candidate<'a> {
                     self.require_unrestricted()?;
                     self.push_meta(FoldMetaEffect::AdvanceSource { bound_at: *bound_at, end: end.clone() })?;
                 }
-                Op::NativeCustodyTransfer { custody, destination } => {
-                    self.require_unrestricted()?;
-                    self.push_meta(FoldMetaEffect::NativeCustodyTransfer { custody: custody.clone(), destination: *destination })?;
-                }
-                Op::NativeDependentCustody(order) => {
-                    self.require_unrestricted()?;
-                    self.push_meta(FoldMetaEffect::NativeDependentCustody(order.clone()))?;
-                }
             }
         }
         self.fold_tallies()

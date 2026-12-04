@@ -63,7 +63,6 @@ pub(super) fn resolve_store(
         {
             return Err(store_append_shape());
         }
-        meta.require_local_custody()?;
         Some(address_close::presence_fold::Fold::open(&append.writes[0])?)
     } else { None };
     let epoch_backfill = if address_close::backfill::requested(append) {
@@ -73,7 +72,6 @@ pub(super) fn resolve_store(
         {
             return Err(store_append_shape());
         }
-        meta.require_local_custody()?;
         Some(address_close::backfill::Backfill::open(append)?)
     } else { None };
     let custody_observation = address_close::scan::has_custody_observation(append);
@@ -403,7 +401,6 @@ pub(super) fn resolve_store(
             }
             if !epoch_presence_writes.is_empty() {
                 if !generation_writer { return Err(store_append_shape()); }
-                meta.require_local_custody()?;
                 let event_owners = address_close::marker::retire_event_owners(store, &stamped, &epoch_presence_writes)?;
                 epoch_presence_writes.extend(event_owners);
             }

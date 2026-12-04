@@ -7,7 +7,7 @@ type Map<K, V> = imbl::OrdMap<K, V>;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LogicalType, Result, StructFields, TableRef, Timestamp, Value,
     kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
-    rtdb_v1::{Basis, NativeCheckpointCustody, NativeDependentCustodyOrder},
+    rtdb_v1::Basis,
 };
 use prost::Message;
 use rtdb_format::database::proto::DatabaseConfig;
@@ -17,7 +17,6 @@ mod addresses;
 mod custody;
 mod custody_placement;
 mod custody_release;
-mod custody_transfer;
 mod erasure;
 mod fork_child;
 mod fork_pins;
@@ -305,7 +304,6 @@ pub struct FoldMetaLimits {
     pub custody_groups: usize,
     pub custody_placements: usize,
     pub custody_releases_per_group: usize,
-    pub custody_transfers: usize,
     pub scoped_holds: usize,
     pub store_holds: usize,
     pub store_writer_transitions: usize,
@@ -318,7 +316,7 @@ impl Default for FoldMetaLimits {
     fn default() -> Self {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
-            custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_holds: 256, store_writer_transitions: 1024,
+            custody_releases_per_group: 4096, scoped_holds: 256, store_holds: 256, store_writer_transitions: 1024,
             attached_databases: 1024, fork_pins: 1024, pins: 64,
         }
     }
@@ -333,7 +331,6 @@ pub enum FoldMetaEffect {
     ActivateCustodyOccurrence { group: CustodyGroupId, occurrence: PlacedOccurrence },
     ActivateDerivedCustodyOccurrence { group: CustodyGroupId, occurrence: PlacedOccurrence, reservation: DerivedCustodyReservation },
     CustodyRelease(CustodyRelease),
-    NativeCustodyTransfer { custody: NativeCheckpointCustody, destination: Option<Basis> },
     /// `floor` is the history floor when the hold was decided, which bounds from below the system time its basis reads.
     ScopedHold { command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp },
     /// A Store hold admitted at the history floor `held.floor`, then every hold past `lower` expired.
@@ -342,7 +339,6 @@ pub enum FoldMetaEffect {
     ReleaseStoreHold { id: [u8; 16], lower: i64 },
     /// Every Store hold past `lower` expired, as a Store purge observes.
     ExpireStoreHolds { lower: i64 },
-    NativeDependentCustody(NativeDependentCustodyOrder),
     StoreWriterFence { database_id: [u8; 16], fence: StoreWriterFence },
     StoreWriterHandoff { database_id: [u8; 16], handoff: StoreWriterHandoff },
     ClaimStoreWriter { database_id: [u8; 16], fence: StoreWriterFence, attempt: [u8; 16] },
@@ -500,10 +496,6 @@ pub struct FoldMeta {
     definitions: Map<TableRef, Arc<Vec<Defined>>>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     custody: Map<CustodyGroupId, Arc<custody::CustodyGroup>>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    custody_transfers: Map<[u8; 16], custody_transfer::Forward>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    inherited_custody: Option<NativeCheckpointCustody>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     latest_custody_revocation: Option<Basis>,
     #[serde(default, skip_serializing_if = "imbl::OrdSet::is_empty")]
@@ -582,7 +574,7 @@ impl FoldMeta {
         Self {
             head: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN },
             lineage: LineageId(database_id), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
-            definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
+            definitions: Map::new(), custody: Map::new(),
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
             attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, source: None, source_cursor: None, changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
@@ -744,9 +736,7 @@ impl FoldMeta {
                 self.activate_custody_occurrence(group, occurrence.address(addressed()?)?, Some(reservation))?;
             }
             FoldMetaEffect::CustodyRelease(release) => self.apply_custody_release(release)?,
-            FoldMetaEffect::NativeCustodyTransfer { custody, destination } => self.apply_native_custody_transfer(custody, destination)?,
             FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor, addresses)?,
-            FoldMetaEffect::NativeDependentCustody(order) => self.apply_native_dependent_custody(order)?,
             FoldMetaEffect::StoreWriterFence { database_id, fence } => self.apply_store_writer_fence(database_id, fence)?,
             FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => self.apply_store_writer_handoff(database_id, handoff)?,
             FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt } => self.apply_store_writer_claim(database_id, fence, attempt)?,
@@ -795,7 +785,6 @@ impl FoldMeta {
             ("custody-groups", self.custody.len() > limits.custody_groups),
             ("custody-placements", self.used_custody_placements.len() > limits.custody_placements),
             ("custody-releases", self.custody.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
-            ("custody-transfers", self.custody_transfers.len() > limits.custody_transfers),
             ("scoped-holds", self.scoped_holds.len() > limits.scoped_holds),
             ("store-holds", self.store_holds.len() > limits.store_holds),
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),

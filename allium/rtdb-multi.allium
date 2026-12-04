@@ -246,7 +246,7 @@ contract DomainCollection {
         -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.
         -- From that record on, the definitions are those set by c, the custody groups created after c are gone unless revoked or released, each group holds exactly the custody placements made at or before c, and every file the catalog admitted before it is read under c as a fork reads its parent's, so every batch after c reads as never written, at the head and in every as-of read between c and the restore.
         -- Erase markers and taint, erase deadlines, notices sent and applied, the history floor, holds and pins all carry through, and an erase between c and the restore stays applied, because a cap never hides an erase.
-        -- Every state that removes access carries through as well: custody revocations, transfers out, and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
+        -- Every state that removes access carries through as well: custody revocations and releases, so a restore never re-exposes what was withdrawn after c (RevocationsNeverRevert).
         -- The writer appends `Restored` only from a head it has flushed into the root it published, with the database held, so folding the record never meets live rows.
         -- A later erase reaches every file the database holds, those admitted before the restore included, by its legal deadline, and its erase job reaches every descendant, forks taken before the restore included.
         -- A restore cannot be undone; a fork of the head before it can be read, and the `keep_undone` option takes one.

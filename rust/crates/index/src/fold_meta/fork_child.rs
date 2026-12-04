@@ -31,8 +31,6 @@ impl FoldMeta {
             store_writer_fences: _, // (2)
             definitions, // (1)
             custody, // (1)
-            custody_transfers: _, // (2)
-            inherited_custody: _, // (2)
             latest_custody_revocation: _, // (2)
             used_custody_placements, // (1)
             scoped_holds: _, // (2)

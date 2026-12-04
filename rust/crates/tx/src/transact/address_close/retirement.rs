@@ -165,7 +165,6 @@ impl OriginalFactClose {
         {
             return Ok(None);
         }
-        index.meta().require_local_custody()?;
         let basis = Basis::new(request.original, request.at);
         let written = Basis::new(request.original, request.first_version);
         let view = index.store_at(basis)?;
@@ -391,7 +390,6 @@ impl OriginalEpochClose {
         let Some(hold_cutoff_ns) = hold_cutoff_ns(request.close_micros, request.hold_window_micros, request.retire_ns) else {
             return Ok(None);
         };
-        index.meta().require_local_custody()?;
         let basis = Basis::new(request.original, request.at);
         let written = Basis::new(request.original, request.close_version);
         let view = index.store_at(basis)?;

@@ -561,14 +561,6 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                     return Err(invalid_record());
                 }
             }
-            FoldMetaEffect::NativeDependentCustody(order) => {
-                if namespace != Some(native_checkpoint_namespace())
-                    || receipt.key != dependent_custody_key(order)
-                    || receipt.outcome != Outcome::Then || workload.is_some()
-                {
-                    return Err(invalid_record());
-                }
-            }
             FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::AttachDatabase { .. }
             | FoldMetaEffect::DetachDatabase { .. } | FoldMetaEffect::SetHistoryWindow { .. }
             | FoldMetaEffect::RetainStoreHold { .. }

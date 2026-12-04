@@ -151,7 +151,7 @@ impl Transact {
         let validation = self.ops.is_empty() && self.otherwise.is_empty();
         if scoped != validation || !self.require.iter().any(|feature| feature == DECISION_CLOCK_OFFER)
             || self.custody_request_digest.is_some() || self.uses_custody()
-            || self.uses_erasure() || self.contains_native_custody_transfer()
+            || self.uses_erasure()
             || self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::ScopedHold(_)))
         {
             return Err(funding_invalid());

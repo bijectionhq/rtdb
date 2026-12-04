@@ -18,8 +18,7 @@ use rtdb_index::store::{
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, Result, StructFields, TableRef,
     TimeUnit, TimedLogCutoff, Timestamp, Value,
-    rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimRegion, ClaimVerifier, LabelScope, NativeCheckpointCustody, NativeCustodyFence,
-        NativeDependentCustodyOrder, NativeDependentCustodyScope, WRITTEN_BASIS_COLUMN},
+    rtdb_v1::{Basis, Claim, ClaimEvidence, ClaimRegion, ClaimVerifier, LabelScope, WRITTEN_BASIS_COLUMN},
 };
 pub use rtdb_types::rtdb_v1::{ValidTime, ValidTimeBound};
 use serde::{Deserialize, Serialize, Serializer};
@@ -237,31 +236,8 @@ impl Transact {
 
     pub fn receipt_namespace(&self, scope: Option<[u8; 32]>) -> Option<[u8; 32]> {
         scope.or_else(|| self.is_response_release().then_some(CUSTODY_RELEASE_NAMESPACE))
-            .or_else(|| self.contains_native_custody_transfer().then(native_checkpoint_namespace))
             .or_else(|| self.store_writer_change().map(|_| store_writer::receipt_namespace()))
             .or_else(|| self.contains_source_command().then(source::receipt_namespace))
-    }
-
-    pub fn contains_native_custody_transfer(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise)
-            .any(|op| matches!(op, Op::NativeCustodyTransfer { .. } | Op::NativeDependentCustody(_)))
-    }
-
-    pub fn native_custody_transfer(custody: NativeCheckpointCustody, destination: Option<Basis>) -> Self {
-        let key = native_custody_key(&custody, destination.is_some());
-        Self {
-            key, require: Vec::new(), window: Window::default(), guards: Vec::new(),
-            ops: vec![Op::NativeCustodyTransfer { custody, destination }], otherwise: Vec::new(),
-            requires: Vec::new(), custody_request_digest: None, request_memory: None,
-        }
-    }
-
-    pub fn native_dependent_custody(order: NativeDependentCustodyOrder) -> Self {
-        Self {
-            key: dependent_custody_key(&order), require: Vec::new(), window: Window::default(),
-            guards: Vec::new(), ops: vec![Op::NativeDependentCustody(order)], otherwise: Vec::new(),
-            requires: Vec::new(), custody_request_digest: None, request_memory: None,
-        }
     }
 
     pub fn scoped_hold(command: ScopedHoldCommand) -> Self {
@@ -457,10 +433,6 @@ pub enum Op {
     CustodyRelease(CustodyRelease),
     #[serde(deserialize_with = "reject_native_operation")]
     AdmitCustodyResponse(CustodyResponseAdmission),
-    #[serde(deserialize_with = "reject_native_operation")]
-    NativeCustodyTransfer { custody: NativeCheckpointCustody, destination: Option<Basis> },
-    #[serde(deserialize_with = "reject_native_operation")]
-    NativeDependentCustody(NativeDependentCustodyOrder),
     StoreAddressCloses { append: StoreAppend, closes: Vec<StoreAddressClose> },
     StoreCloses { append: StoreAppend, closes: Vec<StoreClose> },
     StoreReadmissionEpochs { append: StoreAppend, seeds: ReadmissionEpochSeeds },
@@ -547,42 +519,6 @@ fn store_append_shape() -> Anomaly {
 
 fn invalid_scoped_hold() -> Anomaly {
     Anomaly::incorrect("rtdb/scoped-hold", "Projected retention requires the exact verified scope")
-}
-
-fn native_custody_key(custody: &NativeCheckpointCustody, installed: bool) -> Vec<u8> {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb/v1/native-checkpoint-command\0");
-    hash.update(custody.reservation.target.database_id);
-    hash.update([u8::from(installed)]);
-    hash.finalize().to_vec()
-}
-
-fn native_checkpoint_namespace() -> [u8; 32] {
-    Sha256::digest(b"rtdb/v1/native-checkpoint-receipt\0").into()
-}
-
-fn dependent_custody_key(order: &NativeDependentCustodyOrder) -> Vec<u8> {
-    native_dependent_key(order.scope(), matches!(order, NativeDependentCustodyOrder::Dispose(_))).to_vec()
-}
-
-pub fn native_dependent_disposition_key(scope: NativeDependentCustodyScope) -> [u8; 32] {
-    native_dependent_key(scope, true)
-}
-
-fn native_dependent_key(scope: NativeDependentCustodyScope, disposition: bool) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(b"rtdb/v1/native-dependent-custody-command\0");
-    hash.update(scope.reservation.source.basis.to_bytes());
-    hash.update(scope.reservation.source.pin);
-    hash.update(scope.reservation.source.manifest_sha256);
-    hash.update(scope.reservation.target.request);
-    hash.update(scope.reservation.reserved_at.to_bytes());
-    hash.update(scope.destination.to_bytes());
-    hash.update(scope.source_enrolled_at.to_bytes());
-    hash.update(scope.group);
-    hash.update(scope.checkpoint_group_sha256);
-    hash.update([u8::from(disposition)]);
-    hash.finalize().into()
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -847,10 +783,6 @@ impl ResolvedTransact {
         Ok(None)
     }
 
-}
-
-fn native_custody_command_error() -> Anomaly {
-    Anomaly::incorrect("rtdb/native-checkpoint-command", "Native transfer requires one private ordered custody command")
 }
 
 fn invalid_record() -> Anomaly {

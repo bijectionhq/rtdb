@@ -560,8 +560,7 @@ fn effect_masks(effect: &Effect) -> bool {
 
 fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     match change {
-        FoldMetaEffect::RevokeCustodyGroup { .. } | FoldMetaEffect::NativeCustodyTransfer { .. }
-        | FoldMetaEffect::NativeDependentCustody(_) => true,
+        FoldMetaEffect::RevokeCustodyGroup { .. } => true,
         FoldMetaEffect::CustodyRelease(_) => false,
         FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. } => false,
         FoldMetaEffect::AttachDatabase { .. } | FoldMetaEffect::DetachDatabase { .. } => false,

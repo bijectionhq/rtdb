@@ -3572,7 +3572,7 @@ rule FreshRead {
     -- A fresh read queries the head's segment, and answers at its `target` once local state covers it and `commit` has reached it.
     -- A fenced segment sends the reader back to the head; a `Cold` head answers at its root's `through` and is never served from a cache.
     -- An exact-cut mirror answers only while `last_masking` is at or below the cut it holds.
-    -- The masking class is an erase, a restore, a revocation or custody transfer, and a `Punctured`.
+    -- The masking class is an erase, a restore, a custody revocation, and a `Punctured`.
     -- A writer appends a `Punctured{issuer, erase}` at its next root for each erase of its lineage chain whose job's keyring swap punctured, the job recording each such swap beside the issuer's ledger, so an inherited erase that this log never carried still advances `last_masking`.
     -- The mirror also answers only while every masking mark of the lineage chain still names the ledger entries and revocation records its head was masked under, the database's own mark read afresh and each ancestor's as the node read it within `L_KEY`.
     -- So an inherited erase counts as masking within `L_KEY` of its writer advancing the mark, which is before it is acknowledged and before any job or `Punctured`; a read that finds a mark past them takes the confirmed path, which re-reads the ledgers and republishes the mirror.

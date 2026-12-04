@@ -173,7 +173,7 @@ FoldMeta is rightly one value, because a reader must see one generation of it, b
 The target is a struct of independent sub-values, each a pure fold over the records it cares about:
 
 - `Lineage`: lineage, ancestors, fork depth, fork pins and caps, `succeeds_loss`.
-- `Custody`: custody, transfers, inherited custody, revocation and placements.
+- `Custody`: custody, revocation and placements.
 - `Retention`: store history floor, history window, scoped and store holds, pins, kept names and the format floor.
 - `Erasure`: `erase_by`, `erasures_closed_through` and the read masks.
 - `StoreFence`: store writer fences and the last store reading.

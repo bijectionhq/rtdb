@@ -1,5 +1,5 @@
 {
- "format_version": 73,
+ "format_version": 74,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1182,7 +1182,6 @@
    "rtdb/iid-values",
    "rtdb/index-exists",
    "rtdb/index-key",
-   "rtdb/inherited-custody",
    "rtdb/interactive-failed",
    "rtdb/interactive-operation",
    "rtdb/interactive-receipt",
@@ -1264,10 +1263,6 @@
    "rtdb/multi-attachment",
    "rtdb/multi-replay",
    "rtdb/name-taken",
-   "rtdb/native-checkpoint-binding",
-   "rtdb/native-checkpoint-command",
-   "rtdb/native-checkpoint-inventory",
-   "rtdb/native-dependent-custody",
    "rtdb/no-root",
    "rtdb/no-writer",
    "rtdb/non-monomorphic-leg",
@@ -4015,8 +4010,6 @@
    "FoldMetaEffect::ForkMaterialized",
    "FoldMetaEffect::ForkPinned",
    "FoldMetaEffect::ForkReleased",
-   "FoldMetaEffect::NativeCustodyTransfer",
-   "FoldMetaEffect::NativeDependentCustody",
    "FoldMetaEffect::Pin",
    "FoldMetaEffect::ReclaimStoreHistory",
    "FoldMetaEffect::ReleasePin",
@@ -4149,8 +4142,6 @@
    "Op::Fork",
    "Op::LandCustodyBranch",
    "Op::Merge",
-   "Op::NativeCustodyTransfer",
-   "Op::NativeDependentCustody",
    "Op::PlaceCustodyRow",
    "Op::Put",
    "Op::Renew",

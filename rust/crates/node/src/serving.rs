@@ -893,7 +893,6 @@ pub async fn current_images(
 }
 
 pub(crate) fn require_unlabelled_store(meta: &FoldMeta) -> Result<()> {
-    meta.require_local_custody()?;
     if meta.has_custody_groups() || meta.has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb.store/unsupported", "The ordered-bytes store serves only an unlabelled database"));
     }

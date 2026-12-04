@@ -289,11 +289,11 @@ impl FoldMeta {
     }
 
     pub fn custody_inventory(&self, group: CustodyGroupId) -> Option<CustodyInventory> {
-        self.custody_inventory_at(group, self.head.basis)
+        self.custody.get(&group)?.inventory(group, self.head.basis)
     }
 
     pub fn custody_inventories(&self, at: Basis) -> impl Iterator<Item = CustodyInventory> + '_ {
-        self.custody.keys().filter_map(move |&id| self.custody_inventory_at(id, at))
+        self.custody.iter().filter_map(move |(&id, group)| group.inventory(id, at))
     }
 
     pub(super) fn create_custody_group(&mut self, id: CustodyGroupId) -> Result<()> {

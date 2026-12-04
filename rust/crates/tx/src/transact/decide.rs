@@ -15,14 +15,7 @@ pub(super) enum Decision {
 
 pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
     let Input { request, position, now, features, claims, authority, workload, funding, timed_store, derive_work_capacity } = input;
-    view.meta().require_local_custody()?;
     validate_key(&request.key)?;
-    if request.contains_native_custody_transfer() && (authority.is_some() || workload.is_some()) {
-        return Err(native_custody_command_error());
-    }
-    if let [Op::NativeDependentCustody(NativeDependentCustodyOrder::Dispose(disposition))] = request.ops.as_slice() {
-        check_native_custody_fence(view, &disposition.fence)?;
-    }
     if request.contains_source_command() {
         if authority.is_some() || workload.is_some() || funding.is_some() || timed_store.is_some() {
             return Err(source::source_command_shape());
@@ -299,19 +292,6 @@ pub(super) fn decide_ops(
     ) {
         return Err(Anomaly::incorrect("rtdb/custody-review", "A reviewed placement requires original writer authority and the accepting arm"));
     }
-    if request.contains_native_custody_transfer() {
-        let key = match request.ops.as_slice() {
-            [Op::NativeCustodyTransfer { custody, destination }] => native_custody_key(custody, destination.is_some()),
-            [Op::NativeDependentCustody(order)] => dependent_custody_key(order),
-            _ => return Err(native_custody_command_error()),
-        };
-        if scope.is_some() || !request.otherwise.is_empty() || !request.guards.is_empty()
-            || !request.requires.is_empty() || request.window != Window::default()
-            || request.custody_request_digest.is_some() || request.key != key
-        {
-            return Err(native_custody_command_error());
-        }
-    }
     if request.uses_custody() {
         if request.contains_response_release() && (!response_release || scope.is_some()) {
             return Err(Anomaly::incorrect("rtdb/custody-release", "Response release requires its original writer and private receipt namespace"));
@@ -382,15 +362,6 @@ pub(super) fn decide_ops(
     otherwise.execute(&request.otherwise, &request.key)?;
     if !request.otherwise.is_empty() { otherwise.check_constraints()?; }
     Ok((Outcome::Otherwise { failed }, otherwise.into_effects()))
-}
-
-pub(super) fn check_native_custody_fence(view: &View<'_>, fence: &NativeCustodyFence) -> Result<()> {
-    let receipt = exact_original_receipt(view, &fence.revoke_key, Some(native_checkpoint_namespace()), fence.revoked_at,
-        original_custody_family)?;
-    if receipt.outcome != Outcome::Then || receipt.erasure.is_some() {
-        return Err(native_custody_command_error());
-    }
-    Ok(())
 }
 
 /// The original, applied, non-refused receipt under `(namespace, key)` at exactly `basis`.
