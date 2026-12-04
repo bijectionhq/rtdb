@@ -35,14 +35,40 @@ pub use work_gate::WriterWorkGate;
 
 pub(crate) struct MultiSqlDelivery {
     pub(crate) catalog: Arc<DatabaseCatalog>,
+    pub(crate) name: String,
     pub(crate) attachment: Weak<Database>,
+    /// The placement the producing attachment continued.
+    pub(crate) token: Option<Arc<crate::PlacementToken>>,
     pub(crate) groups: BTreeSet<CustodyGroupId>,
+}
+
+impl MultiSqlDelivery {
+    /// The attachment that delivers: the producing one while it is current, or the one a reopen replaced it with in
+    /// the same placement, waited for up to [`crate::REOPEN_WAIT`]. A roll changes neither masking nor custody, which
+    /// production bound; any other attachment, or none, is refused.
+    async fn delivering(&self) -> Result<Arc<Database>> {
+        if let Some(attachment) = self.attachment.upgrade()
+            && self.catalog.with_current_attachment(&attachment, || Ok(())).is_ok()
+        {
+            return Ok(attachment);
+        }
+        let Some(token) = &self.token else { return Err(interrupted()) };
+        let deadline = tokio::time::Instant::now() + crate::REOPEN_WAIT;
+        loop {
+            if let Ok(current) = self.catalog.database(&self.name)
+                && current.placement_token().is_some_and(|continued| Arc::ptr_eq(continued, token))
+            {
+                return Ok(current);
+            }
+            if !self.catalog.reopen_settled(&self.name, deadline).await { return Err(interrupted()); }
+        }
+    }
 }
 
 #[async_trait]
 impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()> {
-        let attachment = self.attachment.upgrade().ok_or_else(interrupted)?;
+        let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
         driver.check_read_delivery(None, &self.groups, cancellation).await?;
@@ -50,7 +76,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
     }
 
     async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
-        let attachment = self.attachment.upgrade().ok_or_else(interrupted)?;
+        let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver().ok_or_else(interrupted)?;
         let permit = driver.release_read(None, &self.groups, cancellation).await?;
@@ -3023,5 +3049,57 @@ mod tests {
             "a range of the one key is delivered that key's erase");
         assert_eq!(changes(vec![(b"kept".to_vec(), Some(b"kept\0".to_vec()))]).await, Vec::new(),
             "a range of another key is told nothing");
+    }
+
+    struct Placed;
+    impl rtdb_tx::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
+    impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_types::TableRef>, _: &Anomaly) {} }
+    impl rtdb_plan::CatalogUsers for Placed {
+        fn users(&self) -> Result<rtdb_plan::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_plan::CatalogRows::new(Vec::new(), Arc::new(()))) }
+        fn is_superuser(&self, _: &str) -> bool { false }
+    }
+    impl rtdb_plan::CatalogMetrics for Placed {
+        fn metrics(&self) -> Result<rtdb_plan::CatalogRows<rtdb_plan::CatalogMetric>> { Ok(rtdb_plan::CatalogRows::new(Vec::new(), Arc::new(()))) }
+    }
+
+    /// Attaches a reader of `db_id` to `node` as `name`.
+    async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid) -> Arc<Database> {
+        let serving = Arc::new(MultiServing::new(cell.reader(db_id).await, Arc::clone(&cell.memory)));
+        let permit = node.try_reserve_placed_open().unwrap().unwrap();
+        node.attach_multi(name.into(), serving, crate::ApplicationPlacement { installation: db_id, directory_epoch: 1 }, permit).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn sql_delivery_continues_onto_a_reopened_attachment_and_refuses_one_placed_afresh() {
+        let services = crate::NodeServices {
+            resources: Arc::new(crate::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret))),
+            ..crate::NodeServices::local(Arc::new(Placed), Arc::new(Placed), Arc::new(Placed), Arc::new(Placed))
+        };
+        let (node, driver) = crate::Node::open(crate::NodeOptions { membership: crate::Membership::Placed, ..crate::NodeOptions::default() }, services)
+            .await.unwrap();
+        tokio::spawn(driver.run());
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let db_id = Uuid::from_u128(7);
+        cell.create(db_id).await;
+        let produced = attach(&node, &cell, "tenant", db_id).await;
+        let delivery = |attachment: &Arc<Database>| MultiSqlDelivery {
+            catalog: Arc::clone(node.catalog()), name: "tenant".into(), attachment: Arc::downgrade(attachment),
+            token: attachment.placement_token().cloned(), groups: BTreeSet::new(),
+        };
+        let under_a = delivery(&produced);
+        assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &produced), "the producing attachment delivers while current");
+
+        let reopened = {
+            let _reopen = node.reopen("tenant");
+            node.detach_local("tenant".into()).await.unwrap();
+            attach(&node, &cell, "tenant", db_id).await
+        };
+        assert!(Arc::ptr_eq(&under_a.delivering().await.unwrap(), &reopened), "a reopen continues the placement it was produced in");
+
+        node.detach_local("tenant".into()).await.unwrap();
+        let placed_afresh = attach(&node, &cell, "tenant", db_id).await;
+        assert!(!Arc::ptr_eq(placed_afresh.placement_token().unwrap(), reopened.placement_token().unwrap()));
+        assert_eq!(under_a.delivering().await.err().map(|error| error.code), Some("rtdb/request-cancelled".into()),
+            "an attachment placed afresh, as a park and a wake leave it, does not deliver what the old placement produced");
     }
 }
