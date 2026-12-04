@@ -1,5 +1,5 @@
 {
- "format_version": 108,
+ "format_version": 109,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -905,6 +905,7 @@
    "rtdb/foreign-basis",
    "rtdb/foreign-keyring",
    "rtdb/fork-basis",
+   "rtdb/fork-catalog",
    "rtdb/fork-child-disposed",
    "rtdb/fork-conflict",
    "rtdb/fork-depth",
@@ -917,6 +918,7 @@
    "rtdb/fork-past-root",
    "rtdb/fork-pin",
    "rtdb/fork-position",
+   "rtdb/fork-range",
    "rtdb/fork-root-behind",
    "rtdb/fork-unchecked",
    "rtdb/fork-unrooted",
@@ -1648,6 +1650,8 @@
    "rtdb.adapter.v1.ForkReply.forked=1",
    "rtdb.adapter.v1.ForkReply.refusal=2",
    "rtdb.adapter.v1.ForkRequest.child_database_id=8",
+   "rtdb.adapter.v1.ForkRequest.key_prefix=9",
+   "rtdb.adapter.v1.ForkRequest.key_range=10",
    "rtdb.adapter.v1.ForkRequest.mode=5",
    "rtdb.adapter.v1.ForkRequest.parent_cut=6",
    "rtdb.adapter.v1.ForkRequest.parent_seal=7",
@@ -3564,6 +3568,7 @@
    "Act::fork",
    "Act::mark_moved",
    "Act::move_out",
+   "Act::prepare_filtered_fork",
    "Act::prepare_fork",
    "Act::read_fork_time",
    "Act::read_serving_scope",
@@ -3973,6 +3978,8 @@
    "ForkAt::as_of",
    "ForkAt::head",
    "ForkAt::position",
+   "ForkFilter::Prefix",
+   "ForkFilter::Range",
    "FundingInput::Appointment",
    "FundingInput::Book",
    "FundingInput::Consume",

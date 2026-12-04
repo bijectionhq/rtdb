@@ -190,7 +190,7 @@ fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<Li
     Ok(live)
 }
 
-async fn write_l0(
+pub(crate) async fn write_l0(
     live: &LiveTable,
     through: Pos,
     store: &Arc<dyn ObjectStore>,
@@ -279,13 +279,13 @@ async fn write_l0(
 }
 
 /// Names under a producer database id drawn for this cut alone, so no two cuts, nor a retried cut, reuse a name.
-struct FreshNames {
+pub(crate) struct FreshNames {
     database_id: uuid::Uuid,
     sequence: u64,
 }
 
 impl FreshNames {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             database_id: uuid::Uuid::new_v4(),
             sequence: 0,

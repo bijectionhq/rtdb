@@ -87,7 +87,7 @@ async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(
     }
     for child in children {
         if let Some(ColdRoot::Fork(fork)) = placed_roots::newest_cold(store, child).await?
-            && fork.parent == db
+            && fork.filtered.is_none() && fork.parent == db
         {
             protected.insert((fork.at, fork.root));
         }

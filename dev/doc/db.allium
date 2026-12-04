@@ -2758,6 +2758,9 @@ rule ForkReincarnatesCatalog {
     -- Derived indexes stand aside for the primary scan per partition: a scan of a partition whose file view holds a capped file consults no accelerator, and one whose view holds none does, whatever the other partitions hold.
     -- How many capped files each table's view still holds is the database's `restoring-indexes` status, reported as a metric per database and per table and on the trace of each scan whose accelerators stood aside.
     -- Compaction rewrites each capped file under its cap in the background; once none remains, `ForkMaterialized` drops the caps.
+    -- A filtered fork writes the selected byte-key history through its exact parent cut into its own catalog before adopting its head.
+    -- Its birth root authenticates that catalog and carries the immutable parent checkpoint root bytes used by RootFetch.
+    -- A filtered child's first wake and log recovery use the catalog its birth root names.
     -- An erase the parent admits after c reaches the child through the parent's erase job, which reads the root the child reads and records successors the child follows.
     -- Until the job has run, the child's reads, flushes and compactions apply the parent's erase ledger by reference, its entries after c included: a read within `L_KEY` of the parent's writer advancing its masking mark, a flush or compaction at once (rtdb-multi.allium EraseCoversTheIssuerAndItsDescendants).
     when: ForkReincarnatesCatalog(parent_root, child)
@@ -2797,7 +2800,8 @@ value RootObject {
 }
 
 value ColdRoot {
-    -- What a `Cold` head's root bytes decode to: `Empty{window, lost}` for a database created empty (with `lost`, a never-flushed lost database's successor), a RootObject's root, or a fork child's `ForkRoot{parent, at, root, cut, depth, window}`, whose `cut` is `Head`, `AsOf(c)` or `DeclaredLoss{lost}`.
+    -- A `Cold` head's root bytes decode to an empty birth, a published root, or a fork birth with its parent publication, cut, depth and window.
+    -- A filtered fork birth also holds its exact cut, its materialized catalog reference and the parent checkpoint root bytes.
     -- The parent root a `ForkRoot` inherits is named by the checkpoint its head's `RootBasis::Fork` holds, capped at that root's `through`, the one copy of the cap; the root object at that checkpoint holds the publication at `at` with top-page digest `root`.
     -- `window` is the history window the database keeps from its first cut, more than zero and at most 35 days; a create or fork asking for any other is refused `rtdb.multi/history-window` before anything is written.
     -- A declared-loss successor's `ForkRoot` keeps the lost database's window.
@@ -2805,9 +2809,9 @@ value ColdRoot {
     -- Its loss link to the parent is its birth `ForkRoot` cut `DeclaredLoss` plus the parent's lineage manifest listing it; storage reads no `lost/` marker.
     -- A database's creator writes its birth root, `Empty` or `ForkRoot`, as its root object at key position zero before creating its head: a successor segment's genesis names a root by digest alone, so a failover finds every root a head held, and the birth window, by listing.
     -- A fork child's `Cold` head is at its basis's cap.
-    -- While a child's newest root object is its `ForkRoot`, collection walks the parent's root it names, so the child's state stays readable whether or not the parent's fork edge remains.
+    -- While the child's newest root object is its birth root, collection walks the catalog it names.
     -- `Empty` stands at the empty chain on Logkeeper's `RootBasis::Empty`; a `ForkRoot` stands at the parent root's chain on `RootBasis::Fork`.
-    -- The bytes lead with a format number, now 8, and a node refuses one it does not know.
+    -- The bytes lead with format number 9, and a node refuses any other format.
     kind: empty | root | fork
 }
 

@@ -389,7 +389,7 @@ async fn current_roots(
     }
     if let std::collections::btree_map::Entry::Vacant(entry) = births.entry(member) {
         let birth = match rtdb_fold::placed_roots::newest_cold(store, member).await? {
-            Some(rtdb_fold::placed_roots::ColdRoot::Fork(fork)) => Some((fork.parent, fork.at, fork.root)),
+            Some(rtdb_fold::placed_roots::ColdRoot::Fork(fork)) => Some((fork.catalog_owner(), fork.at, fork.catalog_root().digest)),
             Some(rtdb_fold::placed_roots::ColdRoot::Root(root)) => Some((member, root.root_publish.through.0, root.root_publish.root)),
             Some(rtdb_fold::placed_roots::ColdRoot::Empty { .. }) | None => None,
         };

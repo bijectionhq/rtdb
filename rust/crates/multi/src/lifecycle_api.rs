@@ -670,6 +670,7 @@ impl LifecycleApi {
     async fn decide(&self, caller: &Caller, id: &RetryId, request: &Request, planning: Option<Planning>) -> Reply<Done> {
         let verb = request.verb();
         let fork_pool = if let Request::Fork(fork) = request {
+            fork_filter(fork).map_err(|error| refusal(&error))?;
             let evidence = fork_evidence(fork.parent_cut.as_ref(), fork.parent_seal.as_ref()).map_err(|error| refusal(&error))?;
             if evidence.0.database_id == fork.child_database_id {
                 return Err(Reason::Forbidden(Empty {}));
@@ -958,9 +959,11 @@ impl LifecycleApi {
             history: child.0, access: TenantAccess::Hidden, is_fork: true,
         };
         self.reserve(child, &child.to_string(), provisioned).await?;
-        let act = Act::PrepareFork {
-            parent: parent_db, child, cut: TerminalCut { position: parent.position, time_micros: parent.time_micros },
-            evidence, tier, expires_at: record.expires_at,
+        let cut = TerminalCut { position: parent.position, time_micros: parent.time_micros };
+        let expires_at = record.expires_at;
+        let act = match fork_filter(request)? {
+            None => Act::PrepareFork { parent: parent_db, child, cut, evidence, tier, expires_at },
+            Some(filter) => Act::PrepareFilteredFork { parent: parent_db, child, cut, evidence, tier, expires_at, filter },
         };
         let acted = self.acts.act(pool, Some(parent_db), &act).await?;
         Ok(match self.answer(pool, "", None, &acted).await? {
@@ -1753,6 +1756,19 @@ fn granted(principals: &[String]) -> Result<TenantAccess> {
         return Err(Anomaly::incorrect("rtdb.multi/provisioning-grants", "Provisioning grants name up to 64 exact principal IDs"));
     }
     Ok(TenantAccess::Granted { principals: principals.iter().cloned().collect() })
+}
+
+fn fork_filter(request: &proto::ForkRequest) -> Result<Option<rtdb_types::lineage::ForkFilter>> {
+    use proto::fork_request::Filter;
+    use rtdb_types::lineage::ForkFilter;
+    request.filter.as_ref().map(|filter| {
+        let selection = match filter {
+            Filter::KeyPrefix(prefix) => ForkFilter::Prefix(prefix.to_vec()),
+            Filter::KeyRange(range) => ForkFilter::Range { start: range.start.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()) },
+        };
+        selection.check()?;
+        Ok(selection)
+    }).transpose()
 }
 
 fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealEvidence>) -> Result<(&'a proto::Cut, Vec<u8>)> {

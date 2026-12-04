@@ -5,6 +5,25 @@ use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
 use super::{Cut, Defined, Definitions, FoldMeta, FoldMetaLimits, ForkCap, FormatFloor, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
+    /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
+    pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Self {
+        let rebase = |basis: Basis| Basis::new(database, basis.position());
+        let mut next = self.clone();
+        next.head.cut.basis = rebase(self.head.cut.basis);
+        next.definitions.tables = self.definitions.tables.iter().map(|(table, history)| {
+            let history = history.iter().map(|defined| {
+                let mut defined = defined.clone();
+                defined.basis = rebase(defined.basis);
+                defined.carried.index_since.values_mut().for_each(|since| *since = rebase(*since));
+                defined
+            }).collect();
+            (table.clone(), Arc::new(history))
+        }).collect();
+        next.custody.groups = self.custody.groups.iter()
+            .map(|(group, record)| (*group, Arc::new(record.in_child(database)))).collect();
+        next
+    }
+
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
     /// parent's cut the child forks at, at or below `at`, or the root itself when `None`.
     ///

@@ -14,7 +14,7 @@
         "rust/crates/fold/src/placed_roots.rs"
       ],
       "require": {
-        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+birth\\s+=\\s+rtdb_keys::storage::crypt::lineage::Birth::Fork\\s+\\{\\s+at:\\s+fork\\.at,\\s+as_of:\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\s+\\};\\s+rtdb_keys::storage::crypt::lineage::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
+        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+\\(at,\\s+as_of\\)\\s+=\\s+fork\\.filtered\\.as_ref\\(\\)\\.map_or\\(\\(fork\\.at,\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\),\\s+\\|image\\|\\s+\\(image\\.position,\\s+Some\\(image\\.time\\.0\\)\\)\\);\\s+let\\s+birth\\s+=\\s+rtdb_keys::storage::crypt::lineage::Birth::Fork\\s+\\{\\s+at,\\s+as_of\\s+\\};\\s+rtdb_keys::storage::crypt::lineage::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
       }
     },
     {

@@ -244,7 +244,8 @@ rule CollectionPass {
     -- A pass that stops after its upload and before its swap leaves a pending upload that no successor names, which collection keeps until the issuer's disposal and a later pass supersedes.
     -- The job punctures a sketch page that a current root names as soon as it reaches that root, without waiting for the root to retire, since the root commits to the page by its digest alone and a replica opening from it reads no sketch there.
     -- That digest is of the page's sealed bytes as stored, so the root confirms no guess at the punctured page's registers.
-    -- A database's current roots are its newest root, the roots its fork children pin and its open edges record, and for a child not yet rooted the root it was born on; no retained or recovery root is one.
+    -- A database's current roots are its newest root, the roots its fork children pin and its open edges record, and for a child yet to publish the catalog its birth root names.
+    -- A filtered fork's birth points to its materialized catalog, so the parent's other rows can be collected once their remaining roots retire.
     -- So the history window, which can exceed the legal erasure bound, never keeps an erased-derived register readable, and collection deletes the punctured page once its roots retire.
     -- Nothing reachable from a current root of a database or of any of its descendants is deleted (T4); a file a reachable file's successors name, and the patch that names it, are reachable.
     -- A pass reads those successors from the key home itself, never through a keyring lease, since a leased copy up to L_KEY old can miss a successor named since.

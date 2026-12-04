@@ -13,6 +13,7 @@ use rtdb_types::{
     Anomaly, AnomalyKind, EntityId, ErasePredicate, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef,
     Timestamp, TypedRange, Value, rtdb_v1::LabelScope,
 };
+use rtdb_types::lineage::ForkFilter;
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.
@@ -468,6 +469,66 @@ fn event_bytes(event: &StoredEvent) -> Result<usize> {
 type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
 type ChargeEvent<'v> = dyn FnMut(&StoredEvent) -> Result<()> + Send + 'v;
 type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;
+
+/// Rebuilds one table's inherited events at the exact cut.
+pub async fn filtered_fork_rows(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>,
+    table: &TableRef, filter: &ForkFilter, position: u64, time: Timestamp,
+) -> Result<crate::live::LiveTable> {
+    use crate::live::{IndexBatch, LiveTable, TableWrite};
+    use rtdb_format::trie::TrieConfig;
+
+    let resident = head.make_resident(std::slice::from_ref(table)).await?;
+    let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let span = EventSelection::Span(Iid::MIN, Iid::MAX);
+    let at_cut = |event: &StoredEvent| {
+        event.system_from <= time && event.position.is_none_or(|event| u64::try_from(event.transaction.0).is_ok_and(|at| at <= position))
+    };
+    let mut scratch = memory.reserve(4096)?;
+    let mut held = 4096_usize;
+    let mut iids = BTreeSet::new();
+    let batch_times = *table == batches_table();
+    if !batch_times {
+        reader.visit_selected(table, span, Some(&["_id".to_owned()]), &mut |event| {
+            if at_cut(&event)
+                && let StoredOperation::Put(cells) = &event.operation
+                && binary_cell(cells.get("_id")).is_some_and(|key| filter.contains(key))
+                && !iids.contains(&event.iid)
+            {
+                held = held.saturating_add(64);
+                grow(&mut scratch, held)?;
+                iids.insert(event.iid);
+            }
+            Ok(())
+        }).await?;
+        if iids.is_empty() {
+            return Ok(LiveTable::new(table.clone(), TrieConfig::default()));
+        }
+    }
+
+    grow(&mut scratch, held.saturating_add(iids.len().saturating_mul(size_of::<Iid>())))?;
+    let iids = iids.into_iter().collect::<Vec<_>>();
+    let selected = if batch_times { span } else { EventSelection::Selected(&iids) };
+    let mut events = Vec::new();
+    reader.visit_selected(table, selected, None, &mut |mut event| {
+        if at_cut(&event) {
+            held = held.saturating_add(event_bytes(&event)?);
+            grow(&mut scratch, held)?;
+            event.recency = None;
+            events.push(event);
+        }
+        Ok(())
+    }).await?;
+    newest_first(&mut events);
+    events.reverse();
+    let mut rows = LiveTable::new(table.clone(), TrieConfig::default());
+    for batch in events.chunk_by(|left, right| left.system_from == right.system_from) {
+        let columns = IndexBatch::inferred_event_put_types(batch).unwrap_or_default();
+        let copied = IndexBatch::copy_events(batch, &columns, memory)?;
+        rows = rows.append(&TableWrite::new(columns, Some(copied)), batch[0].system_from)?;
+    }
+    Ok(rows)
+}
 
 /// An inclusive IID span or a sorted list of the identities nominated for a key range.
 #[derive(Clone, Copy)]

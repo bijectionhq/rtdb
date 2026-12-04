@@ -127,6 +127,21 @@ pub enum DefinitionEvent {
 }
 
 impl TableCatalog {
+    pub(crate) fn for_filtered_fork(&self) -> Self {
+        let mut next = self.clone();
+        for stats in next.tables.values_mut() {
+            stats.hlls.clear();
+            stats.row_count = 0;
+        }
+        next
+    }
+
+    pub(crate) fn with_fork_row_count(&self, table: &TableRef, row_count: i64) -> Self {
+        let mut next = self.clone();
+        next.tables.entry(table.clone()).or_default().row_count = row_count;
+        next
+    }
+
     pub fn from_schema(entries: impl IntoIterator<Item = TableEntry>, tables: BTreeMap<TableRef, TableMeta>) -> Result<Self> {
         let entries: BTreeMap<_, _> = entries.into_iter().map(|entry| (entry.table.clone(), entry)).collect();
         if entries.keys().any(|table| TableRef::retired_owned_schema(&table.schema)) {

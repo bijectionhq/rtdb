@@ -3865,8 +3865,9 @@ async fn a_declared_loss_root_requires_a_lost_end_naming_it() {
     let fork = ForkRoot {
         parent: DATABASE, at: 7, root: [1; 32], cut: ForkCut::Head, depth: 1,
         window: rtdb_fold::meta::DEFAULT_HISTORY_WINDOW,
+        filtered: None,
     };
-    let ordinary = ColdRoot::Fork(fork);
+    let ordinary = ColdRoot::Fork(fork.clone());
     let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: fork.parent }, ..fork });
     assert!(cell.storage.admits_cold_root(CHILD, &ordinary, None));
     assert!(!cell.storage.admits_cold_root(CHILD, &loss, None), "an aborted declaration leaves no lost End");

@@ -269,8 +269,7 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
-                let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
-                let mut head = rtdb_fold::catalog::roots::open_fork(database, fork.parent, pin, catalogs).await?;
+                let mut head = rtdb_fold::catalog::roots::open_fork_birth(database, fork, catalogs).await?;
                 if let rtdb_fold::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
@@ -439,8 +438,17 @@ impl Committed {
         let head = match (&root, forked) {
             (Some(root), _) => rtdb_fold::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, Some((parent, pin))) => rtdb_fold::catalog::roots::open_fork(db_log.database, parent, pin, catalogs).await
-                .map_err(|error| ReplayError::failed(error, None))?,
+            (None, Some((parent, pin))) => {
+                let cold = rtdb_fold::placed_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
+                    .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
+                if !matches!(&cold, rtdb_fold::placed_roots::ColdRoot::Fork(fork)
+                    if fork.parent == parent && fork.at == pin.at && fork.root == pin.root && fork.as_of() == pin.cap)
+                {
+                    return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
+                }
+                Self::from_cold(db_log.database, catalogs, receipt_retention, &cold).await
+                    .map_err(|error| ReplayError::failed(error, None))?.transactions.head().clone()
+            }
             (None, None) => rtdb_fold::catalog::roots::empty(db_log.database, catalogs),
         };
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root);

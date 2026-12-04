@@ -12,17 +12,18 @@
 //! is that root itself, while an awake parent's is a flush root at or above it.
 
 use std::time::Duration;
+use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
-use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_fold::meta::{Cut, FoldMetaEffect, PinnedRoot};
 use rtdb_fold::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
-use rtdb_types::lineage::{Digest, LineageDbId};
+use rtdb_types::lineage::{Digest, ForkFilter, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
-use rtdb_fold::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef};
+use rtdb_fold::placed_roots::{ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
@@ -52,7 +53,7 @@ impl ForkOrigin {
     fn child_root(&self, cut: ForkCut, window: Duration) -> Result<ColdImage> {
         let parent = Uuid::from_u128(self.parent.db.db.0);
         let point = &self.point;
-        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window }), self.basis())
+        ColdImage::of(&ColdRoot::Fork(ForkRoot { parent, at: point.at, root: point.root, cut, depth: point.depth, window, filtered: None }), self.basis())
     }
 }
 
@@ -77,6 +78,58 @@ impl MultiDatabase {
 }
 
 impl Forks<'_> {
+    /// Writes a fork's selected rows and catalog before its birth root can point at them.
+    pub async fn filtered_birth(&mut self, child: Uuid, origin: &ForkOrigin, window: Duration, filter: &ForkFilter, cut: Cut) -> Result<ColdImage> {
+        use rtdb_fold::catalog::roots::{ForkPin, open_fork, write_root};
+        use rtdb_fold::pages::CatalogEvent;
+        use rtdb_types::kernel::Pos;
+
+        filter.check()?;
+        let cold = origin.cold(window)?;
+        let ColdRoot::Fork(mut fork) = cold.decode()? else { return Err(unrooted()); };
+        if cut.basis.database_id() != *fork.parent.as_bytes() || cut.basis.position() > fork.at {
+            return Err(Anomaly::incorrect("rtdb/fork-position", "The filtered cut must be covered by the parent root"));
+        }
+        let store = Arc::clone(&self.database.store);
+        let parent_root = rtdb_fold::placed_roots::object_at(store.as_ref(), fork.parent, origin.parent.through).await?;
+        self.database.erasure_work().refresh_ledgers_now().await?;
+        let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
+        let head = open_fork(child, fork.parent, pin, &self.database.catalogs).await?;
+        let head = self.database.erasure().masked(&head);
+        let through = Pos(fork.at);
+        let empty = head.catalog.empty_fork_image();
+        let mut catalog = empty.with_fold(head.catalog.fold().clone()).step(through, &CatalogEvent::Advance)
+            .map_err(|error| Anomaly::fault("rtdb/fork-catalog", format!("The fork catalog could not start at its cut: {error:?}")))?;
+        // Epoch zero keeps uploads covered until this reserved child first registers a writer's root or is disposed.
+        let tag = rtdb_keys::storage::upload_tags::WriterUploadTag::new(Arc::clone(&store), child, Some(0));
+        let memory = &self.database.catalogs.memory;
+        for table in head.catalog.tables() {
+            if *table == rtdb_fold::temporal::time_map::receipts_table() || table.stores_expiring_transaction_metadata() {
+                continue;
+            }
+            let rows = rtdb_fold::persisted::filtered_fork_rows(
+                &head, &self.database.buffers, memory, table, filter, cut.basis.position(), cut.system_time,
+            ).await?;
+            if rows.row_count() == 0 { continue; }
+            let (keys, output) = self.database.options.units.publication(tag.clone());
+            let file = crate::flush_cut::write_l0(&rows, through, &output, memory, head.snapshot.stats_seed(), &mut crate::flush_cut::FreshNames::new()).await?;
+            keys.publish().await?;
+            catalog = catalog.with_fork_file(table, file, rows.row_count())?;
+        }
+        let meta = head.meta.materialized_through(fork.at);
+        let catalog = catalog.with_fold_meta(&meta)?;
+        let (keys, output) = self.database.options.units.publication(tag);
+        let (root, _) = write_root(&catalog, &empty, through, &output).await?;
+        keys.publish().await?;
+        fork.filtered = Some(FilteredFork {
+            owner: child, digest: root.digest, position: cut.basis.position(), time: cut.system_time, parent_root: parent_root.root,
+        });
+        if let Some(parent) = fork.checkpoint_image(&origin.parent)? {
+            self.database.options.domain_storage.parent_roots().remember_object(origin.parent.db.clone(), &parent);
+        }
+        ColdImage::of(&ColdRoot::Fork(fork), origin.basis())
+    }
+
     /// The newest published root at or before `at` (the head, flushed, when `None`) that is still retained, and its
     /// top-page digest. Nothing holds it: a fork holds the root it reads through its edge.
     pub async fn retained_root(&mut self, at: Option<u64>) -> Result<(u64, Digest)> {

@@ -39,8 +39,8 @@ use uuid::Uuid;
 /// history window; format 4 a log chain digest, which the head's `RootBasis` now carries instead; format 5 a fork root
 /// with neither the parent root's digest nor the last masking position at the cut; format 6 a fork root whose log
 /// continued from the root it inherits; format 7 a fork root naming the parent root and position its log continued
-/// after, which its `RootBasis::Fork` now names alone.
-const FORMAT: u8 = 8;
+/// after, which its `RootBasis::Fork` now names alone. Format 8 had only shared fork roots.
+const FORMAT: u8 = 9;
 
 /// The format of a root object: the root bytes and the basis beside them ([`RootObject`]).
 const OBJECT_FORMAT: u8 = 1;
@@ -75,7 +75,7 @@ pub enum ForkCut {
 /// caps it at `at`, the one copy of the cap; the child's log starts a fresh chain there.
 /// `depth` is the child's, its parent's plus one. `window` is the child's history window from its birth, which its
 /// creator chose; the parent's does not carry over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ForkRoot {
     pub parent: Uuid,
     pub at: u64,
@@ -83,6 +83,18 @@ pub struct ForkRoot {
     pub cut: ForkCut,
     pub depth: u32,
     pub window: Duration,
+    pub filtered: Option<FilteredFork>,
+}
+
+/// The projected catalog and the exact cut it reads. The parent's checkpoint bytes supply RootFetch even after its
+/// catalog has been collected. A declared-loss successor keeps the same projected catalog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FilteredFork {
+    pub owner: Uuid,
+    pub digest: Digest,
+    pub position: u64,
+    pub time: Timestamp,
+    pub parent_root: Bytes,
 }
 
 impl ForkRoot {
@@ -92,6 +104,26 @@ impl ForkRoot {
             ForkCut::AsOf(cap) => Some(cap),
             ForkCut::Head | ForkCut::DeclaredLoss { .. } => None,
         }
+    }
+
+    pub fn catalog_owner(&self) -> Uuid { self.filtered.as_ref().map_or(self.parent, |image| image.owner) }
+
+    pub fn catalog_root(&self) -> rtdb_types::kernel::ObjectRef {
+        rtdb_types::kernel::ObjectRef {
+            name: crate::pages::root_name(crate::pages::database_id(self.catalog_owner()), rtdb_types::kernel::Pos(self.at)),
+            digest: self.filtered.as_ref().map_or(self.root, |image| image.digest),
+        }
+    }
+
+    pub fn checkpoint_image(&self, parent: &Checkpoint) -> Result<Option<ColdImage>> {
+        let Some(image) = &self.filtered else { return Ok(None); };
+        let root = ColdRoot::decode(&image.parent_root)?;
+        if !parent.names(&image.parent_root)
+            || !matches!(&root, ColdRoot::Root(root) if root.root_publish.through.0 == self.at && root.root_publish.root == self.root)
+        {
+            return Err(malformed("a filtered fork's checkpoint names another parent root"));
+        }
+        ColdImage::of(&root, RootBasis::Checkpoint(Box::new(parent.clone()))).map(Some)
     }
 }
 
@@ -326,6 +358,17 @@ impl ColdRoot {
                         bytes.put_slice(lost.as_bytes());
                     }
                 }
+                match &fork.filtered {
+                    None => bytes.put_u8(0),
+                    Some(image) => {
+                        bytes.put_u8(1);
+                        bytes.put_slice(image.owner.as_bytes());
+                        bytes.put_slice(&image.digest);
+                        bytes.put_u64(image.position);
+                        bytes.put_i64(image.time.0);
+                        bytes.put_slice(&image.parent_root);
+                    }
+                }
             }
         }
         Ok(bytes.freeze())
@@ -353,13 +396,28 @@ impl ColdRoot {
                 bytes.copy_to_slice(&mut root);
                 let depth = bytes.get_u32();
                 let window = decoded_window(bytes.get_u64())?;
-                let cut = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, 0) => ForkCut::Head,
-                    (1, 8) => ForkCut::AsOf(Timestamp(bytes.get_i64())),
-                    (2, 16) => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes) },
+                let cut = match take_u8(&mut bytes)? {
+                    0 => ForkCut::Head,
+                    1 if bytes.remaining() >= 9 => ForkCut::AsOf(Timestamp(bytes.get_i64())),
+                    2 if bytes.remaining() >= 17 => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes) },
                     _ => return Err(malformed("a fork root's cut is malformed")),
                 };
-                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window }))
+                let filtered = match (take_u8(&mut bytes)?, bytes.remaining()) {
+                    (0, 0) => None,
+                    (1, length) if length > 16 + 32 + 8 + 8 => {
+                        let owner = take_uuid(&mut bytes);
+                        let mut digest = [0; 32];
+                        bytes.copy_to_slice(&mut digest);
+                        let position = bytes.get_u64();
+                        let time = Timestamp(bytes.get_i64());
+                        if position > at {
+                            return Err(malformed("a filtered fork's cut is above its parent root"));
+                        }
+                        Some(FilteredFork { owner, digest, position, time, parent_root: Bytes::copy_from_slice(bytes) })
+                    }
+                    _ => return Err(malformed("a fork root's filtered image is malformed")),
+                };
+                Ok(Self::Fork(ForkRoot { parent: Uuid::from_bytes(parent), at, root, cut, depth, window, filtered }))
             }
             _ => Err(malformed("unknown root kind")),
         }
@@ -439,11 +497,7 @@ pub async fn durable_point(store: &dyn ObjectStore, db: Uuid) -> Result<Option<(
         let root = object_at(store, db, checkpoint.through).await?.root;
         return Ok(Some((DurablePoint::Checkpoint(Box::new(checkpoint)), root)));
     }
-    let birth = match store.read_object(&root_key(db, Lsn(0))?, ObjectRead::Whole).await {
-        Ok(bytes) => RootObject::decode(&bytes)?.image()?,
-        Err(rtdb_types::store::Error::MissingObject(_)) => return Ok(None),
-        Err(error) => return Err(error.into()),
-    };
+    let Some(birth) = birth_object(store, db).await? else { return Ok(None); };
     let point = match birth.basis {
         RootBasis::Empty => DurablePoint::Empty,
         RootBasis::Fork { parent, cap } => DurablePoint::Fork { parent, cap },
@@ -468,6 +522,14 @@ pub async fn newest_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<C
 /// The root object of `db` at `through`, with its basis.
 pub async fn object_at(store: &dyn ObjectStore, db: Uuid, through: Lsn) -> Result<ColdImage> {
     RootObject::decode(&store.read_object(&root_key(db, through)?, ObjectRead::Whole).await?)?.image()
+}
+
+pub async fn birth_object(store: &dyn ObjectStore, db: Uuid) -> Result<Option<ColdImage>> {
+    match store.read_object(&root_key(db, Lsn(0))?, ObjectRead::Whole).await {
+        Ok(bytes) => RootObject::decode(&bytes)?.image().map(Some),
+        Err(rtdb_types::store::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// The newest root object of `db`, decoded: a root it cut, or the birth root it was created with.
@@ -620,7 +682,8 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
     match (root.lost(), &root) {
         (Some(lost), _) => rtdb_keys::storage::crypt::lineage::record_child(store, lost, child, rtdb_keys::storage::crypt::lineage::Birth::DeclaredLoss).await?,
         (None, ColdRoot::Fork(fork)) => {
-            let birth = rtdb_keys::storage::crypt::lineage::Birth::Fork { at: fork.at, as_of: fork.as_of().map(|time| time.0) };
+            let (at, as_of) = fork.filtered.as_ref().map_or((fork.at, fork.as_of().map(|time| time.0)), |image| (image.position, Some(image.time.0)));
+            let birth = rtdb_keys::storage::crypt::lineage::Birth::Fork { at, as_of };
             rtdb_keys::storage::crypt::lineage::record_child(store, fork.parent, child, birth).await?
         }
         (None, _) => {}
@@ -640,8 +703,10 @@ pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, s
     let cold = match (birth.decode()?, &birth.basis) {
         (ColdRoot::Empty { window, .. }, RootBasis::Empty) => ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost) }, RootBasis::Empty)?,
         (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
-            rtdb_keys::storage::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
-            rtdb_keys::storage::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
+            if fork.filtered.is_none() {
+                rtdb_keys::storage::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
+                rtdb_keys::storage::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
+            }
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
@@ -686,14 +751,27 @@ mod tests {
         let root = ColdRoot::Root(RootRef { root_publish: root_publish(9), through: Lsn(10), last_masking: Lsn(8), depth: 3 });
         let fork = ForkRoot {
             parent: Uuid::from_u128(2), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 4, window: DAY,
+            depth: 4, window: DAY, filtered: None,
         };
-        let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork });
-        let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork });
+        let as_of = ColdRoot::Fork(ForkRoot { cut: ForkCut::AsOf(Timestamp(5)), ..fork.clone() });
+        let loss = ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(9) }, ..fork.clone() });
         let empty_loss = ColdRoot::Empty { window: DAY, lost: Some(Uuid::from_u128(9)) };
-        for cold in [ColdRoot::Empty { window: DAY, lost: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss] {
+        let filtered = ColdRoot::Fork(ForkRoot {
+            filtered: Some(FilteredFork { owner: Uuid::from_u128(3), digest: [6; 32], position: 5, time: Timestamp(5), parent_root: root.encode().unwrap() }),
+            ..fork.clone()
+        });
+        for cold in [ColdRoot::Empty { window: DAY, lost: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
         }
+    }
+
+    #[test]
+    fn cold_root_format_eight_is_refused() {
+        let mut previous = vec![8, FORK];
+        previous.extend_from_slice(&[0; 16 + 8 + 32 + 4]);
+        previous.extend_from_slice(&window_micros(DAY).unwrap().to_be_bytes());
+        previous.push(0);
+        assert_eq!(ColdRoot::decode(&previous).unwrap_err().code, "rtdb/root-format");
     }
 
     const DAY: Duration = Duration::from_secs(86_400);
@@ -783,7 +861,7 @@ mod tests {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
             parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::Head,
-            depth: 1, window: DAY,
+            depth: 1, window: DAY, filtered: None,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));
@@ -797,7 +875,7 @@ mod tests {
         let child = Uuid::from_u128(3);
         let birth = ColdRoot::Fork(ForkRoot {
             parent: Uuid::from_u128(1), at: 7, root: [1; 32], cut: ForkCut::DeclaredLoss { lost: Uuid::from_u128(1) },
-            depth: 1, window: DAY,
+            depth: 1, window: DAY, filtered: None,
         });
         let mut objects = vec![(root_key(child, Lsn(0)).unwrap(), birth)];
         objects.extend((1..=3).map(|n| object(child, n * 10, n as i64 * 100)));

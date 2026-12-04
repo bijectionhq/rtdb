@@ -981,6 +981,13 @@ message ForkRequest {
   // Exact writer seal of parent_cut, with its segment genesis inline.
   SealEvidence parent_seal = 7;
   bytes child_database_id = 8;
+  // Selects the inherited byte keys across the parent's tables at parent_cut.
+  // A range is half-open in unsigned lexicographic byte order. No end means unbounded.
+  // Omit the filter to inherit the whole database.
+  oneof filter {
+    bytes key_prefix = 9;
+    ByteRange key_range = 10;
+  }
 }
 
 message Forked {

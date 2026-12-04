@@ -58,7 +58,7 @@ use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
 use rtdb_cell::decide::{Outcome, loss_undeclared};
 use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
-use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
@@ -1005,6 +1005,53 @@ fn fork_from(at: ForkAt) -> ForkFrom {
     }
 }
 
+async fn prepared_filtered_fork(
+    storage: &rtdb_writer::DomainStorage, parent: Db, child: Db, position: u64, time_micros: i64,
+) -> Result<Option<ForkPoint>> {
+    let buffers = storage.buffers();
+    let Some(cold) = rtdb_fold::placed_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else { return Ok(None); };
+    if let ColdRoot::Fork(fork) = cold.decode()?
+        && fork.parent == parent.0
+        && fork.filtered.as_ref().is_some_and(|image| image.owner == child.0 && image.position == position && image.time.0 == time_micros)
+        && let logkeeper_contract::RootBasis::Fork { parent, .. } = &cold.basis
+        && let Some(image) = fork.checkpoint_image(parent)?
+    {
+        storage.parent_roots().remember_object(parent.db.clone(), &image);
+        return Ok(Some(ForkPoint { fork_root: cold.root, basis: cold.basis }));
+    }
+    Err(Anomaly::new(AnomalyCategory::Forbidden, rtdb_cell::decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth"))
+}
+
+async fn write_fork_birth(
+    database: &mut MultiDatabase, storage: &rtdb_writer::DomainStorage, child: Db,
+    origin: rtdb_writer::ForkOrigin, window: ChildWindow, selection: Option<ForkSelection>,
+) -> Result<ForkPoint> {
+    let window = window.of(origin.point.window);
+    let parent = Db(uuid::Uuid::from_u128(origin.parent.db.db.0));
+    let cold = match &selection {
+        None => origin.cold(window)?,
+        Some(selection) => {
+            let cut = rtdb_fold::meta::Cut {
+                basis: rtdb_types::rtdb_v1::Basis::new(*parent.0.as_bytes(), selection.position),
+                system_time: Timestamp(selection.time_micros),
+            };
+            database.forks().filtered_birth(child.0, &origin, window, &selection.filter, cut).await?
+        }
+    };
+    let buffers = storage.buffers();
+    match rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await {
+        Ok(()) => Ok(ForkPoint { fork_root: cold.root, basis: cold.basis }),
+        Err(error) => {
+            if let Some(selection) = selection
+                && let Some(point) = prepared_filtered_fork(storage, parent, child, selection.position, selection.time_micros).await?
+            {
+                return Ok(point);
+            }
+            Err(error)
+        }
+    }
+}
+
 /// The cell lifecycle's storage seam over this node: storage's domain and the serving node.
 struct NodeStorage {
     agent: OnceLock<Weak<Agent>>,
@@ -1086,15 +1133,19 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
-            let mut database = self.agent()?.databases.reader_database(LineageDbId(parent.0)).await?;
+            let agent = self.agent()?;
+            let mut database = agent.databases.reader_database(LineageDbId(parent.0)).await?;
             let basis = database.forks().cold_fork_point(child.0, fork_from(at)).await?;
-            let cold = basis.cold(window.of(basis.point.window))?;
-            // Before the child's `Log::adopt`: its failover finds the fork root by digest.
-            let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
-            Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
+            write_fork_birth(&mut database, agent.databases.storage(), child, basis, window, selection).await
+        })
+    }
+
+    fn prepared_filtered_fork(&self, parent: Db, child: Db, position: u64, time_micros: i64) -> Fut<'_, Option<ForkPoint>> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            prepared_filtered_fork(agent.databases.storage(), parent, child, position, time_micros).await
         })
     }
 
@@ -1134,17 +1185,23 @@ impl Storage for NodeStorage {
 
     fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
+            let agent = self.agent()?;
             let (cold, basis) = match &durable {
                 DurablePoint::Checkpoint(checkpoint) => {
-                    self.agent()?.databases.reader_database(LineageDbId(lost.0)).await?.forks().fork_lost(checkpoint, successor.0).await?
+                    agent.databases.reader_database(LineageDbId(lost.0)).await?.forks().fork_lost(checkpoint, successor.0).await?
                 }
                 DurablePoint::Fork { .. } | DurablePoint::Empty => {
-                    let agent = self.agent()?;
                     let buffers = agent.databases.storage().buffers();
                     let store = buffers.object_store();
                     rtdb_fold::placed_roots::put_unflushed_loss_successor(store.as_ref(), lost.0, successor.0).await?
                 }
             };
+            if let logkeeper_contract::RootBasis::Fork { parent, .. } = &basis
+                && let ColdRoot::Fork(fork) = cold.decode()?
+                && let Some(image) = fork.checkpoint_image(parent)?
+            {
+                agent.databases.storage().parent_roots().remember_object(parent.db.clone(), &image);
+            }
             Ok(ForkPoint { fork_root: cold.root, basis })
         })
     }
@@ -1298,17 +1355,12 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn fork_root(&self, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
             let basis = database.forks().fork_root(child.0, fork_from(at)).await?;
-            drop(database);
-            let cold = basis.cold(window.of(basis.point.window))?;
-            // Before the child's `Log::adopt`: its failover finds the fork root by digest. A restore's kept fork comes
-            // through here too.
-            let buffers = self.agent()?.databases.storage().buffers();
-            rtdb_fold::placed_roots::put_birth_root(buffers.object_store().as_ref(), child.0, &cold).await?;
-            Ok(ForkPoint { fork_root: cold.root, basis: basis.basis() })
+            let agent = self.agent()?;
+            write_fork_birth(&mut database, agent.databases.storage(), child, basis, window, selection).await
         })
     }
 

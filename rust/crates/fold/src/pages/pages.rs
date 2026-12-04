@@ -375,6 +375,23 @@ impl BoundedCatalog {
             successors: Arc::new(super::NoSuccessors), absorbed: None }
     }
 
+    pub fn empty_fork_image(&self) -> Self {
+        Self::empty(self.database_id(), self.schema.for_filtered_fork(), Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache))
+    }
+
+    /// Seeds a fork's new table from the file built at its birth cut.
+    pub fn with_fork_file(&self, table: &TableRef, file: publication::File, row_count: u32) -> Result<Self> {
+        let mut next = self.with_table_catalog(Arc::new(self.schema.with_fork_row_count(table, i64::from(row_count))));
+        let file = LiveFile::new(file)?;
+        let name = file.meta().object.name;
+        let at = self.at();
+        let life = Life { admitted: at, removed: None, first: Pos(1), producer: self.database_id(), carried: None };
+        let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life) };
+        let cat = TableCat { leaves: OrdMap::unit(Vec::new(), Arc::new(leaf)), flushed: at, last_write: at, ..TableCat::default() };
+        next.tables.put_table(table, cat, &mut next.root, &next.cache);
+        Ok(next)
+    }
+
     /// What `next`, a later image of this catalog or of a fork child reincarnated from it, no longer reaches of what this
     /// image reaches, and what it reaches that this image does not. Neither image's own top page is named.
     /// Both images' pages must be stored. Only the tables whose table page differs are loaded, so the cost follows what

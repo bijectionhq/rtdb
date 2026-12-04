@@ -4,11 +4,12 @@ use rtdb_store::directory::{Db, Millis};
 use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::lineage::ForkFilter;
 
 use logkeeper_contract::WriteError;
 use rtdb_log::write_error;
 use crate::decide::{self, Outcome, Place, check_window, unended};
-use crate::seam::{ChildWindow, ForkAt, ForkPoint};
+use crate::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection};
 
 use super::{CellLifecycle, unknown};
 
@@ -21,9 +22,9 @@ impl CellLifecycle {
         self.fork_as(parent, child, ForkAt::as_of(as_of_micros), window, None).await
     }
 
-    async fn fork_root(&self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow) -> Result<ForkPoint> {
+    async fn fork_root(&self, parent_db: Db, db: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Result<ForkPoint> {
         let writer = self.writer(parent_db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/fork", "The parent's writer is not here"))?;
-        writer.fork_root(db, from, window).await
+        writer.fork_root(db, from, window, selection).await
     }
 
     /// [`CellLifecycle::fork`] to the child database `planned`, when the caller chose its id before acting, as
@@ -68,9 +69,9 @@ impl CellLifecycle {
                 Place::Here => {
                     if !self.held.lock().contains_key(&parent_db) { self.wake_locked(parent_db, false).await?; }
                     // The parent's writer rolls in place inside `fork_root` when it must, and stays this node's writer.
-                    self.fork_root(parent_db, db, from, window).await?
+                    self.fork_root(parent_db, db, from, window, None).await?
                 }
-                Place::Parked { .. } => self.storage.cold_fork_root(parent_db, db, from, window).await?,
+                Place::Parked { .. } => self.storage.cold_fork_root(parent_db, db, from, window, None).await?,
             }
         };
         // Step 5: the child's head. On any refusal from here the edge is closed; the timer ends a head left unbound.
@@ -86,10 +87,16 @@ impl CellLifecycle {
 
     pub async fn prepare_fork(
         &self, parent: Db, child: Db, cut: TerminalCut, evidence: &[u8], window: ChildWindow, expires_at: Millis,
+        filter: Option<ForkFilter>,
     ) -> Result<Outcome> {
         if parent == child {
             return Err(Anomaly::incorrect("rtdb.multi/fork", "A fork requires a distinct child database"));
         }
+        let selection = filter.map(|filter| {
+            filter.check()?;
+            let time_micros = cut.time_micros.ok_or_else(|| Anomaly::incorrect("rtdb.multi/fork-evidence", "A filtered fork requires an exact cut time"))?;
+            Ok::<_, Anomaly>(ForkSelection { filter, position: cut.position, time_micros })
+        }).transpose()?;
         let _child_turn = self.hold_turn(child).await;
         let db_name = child.to_string();
         if let Some(existing) = self.head(child).await? {
@@ -99,6 +106,17 @@ impl CellLifecycle {
                     && as_of.is_none_or(|time| Some(time) == cut.time_micros) => Ok(Outcome::Created { db: child }),
                 _ => Err(Anomaly::new(AnomalyCategory::Forbidden, decide::CLAIMED_ID_TAKEN, "The child id already belongs to another birth")),
             };
+        }
+
+        if let Some(selection) = &selection
+            && let Some(point) = self.storage.prepared_filtered_fork(parent, child, selection.position, selection.time_micros).await?
+        {
+            let adopted = self.adopt_child(child, point).await?;
+            unended(&db_name, adopted)?;
+            if let Err(error) = self.storage.close_fork_edge(parent, child).await {
+                tracing::warn!(target: "rtdb_multi::cell", %child, code = %error.code, "A settled fork's edge stays open until its timer");
+            }
+            return Ok(Outcome::Created { db: child });
         }
 
         let _parent_turn = self.hold_turn(parent).await;
@@ -141,8 +159,8 @@ impl CellLifecycle {
         self.arm(&edge, Some(&parent_name)).await?;
         let from = ForkAt::Position(cut.position);
         let point = match place {
-            Place::Here => self.fork_root(parent, child, from, window).await?,
-            _ => self.storage.cold_fork_root(parent, child, from, window).await?,
+            Place::Here => self.fork_root(parent, child, from, window, selection).await?,
+            _ => self.storage.cold_fork_root(parent, child, from, window, selection).await?,
         };
         let adopted = self.adopt_child(child, point).await;
         if self.storage.close_fork_edge(parent, child).await.is_ok() {
@@ -177,11 +195,15 @@ impl CellLifecycle {
     }
 
     async fn adopt_child(&self, db: Db, point: ForkPoint) -> Result<logkeeper_contract::Versioned<logkeeper_contract::Head>> {
-        Ok(match self.db_log(db).adopt_fork(point.fork_root, point.basis).await {
+        Ok(match self.db_log(db).adopt_fork(point.fork_root.clone(), point.basis.clone()).await {
             Ok(created) => created,
             // The create-only adopt may have landed with its answer lost: the head it left, if any, is this one's.
             Err(error @ WriteError::Unknown(_)) => {
                 self.head(db).await?.ok_or_else(|| write_error(error))?
+            }
+            Err(error @ WriteError::Definite(logkeeper_contract::Refusal::Exists)) => {
+                self.head(db).await?.filter(|head| matches!(&head.value, logkeeper_contract::Head::Cold { root, basis, .. }
+                    if *root == point.fork_root && *basis == point.basis)).ok_or_else(|| write_error(error))?
             }
             Err(error) => return Err(write_error(error)),
         })

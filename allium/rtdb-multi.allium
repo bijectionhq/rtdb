@@ -130,8 +130,13 @@ contract DomainCollection {
 
     @invariant ForkCutInTheGenesis
         -- A fork child's log genesis commits to its cut, the parent's root and position, and a log whose genesis names a cut is a fork child.
-        -- The child's first writer appends `Forked` with that cut when the log is empty, and opens from the parent root until its own first publish.
+        -- The child's first writer appends `Forked` with that cut when the log is empty, and opens the catalog named by its birth root until its own first publish.
         -- Fork adoption and the first wake match the immutable parent root to the root named by the child's `RootBasis::Fork`.
+
+    @invariant FilteredForkInheritsItsSelection
+        -- A filtered fork prepares a child-owned catalog with the history of the byte keys in the requested prefix or half-open interval through its exact parent cut.
+        -- The request digest binds the selection to the caller's retry key.
+        -- The birth root holds the parent checkpoint root bytes as evidence and names the filtered catalog for replay and collection.
         -- A node that cannot retrieve that root refuses the transition.
 
     @invariant ForkAnywhereInTheWindow

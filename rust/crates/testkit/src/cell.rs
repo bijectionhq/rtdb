@@ -224,6 +224,7 @@ async fn born_child(
     let basis = RootBasis::Fork { parent: Box::new(from), cap };
     let root = rtdb_fold::placed_roots::ColdRoot::Fork(rtdb_fold::placed_roots::ForkRoot {
         parent: parent.0, at: cap.0, root: [0; 32], cut: rtdb_fold::placed_roots::ForkCut::Head, depth: 1, window: resolved,
+        filtered: None,
     });
     let cold = rtdb_fold::placed_roots::ColdImage::of(&root, basis.clone())?;
     rtdb_fold::placed_roots::put_birth_root(objects, child.0, &cold).await?;
@@ -346,7 +347,7 @@ impl Writer for FakeWriter {
     }
     /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
     /// The parent writes throughout: a flush cuts the root the child inherits.
-    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow, _selection: Option<rtdb_cell::seam::ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let set = *self.window.lock();
             let parent = if set.is_zero() {
@@ -644,7 +645,7 @@ impl Storage for FakeStorage {
     }
 
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
-    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
+    fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow, _selection: Option<rtdb_cell::seam::ForkSelection>) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let parent_window = self.born.lock().get(&parent).copied().unwrap_or(rtdb_fold::meta::DEFAULT_HISTORY_WINDOW);
             birth_window(window.of(parent_window))?;

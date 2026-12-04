@@ -264,7 +264,10 @@ impl SeatLifecycle<'_> {
                 if Uuid::from_u128(parent.db.db.0) != fork.parent || *cap != parent.through {
                     return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                let image = rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?;
+                let image = match fork.checkpoint_image(parent)? {
+                    Some(image) => image,
+                    None => rtdb_fold::placed_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?,
+                };
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
                 if !parent.names(&image.root) || !inherited {

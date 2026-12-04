@@ -46,6 +46,70 @@ async fn submit(writer: &mut MultiDatabase, epoch: u64, submit: adapter::Submit)
     writer.writes().adapter_submit(epoch, PRINCIPAL, submit).await.unwrap()
 }
 
+async fn fork_byte_rows(database: &MultiDatabase) -> Vec<(Vec<u8>, Vec<u8>)> {
+    use rtdb_fold::meta::store_rows::StoreReads as _;
+    use rtdb_fold::persisted::ReadKey;
+    use rtdb_fold::table_catalog::UnpublishedBudget;
+    use rtdb_format::data::StoredOperation;
+    let table = bytes_table();
+    let head = database.head();
+    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: 64 }).unwrap().admit(0, 0).unwrap();
+    let events = rtdb_fold::persisted::prefetch(&head, &database.buffers, &std::collections::BTreeSet::from([range]), head.cut(), &mut admission).await.unwrap();
+    events.range(&table, &[], &[]).unwrap().iter().filter_map(|(key, versions)| {
+        let StoredOperation::Put(cells) = &versions.first()?.operation else { return None; };
+        let Some(Value::Binary(value)) = cells.get(rtdb_tx::transact::ADAPTER_VALUE_CELL) else { return None; };
+        Some((key.clone(), value.clone()))
+    }).collect()
+}
+
+#[tokio::test]
+async fn a_filtered_fork_keeps_its_cut_rows_through_parent_collection_and_child_wake() {
+    use rtdb_fold::meta::{Cut, DEFAULT_HISTORY_WINDOW};
+    use rtdb_fold::persisted::history::ForkFrom;
+    use rtdb_fold::placed_roots::{ColdRoot, put_birth_root};
+    use rtdb_types::lineage::ForkFilter;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut parent, epoch) = writer_with_history(&cell).await;
+    let initial = submission(&cell, &parent, 1, vec![], vec![put_value(b"left/a", b"at cut"), put_value(b"right/a", b"sibling")]);
+    let receipt = submit(&mut parent, epoch, initial).await;
+    let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let later = submission(&cell, &parent, 2, vec![], vec![put_value(b"left/a", b"later"), put_value(b"left/b", b"after cut")]);
+    submit(&mut parent, epoch, later).await;
+    parent.park().await.unwrap();
+
+    let mut parked = cell.storage.reader_database(DATABASE).await.unwrap();
+    let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
+    let range = ForkFilter::Range { start: b"left/".to_vec(), end: Some(b"right/".to_vec()) };
+    let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &range, cut).await.unwrap();
+    let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("expected a fork birth"); };
+    assert_eq!(fork.catalog_owner(), CHILD);
+    let parent_files = table_files(&parked.head().catalog, &bytes_table()).await;
+    assert!(!parent_files.is_empty());
+    put_birth_root(cell.store.as_ref(), CHILD, &birth).await.unwrap();
+    cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+    Reclamation::over(&cell.storage).close_fork_edge(&cell.logs.observer(DATABASE), CHILD).await.unwrap();
+
+    let expected = vec![(b"left/a".to_vec(), b"at cut".to_vec())];
+    let cold_child = cell.reader(CHILD).await;
+    assert_eq!(fork_byte_rows(&cold_child).await, expected);
+    let child_files = table_files(&cold_child.head().catalog, &bytes_table()).await;
+    assert!(!child_files.is_empty());
+    assert!(child_files.iter().all(|file| !parent_files.contains(file)));
+    assert!(present(&cell, &parent_files).await);
+
+    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
+    collect_all(&cell).await;
+    for file in parent_files {
+        assert!(matches!(cell.store.read_object(&file, ObjectRead::Whole).await, Err(rtdb_types::store::Error::MissingObject(_))));
+    }
+    assert!(present(&cell, &child_files).await);
+    assert_eq!(fork_byte_rows(&cell.writer(CHILD, 1).await).await, expected);
+    assert_eq!(fork_byte_rows(&cell.reader(CHILD).await).await, expected);
+}
+
 #[tokio::test]
 async fn a_submission_applies_reads_back_and_its_retry_returns_the_original_receipt() {
     let cell = Cell::new();

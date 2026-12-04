@@ -14,6 +14,7 @@ use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::Withdrawn;
 use rtdb_writer::Roll;
 use rtdb_types::source::CredentialRef;
+use rtdb_types::lineage::ForkFilter;
 use rtdb_fold::meta::{Restore, RestoreScopeChange, SourceCursor};
 use rtdb_store::directory::{Db, Millis};
 use rtdb_store::directory::registers::due::DueKind;
@@ -93,6 +94,14 @@ pub enum ForkAt {
     Head,
     AsOf(i64),
     Position(u64),
+}
+
+/// The byte keys and exact cut of a filtered fork prepared by the adapter.
+#[derive(Clone, Debug)]
+pub struct ForkSelection {
+    pub filter: ForkFilter,
+    pub position: u64,
+    pub time_micros: i64,
 }
 
 impl ForkAt {
@@ -200,7 +209,7 @@ pub trait Writer: Send + Sync {
     /// first and stays this node's writer, and a fork from the head then cuts the parent at the rolled segment's end.
     /// Storage refuses `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when the inherited root is a
     /// cold re-root's. The child is born keeping `window` resolved over the parent's.
-    fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
+    fn fork_root(&self, child: Db, from: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
     /// The system time of the last batch at or below `position` (storage's `restore_cap_time`): the time of the cut a
     /// fork at that position reads. `None` at position zero.
     fn cut_time(&self, position: u64) -> Fut<'_, Option<i64>>;
@@ -288,7 +297,11 @@ pub trait Storage: Send + Sync {
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root is a cold re-root's. The child is
     /// born keeping `window` resolved over the parent's.
-    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint>;
+    fn cold_fork_root(&self, parent: Db, child: Db, at: ForkAt, window: ChildWindow, selection: Option<ForkSelection>) -> Fut<'_, ForkPoint>;
+
+    fn prepared_filtered_fork(&self, _parent: Db, _child: Db, _position: u64, _time_micros: i64) -> Fut<'_, Option<ForkPoint>> {
+        Box::pin(async { Ok(None) })
+    }
     /// [`Writer::cut_time`] of a parked database, read over its newest root.
     fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_log::WriterSeal>> {
         Box::pin(async { Ok(None) })

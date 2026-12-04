@@ -168,10 +168,7 @@ impl<'a> ErasePlan<'a> {
                     name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(database), root.root_publish.through),
                     digest: root.root_publish.root,
                 }, root.root_publish.through.0, None),
-                Some(ColdRoot::Fork(fork)) => (rtdb_types::kernel::ObjectRef {
-                    name: rtdb_fold::pages::root_name(rtdb_fold::pages::database_id(fork.parent), Pos(fork.at)),
-                    digest: fork.root,
-                }, fork.at, Some(fork.parent)),
+                Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), fork.at, fork.filtered.is_none().then_some(fork.parent)),
                 Some(ColdRoot::Empty { .. }) | None => continue,
             };
             let catalog = BoundedCatalog::install(root, self.storage.store().clone(), self.storage.object_names(database).await?, Arc::clone(&cache)).await?;

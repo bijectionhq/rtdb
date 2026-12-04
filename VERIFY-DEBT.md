@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(adapter): fork databases by byte key` (wave3-prefork): built: no. Run `cargo test --locked -p rtdb-writer --lib a_filtered_fork_keeps_its_cut_rows`, `cargo test --locked -p rtdb-host --features hosted a_filtered_fork_replays`, `cargo test --locked -p rtdb-fold --lib placed_roots::tests`, and `cargo test --locked -p rtdb-format --lib format_108_predates_filtered_fork_births`.
 - `refactor(cell): own the placed attachment command port` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native attachment`, `cargo test --locked -p rtdb-node --test native reopen`, and `cargo check --locked -p rtdb-cell -p rtdb-session -p rtdb-host --all-features --tests`.
 - `feat(adapter): watch committed database changes in a pool` (wave3-watch): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib pool_watch` and `cargo test --locked -p rtdb-host --features hosted --lib pool_watch`.
 

@@ -198,6 +198,7 @@ async fn exact_fork(node: &Node, name: &str, parent: Db, key: u8) -> proto::Fork
         child_database_id: Bytes::from(vec![key + 100; 16]),
         retry_key: retry_key(key),
         mode: proto::LifecycleMode::Order.into(),
+        filter: None,
     }
 }
 
@@ -711,6 +712,28 @@ async fn fork_replay_returns_the_identical_child_cut_and_exact_seal_after_a_lost
     assert_eq!(backend.fork(conflict).await, Err(Reason::KeyConflict(Empty {})));
     let bad_mode = proto::ForkRequest { mode: 9, ..fork };
     assert!(matches!(backend.fork(bad_mode).await, Err(Reason::Unsupported(_))));
+}
+
+#[tokio::test]
+async fn a_filtered_fork_replays_the_same_receipt_and_binds_the_filter_to_its_retry_key() {
+    use proto::fork_request::Filter;
+
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let parent = backend.create(create("orders", 1)).await.unwrap();
+    let mut fork = exact_fork(&local.node, "orders", db_of(&parent.database_id), 2).await;
+    fork.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"left/")));
+
+    local.fail_after_acting.store(1, Ordering::SeqCst);
+    assert_eq!(backend.fork(fork.clone()).await, Err(Reason::Unavailable(Empty {})));
+    let receipt = backend.fork(replay(&fork)).await.unwrap();
+    assert_eq!(receipt.database_id, fork.child_database_id);
+    assert_eq!(receipt.at, fork.parent_cut);
+    assert_eq!(receipt.sealed, fork.parent_seal);
+    assert_eq!(backend.fork(fork.clone()).await, Ok(receipt));
+    fork.filter = Some(Filter::KeyPrefix(Bytes::from_static(b"right/")));
+    assert_eq!(backend.fork(replay(&fork)).await, Err(Reason::KeyConflict(Empty {})));
 }
 
 #[tokio::test]

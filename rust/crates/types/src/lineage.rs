@@ -6,6 +6,29 @@ use uuid::Uuid;
 
 pub type Digest = [u8; 32];
 
+/// Byte keys selected from the parent when preparing a filtered fork.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ForkFilter {
+    Prefix(Vec<u8>),
+    Range { start: Vec<u8>, end: Option<Vec<u8>> },
+}
+
+impl ForkFilter {
+    pub fn check(&self) -> Result<()> {
+        if matches!(self, Self::Range { start, end: Some(end) } if end <= start) {
+            return Err(Anomaly::incorrect("rtdb/fork-range", "A fork range's end must lie above its start"));
+        }
+        Ok(())
+    }
+
+    pub fn contains(&self, key: &[u8]) -> bool {
+        match self {
+            Self::Prefix(prefix) => key.starts_with(prefix),
+            Self::Range { start, end } => start.as_slice() <= key && end.as_deref().is_none_or(|end| key < end),
+        }
+    }
+}
+
 /// Maximum byte length of the opaque caller label on a database drop.
 pub const MAX_DROP_CALLER_LABEL_BYTES: usize = 256;
 

@@ -57,6 +57,15 @@ pub enum Act {
         tier: Tier,
         expires_at: Millis,
     },
+    PrepareFilteredFork {
+        parent: Db,
+        child: Db,
+        cut: TerminalCut,
+        evidence: Vec<u8>,
+        tier: Tier,
+        expires_at: Millis,
+        filter: rtdb_types::lineage::ForkFilter,
+    },
     AttachFork { name: String, db: Db },
     ReadForkTime,
     ReadServingScope { name: String, db: Db },
@@ -205,7 +214,7 @@ impl Act {
             | Self::SetHistoryWindow { name, .. } | Self::RestorePoints { name } | Self::BindSource { name, .. }
             | Self::UnbindSource { name, .. } | Self::SealTerminal { name, .. } | Self::Suspend { name, .. } | Self::Resume { name, .. } => name,
             Self::Fork { parent, .. } => parent,
-            Self::PrepareFork { .. } | Self::ReadForkTime => "fork",
+            Self::PrepareFork { .. } | Self::PrepareFilteredFork { .. } | Self::ReadForkTime => "fork",
         }
     }
 }
@@ -361,7 +370,11 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         }
         Act::PrepareFork { parent, child, cut, evidence, tier, expires_at } => {
             let window = ChildWindow { asked: None, cap: tier.max_history_window() };
-            plain(lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at).await?)
+            plain(lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, None).await?)
+        }
+        Act::PrepareFilteredFork { parent, child, cut, evidence, tier, expires_at, filter } => {
+            let window = ChildWindow { asked: None, cap: tier.max_history_window() };
+            plain(lifecycle.prepare_fork(parent, child, cut, &evidence, window, expires_at, Some(filter)).await?)
         }
         Act::AttachFork { name, db } => plain(lifecycle.attach_fork(&name, db).await?),
         Act::ReadForkTime => {

@@ -195,6 +195,35 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalogs: &Ca
     Ok(catalogs.following(head))
 }
 
+pub async fn open_fork_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
+    let Some(image) = &fork.filtered else {
+        return open_fork(database, fork.parent, ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() }, catalogs).await;
+    };
+    let refused = |detail: &str| InstallRefusal::Refused.anomaly(detail);
+    let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
+    let mut catalog = BoundedCatalog::install(
+        fork.catalog_root(), Arc::clone(&catalogs.store), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
+    ).await?;
+    let mut meta = catalog.fold_meta::<FoldMeta>()?.ok_or_else(|| refused("the filtered root records no fold metadata"))?;
+    FormatFloor::require(meta.format_floor().into())?;
+    let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(fork.parent), through: Pos(fork.at) }, evidence: fork.root };
+    if meta.lineage().edge() != Some(edge) || meta.head().basis != Basis::new(*image.owner.as_bytes(), fork.at)
+        || catalog.at() != Pos(fork.at)
+    {
+        return Err(refused("the filtered root does not match the fork it belongs to"));
+    }
+    if image.owner != database {
+        if !matches!(fork.cut, crate::placed_roots::ForkCut::DeclaredLoss { .. }) {
+            return Err(refused("the filtered root belongs to another database"));
+        }
+        meta = meta.rebase_fork_birth(*database.as_bytes());
+        catalog = catalog.reincarnate(database_id(database), Pos(fork.at));
+    }
+    let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: meta.head().system_time }), TrieConfig::default());
+    let head = HeadState::from_parts(catalog, Arc::new(meta.with_limits(catalogs.fold_meta_limits)), live, catalogs.lineage_keys.clone())?;
+    Ok(catalogs.following(head))
+}
+
 /// The buffer pool a capped fork's open reads the parent root's batch times through.
 const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
 
