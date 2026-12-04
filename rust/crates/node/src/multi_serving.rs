@@ -763,17 +763,31 @@ impl ServingDriver for MultiServing {
     }
 
     async fn adapter_read(
-        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, _cancellation: &CancellationToken,
+        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
     ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
+        use rtdb_storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
+
         self.serve(async {
-            let head = self.current_head().await?;
-            head.meta.require_local_custody()?;
-            let view = rtdb_storage::sealing::PlaintextView::new(Arc::clone(&self.memory));
-            let mut rows = view.reading(crate::serving::adapter_read::read(&head, &self.storage, &ranges, at)).await?;
-            let position = rows.cut.basis.position();
-            if evidence && position > 0 {
-                rows.frame_digest = Some(self.database.lock().await.adapter_frame_digest(position).await?);
-            }
+            let deadline = std::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW;
+            let lease = Arc::new(ReadLease::until(deadline));
+            let view = PlaintextView::new(Arc::clone(&self.memory));
+            let rows = cancellation.run_until_cancelled(view.reading(async {
+                let head = Arc::new(self.current_head().await?);
+                head.meta.require_local_custody()?;
+                let held = HeldView::catalog_at(
+                    self.storage.object_store().as_ref(), head.clone(),
+                    head.snapshot.catalog_cut(), head.snapshot.catalog_checkpoint(),
+                ).await?;
+                PlaintextView::track_protected_cut(held.clone(), lease.clone())?;
+                IoRegion::reading(held, IoRegion::leased(Some(lease), async {
+                    let mut rows = crate::serving::adapter_read::read(&head, &self.storage, &ranges, at).await?;
+                    let position = rows.cut.basis.position();
+                    if evidence && position > 0 {
+                        rows.frame_digest = Some(self.database.lock().await.adapter_frame_digest(position).await?);
+                    }
+                    Ok::<_, Anomaly>(rows)
+                })).await
+            })).await.ok_or_else(interrupted)??;
             Ok((rows, view))
         }).await
     }
@@ -2409,6 +2423,22 @@ mod tests {
         assert!(refused.is_err(), "a deposed writer's write does not commit: {refused:?}");
         let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second, "the deposed writer's writes are visible nowhere");
+    }
+
+    #[tokio::test]
+    async fn adapter_empty_read_keeps_a_bounded_delivery_view() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(100)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let driver = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let ranges = vec![crate::serving::AdapterRange {
+            table: TableRef::new("public", "bytes"), start: Vec::new(), end: None,
+        }];
+        let (read, view) = driver.adapter_read(ranges, None, true, &CancellationToken::new()).await.unwrap();
+        assert_eq!(read.ranges, vec![vec![]]);
+        let grant = view.grant().await.unwrap();
+        assert!(grant.is_bounded());
+        grant.check().unwrap();
     }
 
     #[tokio::test]
