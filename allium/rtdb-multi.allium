@@ -1316,12 +1316,13 @@ rule HeadsReadNeverWakes {
 
 rule NodeAdmitsByOneBudgetFunction {
     -- One pure function over the node's budgets answers every activation with Admit, Queue or Refuse.
-    -- Its inputs are the node's free memory, its open databases, the writes in flight on them, the activations in flight, and three paces: KMS unwraps, keeper geneses and reads of a storage prefix.
-    -- An unwrap is paced per lineage: an activation whose lineage key the node unwrapped within the key lease, or is unwrapping, costs no unwrap.
+    -- Its inputs are the node's free memory, its open databases, the writes in flight on them, the activations in flight, and paces for keeper geneses and reads of a storage prefix.
+    -- The node updates its in-flight request count when a request enters, finishes or loses its attachment.
     -- An attachment admits reads before starting its writer pipeline.
     -- The first queued write starts the writer pipeline for that attachment.
     -- A node short of memory or open slots refuses, so the caller tries the next node of the ring.
-    -- A node's open slots default to its execution memory divided by the fixed footprint of an awake idle database, within a floor and a ceiling, and an operator may set them.
+    -- A node's open slots default to its execution memory divided by its allowance for an open database's retained metadata and live state, within a floor and a ceiling.
+    -- An operator may set the number of open slots.
     -- No activation parks another database to make room: past the open slots it refuses, and only idle parking frees a slot.
     -- A wake refuses past its share of the activations, and a failover, being a recovery, queues there instead.
     -- A spent pace queues either kind.

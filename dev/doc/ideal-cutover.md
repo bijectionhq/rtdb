@@ -255,6 +255,8 @@ A placement allocates its writer queues and starts its worker when the first ord
 Head confirmation and Store read leases operate under the database lock until the worker is running.
 A node shares one bounded catalog page cache for the domain's open databases and job planning.
 A checkpointed head retains page references and loads decoded table bodies from the shared cache as needed.
+Activation admission reads the node's in-flight count incrementally and paces keeper geneses and storage prefix reads.
+The pool lineage KEK is coalesced in the key service, so activation no longer resolves a family to account for a KMS unwrap.
 
 ## Pool routing
 

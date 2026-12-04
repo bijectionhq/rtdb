@@ -159,6 +159,7 @@ struct Tenancy {
 struct Tenancies {
     held: BTreeMap<LineageDbId, Tenancy>,
     deadlines: Deadlines<LineageDbId>,
+    requests: usize,
 }
 
 impl Tenancies {
@@ -171,13 +172,35 @@ impl Tenancies {
         self.remove(&db_id);
         tenancy.due = None;
         self.deadlines.schedule(db_id, &mut tenancy.due, now);
+        self.requests += tenancy.usage.requests();
         self.held.insert(db_id, tenancy);
     }
 
     fn remove(&mut self, db_id: &LineageDbId) -> Option<Tenancy> {
         let mut tenancy = self.held.remove(db_id)?;
         self.deadlines.unschedule(*db_id, &mut tenancy.due);
+        self.requests -= tenancy.usage.requests();
         Some(tenancy)
+    }
+
+    fn enter(&mut self, db_id: LineageDbId, now: Instant) -> Option<(Weak<MultiServing>, u64)> {
+        let tenancy = self.held.get_mut(&db_id)?;
+        if handed_off(&tenancy.serving) { return None; }
+        let Usage::Serving(requests) = &mut tenancy.usage else { return None };
+        *requests += 1;
+        tenancy.last_used = now;
+        self.requests += 1;
+        Some((Arc::downgrade(&tenancy.serving), tenancy.version))
+    }
+
+    fn leave(&mut self, db_id: LineageDbId, attachment: &Weak<MultiServing>, now: Instant) -> Option<Arc<MultiServing>> {
+        let tenancy = self.held.get_mut(&db_id)?;
+        if attachment.as_ptr() != Arc::as_ptr(&tenancy.serving) { return None; }
+        let Usage::Serving(requests) = &mut tenancy.usage else { return None };
+        *requests -= 1;
+        tenancy.last_used = now;
+        self.requests -= 1;
+        Some(Arc::clone(&tenancy.serving))
     }
 
     /// Brings `db_id`'s next visit forward to `at`. Answers whether the tick must wake for it.
@@ -224,20 +247,13 @@ impl Drop for Parking {
 }
 
 /// Keeps a database in use until an admitted operation releases it.
-pub struct InUse { agent: Weak<Agent>, db_id: LineageDbId, version: u64 }
+pub struct InUse { agent: Weak<Agent>, db_id: LineageDbId, attachment: Weak<MultiServing> }
 
 impl Drop for InUse {
     fn drop(&mut self) {
         let Some(agent) = self.agent.upgrade() else { return };
-        let serving = match agent.holdings.lock().get_mut(&self.db_id).filter(|tenancy| tenancy.version == self.version) {
-            Some(tenancy) => {
-                let Usage::Serving(requests) = &mut tenancy.usage else { return };
-                *requests -= 1;
-                tenancy.last_used = agent.clock.runtime_now().into();
-                Arc::clone(&tenancy.serving)
-            }
-            None => return,
-        };
+        let serving = agent.holdings.lock().leave(self.db_id, &self.attachment, agent.clock.runtime_now().into());
+        let Some(serving) = serving else { return };
         agent.visit_soon(self.db_id);
         // After an append error: an operation that ends on a writer whose segment a member fenced, or whose member
         // was lost, reseals now rather than at the next tick.
@@ -421,13 +437,8 @@ impl Agent {
     /// A database storage's adapter handoff withdrew ([`handed_off`]) is not held: the request goes on to activation,
     /// which redirects it.
     pub fn use_holding(&self, db_id: LineageDbId) -> Option<(InUse, u64)> {
-        let mut holdings = self.holdings.lock();
-        let tenancy = holdings.get_mut(&db_id)?;
-        if handed_off(&tenancy.serving) { return None; }
-        let Usage::Serving(requests) = &mut tenancy.usage else { return None };
-        *requests += 1;
-        tenancy.last_used = self.clock.runtime_now().into();
-        Some((InUse { agent: self.me.clone(), db_id, version: tenancy.version }, tenancy.version))
+        let (attachment, version) = self.holdings.lock().enter(db_id, self.clock.runtime_now().into())?;
+        Some((InUse { agent: self.me.clone(), db_id, attachment }, version))
     }
 
     pub(crate) async fn admit_adapter_database(
@@ -606,11 +617,8 @@ impl Agent {
     }
 
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.
-    /// The unwrap pace is kept per fork family, named by the founder `db`'s birth records lead to.
     async fn admit(&self, activation: Activation, db: Db) -> std::result::Result<Admitted<'_>, OverloadCause> {
-        let buffers = self.databases.storage().buffers();
-        let family = self.admission.family(buffers.object_store().as_ref(), db.0).await;
-        self.admission.admit(activation, family, store_prefix(db.0), || self.load()).await
+        self.admission.admit(activation, db.0, store_prefix(db.0), || self.load()).await
     }
 
     /// The node's own load, as admission reads it.
@@ -619,7 +627,7 @@ impl Agent {
         Load {
             memory_available: self.node.memory().available_bytes() as u64,
             open: holdings.len(),
-            writes_in_flight: holdings.held.values().map(|tenancy| tenancy.usage.requests()).sum(),
+            writes_in_flight: holdings.requests,
         }
     }
 
@@ -1590,6 +1598,40 @@ pub(crate) async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> R
 
 pub(crate) fn not_held() -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "This node does not write the database")
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn request_counts_follow_the_owning_attachment() {
+    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let db = LineageDbId(uuid::Uuid::from_u128(1));
+    cell.create(db.0).await;
+    let now = Instant::now();
+    let tenancy = |database| Tenancy {
+        serving: Arc::new(MultiServing::new(
+            rtdb_cell::database_handle::DatabaseHandle::open(database),
+            rtdb_types::MemoryBudget::new(512 << 20),
+        )),
+        version: 1,
+        last_used: now,
+        usage: Usage::Serving(0),
+        due: None,
+        appended: None,
+        _appends: CancellationToken::new().drop_guard(),
+        jobs: Arc::new(Notify::new()),
+        planned: None,
+    };
+    let mut holdings = Tenancies::default();
+    holdings.insert(db, tenancy(cell.reader(db.0).await), now);
+    let (old, _) = holdings.enter(db, now).unwrap();
+    assert_eq!(holdings.requests, 1);
+
+    holdings.insert(db, tenancy(cell.reader(db.0).await), now);
+    let (replacement, _) = holdings.enter(db, now).unwrap();
+    assert!(holdings.leave(db, &old, now).is_none());
+    assert_eq!(holdings.requests, 1);
+    assert!(holdings.leave(db, &replacement, now).is_some());
+    assert_eq!(holdings.requests, 0);
 }
 
 #[cfg(test)]
