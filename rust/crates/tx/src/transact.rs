@@ -39,7 +39,6 @@ mod custody_release;
 mod decide;
 pub mod encoding;
 mod erase_apply;
-use erase_apply::erasure_pending;
 mod funding;
 pub mod db_writer;
 pub use db_writer::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, ReadKey, ReadSet, receipts_table};

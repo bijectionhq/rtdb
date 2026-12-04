@@ -42,11 +42,3 @@ fn erasure_deadline(meta: &FoldMeta, position: u64) -> Timestamp {
         })
         .unwrap_or(Timestamp::MIN)
 }
-
-pub(super) fn erasure_pending() -> Anomaly {
-    Anomaly::new(
-        AnomalyCategory::Busy,
-        "rtdb/erasure-pending",
-        "The erase receipt is waiting for durable key retirement",
-    )
-}
