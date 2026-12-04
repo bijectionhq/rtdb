@@ -9,7 +9,7 @@
     "build": "astro build",
     "preview": "astro preview",
     "astro": "astro",
-    "build-api-docs": "mkdir -p public/drivers/clojure public/drivers/kotlin && rm -rf public/drivers/clojure/codox public/drivers/kotlin/kdoc && cd ../ && ./gradlew build-codox :dokkaGeneratePublicationHtml && cp -r build/dokka/html docs/public/drivers/kotlin/kdoc"
+    "build-api-docs": "mkdir -p public/drivers/clojure public/drivers/kotlin && rm -rf public/drivers/clojure/codox public/drivers/kotlin/kdoc && (cd .. && bash gradlew build-codox :dokkaGeneratePublicationHtml) && cp -r ../build/dokka/html public/drivers/kotlin/kdoc"
   },
   "devDependencies": {
     "@astrojs/markdown-remark": "^7.3.1",

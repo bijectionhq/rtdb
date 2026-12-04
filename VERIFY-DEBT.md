@@ -57,6 +57,9 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `docs(verification): record the remaining db split mounts` (codex-fix-suspend): documentation only. P7 destination rebinds and P8/P11 proof updates remain in the final proof pass.
 
 - `refactor(query): extract accelerator candidate and output contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-node -p rtdb-search -p rtdb-vector -p rtdb-ordered-index --tests` and `cargo test --locked -p rtdb-query-accelerate`.
+- `fix(lint): resolve stale references in their source context` (codex-dead-zero): Python fixture and source scan passed. No Cargo verification applies.
+
+- `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.
 
 - `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.
 - `test(simulation): move the effect scheduler out of logkeeper wiring` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-logkeeper -p rtdb-simulation -p rtdb-flight-sql --features rtdb-simulation/dst,rtdb-flight-sql/multi --tests`, `cargo test --locked -p rtdb-simulation --lib scheduler`, and `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`.

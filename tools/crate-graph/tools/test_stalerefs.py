@@ -67,6 +67,22 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
     checks.append(('an invalid baseline fails', run('--check')[0] == 1, None))
     baseline.unlink()
     checks.append(('a missing baseline fails', run('--check')[0] == 1, None))
+    (root / 'verification/cases').mkdir()
+    (root / 'verification/cases/lean-fixture.json').write_text(json.dumps({
+        'defaults': {'tool': 'lean'},
+        'cases': [{'args': ['-o', 'verification/model.olean', 'verification/model.lean']}],
+    }))
+    (root / 'verification/probe.py').write_text(
+        'def resolver_selftest():\n'
+        '    return "verification/fake_fixture.lean"\n'
+        'path = "verification/missing_input.lean"\n')
+    (root / 'verification/note.md').write_text('See verification/model.olean.\n')
+    subprocess.run(['git', 'add', 'verification'], cwd=root, check=True)
+    _, out = run('--print')
+    checks.append(('generated Lean outputs are scoped to the declaring case',
+                   '  verification/model.lean\n' in out and out.count('  verification/model.olean\n') == 1, out))
+    checks.append(('synthetic fixtures do not hide missing files in runner code',
+                   'fake_fixture.lean' not in out and 'missing_input.lean' in out, out))
 
 failed = [(n, x) for n, ok, x in checks if not ok]
 for n, x in failed: print('FAIL:', n, x if x is not None else '')

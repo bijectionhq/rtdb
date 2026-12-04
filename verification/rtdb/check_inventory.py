@@ -10,9 +10,11 @@ from gate import ERRORS, HERE, ROOT
 from run_area import area_inputs, manifests
 
 MODEL_ROOTS = (
-    "verification/lean", "verification/multi", "verification/ordered-index", "verification/tla",
-    "verification/alloy", "verification/maude", "verification/mcrl2", "verification/hyperltl",
-    "verification/smt", "verification/verus", "verification/future", "dev/lean", "dev/tla",
+    *(f"verification/{tool}" for tool in (
+        "lean", "multi", "ordered-index", "tla", "alloy", "maude", "mcrl2", "hyperltl",
+        "smt", "verus", "future",
+    )),
+    *(f"dev/{tool}" for tool in ("lean", "tla")),
 )
 FIELDS = ("path", "area", "tool", "verdict", "owner", "target", "basis", "state")
 LANES = {

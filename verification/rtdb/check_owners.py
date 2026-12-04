@@ -6,7 +6,7 @@ import csv
 from pathlib import Path
 import sys
 
-from check_inventory import LANES, inventory, tracked_paths
+from check_inventory import LANES, MODEL_ROOTS, inventory, tracked_paths
 from gate import ERRORS, HERE
 from run_area import manifests
 
@@ -14,7 +14,8 @@ FIELDS = ("pattern", "owner")
 SCOPE = (
     "rust/crates", "rust/Cargo.toml", "rust/Cargo.lock", "rust/.cargo/config.toml",
     "rust/implementation-status.json", "server", "verification",
-    "dev/lean", "dev/tla", "dev/doc", "allium", ".github/workflows/rtdb-kernel.yml",
+    *(path for path in MODEL_ROOTS if path.startswith("dev/")),
+    "dev/doc", "allium", ".github/workflows/rtdb-kernel.yml",
 )
 
 

@@ -551,8 +551,9 @@ Today's crate graph, rebuilt from references, has no cycle.
 It skips the dated records under `verification/kernel/`, `verification/results/` and `verification/rtdb/evidence/`, the archive roots `check_retired_names.py` also treats as history, because they cite the tree as it stood when they were written.
 A path counts when its first segment is a top-level entry of the repository, when it starts `crates/` (read as `rust/crates/`), or when it is a `./` or `../` link, which may name a docs page without its extension.
 A `rtdb_<crate>::a::b` reference must name a workspace crate, its modules, and then an item that crate declares or re-exports.
-At this commit 771 references in 206 files do not resolve; 71 of them name one of ten crate directories that no longer exist (the Logkeeper adapter's old directory 22, the authority-record crate's 20, `keystore-file` 13), and 23 name a crate item or module that is gone.
-Exempting the archive roots took 559 references out of that scan, leaving 212 in 59 files.
+The branch-index projections resolve historical Rust inputs against their pinned Git revisions.
+Projections that take a Bijection checkout on the command line resolve its crate paths in that checkout.
+The checker resolves oracle fixture paths from the Lake project root and skips generated Lean outputs and paths constructed by verification self-tests.
 `stalerefs.py --check` counts each distinct reference once per referring file and fails if the total exceeds `tools/crate-graph/stale-refs.baseline`.
 The baseline can only decrease against its committed values in `HEAD` and `origin/main`, when those revisions contain it.
 After fixing references, use `stalerefs.py --count` to record the lower total in the same commit.

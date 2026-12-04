@@ -1218,17 +1218,18 @@ def replay_rank_witness(args, scratch):
         case = "rust-rank-unpadded" if mutated else "rust-rank-baseline"
         directory = scratch / case
         source = clone_file(path, directory)
+        executable = (directory / "rtdb-text-tests").resolve()
         if mutated:
             replace_once(source, " * (1.0 + 16.0 * f64::EPSILON)", "")
         # rtdb-text has no dependencies, so the unchanged source can compile on its own.
         built = run_case(
-            ["rustc", "--edition=2024", "--test", str(source), "-o", "rtdb-text-tests"],
+            ["rustc", "--edition=2024", "--test", str(source), "-o", str(executable)],
             directory, args.evidence, f"{case}-build",
         )
         if built.returncode:
             raise ValueError(f"{case}: Rust witness failed to compile")
         checked = run_case(
-            ["./rtdb-text-tests", "--exact", test],
+            [str(executable), "--exact", test],
             directory, args.evidence, case,
         )
         if mutated:

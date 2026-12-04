@@ -15,7 +15,7 @@ Each distinct (referring file, stale reference) pair counts once.
 `--check` fails above the committed count in `stale-refs.baseline`.
 `--count` prints the current count for lowering the baseline after a sweep.
 """
-import argparse, collections, os, re, subprocess, sys
+import argparse, ast, collections, json, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
@@ -25,12 +25,28 @@ BASELINE = 'tools/crate-graph/stale-refs.baseline'
 SCOPES = ['verification', 'bindings', 'allium', 'dev/doc', 'docs']
 ARCHIVE_ROOTS = ('verification/kernel/', 'verification/results/', 'verification/rtdb/evidence/')
 TEXT = re.compile(r'\.(md|mdx|adoc|allium|txt|json|cfg|lean|tla|rs|toml|yaml|yml|sh|py|java|clj|kts|astro|ts|mjs|edn)$')
-PATH = re.compile(r'(?<![\w./@:-])((?:\.{1,2}/)+[\w.-]+(?:/[\w.@+-]+)*/?|[A-Za-z0-9_][\w.-]*(?:/[\w.@+-]+)+/?)')
+PATH = re.compile(r'(?<![\w./@$:-])((?:\.{1,2}/)+[\w.-]+(?:/[\w.@+-]+)*/?|[A-Za-z0-9_][\w.-]*(?:/[\w.@+-]+)+/?)')
 SKIP = re.compile(r'[*{}<>$%|\\]|\.\.\.|^\d')
-GENERATED = ('rust/target', 'target/', 'build/', 'node_modules', '.gradle')
+GENERATED = ('rust/target', 'target/', 'build/', 'node_modules', '.gradle', '/.astro/')
 LINK_SUFFIXES = ('', '.md', '.mdx', '.adoc', '.astro', '.ts', '.js', '/index.md', '/index.mdx')
 MODREF = re.compile(r'\brtdb_([a-z][a-z0-9_]*)((?:::[A-Za-z_][A-Za-z0-9_]*)+)')
 DECLARED = re.compile(rf'\b(?:fn|struct|enum|trait|type|const|static|mod|union|macro_rules!)\s+({cg.IDENT})|\bas\s+({cg.IDENT})\s*[;,}}]')
+BRANCH_REVISION = 'c57d08231a8905588b400c0d5bb8ee063f7e4c04'
+PINNED_PROJECTIONS = {
+    'verification/lean/branch_index_store_put.py': BRANCH_REVISION,
+    'verification/lean/branch_index_store_put_delete.py': BRANCH_REVISION,
+    'verification/lean/branch_index_table_generation.py': BRANCH_REVISION,
+    'verification/lean/mixed_original_receipt.py': '5461dd3a46db6e0318ed24eb701b2957feaec7f0',
+}
+BIJECTION_PROJECTIONS = {
+    'verification/lean/fact_close_policy_json.py',
+    'verification/lean/mixed_journal_roundtrip.py',
+    'verification/lean/mixed_original_receipt.py',
+}
+RELATIVE_BASES = {
+    # gate.py runs the oracle with the Lake project as its working directory.
+    'verification/rtdb/oracle/Main.lean': 'verification/rtdb',
+}
 
 
 def tracked(repo):
@@ -75,24 +91,74 @@ def module_stale(lib, segs, idx, known_modules):
     return False
 
 
+def without_fixture_code(rel, text):
+    """The verification runners construct deliberately missing paths in temporary fixtures."""
+    if not rel.startswith('verification/') or not rel.endswith('.py'):
+        return text
+    if rel.endswith('/selftest.py'):
+        return ''
+    try:
+        tree = ast.parse(text, filename=rel)
+    except SyntaxError:
+        return text
+    lines = text.splitlines(keepends=True)
+    for node in ast.walk(tree):
+        test_class = isinstance(node, ast.ClassDef) and any(
+            isinstance(base, ast.Attribute) and base.attr == 'TestCase' for base in node.bases)
+        test_function = isinstance(node, ast.FunctionDef) and node.name.endswith('_selftest')
+        if test_class or test_function:
+            lines[node.lineno - 1:node.end_lineno] = ['\n'] * (node.end_lineno - node.lineno + 1)
+    return ''.join(lines)
+
+
+def lean_outputs(rel, text):
+    if not rel.startswith('verification/cases/') or not rel.endswith('.json'):
+        return set()
+    try:
+        cases = json.loads(text)
+    except ValueError:
+        return set()
+    defaults = cases.get('defaults', {})
+    outputs = set()
+    for case in cases.get('cases', []):
+        if case.get('tool', defaults.get('tool')) != 'lean':
+            continue
+        args = case.get('args', defaults.get('args', []))
+        outputs.update(output for flag, output in zip(args, args[1:])
+                       if flag == '-o' and output.endswith('.olean'))
+    return outputs
+
+
 def scan(repo, crates):
     idx = crate_index(crates)
     known_modules = {m[-1] for mods, _ in idx.values() for m in mods if m and m[-1].startswith('rtdb_')}
     top = set(os.listdir(repo))
     stale = collections.defaultdict(set)
     exists = {}
+    pinned = {}
     def ok(p):
         p = os.path.normpath(p)
         if p not in exists: exists[p] = os.path.exists(p)
         return exists[p]
+    def exists_in_revision(revision, path):
+        spec = f'{revision}:{path}'
+        if spec not in pinned:
+            pinned[spec] = subprocess.run(
+                ['git', 'cat-file', '-e', spec], cwd=repo, capture_output=True).returncode == 0
+        return pinned[spec]
     for rel in tracked(repo):
         try: text = open(os.path.join(repo, rel), errors='ignore').read()
         except OSError: continue
         base = os.path.dirname(os.path.join(repo, rel))
+        if rel in RELATIVE_BASES:
+            base = os.path.join(repo, RELATIVE_BASES[rel])
+        outputs = lean_outputs(rel, text)
+        text = without_fixture_code(rel, text)
         for m in PATH.finditer(text):
             tok = m.group(1).rstrip('.,:;)')
             tok = re.split(r'[#:]', tok)[0]
             if not tok or SKIP.search(tok) or any(g in tok for g in GENERATED): continue
+            if tok in outputs or text[m.end():m.end() + 1] == '{': continue
             if text[max(0, m.start() - 8):m.start()].endswith(('://', 'www.')): continue
             first = tok.split('/')[0]
             if first in ('.', '..'):
@@ -102,8 +168,11 @@ def scan(repo, crates):
                 if not any(ok(os.path.join(b, stem) + x) for b in bases for x in LINK_SUFFIXES): stale[rel].add(tok)
             elif first in top and first != 'src':
                 if first == tok.rstrip('/'): continue
+                revision = PINNED_PROJECTIONS.get(rel)
+                if tok.startswith('rust/crates/') and revision and exists_in_revision(revision, tok): continue
                 if not ok(os.path.join(repo, tok)): stale[rel].add(tok)
             elif first == 'crates':
+                if rel in BIJECTION_PROJECTIONS: continue
                 if not ok(os.path.join(repo, 'rust', tok)): stale[rel].add(tok)
         for m in MODREF.finditer(text):
             segs = m.group(2).split('::')[1:]
