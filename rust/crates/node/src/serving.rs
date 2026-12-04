@@ -63,13 +63,13 @@ impl QuerySource {
         Self { at, reads, continued: None }
     }
 
-    /// A later page at the cut of `page`, which its first page admitted against the history window.
-    /// `page` must be one this server sealed and has just opened: the exemption is only as good as that seal.
+    /// A later page at the cut of `page`, which this server sealed and has just opened.
+    /// It is gated as a fresh read is: below the history floor its versions may already be compacted away.
     pub fn continuing(page: &PageToken, reads: cut::Reads) -> Self {
         Self { at: At::Exactly(page.basis), reads, continued: Some(page.basis) }
     }
 
-    /// Whether this read continues at a cut already admitted against the history window.
+    /// Whether this read continues a page at exactly the cut it was opened at.
     pub fn continues(&self) -> bool {
         self.continued.is_some_and(|basis| self.at == At::Exactly(basis))
     }

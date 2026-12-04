@@ -2090,8 +2090,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_paged_read_admitted_above_the_history_floor_finishes_its_pages_after_the_floor_passes_it() {
-        let (cell, clock, writer) = clocked_writer().await;
+    async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is() {
+        let (_cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
@@ -2105,11 +2105,10 @@ mod tests {
         assert!(writer.database().lock().await.history_floor() > first.system_time);
 
         let reads = || Reads::Tables(vec![TableRef::new("public", "notes")]);
-        let next = writer.query(QuerySource::continuing(&page, reads()), false, now(), &cancellation).await.unwrap();
-        assert_eq!(next.cut, opened.cut);
-        assert_eq!(titles(next, &cell).await, vec![Value::Utf8("one".into())]);
-        let fresh = writer.query(QuerySource::new(At::Exactly(page.basis), reads()), false, now(), &cancellation).await.err().unwrap();
-        assert_eq!(fresh.code, "rtdb/history-window");
+        for source in [QuerySource::continuing(&page, reads()), QuerySource::new(At::Exactly(page.basis), reads())] {
+            let refused = writer.query(source, false, now(), &cancellation).await.err().unwrap();
+            assert_eq!(refused.code, "rtdb/history-window");
+        }
     }
 
     #[tokio::test]
