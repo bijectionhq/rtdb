@@ -437,6 +437,7 @@ No prover runs until the final pass: a written task names its checker command in
 ## P29 Head evidence: the seal chain's continuity and its equivocation evidence
 - status: written 7b0d56bd68
 - claimed: codex-rtdb 2026-12-04T17:10:11+01:00
+- clause (5) status: written c57f01e53d
 - clause (5) claimed: codex-rtdb 2026-12-04T23:41:08+01:00
 - proof: Typed custody evidence preserves the inline Exact writer anchor.
   A verified FenceBacked cut binds the database, header, epoch, through and chain, and the typed batch projection refuses it.
