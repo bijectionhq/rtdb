@@ -1,7 +1,6 @@
 use std::{fs::File, io::BufWriter, sync::Arc};
 
 use rtdb_format::entity_history::{HistoryRoot, HistoryWriter, forward_owner};
-use rtdb_format::keys::{TableSlug, TrieKey};
 use rtdb_index::artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 use super::*;
@@ -56,15 +55,6 @@ impl ForwardFile {
     fn record(&self, definition: &ArtefactDefinition) -> ArtefactRecord {
         ArtefactRecord { kind: Some(KIND.into()), definition_ordinal: Some(definition.id.ordinal), encoding: Some(definition.id.encoding.clone()),
             definition_version: Some(definition.version), stats: Some(self.root.encode()), file_size: Some(self.size), ..Default::default() }
-    }
-
-    pub(super) async fn publish(self, store: &dyn ObjectStore, slug: &TableSlug, trie: &TrieKey,
-        definition: &ArtefactDefinition, cancellation: &CancellationToken) -> Result<ArtefactRecord> {
-        if cancellation.is_cancelled() { return Err(crate::accelerate::search_cancelled()); }
-        let mut record = self.record(definition);
-        let key = ObjectKey::new(slug.recorded_artefact_key(trie, &record)?)?;
-        record.published_version = store.put_file_with_publication(&key, &self.path()).await?.map(Into::into);
-        Ok(record)
     }
 }
 

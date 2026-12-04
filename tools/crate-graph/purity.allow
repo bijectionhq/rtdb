@@ -33,7 +33,7 @@ purity	rust/crates/search/src/lane.rs	fs	5
 purity	rust/crates/search/src/lane.rs	runtime	6
 purity	rust/crates/search/src/lane/forward.rs	fs	2
 purity	rust/crates/search/src/lane/forward.rs	runtime	1
-purity	rust/crates/search/src/lane/logical.rs	fs	3
+purity	rust/crates/search/src/lane/logical.rs	fs	2
 purity	rust/crates/search/src/lane/logical.rs	runtime	3
 purity	rust/crates/search/src/runtime.rs	runtime	1
 purity	rust/crates/spatial/src/lane.rs	fs	1

@@ -1,10 +1,10 @@
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, fs::File, io::BufWriter, path::Path, sync::Arc};
+use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, fs::File, io::BufWriter, sync::Arc};
 
 use arrow_array::Array;
 use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_index::cow_pages::ObjectPageStore;
-use rtdb_format::{Retirement, entity_history::forward_owner, keys::{ArtefactId, TableSlug, TrieKey}, log::proto::{ArtefactRecord, SearchRun, SearchRunChange}};
+use rtdb_format::{Retirement, keys::{ArtefactId, TableSlug, TrieKey}, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_index::{PartitionValue, Snapshot, StagedDerived, TrieCatalog, catalog::Decision};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index::artefact::{ArtefactDefinition, ArtefactPublisher, SnapshotSource};
@@ -336,29 +336,6 @@ impl SearchBuilder {
 
     async fn hold_logical_input(&self, snapshot: &Snapshot) -> Result<Arc<HeldView>> {
         HeldView::catalog(self.store.as_ref(), Arc::new(snapshot.clone()), snapshot.catalog_cut()).await
-    }
-
-    pub(super) async fn seal_logical(&self, index: &LogicalIndex, definition: &ArtefactDefinition, snapshot: &Arc<PartitionValue>,
-        trie: &TrieKey, path: &Path, size: u64, cancellation: &CancellationToken) -> Result<Option<(ArtefactRecord, Option<ArtefactRecord>)>> {
-        if !self.can_stage_logical().await? { return Ok(None); }
-        let view = snapshot.snapshot();
-        let seal = view.iter_segments(&index.table).next().cloned().map(|segment| (view.clone(), segment));
-        let history_id = index.id.suffixed("w");
-        let (columns, _) = self.columns.lock().get(&(index.table.clone(), history_id, index.version)).cloned()
-            .ok_or_else(|| fault("Logical search definition has no fields"))?;
-        let entry = view.table_entry(&index.table).ok_or_else(|| fault("Logical search table has no slug"))?;
-        let owner = forward_owner(&entry.slug, trie, &definition.id, definition.version);
-        let input = TrieInput { source: trie.through(), input: File::open(path).map_err(fault)?, size: size.min(i64::MAX as u64) as i64 };
-        let (run, forward) = self.build_logical(index, &columns, &view, input, seal, Some(owner), cancellation).await?;
-        let record = SearchRunChange { run: Some(run.run), ..Default::default() }.to_artefact()?;
-        let forward = if let Some(forward) = forward {
-            match forward.publish(self.store.as_ref(), &entry.slug, trie, definition, cancellation).await {
-                Ok(record) => Some(record),
-                Err(error) if super::is_search_gap(&error, cancellation) => None,
-                Err(error) => return Err(error),
-            }
-        } else { None };
-        Ok(Some((record, forward)))
     }
 
     async fn recover_from_history(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot,
