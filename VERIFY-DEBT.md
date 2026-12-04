@@ -34,6 +34,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(crate-graph): record rtdb.multi/seal-terminal`: run `python3 tools/crate-graph/persisted.py`; nothing to compile.
 - `multi: the lifecycle API serves seal_terminal` (TERM-v1; needs the cell's `Act::SealTerminal`): run `cargo check --locked -p rtdb-multi --tests`, `cargo test --locked -p rtdb-multi a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_to_the_adapters_reply`; not compiled.
 - `multi: the lifecycle API cell tests run on the reference log` (API-v1; needs the testkit fault hooks re-pin): run `cargo check --locked -p rtdb-multi --tests`, `cargo test --locked -p rtdb-multi lifecycle_api::cell_tests`; not compiled.
 - `multi: the agent writes through the capability its seal returned` (API-v1): run `cargo check --locked -p rtdb-multi --tests`, `cargo test --locked -p rtdb-multi a_handed_off_database_sends_requests_to_the_head_not_to_the_old_writer`, `cargo test --locked -p rtdb-multi the_writer_tick_runs_at_least_every_beta`; not compiled.

@@ -370,6 +370,7 @@
    "rtdb.multi/retry-key-reused",
    "rtdb.multi/root-unsettled",
    "rtdb.multi/route",
+   "rtdb.multi/seal-terminal",
    "rtdb.multi/sni",
    "rtdb.multi/source-cursor",
    "rtdb.multi/source-spec",
