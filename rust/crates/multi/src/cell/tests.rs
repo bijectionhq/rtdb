@@ -1595,6 +1595,40 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
     assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment needs no reseal");
 }
 
+/// IDEAL §0.1's roll: once its segment is `D_SEG` old by the keepers' clocks (`roll_due`), the writer self-seals onto a
+/// fresh segment, a fresh `K_S` and fresh members, from the writer tick's `reseal`, and keeps serving. Logkeeper never
+/// rolls on its own: it only turns `needs_reseal`. The roll drops nothing, so the old segment's key stays.
+#[tokio::test]
+async fn a_writer_whose_segment_reaches_d_seg_rolls_onto_a_fresh_segment() {
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = MemoryLog::default();
+    shared.set_time(0);
+    let x = node(&registers, &storage, vec![(p.clone(), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let before = head(&x.log, db).await;
+    let old = before.head.segment().expect("awake");
+    let d_seg = i64::try_from(rtdb_logkeeper::log::D_SEG.as_micros()).unwrap();
+
+    shared.set_time(d_seg - 1);
+    assert!(!x.lifecycle.reseal(db).await.expect("not yet"), "a segment short of D_SEG does not roll");
+    shared.set_time(d_seg);
+    assert!(x.lifecycle.writer(db).expect("writer").needs_reseal(), "D_SEG reached: the writer must roll");
+    assert!(x.lifecycle.reseal(db).await.expect("roll"));
+    let after = head(&x.log, db).await;
+    let new = after.head.segment().expect("still awake");
+    assert!(matches!(after.head, Head::Hot { writer, .. } if writer == key(1)), "x is still the writer");
+    assert_ne!(new.id, old.id, "on a fresh segment");
+    assert_eq!(new.genesis.base, old.genesis.base, "nothing was appended, so the fresh segment starts where the old one did");
+    assert_eq!(after.version, HeadVersion(before.version.0 + 1));
+    assert!(shared.holds_key(old.id), "a roll drops nothing: the old segment's key stays until a covered drop");
+    let record = || vec![Record::plain(Bytes::from_static(b"r"))];
+    assert_eq!(x.log.append(&new, new.genesis.base, record()).await.map(|appended| appended.end), Ok(new.genesis.base), "x keeps serving");
+    assert!(!x.lifecycle.reseal(db).await.expect("once"), "the fresh segment is young");
+}
+
 /// IDEAL §0.1's drop rule, on the segment a park leaves behind: it is dropped only under a checkpoint whose `through`
 /// reaches its end `E(S)`. An older checkpoint is refused `Needed` and leaves the segment and its key; the park's own
 /// checkpoint covers it, and the drop deletes `K_S`.
