@@ -6443,6 +6443,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-store",
  "rtdb-testkit",
+ "rtdb-text",
  "rtdb-types",
  "rtdb-xtql",
  "serde_json",
@@ -6557,6 +6558,7 @@ name = "rtdb-text"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "rtdb-types",
  "rust-stemmers",
  "unicode-normalization",
  "unicode-segmentation",
@@ -6599,9 +6601,9 @@ dependencies = [
  "rtdb-format",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-plan",
  "rtdb-store",
  "rtdb-testkit",
+ "rtdb-text",
  "rtdb-types",
  "serde",
  "serde_json",

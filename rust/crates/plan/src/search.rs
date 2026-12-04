@@ -17,15 +17,10 @@ pub fn analyzer_index(name: &str, arity: usize) -> Option<usize> {
 pub fn call_analyzer(name: &str, args: &[Expr]) -> Result<Analyzer> {
     match analyzer_index(&name.to_ascii_lowercase(), args.len()).map(|index| &args[index]) {
         None => Ok(Analyzer::Simple),
-        Some(Expr::Literal(Value::Utf8(analyzer))) => parse_analyzer(analyzer),
+        Some(Expr::Literal(Value::Utf8(analyzer))) => Analyzer::require(analyzer),
         Some(_) => Err(Anomaly::incorrect("xtdb.expression/type-error",
             format!("The analyzer argument to `{name}` must be a string literal"))),
     }
-}
-
-pub fn parse_analyzer(name: &str) -> Result<Analyzer> {
-    Analyzer::parse(name).ok_or_else(|| Anomaly::incorrect("rtdb.search/unknown-analyzer",
-        format!("Unknown search analyzer '{name}'; expected one of {}", Analyzer::names().collect::<Vec<_>>().join(", "))))
 }
 
 pub(crate) fn signature(name: &str, arguments: &[L]) -> Option<Result<L>> {

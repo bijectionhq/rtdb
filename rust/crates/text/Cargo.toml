@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 arrow-array.workspace = true
+rtdb-types.workspace = true
 rust-stemmers.workspace = true
 unicode-normalization.workspace = true
 unicode-segmentation.workspace = true

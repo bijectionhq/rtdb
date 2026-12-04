@@ -1365,3 +1365,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): wait out declared losses before taking the database turn` (loss-wait): built: no. Run `cargo test --locked -p rtdb-cell --test declared_loss`; this target now also contains `a_declared_loss_waits_out_the_segment_head_lease`.
 
 - `refactor(filesystem-observer): keep host configuration in the observer process` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-filesystem-observer --bin rtdb-filesystem-observer`.
+- `refactor(text): own search analyzer validation` (cut-query): built: no. Run `cargo test --locked -p rtdb-text analyzer_definitions_require_exact_catalog_names`, `cargo test --locked -p rtdb-sql --lib`, and `cargo test --locked -p rtdb-tx --lib`.

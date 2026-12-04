@@ -100,6 +100,16 @@ impl Analyzer {
         ANALYZERS.iter().find(|(known, _)| *known == name).map(|&(_, analyzer)| analyzer)
     }
 
+    pub fn require(name: &str) -> rtdb_types::Result<Self> {
+        Self::parse(name).ok_or_else(|| {
+            let names = Self::names().collect::<Vec<_>>().join(", ");
+            rtdb_types::Anomaly::incorrect(
+                "rtdb.search/unknown-analyzer",
+                format!("Unknown search analyzer '{name}'; expected one of {names}"),
+            )
+        })
+    }
+
     pub fn name(self) -> &'static str {
         ANALYZERS.iter().find(|(_, known)| *known == self).map(|&(name, _)| name).expect("every analyzer is named")
     }
@@ -545,6 +555,17 @@ mod tests {
     fn append_tokens(text: &str, builder: &mut StringBuilder) { Analyzer::Simple.append_tokens(text, builder) }
 
     fn analyzed(name: &str, text: &str) -> Vec<String> { Analyzer::parse(name).unwrap().tokens(text) }
+
+    #[test]
+    fn analyzer_definitions_require_exact_catalog_names() {
+        assert_eq!(Analyzer::require("english_stop").unwrap().name(), "english_stop");
+        let error = Analyzer::require("English_stop").unwrap_err();
+        assert_eq!(error.code, "rtdb.search/unknown-analyzer");
+        assert_eq!(
+            error.message.as_deref(),
+            Some("Unknown search analyzer 'English_stop'; expected one of dutch, dutch_stop, english, english_stop, french, french_stop, german, german_stop, italian, italian_stop, portuguese, portuguese_stop, simple, spanish, spanish_stop, standard"),
+        );
+    }
 
     #[test]
     fn analyzer_names_round_trip_and_unknown_names_are_refused() {

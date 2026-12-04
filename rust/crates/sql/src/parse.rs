@@ -591,7 +591,7 @@ pub(super) fn parse_statement_syntax<'input>(
                         else { return Err(sql_error("Expected TRUE or FALSE for history", sql, value.span)) });
                 } else if word(Some(&option), "ANALYZER") && analyzer.is_none() {
                     let Token::SingleQuotedString(name) = &value.token else { return Err(sql_error("Expected a quoted analyzer name", sql, value.span)); };
-                    analyzer = Some(rtdb_plan::parse_analyzer(name).map_err(|error| sql_error(error.message.unwrap_or_default(), sql, value.span))?);
+                    analyzer = Some(rtdb_text::Analyzer::require(name).map_err(|error| sql_error(error.message.unwrap_or_default(), sql, value.span))?);
                 } else {
                     return Err(sql_error("Search index options are history and analyzer, each given once", sql, option.span));
                 }

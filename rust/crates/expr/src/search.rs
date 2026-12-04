@@ -57,7 +57,7 @@ impl SearchFunction {
         }
         let (analyzer, args) = match self.analyzer_index(args.len()) {
             Some(index) => match &args[index] {
-                Value::Utf8(analyzer) => (rtdb_plan::parse_analyzer(analyzer)?, &args[..index]),
+                Value::Utf8(analyzer) => (rtdb_text::Analyzer::require(analyzer)?, &args[..index]),
                 _ => return Err(Anomaly::incorrect("xtdb.expression/type-error", format!("The analyzer argument to `{}` must be a string", self.canonical_name()))),
             },
             None => (Analyzer::Simple, args),

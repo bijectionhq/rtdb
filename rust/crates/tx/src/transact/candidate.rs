@@ -553,7 +553,7 @@ impl<'a> Candidate<'a> {
                 }
                 match &mut ranked.kind {
                     RankedIndexKind::Search { analyzer, .. } => {
-                        *analyzer = rtdb_plan::parse_analyzer(analyzer)?.name().into();
+                        *analyzer = rtdb_text::Analyzer::require(analyzer)?.name().into();
                     }
                     RankedIndexKind::Spatial { geometry_encoding } => {
                         *geometry_encoding = rtdb_types::SpatialGeometryEncoding::parse(geometry_encoding)?.name().into();

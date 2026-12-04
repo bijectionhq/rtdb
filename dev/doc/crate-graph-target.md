@@ -133,6 +133,16 @@ flowchart TB
 
 ## Edges that carry the design
 
+### Writer and transaction dependency audit
+
+The writer sequences and applies resolved records through `rtdb-tx`, whose `Resolve` port receives a captured predecessor and returns the resolved transaction.
+`rtdb-resolve` implements that port and owns SQL submission checks, DML planning and expression evaluation against the transaction's read view.
+The writer has no direct expression or plan imports.
+Transaction application used `rtdb-plan` to validate ranked search analyzer names and `rtdb-expr` to size the Transit diagnostic for missing document IDs in the value and Arrow paths.
+These operations validate a declaration and admit a diagnostic, so write application needs neither a query planner nor a scalar evaluator.
+
+### Dependency boundaries
+
 - The writer's crate never depends on SQL or query: it resolves DML in sequence through a `Resolve` port that `rtdb-resolve` implements and `rtdb-node` injects ([fix 11](crate-graph-fixes-10-12.md#fix-11-where-admission-compiles-sql)), and its own reads go through fold's read interface.
 - Query depends on fold and never on the writer; the writer exposes its live state to readers through the same fold interface.
 - Store knows nothing of erasure or reclamation: ledger state lives in fold and ledger acts in erasure.

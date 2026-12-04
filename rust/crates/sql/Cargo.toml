@@ -12,6 +12,7 @@ rtdb-expr.workspace = true
 rtdb-java-date.workspace = true
 rtdb-types.workspace = true
 rtdb-plan.workspace = true
+rtdb-text.workspace = true
 rtdb-xtql.workspace = true
 sqlparser = { workspace = true, features = ["visitor"] }
 stacker.workspace = true
