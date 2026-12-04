@@ -201,7 +201,7 @@ if [[ -n $markers ]]; then
 fi
 
 # The crate-graph checks (dev/doc/crate-graph.md §9): a persisted name changes only with a FORMAT_VERSION bump, and
-# verification/, bindings/, allium/, dev/doc/ and docs/ cite no new path, crate or module that does not exist, and no
+# stale references in verification/, bindings/, allium/, dev/doc/ and docs/ stay at or below their baseline, and no
 # new effect enters a pure crate, no new read of the node's clock enters a kernel crate, and the §7 dissolution of
 # rtdb-db into new band crates closes no crate cycle.
 python3 -I -B tools/crate-graph/check.py || failed=1

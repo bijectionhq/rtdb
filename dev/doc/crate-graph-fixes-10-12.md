@@ -89,7 +89,7 @@ With fix 12, `rtdb-storage` falls from depth 4 to the depth of its deepest base 
 
 ### Commit slices
 
-Each slice carries its own tests and reruns `persisted.py --check`, `stalerefs.py --check` and `ideal.py --check`, deleting the allowlist lines it clears.
+Each slice carries its own tests and reruns `persisted.py --check`, `stalerefs.py --check` and `ideal.py --check`, lowering the stale-reference baseline if the count falls.
 Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive cut.
 
 1. `tidy(store)`: delete `store::gc` and every item of `store::objects` except `read_versioned_bytes`; name `rtdb_storage::{ObjectStore, ObjectKey, MemoryStore, LocalStore, StoredObject, ObjectVersionHold}` directly in `db` and `node`.

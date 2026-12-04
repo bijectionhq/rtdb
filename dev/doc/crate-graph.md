@@ -554,9 +554,10 @@ It skips the dated records under `verification/kernel/`, `verification/results/`
 A path counts when its first segment is a top-level entry of the repository, when it starts `crates/` (read as `rust/crates/`), or when it is a `./` or `../` link, which may name a docs page without its extension.
 A `rtdb_<crate>::a::b` reference must name a workspace crate, its modules, and then an item that crate declares or re-exports.
 At this commit 771 references in 206 files do not resolve; 71 of them name one of ten crate directories that no longer exist (the Logkeeper adapter's old directory 22, the authority-record crate's 20, `keystore-file` 13), and 23 name a crate item or module that is gone.
-`stale-refs.allow` lists them by file; `stalerefs.py --check` fails on any stale reference it does not list, and reports how many listed ones now resolve, so the list only shrinks.
-Exempting the archive roots took 559 references off the list, leaving 212 in 59 files.
-After a move, `stalerefs.py --write-moves` re-records the list only if no reference is cited more often than before, whichever file cites it.
+Exempting the archive roots took 559 references out of that scan, leaving 212 in 59 files.
+`stalerefs.py --check` counts each distinct reference once per referring file and fails if the total exceeds `tools/crate-graph/stale-refs.baseline`.
+The baseline can only decrease against its committed values in `HEAD` and `origin/main`, when those revisions contain it.
+After fixing references, use `stalerefs.py --count` to record the lower total in the same commit.
 
 ### 9.4 Purity and the node's clock
 

@@ -1,6 +1,6 @@
 """stalerefs.py: references from the prose and proof trees to paths, crates and modules that no longer exist.
 
-usage: stalerefs.py [--meta META] [--allow PATH] (--print | --write | --write-moves | --check)
+usage: stalerefs.py [--meta META] [--repo REPO] (--print | --count | --check)
 
 Scans the tracked files under SCOPES, except the dated records under ARCHIVE_ROOTS (the same roots
 verification/rtdb/check_retired_names.py treats as history), which cite the tree as it stood when they were written.
@@ -11,10 +11,9 @@ A reference is stale when it does not resolve:
            are skipped
   module   `rtdb_<crate>::a::b`: the crate must be a workspace crate, each leading segment that is not a module of it
            must be an item some file of that crate declares or re-exports, and resolution stops at the first item
-`--check` fails on a stale reference the allowlist (`stale-refs.allow`, one `file<TAB>reference` per line) does not
-name, and prints how many allowlisted ones now resolve; `--write` rewrites the allowlist to today's stale references.
-`--write-moves` rewrites it only if no reference is cited more often than before, whichever file cites it, so a moved
-file is re-recorded without admitting a new stale reference.
+Each distinct (referring file, stale reference) pair counts once.
+`--check` fails above the committed count in `stale-refs.baseline`.
+`--count` prints the current count for lowering the baseline after a sweep.
 """
 import argparse, collections, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -22,6 +21,7 @@ import cg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
+BASELINE = 'tools/crate-graph/stale-refs.baseline'
 SCOPES = ['verification', 'bindings', 'allium', 'dev/doc', 'docs']
 ARCHIVE_ROOTS = ('verification/kernel/', 'verification/results/', 'verification/rtdb/evidence/')
 TEXT = re.compile(r'\.(md|mdx|adoc|allium|txt|json|cfg|lean|tla|rs|toml|yaml|yml|sh|py|java|clj|kts|astro|ts|mjs|edn)$')
@@ -104,57 +104,62 @@ def scan(repo, crates):
     return {k: sorted(v) for k, v in sorted(stale.items())}
 
 
-def read_allow(path):
-    allowed = set()
-    if os.path.exists(path):
-        for line in open(path):
-            line = line.rstrip('\n')
-            if line and not line.startswith('#') and '\t' in line: allowed.add(tuple(line.split('\t', 1)))
-    return allowed
+def parse_baseline(value, source):
+    value = value.strip()
+    if not re.fullmatch(r'[0-9]+', value):
+        raise ValueError(f'{source} must contain a non-negative integer')
+    return int(value)
+
+
+def check(repo, stale):
+    try:
+        with open(os.path.join(repo, BASELINE), encoding='utf-8') as src:
+            baseline = parse_baseline(src.read(), BASELINE)
+        for revision in ('HEAD', 'refs/remotes/origin/main'):
+            source = f'{revision}:{BASELINE}'
+            previous = subprocess.run(['git', 'show', source], cwd=repo, capture_output=True, text=True)
+            if previous.returncode == 0:
+                ceiling = parse_baseline(previous.stdout, source)
+                if baseline > ceiling:
+                    print(f'stalerefs: baseline increased from {ceiling} to {baseline} against {revision}')
+                    return 1
+    except (OSError, ValueError) as e:
+        print(f'stalerefs: {e}')
+        return 1
+
+    count = sum(map(len, stale.values()))
+    if count > baseline:
+        print(f'stalerefs: {count} stale references exceed baseline {baseline} (+{count - baseline}):')
+        for file, refs in stale.items():
+            for ref in refs:
+                print(f'  {file}: {ref}')
+        return 1
+    if count < baseline:
+        print(f'stalerefs: {count} stale references (baseline {baseline}); lower {BASELINE} to {count}')
+    return 0
 
 
 def main(argv=None, loaded=None):
     ap = argparse.ArgumentParser(prog='stalerefs.py')
     ap.add_argument('--meta'); ap.add_argument('--repo', default=REPO)
-    ap.add_argument('--allow', default=os.path.join(HERE, 'stale-refs.allow'))
     mode = ap.add_mutually_exclusive_group(required=True)
-    for x in ('--print', '--write', '--write-moves', '--check', '--count'): mode.add_argument(x, action='store_true')
+    for x in ('--print', '--check', '--count'): mode.add_argument(x, action='store_true')
     a = ap.parse_args(argv)
     if loaded is None: loaded = cg.load(a.meta or cg.workspace_meta(a.repo))[1:]
     stale = scan(a.repo, loaded[1])
-    pairs = {(f, r) for f, rs in stale.items() for r in rs}
+    if a.check:
+        return check(a.repo, stale)
     if a.count:
-        print(len(pairs)); return 0
-    if a.print:
-        targets = collections.Counter('/'.join(r.split('/')[:3]) if '/' in r else r.split('::')[0] for _, r in pairs)
-        print(f'{len(pairs)} stale references in {len(stale)} files')
-        print('most-cited missing targets:', ', '.join(f'{t} {k}' for t, k in targets.most_common(15)))
-        for f, rs in stale.items():
-            print(f'\n{f} ({len(rs)})')
-            for r in rs: print(f'  {r}')
+        print(sum(map(len, stale.values())))
         return 0
-    if a.write_moves:
-        before = collections.Counter(r for _, r in read_allow(a.allow))
-        after = collections.Counter(r for _, r in pairs)
-        rose = sorted(r for r, k in after.items() if k > before[r])
-        if rose:
-            print(f'stalerefs: {len(rose)} stale references are cited more often than before; a move may not add one:')
-            for r in rose: print(f'  {r}')
-            return 1
-    if a.write or a.write_moves:
-        with open(a.allow, 'w') as out:
-            out.write('# Stale references that predate tools/crate-graph/stalerefs.py --check: file<TAB>reference.\n'
-                      '# Fix them down; regenerate with stalerefs.py --write once some resolve.\n')
-            for f, r in sorted(pairs): out.write(f'{f}\t{r}\n')
-        print(f'stalerefs: allowlisted {len(pairs)} stale references in {len(stale)} files'); return 0
-    allowed = read_allow(a.allow)
-    new = sorted(pairs - allowed)
-    fixed = allowed - pairs
-    if fixed: print(f'stalerefs: {len(fixed)} allowlisted references now resolve; shrink the allowlist with stalerefs.py --write')
-    if not new: return 0
-    print(f'stalerefs: {len(new)} new references to paths, crates or modules that do not exist:')
-    for f, r in new: print(f'  {f}: {r}')
-    return 1
+    targets = collections.Counter('/'.join(r.split('/')[:3]) if '/' in r else r.split('::')[0]
+                                  for refs in stale.values() for r in refs)
+    print(f'{targets.total()} stale references in {len(stale)} files')
+    print('most-cited missing targets:', ', '.join(f'{t} {k}' for t, k in targets.most_common(15)))
+    for f, rs in stale.items():
+        print(f'\n{f} ({len(rs)})')
+        for r in rs: print(f'  {r}')
+    return 0
 
 
 if __name__ == '__main__':

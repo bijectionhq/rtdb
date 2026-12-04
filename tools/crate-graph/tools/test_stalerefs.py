@@ -25,32 +25,48 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
     meta.write_text(json.dumps({'workspace_root': str(root / 'rust'), 'workspace_members': ['alpha'], 'packages': [
         {'id': 'alpha', 'name': 'rtdb-alpha', 'manifest_path': str(root / 'rust/crates/alpha/Cargo.toml'), 'dependencies': [],
          'targets': [{'kind': ['lib'], 'name': 'rtdb_alpha', 'src_path': str(root / 'rust/crates/alpha/src/lib.rs')}]}]}))
-    allow = root / 'allow'
+    baseline = root / 'tools/crate-graph/stale-refs.baseline'
+    baseline.parent.mkdir(parents=True)
+    baseline.write_text('3\n')
     def run(*args):
-        r = subprocess.run([sys.executable, '-I', '-B', str(script), '--meta', str(meta), '--repo', str(root),
-                            '--allow', str(allow), *args], capture_output=True, text=True)
+        r = subprocess.run([sys.executable, '-I', '-B', str(script), '--meta', str(meta), '--repo', str(root), *args],
+                           capture_output=True, text=True)
         return r.returncode, r.stdout + r.stderr
     rc, out = run('--check')
     want = {'rust/crates/gone/src/lib.rs', 'rtdb_alpha::nope', 'rtdb_beta::x', './missing'}
     found = {line.split(': ', 1)[1] for line in out.splitlines() if line.startswith('  verification/a.md: ')}
-    checks = [('every stale reference and only those fail', rc == 1 and found == want, out),
+    checks = [('the scan reports all four stale references above the baseline', rc == 1 and found == want, out),
               ('a dated record under an archive root is not checked', 'evidence' not in out, out)]
-    run('--write')
-    checks.append(('allowlisted references pass', run('--check')[0] == 0, None))
+    baseline.write_text('4\n')
+    subprocess.run(['git', 'add', str(baseline)], cwd=root, check=True)
+    subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org',
+                    'commit', '-qm', 'Seed the baseline'], cwd=root, check=True)
+    subprocess.run(['git', 'update-ref', 'refs/remotes/origin/main', 'HEAD'], cwd=root, check=True)
+    checks.append(('the nonzero baseline passes', run('--check')[0] == 0, None))
     (root / 'verification/b.md').write_text('rust/crates/alpha\nrtdb_alpha::m::Gone\n')
     rc, out = run('--check')
-    checks.append(('a new stale reference fails', rc == 1 and 'verification/b.md: rtdb_alpha::m::Gone' in out, out))
+    checks.append(('one added reference fails', rc == 1 and '5 stale references exceed baseline 4 (+1)' in out
+                   and 'verification/b.md: rtdb_alpha::m::Gone' in out, out))
+    baseline.write_text('5\n')
+    rc, out = run('--check')
+    checks.append(('raising the working baseline fails', rc == 1 and 'baseline increased from 4 to 5' in out, out))
+    subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org',
+                    'commit', '-qam', 'Raise the baseline'], cwd=root, check=True)
+    rc, out = run('--check')
+    checks.append(('a committed increase over upstream fails', rc == 1 and 'refs/remotes/origin/main' in out, out))
+    baseline.write_text('4\n')
     (root / 'verification/b.md').write_text('rust/crates/alpha\n')
     subprocess.run(['git', 'mv', 'verification/a.md', 'verification/c.md'], cwd=root, check=True)
-    checks.append(('a moved file fails the check', run('--check')[0] == 1, None))
-    rc, out = run('--write-moves')
-    checks.append(('--write-moves records a move', rc == 0 and run('--check')[0] == 0, out))
-    (root / 'verification/b.md').write_text('rust/crates/gone/src/lib.rs\n'); subprocess.run(['git', 'add', '.'], cwd=root, check=True)
-    rc, out = run('--write-moves')
-    checks.append(('--write-moves refuses a new citation', rc == 1 and 'rust/crates/gone/src/lib.rs' in out, out))
-    (root / 'verification/c.md').write_text('nothing stale\n'); (root / 'verification/b.md').write_text('\n')
+    checks.append(('moving a file preserves the count', run('--check')[0] == 0, None))
+    (root / 'verification/c.md').write_text(DOC.replace('rtdb_alpha::nope, ', ''))
     rc, out = run('--check')
-    checks.append(('fixed references are reported, not failed', rc == 0 and '4 allowlisted references now resolve' in out, out))
+    checks.append(('a lower count passes and reports the new baseline', rc == 0 and 'to 3' in out, out))
+    baseline.write_text('3\n')
+    checks.append(('a lower baseline passes', run('--check')[0] == 0, None))
+    baseline.write_text('-1\n')
+    checks.append(('an invalid baseline fails', run('--check')[0] == 1, None))
+    baseline.unlink()
+    checks.append(('a missing baseline fails', run('--check')[0] == 1, None))
 
 failed = [(n, x) for n, ok, x in checks if not ok]
 for n, x in failed: print('FAIL:', n, x if x is not None else '')

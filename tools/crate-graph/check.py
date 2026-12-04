@@ -12,7 +12,7 @@ meta = cg.workspace_meta(REPO)
 _, root, crates = cg.load(meta)
 failed = 0
 failed |= persisted.main(['--check'], loaded=(root, crates))
-failed |= stalerefs.main(['--check'], loaded=(root, crates))
+failed |= stalerefs.main(['--repo', REPO, '--check'], loaded=(root, crates))
 failed |= purity.main(['--check'], loaded=(root, crates))
 failed |= sealed.main(['--check'], loaded=(root, crates))
 failed |= cyclegate.main([], loaded=(root, crates))
