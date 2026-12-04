@@ -2,7 +2,9 @@
 
 usage: stalerefs.py [--meta META] [--allow PATH] (--print | --write | --write-moves | --check)
 
-Scans the tracked files under SCOPES. A reference is stale when it does not resolve:
+Scans the tracked files under SCOPES, except the dated records under ARCHIVE_ROOTS (the same roots
+verification/rtdb/check_retired_names.py treats as history), which cite the tree as it stood when they were written.
+A reference is stale when it does not resolve:
   path     a token whose first segment is a top-level entry of the repository (`rust/crates/db/src/head.rs`,
            `dev/doc/gc.allium`), or `crates/...` (read as `rust/crates/...`), or a `./` or `../` link resolved from
            the referring file; a `:line` or `#anchor` suffix is dropped, and tokens with glob or template characters
@@ -21,6 +23,7 @@ import cg
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 SCOPES = ['verification', 'bindings', 'allium', 'dev/doc', 'docs']
+ARCHIVE_ROOTS = ('verification/kernel/', 'verification/results/', 'verification/rtdb/evidence/')
 TEXT = re.compile(r'\.(md|mdx|adoc|allium|txt|json|cfg|lean|tla|rs|toml|yaml|yml|sh|py|java|clj|kts|astro|ts|mjs|edn)$')
 PATH = re.compile(r'(?<![\w./@:-])((?:\.{1,2}/)+[\w.-]+(?:/[\w.@+-]+)*/?|[A-Za-z0-9_][\w.-]*(?:/[\w.@+-]+)+/?)')
 SKIP = re.compile(r'[*{}<>$%|\\]|\.\.\.|^\d')
@@ -32,7 +35,7 @@ DECLARED = re.compile(rf'\b(?:fn|struct|enum|trait|type|const|static|mod|union|m
 
 def tracked(repo):
     out = subprocess.run(['git', 'ls-files', '-z', '--'] + SCOPES, cwd=repo, capture_output=True, check=True).stdout
-    return sorted(p for p in out.decode().split('\0') if p and TEXT.search(p))
+    return sorted(p for p in out.decode().split('\0') if p and TEXT.search(p) and not p.startswith(ARCHIVE_ROOTS))
 
 
 def crate_index(crates):

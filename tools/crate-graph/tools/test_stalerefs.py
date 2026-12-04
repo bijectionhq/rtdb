@@ -17,6 +17,8 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
     (root / 'verification').mkdir()
     (root / 'verification/a.md').write_text(DOC)
     (root / 'verification/b.md').write_text('rust/crates/alpha\n')
+    (root / 'verification/rtdb/evidence').mkdir(parents=True)
+    (root / 'verification/rtdb/evidence/W1-record.md').write_text('rust/crates/gone/src/old.rs and rtdb_alpha::gone\n')
     subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
     subprocess.run(['git', 'add', '.'], cwd=root, check=True)
     meta = root / 'meta.json'
@@ -31,7 +33,8 @@ with tempfile.TemporaryDirectory(prefix='stalerefs-fixture-') as d:
     rc, out = run('--check')
     want = {'rust/crates/gone/src/lib.rs', 'rtdb_alpha::nope', 'rtdb_beta::x', './missing'}
     found = {line.split(': ', 1)[1] for line in out.splitlines() if line.startswith('  verification/a.md: ')}
-    checks = [('every stale reference and only those fail', rc == 1 and found == want, out)]
+    checks = [('every stale reference and only those fail', rc == 1 and found == want, out),
+              ('a dated record under an archive root is not checked', 'evidence' not in out, out)]
     run('--write')
     checks.append(('allowlisted references pass', run('--check')[0] == 0, None))
     (root / 'verification/b.md').write_text('rust/crates/alpha\nrtdb_alpha::m::Gone\n')
