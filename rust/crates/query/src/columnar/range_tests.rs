@@ -6,7 +6,7 @@ use rtdb_columnar::{MemoryBudget, OwnedBatch};
 use rtdb_expr::{ArrowParameterCell, EvalContext, ParameterLookup, Parameters};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Schema};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 

@@ -33,8 +33,8 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{ExpectedObject, ObjectRead, StoredObject};
 use rtdb_types::store::{Error as StorageError, ObjectKey};
-use rtdb_storage::ObjectStore;
-use rtdb_storage::ReservedReads;
+use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::storage::ReservedReads;
 use rtdb_types::{Anomaly, MemoryBudget, Timestamp};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -484,32 +484,32 @@ impl rtdb_store::ObjectStore for ScheduledObjects {
 
 #[async_trait]
 impl ObjectStore for ScheduledObjects {
-    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
+    fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
 
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> rtdb_types::store::Result<()> {
         self.store.prefetch_sealed(key, expected).await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
         self.complete("object.put", Some(name.key())).await?;
         let stored = self.store.put_unit(name, form, bytes).await?;
         self.complete("object.put.reply", Some(name.key())).await?;
         Ok(stored)
     }
-    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> {
+    async fn put_unit_file(&self, _: &rtdb_keys::UnitName, _: rtdb_columnar::page_layout::ObjectForm, _: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> {
         Err(StorageError::Task("The DST object store accepts only in-memory publications".to_owned()))
     }
 
-    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
+    fn retirement(&self) -> Option<&dyn rtdb_keys::storage::retirement::Retirement> { Some(self) }
 }
 
 #[async_trait::async_trait]
-impl rtdb_storage::search_staging::SearchStaging for ScheduledObjects {
+impl rtdb_keys::storage::search_staging::SearchStaging for ScheduledObjects {
     async fn search_staging_owner(
         &self,
     ) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> {
-        rtdb_storage::search_staging::of(&self.store).search_staging_owner().await
+        rtdb_keys::storage::search_staging::of(&self.store).search_staging_owner().await
     }
 }
 
@@ -518,10 +518,10 @@ impl ReservedReads for ScheduledObjects {
 }
 
 #[async_trait]
-impl rtdb_storage::retirement::Retirement for ScheduledObjects {
+impl rtdb_keys::storage::retirement::Retirement for ScheduledObjects {
     async fn reclaim_unreachable_object(&self, key: &ObjectKey) -> rtdb_types::store::Result<bool> {
         self.complete("object.reclaim", Some(key)).await?;
-        rtdb_storage::retirement::of(&self.store).reclaim_unreachable_object(key).await
+        rtdb_keys::storage::retirement::of(&self.store).reclaim_unreachable_object(key).await
     }
 }
 

@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_storage::crypt::CustodyVault;
+use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_format::data::StoredOperation;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index::head::HeadState;
@@ -12,7 +12,7 @@ use rtdb_index_meta::FoldMeta;
 use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_index_meta::{CustodyGroupId, CustodyOccurrence};
 use rtdb_format::protected_row::CustodyPayload;
@@ -165,7 +165,7 @@ impl CustodyScan {
         let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
             Ok(clear) => clear,
             // The scan has already dropped every version an erase at its cut covers, so the version here is not erased.
-            Err(error) if error.code == rtdb_storage::crypt::erased_under_view().code => {
+            Err(error) if error.code == rtdb_keys::storage::crypt::erased_under_view().code => {
                 if let Err(unexplained) = self.meta.custody().explain_missing_key(false, Some(sealed.group)) {
                     let remasked = self.snapshot.remasked().await?;
                     if !remasked.is_some_and(|remasked| remasked.revoked_groups().contains(&sealed.group)) { return Err(unexplained); }
@@ -238,7 +238,7 @@ pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups
     let vault = vault.clone().with_origins(meta.custody().origins());
     for &group in groups {
         if !meta.custody().group_live(group)? {
-            return Err(rtdb_storage::crypt::erased_under_view());
+            return Err(rtdb_keys::storage::crypt::erased_under_view());
         }
         vault.check_readable(group).await?;
     }
@@ -253,7 +253,7 @@ fn payload_error(error: serde_json::Error) -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_storage::crypt::{KeyRetirement, ServiceGeneration};
+    use rtdb_keys::storage::crypt::{KeyRetirement, ServiceGeneration};
     use rtdb_testkit::local_key_service::LocalKeyService;
     use rtdb_reclaim::erase::CondemnedKey;
     use sha2::{Digest, Sha256};
@@ -375,7 +375,7 @@ mod tests {
 
         use rtdb_index::head::HeadState;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
-        use rtdb_storage::cache::BufferPool;
+        use rtdb_keys::storage::cache::BufferPool;
         use rtdb_tx::transact::TransactState;
         use rtdb_types::{MemoryBudget, Timestamp, rtdb_v1::ClaimSealer};
         use tokio_util::sync::CancellationToken;
@@ -406,7 +406,7 @@ mod tests {
             let (keys, retirement) = LocalKeyService::default().with_retirement();
             let vault = CustodyVault::new(Uuid::from_bytes(DATABASE_ID), keys);
             vault.create(GROUP).await.unwrap();
-            let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+            let store: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
             let head = HeadState::empty(
                 rtdb_types::object_keys::legacy_database_id(Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), &store,
                 rtdb_index_pages::PageCache::new(MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys(),

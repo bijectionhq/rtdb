@@ -4,8 +4,8 @@ use bytes::Bytes;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_types::store::{Error, ObjectKey};
 use rtdb_store_fs::LocalStore;
-use rtdb_storage::ObjectStore;
-use rtdb_storage::cache::{BufferPool, CacheBudget};
+use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::storage::cache::{BufferPool, CacheBudget};
 use std::sync::Arc;
 
 #[tokio::test]
@@ -212,7 +212,7 @@ async fn local_objects_survive_reopening() {
 
 #[test]
 fn cancelled_local_reads_retain_the_charge_until_the_blocking_read_finishes() {
-    use rtdb_storage::ReadReservation;
+    use rtdb_keys::storage::ReadReservation;
     use std::{future::{Future, poll_fn}, sync::atomic::{AtomicBool, Ordering}, task::Poll};
     use tokio::sync::oneshot;
 
@@ -265,7 +265,7 @@ fn cancelled_local_reads_retain_the_charge_until_the_blocking_read_finishes() {
 #[tokio::test]
 async fn sibling_local_stores_close_through_their_shared_region() {
     let first = tempfile::tempdir().unwrap(); let second = tempfile::tempdir().unwrap();
-    let region = rtdb_storage::IoRegion::new(); let a = LocalStore::open_in(first.path(), region.clone(), &rtdb_metrics::ProcessClock).unwrap(); let b = LocalStore::open_in(second.path(), region.clone(), &rtdb_metrics::ProcessClock).unwrap();
+    let region = rtdb_keys::storage::IoRegion::new(); let a = LocalStore::open_in(first.path(), region.clone(), &rtdb_metrics::ProcessClock).unwrap(); let b = LocalStore::open_in(second.path(), region.clone(), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("object").unwrap();
     a.put(&key, Bytes::from_static(b"first")).await.unwrap(); b.put(&key, Bytes::from_static(b"second")).await.unwrap();
     region.close_and_wait().await;
@@ -351,7 +351,7 @@ fn cancelled_file_publication_keeps_its_open_source_until_region_drain() {
 
 #[tokio::test]
 async fn reserved_reads_reject_a_different_range_length() {
-    use rtdb_storage::ReadReservation;
+    use rtdb_keys::storage::ReadReservation;
     let store = MemoryStore::default();
     let key = ObjectKey::new("object").unwrap();
     store.put(&key, Bytes::from_static(b"abc")).await.unwrap();
@@ -399,7 +399,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
 async fn local_scan_reads_follow_removed_and_republished_objects() {
     let location = tempfile::tempdir().unwrap();
     let store = std::sync::Arc::new(rtdb_store_fs::LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap());
-    let pool = rtdb_storage::cache::BufferPool::new(store.clone(), 1 << 20);
+    let pool = rtdb_keys::storage::cache::BufferPool::new(store.clone(), 1 << 20);
     let key = rtdb_types::store::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"first version of the page")).await.unwrap();
 

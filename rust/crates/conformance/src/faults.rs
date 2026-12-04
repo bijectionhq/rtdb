@@ -1,12 +1,12 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use async_trait::async_trait;
-use rtdb_storage::ReservedReads;
+use rtdb_keys::storage::ReservedReads;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_store::{ExpectedObject, StoredObject};
 use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_storage::{ObjectStore, object_store::{ReadReservation, RetainedBytes}};
+use rtdb_keys::storage::{ObjectStore, object_store::{ReadReservation, RetainedBytes}};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap, future::Future, ops::Range, path::Path, sync::Arc,
@@ -371,10 +371,10 @@ impl ObjectStore for FaultStore {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     async fn prefetch_sealed(&self, key: &ObjectKey, expected: &ExpectedObject) -> Result<()> { self.owner.around(Operation::Get, Some(key), self.inner.prefetch_sealed(key, expected)).await }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> Result<rtdb_storage::StoredUnit> {
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> Result<rtdb_keys::storage::StoredUnit> {
         self.owner.around(Operation::Put, Some(name.key()), self.inner.put_unit(name, form, bytes)).await
     }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> Result<rtdb_storage::StoredUnit> {
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> Result<rtdb_keys::storage::StoredUnit> {
         self.owner.around(Operation::PutFile, Some(name.key()), self.inner.put_unit_file(name, form, source)).await
     }
 }

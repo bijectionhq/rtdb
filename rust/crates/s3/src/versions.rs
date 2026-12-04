@@ -12,8 +12,8 @@ use object_store::path::Path;
 use rtdb_types::kernel::Settled;
 use rtdb_store::strong_entity_tag;
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_storage::{IoRegion, valid_object_version};
-use rtdb_storage::remote::{ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads, S3_RETIREMENT_ATTRIBUTE, provider_path};
+use rtdb_keys::storage::{IoRegion, valid_object_version};
+use rtdb_keys::storage::remote::{ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads, S3_RETIREMENT_ATTRIBUTE, provider_path};
 use rtdb_types::{
     Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, S3ObjectNamespace,
     S3TombstoneCondition, S3TombstoneTarget,
@@ -285,7 +285,7 @@ impl VersionedInventory {
                 for entry in page.versions() {
                     let path = entry.key().filter(|key| key.starts_with(&scope))
                         .ok_or_else(|| unavailable("S3 returned a version outside its directory"))?;
-                    let key = rtdb_storage::remote::decode_provider_key(path.strip_prefix(&base)
+                    let key = rtdb_keys::storage::remote::decode_provider_key(path.strip_prefix(&base)
                         .ok_or_else(|| unavailable("S3 returned a version outside the storage root"))?)?;
                     let id = entry.version_id().filter(|id| valid_object_version(id.as_bytes()))
                         .ok_or_else(|| unavailable("S3 returned a version with no immutable identity"))?;
@@ -881,7 +881,7 @@ mod tests {
     use object_store::path::Path;
 
     use super::*;
-    use rtdb_storage::ObjectStore;
+    use rtdb_keys::storage::ObjectStore;
     use crate::{S3Config, S3Credentials};
 
     #[tokio::test]
@@ -1209,13 +1209,13 @@ mod tests {
             .versioning_configuration(VersioningConfiguration::builder().status(BucketVersioningStatus::Enabled).build())
             .send().await.unwrap();
 
-        let cell = config.open_cell(&root, &remotes, rtdb_storage::IoRegion::new()).await.unwrap();
+        let cell = config.open_cell(&root, &remotes, rtdb_keys::storage::IoRegion::new()).await.unwrap();
         let observed_key = ObjectKey::new("observed/logical ~file").unwrap();
         let physical_key = Path::from(format!("{}/{observed_key}", inventory.root)).to_string();
-        assert_eq!(rtdb_storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap(), None);
+        assert_eq!(rtdb_keys::storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap(), None);
         let initial = client.put_object().bucket(&bucket).key(&physical_key)
             .body(ByteStream::from_static(b"old version")).send().await.unwrap();
-        let observed = rtdb_storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap().unwrap();
+        let observed = rtdb_keys::storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap().unwrap();
         assert_eq!(observed.namespace.bucket, bucket);
         assert_eq!(observed.namespace.endpoint, Some(endpoint_url.to_string()));
         assert_eq!(observed.namespace.region.as_deref(), Some("us-east-1"));

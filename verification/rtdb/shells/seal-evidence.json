@@ -52,11 +52,11 @@
     },
     {
       "paths": [
-        "rust/crates/storage/src/receipt_seals.rs"
+        "rust/crates/keys/src/storage/receipt_seals.rs"
       ],
       "require": {
         "the last expired hour ends no later than the expiry cut": "u64::try_from\\(expired_before\\.0\\.div_euclid\\(HOUR_MICROS\\)\\)\\.ok\\(\\)\\?\\.checked_sub\\(1\\)",
-        "an exact submit seal is create only and preserves a racing winner": "let name = rtdb_keys::UnitName::new\\(seal_key\\(domain, database, time, key\\)\\?\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, seal\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
+        "an exact submit seal is create only and preserves a racing winner": "let name = crate::UnitName::new\\(seal_key\\(domain, database, time, key\\)\\?\\)\\?;\\s*match sealing\\.put_unit\\(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, seal\\)\\.await\\s+\\{\\s+Ok\\(_\\)\\s+\\|\\s+Err\\(rtdb_types::store::Error::ConflictingObject\\(_\\)\\)\\s+=>\\s+Ok\\(\\(\\)\\),"
       }
     },
     {
@@ -133,7 +133,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "disposal sweeps the database kept seal prefix": "rtdb_storage::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\),\\s+db_id\\),"
+        "disposal sweeps the database kept seal prefix": "rtdb_keys::storage::receipt_seals::prefix\\(self\\.storage\\.domain_name\\(\\),\\s+db_id\\),"
       }
     }
   ]

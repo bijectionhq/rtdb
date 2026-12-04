@@ -1,6 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
-use rtdb_storage::crypt::StorageDomain;
+use rtdb_keys::storage::crypt::StorageDomain;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_types::Result;
 

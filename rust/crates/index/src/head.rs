@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionKey, TxId, kernel::{DatabaseId, ObjectRef, Pos}, rtdb_v1::Basis};
 

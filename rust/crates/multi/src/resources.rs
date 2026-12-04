@@ -2,7 +2,7 @@ use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_types::Result;
-use rtdb_storage::disk_cache::DiskCache;
+use rtdb_keys::storage::disk_cache::DiskCache;
 
 use crate::config::NodeConfiguration;
 
@@ -17,14 +17,14 @@ pub(crate) fn open_disk_cache(
         None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
     };
     let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), clock)?;
-    let registration = rtdb_storage::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
+    let registration = rtdb_keys::storage::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
     Ok((Some(cache), vec![registration]))
 }
 
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_storage::crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
+pub fn source_factories(credentials: &Arc<dyn rtdb_keys::storage::crypt::source_credentials::SourceCredentials>, memory: &Arc<MemoryBudget>, clock: &'static dyn rtdb_types::HostClock) -> rtdb_tx::external_source::SourceFactories {
     #[cfg(not(feature = "kafka-connect"))]
     let _ = clock;
     #[allow(unused_mut)]
@@ -46,23 +46,23 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_storage::crypt::source_creden
 
 /// The source credentials kept in the key home of `settings`' storage domain.
 #[cfg(feature = "multi")]
-pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_storage::crypt::source_credentials::KeyHomeSourceCredentials> {
+pub async fn domain_source_credentials(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_keys::storage::crypt::source_credentials::KeyHomeSourceCredentials> {
     let (primary, secondary, kms) = domain_key_media(settings).await?;
-    rtdb_storage::crypt::source_credentials::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
+    rtdb_keys::storage::crypt::source_credentials::KeyHomeSourceCredentials::new(settings.domain.as_str(), primary, secondary, kms)
 }
 
 /// Opens the domain's `BucketKeyService` on its two key media: S3 buckets with KMS clients for each key's region, or
 /// directories under one local path.
 #[cfg(feature = "multi")]
-pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_storage::crypt::BucketKeyService> {
+pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSettings) -> Result<rtdb_keys::storage::crypt::BucketKeyService> {
     use crate::config::KeyServiceSettings;
-    use rtdb_storage::crypt::BucketKeyService;
+    use rtdb_keys::storage::crypt::BucketKeyService;
 
     match &settings.key_service {
         KeyServiceSettings::Files(path) => BucketKeyService::files(settings.domain.clone(), path.clone()).await,
         #[cfg(feature = "s3")]
         KeyServiceSettings::Buckets { primary_bucket, replica_bucket, kms_key, replica_kms_key } => {
-            use rtdb_storage::crypt::{Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
+            use rtdb_keys::storage::crypt::{Medium, bucket::aws::{KmsDomainKey, S3KeyBucket}};
 
             async fn medium(bucket: &str, key: &crate::config::KmsKeyArn) -> Medium {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest())

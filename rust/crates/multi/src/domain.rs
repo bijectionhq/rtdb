@@ -8,15 +8,15 @@ mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
     use rtdb_writer::{DomainOptions, DomainStorage};
-    use rtdb_storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
+    use rtdb_keys::storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
     use rtdb_erasure::ByReachability;
     use rtdb_index_meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
     use rtdb_fold::table_catalog::Limits;
     use rtdb_index_meta::FoldMetaLimits;
-    use rtdb_storage::{IoRegion, ObjectStore};
+    use rtdb_keys::storage::{IoRegion, ObjectStore};
     use rtdb_store_fs::LocalStore;
-    use rtdb_storage::disk_cache::DiskCache;
-    use rtdb_storage::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
+    use rtdb_keys::storage::disk_cache::DiskCache;
+    use rtdb_keys::storage::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock};
     use rtdb_types::store::ObjectKey;
     use rtdb_types::{Anomaly, LineageSecrets, MemoryBudget, Result, Timestamp};
 

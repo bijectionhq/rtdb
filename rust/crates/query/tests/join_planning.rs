@@ -4,7 +4,7 @@ use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, JoinKind, PreparedStatement, Relation, RelationNode, Schema, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 

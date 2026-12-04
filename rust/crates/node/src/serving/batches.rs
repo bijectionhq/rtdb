@@ -9,7 +9,7 @@ use rtdb_index_store::watch::StoreWatchIndex;
 use rtdb_index_meta::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_index_reader::ReadKey;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
@@ -233,7 +233,7 @@ mod tests {
         use rtdb_fold::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_storage::ObjectStore;
+        use rtdb_keys::storage::ObjectStore;
         use rtdb_trie::TrieConfig;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::DatabaseId};
 

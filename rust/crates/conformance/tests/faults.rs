@@ -1,13 +1,13 @@
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use async_trait::async_trait;
-use rtdb_storage::ReservedReads;
+use rtdb_keys::storage::ReservedReads;
 use bytes::Bytes;
 use rtdb_conformance::faults::{Action, EventKind, FaultSchedule, FaultStore, GateDecision, KeyMatch, Operation, Phase, Rule};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::StoredObject;
 use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_storage::{ObjectStore, object_store::ReadReservation};
+use rtdb_keys::storage::{ObjectStore, object_store::ReadReservation};
 use std::{future::{Future, pending, poll_fn}, path::Path, sync::{Arc, atomic::{AtomicBool, Ordering}}, task::Poll};
 
 fn rule(operation: Operation, phase: Phase, action: Action) -> Rule {
@@ -87,8 +87,8 @@ impl rtdb_store::ObjectStore for PendingRead {
 impl ObjectStore for PendingRead {
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
 }
 
 impl ReservedReads for PendingRead {}

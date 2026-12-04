@@ -3,7 +3,7 @@ use rtdb_columnar::{MemoryBudget,read_value};
 use rtdb_plan::{ColumnId,Expr,Field,Relation,RelationNode,Schema};
 use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{CivilDate, Instant};
 use rtdb_types::{Keyword, LogicalType as L, Result, ScalarType as S, TimeUnit as U, Timestamp, Value as V};
 use tokio_util::sync::CancellationToken;

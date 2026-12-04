@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_storage::crypt::lineage::ChildBirth;
+use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_index::placed_roots::recovery::Withdrawn;
 use rtdb_writer::Roll;
 use rtdb_types::source::CredentialRef;
@@ -286,7 +286,7 @@ pub trait Storage: Send + Sync {
     /// [`Writer::cut_time`] of a parked database, read over its newest root.
     fn cold_cut_time(&self, db: Db, position: u64) -> Fut<'_, Option<i64>>;
     /// How `child` was born of `parent`, as their lineage manifests in the domain store record it, wherever either is
-    /// placed and whether or not either is awake (`rtdb_storage::crypt::lineage::child_birth`).
+    /// placed and whether or not either is awake (`rtdb_keys::storage::crypt::lineage::child_birth`).
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth>;
     /// A declared loss's durable point: `db`'s newest checkpoint, else its birth basis, with the root bytes it names;
     /// `None` before `db`'s birth root is written.

@@ -8,7 +8,7 @@ use logkeeper_contract::{
     Head, HeadVersion, Lsn, Predecessor, Refusal, RootBasis, Versioned, WriteError, root_digest,
 };
 use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anomaly, SeatWriter, db_log::Epoch};
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 use uuid::Uuid;
 

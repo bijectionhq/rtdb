@@ -12,7 +12,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
-use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
+use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery};
 use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
 use rtdb_native_api::flight::wire;
 use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, FlightNode, Prepared, PreparedScope, TimedStoreSession, Transaction}};
@@ -245,7 +245,7 @@ impl Call {
         }
     }
 
-    pub(crate) fn store_watch_signer(&self) -> Result<rtdb_storage::crypt::store_watch_drain::Signer, Status> {
+    pub(crate) fn store_watch_signer(&self) -> Result<rtdb_keys::storage::crypt::store_watch_drain::Signer, Status> {
         let session = Uuid::parse_str(&self.session.id).map_err(arrow)?;
         self.service.0.auth.keys.store_watch_signer(session).map_err(status)
     }
@@ -765,7 +765,7 @@ pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T,
 
 pub(crate) async fn action_result_stream(
     call: Call, values: Vec<Result<flight::Result, Status>>,
-    plaintext: Arc<rtdb_storage::sealing::PlaintextView>,
+    plaintext: Arc<rtdb_keys::storage::sealing::PlaintextView>,
 ) -> Result<Response<Output<flight::Result>>, Status> {
     if !values.iter().any(Result::is_ok) { return result_stream(call, values); }
     let first = call.cancellation.run_until_cancelled(plaintext.grant()).await.ok_or_else(cancelled)?.map_err(status)?;
@@ -1187,7 +1187,7 @@ mod tests {
     #[tokio::test]
     async fn routed_streaming_deadline_is_capped_before_loading_encrypted_batches() {
         use std::time::Duration;
-        use rtdb_storage::{HeldView, ReadLease, sealing::PlaintextView};
+        use rtdb_keys::storage::{HeldView, ReadLease, sealing::PlaintextView};
 
         let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock);
         let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),

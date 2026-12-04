@@ -10,7 +10,7 @@ use rtdb_types::object_keys::{PhysicalObjectName, published_object_key};
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index_pages::BoundedCatalog;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::UnitName;
 use rtdb_types::object_keys::legacy_database_id;
 use rtdb_types::{

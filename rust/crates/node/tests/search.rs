@@ -890,7 +890,7 @@ impl rtdb_query::ScanAccelerator for FrontierProbe {
 }
 
 async fn partition_search(
-    partitions: &[rtdb_index_snapshot::Snapshot], storage: &Arc<rtdb_storage::cache::BufferPool>,
+    partitions: &[rtdb_index_snapshot::Snapshot], storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
     sql: &str, accelerator: Option<Arc<dyn rtdb_query::ScanAccelerator>>,
 ) -> Vec<Vec<Value>> {
     let memory = rtdb_columnar::MemoryBudget::new(1 << 30);

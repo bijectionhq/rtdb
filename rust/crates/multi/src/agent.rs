@@ -27,7 +27,7 @@ use parking_lot::Mutex;
 use rtdb_store::directory::log_ended::LogEnded;
 use rtdb_log::FreshProbe;
 use rtdb_index::placed_roots::{ColdImage, ColdRoot};
-use rtdb_storage::crypt::lineage::ChildBirth;
+use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_index::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_index_reader::history::ForkFrom;
 use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, Roll};
@@ -1079,7 +1079,7 @@ impl Storage for NodeStorage {
         Box::pin(async move {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
-            rtdb_storage::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
+            rtdb_keys::storage::crypt::lineage::child_birth(buffers.object_store().as_ref(), parent.0, child.0).await
         })
     }
 

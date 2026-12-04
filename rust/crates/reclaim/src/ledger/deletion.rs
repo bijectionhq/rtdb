@@ -4,7 +4,7 @@ use crate::{Grant, DatabaseId, erase::CondemnedKey};
 use rtdb_types::{Anomaly, kernel::{KeyName, Settled}};
 
 use rtdb_types::store::{Error, Result};
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 
 use super::{CommittedGrant, ReclamationLedger, authenticated::refused as refusal, trace::observe_delete};
 
@@ -76,7 +76,7 @@ impl ReclamationDeleter {
         let key = grant.object_key()?;
         let grant = grant.grant().clone();
         let observed = grant.clone();
-        let outcome = rtdb_storage::retirement::of(self.objects.as_ref())
+        let outcome = rtdb_keys::storage::retirement::of(self.objects.as_ref())
             .delete_versions(&key, Box::new(move |outcome| observe_delete(&observed, outcome)))
             .await?;
         Ok(ConfirmedDeletion { grant, outcome })

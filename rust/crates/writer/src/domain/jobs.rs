@@ -13,7 +13,7 @@
 use std::sync::{Arc, Mutex};
 
 use rtdb_format::PublishRecord;
-use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
+use rtdb_keys::storage::layout::CURRENT_STORAGE_VERSION;
 use rtdb_index::{PartitionValue, head::HeadState};
 use rtdb_index_pages::{BoundedCatalog, root_name};
 use rtdb_index_live::LiveIndex;
@@ -23,7 +23,7 @@ use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentComp
 use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};
 use rtdb_index::{artefact::ArtefactDatabase, artefact::available_artefact_jobs, artefact::retired_artefacts};
 use rtdb_index_artefact::ArtefactSource;
-use rtdb_storage::{HeldView, IoRegion, ObjectStore};
+use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
@@ -121,8 +121,8 @@ impl DomainStorage {
 
     /// `db_id` followed by its lineage chain through `ancestors`, nearest first, losses included.
     pub(crate) async fn chain_of(&self, db_id: Uuid, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> {
-        let lost = rtdb_storage::crypt::lineage::loss_links(self.store.as_ref(), std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
-        Ok(std::iter::once(db_id).chain(rtdb_storage::crypt::lineage::through_losses(db_id, ancestors, &lost)).collect())
+        let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.store.as_ref(), std::iter::once(db_id).chain(ancestors.iter().copied())).await?;
+        Ok(std::iter::once(db_id).chain(rtdb_keys::storage::crypt::lineage::through_losses(db_id, ancestors, &lost)).collect())
     }
 
     /// The erase ledgers of `db_id`'s lineage chain as they stand now.
@@ -217,7 +217,7 @@ impl DomainStorage {
     /// A new publication for one output of a job of `db_id` planned at `root`, in the fork family `lineage`.
     fn publication(&self, db_id: Uuid, root: JobRoot, lineage: LineageId) -> JobPublication {
         let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
-        let tag = rtdb_storage::upload_tags::WriterUploadTag::new(Arc::clone(&self.store), db_id, Some(root.epoch));
+        let tag = rtdb_keys::storage::upload_tags::WriterUploadTag::new(Arc::clone(&self.store), db_id, Some(root.epoch));
         JobPublication { store: self.units.sealing(Arc::clone(&keys), tag), keys }
     }
 

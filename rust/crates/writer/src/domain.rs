@@ -8,13 +8,13 @@ use rtdb_index::PartitionValue;
 use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
-use rtdb_storage::crypt::{KeyService, database_keys::DatabaseKeys};
+use rtdb_keys::storage::crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_store::directory::Registers;
-use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool};
-use rtdb_storage::unit_store::UnitStore;
+use rtdb_keys::storage::{read_tiers::ReadTiers, cache::BufferPool};
+use rtdb_keys::storage::unit_store::UnitStore;
 use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
@@ -24,11 +24,11 @@ use rtdb_log::db_log::DbLog;
 
 use crate::{MultiDatabase, MultiOptions};
 use rtdb_index::catalog::roots::FollowedSuccessors;
-use rtdb_storage::crypt::lineage::{self, LossLinks};
-use rtdb_storage::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
+use rtdb_keys::storage::crypt::lineage::{self, LossLinks};
+use rtdb_keys::storage::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
 use rtdb_index_pages::Successors;
 
-use rtdb_storage::custody_due;
+use rtdb_keys::storage::custody_due;
 mod dispatch;
 use rtdb_index_ledger::erase_ledger;
 mod jobs;
@@ -36,7 +36,7 @@ mod jobs;
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, JobPacing, WorkerDirectory};
 
-pub use rtdb_storage::crypt::StorageDomain as DomainId;
+pub use rtdb_keys::storage::crypt::StorageDomain as DomainId;
 
 /// What every database of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
@@ -60,9 +60,9 @@ pub struct DomainOptions {
     pub search_audit: Arc<dyn rtdb_index_io::SearchAudit>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
-    pub read_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
+    pub read_cache: Option<Arc<rtdb_keys::storage::disk_cache::DiskCache>>,
     /// The node's plaintext cache (DEC-E6), which the domain's units are kept in once opened; `None` opens every read.
-    pub plaintext_cache: Option<Arc<rtdb_storage::plaintext_cache::PlaintextCache>>,
+    pub plaintext_cache: Option<Arc<rtdb_keys::storage::plaintext_cache::PlaintextCache>>,
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_types::LineageSecrets>,
@@ -249,13 +249,13 @@ impl DomainStorage {
 
     /// The domain's buffer pool, which reads every fork family's units, for collection, GC and the control plane's root
     /// objects; a database reads through its own pool, confined to its fork family, on the same budget.
-    pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
+    pub fn buffers(&self) -> Arc<rtdb_keys::storage::cache::BufferPool> {
         Arc::clone(&self.buffers)
     }
 
     /// A buffer pool of `bytes` over the domain's units that shares no cached page with [`Self::buffers`], for a
     /// reader that has to see each object as it is stored now.
-    pub fn unshared_buffers(&self, bytes: usize) -> Arc<rtdb_storage::cache::BufferPool> {
+    pub fn unshared_buffers(&self, bytes: usize) -> Arc<rtdb_keys::storage::cache::BufferPool> {
         Arc::new(BufferPool::new(Arc::clone(&self.store), bytes))
     }
 

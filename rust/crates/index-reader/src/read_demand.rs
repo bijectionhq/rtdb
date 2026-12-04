@@ -4,7 +4,7 @@ use rtdb_fold::table_catalog::{Admission, Limits, UnpublishedBudget};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index_meta::{Cut, Visibility};
 use rtdb_index_snapshot::ReadBasis;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, MemoryBudget, Result, rtdb_v1::{Basis, LabelScope}};
 
 use crate::{ReadKey, ReadSet, batch_time, prefetch, projected_basis};

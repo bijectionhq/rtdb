@@ -2,7 +2,7 @@ use rtdb_store::ObjectStore as _;
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_storage::crypt::StorageDomain;
+use rtdb_keys::storage::crypt::StorageDomain;
 use rtdb_fold::table_catalog::Limits;
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_testkit::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
@@ -96,8 +96,8 @@ impl Cell {
     }
 
     /// The cell's store as a node reads it: its units opened under their keyrings.
-    pub fn units(&self) -> Arc<dyn rtdb_storage::ObjectStore> {
-        Arc::new(rtdb_storage::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
+    pub fn units(&self) -> Arc<dyn rtdb_keys::storage::ObjectStore> {
+        Arc::new(rtdb_keys::storage::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
     }
 
     pub fn new() -> Self {

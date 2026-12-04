@@ -9,7 +9,7 @@ use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
 use rtdb_index::{artefact::available_artefact_jobs, artefact::retired_artefacts, artefact::stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
-use rtdb_storage::{HeldView, IoRegion, ObjectStore};
+use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, StorageVersion, TableRef};
 use tokio::sync::{Semaphore, mpsc, oneshot};

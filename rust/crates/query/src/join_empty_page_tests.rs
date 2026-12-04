@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{ColumnId, Expr, Field, Schema};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;

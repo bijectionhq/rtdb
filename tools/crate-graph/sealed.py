@@ -4,8 +4,8 @@ usage: sealed.py [--meta META] [--allow PATH] (--print | --write | --check)
 
 A sealed family (`~objects/`, `catalog/`, `data/<d>/erase-ledger/`, `data/<d>/patches/`) reaches a provider from above
 storage only through a store's `put_unit`, which a unit store seals; the unit store refuses a sealed family's `put`,
-`write` and `put_file`. What stores a unit's bytes as given is `rtdb_storage::raw_unit`, which a leaf's `put_unit` calls.
-Production code in any crate but rtdb-storage may not name it.
+`write` and `put_file`. What stores a unit's bytes as given is `rtdb_keys::storage::raw_unit`, which a leaf's `put_unit` calls.
+Production code in any module outside storage may not name it.
 The testkit memory store is also a leaf, reached only by tests.
 `sealed.allow` holds today's counts, one `file<TAB>count` per line; `--check` fails when a file names it more often than
 it lists, and `--write` records the counts, which only fall.
@@ -17,7 +17,7 @@ import cg
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
-LEAVES = {'rtdb-storage'}
+STORAGE = "rust/crates/keys/src/storage/"
 RAW = re.compile(r'\braw_unit\b')
 
 
@@ -25,9 +25,9 @@ def counts(crates, repo):
     """{file: [count, [line numbers]]} of production references to the raw unit write outside storage."""
     out = collections.defaultdict(lambda: [0, []])
     for n, c in sorted(crates.items()):
-        if n in LEAVES: continue
         for p, f in sorted(c.files.items()):
             relative = os.path.relpath(p, repo)
+            if n == 'rtdb-keys' and relative.startswith(STORAGE): continue
             if n == 'rtdb-testkit' and relative == 'rust/crates/testkit/src/memory_store.rs': continue
             if f.region in (cg.TEST, cg.BUILD) or set(f.features) & TEST_FEATURES: continue
             for m in RAW.finditer(f.code):
@@ -61,7 +61,7 @@ def main(argv=None, loaded=None):
         return 0
     if a.write:
         with open(a.allow, 'w') as out:
-            out.write('# Production references to rtdb_storage::raw_unit outside rtdb-storage that predate sealed.py --check.\n'
+            out.write('# Production references to rtdb_keys::storage::raw_unit outside the storage module that predate sealed.py --check.\n'
                       '# file<TAB>count; counts only fall. Regenerate with sealed.py --write.\n')
             for f, (k, _) in sorted(found.items()): out.write(f'{f}\t{k}\n')
         print(f'sealed: allowlisted {sum(k for k, _ in found.values())} raw unit writes'); return 0

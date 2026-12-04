@@ -1,4 +1,4 @@
-use rtdb_storage::crypt::CustodyVault;
+use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_types::{Anomaly, Result, StructFields, Value};
 use sha2::{Digest, Sha256};
 

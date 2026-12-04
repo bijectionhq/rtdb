@@ -702,7 +702,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_residence_rejects_a_buffer_pool_over_another_store(self):
-        pool = "let buffers = Arc::new(rtdb_storage::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));"
+        pool = "let buffers = Arc::new(rtdb_keys::storage::cache::BufferPool::with_budget(Arc::clone(&store), Arc::clone(&options.buffer_budget)));"
         self.check_rejected_replacements(
             "view-cache", "the residence makes its buffer pool from its confined unit store",
             pool, (pool.replace("Arc::clone(&store)", "Arc::clone(&options.domain_storage.store)"),),

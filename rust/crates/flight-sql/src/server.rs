@@ -5,7 +5,7 @@ use arrow_flight::flight_service_server::FlightServiceServer;
 use futures::{Stream, StreamExt, task::AtomicWaker};
 use rtdb_auth::Authenticator;
 use rtdb_node::{Clock, Node};
-use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
+use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery};
 use rtdb_types::{Anomaly, Result};
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::watch};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
@@ -427,7 +427,7 @@ impl<T: AsyncWrite + Unpin> AsyncWrite for ConnectionIo<T> {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicI64, Ordering};
-    use rtdb_storage::{HeldView, ReadLease, sealing::PlaintextView};
+    use rtdb_keys::storage::{HeldView, ReadLease, sealing::PlaintextView};
     use rtdb_types::MemoryBudget;
     use tokio::io::AsyncWriteExt;
 

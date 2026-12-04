@@ -16,7 +16,7 @@ pg-source = ["rtdb-host/pg-source"]
 kafka-connect = ["rtdb-host/kafka-connect"]
 
 [dependencies]
-rtdb-storage.workspace = true
+rtdb-keys.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-cell.workspace = true
 rtdb-store.workspace = true

@@ -19,7 +19,7 @@ use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_node::serving::{Adapter, AdapterRow, AdapterWork, Lifecycle};
-use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
+use rtdb_keys::storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};

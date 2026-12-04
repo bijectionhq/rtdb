@@ -31,7 +31,6 @@ rtdb-index.workspace = true
 rtdb-fold.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
-rtdb-storage.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
 serde.workspace = true

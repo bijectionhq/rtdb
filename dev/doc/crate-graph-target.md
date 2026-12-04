@@ -200,7 +200,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
 
 `rtdb-store` owns the passive `ObjectStore` byte port, preconditions, read requests, provider observations and digests in the store band.
 The byte port and keys use the foundation’s validated object names and typed storage failures.
-`rtdb-storage` composes that byte port with reservations, catalog custody, sealed unit writes and retirement in the keys band.
+The storage module of `rtdb-keys` composes that byte port with reservations, catalog custody, sealed unit writes and retirement in the keys band.
 The values are passive and shared by object-store callers and implementations.
 
 ### Filesystem object storage
@@ -211,7 +211,7 @@ The store runtime supplies I/O admission, recovery custody and the conditional l
 
 ### Remote object storage
 
-`rtdb-storage::remote` is the passive keys-band adapter for provider byte reads, conditional publication and ledger exchange.
+`rtdb-keys::storage::remote` is the passive keys-band adapter for provider byte reads, conditional publication and ledger exchange.
 Azure, GCS and S3 supply the provider clients and version-specific settlement operations at the backend band.
 The host selects each configured leaf and supplies the I/O region that admits and drains its operations.
 
@@ -230,12 +230,12 @@ The format and trie codecs sit in the foundation band and supply the Arrow and t
 `rtdb-keys` owns the passive cipher and unit codec, the leased keyring reader and the publication keyring being assigned.
 The latter monitors assignment while the one publication acquires and renews its keyring.
 `rtdb-types` supplies the passive patched object view and the page and chunk descriptors, and `rtdb-columnar` locates them in Arrow IPC.
-`rtdb-storage::unit_store` is the passive keys-band adapter for unit reads and writes through an object store.
+`rtdb-keys::storage::unit_store` is the passive keys-band adapter for unit reads and writes through an object store.
 Its plaintext cache retains opened bytes and their charges under the read owner.
 
 ### Cache adapters
 
-`rtdb-storage` owns the passive buffer pool and peer client and the disk cache monitor, which coalesces fetches of the same bytes.
+`rtdb-keys::storage` owns the passive buffer pool and peer client and the disk cache monitor, which coalesces fetches of the same bytes.
 The runtime cache adapter sits with unit I/O in the keys band while it forwards the composed store capabilities.
 
 ## God objects and the primitives that replace them

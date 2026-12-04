@@ -34,7 +34,7 @@ impl Collector {
             super::collection::Disposal::Absent => return Ok(()),
             super::collection::Disposal::Undisposed => {
                 ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;
-                let parent = rtdb_storage::crypt::lineage::lineage(store, db_id).await?.parent();
+                let parent = rtdb_keys::storage::crypt::lineage::lineage(store, db_id).await?.parent();
                 reclamation.record_disposal(db_id).await?;
                 rtdb_index::disposal::DisposalTombstone::write(store, db_id, parent).await?;
             }

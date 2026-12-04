@@ -713,3 +713,10 @@ No prover runs until the final pass: a written task names its checker command in
 - In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/storage/src/crypt/aad.rs`.
 - In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/storage/src/crypt/key_state.rs`.
 - Remove the explicit path attributes in `rust/crates/storage/src/crypt/mod.rs` when the mounted files move.
+
+## Rebind the provider version step to keys
+
+- status: todo
+- In `verification/verus/reclaim_kernel/proof.rs`, find `../../../rust/crates/storage/src/remote_version_step.rs` and replace it with `../../../rust/crates/keys/src/storage/remote_version_step.rs`.
+- In `verification/verus/reclaim_kernel/area.json`, replace every `rust/crates/storage/src/remote_version_step.rs` with `rust/crates/keys/src/storage/remote_version_step.rs`.
+- Move the mounted source with those replacements and remove the explicit module path and workspace exclusion.

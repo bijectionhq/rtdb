@@ -1,6 +1,6 @@
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_snapshot::ReadBasis;
 use rtdb_temporal::time_map::batches_table;

@@ -154,7 +154,7 @@ fn parse_level(variable: &str, value: &str) -> Result<LevelFilter> {
     })
 }
 
-/// `rtdb_storage::disk_cache` becomes `xtdb.storage.disk-cache`, and the `rtdb` binary's own target `xtdb`.
+/// `rtdb_keys::storage::disk_cache` becomes `xtdb.storage.disk-cache`, and the `rtdb` binary's own target `xtdb`.
 pub fn logger_name(target: &str) -> String {
     let rest = match target.strip_prefix("rtdb") {
         Some("") => return "xtdb".into(),
@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn targets_are_named_like_upstream_loggers() {
-        assert_eq!(logger_name("rtdb_storage::disk_cache"), "xtdb.storage.disk-cache");
+        assert_eq!(logger_name("rtdb_keys::storage::disk_cache"), "xtdb.storage.disk-cache");
         assert_eq!(logger_name("rtdb_multi"), "xtdb.multi");
         assert_eq!(logger_name("rtdb"), "xtdb");
         assert_eq!(logger_name("rtdb::follower_process"), "xtdb.follower-process");
@@ -276,8 +276,8 @@ mod tests {
     fn upstream_environment_variables_set_levels_by_logger() {
         let defaults = config(&[]).unwrap();
         assert_eq!(defaults.format(), LogFormat::Text);
-        assert!(defaults.enabled("rtdb_storage::disk_cache", Level::INFO));
-        assert!(!defaults.enabled("rtdb_storage::disk_cache", Level::DEBUG));
+        assert!(defaults.enabled("rtdb_keys::storage::disk_cache", Level::INFO));
+        assert!(!defaults.enabled("rtdb_keys::storage::disk_cache", Level::DEBUG));
         assert!(!defaults.enabled("hyper::client", Level::INFO));
         assert!(defaults.enabled("hyper::client", Level::WARN));
 
@@ -285,8 +285,8 @@ mod tests {
         assert_eq!(configured.format(), LogFormat::Json);
         assert!(!configured.enabled("rtdb_node::database", Level::INFO));
         assert!(configured.enabled("rtdb_node::database", Level::WARN));
-        assert!(configured.enabled("rtdb_storage::remote", Level::DEBUG));
-        assert!(!configured.enabled("rtdb_storage::disk_cache", Level::ERROR));
+        assert!(configured.enabled("rtdb_keys::storage::remote", Level::DEBUG));
+        assert!(!configured.enabled("rtdb_keys::storage::disk_cache", Level::ERROR));
         assert!(!configured.enabled("rtdb_storagex", Level::DEBUG), "a prefix only matches whole components");
         assert!(config(&[("XTDB_LOGGING_LEVEL_NODE_9", "debug")]).unwrap().enabled("rtdb_node", Level::INFO), "names outside upstream's pattern are ignored");
     }
@@ -387,8 +387,8 @@ mod tests {
     #[test]
     fn text_lines_follow_upstream_pattern_and_respect_levels() {
         let output = capture(config(&[]).unwrap(), || {
-            tracing::warn!(target: "rtdb_storage::disk_cache", path = "/tmp/x", "Disk cache eviction failed");
-            tracing::debug!(target: "rtdb_storage::disk_cache", "not written");
+            tracing::warn!(target: "rtdb_keys::storage::disk_cache", path = "/tmp/x", "Disk cache eviction failed");
+            tracing::debug!(target: "rtdb_keys::storage::disk_cache", "not written");
             tracing::info!(target: "hyper::client", "not written either");
         });
         let lines = output.lines().collect::<Vec<_>>();

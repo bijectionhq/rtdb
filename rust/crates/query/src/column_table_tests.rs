@@ -2,7 +2,7 @@ use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, cra
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
 use serde::Deserialize;
 use std::{collections::BTreeMap, sync::Arc};

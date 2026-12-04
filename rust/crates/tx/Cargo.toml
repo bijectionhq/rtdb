@@ -9,7 +9,7 @@ publish = false
 rtdb-index-reader.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-index-pages.workspace = true
-rtdb-storage.workspace = true
+rtdb-keys.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-store.workspace = true
@@ -46,6 +46,6 @@ store_judge = { package = "bijection-store-judge", path = "../../vendor/bijectio
 
 [dev-dependencies]
 rtdb-store.workspace = true
-rtdb-storage.workspace = true
+rtdb-keys.workspace = true
 rtdb-testkit.workspace = true
 rtdb-trie.workspace = true

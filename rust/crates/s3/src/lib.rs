@@ -10,9 +10,9 @@ pub use versions::{CreateAttemptPublication, NeverVersionedObject, NeverVersione
 use std::sync::Arc;
 use aws_credential_types::provider::SharedCredentialsProvider;
 use object_store::{RetryConfig, StaticCredentialProvider, aws::{AmazonS3Builder, AmazonS3ConfigKey, AwsCredential, S3ConditionalPut, S3CopyIfNotExists}};
-use rtdb_storage::layout::StorageRoot;
-use rtdb_storage::{IoRegion, ObjectStore};
-use rtdb_storage::remote::RemoteStore;
+use rtdb_keys::storage::layout::StorageRoot;
+use rtdb_keys::storage::{IoRegion, ObjectStore};
+use rtdb_keys::storage::remote::RemoteStore;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
@@ -496,7 +496,7 @@ mod tests {
             }
         });
         let result = async {
-            let observed = rtdb_storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap().unwrap();
+            let observed = rtdb_keys::storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap().unwrap();
             assert_eq!(observed, rtdb_types::PhysicalObjectVersion {
                 namespace: S3ObjectNamespace {
                     bucket: "cell".into(),
@@ -507,7 +507,7 @@ mod tests {
                 version: "version+/=".into(),
             });
             for _ in 0..4 {
-                assert_eq!(rtdb_storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap(), None, "retirement observation returned an unusable provider version");
+                assert_eq!(rtdb_keys::storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap(), None, "retirement observation returned an unusable provider version");
             }
             server.await.unwrap();
         };

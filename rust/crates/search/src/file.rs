@@ -391,7 +391,7 @@ impl SearchFile {
         Self::open(source, columns)
     }
 
-    pub(crate) async fn open_remote(storage: &Arc<rtdb_storage::cache::BufferPool>, key: &rtdb_types::store::ObjectKey,
+    pub(crate) async fn open_remote(storage: &Arc<rtdb_keys::storage::cache::BufferPool>, key: &rtdb_types::store::ObjectKey,
         footer: &FooterLocator, columns: &[String]) -> Result<Self> {
         Self::open_reader(Reader::remote(storage, key, footer).await?, columns)
     }
@@ -883,7 +883,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
-    use rtdb_storage::ReservedReads;
+    use rtdb_keys::storage::ReservedReads;
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
     use rtdb_types::Interval;
     use crate::rank_windows::window_of;
@@ -1366,7 +1366,7 @@ mod tests {
     }
 
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::ObjectStore;
+    use rtdb_keys::storage::ObjectStore;
     use rtdb_store::StoredObject;
 
     #[derive(Default)]
@@ -1401,8 +1401,8 @@ mod tests {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn prefetch_sealed(&self, key: &rtdb_types::store::ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_types::store::Result<()> { self.store.prefetch_sealed(key, expected).await }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for Remote {
@@ -1412,8 +1412,8 @@ mod tests {
     #[tokio::test]
     async fn a_cold_ranked_read_fetches_neither_phrase_positions_nor_unrelated_postings() {
         use rtdb_types::store::ObjectKey;
-        use rtdb_storage::ObjectStore;
-        use rtdb_storage::cache::BufferPool;
+        use rtdb_keys::storage::ObjectStore;
+        use rtdb_keys::storage::cache::BufferPool;
 
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..8192).map(|id| {
@@ -1457,7 +1457,7 @@ mod tests {
     #[tokio::test]
     async fn tree_rank_and_visibility_read_only_authenticated_ranges() {
         use rtdb_types::store::ObjectKey;
-        use rtdb_storage::cache::BufferPool;
+        use rtdb_keys::storage::cache::BufferPool;
         use tree_file::{DOCUMENT, POSTING, TERM, VISIBILITY, event_key, ordinal, term_key};
 
         let columns = ["body".to_owned()];
@@ -1512,7 +1512,7 @@ mod tests {
         assert!(reads.iter().any(|range| range.start == event.start && range.end == event.end));
         let budget = rtdb_columnar::MemoryBudget::new(32 << 20);
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
-            rtdb_storage::cache::CacheBudget::with_memory(budget.prepay(16 << 20).unwrap()),
+            rtdb_keys::storage::cache::CacheBudget::with_memory(budget.prepay(16 << 20).unwrap()),
             budget.prepay(1 << 20).unwrap()));
         let runtime = crate::SearchRuntime::with_tree_files(16 << 20, &rtdb_index_io::LocalArtefactStager);
         let scoped_first = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();

@@ -812,7 +812,7 @@ async fn a_loss_successor_serves_only_once_its_parents_lost_end_names_it() {
 /// The newest revision of `db`'s lineage manifest in the storage double's objects, as storage frames it: one format
 /// byte, then JSON.
 async fn lineage_manifest(objects: &crate::memory_store::MemoryStore, db: Db) -> serde_json::Value {
-    use rtdb_storage::ObjectStore;
+    use rtdb_keys::storage::ObjectStore;
     let prefix = rtdb_types::store::ObjectKey::new(format!("lineage/{}", db.0.simple())).unwrap();
     let newest = objects.list(Some(&prefix)).await.unwrap().into_iter().map(|object| object.key).max_by(|a, b| a.as_str().cmp(b.as_str()))
         .expect("a lineage manifest");
@@ -850,7 +850,7 @@ async fn a_never_flushed_created_databases_loss_creates_an_empty_successor() {
         cause: EndCause::Lost { successor: Some((_, named)) }, .. } if *named == log_db(successor)), "lost on its empty birth, naming the successor: {ended:?}");
     assert!(matches!(head(&o.log, successor).await.value, Head::Cold { basis: RootBasis::Empty, through: Lsn(0), .. }), "created empty");
     assert_eq!(registers.names().name(&p, "n").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
-    assert_eq!(rtdb_storage::crypt::lineage_secrets::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), db.0, "it joins the lost database's family");
+    assert_eq!(rtdb_keys::storage::crypt::lineage_secrets::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), db.0, "it joins the lost database's family");
     assert_eq!(o.lifecycle.wake(successor, false).await.expect("serves"), Outcome::Writing { db: successor });
 }
 
@@ -871,7 +871,7 @@ async fn a_never_flushed_fork_childs_loss_adopts_its_fork_root_basis_with_the_pa
     assert_eq!(registers.names().name(&p, "c").await.expect("name").and_then(|name| name.value.serving()), Some(successor));
     assert!(lineage_manifest(&storage.objects, parent).await["edges"].get(successor.to_string()).is_some(),
         "the fork edge to the successor is in the parent's lineage manifest");
-    assert_eq!(rtdb_storage::crypt::lineage_secrets::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
+    assert_eq!(rtdb_keys::storage::crypt::lineage_secrets::lineage_of(storage.objects.as_ref(), successor.0).await.expect("family"), parent.0, "it joins the parent's family");
 }
 
 /// The successor of a never-flushed fork child serves once the child's lost `End` names it.

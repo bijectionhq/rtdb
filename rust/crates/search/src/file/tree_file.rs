@@ -7,7 +7,7 @@ use std::sync::Arc;
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, StructArray, UInt32Array, cast::AsArray, types::{Int32Type, Int64Type, UInt32Type}};
 use arrow_buffer::{Buffer, MutableBuffer};
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{EventHeader, Iid, Interval, MemoryBudget, MemoryReservation, Result, Timestamp};
 use sha2::{Digest, Sha256};
 use crate::rank_windows::{document_range, window_of};
@@ -866,7 +866,7 @@ mod tests {
     use rtdb_format::log::proto::SearchRun;
     use rtdb_types::object_keys::TableSlug;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{ObjectStore};
+    use rtdb_keys::storage::{ObjectStore};
     use rtdb_text::{Query, Scorer};
     fn tokens(text: &str) -> Vec<String> { rtdb_text::Analyzer::Simple.tokens(text) }
     use rtdb_types::{EntityId, EventOp, Interval, TemporalBounds, Timestamp};

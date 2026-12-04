@@ -7,7 +7,7 @@ use parking_lot::RwLock;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_store::{ObjectRead, Precondition, StoredObject, digest_mismatch, sha256, wrong_size};
 use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_storage::{ObjectStore, ReservedReads, StoredUnit, ledger::{Ledger, StoreLedgerRevision}, object_store::checked_range};
+use rtdb_keys::storage::{ObjectStore, ReservedReads, StoredUnit, ledger::{Ledger, StoreLedgerRevision}, object_store::checked_range};
 use rtdb_keys::UnitName;
 use rtdb_types::kernel::Settled;
 
@@ -82,10 +82,10 @@ impl rtdb_store::ObjectStore for MemoryStore {
 
 #[async_trait]
 impl ObjectStore for MemoryStore {
-    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
+    fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
+    fn retirement(&self) -> Option<&dyn rtdb_keys::storage::retirement::Retirement> { Some(self) }
 
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
         let first = ObjectKey::new(format!("{base}/0000000000000000"))?;
@@ -97,12 +97,12 @@ impl ObjectStore for MemoryStore {
             .rev()
             .find_map(|(key, _)| StoreLedgerRevision::parse(base.as_str(), key.as_str())))
     }
-    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &UnitName, _form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &UnitName, _form: ObjectForm, source: &Path) -> Result<StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
 }
 
 #[async_trait::async_trait]
-impl rtdb_storage::search_staging::SearchStaging for MemoryStore {
+impl rtdb_keys::storage::search_staging::SearchStaging for MemoryStore {
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> { Ok(None) }
 }
 
@@ -112,7 +112,7 @@ impl ReservedReads for MemoryStore {
 }
 
 #[async_trait]
-impl rtdb_storage::retirement::Retirement for MemoryStore {
+impl rtdb_keys::storage::retirement::Retirement for MemoryStore {
     fn ledger(&self) -> rtdb_types::Result<Ledger> {
         Ok(self.reclamation.get_or_init(Ledger::memory).clone())
     }
@@ -121,7 +121,7 @@ impl rtdb_storage::retirement::Retirement for MemoryStore {
         self.delete(key).await?;
         Ok(true)
     }
-    async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_storage::retirement::DeletionObserver) -> Result<Settled> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_keys::storage::retirement::DeletionObserver) -> Result<Settled> {
         let outcome = if self.objects.write().remove(key).is_some() {
             Settled::Deleted
         } else {

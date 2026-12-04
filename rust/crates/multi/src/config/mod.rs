@@ -139,7 +139,7 @@ pub struct NodeConfiguration {
     pub query_spill_limit_bytes: Option<u64>,
     pub generate_series_end_exclusive: bool,
     pub object_sort: rtdb_types::ObjectSort,
-    pub apple_sync: rtdb_storage::AppleSync,
+    pub apple_sync: rtdb_keys::storage::AppleSync,
     #[cfg(feature = "multi")]
     pub domain_storage: Option<DomainStorageSettings>,
 }
@@ -341,8 +341,8 @@ pub const APPLE_SYNC_SETTING: &str = "RTDB_APPLE_SYNC";
 
 /// Validates `RTDB_APPLE_SYNC` from the startup environment.
 /// - Errors: a value other than blank, `full` or `fsync`.
-pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_storage::AppleSync> {
-    rtdb_storage::AppleSync::from_setting(environment(APPLE_SYNC_SETTING).as_deref())
+pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_keys::storage::AppleSync> {
+    rtdb_keys::storage::AppleSync::from_setting(environment(APPLE_SYNC_SETTING).as_deref())
         .map_err(|error| error.with_context("setting", APPLE_SYNC_SETTING.into()))
 }
 

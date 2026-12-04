@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
 use uuid::Uuid;
 
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_storage::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
+use rtdb_keys::storage::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
 use rtdb_keys::Cipher;
 use rtdb_types::{kernel::{Edge, Settled}, object_keys::legacy_database_id};
 use super::{
@@ -1060,7 +1060,7 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{HeldView, IoRegion, ObjectStore};
+    use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
     use rtdb_store_fs::LocalStore;
     use crate::ledger::{
         allocate::{AllocationWriter, CompletedFile},
@@ -1312,7 +1312,7 @@ mod tests {
     async fn io_region_classifies_a_missing_object_using_the_current_session_coverage() {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
-        let (ledger, roots) = acknowledged_session_at(rtdb_storage::retirement::of(&local).ledger().unwrap()).await;
+        let (ledger, roots) = acknowledged_session_at(rtdb_keys::storage::retirement::of(&local).ledger().unwrap()).await;
         let root = roots.admit(2, 0).unwrap();
         let view = HeldView::rooted(Arc::new(()), root.clone());
         let key = ObjectKey::new("missing").unwrap();
@@ -1362,7 +1362,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         let ledger = Arc::new(ReclamationLedger::new(
-            rtdb_storage::retirement::of(&local).ledger().unwrap(),
+            rtdb_keys::storage::retirement::of(&local).ledger().unwrap(),
             DatabaseId([11; 32]),
             Arc::new(Cipher::new(&[1; 32]).unwrap()),
         ));
@@ -1679,7 +1679,7 @@ mod tests {
         #[cfg(feature = "remote")]
         let stores = {
             let mut stores = stores;
-            stores.push(Arc::new(rtdb_storage::remote::RemoteStore::new(
+            stores.push(Arc::new(rtdb_keys::storage::remote::RemoteStore::new(
                 Arc::new(object_store::memory::InMemory::new()),
                 None,
             )));
@@ -1721,7 +1721,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let local = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
-            rtdb_storage::retirement::of(local.as_ref()).ledger().unwrap(),
+            rtdb_keys::storage::retirement::of(local.as_ref()).ledger().unwrap(),
             DatabaseId([4; 32]),
             Arc::new(Cipher::new(&[2; 32]).unwrap()),
         ));
@@ -1926,7 +1926,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_key_destructor_requires_a_committed_grant_and_exact_provider_confirmation() {
-        use rtdb_storage::crypt::KeyService;
+        use rtdb_keys::storage::crypt::KeyService;
         use rtdb_testkit::local_key_service::LocalKeyService;
 
         use crate::ledger::deletion::destroy_key_grant;
@@ -2055,7 +2055,7 @@ mod tests {
             ObjectStore as ProviderStore, ObjectStoreExt, memory::InMemory, path::Path,
         };
 
-        use rtdb_storage::remote::{ExactAllocationDeletion, RemoteStore};
+        use rtdb_keys::storage::remote::{ExactAllocationDeletion, RemoteStore};
 
         struct Provider(Arc<dyn ProviderStore>);
 
@@ -2593,14 +2593,14 @@ mod tests {
         let local_reopened: Arc<dyn ObjectStore> =
             Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         for (original, reopened) in [(Arc::clone(&memory), memory), (local, local_reopened)] {
-            let first = ReclamationLedger::new(rtdb_storage::retirement::of(original.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
-            let second = ReclamationLedger::new(rtdb_storage::retirement::of(reopened.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
+            let first = ReclamationLedger::new(rtdb_keys::storage::retirement::of(original.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
+            let second = ReclamationLedger::new(rtdb_keys::storage::retirement::of(reopened.as_ref()).ledger().unwrap(), database, Arc::clone(&cipher));
             let installed = first.initialize(7, Bytes::new()).await.unwrap();
             let observed = second.read().await.unwrap();
             assert_eq!(observed.revision(), installed.revision());
             assert_eq!(observed.state().epoch(), Some(7));
             assert!(second.initialize(8, Bytes::new()).await.is_err());
-            let wrong_database = ReclamationLedger::new(rtdb_storage::retirement::of(reopened.as_ref()).ledger().unwrap(), DatabaseId([5; 32]), Arc::clone(&cipher));
+            let wrong_database = ReclamationLedger::new(rtdb_keys::storage::retirement::of(reopened.as_ref()).ledger().unwrap(), DatabaseId([5; 32]), Arc::clone(&cipher));
             assert!(wrong_database.read().await.is_err());
         }
     }
@@ -2769,7 +2769,7 @@ mod tests {
         let cipher = Arc::new(Cipher::new(&[5; 32]).unwrap());
         let open = || {
             let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
-            ReclamationLedger::new(rtdb_storage::retirement::of(&store).ledger().unwrap(), database, Arc::clone(&cipher))
+            ReclamationLedger::new(rtdb_keys::storage::retirement::of(&store).ledger().unwrap(), database, Arc::clone(&cipher))
         };
         let first = open();
         first.initialize(1, Bytes::new()).await.unwrap();

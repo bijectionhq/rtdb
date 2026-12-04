@@ -59,7 +59,7 @@ pub use read_capture::{AdmittedDatabase, ErasureWitness, ReadAdmission};
 pub use context::{CatalogSnapshot, DatabaseSnapshot, OrderedIndexInventory, OrderedIndexStorage, QueryContext, QueryDeliveryGuard, QueryOptions, StatementResidency};
 pub use fragment::{evaluate_fragment, evaluate_fragment_retained};
 pub use cursor::{PreparedQuery, QueryCursor};
-pub use rtdb_storage::sealing::{DeliveryIo, current_delivery_deadline};
+pub use rtdb_keys::storage::sealing::{DeliveryIo, current_delivery_deadline};
 pub use query_cpu::QueryCpu;
 pub use settings::{head_covers, unindexed_tx};
 

@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use base64::Engine;
 use azure_core::{credentials::{AccessToken, Secret, TokenCredential, TokenRequestOptions}, error::ErrorKind, time::OffsetDateTime};
 use futures::StreamExt;
-use rtdb_storage::IoRegion;
+use rtdb_keys::storage::IoRegion;
 use tokio::sync::Mutex;
 #[cfg(test)]
 use url::Url;

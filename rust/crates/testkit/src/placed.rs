@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_storage::crypt::StorageDomain;
+use rtdb_keys::storage::crypt::StorageDomain;
 use crate::local_key_service::LocalKeyService;
 use crate::{keyrings::ManualClock, log_cell::LogCell};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
@@ -12,10 +12,10 @@ use rtdb_erasure::{ByReachability, Collector};
 use rtdb_index::PartitionValue;
 use rtdb_index_artefact::ArtefactKind;
 use rtdb_fold::table_catalog::Limits;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_keys::keyrings::L_KEY;
 use crate::memory_store::MemoryStore;
-use rtdb_storage::{ObjectStore};
+use rtdb_keys::storage::{ObjectStore};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 

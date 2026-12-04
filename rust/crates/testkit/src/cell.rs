@@ -29,7 +29,7 @@ use logkeeper_contract::{
     Versioned, Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
 };
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
-use rtdb_storage::crypt::lineage::ChildBirth;
+use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_index::placed_roots::recovery::Withdrawn;
 use rtdb_writer::Roll;
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
@@ -630,7 +630,7 @@ impl Storage for FakeStorage {
     fn cold_cut_time(&self, _db: Db, position: u64) -> Fut<'_, Option<i64>> { ok(cut_time_at(position)) }
 
     fn child_birth(&self, parent: Db, child: Db) -> Fut<'_, ChildBirth> {
-        Box::pin(async move { rtdb_storage::crypt::lineage::child_birth(self.objects.as_ref(), parent.0, child.0).await })
+        Box::pin(async move { rtdb_keys::storage::crypt::lineage::child_birth(self.objects.as_ref(), parent.0, child.0).await })
     }
 
     /// The newest checkpoint, else the birth basis and birth root, as storage's `durable_point` reads them.

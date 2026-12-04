@@ -495,7 +495,7 @@ The subscription contract applies when a discovery consumer needs continuous upd
 
 ## 4. Features
 
-Every database-stream record is encrypted with `rtdb_storage::crypt::seal` under `Context::Log { lsn }`.
+Every database-stream record is encrypted with `rtdb_keys::storage::crypt::seal` under `Context::Log { lsn }`.
 Its plaintext envelope carries the writer epoch and activation scope.
 For records of at least 2 MiB, the writer uses a Zstandard frame when it reduces the encoded size.
 The reader checks the declared uncompressed length against the 64 MiB limit before decoding and requires the exact length.

@@ -15,7 +15,7 @@ use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index_artefact::{ArtefactPublisher, SnapshotSource};
 use rtdb_index_artefact::ArtefactDefinition;
 use rtdb_index_io::download;
-use rtdb_storage::{HeldView, IoRegion};
+use rtdb_keys::storage::{HeldView, IoRegion};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
 use rtdb_types::AnomalyKind;
@@ -334,7 +334,7 @@ impl SearchPage for PostingPage<'_> {
 
 impl SearchBuilder {
     async fn can_stage_logical(&self) -> Result<bool> {
-        match rtdb_storage::search_staging::of(&*self.store).search_staging_owner().await {
+        match rtdb_keys::storage::search_staging::of(&*self.store).search_staging_owner().await {
             Ok(_) => Ok(true),
             Err(error) if error.category == AnomalyCategory::Unsupported => Ok(false),
             Err(error) => Err(error),
@@ -1097,8 +1097,8 @@ mod tests {
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store_fs::LocalStore;
-    use rtdb_storage::ObjectStore;
-    use rtdb_storage::cache::BufferPool;
+    use rtdb_keys::storage::ObjectStore;
+    use rtdb_keys::storage::cache::BufferPool;
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
@@ -1549,8 +1549,8 @@ mod tests {
     use object_store::{ClientOptions, StaticCredentialProvider, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder,
         client::{HttpClient, HttpConnector, HttpError, HttpRequest, HttpResponse, HttpService},
         gcp::{GcpCredential, GoogleCloudStorageBuilder}};
-    use rtdb_storage::disk_cache::DiskCache;
-    use rtdb_storage::remote::RemoteStore;
+    use rtdb_keys::storage::disk_cache::DiskCache;
+    use rtdb_keys::storage::remote::RemoteStore;
 
     #[derive(Clone, Copy, Debug)]
     struct NoProviderRequests;

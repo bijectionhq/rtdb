@@ -577,7 +577,7 @@ A crate directory that is gone, and whose allowlisted files all reappear at the 
 
 ### 9.4a Raw writes of a sealed family
 
-`sealed.py` flags production code outside `storage` that names `rtdb_storage::raw_unit`, the write that stores a unit's bytes as given and that only a leaf store's `put_unit` calls.
+`sealed.py` flags production code outside `storage` that names `rtdb_keys::storage::raw_unit`, the write that stores a unit's bytes as given and that only a leaf store's `put_unit` calls.
 Above storage a sealed family (`~objects/`, `catalog/`, `data/<d>/erase-ledger/`, `data/<d>/patches/`) is written only as a `UnitName` through `put_unit`, and the unit store refuses the family's `put`, `write` and `put_file`, so a sealed family cannot reach a provider unsealed from there.
 Test code and the test-only features are skipped, so a test double may store its units raw.
 `sealed.allow` holds the counts per file, none at this commit; `sealed.py --check` fails when a file gains one, and `sealed.py --write` records the counts that fell.

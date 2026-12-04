@@ -24,8 +24,8 @@ use rtdb_types::object_keys::{TableSlug, published_object_key};
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_pages::Successors;
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
-use rtdb_storage::ObjectStore;
-use rtdb_storage::unit_store::UnitStore;
+use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::storage::unit_store::UnitStore;
 use rtdb_types::store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_types::{
@@ -136,8 +136,8 @@ impl LineageSuccessors {
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
         self.lineage.get_or_try_init(|| async {
             let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
-            let lost = rtdb_storage::crypt::lineage::loss_links(self.store.as_ref(), seeds).await?;
-            let chain = rtdb_storage::crypt::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
+            let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.store.as_ref(), seeds).await?;
+            let chain = rtdb_keys::storage::crypt::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
     }
@@ -492,7 +492,7 @@ impl Collector {
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
     ///
-    /// Its uploads are tagged pending ([`rtdb_storage::upload_tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
+    /// Its uploads are tagged pending ([`rtdb_keys::storage::upload_tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swaps leaves its uploads to the issuer's disposal.
     ///
@@ -561,9 +561,9 @@ impl Collector {
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
-            rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_storage::upload_tags::UploadTag>);
+            rtdb_keys::storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_keys::storage::upload_tags::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
-        let lost = rtdb_storage::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = rtdb_keys::storage::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
         let mut incidents = Vec::new();

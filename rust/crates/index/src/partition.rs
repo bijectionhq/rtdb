@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn a_capture_reads_through_the_read_law_under_the_installed_root() {
         use rtdb_testkit::memory_store::MemoryStore;
-        use rtdb_storage::{ObjectStore};
+        use rtdb_keys::storage::{ObjectStore};
         let flushed = TransactionKey { tx_id: TxId(1), system_time: Timestamp(1_000) };
         let state = PartitionState::new(PartitionValue::loaded(TrieCatalog::default(), TableCatalog::default().with_system_tables().unwrap(),
             Some(flushed), TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));

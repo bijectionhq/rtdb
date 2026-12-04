@@ -27,7 +27,7 @@ use rtdb_types::object_keys::TrieKey;
 use rtdb_index::PartitionValue;
 use rtdb_store::ExpectedObject;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservation, RetainedBytes};
+use rtdb_keys::storage::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
@@ -293,7 +293,7 @@ fn open_local_metadata(local: LocalFile, memory: &Arc<MemoryBudget>, retained: &
 }
 
 fn open_local_arrow(
-    file: rtdb_storage::LocalFileReader, layout: rtdb_format::ipc::FileLayout, retained: &Arc<MemoryBudget>,
+    file: rtdb_keys::storage::LocalFileReader, layout: rtdb_format::ipc::FileLayout, retained: &Arc<MemoryBudget>,
 ) -> Result<ArrowFile> {
     if !layout.uncompressed || retained.limit_bytes() == 0 { return ArrowFile::from_inspected_reader(file, None, layout); }
     let retained = Arc::clone(retained);
@@ -911,7 +911,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use rtdb_store::ObjectRead;
     use super::*;
-    use rtdb_storage::ReservedReads;
+    use rtdb_keys::storage::ReservedReads;
     use rtdb_index_io::download;
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
@@ -1229,17 +1229,17 @@ mod tests {
     impl ObjectStore for WholeInput {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
     }
 
     #[async_trait::async_trait]
     impl ReservedReads for WholeInput {
         fn supports_scan_ranges(&self, _: &ObjectKey) -> bool { false }
-        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_types::store::Result<rtdb_storage::ObjectReadAllocation> {
-            Ok(rtdb_storage::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
+        fn whole_object_allocation(&self, _: &ObjectKey, length: usize) -> rtdb_types::store::Result<rtdb_keys::storage::ObjectReadAllocation> {
+            Ok(rtdb_keys::storage::ObjectReadAllocation { retained_bytes: length, scratch_bytes: length })
         }
-        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_types::store::Result<rtdb_storage::RetainedBytes> {
+        async fn get_reserved_object(&self, key: &ObjectKey, reservation: ReadReservation) -> rtdb_types::store::Result<rtdb_keys::storage::RetainedBytes> {
             assert!(reservation.covers(&self.whole_object_allocation(key, self.0.len())?));
             reservation.finish(self.0.clone())
         }
@@ -1397,7 +1397,7 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes).await?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
-        let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), &rtdb_metrics::ProcessClock)?;
+        let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path().join("cache"), 16 << 20, MemoryBudget::new(16 << 20), &rtdb_metrics::ProcessClock)?;
         let store = cache.scope(ObjectKey::new("db")?, remote)?;
         let memory = MemoryBudget::new(32 << 20);
         let window_bytes = INPUT_WINDOW_BYTES as usize;
@@ -1457,7 +1457,7 @@ mod tests {
         let remote = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         remote.put(&key, bytes.clone()).await.unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
+        let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path().join("cache"), 64 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
         let store = cache.scope(ObjectKey::new("db")?, remote).unwrap();
         assert!(store.reserved_reads().keeps_scan_ranges(&key));
         let memory = MemoryBudget::new(64 << 20);

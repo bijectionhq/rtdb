@@ -2,7 +2,7 @@ use rtdb_index_store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreV
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
-use rtdb_storage::crypt::tokens::{PageToken, TokenAuthority};
+use rtdb_keys::storage::crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};
 use rtdb_index_meta::{FoldMeta, Cut};
@@ -11,7 +11,7 @@ use rtdb_session::{ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyContrib
 use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};
 use rtdb_index_reader::{ReadKey, ReadSet};
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 use rtdb_index_meta::CustodyGroupId;
 pub use rtdb_log::LogId;
@@ -195,7 +195,7 @@ pub trait Adapter: Send + Sync {
     /// fences its delivery.
     async fn adapter_read(
         &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
-    ) -> Result<(AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)>;
+    ) -> Result<(AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)>;
 
     /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
     async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
@@ -504,7 +504,7 @@ pub trait ServingDriver: Send + Sync {
 
     async fn release_read(
         &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
+    ) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
         self.check_read_delivery(generation, groups, cancellation).await?;
         Ok(None)
     }
@@ -522,7 +522,7 @@ pub trait ServingDriver: Send + Sync {
     fn lifecycle(&self) -> Option<&dyn Lifecycle> { None }
 
     async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
-        -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
+        -> Result<(QueryView, Option<Arc<rtdb_keys::storage::cache::BufferPool>>)> {
         Ok((self.query(source, false, now, cancellation).await?, None))
     }
 

@@ -101,7 +101,7 @@ mod tests {
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::store::ObjectKey;
-    use rtdb_storage::{ObjectStore, ledger::Ledger};
+    use rtdb_keys::storage::{ObjectStore, ledger::Ledger};
     use rtdb_keys::Cipher;
     use rtdb_format::cow_tree::{self, Edit, NoSummary, Row, page_key};
     use super::super::ReclamationLedger;

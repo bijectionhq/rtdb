@@ -14,7 +14,7 @@ use rtdb_index::read::Read;
 use rtdb_index_live::StagedWrite;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;
@@ -1345,7 +1345,7 @@ mod tests {
     #[async_trait]
     impl TransactionWriter for CapturingWriter {
         async fn write(&mut self, tx: &mut dyn WriteTransaction) -> Result<WriterResult> {
-            use rtdb_storage::catalog_authority::CatalogAuthority;
+            use rtdb_keys::storage::catalog_authority::CatalogAuthority;
 
             assert!(self.store.advance_catalog_floor(self.proposed_floor).await?,
                 "an active transaction registers no catalog and never holds the floor back");
@@ -1358,7 +1358,7 @@ mod tests {
     #[tokio::test]
     async fn transaction_resolution_registers_no_catalog_with_storage() {
         use rtdb_store_fs::LocalStore;
-        use rtdb_storage::ObjectStore;
+        use rtdb_keys::storage::ObjectStore;
         use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
         let directory = tempfile::tempdir().unwrap();

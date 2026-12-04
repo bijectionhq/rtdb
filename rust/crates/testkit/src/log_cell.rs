@@ -16,7 +16,7 @@ use logkeeper_contract::{
 };
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 use rtdb_log::{DatabaseLog, LogLimits};
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 

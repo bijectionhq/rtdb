@@ -16,7 +16,7 @@ use std::time::Duration;
 use rtdb_store::directory::{Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::member::MemberRecord;
-use rtdb_storage::peer_cache::{NodeId, ZonePeers};
+use rtdb_keys::storage::peer_cache::{NodeId, ZonePeers};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use uuid::Uuid;
 

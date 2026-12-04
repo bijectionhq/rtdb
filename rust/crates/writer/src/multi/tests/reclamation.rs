@@ -1,6 +1,6 @@
 use rtdb_index::disposal::{DisposalTombstone, disposed, forget_left_child};
 use rtdb_index::root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots};
-use rtdb_storage::crypt::{lineage, lineage_secrets};
+use rtdb_keys::storage::crypt::{lineage, lineage_secrets};
 use rtdb_store::ObjectStore as _;
 use std::collections::BTreeSet;
 
@@ -8,9 +8,9 @@ use bytes::Bytes;
 use logkeeper_contract::{EndCause, Head};
 use rtdb_log::{LostEnd, db_log::Epoch};
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::{ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
+use rtdb_keys::storage::{ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
 
-use rtdb_storage::retirements::{self, Retirement};
+use rtdb_keys::storage::retirements::{self, Retirement};
 
 use crate::{
     erasure_test::collection::{Collected, Family, Reclamation},

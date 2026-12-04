@@ -377,7 +377,7 @@ pub(crate) async fn check_release_cut(
     }
     for &group in groups {
         if !head.meta.custody().group_live(group)? {
-            return Err(rtdb_storage::crypt::erased_under_view());
+            return Err(rtdb_keys::storage::crypt::erased_under_view());
         }
     }
     Ok(())
@@ -387,7 +387,7 @@ fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration)
     if meta.custody().group_live(registration.group)? {
         Ok(())
     } else {
-        Err(rtdb_storage::crypt::erased_under_view())
+        Err(rtdb_keys::storage::crypt::erased_under_view())
     }
 }
 
@@ -410,7 +410,7 @@ mod tests {
         },
     };
 
-    use rtdb_storage::cache::BufferPool;
+    use rtdb_keys::storage::cache::BufferPool;
     use rtdb_tx::transact::{Cell, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact, TransactState, ValidTime, Window};
     use rtdb_format::protected_row::CustodyPayload;
     use rtdb_types::{
@@ -426,7 +426,7 @@ mod tests {
     const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];
 
-    fn head(store: &Arc<dyn rtdb_storage::ObjectStore>) -> HeadState {
+    fn head(store: &Arc<dyn rtdb_keys::storage::ObjectStore>) -> HeadState {
         HeadState::empty(rtdb_types::object_keys::legacy_database_id(uuid::Uuid::from_bytes(DATABASE_ID)), FoldMeta::new(DATABASE_ID), store,
             rtdb_index_pages::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)), Default::default(), rtdb_testkit::keys::lineage_keys())
     }
@@ -520,7 +520,7 @@ mod tests {
             cancellation: &CancellationToken,
         ) -> Result<()> {
             if generation == Some(7) {
-                return Err(rtdb_storage::crypt::erased_under_view());
+                return Err(rtdb_keys::storage::crypt::erased_under_view());
             }
             let head = self.current_custody(cancellation).await?;
             check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
@@ -594,7 +594,7 @@ mod tests {
 
     #[tokio::test]
     async fn response_terminal_recovers_after_fence_lost_reply_and_registry_removal() {
-        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let store: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let memory = MemoryBudget::new(1 << 27);
         let driver = Driver {
             state: Mutex::new(TransactState::new(head(&store), Arc::clone(&memory))),
@@ -738,7 +738,7 @@ mod tests {
                 .check_contributors(&expected, &[registration], Some(7))
                 .await
                 .unwrap_err(),
-            rtdb_storage::crypt::erased_under_view()
+            rtdb_keys::storage::crypt::erased_under_view()
         );
         let incomplete = [(GROUP, occurrence), ([99; 16], [99; 32])].into();
         assert!(

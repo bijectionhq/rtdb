@@ -191,8 +191,8 @@ async fn a_live_writer_transacts_through_the_successor_of_a_file_an_erase_pass_p
 #[tokio::test]
 async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
     let (cell, _parent, _child) = erased_in_a_family().await;
-    let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
-    let backup: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+    let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
+    let backup: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     let objects: Vec<String> = unit_names(&cell).await.into_iter().filter(|name| name.starts_with("~objects/")).collect();
     for name in &objects {
         let key = rtdb_types::store::ObjectKey::new(name.clone()).unwrap();
@@ -201,7 +201,7 @@ async fn a_copy_of_an_object_whose_leaf_is_punctured_does_not_open() {
 
     let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert!(outcome.punctured > 0, "the family alone reads the erased files");
-    let copies = rtdb_storage::unit_store::UnitStore::new(backup, Arc::clone(&cell.keyrings));
+    let copies = rtdb_keys::storage::unit_store::UnitStore::new(backup, Arc::clone(&cell.keyrings));
     let mut refused = 0;
     for name in objects {
         if let Err(error) = copies.read_object(&rtdb_types::store::ObjectKey::new(name).unwrap(), ObjectRead::Whole).await {
@@ -560,9 +560,9 @@ async fn an_erase_hides_and_covers_a_descendants_history_of_a_table_it_has_since
 #[tokio::test]
 async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_writer_epoch() {
     let (cell, parent, _child) = erased_in_a_family().await;
-    let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
+    let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
     let key = rtdb_types::store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
-    let uploads = rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
+    let uploads = rtdb_keys::storage::upload_tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
     let (_keys, sealing) = parent.options.units.publication(uploads.clone());
     sealing.put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
@@ -660,7 +660,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
     let (cell, _parent, mut child) = erased_in_a_family().await;
     let due = Arc::new(DueItems::default());
     child.options.obligation_sink = Some(due.clone());
-    let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
+    let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = cell.store.clone();
     let ledger = rtdb_types::store::ObjectKey::new(format!("data/test/erase-ledger/{}", DATABASE.simple())).unwrap();
     for entry in raw.list(Some(&ledger)).await.unwrap() {
         raw.delete(&entry.key).await.unwrap();
@@ -943,7 +943,7 @@ fn stored(object: &rtdb_format::log::proto::publication::PhysicalObject) -> Stor
 
 /// Of each page of `object`, whether it still opens to a reader of the raw store.
 async fn opening_pages(cell: &Cell, object: &Stored) -> Vec<bool> {
-    let units = rtdb_storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
+    let units = rtdb_keys::storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
     let header = units.header_of(&object.key).await.unwrap();
     let mut opens = Vec::new();
     for page in 0..object.pages {
@@ -977,7 +977,7 @@ async fn one_row_of_many_erased() -> (Cell, MultiDatabase, Stored) {
 }
 
 /// The plaintext of each page of the unit `key` names, read through `units`.
-async fn page_bytes(units: &rtdb_storage::unit_store::UnitStore, key: &rtdb_types::store::ObjectKey) -> Vec<bytes::Bytes> {
+async fn page_bytes(units: &rtdb_keys::storage::unit_store::UnitStore, key: &rtdb_types::store::ObjectKey) -> Vec<bytes::Bytes> {
     let header = units.header_of(key).await.unwrap();
     let mut pages = Vec::new();
     for page in 0..header.page_count() {
@@ -999,7 +999,7 @@ async fn followed_file(reader: &MultiDatabase) -> (Arc<rtdb_format::log::proto::
 #[tokio::test]
 async fn an_erase_patches_only_the_pages_it_reached_and_every_other_page_is_byte_identical() {
     let (cell, writer, data) = one_row_of_many_erased().await;
-    let units = rtdb_storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
+    let units = rtdb_keys::storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
     let before = page_bytes(&units, &data.key).await;
     let position = rtdb_index_ledger::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_index_ledger::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -1622,7 +1622,7 @@ async fn an_adapter_erases_recorded_selection_holds_no_id_and_its_retry_echoes_i
 
 #[tokio::test]
 async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_is_disposed() {
-    use rtdb_storage::unit_store::UnitStore;
+    use rtdb_keys::storage::unit_store::UnitStore;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1632,7 +1632,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     let record = crate::erasure_test::erase_progress::selection_key("test", DATABASE, &[9; 16]).unwrap();
     let copy = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
     copy.put(&record, cell.store.read_object(&record, ObjectRead::Whole).await.unwrap()).await.unwrap();
-    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_storage::ObjectStore>,
+    let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_keys::storage::ObjectStore>,
         Arc::new(UnitKeyrings::new(Arc::clone(cell.keyrings.lineages()))));
     assert!(opened().read_object(&record, ObjectRead::Whole).await.is_ok(), "the copy opens while the database lives");
     drop(writer);
@@ -2027,7 +2027,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
     let patch = rtdb_types::store::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
-    let uploads = rtdb_storage::upload_tags::EraseUploads::new(cell.store.clone(), DATABASE);
+    let uploads = rtdb_keys::storage::upload_tags::EraseUploads::new(cell.store.clone(), DATABASE);
     let (keys, sealing) = writer.options.units.publication(uploads);
     let replacement = rtdb_format::log::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
@@ -2118,7 +2118,7 @@ async fn an_erase_pass_whose_audit_budget_is_spent_still_patches_a_patch_page_it
     let overlay = followed.data.as_ref().and_then(|data| data.sealed.as_ref()).and_then(|sealed| sealed.overlay.clone())
         .expect("the issuer reads the file holding both rows through a patch");
     let [page] = &overlay.pages[..] else { panic!("both rows are on one page: {overlay:?}") };
-    let units = rtdb_storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
+    let units = rtdb_keys::storage::unit_store::UnitStore::new(cell.store.clone(), Arc::clone(&cell.keyrings));
     let key = rtdb_types::store::ObjectKey::new(page.patch.clone().unwrap()).unwrap();
     let header = units.header_of(&key).await.unwrap();
     let patch = Stored { key, seal: header.seal, pages: header.page_count() };
@@ -2477,7 +2477,7 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
 #[tokio::test]
 async fn a_pass_that_cannot_load_a_later_erase_still_pages_the_unfinished_one_before_it_and_the_one_it_could_not_load() {
     use rtdb_maintenance::gc::erasure_incidents;
-    use rtdb_storage::ObjectStore as _;
+    use rtdb_keys::storage::ObjectStore as _;
     let cell = Cell::new();
     let (mut writer, _) = erased_from_a_small_file(&cell).await;
     cell.at(3_000);
@@ -2589,7 +2589,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     let mut pinned = published_data(&parent).await;
     assert_eq!(pinned.len(), 1, "one flush publishes one file");
     let pinned = pinned.remove(0);
-    rtdb_storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
+    rtdb_keys::storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
     drain(&cell, DATABASE, &mut parent, 10).await;
     assert!(published_data(&parent).await.iter().all(|data| data.key != pinned.key), "compaction left the edge's root the only one naming it");
 

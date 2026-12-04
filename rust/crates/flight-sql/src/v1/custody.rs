@@ -6,7 +6,7 @@ use arrow_flight as flight;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use prost::Message as _;
 use rtdb_auth::{OriginalCustodyOperation, VerifiedWorkloadGrant};
-use rtdb_storage::crypt::tokens::CustodyReadProof;
+use rtdb_keys::storage::crypt::tokens::CustodyReadProof;
 use rtdb_index_meta::{
     CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration,
     CustodyResponseAdmission, CustodyResponsePart,
@@ -433,7 +433,7 @@ impl Service {
         &self,
         call: &Call,
         database: &Arc<Database>,
-        issuer: &rtdb_storage::crypt::tokens::TokenIssuer,
+        issuer: &rtdb_keys::storage::crypt::tokens::TokenIssuer,
         basis: Basis,
         generation: Option<u64>,
         contributors: CustodyContributors,

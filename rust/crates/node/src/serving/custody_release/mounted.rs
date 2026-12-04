@@ -5,7 +5,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::sealing::DeliveryDeadline;
+use rtdb_keys::storage::sealing::DeliveryDeadline;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
     NativeClosureCoverage, OriginalClosureRequest, TrustedCustodyAdmission,

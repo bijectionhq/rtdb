@@ -231,7 +231,7 @@ Sources include the [node membership specification](../../allium/database-lifecy
 
 ## 13. Object storage, caches, and hosted recovery
 
-Sources include the [storage publication contracts](../../rust/crates/storage/README.adoc), [S3](../../rust/crates/s3/README.adoc), [Azure](../../rust/crates/azure/README.adoc), and [GCS](../../rust/crates/gcs/README.adoc) adapters, the [multi object-storage contract](../../allium/rtdb-multi.allium), and the [archive restore record](rtdb-recovery-properties.md#archive-restore-and-physical-replay).
+Sources include the [storage publication contracts](../../rust/crates/keys/README.adoc), [S3](../../rust/crates/s3/README.adoc), [Azure](../../rust/crates/azure/README.adoc), and [GCS](../../rust/crates/gcs/README.adoc) adapters, the [multi object-storage contract](../../allium/rtdb-multi.allium), and the [archive restore record](rtdb-recovery-properties.md#archive-restore-and-physical-replay).
 
 - **STORE01 · Provider refinement.** Provider operations implement the supported storage contract for range reads, immutable puts, conditional publication, inventory, errors, and retry semantics.
 - **STORE02 · Range and cache agreement.** A cached or fresh range returns exactly the requested bytes of the same immutable object and generation.

@@ -5,8 +5,8 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 use async_trait::async_trait;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges};
 use rtdb_session::{ChangeGroup, ChangeOrder, ChangePage, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
-use rtdb_storage::crypt::tokens::TokenAuthority;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::crypt::tokens::TokenAuthority;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_index_meta::{erase_inflight::ERASED_SINCE_BASIS, erase_inflight::InflightBasis};
@@ -85,7 +85,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver();
@@ -96,7 +96,7 @@ impl rtdb_query::QueryDeliveryGuard for MultiSqlDelivery {
 }
 
 #[async_trait]
-impl rtdb_storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
+impl rtdb_keys::storage::sealing::PlaintextReleaseCheck for MultiSqlDelivery {
     async fn require_current(&self) -> Result<()> {
         rtdb_query::QueryDeliveryGuard::check(self, &CancellationToken::new()).await
     }
@@ -927,7 +927,7 @@ impl ServingDriver for MultiServing {
 
     async fn release_read(
         &self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_storage::sealing::ReleasePermit>> {
+    ) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
             let writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
@@ -937,8 +937,8 @@ impl ServingDriver for MultiServing {
                 crate::serving::custody::check_delivery(&head.meta, &self.tokens.custody_vault(), groups).await?;
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
-            let deadline = started + rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
-            Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer), self.clock)))
+            let deadline = started + rtdb_keys::storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
+            Ok(Some(rtdb_keys::storage::sealing::ReleasePermit::new(deadline, (work, writer), self.clock)))
         }).await.ok_or_else(interrupted)?
     }
 }
@@ -1121,8 +1121,8 @@ impl WorkloadFeed for MultiServing {
 impl Adapter for MultiServing {
     async fn adapter_read(
         &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
-    ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
-        use rtdb_storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
+    ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
+        use rtdb_keys::storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
         self.serve(async {
             let deadline = self.runtime_now() + PLAINTEXT_DELIVERY_WINDOW;
@@ -2323,7 +2323,7 @@ mod tests {
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
 
         let opened = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_storage::crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
+        let page = rtdb_keys::storage::crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.transact(write(2, "two", None), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
@@ -3002,7 +3002,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
-        let raw: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
+        let raw: Arc<dyn rtdb_keys::storage::ObjectStore> = Arc::new(rtdb_testkit::memory_store::MemoryStore::default());
         let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)),
             Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }));
         let id = Uuid::from_u128(1);

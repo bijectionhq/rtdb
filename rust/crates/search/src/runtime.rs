@@ -17,7 +17,7 @@ use rtdb_format::data::{PutText, PutTextColumn};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::Instant;
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
@@ -1380,7 +1380,7 @@ mod tests {
     #[tokio::test]
     async fn a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory() {
         use rtdb_store_fs::LocalStore;
-        use rtdb_storage::ObjectStore;
+        use rtdb_keys::storage::ObjectStore;
         use rtdb_types::store::ObjectKey;
         let directory = tempfile::tempdir().unwrap();
         let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
@@ -1404,7 +1404,7 @@ mod tests {
     async fn query_built_files_coalesce_and_keep_residency_through_eviction() {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_storage::ObjectStore;
+        use rtdb_keys::storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
         let (memory, cancellation) = (rtdb_columnar::MemoryBudget::new(1 << 30), CancellationToken::new());
@@ -1475,7 +1475,7 @@ mod tests {
     async fn kept_files_give_way_to_a_buffer_pool_they_have_filled() {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_storage::ObjectStore;
+        use rtdb_keys::storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let columns = vec!["body".to_string()];
         let rows: Vec<_> = (0..3000).map(|index| crate::SearchRow { position: None, identity: None, iid: [(index / 12) as u8; 16], system_from: -(index as i64), valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put,
@@ -1492,7 +1492,7 @@ mod tests {
     async fn an_opened_search_file_is_read_once_and_reopened_only_after_it_is_forgotten() {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
-        use rtdb_storage::ObjectStore;
+        use rtdb_keys::storage::ObjectStore;
         let store = Arc::new(MemoryStore::default());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
         let columns = vec!["body".to_string()];

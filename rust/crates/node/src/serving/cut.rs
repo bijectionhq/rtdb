@@ -4,7 +4,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_meta::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
 
 use rtdb_index_reader::basis_ahead;
@@ -188,7 +188,7 @@ mod tests {
     use rtdb_index::head::HeadState;
     use rtdb_index_meta::FoldMeta;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{ObjectStore};
+    use rtdb_keys::storage::{ObjectStore};
     use rtdb_types::object_keys::legacy_database_id;
 
 

@@ -192,7 +192,7 @@ impl WriteView<'_> {
     #[expect(clippy::too_many_arguments, reason = "the pair, the reads and admission it charges, and the decision's inputs are each the caller's own")]
     async fn preview_pair(
         &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
-        claims: &rtdb_storage::crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
+        claims: &rtdb_keys::storage::crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
         admission: &mut rtdb_fold::table_catalog::Admission,
     ) -> Result<(Append, Append)> {
         let writer_epoch = self.database.authority()?;

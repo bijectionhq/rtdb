@@ -430,7 +430,7 @@ impl SearchAccelerator {
         }))
     }
 
-    async fn open_recorded(runtime: &crate::SearchRuntime, database: &str, storage: &Arc<rtdb_storage::cache::BufferPool>,
+    async fn open_recorded(runtime: &crate::SearchRuntime, database: &str, storage: &Arc<rtdb_keys::storage::cache::BufferPool>,
         source: RecordedSearch<'_>, column: &str, queries: &[&Query], load: LoadSearch,
     ) -> std::result::Result<Arc<SearchFile>, crate::runtime::FileError> {
         let RecordedSearch { recorded, definition, identity } = source;

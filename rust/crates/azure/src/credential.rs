@@ -22,13 +22,13 @@ impl std::fmt::Debug for CredentialBridge {
 }
 
 impl CredentialBridge {
-    pub fn new(managed_identity_client_id: Option<&str>, io: Arc<rtdb_storage::IoRegion>) -> Result<Self> {
+    pub fn new(managed_identity_client_id: Option<&str>, io: Arc<rtdb_keys::storage::IoRegion>) -> Result<Self> {
         let environment: BTreeMap<_, _> = ["AZURE_TOKEN_CREDENTIALS", "AZURE_TENANT_ID", "AZURE_AUTHORITY_HOST", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET", "AZURE_CLIENT_CERTIFICATE_PATH", "AZURE_CLIENT_CERTIFICATE_PASSWORD", "AZURE_USERNAME", "AZURE_PASSWORD", "AZURE_FEDERATED_TOKEN_FILE", "IDENTITY_ENDPOINT", "IDENTITY_HEADER", "IDENTITY_SERVER_THUMBPRINT", "IMDS_ENDPOINT", "MSI_ENDPOINT", "AZURE_POD_IDENTITY_AUTHORITY_HOST", "ProgramData"]
             .into_iter().filter_map(|name| std::env::var(name).ok().map(|value| (name, value))).collect();
         Self::from_environment(&environment, managed_identity_client_id, io)
     }
 
-    fn from_environment(environment: &BTreeMap<&str, String>, managed_identity_client_id: Option<&str>, io: Arc<rtdb_storage::IoRegion>) -> Result<Self> {
+    fn from_environment(environment: &BTreeMap<&str, String>, managed_identity_client_id: Option<&str>, io: Arc<rtdb_keys::storage::IoRegion>) -> Result<Self> {
         let selection = environment.get("AZURE_TOKEN_CREDENTIALS").map(|value| value.trim().to_ascii_lowercase()).unwrap_or_default();
         if !matches!(selection.as_str(), "" | "prod" | "dev" | "environmentcredential" | "workloadidentitycredential" | "managedidentitycredential" | "intellijcredential" | "visualstudiocodecredential" | "azureclicredential" | "azurepowershellcredential" | "azuredeveloperclicredential") {
             return Err(Anomaly::unsupported("xtdb.azure/credential-selector", "Selected Azure credential has no native adapter"));
@@ -166,7 +166,7 @@ mod tests {
 
     #[tokio::test]
     async fn desktop_selectors_use_the_reference_default_chain_without_shared_cache_selection() {
-        let io = rtdb_storage::IoRegion::new();
+        let io = rtdb_keys::storage::IoRegion::new();
         for name in [" IntelliJCredential ", "VISUALSTUDIOCODECREDENTIAL"] {
             let environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", name.into())]);
             let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
@@ -198,7 +198,7 @@ mod tests {
 
     #[tokio::test]
     async fn environment_password_precedes_workload_and_does_not_require_a_tenant() {
-        let io = rtdb_storage::IoRegion::new();
+        let io = rtdb_keys::storage::IoRegion::new();
         for selection in ["", "prod", "EnvironmentCredential"] {
             let mut environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", selection.into()), ("AZURE_CLIENT_ID", "application".into()), ("AZURE_USERNAME", "user".into()), ("AZURE_PASSWORD", "password".into())]);
             for tenant in [None, Some("tenant")] {
@@ -214,7 +214,7 @@ mod tests {
 
     #[tokio::test]
     async fn environment_application_secret_and_certificate_precede_password() {
-        let io = rtdb_storage::IoRegion::new();
+        let io = rtdb_keys::storage::IoRegion::new();
         let mut environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", "EnvironmentCredential".into()), ("AZURE_CLIENT_ID", "application".into()), ("AZURE_TENANT_ID", "tenant".into()), ("AZURE_CLIENT_SECRET", "application-secret".into()), ("AZURE_USERNAME", "user".into()), ("AZURE_PASSWORD", "password".into())]);
         let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
         assert_eq!(bridge.sources.len(), 1);
@@ -230,7 +230,7 @@ mod tests {
 
     #[tokio::test]
     async fn present_empty_password_stops_the_configured_environment_provider() {
-        let io = rtdb_storage::IoRegion::new();
+        let io = rtdb_keys::storage::IoRegion::new();
         let mut environment = BTreeMap::from([("AZURE_TOKEN_CREDENTIALS", "EnvironmentCredential".into()), ("AZURE_CLIENT_ID", "application".into()), ("AZURE_USERNAME", "user".into()), ("AZURE_PASSWORD", String::new())]);
         let bridge = CredentialBridge::from_environment(&environment, None, Arc::clone(&io)).unwrap();
         assert_eq!(bridge.sources.len(), 1);
@@ -273,7 +273,7 @@ mod tests {
             let environment = if service_fabric {
                 BTreeMap::from([("IDENTITY_ENDPOINT", endpoint), ("IDENTITY_HEADER", "secret".into()), ("IDENTITY_SERVER_THUMBPRINT", "thumbprint".into())])
             } else { BTreeMap::from([("MSI_ENDPOINT", endpoint)]) };
-            let io = rtdb_storage::IoRegion::new();
+            let io = rtdb_keys::storage::IoRegion::new();
             let managed = crate::managed::ManagedCredential::new(&environment, Some("client".into()), Arc::clone(&io)).unwrap();
             let bridge = CredentialBridge { sources: vec![
                 Candidate { credential: managed.clone(), failure: FailurePolicy::ManagedUnavailable },

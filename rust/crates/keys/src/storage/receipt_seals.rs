@@ -1,0 +1,74 @@
+//! The exact seals of adapter submits that asked for one, kept beside their receipts (SEALREC-v1): a resend under the
+//! same retry key answers the kept seal, whatever happened to the segment since. Each is filed under the hour its
+//! receipt was stamped, so the writer drops a whole hour once every receipt in it has expired, and disposal sweeps the
+//! database's prefix.
+
+use rtdb_store::ObjectRead;
+use bytes::Bytes;
+use rtdb_types::store::ObjectKey;
+use crate::storage::ObjectStore;
+use rtdb_types::{Result, Timestamp};
+use uuid::Uuid;
+
+const HOUR_MICROS: i64 = 3_600_000_000;
+
+/// Everything `database` keeps here, which its disposal sweeps.
+pub fn prefix(domain: &str, database: Uuid) -> String {
+    format!("data/{domain}/adapter-seals/{}", database.simple())
+}
+
+fn hour(time: Timestamp) -> u64 {
+    u64::try_from(time.0.div_euclid(HOUR_MICROS)).unwrap_or(0)
+}
+
+/// Where `database` keeps the seal of the receipt stamped `time` under the principal-scoped receipt key `key`.
+fn seal_key(domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/{:016x}/{}", prefix(domain, database), hour(time), crate::storage::upload_tags::hex(&rtdb_store::sha256(key))))?)
+}
+
+/// Keeps `seal` through `sealing`, create-only: a racing attempt's record stands.
+pub async fn record_seal(sealing: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8], seal: Bytes) -> Result<()> {
+    let name = crate::UnitName::new(seal_key(domain, database, time, key)?)?;
+    match sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, seal).await {
+        Ok(_) | Err(rtdb_types::store::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The seal [`record_seal`] kept for the receipt stamped `time` under `key`.
+pub async fn seal(store: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result<Option<Bytes>> {
+    match store.read_object(&seal_key(domain, database, time, key)?, ObjectRead::Whole).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(rtdb_types::store::Error::MissingObject(_)) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The most hours a sweep lists one by one; a writer further behind lists every hour once instead.
+pub const CATCH_UP_HOURS: u64 = 24 * 7;
+
+/// The newest hour that ends at or before `expired_before`, the time below which every receipt has expired.
+pub fn last_expired_hour(expired_before: Timestamp) -> Option<u64> {
+    u64::try_from(expired_before.0.div_euclid(HOUR_MICROS)).ok()?.checked_sub(1)
+}
+
+/// Every hour `database` keeps seals under, oldest first, from one listing of its prefix.
+pub async fn hours(store: &dyn ObjectStore, domain: &str, database: Uuid) -> Result<Vec<u64>> {
+    let prefix = prefix(domain, database);
+    let mut hours: Vec<u64> = store.list(Some(&ObjectKey::new(prefix.clone())?)).await?.iter()
+        .filter_map(|object| object.key.as_str().strip_prefix(&prefix)?.trim_start_matches('/').split('/').next()
+            .and_then(|hour| u64::from_str_radix(hour, 16).ok()))
+        .collect();
+    hours.dedup();
+    Ok(hours)
+}
+
+/// Deletes every kept seal of `hour`, listing that hour alone. Returns how many it deleted.
+pub async fn sweep_hour(store: &dyn ObjectStore, domain: &str, database: Uuid, hour: u64) -> Result<usize> {
+    let mut deleted = 0;
+    for object in store.list(Some(&ObjectKey::new(format!("{}/{hour:016x}", prefix(domain, database)))?)).await? {
+        crate::storage::versioned::delete_missing_ok(store, &object.key).await?;
+        deleted += 1;
+    }
+    Ok(deleted)
+}

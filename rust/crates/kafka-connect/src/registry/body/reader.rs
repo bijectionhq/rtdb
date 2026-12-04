@@ -35,7 +35,7 @@ impl<S> BodyReader<S> where S: Stream<Item = std::result::Result<Bytes, Error>> 
 }
 
 pub(in crate::registry) async fn decode_body<S, T, D>(
-    input: BodyInput<S>, charge: std::sync::Arc<MemoryReservation>, region: &rtdb_storage::IoRegion,
+    input: BodyInput<S>, charge: std::sync::Arc<MemoryReservation>, region: &rtdb_keys::storage::IoRegion,
     context: &mut ConversionContext, decode: D,
 ) -> Result<T>
 where

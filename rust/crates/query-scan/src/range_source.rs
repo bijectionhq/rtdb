@@ -5,7 +5,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::metadata::{MetadataFile, OpenedPointDirectory};
 use rtdb_index_live::IndexBatch;
 use rtdb_plan::Schema;
-use rtdb_storage::cache::CacheLease;
+use rtdb_keys::storage::cache::CacheLease;
 use rtdb_types::{Result, store};
 
 pub const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;

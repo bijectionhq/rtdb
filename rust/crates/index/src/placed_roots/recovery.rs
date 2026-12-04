@@ -5,7 +5,7 @@ use logkeeper_contract::{
     Versioned, Writer, root_digest,
 };
 use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly};
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 
 use super::ColdImage;

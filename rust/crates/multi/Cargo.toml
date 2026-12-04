@@ -15,10 +15,10 @@ aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
 gcs = ["hosted", "dep:rtdb-gcs"]
 checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-store-fs?/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
-multi = ["dep:rtdb-store-fs", "dep:rtdb-keys", "dep:rtdb-fold", "dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
+multi = ["dep:rtdb-store-fs", "dep:rtdb-fold", "dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka-connect = ["multi", "rtdb-node/kafka-connect"]
-s3 = ["dep:rtdb-s3", "rtdb-storage/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
+s3 = ["dep:rtdb-s3", "rtdb-keys/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
 pg-source = ["multi", "rtdb-node/pg-source"]
@@ -26,7 +26,7 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
 [dependencies]
-rtdb-keys = { workspace = true, optional = true }
+rtdb-keys.workspace = true
 logkeeper-contract = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
 prost = { workspace = true, optional = true }
@@ -75,7 +75,6 @@ rtdb-java-date = { workspace = true, features = ["legacy-date"] }
 rtdb-xtql.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
-rtdb-storage.workspace = true
 rtdb-store-fs = { workspace = true, optional = true }
 keyhome = { workspace = true, features = ["logkeeper"] }
 object_store = { workspace = true, features = ["aws"], optional = true }

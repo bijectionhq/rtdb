@@ -5,13 +5,13 @@ use bytes::Bytes;
 use object_store::path::Path;
 use ring::signature::{ED25519, UnparsedPublicKey};
 use rtdb_types::store::{Error, ObjectKey};
-use rtdb_storage::{IoRegion, ObjectStore};
-use rtdb_storage::remote::RemoteStore;
+use rtdb_keys::storage::{IoRegion, ObjectStore};
+use rtdb_keys::storage::remote::RemoteStore;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use rtdb_storage::CELL_STORAGE_NAMESPACE_MARKER;
+use rtdb_keys::storage::CELL_STORAGE_NAMESPACE_MARKER;
 use crate::{S3Config, S3CredentialResolver, TerminalS3Scope};
 
 const QUALIFICATION: &str = "~terminal-enrollment";
@@ -131,7 +131,7 @@ mod tests {
 
     use super::*;
     use crate::versions::VersionedInventory;
-    use rtdb_storage::remote::PublicationUploads;
+    use rtdb_keys::storage::remote::PublicationUploads;
 
     fn terminal_config() -> (S3Config, Ed25519KeyPair) {
         let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();

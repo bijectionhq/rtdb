@@ -20,7 +20,7 @@ use rtdb_index_meta::SourceCursor;
 use rtdb_fold::erase_mask::{LineageErasures, ErasedSubjects};
 use rtdb_fold::erase_mask::LedgerMark;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

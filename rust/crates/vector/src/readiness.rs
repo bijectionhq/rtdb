@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_index_inventory::TrieState;
 use rtdb_index_meta::{RankedIndexDeclaration, RankedIndexKind};
 use rtdb_query::QueryContext;
-use rtdb_storage::cache::CacheLease;
+use rtdb_keys::storage::cache::CacheLease;
 use rtdb_types::{Anomaly, Result, TableRef, TemporalBounds};
 use rtdb_plan::Catalog;
 

@@ -32,25 +32,25 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index_pages::{BoundedCatalog, Successors, reachable_pages};
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::store::Error as StorageError;
-use rtdb_storage::sealing::Passthrough;
-use rtdb_storage::unit_store::UnitStore;
+use rtdb_keys::storage::sealing::Passthrough;
+use rtdb_keys::storage::unit_store::UnitStore;
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_index::disposal::{DisposalTombstone, disposed, forget_left_child, forget_tombstones};
-use rtdb_storage::versioned::delete_missing_ok;
-use rtdb_storage::crypt::{lineage, lineage_secrets};
+use rtdb_keys::storage::versioned::delete_missing_ok;
+use rtdb_keys::storage::crypt::{lineage, lineage_secrets};
 use rtdb_index::catalog::roots::FollowedSuccessors;
 use rtdb_index::disposal::{loss_released, released};
 
 mod retirement_seals;
 mod root_objects;
 
-use rtdb_storage::retirements::{self, Retirement};
+use rtdb_keys::storage::retirements::{self, Retirement};
 use rtdb_index::root_registry::{Registry, deregister_roots, has_registered_root, read_registry, registered_root, registry, root_ref};
 
 
@@ -194,8 +194,8 @@ impl<'a> Reclamation<'a> {
     /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
     /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
     /// A database with no birth record left, or never one, belongs to no family that could owe one.
-    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<rtdb_storage::custody_due::OwedDestroy>> {
-        match rtdb_storage::crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
+    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<rtdb_keys::storage::custody_due::OwedDestroy>> {
+        match rtdb_keys::storage::crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
             Ok(lineage) => self.discharge_family_destroys(lineage).await,
             Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
             Err(error) => Err(error),
@@ -209,7 +209,7 @@ impl<'a> Reclamation<'a> {
     /// revocations its own ledger, manifest and birth record explain; the last disposal of the family, which takes the
     /// lineage key with it, waits on every one.
     async fn discharge_before_disposal(&self, db_id: Uuid) -> Result<()> {
-        match rtdb_storage::crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
+        match rtdb_keys::storage::crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
             Ok(lineage) => {
                 self.discharge_family_destroys(lineage).await?;
                 let origin = if self.ends_its_family(db_id).await? { None } else { Some(db_id) };
@@ -223,7 +223,7 @@ impl<'a> Reclamation<'a> {
     /// Whether every member of `db_id`'s lineage tree is disposed, so that its disposal may be the family's last.
     async fn ends_its_family(&self, db_id: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
-        for (member, _) in rtdb_storage::crypt::lineage::tree(store, db_id).await? {
+        for (member, _) in rtdb_keys::storage::crypt::lineage::tree(store, db_id).await? {
             if !rtdb_index::disposal::disposed(store, member).await? { return Ok(false); }
         }
         Ok(true)
@@ -234,7 +234,7 @@ impl<'a> Reclamation<'a> {
     /// [`super::erasure::ErasureIncident::DisposalAwaitsDestroy`] once the earliest such deadline is within
     /// [`DEADLINE_MARGIN`](super::erasure::DEADLINE_MARGIN).
     async fn refuse_while_owed(&self, database: Uuid, lineage: Uuid, origin: Option<Uuid>) -> Result<()> {
-        let mut owed = rtdb_storage::custody_due::owed(self.storage.store().as_ref(), lineage).await?;
+        let mut owed = rtdb_keys::storage::custody_due::owed(self.storage.store().as_ref(), lineage).await?;
         owed.retain(|record| origin.is_none_or(|origin| record.destroy.origin == origin));
         let Some(due) = owed.iter().min_by_key(|owed| owed.deadline) else { return Ok(()) };
         if super::erasure::within_margin(self.storage, due.deadline).await {
@@ -246,11 +246,11 @@ impl<'a> Reclamation<'a> {
             "{database} is not disposed while its fork family owes {} custody key destroys, the first due by {}", owed.len(), due.deadline.0)))
     }
 
-    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<rtdb_storage::custody_due::OwedDestroy>> {
+    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<rtdb_keys::storage::custody_due::OwedDestroy>> {
         let store = self.storage.store().as_ref();
         let mut masked = std::collections::BTreeMap::<Uuid, rtdb_index_ledger::erase_ledger::MaskedThrough>::new();
         let mut discharged = Vec::new();
-        for owed in rtdb_storage::custody_due::owed(store, lineage).await? {
+        for owed in rtdb_keys::storage::custody_due::owed(store, lineage).await? {
             let origin = owed.destroy.origin;
             let through = match masked.get(&origin) {
                 Some(through) => *through,
@@ -260,7 +260,7 @@ impl<'a> Reclamation<'a> {
             if !through.covers(origin, owed.revocation) { continue; }
             self.storage.destroy_custody(&owed, &through).await?;
             self.storage.units().forget_custody(origin.into_bytes(), owed.destroy.group);
-            rtdb_storage::custody_due::discharged(store, owed.destroy).await?;
+            rtdb_keys::storage::custody_due::discharged(store, owed.destroy).await?;
             discharged.push(owed.destroy);
         }
         Ok(discharged)
@@ -501,10 +501,10 @@ impl Reclamation<'_> {
             return Ok(Collected::default());
         }
         let landed = self.landed_roots(db, &records).await?;
-        let tags = rtdb_storage::upload_tags::of(store, db).await?;
+        let tags = rtdb_keys::storage::upload_tags::of(store, db).await?;
         for (_, record) in records.iter().filter(|(_, record)| landed.contains(&(record.at, record.root))) {
             for key in record.added()? {
-                if let Some(tags) = tags.get(&key) { rtdb_storage::upload_tags::untag(store, tags).await?; }
+                if let Some(tags) = tags.get(&key) { rtdb_keys::storage::upload_tags::untag(store, tags).await?; }
             }
         }
         let mut collected = Collected::default();
@@ -534,7 +534,7 @@ impl Reclamation<'_> {
                     continue;
                 }
                 delete_missing_ok(store, &key).await?;
-                if let Some(tags) = tags.get(&key) { rtdb_storage::upload_tags::untag(store, tags).await?; }
+                if let Some(tags) = tags.get(&key) { rtdb_keys::storage::upload_tags::untag(store, tags).await?; }
                 deleted.insert(key);
             }
             collected.deleted += deleted.len();
@@ -660,7 +660,7 @@ impl Reclamation<'_> {
             }
             let emptied = if named.is_empty() {
                 if remaining_tags.is_none() {
-                    remaining_tags = Some(rtdb_storage::upload_tags::of(self.storage.store().as_ref(), db).await?);
+                    remaining_tags = Some(rtdb_keys::storage::upload_tags::of(self.storage.store().as_ref(), db).await?);
                 }
                 !remaining_tags.iter().flat_map(|tags| tags.values()).flatten().any(|tag| tag.ring == Some(ring))
             } else {
@@ -688,15 +688,15 @@ impl Reclamation<'_> {
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
         let store = self.storage.store().as_ref();
-        let tags = rtdb_storage::upload_tags::of(store, db).await?;
+        let tags = rtdb_keys::storage::upload_tags::of(store, db).await?;
         let ended = family.disposed.contains(&db) || released(store, db).await?;
         let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
-        let collectable = |tag: &rtdb_storage::upload_tags::Tag| ended || match tag.db_writer {
-            rtdb_storage::upload_tags::TagWriter::Epoch(epoch) => epoch < registered,
-            rtdb_storage::upload_tags::TagWriter::EraseNamed => true,
-            rtdb_storage::upload_tags::TagWriter::ErasePending => false,
+        let collectable = |tag: &rtdb_keys::storage::upload_tags::Tag| ended || match tag.db_writer {
+            rtdb_keys::storage::upload_tags::TagWriter::Epoch(epoch) => epoch < registered,
+            rtdb_keys::storage::upload_tags::TagWriter::EraseNamed => true,
+            rtdb_keys::storage::upload_tags::TagWriter::ErasePending => false,
         };
-        let ended: Vec<(&ObjectKey, &Vec<rtdb_storage::upload_tags::Tag>)> = tags.iter()
+        let ended: Vec<(&ObjectKey, &Vec<rtdb_keys::storage::upload_tags::Tag>)> = tags.iter()
             .filter(|(_, tags)| tags.iter().all(collectable)).collect();
         if ended.is_empty() {
             return Ok(0);
@@ -709,11 +709,11 @@ impl Reclamation<'_> {
         for (key, tags) in ended {
             family.refresh(db).await?;
             if family.reaches(key, None).await? || self.is_current_root_object(family, db, key).await? {
-                rtdb_storage::upload_tags::untag(store, tags).await?;
+                rtdb_keys::storage::upload_tags::untag(store, tags).await?;
                 continue;
             }
             let punctured = self.puncture_then_delete(family, db, key, seals.get(key).copied()).await?;
-            rtdb_storage::upload_tags::untag(store, tags).await?;
+            rtdb_keys::storage::upload_tags::untag(store, tags).await?;
             rings.extend(tags.iter().filter_map(|tag| tag.ring));
             deleted.push((key.clone(), punctured));
         }
@@ -766,9 +766,9 @@ impl Reclamation<'_> {
             .and_then(|registry| registry.live.iter().map(|(through, _)| *through).max());
         let cut = rtdb_index::placed_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
         let newest = registered.max(cut);
-        let entries = rtdb_storage::unrooted::entries(store, db).await?;
+        let entries = rtdb_keys::storage::unrooted::entries(store, db).await?;
         if let Some(through) = newest && entries.iter().any(|entry| entry.at <= through) {
-            rtdb_storage::unrooted::settle(store, db, through).await?;
+            rtdb_keys::storage::unrooted::settle(store, db, through).await?;
         }
         let mut kept = BTreeSet::new();
         for entry in entries.iter().filter(|entry| newest.is_none_or(|through| entry.at > through)) {
@@ -831,7 +831,7 @@ impl Reclamation<'_> {
             if disposal(store, live).await? == Disposal::Undisposed && !released(store, live).await? {
                 collected.deleted += self.collect_retired(live).await?.deleted;
             }
-            ancestor = rtdb_storage::crypt::lineage::lineage(store, live).await?.parent();
+            ancestor = rtdb_keys::storage::crypt::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, progress))
     }
@@ -865,7 +865,7 @@ impl Reclamation<'_> {
         let mut retired = BTreeSet::new();
         let refs: Vec<DbRoot> = roots.iter().map(|(through, digest)| db_root(db_id, *through, *digest)).collect();
         self.reach(&refs, &mut retired).await?;
-        for entry in rtdb_storage::unrooted::entries(store, db_id).await? {
+        for entry in rtdb_keys::storage::unrooted::entries(store, db_id).await? {
             for object in entry.objects {
                 retired.insert(ObjectKey::new(object)?);
             }
@@ -938,8 +938,8 @@ impl Reclamation<'_> {
 
     /// The database `db` succeeds as its declared-loss successor, as `db`'s lineage manifest records its birth.
     pub async fn lost_predecessor(&self, db: Uuid) -> Result<Option<Uuid>> {
-        Ok(rtdb_storage::crypt::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
-            .filter(|parent| parent.birth == rtdb_storage::crypt::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
+        Ok(rtdb_keys::storage::crypt::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
+            .filter(|parent| parent.birth == rtdb_keys::storage::crypt::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
     }
 
     fn next_disposal_pass(&self) -> Timestamp {
@@ -969,13 +969,13 @@ impl Reclamation<'_> {
         let database_id: String = rtdb_index::catalog::roots::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
-            rtdb_storage::unrooted::manifest_prefix(db_id),
-            rtdb_storage::upload_tags::prefix(db_id), retirements::records_prefix(db_id), retirement_seals::seals_prefix(db_id),
-            rtdb_storage::receipt_seals::prefix(self.storage.domain_name(), db_id),
+            rtdb_keys::storage::unrooted::manifest_prefix(db_id),
+            rtdb_keys::storage::upload_tags::prefix(db_id), retirements::records_prefix(db_id), retirement_seals::seals_prefix(db_id),
+            rtdb_keys::storage::receipt_seals::prefix(self.storage.domain_name(), db_id),
         ];
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.
-        let lineage = rtdb_storage::crypt::lineage::lineage(store, db_id).await?;
+        let lineage = rtdb_keys::storage::crypt::lineage::lineage(store, db_id).await?;
         let ledger_kept = !lineage.children.is_empty() || !lineage.edges.is_empty();
         if !ledger_kept {
             prefixes.extend(super::erase_progress::prefixes(self.storage.domain_name(), db_id));
@@ -1151,12 +1151,12 @@ impl Reclamation<'_> {
     /// nothing and starts no pass; a count that keeps growing names a database whose collection events are not firing.
     pub async fn audit(&self, db: Uuid) -> Result<Audit> {
         let store = self.storage.store().as_ref();
-        let tree = rtdb_storage::crypt::lineage::tree(store, db).await?;
+        let tree = rtdb_keys::storage::crypt::lineage::tree(store, db).await?;
         let mut audit = Audit { members: tree.iter().map(|(member, _)| *member).collect(), ..Audit::default() };
         for (member, _) in &tree {
             let retirements = retirements::pending(store, *member).await?.len();
             if retirements > 0 { audit.retirements.insert(*member, retirements); }
-            let tagged = rtdb_storage::upload_tags::of(store, *member).await?.len();
+            let tagged = rtdb_keys::storage::upload_tags::of(store, *member).await?.len();
             if tagged > 0 { audit.tagged.insert(*member, tagged); }
             if rtdb_index::disposal::disposed(store, *member).await? { audit.disposed += 1; }
         }
@@ -1226,11 +1226,11 @@ impl Reclamation<'_> {
         let (mut accounted, mut roots, mut births, mut unreadable) = (BTreeSet::new(), BTreeSet::new(), BTreeMap::new(), BTreeSet::new());
         for db in members.iter().copied() {
             let read: Result<()> = async {
-                accounted.extend(rtdb_storage::upload_tags::of(store, db).await?.into_keys());
+                accounted.extend(rtdb_keys::storage::upload_tags::of(store, db).await?.into_keys());
                 for (_, record) in retirements::pending(store, db).await? {
                     accounted.extend(record.retired()?.into_iter().chain(record.added()?));
                 }
-                for entry in rtdb_storage::unrooted::entries(store, db).await? {
+                for entry in rtdb_keys::storage::unrooted::entries(store, db).await? {
                     for object in entry.objects { accounted.insert(ObjectKey::new(object)?); }
                 }
                 let lineage = lineage::lineage(store, db).await?;

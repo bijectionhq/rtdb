@@ -1,9 +1,9 @@
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_columnar::MemoryBudget;
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_session::placed_receipts::AwaitAuthority;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -67,7 +67,7 @@ impl Database {
 
     pub fn wire_database_id(&self) -> uuid::Uuid { uuid::Uuid::from_bytes(self.serving.database_id()) }
 
-    pub fn token_authority(&self) -> Result<rtdb_storage::crypt::tokens::TokenAuthority> {
+    pub fn token_authority(&self) -> Result<rtdb_keys::storage::crypt::tokens::TokenAuthority> {
         self.serving.token_authority().ok_or_else(|| Anomaly::unsupported(
             "rtdb/token-authority", "This serving driver has no shared token authority",
         ))

@@ -25,13 +25,13 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `logkeeper` | 224 | log | keeper client and verified storage evidence | log |
 | `directory` | 2,552 | store | conditional-put registers; route/name/member/due content is cell | store |
 | `store` | 254 | store | byte-level reads, writes and provider observations | store |
-| `cache` | 4,030 | keys | buffer pool and ciphertext disk and peer read adapters | storage (keys band) |
-| `crypt` | 3,964 | keys | key generations, envelopes, custody, tokens | storage (keys band) |
+| `cache` | 4,030 | keys | buffer pool and ciphertext disk and peer read adapters | keys |
+| `crypt` | 3,964 | keys | key generations, envelopes, custody, tokens | keys |
 | `keys` | 1,291 | keys | lineage keyrings and unit ciphers | keys |
 | `page-patch` | 204 | keys | page-preserving redaction and rebuilt summaries | erasure |
 | `storage` | 5,618 | keys | object store composition, I/O admission, and storage capabilities | keys |
-| `store-remote` | 1,316 | keys | shared remote object transport and conditional publication | storage (keys band) |
-| `unit-store` | 1,131 | keys | opens and publishes sealed units over the object store | storage (keys band) |
+| `store-remote` | 1,316 | keys | shared remote object transport and conditional publication | keys |
+| `unit-store` | 1,131 | keys | opens and publishes sealed units over the object store | keys |
 | `fold` | 2,048 | fold | pure fold decisions | fold |
 | `index` | 2,989 | fold | catalog, fold meta, live index, snapshots | fold |
 | `index-artefact` | 230 | fold | artefact job and staged-file contracts | fold |

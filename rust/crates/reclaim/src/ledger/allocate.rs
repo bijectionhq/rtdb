@@ -8,7 +8,7 @@ use rtdb_types::kernel::Edge;
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectPublication, Result};
 
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::{ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};
+use rtdb_keys::storage::{ObjectStore, allocation::{ObjectAllocator, snapshot_file}, ledger::CasOutcome};
 
 use super::ReclamationLedger;
 use rtdb_types::object_keys::legacy_database_id;

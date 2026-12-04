@@ -42,7 +42,7 @@ use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 #[cfg(test)]
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::cache::{BufferPool, CacheLease};
+use rtdb_keys::storage::cache::{BufferPool, CacheLease};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_query_scan::{PageTest, gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text, may_satisfy_not_null, page_temporal, summarize_headers};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
@@ -496,7 +496,7 @@ impl Fragment {
         if !matches!(self.state, FragmentState::Pending) { return; }
         let (peer, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
         let memory = Arc::clone(memory);
-        let work = rtdb_storage::IoRegion::inherit_reading(async move { peer.dispatch_reply(&request, &memory).await });
+        let work = rtdb_keys::storage::IoRegion::inherit_reading(async move { peer.dispatch_reply(&request, &memory).await });
         let work = Box::pin(rtdb_columnar::arrow_flow::traced(work));
         self.state = FragmentState::Dispatched(fragmenter.start(work));
     }
@@ -2645,7 +2645,7 @@ mod tests {
 
     use rtdb_types::StructFields;
     use super::*;
-    use rtdb_storage::ReservedReads;
+    use rtdb_keys::storage::ReservedReads;
     use std::ops::Range;
 
     fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }
@@ -2660,7 +2660,7 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::{ObjectRead, StoredObject};
     use rtdb_types::store::Result as StorageResult;
-    use rtdb_storage::ObjectStore;
+    use rtdb_keys::storage::ObjectStore;
     use rtdb_trie::TrieConfig;
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;
@@ -3625,8 +3625,8 @@ mod tests {
     impl ObjectStore for ScanStore {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
     }
 
     impl ReservedReads for ScanStore {
@@ -3785,7 +3785,7 @@ mod tests {
             let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
-            let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
+            let cache = rtdb_keys::storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
@@ -5265,7 +5265,7 @@ mod tests {
 
     #[tokio::test]
     async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
-        let budget = rtdb_storage::cache::CacheBudget::new(64);
+        let budget = rtdb_keys::storage::cache::CacheBudget::new(64);
         let mut fixtures = Vec::new();
         for _ in 0..2 {
             let (state, table, _, store, _) = persisted_page_fixture().await;

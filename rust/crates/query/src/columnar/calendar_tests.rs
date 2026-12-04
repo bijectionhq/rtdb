@@ -12,7 +12,7 @@ use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, context::{Execution
 
 fn execution(timezone: &str) -> Execution {
     let memory = MemoryBudget::new(1 << 20);
-    let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
+    let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_keys::storage::cache::BufferPool::new(Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 1 << 20)), rtdb_index_reader::open_source);
     let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), timezone,
         Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();

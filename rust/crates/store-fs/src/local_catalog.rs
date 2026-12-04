@@ -6,7 +6,7 @@ use std::sync::Arc;
 use fs2::FileExt;
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, StorageEpoch};
 
-use rtdb_storage::{AppleSync, catalog_authority::{catalog_cut_covers, catalog_cut_is_well_formed, same_catalog_storage}};
+use rtdb_keys::storage::{AppleSync, catalog_authority::{catalog_cut_covers, catalog_cut_is_well_formed, same_catalog_storage}};
 use rtdb_types::store::Error;
 
 /// The retirement and erasure ledger of one local storage root, shared by every process on that filesystem.
@@ -88,7 +88,7 @@ impl LocalCatalogLedger {
     fn install_floor(&self, cut: CatalogCut) -> Result<()> {
         let mut next = tempfile::NamedTempFile::new_in(&self.directory).map_err(|error| Error::io(&self.directory, error))?;
         next.write_all(&serde_json::to_vec(&cut).map_err(invalid)?).map_err(|error| Error::io(next.path(), error))?;
-        rtdb_storage::sync_file(next.as_file(), self.apple_sync).map_err(|error| Error::io(next.path(), error))?;
+        rtdb_keys::storage::sync_file(next.as_file(), self.apple_sync).map_err(|error| Error::io(next.path(), error))?;
         let path = self.directory.join("floor");
         next.persist(&path).map_err(|error| Error::io(&path, error.error))?;
         Ok(())
@@ -123,8 +123,8 @@ impl LocalCatalogLedger {
         fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
         let file = OpenOptions::new().write(true).create(true).truncate(false).open(&path)
             .map_err(|error| Error::io(&path, error))?;
-        rtdb_storage::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
-        rtdb_storage::sync_directory(parent, self.apple_sync).map_err(|error| Error::io(parent, error))?;
+        rtdb_keys::storage::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
+        rtdb_keys::storage::sync_directory(parent, self.apple_sync).map_err(|error| Error::io(parent, error))?;
         self.sync_ledger()
     }
 
@@ -137,8 +137,8 @@ impl LocalCatalogLedger {
         let file = OpenOptions::new().write(true).read(true).create_new(true).open(&path)
             .map_err(|error| Error::io(&path, error))?;
         FileExt::lock_exclusive(&file).map_err(|error| Error::io(&path, error))?;
-        rtdb_storage::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
-        rtdb_storage::sync_directory(&self.directory, self.apple_sync).map_err(|error| Error::io(&self.directory, error))?;
+        rtdb_keys::storage::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
+        rtdb_keys::storage::sync_directory(&self.directory, self.apple_sync).map_err(|error| Error::io(&self.directory, error))?;
         *live = Some((attachment, file));
         Ok(attachment)
     }
@@ -162,7 +162,7 @@ impl LocalCatalogLedger {
 
     fn sync_ledger(&self) -> Result<()> {
         for directory in [&self.directory, &self.root.join(".tmp"), self.root.as_ref()] {
-            rtdb_storage::sync_directory(directory, self.apple_sync).map_err(|error| Error::io(directory, error))?;
+            rtdb_keys::storage::sync_directory(directory, self.apple_sync).map_err(|error| Error::io(directory, error))?;
         }
         Ok(())
     }
@@ -201,7 +201,7 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
+    use rtdb_keys::storage::layout::CURRENT_STORAGE_VERSION;
     use rtdb_types::ReplicaPosition;
     use rtdb_types::object_keys::{TableSlug, TrieKey, is_compacted_primary_file};
 

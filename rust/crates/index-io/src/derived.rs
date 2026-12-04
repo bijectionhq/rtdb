@@ -4,7 +4,7 @@
 use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
 use rtdb_types::object_keys::{TrieKey, published_object_key};
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::{ObjectStore, allocation::ObjectAllocator};
+use rtdb_keys::storage::{ObjectStore, allocation::ObjectAllocator};
 use rtdb_keys::UnitName;
 use rtdb_types::catalog::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
@@ -67,12 +67,12 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     }).collect::<Result<Vec<_>>>()?;
     let name = ObjectAllocator::fresh().allocate()?.history_name();
     let key = ObjectKey::new(published_object_key(name)?)?;
-    let (version, stored) = if rtdb_storage::search_staging::of(store).requires_search_publication() {
+    let (version, stored) = if rtdb_keys::storage::search_staging::of(store).requires_search_publication() {
         let version: Option<rtdb_format::log::proto::PublishedObjectVersion> = store.put_file_with_publication(&key, staged.file).await?.map(Into::into);
         if version.is_none() && staged.record.kind() == rtdb_format::search_manifest::RECORD_KIND {
             return Err(Anomaly::fault("rtdb.index/search-publication", "Search upload returned no immutable provider publication"));
         }
-        (version, rtdb_storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
+        (version, rtdb_keys::storage::StoredUnit { sha256: staged.sha256, length: staged.length, sealed: None })
     } else {
         (None, store.put_unit_file(&UnitName::new(key)?, ObjectForm::Opaque, staged.file).await?)
     };
@@ -124,7 +124,7 @@ mod tests {
     use rtdb_types::{kernel::Pos, Timestamp, kernel::ObjectName};
 
     use super::*;
-    use rtdb_storage::ReservedReads;
+    use rtdb_keys::storage::ReservedReads;
     use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 
     #[derive(Default)]
@@ -215,15 +215,15 @@ mod tests {
 
     #[async_trait::async_trait]
     impl ObjectStore for PublicationRequired {
-        fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
+        fn search_staging(&self) -> Option<&dyn rtdb_keys::storage::search_staging::SearchStaging> { Some(self) }
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn prefetch_sealed(&self, key: &ObjectKey, expected: &rtdb_store::ExpectedObject) -> rtdb_types::store::Result<()> { self.0.prefetch_sealed(key, expected).await }
-        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+        async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: bytes::Bytes) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put(self, name, bytes).await }
+        async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &Path) -> rtdb_types::store::Result<rtdb_keys::storage::StoredUnit> { rtdb_keys::storage::raw_unit::put_file(self, name, source).await }
     }
 
-    impl rtdb_storage::search_staging::SearchStaging for PublicationRequired {
+    impl rtdb_keys::storage::search_staging::SearchStaging for PublicationRequired {
         fn requires_search_publication(&self) -> bool { true }
     }
 

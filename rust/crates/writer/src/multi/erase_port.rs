@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use rtdb_index_meta::erase_inflight::EraseInflight;
-use rtdb_storage::cache::BufferPool;
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::Result;
 use uuid::Uuid;
 

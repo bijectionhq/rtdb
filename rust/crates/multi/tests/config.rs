@@ -690,14 +690,14 @@ fn apple_sync_is_validated_from_the_startup_environment() {
     let typo = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
     assert_eq!(rtdb_host::config::apple_sync(&typo).unwrap_err().code, "rtdb.storage/apple-sync");
     assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false, std::time::UNIX_EPOCH).unwrap_err().code, "rtdb.storage/apple-sync");
-    assert_eq!(rtdb_host::config::apple_sync(&|_| None).unwrap(), rtdb_storage::AppleSync::Full);
+    assert_eq!(rtdb_host::config::apple_sync(&|_| None).unwrap(), rtdb_keys::storage::AppleSync::Full);
     let weaker = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
-    assert_eq!(rtdb_host::config::apple_sync(&weaker).unwrap(), rtdb_storage::AppleSync::Fsync);
+    assert_eq!(rtdb_host::config::apple_sync(&weaker).unwrap(), rtdb_keys::storage::AppleSync::Fsync);
 
     let full_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
     let fsync_config = NodeConfiguration::from_yaml_with_environment("server: null\nflightSql: null", &weaker, false, std::time::UNIX_EPOCH).unwrap();
-    assert_eq!(full_config.apple_sync, rtdb_storage::AppleSync::Full);
-    assert_eq!(fsync_config.apple_sync, rtdb_storage::AppleSync::Fsync);
+    assert_eq!(full_config.apple_sync, rtdb_keys::storage::AppleSync::Full);
+    assert_eq!(fsync_config.apple_sync, rtdb_keys::storage::AppleSync::Fsync);
 
 }
 

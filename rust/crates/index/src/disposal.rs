@@ -1,5 +1,5 @@
-use rtdb_storage::crypt::{lineage, lineage_secrets};
-use rtdb_storage::{ObjectStore, sealing::Passthrough, versioned};
+use rtdb_keys::storage::crypt::{lineage, lineage_secrets};
+use rtdb_keys::storage::{ObjectStore, sealing::Passthrough, versioned};
 use rtdb_store::ObjectRead;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{Anomaly, Result};

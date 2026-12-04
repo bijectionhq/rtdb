@@ -264,7 +264,7 @@ impl Authority {
 
     pub fn original_family_claim_scope(
         &self, namespace: [u8; 32],
-    ) -> Result<rtdb_storage::crypt::tokens::OriginalFamilyClaimScope<'_>> {
+    ) -> Result<rtdb_keys::storage::crypt::tokens::OriginalFamilyClaimScope<'_>> {
         let Self::OriginalFamilyWrite { fence, writer, branch, created, group, session, .. } = self else {
             return Err(denied());
         };
@@ -276,7 +276,7 @@ impl Authority {
         hash.update(namespace);
         hash.update(session);
         hash.update(serde_json::to_vec(&(fence, writer, branch, created, group)).map_err(|_| denied())?);
-        Ok(rtdb_storage::crypt::tokens::OriginalFamilyClaimScope { binding: hash.finalize().into(), branch, created: *created })
+        Ok(rtdb_keys::storage::crypt::tokens::OriginalFamilyClaimScope { binding: hash.finalize().into(), branch, created: *created })
     }
 
     pub fn assignment_binding(&self) -> Result<Option<[u8; 32]>> {

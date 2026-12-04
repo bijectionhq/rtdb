@@ -45,7 +45,7 @@ pub(crate) async fn retire_root_objects(
         meta.as_ref().and_then(|meta| meta.store().live_hold_floor(witnessed)),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
-    let tagged: BTreeSet<ObjectKey> = rtdb_storage::upload_tags::of(store.as_ref(), db).await?.into_keys().collect();
+    let tagged: BTreeSet<ObjectKey> = rtdb_keys::storage::upload_tags::of(store.as_ref(), db).await?.into_keys().collect();
     let retired = placed_roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
     if retired.is_empty() {
         return Ok(0);
@@ -75,7 +75,7 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 /// roots its fork edges pin, and the roots its fork children not yet rooted on their own are born on.
 async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, Digest)>> {
     let mut protected = BTreeSet::new();
-    let lineage = rtdb_storage::crypt::lineage::lineage(store, db).await?;
+    let lineage = rtdb_keys::storage::crypt::lineage::lineage(store, db).await?;
     let mut children = lineage.children.clone();
     if let Some(registry) = read_registry(store, db).await? {
         protected.extend(registry.walked().copied());

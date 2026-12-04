@@ -19,9 +19,9 @@ use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_index::catalog::roots::write_root;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
-use rtdb_storage::upload_tags::UploadTag;
-use rtdb_storage::unit_store::LineageStore;
+use rtdb_keys::storage::ObjectStore;
+use rtdb_keys::storage::upload_tags::UploadTag;
+use rtdb_keys::storage::unit_store::LineageStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use logkeeper_contract::Lsn;
 use rtdb_types::{
@@ -33,7 +33,7 @@ use rtdb_types::{
 use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use super::{WriterEpoch, MultiDatabase};
 use rtdb_index::root_registry::RegisteredPin;
-use rtdb_storage::retirements::{self, Retirement};
+use rtdb_keys::storage::retirements::{self, Retirement};
 use rtdb_index::placed_roots::RootRef;
 use rtdb_log::db_log::next;
 
@@ -205,7 +205,7 @@ impl CutUpload {
                 .map_err(|_| Anomaly::fault("rtdb/flush", "A live batch precedes the log"))?);
             let records = flush_cut(&self.frozen, through, &self.catalog, &stores, &self.memory, self.seed).await?;
             let keys = records.iter().map(published_keys).collect::<Result<Vec<_>>>()?.concat();
-            rtdb_storage::unrooted::record(self.store.as_ref(), self.database, self.through, &keys).await?;
+            rtdb_keys::storage::unrooted::record(self.store.as_ref(), self.database, self.through, &keys).await?;
             records.into_iter().map(Record::Publish).collect()
         };
         Ok(UploadedCut { through: self.through, publications, keys: stores.opened.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) })
@@ -574,7 +574,7 @@ impl FlushWriter<'_> {
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
             let record = carry_ordered_packs(state.transactions.head(), record).await?;
-            rtdb_storage::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
+            rtdb_keys::storage::unrooted::record(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
             let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
             if self.database.options.domain_storage.ledger_overtaken(self.database.options.database, ancestors, &planned).await? {
@@ -829,7 +829,7 @@ impl FlushRead<'_> {
     }
 
     fn publications_tagged(&self, epoch: Option<u64>) -> Publications {
-        let tag = rtdb_storage::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
+        let tag = rtdb_keys::storage::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
         Publications { units: self.database.options.units.clone(), tag }
     }
 

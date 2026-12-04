@@ -16,7 +16,7 @@ use rtdb_format::ipc::RecordSpans;
 use rtdb_types::Result;
 #[cfg(test)]
 use rtdb_types::AnomalyKind;
-use rtdb_storage::spill::{OpenSpill, SpillDirectory, SpillStorage};
+use rtdb_keys::storage::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
 use {rtdb_query_columnar::ColumnBatch, crate::context::{QueryContext, cancelled}, rtdb_query_scan::{FragmentBytes, decode_batches, encode_batch}, crate::invalid};
@@ -75,7 +75,7 @@ impl Write for SpillSink {
 }
 
 /// A spill file as one of its readers sees it, decrypting what it reads when the file has a key.
-struct SpillSource { file: Box<dyn rtdb_storage::spill::SpillReader>, cipher: Option<(SpillKey, SpillCipher)> }
+struct SpillSource { file: Box<dyn rtdb_keys::storage::spill::SpillReader>, cipher: Option<(SpillKey, SpillCipher)> }
 
 impl Read for SpillSource {
     fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
@@ -101,9 +101,9 @@ impl SpillRegion {
         Self { storage, directory: std::sync::OnceLock::new(), limit, sealing, retained: AtomicU64::new(0), peak: AtomicU64::new(0) }
     }
     #[cfg(test)]
-    pub fn new(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, false, &rtdb_storage::spill::LocalSpillStorage)) }
+    pub fn new(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, false, &rtdb_keys::storage::spill::LocalSpillStorage)) }
     #[cfg(test)]
-    pub fn sealed(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, true, &rtdb_storage::spill::LocalSpillStorage)) }
+    pub fn sealed(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, true, &rtdb_keys::storage::spill::LocalSpillStorage)) }
     fn directory(&self) -> Result<&dyn SpillDirectory> {
         if let Some(directory) = self.directory.get() { return Ok(directory.as_ref()); }
         let created = self.storage.directory().map_err(io_error)?;
@@ -132,7 +132,7 @@ fn spill_limit(message: &str) -> rtdb_types::Anomaly {
     invalid("spill-limit", message).with_kind(rtdb_types::AnomalyKind::ConfigurationLimitExceeded)
 }
 
-pub(crate) struct SpillFile { handle: Box<dyn rtdb_storage::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
+pub(crate) struct SpillFile { handle: Box<dyn rtdb_keys::storage::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
 impl Drop for SpillFile {
     fn drop(&mut self) { self.region.retained.fetch_sub(self.bytes.load(Ordering::Relaxed), Ordering::AcqRel); }
 }
@@ -460,7 +460,7 @@ fn cancelled_spill_body_stops_before_the_next_chunk() {
 fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::cache::BufferPool;
+    use rtdb_keys::storage::cache::BufferPool;
     use std::collections::BTreeMap;
 
     for cancel_owner in [false, true] {

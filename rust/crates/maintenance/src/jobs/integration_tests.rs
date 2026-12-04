@@ -7,7 +7,7 @@ use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::{ErasedSource, NoErasures};
 use crate::{RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{ObjectStore};
+use rtdb_keys::storage::{ObjectStore};
 use rtdb_types::{kernel::{Edge, Name}, object_keys::legacy_database_id};
 use rtdb_types::{TableRef, Timestamp, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 

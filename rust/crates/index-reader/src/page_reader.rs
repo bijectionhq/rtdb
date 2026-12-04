@@ -9,8 +9,8 @@ use rtdb_format::{data::EventBatch, ipc::{PageDecoder, PageProjection, inspect_f
 use rtdb_types::object_keys::TableSlug;
 use rtdb_store::FrameRange;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ReadPriority;
-use rtdb_storage::cache::{BufferPool, CacheLease, Cached, View};
+use rtdb_keys::storage::ReadPriority;
+use rtdb_keys::storage::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
 use rtdb_index_inventory::CatalogTrie;
@@ -38,7 +38,7 @@ struct VersionedFile {
 impl VersionedFile {
     fn for_key(storage: &BufferPool, key: &ObjectKey, published: Option<&rtdb_format::log::proto::PublishedObjectVersion>) -> Result<Option<Self>> {
         let Some(version) = published.and_then(|version| version.physical_version()) else { return Ok(None) };
-        if !rtdb_storage::provider_publication::of(storage.object_store().as_ref()).s3_publication_address(key).is_some_and(|(namespace, key)| {
+        if !rtdb_keys::storage::provider_publication::of(storage.object_store().as_ref()).s3_publication_address(key).is_some_and(|(namespace, key)| {
             namespace == version.namespace && key == version.key
         }) {
             return Ok(None);

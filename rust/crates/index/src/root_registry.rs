@@ -5,12 +5,12 @@
 use bytes::Bytes;
 use rtdb_index_pages::root_name;
 use rtdb_log::db_log::Epoch;
-use rtdb_storage::sealing::Register;
-use rtdb_storage::ObjectStore;
+use rtdb_keys::storage::sealing::Register;
+use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Anomaly, Result, kernel::{ObjectRef, Pos}};
 use uuid::Uuid;
 
-use rtdb_storage::versioned::{Versioned, framed, unframed};
+use rtdb_keys::storage::versioned::{Versioned, framed, unframed};
 
 /// The root registry's format; a node refuses a registry of another (L8).
 const REGISTRY_FORMAT: u8 = 1;

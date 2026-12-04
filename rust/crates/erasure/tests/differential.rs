@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
-use rtdb_storage::crypt::StorageDomain;
+use rtdb_keys::storage::crypt::StorageDomain;
 use rtdb_testkit::local_key_service::LocalKeyService;
 use rtdb_testkit::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
@@ -13,7 +13,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::HeadState;
 use rtdb_index_reader::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::cache::BufferPool;
+use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;

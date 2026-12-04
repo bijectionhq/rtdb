@@ -7,7 +7,7 @@ use rtdb_fold::table_catalog::Decision;
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{ObjectStore};
+use rtdb_keys::storage::{ObjectStore};
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
