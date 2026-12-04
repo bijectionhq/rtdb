@@ -1,23 +1,24 @@
 //! The adapter's batched head read (`rtdb.adapter.v1.heads`) on a node, for databases of any pool of its cell.
 //!
 //! Each database is resolved by its `named/` hint, confirmed by its `route/` and `name/` records, authorized as a read
-//! of its name, and answered from its head register: a parked or ended head from the register alone, an awake one with
-//! its writer's seal of the segment tip, taken by this node's own writer when it holds the segment and otherwise by one
-//! keeper read. Nothing is sealed, so no database wakes, and nothing marks a database in use, so a read every second
-//! keeps none awake. The cost is four register reads and at most one keeper read per database asked.
+//! of its name, and answered from its head register, read for all of one pool's databases in one `Reads::heads`: a
+//! parked or ended head from the register alone, an awake one with its writer's seal of the segment tip, taken by this
+//! node's own writer when it holds the segment and otherwise by one keeper read. Nothing is sealed, so no database
+//! wakes, and nothing marks a database in use, so a read every second keeps none awake. The cost is four register reads
+//! and at most one keeper read per database asked.
 
 use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
-use logkeeper_contract::{BatchSeal, EndCause, Head, Lsn, SegmentGenesis, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Refusal, SegmentGenesis, SegmentRef, Versioned};
 use rtdb_adapter::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use rtdb_adapter::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_auth::{DatabaseAccess, Principal, SessionIdentity};
 use rtdb_cell::Logs;
 use rtdb_cell::seam::Fut;
 use rtdb_db::WriterSeal;
-use rtdb_directory::{Cell, Db, Registers};
+use rtdb_directory::{Cell, Db, Pool, Registers};
 use rtdb_log::{DatabaseLog, log_error};
 use rtdb_types::{Anomaly, Result};
 
@@ -59,17 +60,63 @@ impl NodeHeads {
         local.tip(db).await.ok().flatten()
     }
 
-    /// `query`'s evidence for `principal`: its head, or the refusal of that database alone.
-    async fn answer(&self, principal: &Principal, query: &proto::HeadQuery) -> proto::HeadEvidence {
-        let (version, head) = match self.read(principal, query).await {
-            Ok(Ok((version, head))) => (version, head),
-            Ok(Err(reason)) => (0, refused(reason)),
-            Err(error) => (0, refused(refusal(&error))),
-        };
-        proto::HeadEvidence { database_id: query.database_id.clone(), version, head: Some(head) }
+    /// Each query's evidence for `principal`, in query order: its head, or the refusal of that database alone. The head
+    /// registers of one pool's databases are read in one `Reads::heads`.
+    async fn answer(&self, principal: &Principal, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
+        let resolved: Vec<_> = stream::iter(queries)
+            .map(|query| async move {
+                match self.resolve(principal, query).await {
+                    Ok(resolved) => resolved,
+                    Err(error) => Err(refusal(&error)),
+                }
+            })
+            .buffered(IN_FLIGHT)
+            .collect()
+            .await;
+        let mut pools: Vec<(Pool, Vec<usize>)> = Vec::new();
+        for (index, resolved) in resolved.iter().enumerate() {
+            let Ok((_, pool)) = resolved else { continue };
+            match pools.iter_mut().find(|(known, _)| known == pool) {
+                Some((_, indices)) => indices.push(index),
+                None => pools.push((pool.clone(), vec![index])),
+            }
+        }
+        let mut heads: Vec<Option<std::result::Result<Versioned<Head>, Reason>>> = queries.iter().map(|_| None).collect();
+        for (pool, indices) in pools {
+            let log = match self.logs.of(&pool) {
+                Ok(log) => log,
+                Err(error) => {
+                    for index in indices { heads[index] = Some(Err(refusal(&error))); }
+                    continue;
+                }
+            };
+            let dbs: Vec<DbRef> = indices.iter()
+                .filter_map(|&index| resolved[index].as_ref().ok().map(|(db, _)| log.database(db.0).db))
+                .collect();
+            for (index, head) in indices.into_iter().zip(log.reads.heads(&dbs).await) {
+                heads[index] = Some(head.and_then(|head| head.ok_or(Refusal::NotFound)).map_err(|error| refusal(&log_error(error))));
+            }
+        }
+        stream::iter(queries.iter().zip(resolved).zip(heads))
+            .map(|((query, resolved), head)| async move {
+                let answered = match (resolved, head) {
+                    (Ok((db, pool)), Some(Ok(head))) => self.evidence_of(db, &pool, head, query.since_last).await,
+                    (Ok(_), Some(Err(reason))) | (Err(reason), _) => Err(reason),
+                    (Ok(_), None) => Err(refusal(&Anomaly::fault("rtdb.multi/heads", "A resolved database's head was not read"))),
+                };
+                let (version, head) = match answered {
+                    Ok((version, head)) => (version, head),
+                    Err(reason) => (0, refused(reason)),
+                };
+                proto::HeadEvidence { database_id: query.database_id.clone(), version, head: Some(head) }
+            })
+            .buffered(IN_FLIGHT)
+            .collect()
+            .await
     }
 
-    async fn read(&self, principal: &Principal, query: &proto::HeadQuery) -> Result<std::result::Result<(u64, Kind), Reason>> {
+    /// `query`'s database and its pool, once its name binds it there and `principal` may read it; else the refusal.
+    async fn resolve(&self, principal: &Principal, query: &proto::HeadQuery) -> Result<std::result::Result<(Db, Pool), Reason>> {
         let db = Db(uuid::Uuid::from_slice(&query.database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
         let Some(named) = self.registers.named_records().named(&self.cell, db).await? else {
@@ -87,9 +134,13 @@ impl NodeHeads {
         if state.as_ref().and_then(|state| state.serving()) != Some(db) {
             return Ok(Err(gone_for(Some((db, &named.value)), state)));
         }
-        let log = self.logs.of(&pool)?.database(db.0);
-        let head = log.head().await.map_err(log_error)?;
-        Ok(Ok((head.version.0, self.evidence(&log, db, head, query.since_last).await?)))
+        Ok(Ok((db, pool)))
+    }
+
+    async fn evidence_of(&self, db: Db, pool: &Pool, head: Versioned<Head>, since_last: Option<u64>) -> std::result::Result<(u64, Kind), Reason> {
+        let version = head.version.0;
+        let log = self.logs.of(pool).map_err(|error| refusal(&error))?.database(db.0);
+        self.evidence(&log, db, head, since_last).await.map(|kind| (version, kind)).map_err(|error| refusal(&error))
     }
 
     async fn evidence(&self, log: &DatabaseLog, db: Db, head: Versioned<Head>, since_last: Option<u64>) -> Result<Kind> {
@@ -134,6 +185,9 @@ async fn keeper_seals(log: &DatabaseLog, genesis: &SegmentGenesis, since_last: O
     let Some(since) = since_last else { return Ok((latest().await?, Vec::new())) };
     let after = Lsn(since.max(genesis.predecessor_end().0));
     let path = log.reads.seals_after(&segment, after, MAX_PATH).await.map_err(log_error)?;
+    if !path.windows(2).all(|pair| pair[1].links_onto(&pair[0]) || pair[1].reseals(&pair[0])) {
+        return Err(log_error(Refusal::Corrupted));
+    }
     match path.last().copied() {
         Some(last) => Ok((Some(last), path)),
         None => Ok((latest().await?, Vec::new())),
@@ -181,11 +235,7 @@ struct BoundHeads {
 #[async_trait::async_trait]
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
-        Ok(stream::iter(&queries)
-            .map(|query| self.heads.answer(&self.principal, query))
-            .buffered(IN_FLIGHT)
-            .collect::<Vec<_>>()
-            .await)
+        Ok(self.heads.answer(&self.principal, &queries).await)
     }
 }
 

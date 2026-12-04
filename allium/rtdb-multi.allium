@@ -1174,6 +1174,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
 
 rule HeadsReadNeverWakes {
     -- A batched heads read answers each database from its head register on any node of the cell: a parked or ended head from the register alone, and an awake one with its writer's seal of the segment tip, taken by the node that writes it or else by one keeper read.
+    -- It reads the head registers of one pool's databases in one batched read (Logkeeper's `Reads::heads`), and checks that the seal path it serves links batch to batch or re-signs a batch as Logkeeper's `BatchSeal::reseals` admits.
     -- It seals no head and marks no database in use, so a read repeated every second keeps no database awake, and its cost is a bounded number of register reads and at most one keeper read per database asked, whatever the cell holds.
     -- Each database is authorized as a read of its name, and one the principal may not read is refused in its own entry.
     -- See: multi/src/heads.rs (NodeHeads), adapter/src/flight.rs (heads_exchange)

@@ -25,15 +25,63 @@ fn pool_id() -> PoolId { PoolId::new("pool").unwrap() }
 
 fn address(db: Db) -> DbRef { rtdb_log::address::db_ref(&Scope { cell: cell_id(), pool: pool_id() }, db.0) }
 
-/// The one pool's log, as every pool's.
+/// The one pool's log, as every pool's, its reads through [`BatchedReads`].
 struct OneLog {
     log: Arc<Log>,
+    reads: Arc<BatchedReads>,
     verifier: Arc<dyn IdentityVerifier>,
 }
 
 impl Logs for OneLog {
     fn of(&self, _: &Pool) -> Result<PoolLog> {
-        Ok(PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() }))
+        let pool = PoolLog::new(Arc::clone(&self.log), Arc::clone(&self.verifier), None, Scope { cell: cell_id(), pool: pool_id() });
+        Ok(PoolLog { reads: Arc::clone(&self.reads) as Arc<dyn logkeeper_contract::Reads>, ..pool })
+    }
+}
+
+/// The log's reads, counting each batched `heads` call and the databases it names.
+struct BatchedReads {
+    inner: Arc<Log>,
+    batches: std::sync::Mutex<Vec<usize>>,
+}
+
+impl logkeeper_contract::Reads for BatchedReads {
+    fn head<'a>(&'a self, db: &'a DbRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<Versioned<Head>>>> {
+        self.inner.head(db)
+    }
+    fn fresh<'a>(&'a self, db: &'a DbRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Fresh>> {
+        self.inner.fresh(db)
+    }
+    fn query<'a>(&'a self, segment: &'a SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Query>> {
+        self.inner.query(segment)
+    }
+    fn read<'a>(&'a self, segment: &'a SegmentRef, from: Lsn, max: usize)
+        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<logkeeper_contract::Page>>
+    {
+        self.inner.read(segment, from, max)
+    }
+    fn predecessor<'a>(&'a self, segment: &'a SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<SegmentRef>>> {
+        self.inner.predecessor(segment)
+    }
+    fn genesis<'a>(&'a self, segment: logkeeper_contract::SegmentId, members: &'a [logkeeper_contract::Member])
+        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<SegmentRef>>
+    {
+        self.inner.genesis(segment, members)
+    }
+    fn latest_seal<'a>(&'a self, segment: &'a SegmentRef) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Option<BatchSeal>>> {
+        self.inner.latest_seal(segment)
+    }
+    fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize)
+        -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<BatchSeal>>>
+    {
+        self.inner.seals_after(segment, after, max)
+    }
+    fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<BatchSeal>> {
+        self.inner.seal_holding(segment, at)
+    }
+    fn heads<'a>(&'a self, dbs: &'a [DbRef]) -> logkeeper_contract::BoxFuture<'a, Vec<logkeeper_contract::ReadResult<Option<Versioned<Head>>>>> {
+        self.batches.lock().unwrap().push(dbs.len());
+        self.inner.heads(dbs)
     }
 }
 
@@ -59,6 +107,7 @@ struct Fixture {
     keepers: Arc<CountingPort>,
     head_registers: Arc<CountingRegisters>,
     log: Arc<Log>,
+    reads: Arc<BatchedReads>,
     registers: Registers,
     heads: Arc<NodeHeads>,
 }
@@ -73,9 +122,10 @@ impl Fixture {
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::new(NoRoots),
         ).unwrap());
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
-        let logs = Arc::new(OneLog { log: Arc::clone(&log), verifier: memory.identities() });
+        let reads = Arc::new(BatchedReads { inner: Arc::clone(&log), batches: Default::default() });
+        let logs = Arc::new(OneLog { log: Arc::clone(&log), reads: Arc::clone(&reads), verifier: memory.identities() });
         let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
-        Self { keepers, head_registers, log, registers, heads }
+        Self { keepers, head_registers, log, reads, registers, heads }
     }
 
     /// A database bound to `name` in the pool, born parked.
@@ -116,6 +166,7 @@ async fn a_heads_read_of_parked_databases_wakes_none() {
     assert!(keepers.is_empty(), "no keeper is asked, so no segment is made: {keepers:?}");
     assert_eq!(registers.get("put"), None, "no head is sealed");
     assert_eq!(registers.get("get"), Some(&queries.len()), "one head register read per database");
+    assert_eq!(*fixture.reads.batches.lock().unwrap(), [queries.len()], "one batched heads read for the pool's databases");
     for query in &queries {
         let db = Db(Uuid::from_slice(&query.database_id).unwrap());
         assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold { .. }), "still parked");
