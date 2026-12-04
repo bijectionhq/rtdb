@@ -9,7 +9,7 @@ use rtdb_store::ObjectStore;
 use rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, Result, kernel::ObjectRef, lru::Lru};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,
-    corrupt, decode, stored_key, tables::{TableBody, TableSlot}};
+    corrupt, decode, root::InstalledImage, stored_key, tables::{TableBody, TableSlot}};
 
 /// The store pages are read from, with the key of the lineage whose top pages it names.
 #[derive(Clone)]
@@ -112,7 +112,7 @@ impl ReachWalk {
     }
 }
 
-/// An LRU of decoded table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
+/// An LRU of decoded catalog images and table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
 /// caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
 /// Each cached page holds a reservation on the cache's share of the node's memory budget; when the budget has no
 /// room, the cache evicts, and a page it still cannot fit is left uncached rather than refused.
@@ -141,13 +141,19 @@ const HELD_TABLES: usize = 4096;
 struct CacheInner {
     bytes: usize,
     tick: u64,
-    entries: HashMap<CacheKey, CachedTable>,
+    entries: HashMap<CacheKey, CachedPage>,
     order: BTreeMap<u64, CacheKey>,
     held: Lru<CacheKey, Weak<TableBody>>,
 }
 
 #[derive(Debug)]
-struct CachedTable { body: Arc<TableBody>, _charge: Arc<MemoryReservation>, bytes: usize, last: u64 }
+struct CachedPage { page: DecodedPage, _charge: Arc<MemoryReservation>, bytes: usize, last: u64 }
+
+#[derive(Clone, Debug)]
+enum DecodedPage {
+    Image(Arc<InstalledImage>),
+    Table(Arc<TableBody>),
+}
 
 impl Default for CacheInner {
     fn default() -> Self {
@@ -156,6 +162,15 @@ impl Default for CacheInner {
 }
 
 impl CacheInner {
+    fn get(&mut self, reference: &CacheKey) -> Option<DecodedPage> {
+        let entry = self.entries.get_mut(reference)?;
+        self.tick += 1;
+        let previous = std::mem::replace(&mut entry.last, self.tick);
+        self.order.remove(&previous);
+        self.order.insert(self.tick, *reference);
+        Some(entry.page.clone())
+    }
+
     fn evict_oldest(&mut self) -> bool {
         let Some((_, oldest)) = self.order.pop_first() else { return false; };
         if let Some(evicted) = self.entries.remove(&oldest) { self.bytes -= evicted.bytes; }
@@ -182,13 +197,7 @@ impl PageCache {
 
     pub(super) fn table(&self, reference: &CacheKey) -> Option<Arc<TableBody>> {
         let mut inner = self.inner.lock();
-        inner.tick += 1;
-        let tick = inner.tick;
-        if let Some(entry) = inner.entries.get_mut(reference) {
-            let body = Arc::clone(&entry.body);
-            let previous = std::mem::replace(&mut entry.last, tick);
-            inner.order.remove(&previous);
-            inner.order.insert(tick, *reference);
+        if let Some(DecodedPage::Table(body)) = inner.get(reference) {
             return Some(body);
         }
         let body = inner.held.get_mut(reference).and_then(|held| held.upgrade());
@@ -197,10 +206,29 @@ impl PageCache {
     }
 
 
+    pub(super) async fn installed_image(&self, store: &PageStore, root: PageRef) -> Result<Arc<InstalledImage>> {
+        let reference = store.cache_key(root);
+        if let Some(DecodedPage::Image(image)) = self.inner.lock().get(&reference) {
+            return Ok(image);
+        }
+        let (image, bytes) = InstalledImage::read(store, root).await?;
+        let mut inner = self.inner.lock();
+        if let Some(DecodedPage::Image(held)) = inner.get(&reference) {
+            return Ok(held);
+        }
+        let image = Arc::new(image);
+        self.insert(&mut inner, reference, DecodedPage::Image(Arc::clone(&image)), bytes);
+        Ok(image)
+    }
+
     pub(super) fn insert_table(&self, reference: CacheKey, body: &Arc<TableBody>, bytes: usize) {
-        let bytes = bytes.max(1);
         let mut inner = self.inner.lock();
         inner.held.insert(reference, Arc::downgrade(body), 1);
+        self.insert(&mut inner, reference, DecodedPage::Table(Arc::clone(body)), bytes);
+    }
+
+    fn insert(&self, inner: &mut CacheInner, reference: CacheKey, page: DecodedPage, bytes: usize) {
+        let bytes = bytes.max(1);
         if bytes > self.share.limit_bytes() || inner.entries.contains_key(&reference) { return; }
         while inner.bytes > self.share.limit_bytes() - bytes {
             if !inner.evict_oldest() { break; }
@@ -212,7 +240,7 @@ impl PageCache {
         inner.tick += 1;
         let tick = inner.tick;
         inner.order.insert(tick, reference);
-        inner.entries.insert(reference, CachedTable { body: Arc::clone(body), _charge: charge, bytes, last: tick });
+        inner.entries.insert(reference, CachedPage { page, _charge: charge, bytes, last: tick });
         inner.bytes += bytes;
     }
 }

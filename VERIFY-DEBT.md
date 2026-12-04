@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(lineage): keep fork birth batches through descendant disposal`. Built: no. Run `cargo test --locked -p rtdb-writer --lib a_fork_birth_batch_outlives_the_history_floor_and_a_dropped_child_until_its_last_branch_leaves`, `cargo test --locked -p rtdb-types --lib a_seal_pack_refuses_the_format_without_birth_batches`, and `cargo test --locked -p rtdb-format --lib format_134_precedes_archived_fork_birth_batches`.
 - `fix(lineage): open filtered forks at depth zero` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-fold cold_roots_round_trip_through_their_head_bytes` and `cargo test --locked -p rtdb-writer a_filtered_fork_re_roots`.
+- `refactor(fold): reuse decoded checkpoint images on open` (idle-constants): built: no. Run `cargo test --locked -p rtdb-fold --lib repeated_checkpoint_opens`, `cargo test --locked -p rtdb-fold --lib once_a_sketch_page_is_punctured`, and `cargo test --locked -p rtdb-fold --lib an_installed_table_enters_the_scan_view`.
 
 - `fix(gc): scope custody collection to its origin` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-keys custody_due` and `cargo test --locked -p rtdb-writer a_key_destroy_owed`.
 

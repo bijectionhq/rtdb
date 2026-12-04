@@ -22,7 +22,7 @@ use crate::table_catalog::{TableCatalog, TableMeta};
 #[derive(Clone, Debug, Default)]
 pub(super) struct MetaImage {
     bytes: Arc<Vec<u8>>,
-    pub(super) pages: Vec<PageRef>,
+    pub(super) pages: Arc<[PageRef]>,
 }
 
 /// The encoded stats page and the page it is stored as, `None` while no table has counted anything.
@@ -140,7 +140,7 @@ impl RootImage {
         let pages: Vec<PageRef> = if bytes.len() <= INLINE_META_BYTES { Vec::new() } else {
             bytes.chunks(META_PAGE_BYTES).map(|chunk| self.name_page(&MetaPage { bytes: chunk.to_vec() })).collect()
         };
-        self.fold_meta = MetaImage { bytes: Arc::new(bytes), pages };
+        self.fold_meta = MetaImage { bytes: Arc::new(bytes), pages: pages.into() };
         Ok(())
     }
     /// The fold metadata of the installed image, if one was recorded.
@@ -153,12 +153,20 @@ impl RootImage {
     }
 }
 
-impl BoundedCatalog {
-    /// Installs the image an `RootPublish` names: `root` is `root_name(database id, publish.through)` and the published digest.
-    /// `names` is the key of the lineage `root` belongs to.
-    pub async fn install(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
-        let store = PageStore { objects: store, names };
-        let bytes = store.fetch(PageRef { name: root.name, digest: root.digest }).await?;
+/// The immutable part of an installed checkpoint. Sketch references are shared, but each install opens the
+/// separately sealed sketch pages under current key custody.
+#[derive(Debug)]
+pub(super) struct InstalledImage {
+    root: RootImage,
+    schema: Arc<TableCatalog>,
+    tables: TopTables,
+    sketches: BTreeMap<u32, (TableRef, PageRef)>,
+}
+
+impl InstalledImage {
+    pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
+        let bytes = store.fetch(root).await?;
+        let mut weight = bytes.len();
         let top: TopPage = decode(&bytes)?;
         if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
             return Err(corrupt("The catalog root belongs to another database id or page format"));
@@ -181,7 +189,7 @@ impl BoundedCatalog {
             }
             None => (Bytes::new(), StatsPage::default()),
         };
-        let (sketches, mut hlls_by_oid) = SketchImages::load(&store, top.sketches, cache.sketch_fetches).await?;
+        weight = weight.saturating_add(schema_bytes.len()).saturating_add(stats_bytes.len());
         let mut counts: BTreeMap<u32, StatsTable> = BTreeMap::new();
         for table in counted.tables {
             if let Some(repeated) = counts.insert(table.oid, table) {
@@ -193,9 +201,8 @@ impl BoundedCatalog {
         for wire in page.tables {
             if let Some(types) = wire.types {
                 let StatsTable { row_count, dropped, sketched, .. } = counts.remove(&wire.oid).unwrap_or_default();
-                let hlls = hlls_by_oid.remove(&wire.oid).unwrap_or_default();
                 stats.insert(wire.table.clone(), TableMeta {
-                    column_types: types.column_types, declared_columns: types.declared_columns, row_count, hlls,
+                    column_types: types.column_types, declared_columns: types.declared_columns, row_count, hlls: BTreeMap::new(),
                     sketches_dropped: dropped, sketched,
                 });
             }
@@ -204,34 +211,59 @@ impl BoundedCatalog {
         if !counts.is_empty() {
             return Err(corrupt("The stats page counts a table the schema page records no column types for"));
         }
-        if !hlls_by_oid.is_empty() {
-            return Err(corrupt("The top page names a sketch page of a table the schema page records no column types for"));
-        }
         let by_oid: BTreeMap<u32, TableRef> = entries.iter().map(|entry| (entry.oid, entry.table.clone())).collect();
         if by_oid.len() != entries.len() {
             return Err(corrupt("The schema page names one table oid twice"));
         }
         let schema = TableCatalog::from_schema(entries, stats)?.with_next_oid(page.next_oid).with_definitions(page.definitions)?;
         let tables = TopTables::from_wire(top.tables, &by_oid)?;
+        let mut sketches = BTreeMap::new();
+        for sketch in top.sketches {
+            let table = by_oid.get(&sketch.oid).filter(|table| schema.metadata(table).is_some())
+                .ok_or_else(|| corrupt("The top page names a sketch page of a table the schema page records no column types for"))?;
+            if sketches.insert(sketch.oid, (table.clone(), sketch.page.into_ref())).is_some() {
+                return Err(corrupt(format!("The top page names two sketch pages of table oid {}", sketch.oid)));
+            }
+        }
         let schema_page = SchemaImage { bytes: schema_bytes, page: schema_ref, names: Arc::new(page.names) };
         let stats_page = StatsImage { bytes: stats_bytes, page: stats_ref };
         let fold_meta = match top.fold_meta {
-            TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Vec::new() },
+            TopMeta::Inline(bytes) => MetaImage { bytes: Arc::new(bytes), pages: Arc::default() },
             TopMeta::Paged(pages) => {
                 let pages: Vec<PageRef> = pages.into_iter().map(WireRef::into_ref).collect();
                 let mut bytes = Vec::new();
                 for page in &pages {
-                    let MetaPage { bytes: chunk } = decode(&store.fetch(*page).await?)?;
+                    let raw = store.fetch(*page).await?;
+                    weight = weight.saturating_add(raw.len());
+                    let MetaPage { bytes: chunk } = decode(&raw)?;
                     bytes.extend_from_slice(&chunk);
                 }
-                MetaImage { bytes: Arc::new(bytes), pages }
+                MetaImage { bytes: Arc::new(bytes), pages: pages.into() }
             }
         };
         let image = RootImage {
             database_id: root.name.database_id, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
             fold_meta, schema_page, stats_page,
         };
-        Ok(Self { store, root: image, schema: Arc::new(schema), sketches, tables, cache,
+        Ok((Self { root: image, schema: Arc::new(schema), tables, sketches }, weight))
+    }
+}
+
+impl BoundedCatalog {
+    /// Installs the image an `RootPublish` names: `root` is `root_name(database id, publish.through)` and the published digest.
+    /// `names` is the key of the lineage `root` belongs to.
+    pub async fn install(root: ObjectRef, store: Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>) -> Result<Self> {
+        let store = PageStore { objects: store, names };
+        let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
+        let pages = image.sketches.iter().map(|(&oid, (_, page))| (oid, *page));
+        let (sketches, hlls_by_oid) = SketchImages::load(&store, pages, cache.sketch_fetches).await?;
+        let mut schema = Arc::clone(&image.schema);
+        for (oid, hlls) in hlls_by_oid {
+            if !hlls.is_empty() {
+                Arc::make_mut(&mut schema).set_hlls(&image.sketches[&oid].0, hlls);
+            }
+        }
+        Ok(Self { store, root: image.root.clone(), schema, sketches, tables: image.tables.clone(), cache,
             successors: Arc::new(NoSuccessors), absorbed: None })
     }
 
@@ -272,8 +304,8 @@ impl BoundedCatalog {
         if let Some(page) = root.stats_page.page.filter(|page| page.name.database_id != own) {
             root.stats_page.page = Some(root.rename(page.digest));
         }
-        let pages = root.fold_meta.pages.iter().copied().collect::<Vec<_>>();
-        root.fold_meta.pages = pages.into_iter().map(|page| {
+        let pages = Arc::clone(&root.fold_meta.pages);
+        root.fold_meta.pages = pages.iter().copied().map(|page| {
             if page.name.database_id == own { page } else { root.rename(page.digest) }
         }).collect();
         next.sketches.localize(root);
@@ -341,7 +373,7 @@ impl BoundedCatalog {
         let fresh = |page: &PageRef| page.name.database_id == self.root.database_id && page.name.seq & !LEAF_PAGE_SEQ >= since.root.next_page;
         let mut pages = Vec::new();
         self.tables.write_pages(&fresh, &mut pages)?;
-        for (chunk, page) in self.root.fold_meta.bytes.chunks(META_PAGE_BYTES).zip(&self.root.fold_meta.pages).filter(|(_, page)| fresh(page)) {
+        for (chunk, page) in self.root.fold_meta.bytes.chunks(META_PAGE_BYTES).zip(self.root.fold_meta.pages.iter()).filter(|(_, page)| fresh(page)) {
             pages.push((page.name, encode(&MetaPage { bytes: chunk.to_vec() })?));
         }
         if let Some(page) = self.root.schema_page.page.filter(|page| fresh(page)) {

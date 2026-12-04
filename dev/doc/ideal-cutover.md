@@ -259,7 +259,9 @@ Readers keep the membership version they captured, and versions share unchanged 
 A placement allocates its writer queues and starts its worker when the first ordered write is submitted.
 Head confirmation and Store read leases operate under the database lock until the worker is running.
 A node shares one bounded catalog page cache for the domain's open databases and job planning.
-A checkpointed head retains page references and loads decoded table bodies from the shared cache as needed.
+Opens of the same checkpoint share the decoded upper catalog image through that cache.
+An installed head brings table bodies into its read view on demand, even if they are already cached.
+Each install opens sketch pages through storage so a cached checkpoint observes punctures.
 Activation admission reads the node's in-flight count incrementally and paces keeper geneses and storage prefix reads.
 The pool lineage KEK is coalesced in the key service, so activation no longer resolves a family to account for a KMS unwrap.
 

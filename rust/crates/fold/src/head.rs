@@ -66,7 +66,9 @@ impl HeadState {
         let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
         let meta = catalog.fold_meta::<FoldMeta>()?
             .ok_or_else(|| Anomaly::fault("rtdb.index/head-install", "The catalog root records no fold metadata"))?;
-        Self::from_parts(catalog, Arc::new(meta), live, lineage_keys)
+        let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
+        let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
+        Ok(Self { snapshot, catalog: Arc::new(catalog), meta: Arc::new(meta) })
     }
 
     /// This head with its live index sealed, so the rows applied so far can be frozen for a flush cut while later
@@ -573,7 +575,9 @@ mod tests {
         let delta = both.image().unwrap().with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&empty(&store).catalog, Pos(4)).unwrap();
         for (key, bytes) in delta.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
 
-        let head = HeadState::install(delta.root().unwrap(), &store, PageCache::new(MemoryBudget::new(1 << 20)), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys()).await.unwrap();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let install = || HeadState::install(delta.root().unwrap(), &store, Arc::clone(&cache), LiveIndex::new(None, TrieConfig::default()), rtdb_testkit::keys::lineage_keys());
+        let head = install().await.unwrap();
         assert_eq!(head.cut(), both.cut(), "the fold metadata is restored from the root");
         let limits = FoldMetaLimits { tables: 3, ..FoldMetaLimits::default() };
         assert_eq!(head.meta.limits(), FoldMetaLimits::default(), "limits are not part of the image");
@@ -582,6 +586,8 @@ mod tests {
         let resident = head.make_resident(&[docs()]).await.unwrap();
         assert_eq!(resident.snapshot.trie_entries(&docs()).len(), 1);
         assert!(resident.snapshot.trie_entries(&other()).is_empty());
+        let opened_again = install().await.unwrap();
+        assert!(opened_again.snapshot.trie_entries(&docs()).is_empty(), "a warm table cache does not make the attachment hold the leaves");
     }
 
     /// An object name under a producer's allocation, which a published object's store key requires.
