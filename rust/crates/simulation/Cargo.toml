@@ -15,7 +15,7 @@ dst = [
     "dep:bytes",
     "dep:rtdb-logkeeper",
     "dep:serde_json",
-    "dep:signed-logkeeper",
+    "dep:logkeeper",
     "tokio/test-util",
 ]
 
@@ -24,10 +24,13 @@ bytes = { workspace = true, optional = true }
 rtdb-logkeeper = { path = "../logkeeper", features = ["dst"], optional = true }
 rtdb-types = { path = "../types", default-features = false }
 serde_json = { workspace = true, optional = true }
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "8b0f5fa7663be1453e8a0abe80d9fe95a71b5685", features = ["stream"], optional = true }
+logkeeper = { workspace = true, features = ["stream"], optional = true }
 tokio.workspace = true
 
 [dev-dependencies]
+logkeeper-keeper.workspace = true
+logkeeper-proto.workspace = true
+logkeeper-testkit.workspace = true
 tempfile.workspace = true
 
 [lints]
