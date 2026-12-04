@@ -651,8 +651,8 @@ class ShellTests(unittest.TestCase):
     def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
         for law, original, replacement in (
             ("the adapter routes erasure under the selected writer lock",
-             "self.serve(async { self.database.lock().await.erase_rows(request).await }).await",
-             "self.database.lock().await.erase_rows(request).await"),
+             "self.serve(async { self.handle.kernel().lock().await.erase_rows(request).await }).await",
+             "self.handle.kernel().lock().await.erase_rows(request).await"),
             ("the writer gives the configured erasure pass its own database",
              "erasure.erase(self, request).await", "erasure.erase(other, request).await"),
             ("the configured pass dispatches the same mutable writer to erase_rows",
@@ -676,10 +676,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_change_feed_delivery_cannot_switch_plaintext_contexts(self):
-        used = "let page = context.reading(self.changes(request, cancellation)).await?;"
+        used = "let page = context.0.reading(self.changes(request, cancellation)).await?;"
         self.check_rejected_replacements(
             "change-feed", "feed reading and delivery share the same plaintext context",
-            used, (used.replace("context.reading", "other_context.reading"),),
+            used, (used.replace("context.0.reading", "other_context.0.reading"),),
         )
 
     def test_writable_attachment_cannot_omit_its_writer_role(self):

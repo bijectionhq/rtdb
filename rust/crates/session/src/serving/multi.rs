@@ -7,9 +7,9 @@ use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
+use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role};
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
-use rtdb_cell::read_progress::InflightBasis;
+use rtdb_cell::{database_handle::DatabaseHandle, read_progress::InflightBasis};
 #[cfg(test)]
 use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
 use rtdb_fold::head::HeadState;
@@ -41,8 +41,7 @@ use rtdb_writer::WriterWorkGate;
 
 pub struct MultiServing {
     clock: &'static dyn rtdb_types::HostClock,
-    database: Arc<Mutex<MultiDatabase>>,
-    writes: Arc<WritePipeline>,
+    handle: DatabaseHandle,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     database_id: [u8; 16],
@@ -94,7 +93,7 @@ impl MultiFollower {
                 let head = self.follower_head().await?;
                 let selected = cut::resolve(&head, &self.serving.storage, at).await?;
                 let page = crate::store_page(&head, &self.serving.storage, selected, &read).await?;
-                self.serving.database.lock().await
+                self.serving.handle.kernel().lock().await
                     .check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
                 let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
                 Ok((page, delivery))
@@ -112,7 +111,7 @@ impl MultiFollower {
     }
 
     async fn follower_head(&self) -> Result<HeadState> {
-        let head = self.serving.database.lock().await.follower_head(&self.owner)?;
+        let head = self.serving.handle.kernel().lock().await.follower_head(&self.owner)?;
         require_plain_follower(&head.meta)?;
         Ok(head)
     }
@@ -129,7 +128,7 @@ impl MultiFollower {
                 if head.cut().basis.database_id() != delivery.basis().database_id() {
                     return Err(interrupted());
                 }
-                self.serving.database.lock().await.check_follower_store_basis(&self.owner, delivery.basis(), ranges).await
+                self.serving.handle.kernel().lock().await.check_follower_store_basis(&self.owner, delivery.basis(), ranges).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -161,7 +160,7 @@ impl MultiFollower {
         self.serving.serve(async {
             if !observe { return Ok(None); }
             cancellation.run_until_cancelled(async {
-                let mut database = self.serving.database.lock().await;
+                let mut database = self.serving.handle.kernel().lock().await;
                 database.follower_head(&self.owner)?;
                 let (writer_head, writer_head_position) = database.follower_writer_head(&self.owner).await?;
                 Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
@@ -292,7 +291,7 @@ impl MultiServing {
 
     pub async fn assign_follower(self: &Arc<Self>) -> Result<MultiFollower> {
         let owner = Arc::new(());
-        let mut database = self.database.lock().await;
+        let mut database = self.handle.kernel().lock().await;
         database.assign_follower(&owner).await?;
         let head = database.follower_head(&owner)?;
         require_plain_follower(&head.meta)?;
@@ -314,12 +313,12 @@ impl MultiServing {
 
     pub fn placement_usage(&self) -> (u64, u64, u64) {
         let cpu = self.placement_cpu.as_ref().map_or(0, |cpu| cpu.recent_millis());
-        let replay = self.database.try_lock().ok().and_then(|database| database.retained_log_bytes()).unwrap_or_default();
+        let replay = self.handle.retained_log_bytes();
         (self.memory.peak_bytes() as u64, cpu, replay)
     }
 
     /// The writer this serves; the control plane drives its writer epoch through it.
-    pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { &self.database }
+    pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { self.handle.kernel() }
 
     fn runtime_now(&self) -> Instant { self.clock.runtime_now().into() }
 
@@ -337,17 +336,15 @@ impl MultiServing {
             rtdb_types::rtdb_v1::CLEAR_RANK_INPUT,
         ]);
         let exact_mirror = database.exact_mirror();
-        let database = Arc::new(Mutex::new(database));
-        let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
+        let handle = DatabaseHandle::open(database);
         Self {
             clock,
             database_id,
             tokens,
             features,
-            database,
+            handle,
             storage: buffers,
             access: None,
-            writes,
             jobs: Default::default(),
             source: Default::default(),
             memory,
@@ -393,22 +390,8 @@ impl MultiServing {
         self
     }
 
-    /// The writer's log-confirmed head; without a writer, this database's head replayed to the log.
     async fn current_head(&self) -> Result<HeadState> {
-        match self.confirmed_head().await {
-            Err(error) if error.is(AnomalyKind::NoWriter) => {
-                let mut database = self.database.lock().await;
-                // `head_at` replays the log before it answers; the uncapped head is what is wanted.
-                let applied = database.head().cut();
-                database.head_at(applied).await?;
-                Ok(database.head())
-            }
-            reply => reply,
-        }
-    }
-
-    async fn confirmed_head(&self) -> Result<HeadState> {
-        self.writes.confirmed_head().await
+        self.handle.current_head().await
     }
 
     async fn head_for(&self, at: At) -> Result<HeadState> {
@@ -543,14 +526,14 @@ impl MultiServing {
             if request.uses_custody() || request.uses_erasure() {
             }
             if let Some(scope) = scope {
-                return self.writes.transact_scoped(request, scope.labels, scope.receipt_namespace).await;
+                return self.handle.write_pipeline().transact_scoped(request, scope.labels, scope.receipt_namespace).await;
             }
             if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
                 let head = self.current_head().await?;
                 let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
                 rtdb_tx::transact::prepare_custody(&mut request, &vault).await?;
             }
-            self.writes.transact(request).await
+            self.handle.write_pipeline().transact(request).await
         }).await
     }
 
@@ -586,7 +569,7 @@ impl MultiServing {
                 | workload::Operation::Settle { family: workload::Family::OriginalFamilyWrite, .. }) {
                 return Err(workload::denied());
             }
-            self.writes.workload(request).await
+            self.handle.write_pipeline().workload(request).await
         }).await
     }
 
@@ -595,7 +578,7 @@ impl MultiServing {
             if !request.is_response_release() {
                 return Err(rtdb_cell::custody_retirement::release_unavailable());
             }
-            self.writes.transact(request).await
+            self.handle.write_pipeline().transact(request).await
         }).await
     }
 
@@ -606,19 +589,19 @@ impl MultiServing {
     pub async fn shutdown_writer(&self) -> Result<()> {
         self.stop_source();
         self.stop_jobs();
-        self.writes.shutdown().await
+        self.handle.write_pipeline().shutdown().await
     }
 
     /// Advances the Store closure scan by one step that progresses, between ordered writes; the writer tick drives it.
     pub async fn scan_store_closure(&self) -> Result<bool> {
-        self.writes.scan_store_closure().await
+        self.handle.write_pipeline().scan_store_closure().await
     }
 
     /// Parks the database between ordered writes, after stopping its source and its job loop.
     pub async fn park(&self) -> Result<Parked> {
         self.stop_source();
         self.stop_jobs();
-        self.writes.park().await
+        self.handle.write_pipeline().park().await
     }
 
     /// Plans and dispatches this writer's jobs now, then on each notification of `demand`, paced by `pacing`
@@ -628,7 +611,7 @@ impl MultiServing {
             return Err(no_writer());
         }
         let cancellation = CancellationToken::new();
-        let (writes, db_id, token) = (Arc::clone(&self.writes), Uuid::from_bytes(self.database_id), cancellation.clone());
+        let (writes, db_id, token) = (Arc::clone(self.handle.write_pipeline()), Uuid::from_bytes(self.database_id), cancellation.clone());
         tokio::spawn(async move { dispatcher.run(db_id, &writes, pacing, &demand, token).await });
         if let Some(previous) = self.jobs.lock().expect("job loop lock").replace(cancellation) {
             previous.cancel();
@@ -642,15 +625,15 @@ impl MultiServing {
         if !self.is_writer().await {
             return Err(no_writer());
         }
-        let Some((binding, _)) = SourceStart::running(&self.database.lock().await.head().meta) else {
+        let Some((binding, _)) = SourceStart::running(self.handle.kernel().lock().await.head().meta) else {
             self.stop_source();
             return Ok(false);
         };
         kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
-        let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes), self.clock) };
+        let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(self.handle.write_pipeline()), self.clock) };
         let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
         tokio::spawn(run_source_ingest(
-            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.database), port, running.cancellation.clone(),
+            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(self.handle.kernel()), port, running.cancellation.clone(),
         ));
         if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
             previous.cancellation.cancel();
@@ -678,7 +661,7 @@ impl MultiServing {
             None => kind.snapshot_until(&binding).await?,
             Some(_) => None,
         };
-        let receipt = self.writes.bind_source(retry_key, SourceBinding { snapshot_until, ..binding }, cursor).await?;
+        let receipt = self.handle.write_pipeline().bind_source(retry_key, SourceBinding { snapshot_until, ..binding }, cursor).await?;
         source_settled(&receipt)?;
         self.run_source(kinds).await?;
         Ok(receipt.basis.position())
@@ -686,7 +669,7 @@ impl MultiServing {
 
     /// Stops the database's external source and its ingest; a refused command is the error.
     pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<()> {
-        let receipt = self.writes.unbind_source(retry_key).await?;
+        let receipt = self.handle.write_pipeline().unbind_source(retry_key).await?;
         source_settled(&receipt)?;
         self.stop_source();
         Ok(())
@@ -706,20 +689,15 @@ impl MultiServing {
 
     /// The log stream number of this database when this node is its writer.
     pub async fn written_stream(&self) -> Option<u128> {
-        let database = self.database.lock().await;
-        matches!(database.role(), Role::Writer(_)).then(|| database.log_number())
+        self.handle.written_stream().await
     }
 
     pub async fn local_writer_epoch(&self) -> Option<u64> {
-        match self.database.lock().await.role() {
-            Role::Follower => None,
-            Role::Writer(epoch) => Some(epoch.0),
-        }
+        self.handle.local_writer_epoch().await
     }
 
     pub async fn watch_applied(&self) -> AppliedProgress {
-        let database = self.database.lock().await;
-        AppliedProgress::watch(&database)
+        self.handle.watch_applied().await
     }
 
     pub async fn build_derived(
@@ -727,11 +705,11 @@ impl MultiServing {
         cancellation: &CancellationToken,
     ) -> Result<()> {
         if !self.is_writer().await { return Ok(()); }
-        self.writes.build_derived(builders, cancellation).await
+        self.handle.write_pipeline().build_derived(builders, cancellation).await
     }
 
     pub async fn is_writer(&self) -> bool {
-        matches!(self.database.lock().await.role(), Role::Writer(_))
+        self.handle.is_writer().await
     }
 }
 
@@ -798,7 +776,7 @@ impl ServingDriver for MultiServing {
     async fn check_erased_since(&self, basis: &InflightBasis, cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
             let head = self.current_head().await?;
-            read_progress::check_erased_since(&self.database, &head, basis).await
+            read_progress::check_erased_since(self.handle.kernel(), &head, basis).await
         }).await.ok_or_else(interrupted)?
     }
 
@@ -823,7 +801,7 @@ impl ServingDriver for MultiServing {
 #[async_trait]
 impl Health for MultiServing {
     fn status(&self) -> AttachmentHealth {
-        let Ok(database) = self.database.try_lock() else { return AttachmentHealth::Busy };
+        let Ok(database) = self.handle.kernel().try_lock() else { return AttachmentHealth::Busy };
         if let Some(failure) = database.failure() { return AttachmentHealth::Failed(failure.clone()) }
         match database.role() {
             Role::Writer(epoch) => AttachmentHealth::Writing { writer_epoch: epoch.0, unflushed_bytes: database.write_view().unflushed_bytes() },
@@ -834,7 +812,7 @@ impl Health for MultiServing {
     async fn finish_block(&self) -> Result<bool> {
         self.serve(async {
             if !self.is_writer().await { return Ok(false) }
-            Ok(self.writes.flush().await?.is_some())
+            Ok(self.handle.write_pipeline().flush().await?.is_some())
         }).await
     }
 }
@@ -875,7 +853,7 @@ impl Writer for MultiServing {
         &self, request: Transact, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.writes.transact_at_epoch(request, epoch, expiry))
+            cancellation.run_until_cancelled(self.handle.write_pipeline().transact_at_epoch(request, epoch, expiry))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -883,7 +861,7 @@ impl Writer for MultiServing {
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.writes().tx_status(key).await
+                self.handle.kernel().lock().await.writes().tx_status(key).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -907,7 +885,7 @@ impl Workload for MultiServing {
     }
 
     async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.database.lock().await.writes().managed_appointment_ready(appointment).await
+        self.handle.kernel().lock().await.writes().managed_appointment_ready(appointment).await
     }
 
     async fn managed_appointment_status(
@@ -915,7 +893,7 @@ impl Workload for MultiServing {
     ) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.writes().managed_appointment_status(appointment, key).await
+                self.handle.kernel().lock().await.writes().managed_appointment_status(appointment, key).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -956,8 +934,7 @@ impl Workload for MultiServing {
 #[async_trait]
 impl WorkloadFeed for MultiServing {
     async fn watch_applied(&self) -> AppliedProgress {
-        let database = self.database.lock().await;
-        AppliedProgress::watch(&database)
+        self.handle.watch_applied().await
     }
 
     async fn changes_workload_root(
@@ -1014,8 +991,8 @@ impl AdapterReader for MultiServing {
                     } else {
                         match evidence {
                             AdapterReadEvidence::None => (None, None),
-                            Digest => (Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?), None),
-                            Exact => self.database.lock().await.write_view().adapter_cut_evidence(position).await?
+                            Digest => (Some(self.handle.kernel().lock().await.write_view().adapter_frame_digest(position).await?), None),
+                            Exact => self.handle.kernel().lock().await.write_view().adapter_cut_evidence(position).await?
                                 .map_or((None, None), |(digest, seal)| (Some(digest), Some(seal))),
                         }
                     };
@@ -1038,7 +1015,7 @@ impl AdapterReader for MultiServing {
 
     async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
         cancellation.run_until_cancelled(async {
-            let mut applied = self.database.lock().await.watch_applied();
+            let mut applied = self.handle.kernel().lock().await.watch_applied();
             loop {
                 applied.mark_seen();
                 if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
@@ -1051,7 +1028,7 @@ impl AdapterReader for MultiServing {
 #[async_trait]
 impl Adapter for MultiServing {
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterWriter> {
-        self.serve(async { self.database.lock().await.writes().adapter_writer().await }).await
+        self.serve(async { self.handle.kernel().lock().await.writes().adapter_writer().await }).await
     }
 
     async fn adapter_submit(
@@ -1059,19 +1036,19 @@ impl Adapter for MultiServing {
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
     ) -> Result<(crate::AdapterReceipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.serve(async {
-            let (receipt, seal) = cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit, exact, grant_expiry))
+            let (receipt, seal) = cancellation.run_until_cancelled(self.handle.write_pipeline().adapter_submit(epoch, principal, submit, exact, grant_expiry))
                 .await.ok_or_else(interrupted)??;
             Ok((receipt.into(), seal))
         }).await
     }
 
     async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_tx::adapter::AdapterHandoff> {
-        self.serve(async { self.database.lock().await.seat_lifecycle().adapter_handoff(from_epoch).await }).await
+        self.serve(async { self.handle.kernel().lock().await.seat_lifecycle().adapter_handoff(from_epoch).await }).await
     }
 
     async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         self.serve(async {
-            cancellation.run_until_cancelled(async { self.database.lock().await.write_view().tip_seal().await })
+            cancellation.run_until_cancelled(async { self.handle.kernel().lock().await.write_view().tip_seal().await })
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -1079,7 +1056,7 @@ impl Adapter for MultiServing {
     async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                let database = self.database.lock().await;
+                let database = self.handle.kernel().lock().await;
                 let view = database.write_view();
                 if let Some(seal) = view.exact_seal(position).await? { return Ok(Some(seal)); }
                 Ok(view.adapter_cut_evidence(position).await?.map(|(_, seal)| seal))
@@ -1088,21 +1065,21 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
-        self.database.lock().await.require_scope_in_pool(writer_epoch, pool).await
+        self.handle.kernel().lock().await.require_scope_in_pool(writer_epoch, pool).await
     }
 }
 
 #[async_trait]
 impl TimedStore for MultiServing {
     async fn admits_timed_append(&self) -> bool {
-        self.database.lock().await.write_view().supports_timed_store_append()
+        self.handle.kernel().lock().await.write_view().supports_timed_store_append()
     }
 
     async fn append_timed_store(
         &self, request: TimedStoreRequest, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
         self.serve(async {
-            cancellation.run_until_cancelled(request.append(&self.writes))
+            cancellation.run_until_cancelled(request.append(self.handle.write_pipeline()))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -1111,11 +1088,11 @@ impl TimedStore for MultiServing {
 #[async_trait]
 impl AdapterLifecycle for MultiServing {
     async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_types::applied_cut::Cut> {
-        self.serve(async { self.database.lock().await.forks().hold_feed(&name, after, until).await }).await
+        self.serve(async { self.handle.kernel().lock().await.forks().hold_feed(&name, after, until).await }).await
     }
 
     async fn erase_rows(&self, request: rtdb_types::adapter_erase::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter_erase::ErasedRows> {
-        self.serve(async { self.database.lock().await.erase_rows(request).await }).await
+        self.serve(async { self.handle.kernel().lock().await.erase_rows(request).await }).await
     }
 
 }
@@ -1129,7 +1106,7 @@ impl Lifecycle for MultiServing {
     async fn store_version_hold(
         &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
     ) -> Result<StoreVersionHoldReply> {
-        cancellation.run_until_cancelled(self.serve(self.writes.store_version_hold(reader, request)))
+        cancellation.run_until_cancelled(self.serve(self.handle.write_pipeline().store_version_hold(reader, request)))
             .await.ok_or_else(interrupted)?
     }
 
@@ -1138,14 +1115,14 @@ impl Lifecycle for MultiServing {
         memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
     ) -> Result<()> {
         cancellation.run_until_cancelled(self.serve(
-            self.writes.publish_store_purge_floor(since, keep_from, retention_micros, reads, Some(writer), memory),
+            self.handle.write_pipeline().publish_store_purge_floor(since, keep_from, retention_micros, reads, Some(writer), memory),
         )).await.ok_or_else(interrupted)?
     }
 
     async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<ReclaimedKeys> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.erasure_work().reclaim_keys().await
+                self.handle.kernel().lock().await.erasure_work().reclaim_keys().await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1161,7 +1138,7 @@ impl StoreSurface for MultiServing {
                 let head = self.head_for(at).await?;
                 require_unlabelled_store(&head.meta)?;
                 let selected = cut::resolve(&head, &self.storage, at).await?;
-                self.database.lock().await.store_retention().require_store_basis_retained(selected.basis)?;
+                self.handle.kernel().lock().await.store_retention().require_store_basis_retained(selected.basis)?;
                 crate::store_page(&head, &self.storage, selected, &read).await
             }).await.ok_or_else(interrupted)?
         }).await
@@ -1170,7 +1147,7 @@ impl StoreSurface for MultiServing {
     async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.writes.check_local_store_basis(basis, ranges, turn.map(StoreReadTurn::writer)).await
+                self.handle.write_pipeline().check_local_store_basis(basis, ranges, turn.map(StoreReadTurn::writer)).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1178,7 +1155,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.store_retention().enter_local_store_read(at).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
+                self.handle.kernel().lock().await.store_retention().enter_local_store_read(at).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1186,7 +1163,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.store_retention().enter_local_store_watch(after).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
+                self.handle.kernel().lock().await.store_retention().enter_local_store_watch(after).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1194,14 +1171,14 @@ impl StoreSurface for MultiServing {
     async fn enter_held_store_read(
         &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
+        cancellation.run_until_cancelled(self.serve(self.handle.write_pipeline().enter_held_store_read(at, retention_window, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?.map(StoreReadTurn::from_writer)
     }
 
     async fn enter_held_store_watch(
         &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
-        cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_watch(after, reader, hold, receiver)))
+        cancellation.run_until_cancelled(self.serve(self.handle.write_pipeline().enter_held_store_watch(after, reader, hold, receiver)))
             .await.ok_or_else(interrupted)?.map(StoreReadTurn::from_writer)
     }
 
@@ -1264,7 +1241,7 @@ impl Custody for MultiServing {
     async fn original_custody_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.writes().original_custody_receipt(key, basis).await
+                self.handle.kernel().lock().await.writes().original_custody_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1272,7 +1249,7 @@ impl Custody for MultiServing {
     async fn store_writer_handoff_receipt(&self, handoff: StoreWriterHandoff, cancellation: &CancellationToken) -> Result<rtdb_cell::store_writer::StoreWriterSettlement> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.writes().store_writer_handoff_receipt(handoff).await.map(Into::into)
+                self.handle.kernel().lock().await.writes().store_writer_handoff_receipt(handoff).await.map(Into::into)
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1280,7 +1257,7 @@ impl Custody for MultiServing {
     async fn original_writer_receipt(&self, key: &[u8], basis: Basis, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.writes().original_writer_receipt(key, basis).await
+                self.handle.kernel().lock().await.writes().original_writer_receipt(key, basis).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1293,7 +1270,7 @@ impl RowVisibility for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let deadline = self.runtime_now() + Duration::from_secs(30);
-                let mut applied = self.database.lock().await.watch_applied();
+                let mut applied = self.handle.kernel().lock().await.watch_applied();
                 loop {
                     applied.mark_seen();
                     let head = self.current_head().await?;
@@ -1331,7 +1308,7 @@ impl RowVisibility for MultiServing {
                               cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.writes().tx_status_scoped(key, scope.transaction_scope()).await
+                self.handle.kernel().lock().await.writes().tx_status_scoped(key, scope.transaction_scope()).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1374,23 +1351,13 @@ fn interrupted() -> Anomaly {
 }
 
 impl MultiServing {
-    /// Refuses unless this node's state covers every commit now: a writer whose segment a successor fenced, or a
-    /// reader that cannot reach the register's committed target, answers `NOT_HELD` rather than serve a stale state.
+    /// Refuses unless this node's state covers every commit now.
     pub async fn confirm_linearizable(&self) -> Result<()> {
-        self.writes.confirm_read().await.map(drop).map_err(not_held)
+        self.handle.confirm_linearizable().await
     }
 
-    /// The head covering every commit now.
     async fn linearizable_head(&self) -> Result<HeadState> {
-        self.confirmed_head().await.map_err(not_held)
-    }
-}
-
-fn not_held(error: Anomaly) -> Anomaly {
-    if error.is(AnomalyKind::NoWriter) {
-        Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "This node no longer holds the database")
-    } else {
-        error
+        self.handle.linearizable_head().await
     }
 }
 
@@ -1569,7 +1536,7 @@ mod tests {
         }), &cancellation)
             .await.unwrap().basis;
 
-        let stale = follower.database.lock().await.follower_head(&assigned.owner).unwrap().cut().basis;
+        let stale = follower.database().lock().await.follower_head(&assigned.owner).unwrap().cut().basis;
         assert_eq!(stale, first);
         let err = assigned.check_store_delivery(&delivery, std::slice::from_ref(&range), &cancellation).await.unwrap_err();
         assert_eq!(err.code, "rtdb.store/derivative-building");
@@ -1639,14 +1606,14 @@ mod tests {
     }
 
     async fn owes_closure(writer: &MultiServing) -> bool {
-        writer.database.lock().await.erasure().obligations().await.unwrap().obligations.iter()
+        writer.database().lock().await.erasure().obligations().await.unwrap().obligations.iter()
             .any(|obligation| obligation.reason == rtdb_store::directory::obligations::ObligationReason::Closure)
     }
 
     /// Runs the writer tick's scan until it answers that no step progressed.
     async fn scan_until_idle(writer: &MultiServing) -> usize {
         let mut steps = 0;
-        while writer.writes.scan_store_closure().await.unwrap() {
+        while writer.scan_store_closure().await.unwrap() {
             steps += 1;
             assert!(steps < 32, "a finite closure finishes");
         }
@@ -3376,7 +3343,7 @@ mod tests {
         assert_eq!(live.frame_digest, Some(*batch_digest));
         assert_eq!(live.exact_seal, original);
         {
-            let mut writer = driver.database.lock().await;
+            let mut writer = driver.database().lock().await;
             writer.flush_writer().flush().await.unwrap();
             writer.forks().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
         }
@@ -3386,7 +3353,7 @@ mod tests {
         let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
         let segment = log.head().await.unwrap().value.segment().unwrap();
         let cold = {
-            let mut writer = driver.database.lock().await;
+            let mut writer = driver.database().lock().await;
             let parked = writer.seat_lifecycle().park_cold().await.unwrap();
             writer.seat_lifecycle().seal_parked(parked).await.unwrap()
         };
@@ -3407,10 +3374,10 @@ mod tests {
         assert_eq!(read.exact_seal, original);
         assert_eq!(read.ranges[0].rows[0].1, AdapterValue::Bytes(Bytes::from_static(b"one")));
 
-        reopened.database.lock().await.forks().release_pin("original").await.unwrap();
+        reopened.database().lock().await.forks().release_pin("original").await.unwrap();
         clock.store(2_000, Ordering::SeqCst);
         reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), true, None, &cancel).await.unwrap();
-        reopened.database.lock().await.flush_writer().flush().await.unwrap();
+        reopened.database().lock().await.flush_writer().flush().await.unwrap();
         let refused = reopened.adapter_read(vec![range], Some(position), Exact, &cancel).await.err().unwrap();
         assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
     }
@@ -3481,14 +3448,14 @@ mod tests {
         assert_eq!(origins, vec![(b"k".to_vec(), crate::AdapterOrigin { database: None, position: second.basis.position() })],
             "the visible version's own write position");
 
-        driver.database.lock().await.forks().restore_to(first.system_time, None).await.unwrap();
+        driver.database().lock().await.forks().restore_to(first.system_time, None).await.unwrap();
         let restored = driver.adapter_changes(request(second.basis.position(), None), &cancel).await.unwrap();
         let AdapterChanges::Restored { cap, at, .. } = restored else { panic!("a cursor in the undone interval reads its marker: {restored:?}") };
         assert!(cap <= second.basis.position() && second.basis.position() < at, "{cap} {at}");
 
         clock.store(10_000, Ordering::SeqCst);
-        driver.database.lock().await.set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
-        driver.database.lock().await.forks().retained_root(None).await.unwrap();
+        driver.database().lock().await.set_history_window(std::time::Duration::from_micros(5)).await.unwrap();
+        driver.database().lock().await.forks().retained_root(None).await.unwrap();
         let expired = driver.adapter_changes(request(first.basis.position(), None), &cancel).await.unwrap();
         let AdapterChanges::Expired { floor, floor_time, last_restore } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
         assert!(floor > first.basis.position());

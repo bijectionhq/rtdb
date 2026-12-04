@@ -16,8 +16,8 @@
         "rust/crates/session/src/serving/multi.rs"
       ],
       "require": {
-        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(database: MultiDatabase, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let clock = database\\.runtime_clock\\(\\);\\s*let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let database = Arc::new\\(Mutex::new\\(database\\)\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*database,\\s*storage: buffers,",
-        "the serving shell uses the holder-confirmed head": "(?s)async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\s*\\}",
+        "the serving buffer pool comes from the same resident database": "(?s)pub fn new\\(database: MultiDatabase, memory: Arc<MemoryBudget>\\) -> Self \\{\\s*let clock = database\\.runtime_clock\\(\\);\\s*let buffers = database\\.buffers\\(\\);(?:(?!\\n    \\}).)*?let handle = DatabaseHandle::open\\(database\\);(?:(?!\\n    \\}).)*?Self \\{\\s*clock,\\s*database_id,\\s*tokens,\\s*features,\\s*handle,\\s*storage: buffers,",
+        "the serving shell uses the holder-confirmed head": "(?s)async fn linearizable_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.handle\\.linearizable_head\\(\\)\\.await\\s*\\}",
         "a mirrored head takes the confirmed path if the journal cannot agree through it": "(?s)async fn mirrored_head\\b(?:(?!\\n    \\}).)*?let live = self\\.quorum_head\\.run\\(.*?\\}\\)\\.await\\?;\\s*if !live\\.agrees_through\\(mirrored\\.committed_head\\)\\? \\|\\| !mirrored\\.ledgers_unchanged\\(\\)\\.await\\? \\{\\s*return Ok\\(None\\);\\s*\\}\\s*Ok\\(Some\\(mirrored\\.head\\)\\)",
         "the mirror applies read admission to the same head that it returns": "(?s)async fn mirror_admits\\b(?:(?!\\n    \\}).)*?let Some\\(reply\\) = self\\.mirrored_head\\(source\\.at\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*let admitted = self\\.admit_read\\(&reply, source\\)\\.await\\?;\\s*Ok\\(Some\\(\\(Arc::new\\(reply\\), admitted\\)\\)\\)",
         "read admission selects the cut and checks erasure on the same head": "async fn admit_read\\(&self, head: &HeadState, source: &QuerySource\\) -> Result<AdmittedRead> \\{\\s*let selected = cut::resolve\\(head, &self\\.storage, source\\.at\\)\\.await\\?;\\s*cut::require_erasures_masked\\(head, selected, &source\\.reads\\)\\.await\\?;\\s*Ok\\(AdmittedRead \\{ selected, custody_scan: CustodyScan::at\\(&head,",
@@ -27,6 +27,15 @@
       },
       "forbid": {
         "a retained plaintext snapshot cache": "\\bSnapshotCache\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/database_handle.rs"
+      ],
+      "require": {
+        "the placed handle uses the holder-confirmed head": "pub async fn linearizable_head\\(&self\\) -> Result<HeadState> \\{\\s*self\\.writes\\.confirmed_head\\(\\)\\.await\\.map_err\\(not_held\\)\\s*\\}",
+        "the placed handle watches the database applied head": "pub async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*let database = self\\.database\\.lock\\(\\)\\.await;\\s*AppliedProgress::watch\\(&database\\)"
       }
     },
     {
@@ -78,7 +87,7 @@
       "require": {
         "Flight finishes opening its first batch before constructing the response stream": "(?s)async fn v1_query\\b(?:(?!\\n    \\}).)*?let \\(opened, first\\) = self\\.open_first_batch\\(&call, request\\)\\.await(?:(?!\\n    \\}).)*?let stream: Output<FlightData> = Box::pin",
         "each first-batch attempt opens its own view and reads from that view": "(?s)async fn open_first_batch\\b(?:(?!\\n    \\}).)*?loop \\{\\s*let attempt = async \\{\\s*let mut opened = self\\.open_v1_query\\(call, request\\.clone\\(\\)\\)\\.await\\?;\\s*let first = opened\\.cursor\\.next_batch\\(\\)\\.await",
-        "each data batch takes the opened cursor grant before its Flight handoff": "(?s)for item in data \\{(?:(?!\\n                \\}).)*?let grant = cursor\\.delivery_grant\\(\\)\\.await\\.map\\(DeliveryGrant::from\\)\\.map_err\\(error::anomaly\\)\\?;\\s*service\\.check_target_delivery\\(&call, &target, page\\.basis,.*?\\)\\.await\\?;\\s*service\\.check_hold_deadline\\(scoped_hold_until\\)\\?;\\s*call\\.handoff\\(grant, cutoff\\)\\.map_err\\(error::map_status\\)\\?;\\s*yield item;",
+        "each data batch takes the opened cursor grant before its Flight handoff": "(?s)for item in data \\{(?:(?!\\n                \\}).)*?let grant = cursor\\.delivery_grant\\(\\)\\.await\\.map_err\\(error::anomaly\\)\\?;\\s*service\\.check_target_delivery\\(&call, &target, page\\.basis,.*?\\)\\.await\\?;\\s*service\\.check_hold_deadline\\(scoped_hold_until\\)\\?;\\s*call\\.handoff\\(grant, cutoff\\)\\.map_err\\(error::map_status\\)\\?;\\s*yield item;",
         "only a restartable error retries before the first batch and the retry count is bounded": "(?s)match attempt \\{\\s*Err\\(status\\) if error::restarts_read\\(&status,\\s*restarts_code\\) && restarted == READ_RESTARTS => \\{\\s*return Err\\(error::anomaly\\(restarts_exhausted\\(\\)\\)\\);\\s*\\}\\s*Err\\(status\\) if error::restarts_read\\(&status,\\s*restarts_code\\) => restarted \\+= 1,\\s*opened => return opened,"
       },
       "forbid": {
@@ -99,8 +108,8 @@
         "the Multi query role takes the captured view path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query\\(\\s*&self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,\\s*\\) -> Result<QueryView> \\{\\s*self\\.open_query_view\\(source, track, now, cancellation\\)\\.await",
         "the Multi query head role takes the admitted head path": "(?s)impl ServingDriver for MultiServing \\{(?:(?!\\n\\}).)*?async fn query_head\\(&self, at: At, now: Timestamp, cancellation: &CancellationToken\\) -> Result<QueryHead> \\{\\s*self\\.open_query_head\\(at, now, cancellation\\)\\.await",
         "the Multi writer submits the request through the routed writer": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn transact\\(\\s*&self,\\s*request: Transact,\\s*cancellation: &CancellationToken,\\s*\\) -> Result<Receipt> \\{\\s*self\\.transact_routed\\(request, None, cancellation\\)\\.await",
-        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.database\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await",
-        "the Multi workload watches the database applied head": "(?s)impl WorkloadFeed for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*let database = self\\.database\\.lock\\(\\)\\.await;\\s*AppliedProgress::watch\\(&database\\)"
+        "the Multi writer looks up the receipt on its database": "(?s)impl Writer for MultiServing \\{(?:(?!\\n\\}).)*?async fn tx_status\\(&self, key: &\\[u8\\], cancellation: &CancellationToken\\) -> Result<Receipt> \\{\\s*self\\.serve\\(async \\{\\s*cancellation\\.run_until_cancelled\\(async \\{\\s*self\\.handle\\.kernel\\(\\)\\.lock\\(\\)\\.await\\.writes\\(\\)\\.tx_status\\(key\\)\\.await",
+        "the Multi workload watches the database applied head": "(?s)impl WorkloadFeed for MultiServing \\{(?:(?!\\n\\}).)*?async fn watch_applied\\(&self\\) -> AppliedProgress \\{\\s*self\\.handle\\.watch_applied\\(\\)\\.await"
       }
     },
     {
