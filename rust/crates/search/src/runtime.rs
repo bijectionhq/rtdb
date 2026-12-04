@@ -993,9 +993,8 @@ impl SearchRuntime {
 
     /// Attempts to build a search file for optional scan acceleration, declining (`Ok(None)`)
     /// when the input rows are not in buildable order or the memory budget refuses the build.
-    pub(crate) async fn try_built(&self, database: &str, storage: &Arc<BufferPool>, trie: &rtdb_format::keys::TrieKey, data: &rtdb_storage::ObjectKey, columns: &[String],
-        analyzer: rtdb_text::Analyzer, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Option<TrieFile>> {
-        let build = SearchBuild { trie, data, columns, analyzer };
+    pub(crate) async fn try_built(&self, database: &str, storage: &Arc<BufferPool>, build: SearchBuild<'_>,
+        memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<Option<TrieFile>> {
         match self.built_inner(database, storage, build, memory, cancellation).await {
             Ok(file) => Ok(Some(file)),
             Err(crate::file::BuildError::InputOrder(_)) => Ok(None),

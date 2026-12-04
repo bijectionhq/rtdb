@@ -534,7 +534,8 @@ impl SearchAccelerator {
         }
         if unindexed > self.max_unindexed_bytes { return Ok(TrieFiles::Partial(Found { files, skipped })); }
         for (trie, data) in unbuilt {
-            match self.runtime.try_built(request.database, request.storage, &trie, &data, &definition.columns, definition.analyzer, request.memory, request.cancellation).await? {
+            let build = crate::runtime::SearchBuild { trie: &trie, data: &data, columns: &definition.columns, analyzer: definition.analyzer };
+            match self.runtime.try_built(request.database, request.storage, build, request.memory, request.cancellation).await? {
                 Some(file) => files.push(file),
                 None => return Ok(TrieFiles::Partial(Found { files, skipped })),
             }
