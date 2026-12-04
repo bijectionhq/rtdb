@@ -2545,7 +2545,7 @@ async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_an
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     assert_eq!(Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap(), crate::erasure_test::collection::DisposalProgress::Gone);
-    assert!(!crate::domain::lineage_manifest(cell.store.as_ref(), DATABASE).await.unwrap().children.contains(&CHILD), "the child has left the lineage");
+    assert!(!rtdb_crypt::lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().children.contains(&CHILD), "the child has left the lineage");
     assert!(cell.storage.disposed(CHILD).await.unwrap(), "the parent's registered pin still reads the child's tombstone");
 
     parent.erasure_work().reclaim_keys().await.unwrap();
@@ -3242,14 +3242,14 @@ async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it(
     let reclamation = Reclamation::over(&cell.storage);
     reclamation.release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
     let pending = Uuid::from_u128(42);
-    crate::domain::lineage::open_edge(store, DATABASE, pending, 0, None).await.unwrap();
+    rtdb_crypt::lineage::open_edge(store, DATABASE, pending, 0, None).await.unwrap();
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
     assert!(crate::domain::released(store, DATABASE).await.unwrap());
 
-    crate::domain::lineage::close_edge(store, DATABASE, pending).await.unwrap();
+    rtdb_crypt::lineage::close_edge(store, DATABASE, pending).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(!crate::domain::released(store, DATABASE).await.unwrap());
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), None);
@@ -3922,7 +3922,7 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     parent.writes().transact(&put(1, 1, "under the newest root")).await.unwrap();
     parent.flush_writer().flush().await.unwrap();
     let (at, root) = parent.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
+    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
     crate::domain::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
@@ -4096,10 +4096,10 @@ async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones
     let before = root_objects(&cell, DATABASE).await;
     assert!(before.len() >= 5, "one root object per flush");
     let (_, at, root) = before[0].clone();
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
+    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
     let (_, at, root) = before[1].clone();
     // An edge that pins no root of its own leads collection to the child, whose birth root names this one.
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
+    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
     Reclamation::over(&cell.storage).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
@@ -4135,7 +4135,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
     parent.writes().transact(&put(1, 1, "under the old root")).await.unwrap();
     parent.flush_writer().flush().await.unwrap();
     let (old, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
-    crate::domain::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
+    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     for key in 2..=6 {
         publish_root(&mut parent, key).await;
@@ -4291,13 +4291,13 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
 async fn a_fork_past_the_fanout_is_refused_and_leaves_the_child_unrecorded() {
     let cell = Cell::new();
     let store = cell.store.as_ref();
-    for n in 0..crate::domain::MAX_FORK_FANOUT as u128 {
-        crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n), crate::domain::Birth::Fork { at: 0, as_of: None }).await.unwrap();
+    for n in 0..rtdb_crypt::lineage::MAX_FORK_FANOUT as u128 {
+        rtdb_crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n), rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.unwrap();
     }
     let extra = Uuid::from_u128(0x2_0000);
-    assert!(crate::domain::record_child(store, DATABASE, extra, crate::domain::Birth::Fork { at: 0, as_of: None }).await.is_err());
-    crate::domain::record_child(store, SIBLING, extra, crate::domain::Birth::Fork { at: 0, as_of: None }).await.expect("the refused child was left with no parent");
-    crate::domain::record_child(store, DATABASE, Uuid::from_u128(0x1_0000), crate::domain::Birth::Fork { at: 0, as_of: None }).await
+    assert!(rtdb_crypt::lineage::record_child(store, DATABASE, extra, rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.is_err());
+    rtdb_crypt::lineage::record_child(store, SIBLING, extra, rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.expect("the refused child was left with no parent");
+    rtdb_crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000), rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await
         .expect("a recorded child's retry is not a new child");
 }
 

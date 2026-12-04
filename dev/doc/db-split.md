@@ -50,7 +50,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/erasure/plan.rs` | `rtdb-erasure` | Passive erase plan and disposal-time predicate resolution. |
 | `domain/erasure/swap.rs` | `rtdb-erasure` | Passive successor records and publication swaps. |
 | `domain/jobs.rs` | `rtdb-writer` | Passive job roots, compact and rewrite planning, and worker calls. |
-| `domain/lineage.rs` | `rtdb-writer` | Passive birth, fork edge, lineage manifest, fan-out and declared loss chain. |
+| `domain/lineage.rs` | `rtdb-crypt::lineage` | Passive birth, fork edge, lineage manifest, fan-out and declared loss chain. |
 | `domain/lineage_secrets.rs` | `rtdb-crypt::lineage_secrets`, `rtdb-writer` | Passive birth-record lookup and key-home access move into keys. The destruction guard checks the writer ledger evidence before asking the key home to revoke. |
 | `domain/receipt_seals.rs` | `rtdb-writer` | Passive kept receipt seals and expiry. |
 | `domain/retirements.rs` | `rtdb-storage::retirements` | Passive retirement records written by the writer and read by collection. |

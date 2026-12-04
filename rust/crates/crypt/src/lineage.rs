@@ -20,6 +20,10 @@ use rtdb_types::kernel::MAX_FORK_DEPTH;
 
 use rtdb_storage::versioned::{Versioned, framed, unframed};
 
+/// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
+/// successor that never wakes beside the one a later declaration made.
+pub type LossLinks = BTreeSet<(Uuid, Uuid)>;
+
 /// The most fork children one database may have: a fork past it is refused, so with
 /// [`MAX_FORK_DEPTH`](rtdb_types::kernel::MAX_FORK_DEPTH) it bounds the
 /// lineage a collection pass reads. A pass that finds more refuses, and deletes nothing.
@@ -99,11 +103,11 @@ fn encode(lineage: &Lineage) -> Result<bytes::Bytes> {
 
 /// The key `parent`'s manifest names its fork edge to `child` by, the one form every edge is opened, rooted and closed
 /// under.
-pub(crate) fn edge_key(child: Uuid) -> String { child.simple().to_string() }
+pub fn edge_key(child: Uuid) -> String { child.simple().to_string() }
 
 /// Opens the edge from `parent` to `child`, pinning `newest`, the parent's newest root; a repeat keeps the first
 /// opening and its roots.
-pub(crate) async fn open_edge(
+pub async fn open_edge(
     store: &dyn ObjectStore, parent: Uuid, child: Uuid, now: i64, newest: Option<(u64, [u8; 32])>,
 ) -> Result<()> {
     let child = edge_key(child);
@@ -116,7 +120,7 @@ pub(crate) async fn open_edge(
 
 /// Records on the open edge to `child` the root its fork read. A retry that reads a newer root adds it, since an intent
 /// may already name the earlier one.
-pub(crate) async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32]) -> Result<()> {
+pub async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32]) -> Result<()> {
     let child = edge_key(child);
     let mut missing = false;
     edit(store, parent, |lineage| {
@@ -133,7 +137,7 @@ pub(crate) async fn root_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid
 
 /// Closes the edge from `parent` to `child`, once the child's own pin or its abort has settled the fork. A child that
 /// was born stays one of `parent`'s children.
-pub(crate) async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
+pub async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: Uuid) -> Result<()> {
     let child = edge_key(child);
     edit(store, parent, |lineage| lineage.edges.remove(&child).is_some()).await
 }
@@ -142,7 +146,7 @@ pub(crate) async fn close_edge(store: &dyn ObjectStore, parent: Uuid, child: Uui
 /// written: from then on a pass over `parent`'s lineage finds the child whether or not an edge or a pin still names it.
 /// Refuses a child already recorded under another parent or birth, and a child past [`MAX_FORK_FANOUT`], which bounds
 /// what a collection pass over the lineage reads.
-pub(crate) async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
+pub async fn record_child(store: &dyn ObjectStore, parent: Uuid, child: Uuid, birth: Birth) -> Result<()> {
     let born = Parent { database: parent, birth };
     let mut other = false;
     edit(store, child, |lineage| match lineage.born_of {
@@ -210,7 +214,7 @@ pub async fn lineage(store: &dyn ObjectStore, database: Uuid) -> Result<Lineage>
     decode(manifest(database).read(store).await?.bytes.as_ref())
 }
 
-pub(super) async fn exists(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
+pub async fn exists(store: &dyn ObjectStore, database: Uuid) -> Result<bool> {
     Ok(manifest(database).read(store).await?.bytes.is_some())
 }
 
@@ -242,7 +246,7 @@ pub async fn tree(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<(Uuid, 
 }
 
 /// Every descendant of `database`, ended ones included, read through the manifests' links; bounded as [`tree`] is.
-pub(crate) async fn descendants(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Uuid>> {
+pub async fn descendants(store: &dyn ObjectStore, database: Uuid) -> Result<Vec<Uuid>> {
     let (mut seen, mut found) = (BTreeSet::new(), Vec::new());
     let mut next: Vec<(Uuid, u32)> = lineage(store, database).await?.children.iter().map(|child| (*child, 1)).collect();
     while let Some((member, depth)) = next.pop() {
@@ -258,8 +262,31 @@ pub(crate) async fn descendants(store: &dyn ObjectStore, database: Uuid) -> Resu
 }
 
 /// The open edges of `parent`.
+/// The declared losses along a lineage: for each of `seeds`, and each successor found transitively, the fork children
+/// its lineage manifest lists whose own manifest records them born of it as `DeclaredLoss`. Both manifests are written
+/// before the successor exists and both name it, so no other object can place a database in a lineage through a loss,
+/// and both stay for as long as the successor does.
+/// A loss's successor is a fork of the lost database id, so the predecessor of any database in a chain is already one
+/// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
+pub async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
+    let mut links = LossLinks::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pending: Vec<Uuid> = seeds.into_iter().collect();
+    while let Some(from) = pending.pop() {
+        if !seen.insert(from) { continue; }
+        let lost = Parent { database: from, birth: Birth::DeclaredLoss };
+        for child in lineage(store, from).await?.children {
+            if lineage(store, child).await?.born_of == Some(lost) {
+                links.insert((from, child));
+                pending.push(child);
+            }
+        }
+    }
+    Ok(links)
+}
+
 #[cfg(test)]
-pub(crate) async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
+pub async fn edges(store: &dyn ObjectStore, parent: Uuid) -> Result<ForkEdges> {
     Ok(lineage(store, parent).await?.edges)
 }
 
@@ -272,7 +299,7 @@ pub async fn remove(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
 /// The lineage chain of `database` whose fold records `ancestors`: the ancestors nearest first, each followed by the
 /// lost database ids whose declared successor it is and by the successors of any it lost, transitively, so that a
 /// declared loss's successor and the forks taken of the lost database before the loss read each other's erases.
-pub fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super::LossLinks) -> Vec<Uuid> {
+pub fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &LossLinks) -> Vec<Uuid> {
     let mut chain: Vec<Uuid> = Vec::new();
     let mut pending: Vec<Uuid> = std::iter::once(database).chain(ancestors).collect();
     pending.reverse();

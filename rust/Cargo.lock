@@ -5111,6 +5111,7 @@ dependencies = [
  "logkeeper-testkit",
  "parking_lot",
  "rtdb-affinity",
+ "rtdb-crypt",
  "rtdb-directory",
  "rtdb-identity",
  "rtdb-index",

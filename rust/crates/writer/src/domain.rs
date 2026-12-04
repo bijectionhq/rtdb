@@ -19,6 +19,7 @@ use rtdb_log::db_log::DbLog;
 
 use crate::{MultiDatabase, MultiOptions};
 use rtdb_index::catalog::roots::FollowedSuccessors;
+use rtdb_crypt::lineage::{self, LossLinks};
 use rtdb_crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
 use rtdb_index::catalog::Successors;
 
@@ -27,17 +28,12 @@ mod dispatch;
 pub mod erase_ledger;
 pub mod erase_predicate;
 mod jobs;
-pub mod lineage;
 pub mod root_registry;
 pub mod receipt_seals;
 pub mod tags;
 pub(crate) use tags::WriterUploadTag;
 use rtdb_storage::versioned;
 
-pub use lineage::{ChildBirth, MAX_FORK_FANOUT, child_birth};
-pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
-#[cfg(test)]
-pub(crate) use lineage::{edge_key, edges as fork_edges};
 pub(crate) use root_registry::{RegisteredPin, has_registered_root, register_roots, registered_root};
 pub use root_registry::{named_roots, registered_epoch};
 #[cfg(test)]
@@ -399,7 +395,7 @@ impl DomainStorage {
     /// The declared losses a lineage seeded with `seeds` crosses, by [`loss_links`].
     #[cfg(test)]
     pub(crate) async fn loss_links(&self, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
-        loss_links(self.store.as_ref(), seeds).await
+        lineage::loss_links(self.store.as_ref(), seeds).await
     }
 
     /// A declared-loss successor can wake only once the checked `End` of the database it succeeds
@@ -469,33 +465,6 @@ impl DomainStorage {
     pub(crate) fn followed_successors(&self, store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid) -> Arc<dyn FollowedSuccessors> {
         self.collection.followed_successors(store, units, database)
     }
-}
-
-/// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
-/// successor that never wakes beside the one a later declaration made.
-pub type LossLinks = std::collections::BTreeSet<(Uuid, Uuid)>;
-
-/// The declared losses along a lineage: for each of `seeds`, and each successor found transitively, the fork children
-/// its lineage manifest lists whose own manifest records them born of it as `DeclaredLoss`. Both manifests are written
-/// before the successor exists and both name it, so no other object can place a database in a lineage through a loss,
-/// and both stay for as long as the successor does.
-/// A loss's successor is a fork of the lost database id, so the predecessor of any database in a chain is already one
-/// of the chain's ancestors: seeding with a database and its ancestors finds every loss its chain crosses.
-pub async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator<Item = Uuid>) -> Result<LossLinks> {
-    let mut links = LossLinks::new();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut pending: Vec<Uuid> = seeds.into_iter().collect();
-    while let Some(from) = pending.pop() {
-        if !seen.insert(from) { continue; }
-        let lost = lineage::Parent { database: from, birth: lineage::Birth::DeclaredLoss };
-        for child in lineage::lineage(store, from).await?.children {
-            if lineage::lineage(store, child).await?.born_of == Some(lost) {
-                links.insert((from, child));
-                pending.push(child);
-            }
-        }
-    }
-    Ok(links)
 }
 
 #[derive(Debug)]

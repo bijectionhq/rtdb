@@ -244,6 +244,7 @@ mod tests;
 
 pub mod source_credentials;
 pub mod lineage_secrets;
+pub mod lineage;
 
 #[cfg(test)]
 extern crate self as rtdb_crypt;

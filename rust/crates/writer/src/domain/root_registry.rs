@@ -91,7 +91,7 @@ pub async fn registered_epoch(store: &dyn ObjectStore, db_id: Uuid) -> Result<u6
 /// Every root `db_id`'s registry names, registered or pinned, and every root its open fork edges pin for a child not
 /// yet born; read only.
 pub async fn named_roots(store: &dyn ObjectStore, db_id: Uuid) -> Result<Vec<ObjectRef>> {
-    let mut named: BTreeSet<(u64, [u8; 32])> = super::lineage::lineage(store, db_id).await?.edges.values()
+    let mut named: BTreeSet<(u64, [u8; 32])> = rtdb_crypt::lineage::lineage(store, db_id).await?.edges.values()
         .flat_map(|edge| edge.pinned().copied()).collect();
     if let Some(registry) = read_registry(store, db_id).await? {
         named.extend(registry.walked().copied());

@@ -136,8 +136,8 @@ impl LineageSuccessors {
     async fn lineage(&self) -> Result<&[[u8; 16]]> {
         self.lineage.get_or_try_init(|| async {
             let seeds = std::iter::once(self.database).chain(self.ancestors.iter().copied());
-            let lost = crate::erasure_writer::domain::loss_links(self.store.as_ref(), seeds).await?;
-            let chain = crate::erasure_writer::domain::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
+            let lost = rtdb_crypt::lineage::loss_links(self.store.as_ref(), seeds).await?;
+            let chain = rtdb_crypt::lineage::through_losses(self.database, self.ancestors.clone(), &lost);
             Ok::<_, Anomaly>(std::iter::once(self.database).chain(chain).map(|db| *db.as_bytes()).collect())
         }).await.map(Vec::as_slice)
     }
@@ -563,7 +563,7 @@ impl Collector {
         let marking = self.storage.units().sealing(Arc::clone(&marks),
             crate::erasure_writer::domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
-        let lost = crate::erasure_writer::domain::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
+        let lost = rtdb_crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);
         let (mut failed, mut unfinished): (Vec<(u64, Timestamp)>, Vec<(u64, Timestamp)>) = (Vec::new(), Vec::new());
         let mut incidents = Vec::new();

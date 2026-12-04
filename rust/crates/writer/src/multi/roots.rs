@@ -64,10 +64,10 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
     };
     record_birth(store, child, &root).await?;
     match (root.lost(), &root) {
-        (Some(lost), _) => crate::domain::record_child(store, lost, child, crate::domain::Birth::DeclaredLoss).await?,
+        (Some(lost), _) => rtdb_crypt::lineage::record_child(store, lost, child, rtdb_crypt::lineage::Birth::DeclaredLoss).await?,
         (None, ColdRoot::Fork(fork)) => {
-            let birth = crate::domain::Birth::Fork { at: fork.at, as_of: fork.as_of().map(|time| time.0) };
-            crate::domain::record_child(store, fork.parent, child, birth).await?
+            let birth = rtdb_crypt::lineage::Birth::Fork { at: fork.at, as_of: fork.as_of().map(|time| time.0) };
+            rtdb_crypt::lineage::record_child(store, fork.parent, child, birth).await?
         }
         (None, _) => {}
     }
@@ -86,8 +86,8 @@ pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, s
     let cold = match (birth.decode()?, &birth.basis) {
         (ColdRoot::Empty { window, .. }, RootBasis::Empty) => ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost) }, RootBasis::Empty)?,
         (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
-            crate::domain::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
-            crate::domain::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
+            rtdb_crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
+            rtdb_crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),

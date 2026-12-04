@@ -92,7 +92,7 @@ entity ForkEdge {
     -- The parent's log holds each root the fork reads, by a hold that never lapses, and closing the edge releases it.
     -- Closed once the child's pin or its abort settles the fork; a disposal sweeps its parent's manifest.
     -- A `fork_edge` timer naming the parent is armed before the edge opens and cleared when the fork closes it; past the bind bound it closes an edge the fork left open, whose child is absent, ended, or bound with only the close failed, waking the parent when the hold needs its writer.
-    -- See: writer/src/domain/lineage.rs, writer/src/multi/fork.rs (fork_root), cell/src/timers.rs (ForkEdge)
+    -- See: crypt/src/lineage.rs, writer/src/multi/fork.rs (fork_root), cell/src/timers.rs (ForkEdge)
     parent: Bytes
     child: String
     newest: RootRef?
@@ -121,7 +121,7 @@ entity LineageManifest {
     -- That pair of manifests, both written before the successor exists, both naming it, and both kept while it exists, is the only loss link storage reads; erasure, compaction's erase scope and reads take their loss chains from it, and no `lost/` object exists.
     -- A database holds at most `MAX_FORK_FANOUT` (256) children: recording one more is refused by the compare-and-swap that would add it, and the child's side is withdrawn.
     -- A disposed database's manifest stays while it has a child; the last child's disposal removes it.
-    -- See: writer/src/domain/lineage.rs, writer/src/multi/roots.rs (put_birth_root)
+    -- See: crypt/src/lineage.rs, writer/src/multi/roots.rs (put_birth_root)
     database: Bytes
     parent: Bytes?
     born_as: ForkBirth?

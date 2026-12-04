@@ -37,9 +37,9 @@ use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
-use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones, lineage};
+use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones};
 use rtdb_storage::versioned::delete_missing_ok;
-use rtdb_crypt::lineage_secrets;
+use rtdb_crypt::{lineage, lineage_secrets};
 use rtdb_index::catalog::roots::FollowedSuccessors;
 use crate::erasure_writer::domain::{loss_released, released};
 
@@ -219,7 +219,7 @@ impl<'a> Reclamation<'a> {
     /// Whether every member of `db_id`'s lineage tree is disposed, so that its disposal may be the family's last.
     async fn ends_its_family(&self, db_id: Uuid) -> Result<bool> {
         let store = self.storage.store().as_ref();
-        for (member, _) in crate::erasure_writer::domain::lineage::tree(store, db_id).await? {
+        for (member, _) in rtdb_crypt::lineage::tree(store, db_id).await? {
             if !crate::erasure_writer::domain::disposed(store, member).await? { return Ok(false); }
         }
         Ok(true)
@@ -816,7 +816,7 @@ impl Reclamation<'_> {
             if disposal(store, live).await? == Disposal::Undisposed && !released(store, live).await? {
                 collected.deleted += self.collect_retired(live).await?.deleted;
             }
-            ancestor = crate::erasure_writer::domain::lineage::lineage(store, live).await?.parent();
+            ancestor = rtdb_crypt::lineage::lineage(store, live).await?.parent();
         }
         Ok((collected, progress))
     }
@@ -923,8 +923,8 @@ impl Reclamation<'_> {
 
     /// The database `db` succeeds as its declared-loss successor, as `db`'s lineage manifest records its birth.
     pub async fn lost_predecessor(&self, db: Uuid) -> Result<Option<Uuid>> {
-        Ok(crate::erasure_writer::domain::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
-            .filter(|parent| parent.birth == crate::erasure_writer::domain::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
+        Ok(rtdb_crypt::lineage::lineage(self.storage.store().as_ref(), db).await?.born_of
+            .filter(|parent| parent.birth == rtdb_crypt::lineage::Birth::DeclaredLoss).map(|parent| parent.database))
     }
 
     fn next_disposal_pass(&self) -> Timestamp {
@@ -960,7 +960,7 @@ impl Reclamation<'_> {
         ];
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.
-        let lineage = crate::erasure_writer::domain::lineage::lineage(store, db_id).await?;
+        let lineage = rtdb_crypt::lineage::lineage(store, db_id).await?;
         let ledger_kept = !lineage.children.is_empty() || !lineage.edges.is_empty();
         if !ledger_kept {
             prefixes.extend(super::erase_progress::prefixes(self.storage.domain_name(), db_id));
@@ -1136,7 +1136,7 @@ impl Reclamation<'_> {
     /// nothing and starts no pass; a count that keeps growing names a database whose collection events are not firing.
     pub async fn audit(&self, db: Uuid) -> Result<Audit> {
         let store = self.storage.store().as_ref();
-        let tree = crate::erasure_writer::domain::lineage::tree(store, db).await?;
+        let tree = rtdb_crypt::lineage::tree(store, db).await?;
         let mut audit = Audit { members: tree.iter().map(|(member, _)| *member).collect(), ..Audit::default() };
         for (member, _) in &tree {
             let retirements = retirements::pending(store, *member).await?.len();

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/domain/lineage.rs"
+        "rust/crates/crypt/src/lineage.rs"
       ],
       "require": {
         "the child’s manifest precedes its listing in the parent’s manifest": "edit\\(store,\\s+child,\\s+\\|lineage\\|\\s+match\\s+lineage\\.born_of\\s+\\{\\s+Some\\(recorded\\)\\s+if\\s+recorded\\s+==\\s+born\\s+=>\\s+false,\\s+Some\\(_\\)\\s+=>\\s+\\{\\s+other\\s+=\\s+true;\\s+false\\s+\\}\\s+None\\s+=>\\s+\\{\\s+lineage\\.born_of\\s+=\\s+Some\\(born\\);\\s+true\\s+\\}\\s+\\}\\)\\.await\\?;[\\s\\S]*?edit\\(store,\\s+parent,\\s+\\|lineage\\|\\s+\\{\\s+full\\s+=\\s+!lineage\\.children\\.contains\\(\\&child\\)\\s+\\&\\&\\s+lineage\\.children\\.len\\(\\)\\s+>=\\s+MAX_FORK_FANOUT;\\s+!full\\s+\\&\\&\\s+lineage\\.children\\.insert\\(child\\)\\s+\\}\\)\\.await\\?;",
@@ -14,7 +14,7 @@
         "rust/crates/writer/src/multi/roots.rs"
       ],
       "require": {
-        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+birth\\s+=\\s+crate::domain::Birth::Fork\\s+\\{\\s+at:\\s+fork\\.at,\\s+as_of:\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\s+\\};\\s+crate::domain::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
+        "the manifest records the birth cut before publishing the birth root": "\\(None,\\s+ColdRoot::Fork\\(fork\\)\\)\\s+=>\\s+\\{\\s+let\\s+birth\\s+=\\s+rtdb_crypt::lineage::Birth::Fork\\s+\\{\\s+at:\\s+fork\\.at,\\s+as_of:\\s+fork\\.as_of\\(\\)\\.map\\(\\|time\\|\\s+time\\.0\\)\\s+\\};\\s+rtdb_crypt::lineage::record_child\\(store,\\s+fork\\.parent,\\s+child,\\s+birth\\)\\.await\\?\\s+\\}\\s+\\(None,\\s+_\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;"
       }
     },
     {
