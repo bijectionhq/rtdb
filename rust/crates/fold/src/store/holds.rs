@@ -1,47 +1,10 @@
 use rtdb_types::store_watch_drain::Proof as WatchDrainProof;
 use rtdb_format::db_log::{OrderedStoreHold, StoreHoldChange};
 use crate::meta::{FoldMeta, FoldMetaEffect, StoreHeld};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis, store::hold::StoreVersionHoldKey};
 
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_READER_HOLDS: usize = 32;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StoreVersionHoldKey {
-    pub basis: Basis,
-    pub id: [u8; 16],
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StoreVersionHold {
-    pub key: StoreVersionHoldKey,
-    pub expires_at: Timestamp,
-    pub change_history: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub enum StoreVersionHoldRequest {
-    Retain { basis: Basis, expires_at: Timestamp, change_history: bool },
-    Reopen(StoreVersionHoldKey),
-    Release(StoreVersionHoldKey),
-    DrainWatch { key: StoreVersionHoldKey, proof: WatchDrainProof },
-}
-
-impl StoreVersionHoldRequest {
-    pub fn basis(self) -> Basis {
-        match self {
-            Self::Retain { basis, .. } => basis,
-            Self::Reopen(key) | Self::Release(key) | Self::DrainWatch { key, .. } => key.basis,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StoreVersionHoldReply {
-    Held(StoreVersionHold),
-    Released(StoreVersionHoldKey),
-    WatchDrained { key: StoreVersionHoldKey, receiver: [u8; 16] },
-}
 
 /// Passive: a view of the Store holds folded into the head's fold metadata, which a root carries, so that a database
 /// opened from a root holds every hold admitted before it.

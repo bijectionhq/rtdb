@@ -1,4 +1,4 @@
-use rtdb_fold::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};

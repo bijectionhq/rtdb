@@ -1,5 +1,5 @@
 use crate::cut::QuerySource;
-use rtdb_fold::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;

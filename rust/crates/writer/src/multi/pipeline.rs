@@ -1,4 +1,4 @@
-use rtdb_fold::store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
+use rtdb_types::store::hold::{StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_log::no_writer;
 use std::{
     collections::{BTreeSet, VecDeque},

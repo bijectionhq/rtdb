@@ -1517,7 +1517,7 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
 #[tokio::test]
 async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_version_from_the_root() {
     use crate::multi::store_hold::StoreReadPoint;
-    use rtdb_fold::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
+    use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
     use rtdb_format::db_log::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();
@@ -1546,7 +1546,7 @@ async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_ver
 #[tokio::test]
 async fn a_held_watch_opens_below_a_dropped_segment_across_a_park_and_a_wake() {
     use crate::multi::store_hold::StoreReadPoint;
-    use rtdb_fold::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
+    use rtdb_types::store::hold::{StoreVersionHoldReply, StoreVersionHoldRequest};
     use rtdb_format::db_log::StoreWatchReceiver;
     let cell = Cell::new();
     let log = Mem::new();

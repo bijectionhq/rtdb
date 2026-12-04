@@ -1445,3 +1445,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types): own Store read ranges and pages` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib store_read_cursor_bounds_exclude_the_last_key`, `cargo test --locked -p rtdb-flight-sql --lib read_batch_tests`, and the retired_store_range Verus area.
 
 - `refactor(session): own Store change pages and closure checks` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib a_split_store_change_page` and `cargo test --locked -p rtdb-session --lib the_store_feeds_report_a_restore`.
+
+- `refactor(types): own Store version hold requests and replies` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib store_drain_request_reports_its_held_basis` and `cargo check --locked -p rtdb-flight-sql -p rtdb-writer --all-features --tests`.
