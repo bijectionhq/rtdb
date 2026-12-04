@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_index::catalog::roots::{Catalogs, ForkPin};
-use rtdb_log::db_log::Entry;
+use rtdb_log::db_log::{Entry, Retained};
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::store_hold::StoreHolds;
@@ -127,14 +127,6 @@ impl PendingCut {
     pub(crate) fn through(&self) -> u64 { self.at - 1 }
 }
 
-
-/// A decoded retained record, held only while open chooses its root.
-struct Decoded {
-    at: Lsn,
-    entry: Entry<Record>,
-    charge: u64,
-    digest: [u8; 32],
-}
 
 impl Committed {
     /// Folds a Store hold change into the head's fold metadata, where a root carries it.
@@ -417,46 +409,9 @@ impl Committed {
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
     async fn open(db_log: &DbLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
-        let mut from = Lsn(1);
-        let mut floor = None;
-        let mut decoded: Vec<Decoded> = Vec::new();
-        while decoded.last().map_or(from <= end, |last| last.at < end) {
-            let page = match db_log.read(from).await {
-                Ok(page) => page,
-                Err(DbLogError::Trimmed { base: trimmed }) if decoded.is_empty() => {
-                    from = trimmed;
-                    continue;
-                }
-                // A trim during the read moved the floor past records already decoded.
-                Err(DbLogError::Trimmed { .. }) => return Box::pin(Self::open(db_log, catalogs, receipt_retention, end)).await,
-                Err(error) => return Err(ReplayError::failed(db_log_error(error), None)),
-            };
-            if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
-                return Err(ReplayError::failed(invalid("The log page has invalid bounds"), None));
-            }
-            floor.get_or_insert(page.floor);
-            if page.records.is_empty() {
-                if page.head < end {
-                    return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), None));
-                }
-                break;
-            }
-            for (lsn, bytes) in page.records.into_iter().take_while(|(lsn, _)| *lsn <= end) {
-                let expected = decoded.last().map_or(Some(page.floor.max(from).0), |last| replay_order::following(last.at.0));
-                if expected != Some(lsn.0) {
-                    return Err(ReplayError::failed(invalid("The log page does not supply the next record"), None));
-                }
-                let (entry, charge) = db_log.decode_charged(lsn, &bytes)
-                    .map_err(|error| ReplayError::failed(error, None))?;
-                decoded.push(Decoded { at: lsn, entry, charge, digest: Sha256::digest(&bytes).into() });
-            }
-            from = match decoded.last() {
-                Some(last) => next(last.at).map_err(|error| ReplayError::failed(error, None))?,
-                None => break,
-            };
-        }
-        let floor = floor.unwrap_or(from);
-        let root = decoded.iter().rev().find_map(|decoded| match &decoded.entry.record {
+        let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| db_log.decode_charged(lsn, bytes)).await
+            .map_err(|error| ReplayError::failed(error, None))?;
+        let root = decoded.iter().rev().find_map(|decoded| match &decoded.entry.0.record {
             Record::RootPublish(root_publish) => Some(RootPublished {
                 at: decoded.at,
                 root_publish: root_publish.clone(),
@@ -466,7 +421,7 @@ impl Committed {
         });
         // A fork child with no root of its own opens from the parent root its first record pins: its log starts right
         // after that root's position.
-        let forked = match decoded.first().map(|first| (first.at, &first.entry.record)) {
+        let forked = match decoded.first().map(|first| (first.at, &first.entry.0.record)) {
             Some((first, Record::Forked { parent, at, root, cap })) if first == floor && at.checked_add(1) == Some(first.0) => {
                 Some((*parent, ForkPin { at: *at, root: *root, cap: cap.map(Timestamp) }))
             }
@@ -476,7 +431,7 @@ impl Committed {
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
         if root.is_none() && forked.is_none() {
-            require_floor_before_writes(decoded.iter().map(|decoded| &decoded.entry.record))
+            require_floor_before_writes(decoded.iter().map(|decoded| &decoded.entry.0.record))
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
         let head = match (&root, forked) {
@@ -497,7 +452,7 @@ impl Committed {
             // The child's first cut writes its pages as a delta over the inherited catalog.
             state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
         }
-        for Decoded { at, entry, charge, digest } in decoded {
+        for Retained { at, entry: (entry, charge), digest } in decoded {
             state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
             state.apply(at, entry, charge).map_err(|error| ReplayError::failed(error, None))?;
             state.tail = Some(digest);

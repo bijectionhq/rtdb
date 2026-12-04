@@ -5869,6 +5869,7 @@ dependencies = [
  "logkeeper-testkit",
  "ring",
  "rtdb-base",
+ "sha2 0.10.9",
  "tokio",
  "uuid",
  "zstd",

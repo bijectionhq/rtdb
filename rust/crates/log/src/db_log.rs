@@ -69,6 +69,8 @@ const APPEND_RECORDS: usize = 4096;
 const APPEND_BYTES: usize = 4 * 1024 * 1024;
 mod record_frame;
 pub mod replay_order;
+mod retained;
+pub use retained::Retained;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
 
 pub fn retained_charge(payload_len: usize) -> u64 {

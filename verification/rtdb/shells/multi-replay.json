@@ -5,15 +5,23 @@
         "rust/crates/writer/src/replay.rs"
       ],
       "require": {
-        "open bounds each retained frame by the selected end before decoding it": "(?s)async fn open\\(db_log: &DbLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn\\)(?:(?!\\n    \\}).)*?for \\(lsn, bytes\\) in page\\.records\\.into_iter\\(\\)\\.take_while\\(\\|\\(lsn, _\\)\\| \\*lsn <= end\\) \\{\\s*let expected = [^\\n]+;\\s*if expected != Some\\(lsn\\.0\\) \\{\\s*return Err\\(ReplayError::failed\\(invalid\\(\"The log page does not supply the next record\"\\), None\\)\\);\\s*\\}\\s*let \\(entry, charge\\) = db_log\\.decode_charged\\(lsn, &bytes\\)",
         "a trimmed prefix needs a published root or a fork basis at its floor": "(?s)let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map.*?Record::RootPublish\\(root_publish\\).*?let forked = match decoded\\.first\\(\\).*?Record::Forked \\{.*?if first == floor(?: && [^\\n]*?)? =>.*?if root\\.is_none\\(\\) && forked\\.is_none\\(\\) && floor != Lsn\\(1\\) \\{\\s*return Err",
-        "replay refuses until the applied position reaches the selected end": "(?s)for Decoded \\{ at, entry, charge, digest \\} in decoded \\{.*?state\\.apply\\(at, entry, charge\\).*?if state\\.head < end \\{\\s*return Err",
+        "replay refuses until the applied position reaches the selected end": "(?s)for Retained \\{ at, entry: \\(entry, charge\\), digest \\} in decoded \\{.*?state\\.apply\\(at, entry, charge\\).*?if state\\.head < end \\{\\s*return Err",
         "resuming rechecks the applied record before extending the prefix": "match\\s+state\\.replayed\\(db_log,\\s+lsn,\\s+\\&bytes\\)\\.await\\s+\\{\\s+Ok\\(true\\)\\s+=>\\s+state\\.tail\\s+=\\s+Some\\(Sha256::digest\\(\\&bytes\\)\\.into\\(\\)\\),\\s+Ok\\(false\\)\\s+=>\\s+return\\s+Err\\(ReplayError::Regressed\\(log_record_regressed\\(at\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+return\\s+Err\\(ReplayError::failed\\(error,\\s+Some\\(state\\)\\)\\),\\s+\\}",
         "overlap identity matches the recorded digest or the same epoch and decoded record": "if\\s+let\\s+Some\\(tail\\)\\s+=\\s+self\\.tail\\s+\\{\\s+return\\s+Ok\\(<\\[u8;\\s+32\\]>::from\\(Sha256::digest\\(bytes\\)\\)\\s+==\\s+tail\\);\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*let\\s+entry\\s+=\\s+db_log\\.decode\\(lsn,\\s+bytes\\)\\?;\\s+Ok\\(entry\\.epoch\\s+==\\s+self\\.epoch\\s+\\&\\&\\s+self\\.records\\.last\\(\\)\\s+==\\s+Some\\(\\&entry\\.record\\)\\)",
-        "continued replay checks its next position before decoding": "if\\s+!replay_order::following\\(state\\.head\\.0\\)\\.is_some_and\\(\\|expected\\|\\s+\\{\\s+replay_order::admits_page_position\\(page\\.floor\\.0,\\s+page\\.head\\.0,\\s+end\\.0,\\s+expected,\\s+lsn\\.0\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::failed\\(invalid\\(\"The\\s+log\\s+page\\s+does\\s+not\\s+supply\\s+the\\s+next\\s+record\"\\),\\s+Some\\(state\\)\\)\\);\\s+\\}\\s+let\\s+\\(entry,\\s+charge\\)\\s+=\\s+match\\s+db_log\\.decode_charged\\(lsn,\\s+\\&bytes\\)\\s+\\{"
+        "continued replay checks its next position before decoding": "if\\s+!replay_order::following\\(state\\.head\\.0\\)\\.is_some_and\\(\\|expected\\|\\s+\\{\\s+replay_order::admits_page_position\\(page\\.floor\\.0,\\s+page\\.head\\.0,\\s+end\\.0,\\s+expected,\\s+lsn\\.0\\)\\s+\\}\\)\\s+\\{\\s+return\\s+Err\\(ReplayError::failed\\(invalid\\(\"The\\s+log\\s+page\\s+does\\s+not\\s+supply\\s+the\\s+next\\s+record\"\\),\\s+Some\\(state\\)\\)\\);\\s+\\}\\s+let\\s+\\(entry,\\s+charge\\)\\s+=\\s+match\\s+db_log\\.decode_charged\\(lsn,\\s+\\&bytes\\)\\s+\\{",
+        "open chooses a root only after reading the bounded retained frames": "let \\(floor, decoded\\) = db_log\\.read_retained\\(end, \\|lsn, bytes\\| db_log\\.decode_charged\\(lsn, bytes\\)\\)\\.await\\s*\\.map_err\\(\\|error\\| ReplayError::failed\\(error, None\\)\\)\\?;\\s*let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map"
       },
       "forbid": {
         "the retired branch index and whole-state checkpoint records": "\\b(?:BranchIndex|Record::Checkpoint|Record::RankedCatalog)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/db_log/retained.rs"
+      ],
+      "require": {
+        "open bounds each retained frame by the selected end before decoding it": "(?s)async fn read_retained<T>\\(&self, end: Lsn, decode:.*?for \\(lsn, bytes\\) in page\\.records\\.into_iter\\(\\)\\.take_while\\(\\|\\(lsn, _\\)\\| \\*lsn <= end\\) \\{\\s*let expected = [^\\n]+;\\s*if expected != Some\\(lsn\\.0\\) \\{\\s*return Err\\(invalid_page\\(\"The log page does not supply the next record\"\\)\\);\\s*\\}\\s*let entry = decode\\(lsn, &bytes\\)\\?;"
       }
     },
     {
