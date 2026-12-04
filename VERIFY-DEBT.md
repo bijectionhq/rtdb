@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(verify): follow the writer seal decoder in the erase shell` (codex-dead-zero): the static shell gate passed. No Cargo verification applies.
+
 - `test(index): compile the allocation page fixture with its tests` (codex-dead-zero): built: no. Run `cargo test --locked -p rtdb-index --lib allocated_pages`.
 
 - `refactor(crypt): bind key retirement to a grant type at open` (codex-cg-inversions): built: no. Run `cargo test --locked -p rtdb-crypt --doc`, `cargo test --locked -p rtdb-storage --lib ledger_key_destructor_requires_a_committed_grant_and_exact_provider_confirmation`, `cargo test --locked -p rtdb-node --lib prepare_leaves_request_unsealed_when_a_later_row_is_erased` and `cargo test --locked -p rtdb-flight-sql --test flight exact_replica_mid_stream_erasure_and_revocation_abort_delivery`.
