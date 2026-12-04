@@ -9,7 +9,7 @@ use arrow_schema::{DataType, Schema};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_format::transit::{self, TransitValue as T};
-use rtdb_index::{StagedWrite, TransactionBuffer, read::{Read, with_own_writes}};
+use rtdb_index::{StagedWrite, TransactionBuffer, read::Read};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value, kernel::Pos};
@@ -43,6 +43,8 @@ mod retry;
 mod retention;
 mod sql_argument_table;
 
+mod transaction_reads;
+use transaction_reads::TransactionReads;
 mod transaction_writes;
 use transaction_writes::TransactionWrites;
 mod writer_batch;
@@ -263,7 +265,7 @@ impl Resolving<'_> {
         tx.terms_time = terms_time;
         tx.attempt.clock_slot = slot.filter(|_| slot_time.is_ok());
         tx.decision = decision;
-        tx.trace_parent = span.as_ref().map(|span| span.context());
+        tx.reads.trace_parent = span.as_ref().map(|span| span.context());
         tx.attempt.placed = attempt;
         let replay = match &request.guard {
             Some(SourceGuard::Replay(replay)) => Some(replay),
@@ -497,9 +499,8 @@ impl Resolving<'_> {
 }
 
 struct OpenTransaction<'a> {
-    base: Read,
     writes: TransactionWrites<'a>,
-    options: &'a SubmitOptions, context: &'a ResolveContext, trace_parent: Option<rtdb_observe::SpanContext>,
+    reads: TransactionReads<'a>,
     attempt: footprint::Attempt,
     decision: Option<rtdb_tx::DecisionObservation>,
     terms_time: Timestamp,
@@ -525,7 +526,7 @@ impl WriteTransaction for OpenTransaction<'_> {
     }
 
     async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<Box<dyn WriteQueryCursor>> {
-        let cursor = OpenTransaction::open_query(self, sql, arguments).await?;
+        let cursor = self.reads.open_query(&self.writes, self.decision_time(), sql, arguments).await?;
         Ok(Box::new(TransactionQueryCursor(cursor)))
     }
 }
@@ -547,7 +548,7 @@ impl<'a> OpenTransaction<'a> {
 
     fn with_buffer(base: Read, buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
-        Self { base, writes: TransactionWrites::new(buffer, context), options, context, trace_parent: None, attempt: Default::default(), decision: None, terms_time, plans: None }
+        Self { writes: TransactionWrites::new(buffer, context), reads: TransactionReads::new(base, options, context), attempt: Default::default(), decision: None, terms_time, plans: None }
     }
 
     fn decision_time(&self) -> Timestamp {
@@ -562,20 +563,13 @@ impl<'a> OpenTransaction<'a> {
         mut self, result: TransactionResult, input: ResolvedInput, log_time: Timestamp,
         clock: retention::RetentionClock,
     ) -> Result<ResolvedTx> {
-        let options = self.options;
+        let options = self.reads.options;
         self.write_result(&result, options.user_metadata.as_ref(), Some(input.position()), Some(log_time), clock.time)?;
         if let ResolvedInput::Placed(attempt) = input {
             self.retire_placed_outcomes(clock).await?;
             self.write_attempt_outcome(attempt, &result, clock.time)?;
         }
-        ResolvedTx::new(self.writes.buffer.stage()?, result, input, None, &self.context.memory, self.context.write_event_origins)
-    }
-
-    fn read(&self) -> Result<Read> { with_own_writes(&self.base, &self.writes.buffer) }
-
-    pub async fn open_query(&self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.context.query_context(self.read()?, self.decision_time(), &self.options.default_tz, self.trace_parent)?;
-        open_read_query(context, sql, arguments).await
+        ResolvedTx::new(self.writes.buffer.stage()?, result, input, None, &self.reads.context.memory, self.reads.context.write_event_origins)
     }
 
     pub async fn execute_sql(&mut self, sql: &str, arguments: Option<&[Value]>) -> Result<()> {
@@ -591,10 +585,10 @@ impl<'a> OpenTransaction<'a> {
 
     fn plan_sql_mutation(&self, sql: &str, arguments: Option<BoundArgumentRow<'_>>, planned: &mut Option<PlannedMutation>)
         -> Result<(rtdb_sql::Mutation, Option<PreparedQuery>, Arc<QueryContext>, Arc<MemoryReservation>)> {
-        self.context.check_cancelled()?;
+        self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
-        let read = if planned.as_ref().is_some_and(|planned| !planned.reads) { self.base.clone() } else { self.read()? };
-        let context = self.context.query_context(read, self.decision_time(), &self.options.default_tz, self.trace_parent)?;
+        let read = if planned.as_ref().is_some_and(|planned| !planned.reads) { self.reads.base.clone() } else { self.reads.read(&self.writes)? };
+        let context = self.reads.context.query_context(read, self.decision_time(), &self.reads.options.default_tz, self.reads.trace_parent)?;
         let parameter_types = match arguments {
             Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
                 types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
@@ -650,20 +644,13 @@ impl<'a> OpenTransaction<'a> {
         self.writes.buffer.put(TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE), document, interval(log_time, expires)?)
     }
 
-    async fn index_exists(&self, catalog: &str, name: &str) -> Result<bool> {
-        if !self.writes.buffer.contains_table(&TableRef::new("xt", catalog)) { return Ok(false); }
-        let sql = format!("SELECT _id FROM xt.{catalog} WHERE _id = ?");
-        let mut query = self.open_query(&sql, vec![Value::Utf8(name.into())]).await?;
-        Ok(query.next_batch().await?.is_some())
-    }
-
     /// `query` is `mutation`'s input already prepared, where its planning prepared one.
     async fn execute_mutation(&mut self, mutation: rtdb_sql::Mutation, query: Option<PreparedQuery>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<()> {
         use rtdb_sql::Mutation;
         let (table, input, kind) = match mutation {
             Mutation::Put { table, input } => (Some(table), input, MutationKind::Put),
             Mutation::Patch { table, input } => {
-                if table.database != self.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
+                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
                 check_table(&table.table)?;
                 let cursor = match query {
                     Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
@@ -687,10 +674,10 @@ impl<'a> OpenTransaction<'a> {
                 return self.writes.buffer.record_sql_declaration(&table, &columns);
             },
             Mutation::CreateSearchIndex { name, table, columns, analyzer, history, if_not_exists } => {
-                if table.database != self.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
+                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A search index cannot cover another database's table")); }
                 if TableRef::retired_owned_schema(&table.table.schema) { check_table(&table.table)?; }
                 check_search_index_name(&name)?;
-                if if_not_exists && self.index_exists("search_indexes", &name).await? { return Ok(()); }
+                if if_not_exists && self.reads.index_exists(&self.writes, self.decision_time(), "search_indexes", &name).await? { return Ok(()); }
                 let document = rtdb_types::StructFields::from([
                     ("_id".into(), Value::Utf8(name)), ("schema_name".into(), Value::Utf8(table.table.schema.clone())), ("table_name".into(), Value::Utf8(table.table.table.clone())),
                     ("columns".into(), Value::list(columns.into_iter().map(Value::Utf8).collect())), ("analyzer".into(), Value::Utf8(analyzer.name().into())),
@@ -703,7 +690,7 @@ impl<'a> OpenTransaction<'a> {
                 return self.writes.buffer.delete(TableRef::new("xt", "search_indexes"), &rtdb_types::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
             Mutation::CreateOrderedIndex { name, table, columns, if_not_exists } => {
-                if table.database != self.context.database { return Err(rtdb_plan::table_not_found("An ordered index must cover a table in this database")); }
+                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("An ordered index must cover a table in this database")); }
                 check_table(&table.table)?;
                 check_ordered_index_name(&name)?;
                 if columns.iter().collect::<std::collections::BTreeSet<_>>().len() != columns.len()
@@ -711,7 +698,7 @@ impl<'a> OpenTransaction<'a> {
                 {
                     return Err(Anomaly::incorrect("xtdb/invalid-index-columns", "An ordered index requires distinct stored columns"));
                 }
-                if self.index_exists("ordered_indexes", &name).await? {
+                if self.reads.index_exists(&self.writes, self.decision_time(), "ordered_indexes", &name).await? {
                     if if_not_exists { return Ok(()); }
                     return Err(Anomaly::incorrect("xtdb/index-already-exists", format!("Index {name} already exists")));
                 }
@@ -726,13 +713,13 @@ impl<'a> OpenTransaction<'a> {
             }
             Mutation::DropOrderedIndex { name } => {
                 check_ordered_index_name(&name)?;
-                if !self.index_exists("ordered_indexes", &name).await? {
+                if !self.reads.index_exists(&self.writes, self.decision_time(), "ordered_indexes", &name).await? {
                     return Err(Anomaly::incorrect("xtdb/index-not-found", format!("Index {name} does not exist")));
                 }
                 return self.writes.buffer.delete(TableRef::new("xt", "ordered_indexes"), &rtdb_types::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
             Mutation::CreateVectorIndex { name, table, column, partition, dimensions, method, recall, if_not_exists } => {
-                if table.database != self.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
+                if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("A vector index must cover a table in this database")); }
                 check_table(&table.table)?;
                 check_search_index_name(&name)?;
                 let method = method.to_ascii_lowercase();
@@ -740,7 +727,7 @@ impl<'a> OpenTransaction<'a> {
                 if !(recall.is_finite() && recall > 0.0 && recall <= 1.0) || dimensions <= 0 {
                     return Err(Anomaly::incorrect("rtdb.vector/definition", "A vector index needs positive dimensions and a recall target in (0, 1]"));
                 }
-                if self.index_exists("vector_indexes", &name).await? {
+                if self.reads.index_exists(&self.writes, self.decision_time(), "vector_indexes", &name).await? {
                     if if_not_exists { return Ok(()); }
                     return Err(Anomaly::incorrect("xtdb/index-already-exists", format!("Index {name} already exists")));
                 }
@@ -759,14 +746,14 @@ impl<'a> OpenTransaction<'a> {
             }
             Mutation::DropVectorIndex { name } => {
                 check_search_index_name(&name)?;
-                if !self.index_exists("vector_indexes", &name).await? {
+                if !self.reads.index_exists(&self.writes, self.decision_time(), "vector_indexes", &name).await? {
                     return Err(Anomaly::incorrect("xtdb/index-not-found", format!("Index {name} does not exist")));
                 }
                 return self.writes.buffer.delete(TableRef::new("xt", "vector_indexes"), &rtdb_types::EntityId::String(name), interval(self.writes.tx_key().system_time, Timestamp::MAX)?);
             }
             Mutation::GrantRole { user, role, revoke } => {
-                if self.context.database != "xtdb" { return Err(Anomaly::incorrect("xtdb/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.context.database.clone().into())); }
-                self.context.authorization.check_role_membership(&self.context.database, self.options.user.as_deref())?;
+                if self.reads.context.database != "xtdb" { return Err(Anomaly::incorrect("xtdb/role-membership-non-primary", "Role membership can only be managed on the primary 'xtdb' database.").with_context("db", self.reads.context.database.clone().into())); }
+                self.reads.context.authorization.check_role_membership(&self.reads.context.database, self.reads.options.user.as_deref())?;
                 use sha2::{Digest, Sha256};
                 let length = i32::try_from(user.len()).map_err(|_| overflow())?;
                 let mut hash = Sha256::new();
@@ -780,7 +767,7 @@ impl<'a> OpenTransaction<'a> {
             }
         };
         let table = table.ok_or_else(|| Anomaly::fault("rtdb.tx/mutation-table", "Mutation has no target"))?;
-        if table.database != self.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
+        if table.database != self.reads.context.database { return Err(rtdb_plan::table_not_found("Mutation cannot write to another database")); }
         check_table(&table.table)?;
         let mut cursor = match query {
             Some(query) => execute_prepared(&input, query, context, arguments, syntax).await?,
@@ -790,40 +777,39 @@ impl<'a> OpenTransaction<'a> {
         while let Some(batch) = cursor.next_batch().await? {
             match kind {
                 MutationKind::Put => {
-                    let (page, _iids) = with_put_iids(&batch, &self.writes.buffer.iids(&table.table), &self.context.memory)?;
+                    let (page, _iids) = with_put_iids(&batch, &self.writes.buffer.iids(&table.table), &self.reads.context.memory)?;
                     self.writes.stage_mutation_puts(&table.table, &page, system_time)?
                 }
                 MutationKind::Erase => {
                     let batch = batch.batch();
-                    stage_mutation_tombstones(&mut self.writes.buffer, &table.table, batch, kind, system_time, &self.context.memory)?;
+                    stage_mutation_tombstones(&mut self.writes.buffer, &table.table, batch, kind, system_time, &self.reads.context.memory)?;
                     let iids = mutation_column(batch, "_iid")?;
                     for row in 0..batch.num_rows() {
                         self.retire_unit_metadata(&table.table, iids.iid(row)?, None).await?;
                     }
                 }
                 MutationKind::Delete => stage_mutation_tombstones(
-                    &mut self.writes.buffer, &table.table, batch.batch(), kind, system_time, &self.context.memory,
+                    &mut self.writes.buffer, &table.table, batch.batch(), kind, system_time, &self.reads.context.memory,
                 )?,
             }
         }
         Ok(())
     }
 
-
     async fn apply(&mut self, operation: &Operation) -> Result<()> {
         let span = match operation {
-            Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
-            Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
+            Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
+            Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) => self.reads.context.transaction_span(self.reads.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.reads.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
             _ => None,
         };
-        let parent = self.trace_parent;
-        self.trace_parent = span.as_ref().map(|span| span.context()).or(parent);
+        let parent = self.reads.trace_parent;
+        self.reads.trace_parent = span.as_ref().map(|span| span.context()).or(parent);
         let result = rtdb_types::boxed_with(&mut *self, |this| this.apply_inner(operation)).await;
-        self.trace_parent = parent;
+        self.reads.trace_parent = parent;
         result
     }
     async fn apply_inner(&mut self, operation: &Operation) -> Result<()> {
-        self.context.check_cancelled()?;
+        self.reads.context.check_cancelled()?;
         match operation {
             Operation::Public(TxOp::Sql { sql, args }) => match args {
                 Some(arguments) => self.execute_sql_arguments(sql, arguments).await,
@@ -832,7 +818,7 @@ impl<'a> OpenTransaction<'a> {
             Operation::Public(TxOp::SqlBytes { sql, arg_bytes }) => {
                 async {
                     if arg_bytes.as_slice().is_empty() { return self.execute_sql(sql, None).await; }
-                    let arguments = decode_arguments(arg_bytes.clone().into_bytes(), &self.context.memory)?;
+                    let arguments = decode_arguments(arg_bytes.clone().into_bytes(), &self.reads.context.memory)?;
                     self.execute_sql_arguments(sql, &arguments).await
                 }.await.map_err(|error| error.with_context("sql", sql.as_str().into()))
             }
@@ -892,12 +878,12 @@ impl<'a> OpenTransaction<'a> {
         }
         drop(cursor);
         let Some((from, to)) = valid else { return Ok(()); };
-        let documents = rtdb_tx::Documents::new(rows, &self.context.memory)?;
+        let documents = rtdb_tx::Documents::new(rows, &self.reads.context.memory)?;
         self.patch_documents(table, &documents, Some(from), Some(to)).await
     }
 
     async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_tx::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
-        let documents = rtdb_tx::source::owned_row_documents(documents, &self.context.memory)?;
+        let documents = rtdb_tx::source::owned_row_documents(documents, &self.reads.context.memory)?;
         self.patch_arrow_documents(table, &documents, from, to).await
     }
 
@@ -905,14 +891,14 @@ impl<'a> OpenTransaction<'a> {
         use rtdb_plan::{Binder, Expr, NamedExpr, Relation, RelationNode, Schema};
         let valid = interval(from.unwrap_or(self.writes.tx_key().system_time), to.unwrap_or(Timestamp::MAX))?;
         if documents.array().is_empty() { return Ok(()); }
-        let memory = &self.context.memory;
+        let memory = &self.reads.context.memory;
         let _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>()).ok_or_else(overflow)?)?;
         let reader = documents.id_reader()?;
         let table_iids = self.writes.buffer.iids(table);
         let iids = (0..documents.array().len())
             .map(|row| documents.with_entity_id(row, reader.as_ref(), memory, |id| id.iid_in(&table_iids)))
             .collect::<Result<Vec<_>>>()?;
-        let batch = documents.patch_parameter(&iids, &self.context.memory)?;
+        let batch = documents.patch_parameter(&iids, &self.reads.context.memory)?;
         let ty = rtdb_columnar::from_field(batch.batch().schema_ref().field(0))?;
         let LogicalType::List { element, .. } = &ty else {
             return Err(Anomaly::fault("rtdb.tx/patch-parameters", "Patch argument has no documents"));
@@ -934,41 +920,18 @@ impl<'a> OpenTransaction<'a> {
 
     async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
         use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-        let context = self.context.query_context(self.read()?, self.writes.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
+        let context = self.reads.context.query_context(self.reads.read(&self.writes)?, self.writes.tx_key().system_time, &self.reads.options.default_tz, self.reads.trace_parent)?;
         let temporal = TemporalFilter::FromTo {
             from: Expr::Literal(time_value(valid.lower())),
             to: Expr::Literal(time_value(valid.upper())),
         };
-        let table = QualifiedTable { database: self.context.database.clone(), table: table.clone() };
+        let table = QualifiedTable { database: self.reads.context.database.clone(), table: table.clone() };
         let mutation = rtdb_sql::prepare_patch(table, input, temporal, &context.catalog)?;
         Box::pin(self.execute_mutation(mutation, None, context, arguments, None)).await
     }
 
-    async fn scan_insert_intervals(&self, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {
-        use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
-
-        let read = self.read()?;
-        if !read.contains_table(table) { return Ok(None); }
-        let context = self.context.query_context(read, self.writes.tx_key().system_time, &self.options.default_tz, self.trace_parent)?
-            .with_accelerators(Arc::from([]));
-        let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
-            .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
-        let columns = names.iter().copied().enumerate().map(|(index, name)| Field {
-            id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
-            data_type: table.scan_column_type(name),
-        }).collect();
-        let scan = Relation::scan(Scan {
-            table, columns,
-            valid_time: TemporalFilter::FromTo { from: Expr::Literal(time_value(valid.lower())), to: Expr::Literal(time_value(valid.upper())) },
-            system_time: TemporalFilter::Default, clamp_valid_time: false,
-            iids: Some(iids), predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
-        })?;
-        let query = PreparedQuery::new_in(Arc::new(scan), &context.memory)?;
-        query.execute_columns(context, Vec::new()).await.map(Some)
-    }
-
     async fn insert_batch_is_absent(&self, table: &TableRef, headers: &[EventHeader]) -> Result<bool> {
-        let _scratch = self.context.memory.reserve(headers.len().checked_mul(96).ok_or_else(overflow)?)?;
+        let _scratch = self.reads.context.memory.reserve(headers.len().checked_mul(96).ok_or_else(overflow)?)?;
         let mut intervals = BTreeMap::<(Iid, Timestamp), Timestamp>::new();
         let mut iids = BTreeSet::new();
         let mut lower = Timestamp::MAX;
@@ -981,7 +944,7 @@ impl<'a> OpenTransaction<'a> {
             lower = lower.min(valid.lower());
             upper = upper.max(valid.upper());
         }
-        let Some(mut cursor) = self.scan_insert_intervals(table, iids, Interval::new(lower, upper)?, &["_iid", "_valid_from", "_valid_to"]).await? else { return Ok(true); };
+        let Some(mut cursor) = self.reads.scan_insert_intervals(&self.writes, table, iids, Interval::new(lower, upper)?, &["_iid", "_valid_from", "_valid_to"]).await? else { return Ok(true); };
         while let Some(batch) = cursor.next_batch().await? {
             let batch = batch.batch();
             let iids = mutation_column(batch, "_iid")?;
@@ -1000,7 +963,7 @@ impl<'a> OpenTransaction<'a> {
         write: DocumentWrite,
     ) -> Result<()> {
         check_table(table)?;
-        let documents = rtdb_tx::source::owned_row_documents(documents, &self.context.memory)?;
+        let documents = rtdb_tx::source::owned_row_documents(documents, &self.reads.context.memory)?;
         self.put_arrow_documents(table, &documents, from, to, matches!(write, DocumentWrite::Insert)).await
     }
 
@@ -1016,17 +979,17 @@ impl<'a> OpenTransaction<'a> {
                 }
             }
         }
-        let base = &self.base;
-        let context = self.context.query_context(
-            base.clone(), self.writes.tx_key().system_time, &self.options.default_tz, self.trace_parent,
+        let base = &self.reads.base;
+        let context = self.reads.context.query_context(
+            base.clone(), self.writes.tx_key().system_time, &self.reads.options.default_tz, self.reads.trace_parent,
         )?;
         crate::funded_control::check(&context, base.snapshot(), operations, scope, self.attempt.clock_slot).await?;
         for operation in operations {
             let Operation::Public(TxOp::CheckDurableRange { relation, basis, scope: observed, frontier, until, region }) = operation else { continue; };
             let unavailable = || Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/range-witness-unavailable",
                 "Durable range evidence is no longer admissible");
-            let owner = self.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(unavailable)?;
-            if Some(*observed) != scope || Some(*observed) != self.context.owned_witness_scope
+            let owner = self.reads.options.user.as_deref().filter(|owner| !owner.is_empty()).ok_or_else(unavailable)?;
+            if Some(*observed) != scope || Some(*observed) != self.reads.context.owned_witness_scope
                 || self.decision_time() >= *until || *frontier < 0 || basis.tx_id.0 < 0
                 || base.tx_basis().is_none_or(|head| basis.tx_id > head.tx_id || basis.system_time > head.system_time
                     || (basis.tx_id == head.tx_id && basis.system_time != head.system_time))
@@ -1050,7 +1013,7 @@ impl<'a> OpenTransaction<'a> {
 
     async fn put_arrow_documents(&mut self, table: &TableRef, documents: &rtdb_tx::ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
         let array = documents.array();
-        let memory = Arc::clone(&self.context.memory);
+        let memory = Arc::clone(&self.reads.context.memory);
         let bytes = array.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
         let _scratch = memory.reserve(bytes)?;
         let id = documents.id_reader()?;
@@ -1087,7 +1050,7 @@ impl<'a> OpenTransaction<'a> {
             // Replay in order when the group conflicts, so a later conflict cannot mask an earlier failure.
             for row in 0..array.len() {
                 let event = header(row)?;
-                if let Some(cursor) = self.scan_insert_intervals(table, [event.iid].into(), event.valid_time, &["_iid"]).await? {
+                if let Some(cursor) = self.reads.scan_insert_intervals(&self.writes, table, [event.iid].into(), event.valid_time, &["_iid"]).await? {
                     require_empty_insert(cursor).await?;
                 }
                 self.writes.buffer.append_put_documents(table, content.slice(row, 1), vec![event], documents.source_bytes())?;
@@ -1102,7 +1065,7 @@ impl<'a> OpenTransaction<'a> {
             return Err(Anomaly::incorrect("rtdb.node/replay-window-elapsed", "Replay submission reached its exclusive cutoff in the ordered log"));
         }
         if !self.writes.snapshot()?.contains_table(&replay_table()) { return Ok(()); }
-        let mut cursor = self.open_query(
+        let mut cursor = self.reads.open_query(&self.writes, self.decision_time(),
             "SELECT original_tx_id, _system_from FROM xt.rtdb_replay_keys FOR VALID_TIME FROM ? TO NULL WHERE _id = ? ORDER BY _system_from DESC LIMIT 1",
             vec![time_value(replay.submitted_at()), Value::Utf8(replay.key().to_owned())],
         ).await?;
@@ -1134,7 +1097,7 @@ impl<'a> OpenTransaction<'a> {
         let key = result.tx_key();
         let error = result.encoded_error()?;
         let bound = error.as_ref().map_or(0, |error| error.as_slice().len()).checked_add(metadata.map(|value| value.value().retained_bytes()).transpose()?.unwrap_or(0)).and_then(|bytes| bytes.checked_add(16_384)).ok_or_else(overflow)?;
-        let _reservation = self.context.memory.reserve(bound)?;
+        let _reservation = self.reads.context.memory.reserve(bound)?;
         let table = TableRef::new("xt", "txs");
         let error_column = "error".to_owned();
         let metadata_column = "user_metadata".to_owned();
@@ -2101,7 +2064,7 @@ mod tests {
         let source = format!("ASSERT TRUE /*{}*/", "x".repeat(4096));
         let syntax_bytes = rtdb_sql::statement_syntax_estimate(source.len()).unwrap();
         let probe = MemoryBudget::new(1 << 20);
-        let context = resolve.query_context(tx.read().unwrap(), tx.writes.tx_key().system_time, "UTC", None).unwrap();
+        let context = resolve.query_context(tx.reads.read(&tx.writes).unwrap(), tx.writes.tx_key().system_time, "UTC", None).unwrap();
         let raw = rtdb_sql::prepare_tx_in(&source, &context.catalog, &Default::default(), &probe).unwrap();
         let rtdb_sql::Mutation::Assert { input, .. } = raw else { panic!("expected ASSERT relation"); };
         assert_eq!(probe.used_bytes(), 0);
@@ -2568,7 +2531,7 @@ mod tests {
     }
 
     async fn query_rows(tx: &OpenTransaction<'_>, sql: &str) -> Result<Vec<Vec<Value>>> {
-        let mut cursor = tx.open_query(sql, Vec::new()).await?;
+        let mut cursor = tx.reads.open_query(&tx.writes, tx.decision_time(), sql, Vec::new()).await?;
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await? {
             let batch = page.batch();
@@ -2905,7 +2868,7 @@ mod tests {
         ];
         let mut written = 0;
         for statement in statements {
-            let context = || resolve.query_context(tx.read().unwrap(), system_time, "UTC", None).unwrap();
+            let context = || resolve.query_context(tx.reads.read(&tx.writes).unwrap(), system_time, "UTC", None).unwrap();
             let (input, kind) = match rtdb_sql::prepare_tx(statement, &context().catalog, &Default::default()).unwrap() {
                 rtdb_sql::Mutation::Put { input, .. } => (input, MutationKind::Put),
                 rtdb_sql::Mutation::Delete { input, .. } => (input, MutationKind::Delete),

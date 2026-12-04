@@ -46,7 +46,7 @@ impl OpenTransaction<'_> {
             let at_argument = |error: Anomaly| error.with_context("arg-idx", index.into());
             let (mutation, query, context, syntax) = self.plan_sql_mutation(sql, Some(first), &mut planned).map_err(at_argument)?;
             if let rtdb_sql::Mutation::Put { table, input } = &mutation
-                && table.database == self.context.database
+                && table.database == self.reads.context.database
                 && input.parameter_count() == page.batch().num_columns()
                 && let Some(maximum) = row_local_max_column(input)
                 && let Some(argument_column) = maximum.checked_add(1).map(ColumnId)

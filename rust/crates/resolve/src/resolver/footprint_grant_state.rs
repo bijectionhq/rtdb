@@ -281,8 +281,9 @@ impl OpenTransaction<'_> {
         if !self.writes.snapshot()?.contains_table(&table) {
             return Ok(GrantScan::Complete(Vec::new()));
         }
-        let mut query = self
+        let mut query = self.reads
             .open_query(
+                &self.writes, self.decision_time(),
                 "SELECT _id, work_age, writer_attempt, reopened_cut, progress_step, footprint, status FROM xt.ss8_footprint_grants FOR ALL VALID_TIME",
                 Vec::new(),
             )
@@ -311,7 +312,7 @@ impl OpenTransaction<'_> {
                     retain = None;
                 }
                 let footprint_cell = || {
-                    let positioned = if keep_footprint { copy_footprint(batch, row, &self.context.memory) } else { None };
+                    let positioned = if keep_footprint { copy_footprint(batch, row, &self.reads.context.memory) } else { None };
                     match positioned {
                         Some(arrow) => Ok(StoredFootprint::Arrow(arrow)),
                         None => cell(5).map(StoredFootprint::Decoded),
@@ -340,7 +341,7 @@ impl OpenTransaction<'_> {
                     && matches!(retain, Some(RetainFootprint::FirstWaiterExcept(released)) if work_key.as_str() != released)
                 {
                     retain = None;
-                    positioned_footprint = copy_footprint(batch, row, &self.context.memory);
+                    positioned_footprint = copy_footprint(batch, row, &self.reads.context.memory);
                 }
                 retained_footprint |= positioned_footprint.is_some();
                 rows.push(DurableGrantRow {
@@ -362,8 +363,9 @@ impl OpenTransaction<'_> {
         if !self.writes.snapshot()?.contains_table(&table) {
             return Ok(None);
         }
-        let mut query = self
+        let mut query = self.reads
             .open_query(
+                &self.writes, self.decision_time(),
                 "SELECT work_age, remaining_credits FROM xt.ss8_work_debits FOR ALL VALID_TIME WHERE _id = ?",
                 vec![Value::Utf8(work_key.to_owned())],
             )
@@ -388,7 +390,7 @@ impl OpenTransaction<'_> {
         let table = ss8_footprint_grants_table();
         let valid = interval(Timestamp(0), Timestamp::MAX)?;
         let staged = row.positioned_footprint.take().is_some_and(|source| {
-            row.positioned_document(&source, &self.context.memory).ok().flatten().is_some_and(|document| {
+            row.positioned_document(&source, &self.reads.context.memory).ok().flatten().is_some_and(|document| {
                 let iid = self.writes.buffer.iids(&table).of(&EntityId::String(row.work_key.clone()));
                 self.writes.try_stage_control_put(&table, iid, valid, document)
             })
@@ -465,7 +467,7 @@ impl OpenTransaction<'_> {
         work_age: u64,
         limit: u8,
     ) -> Result<()> {
-        let initial = initial_occ_credits(limit, self.context.footprint_grants);
+        let initial = initial_occ_credits(limit, self.reads.context.footprint_grants);
         let (retained_age, current_credits) = match self.load_ss8_debit(work_key).await? {
             Some((age, credits)) => (age, credits),
             None => (work_age, initial),

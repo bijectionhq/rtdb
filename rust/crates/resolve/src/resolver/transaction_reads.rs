@@ -1,0 +1,59 @@
+use std::{collections::BTreeSet, sync::Arc};
+
+use rtdb_index::read::{Read, with_own_writes};
+use rtdb_observe::SpanContext;
+use rtdb_query::{PreparedQuery, QueryCursor};
+use rtdb_tx::SubmitOptions;
+use rtdb_types::{Anomaly, Iid, Interval, Result, TableRef, Timestamp, Value};
+
+use super::{ResolveContext, TransactionWrites, open_read_query, time_value};
+
+pub(super) struct TransactionReads<'a> {
+    pub(super) base: Read,
+    pub(super) options: &'a SubmitOptions,
+    pub(super) context: &'a ResolveContext,
+    pub(super) trace_parent: Option<SpanContext>,
+}
+
+impl<'a> TransactionReads<'a> {
+    pub(super) fn new(base: Read, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
+        Self { base, options, context, trace_parent: None }
+    }
+
+    pub(super) fn read(&self, writes: &TransactionWrites<'_>) -> Result<Read> { with_own_writes(&self.base, &writes.buffer) }
+
+    pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
+        let context = self.context.query_context(self.read(writes)?, time, &self.options.default_tz, self.trace_parent)?;
+        open_read_query(context, sql, arguments).await
+    }
+
+    pub(super) async fn index_exists(&self, writes: &TransactionWrites<'_>, time: Timestamp, catalog: &str, name: &str) -> Result<bool> {
+        if !writes.buffer.contains_table(&TableRef::new("xt", catalog)) { return Ok(false); }
+        let sql = format!("SELECT _id FROM xt.{catalog} WHERE _id = ?");
+        let mut query = self.open_query(writes, time, &sql, vec![Value::Utf8(name.into())]).await?;
+        Ok(query.next_batch().await?.is_some())
+    }
+
+    pub(super) async fn scan_insert_intervals(&self, writes: &TransactionWrites<'_>, table: &TableRef, iids: BTreeSet<Iid>, valid: Interval, names: &[&str]) -> Result<Option<QueryCursor>> {
+        use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
+
+        let read = self.read(writes)?;
+        if !read.contains_table(table) { return Ok(None); }
+        let context = self.context.query_context(read, writes.tx_key().system_time, &self.options.default_tz, self.trace_parent)?
+            .with_accelerators(Arc::from([]));
+        let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
+            .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;
+        let columns = names.iter().copied().enumerate().map(|(index, name)| Field {
+            id: ColumnId(index as u32), name: name.into(), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: table.scan_column_type(name),
+        }).collect();
+        let scan = Relation::scan(Scan {
+            table, columns,
+            valid_time: TemporalFilter::FromTo { from: Expr::Literal(time_value(valid.lower())), to: Expr::Literal(time_value(valid.upper())) },
+            system_time: TemporalFilter::Default, clamp_valid_time: false,
+            iids: Some(iids), predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new(),
+        })?;
+        let query = PreparedQuery::new_in(Arc::new(scan), &context.memory)?;
+        query.execute_columns(context, Vec::new()).await.map(Some)
+    }
+}

@@ -39,8 +39,8 @@ impl OpenTransaction<'_> {
         let previous = if let Some(time) = resolved_receipt_time {
             Some(time)
         } else {
-            if let Some(predecessor) = self.base.tx_basis() {
-                let context = self.context.query_context(self.base.clone(), self.writes.tx_key().system_time, &self.options.default_tz, self.trace_parent)?;
+            if let Some(predecessor) = self.reads.base.tx_basis() {
+                let context = self.reads.context.query_context(self.reads.base.clone(), self.writes.tx_key().system_time, &self.reads.options.default_tz, self.reads.trace_parent)?;
                 installed_receipt_time(context, predecessor).await?
             } else {
                 None
@@ -161,7 +161,8 @@ impl OpenTransaction<'_> {
         let receipts = super::receipts_table();
         if !self.writes.buffer.base_snapshot().column_names(&receipts).contains(METADATA_ERASURE_UNIT) { return Ok(()); }
         let value = Value::Utf8(metadata_erasure_key(table, iid, key));
-        let mut cursor = self.open_query(
+        let mut cursor = self.reads.open_query(
+            &self.writes, self.decision_time(),
             "SELECT _id FROM xt.idempotency_receipts FOR ALL VALID_TIME WHERE metadata_erasure_unit = ?",
             vec![value],
         ).await?;
@@ -174,7 +175,8 @@ impl OpenTransaction<'_> {
     pub(super) async fn historical_guard_original(&self, key: &str, submitted_at: Timestamp) -> Result<Option<rtdb_types::TransactionKey>> {
         let markers = rtdb_types::TableRef::new("public", "rtdb_idempotency_keys");
         if !self.writes.snapshot()?.contains_table(&markers) { return Ok(None); }
-        let mut cursor = self.open_query(
+        let mut cursor = self.reads.open_query(
+            &self.writes, self.decision_time(),
             super::HISTORICAL_KEYED_TRANSACTION_SQL,
             vec![super::time_value(self.writes.tx_key().system_time), super::time_value(submitted_at), Value::Utf8(key.into())],
         ).await?;
@@ -235,7 +237,7 @@ impl OpenTransaction<'_> {
     }
 
     async fn retire_receipt_rows(&mut self, table: rtdb_types::TableRef, sql: &str, observed: Timestamp) -> Result<()> {
-        let mut cursor = self.open_query(sql, vec![super::time_value(observed)]).await?;
+        let mut cursor = self.reads.open_query(&self.writes, self.decision_time(), sql, vec![super::time_value(observed)]).await?;
         while let Some(page) = cursor.next_batch().await? {
             self.stage_receipt_erasures(&table, page.batch())?;
         }
