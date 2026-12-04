@@ -442,7 +442,13 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
             proto::fork_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::Restore => match proto::RestoreReply::decode(bytes).ok()?.outcome? {
-            proto::restore_reply::Outcome::Restored(done) => Ok(Done::Restored(done)),
+            proto::restore_reply::Outcome::Restored(done) => {
+                let successor = done.successor.as_ref()?;
+                require_wire_scope(done.predecessor.as_ref(), &successor.database_id)?;
+                require_wire_scope(Some(successor), &successor.database_id)?;
+                if done.restored.is_some() != done.cut_evidence.is_some() { return None; }
+                Ok(Done::Restored(done))
+            }
             proto::restore_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
         Verb::BindSource => match proto::BindSourceReply::decode(bytes).ok()?.outcome? {
@@ -704,7 +710,7 @@ impl LifecycleApi {
             Request::Create(request) => self.create(caller, request, planned).await,
             Request::Drop(request) => self.drop_database(caller, request, again).await,
             Request::Fork(request) => self.fork(caller, request, planned).await,
-            Request::Restore(request) => self.restore(caller, request, planned).await,
+            Request::Restore(request) => self.restore(caller, id, request, planned).await,
             Request::BindSource(request) => self.bind_source(caller, id, request).await,
             Request::UnbindSource(request) => self.unbind_source(caller, id, request).await,
             Request::SealTerminal(request) => Ok(self.seal_terminal(caller, request).await.map(Done::TerminalSealed)),
@@ -817,7 +823,7 @@ impl LifecycleApi {
         })
     }
 
-    async fn restore(&self, caller: &Caller, request: &proto::RestoreRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
+    async fn restore(&self, caller: &Caller, id: &RetryId, request: &proto::RestoreRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
         let planned = planned.map(Planned::db);
         let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
@@ -833,19 +839,35 @@ impl LifecycleApi {
             }
             None => None,
         };
-        let act = Act::Restore { name: resolved.name.clone(), as_of_micros: request.to_micros, keep_as: keep_as.clone(), kept };
+        let retry_digest = Sha256::new().chain_update(writer_key(id)).chain_update(request.encode_to_vec()).finalize().into();
+        let act = Act::Restore {
+            name: resolved.name.clone(), database: Some(resolved.db), retry_digest: Some(retry_digest),
+            as_of_micros: request.to_micros, keep_as: keep_as.clone(), kept,
+        };
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
             Ok(_) => {
                 if let (Some(keep_as), Some(kept)) = (&keep_as, acted.kept) {
                     name_database(self.registers(), self.cell(), &resolved.pool, kept, keep_as).await?;
                 }
-                // A restore at or past the head's own time undoes nothing: it succeeds with no marker.
+                let Some(receipt) = acted.restored else { return Ok(Err(unavailable())) };
+                let (restored, cut_evidence) = match receipt.restored {
+                    Some(cut) => (
+                        Some(proto::ChangesRestored {
+                            cap: Some(cut.mark.cap), at: Some(cut.mark.at), cap_time_micros: cut.mark.cap_time_micros,
+                        }),
+                        Some(proto::RestoreCutEvidence {
+                            surviving_cut: Some(proto::Cut {
+                                database_id: wire(resolved.db), position: cut.mark.cap, time_micros: cut.mark.cap_time_micros,
+                            }),
+                            source_through: cut.source_through, source_root: Bytes::copy_from_slice(&cut.source_root),
+                        }),
+                    ),
+                    None => (None, None),
+                };
                 Ok(Done::Restored(proto::RestoreDone {
-                    restored: acted.restored.map(|mark| proto::ChangesRestored {
-                        cap: Some(mark.cap), at: Some(mark.at), cap_time_micros: mark.cap_time_micros,
-                    }),
-                    kept_database_id: acted.kept.map(wire),
+                    restored, cut_evidence, kept_database_id: acted.kept.map(wire),
+                    predecessor: Some(scope_proto(&receipt.predecessor)), successor: Some(scope_proto(&receipt.successor)),
                 }))
             }
             Err(reason) => Err(reason),
@@ -1651,6 +1673,15 @@ fn not_hex() -> Anomaly { Anomaly::incorrect("rtdb.multi/lifecycle-request", "A 
 mod tests {
     use super::*;
     use rtdb_store::directory::registers::named::SurvivingCut;
+
+    #[test]
+    fn a_restore_retry_receipt_without_a_scope_transition_is_refused() {
+        let legacy = Ok(Done::Restored(proto::RestoreDone {
+            restored: Some(proto::ChangesRestored { cap: Some(3), at: Some(9), cap_time_micros: None }),
+            ..Default::default()
+        }));
+        assert!(decode_reply(Verb::Restore, &encode_reply(Verb::Restore, &legacy)).is_none());
+    }
 
     #[test]
     fn a_create_or_fork_retry_receipt_without_a_serving_scope_is_refused() {

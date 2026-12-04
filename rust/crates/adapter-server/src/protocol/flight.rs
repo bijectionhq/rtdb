@@ -1002,9 +1002,10 @@ async fn lifecycle(
             let request: proto::RestoreRequest = decode_control(frame)?;
             validate::restore(&request)?;
             let keeps = request.keep_undone.is_some();
+            let database_id = request.database_id.clone();
             let outcome = match backend.restore(request).await {
                 Ok(done) => {
-                    validate::restore_done(&done, keeps)?;
+                    validate::restore_done(&done, &database_id, keeps)?;
                     Outcome::Restored(done)
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),

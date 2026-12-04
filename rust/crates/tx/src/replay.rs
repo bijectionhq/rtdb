@@ -660,6 +660,7 @@ impl Committed {
                     let restore = Restore {
                         position: *position, cap: Timestamp(*cap), at: self.coordinates.position(lsn)?, through: *at, root: *root,
                         kept: kept.as_ref().map(|kept| KeptFork { child: kept.child.into_bytes(), name: kept.name.clone() }),
+                        scope_change: None,
                     };
                     let restored = self.transactions.head().restored(restore)?;
                     self.transactions.rebase(restored)?;

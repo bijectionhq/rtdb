@@ -30,9 +30,20 @@ pub struct Restore<K = [u8; 16]> {
     pub through: u64,
     pub root: [u8; 32],
     pub kept: Option<K>,
+    pub scope_change: Option<RestoreScopeChange>,
 }
 
 pub type RestoreRecord = Restore<KeptFork>;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreScopeChange {
+    pub retry_digest: Option<[u8; 32]>,
+    pub predecessor_epoch: u64,
+    pub successor_epoch: u64,
+    pub pool: String,
+    pub cell: String,
+    pub cut_time_micros: Option<i64>,
+}
 
 /// The fork a restore keeps its undone head in, and the name the control plane binds it to.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +100,7 @@ impl FoldMeta {
     /// Only the definitions and the custody groups' creations take their value at the restore's time, so a revocation,
     /// a transfer or a condemned key after it stays in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
-        let Restore { position, cap, at, through, root, kept } = restore;
+        let Restore { position, cap, at, through, root, kept, scope_change } = restore;
         if at <= self.head.cut.basis.position() || position > self.head.cut.basis.position() || cap >= self.head.cut.system_time {
             return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
         }
@@ -119,7 +130,7 @@ impl FoldMeta {
         let custody = custody.iter()
             .filter_map(|(group, record)| Some((*group, Arc::new(record.restored_at(position, cap)?))))
             .collect::<Map<_, _>>();
-        restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child) });
+        restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change });
         if restores.len() > MAX_RESTORES {
             let evicted = restores.remove(0);
             evicted_restore = Some(evicted.mark());
@@ -224,7 +235,7 @@ mod tests {
     }
 
     fn restore<K>(cap: i64) -> Restore<K> {
-        Restore { position: 3, cap: Timestamp(cap), at: 10, through: 9, root: [9; 32], kept: None }
+        Restore { position: 3, cap: Timestamp(cap), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None }
     }
 
     #[test]
@@ -307,7 +318,7 @@ mod tests {
         for i in 0..=MAX_RESTORES as u64 {
             let RestoreMark { position, cap, at } = mark(i);
             meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
-                .restored(Restore { position, cap, at, through: at - 1, root: [9; 32], kept: None })?;
+                .restored(Restore { position, cap, at, through: at - 1, root: [9; 32], kept: None, scope_change: None })?;
         }
         assert_eq!(meta.lineage().restores().len(), MAX_RESTORES);
         assert_eq!(meta.lineage().restore_coverage(9), RestoreCoverage::None, "no restore's record lies at or below the floor");

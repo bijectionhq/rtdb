@@ -1,33 +1,31 @@
-
-use rtdb_store::directory::Db;
+use rtdb_fold::meta::{Restore, RestoreScopeChange};
+use rtdb_store::directory::{Cell, Db, Pool};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};
-use crate::seam::{ChildWindow, ForkAt, RestoreMark};
+use crate::seam::{ChildWindow, ForkAt, RestoreCheck, RestoreMark};
+use crate::wire::{RestoreReceipt, RestoredCut, ServingScope};
 
 use super::{CellLifecycle, unknown};
 
 impl CellLifecycle {
-    /// Restore in place to `as_of_micros` (SPEC r4 §3.3). With `keep_as`, the head is first forked to a database
-    /// bound to `keep_as` in the same request; a taken name refuses before the restore begins. Hot: an append of
-    /// `Restored` under the writer, no seal. Cold: one CAS to a catalog-only root.
-    /// Answers the outcome, the kept fork, and the restore's marker (`None` when the restore changed nothing).
     pub async fn restore(&self, name: &str, as_of_micros: i64, keep_as: Option<&str>) -> Result<(Outcome, Option<Db>, Option<RestoreMark>)> {
-        self.restore_as(name, as_of_micros, keep_as, None).await
+        let (outcome, kept, receipt) = self.restore_scoped(name, None, as_of_micros, keep_as, None, None).await?;
+        Ok((outcome, kept, receipt.and_then(|receipt| receipt.restored.map(|restored| restored.mark))))
     }
 
-    /// [`CellLifecycle::restore`] whose kept fork is the database `kept`, when the caller chose its id before acting
-    /// ([`CellLifecycle::fork_as`]). A repeat finds the kept fork bound and the restore landed (the writer's
-    /// `restore_to` is idempotent at the same time), and answers the same marker.
-    pub async fn restore_as(&self, name: &str, as_of_micros: i64, keep_as: Option<&str>, kept: Option<Db>) -> Result<(Outcome, Option<Db>, Option<RestoreMark>)> {
+    pub(crate) async fn restore_scoped(
+        &self, name: &str, database: Option<Db>, as_of_micros: i64, keep_as: Option<&str>, kept: Option<Db>,
+        retry_digest: Option<[u8; 32]>,
+    ) -> Result<(Outcome, Option<Db>, Option<RestoreReceipt>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None, None)),
         };
-        // Step 0: keep the undone head as a fork, name included.
+        if database.is_some_and(|expected| expected != db) {
+            return Ok((Outcome::Gone, None, None));
+        }
         let kept = match keep_as {
-            // The kept fork's route carries the restored name's tier (the control process writes it so), and its window
-            // is the restored name's, capped by that tier.
             Some(keep_as) => {
                 let window = ChildWindow { asked: None, cap: self.tier(name).await?.max_history_window() };
                 match self.fork_as(name, keep_as, ForkAt::Head, window, kept).await? {
@@ -40,19 +38,62 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        // After the head, as a wake reads it: a suspend's park after this read moves the version a cold restore's CAS expects.
         self.require_unsuspended(db).await?;
-        let mark = match decide::place(&current, self.options.me) {
+        let predecessor = self.scope_at(db, current.version.0);
+        let version = match decide::place(&current, self.options.me) {
             Place::Ended { .. } => return Ok((Outcome::Gone, kept, None)),
             Place::Writer(writer) => return Ok((Outcome::Redirect { writer }, kept, None)),
             Place::Here => {
-                if !self.held.lock().contains_key(&db) { self.wake_locked(db, false).await?; }
+                if self.writer(db).is_none() {
+                    let outcome = self.wake_locked(db, false).await?;
+                    if !matches!(outcome, Outcome::Writing { .. }) { return Ok((outcome, kept, None)); }
+                }
                 let writer = self.writer(db).ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/restore", "The writer is not here"))?;
-                writer.restore_to(as_of_micros).await?
+                match writer.check_restore(as_of_micros, retry_digest).await? {
+                    RestoreCheck::Recorded(restore) => return Ok((Outcome::Done, kept, Some(receipt(db, restore)?))),
+                    RestoreCheck::AtHead => {
+                        let scope = self.serving_scope(db).await?;
+                        return Ok((Outcome::Done, kept, Some(unchanged(scope))));
+                    }
+                    RestoreCheck::Rewind => {}
+                }
+                self.park_locked(db).await?.version
             }
-            // One CAS to a catalog-only root, done by storage on an opened database with no writer (step 1c).
-            Place::Parked { version, .. } => self.storage.cold_restore(db, self.db_log(db), as_of_micros, version).await?,
+            Place::Parked { version, .. } => version,
         };
-        Ok((Outcome::Done, kept, mark))
+        // A suspend that raced the park can have claimed its Cold head.
+        self.require_unsuspended(db).await?;
+        let successor_epoch = version.0.checked_add(1)
+            .ok_or_else(|| Anomaly::fault("rtdb.multi/restore-epoch", "The restore head version is exhausted"))?;
+        let scope_change = RestoreScopeChange {
+            retry_digest, predecessor_epoch: predecessor.writer_epoch, successor_epoch,
+            pool: predecessor.pool.to_string(), cell: predecessor.cell.to_string(), cut_time_micros: None,
+        };
+        let restored = self.storage.cold_restore(db, self.db_log(db), as_of_micros, version, scope_change).await?;
+        let receipt = match restored {
+            Some(restored) => receipt(db, restored)?,
+            None => unchanged(self.scope_at(db, version.0)),
+        };
+        Ok((Outcome::Done, kept, Some(receipt)))
     }
+}
+
+fn unchanged(scope: ServingScope) -> RestoreReceipt {
+    RestoreReceipt { predecessor: scope.clone(), successor: scope, restored: None }
+}
+
+fn receipt(db: Db, restore: Restore) -> Result<RestoreReceipt> {
+    let scope = restore.scope_change.ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The recorded restore has no scope transition"))?;
+    let at = |writer_epoch| ServingScope {
+        database_id: db, writer_epoch, pool: Pool::new(&scope.pool), cell: Cell::new(&scope.cell),
+    };
+    Ok(RestoreReceipt {
+        predecessor: at(scope.predecessor_epoch),
+        successor: at(scope.successor_epoch),
+        restored: Some(RestoredCut {
+            mark: RestoreMark { cap: restore.position, at: restore.at, cap_time_micros: scope.cut_time_micros },
+            source_through: restore.through,
+            source_root: restore.root,
+        }),
+    })
 }

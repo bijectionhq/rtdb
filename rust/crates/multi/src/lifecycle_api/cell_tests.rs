@@ -19,7 +19,7 @@ use rtdb_store::directory::registers::route::Tier;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, SharedLog, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
+use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, SharedLog, UNREGISTERED_SOURCE_KIND, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
 use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
@@ -188,11 +188,19 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     assert_eq!(forked.at, Some(proto::Cut { database_id: created.database_id.clone(), position: 5, time_micros: cut_time_at(5) }));
     assert_eq!(registers.names().name(&pool("p"), "orders-copy").await.unwrap().unwrap().value.serving(), Some(child));
 
+    let before = head(&local.node.log, orders).await;
     let restored = backend.restore(proto::RestoreRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(3), to_micros: 10,
         keep_undone: Some(proto::KeepUndone { keep_as: "orders-undone".into() }),
     }).await.expect("restore");
-    assert_eq!(restored.restored, Some(proto::ChangesRestored { cap: Some(RESTORED.cap), at: Some(RESTORED.at), cap_time_micros: None }));
+    let after = head(&local.node.log, orders).await;
+    assert_scope(&restored.predecessor, orders, before.version.0);
+    assert_scope(&restored.successor, orders, after.version.0);
+    assert_eq!(after.version.0, before.version.0 + 1);
+    let mark = restored.restored.as_ref().unwrap();
+    let evidence = restored.cut_evidence.as_ref().unwrap();
+    assert_eq!(evidence.surviving_cut.as_ref().unwrap().position, mark.cap.unwrap());
+    assert_eq!(evidence.source_through, before.value.recorded().0);
     let kept = db_of(restored.kept_database_id.as_deref().expect("kept"));
     assert_eq!(registers.names().name(&pool("p"), "orders-undone").await.unwrap().unwrap().value.serving(), Some(kept));
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders), "restored in place");
@@ -201,6 +209,38 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     assert_eq!(dropped.database_id, created.database_id);
     let again = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(5) }).await;
     assert_eq!(again, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)), "a new key finds it dropped");
+}
+
+#[tokio::test]
+async fn a_restore_recovered_after_a_lost_reply_keeps_both_scopes() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("restore", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    local.node.lifecycle.wake(db, false).await.unwrap();
+    let before = head(&local.node.log, db).await;
+    let rewind = proto::RestoreRequest {
+        database_id: created.database_id, retry_key: retry_key(2), to_micros: 10, keep_undone: None,
+    };
+    local.fail_after_acting.store(1, Ordering::SeqCst);
+    assert_eq!(backend.restore(rewind.clone()).await, Err(Reason::Unavailable(Empty {})));
+    let after = head(&local.node.log, db).await;
+    assert!(matches!(after.value, Head::Cold { .. }));
+    assert!(after.version > before.version);
+
+    let replayed = backend.restore(rewind.clone()).await.unwrap();
+    assert_scope(&replayed.predecessor, db, before.version.0);
+    assert_scope(&replayed.successor, db, after.version.0);
+    assert!(replayed.cut_evidence.is_some());
+    assert_eq!(backend.restore(rewind.clone()).await.unwrap(), replayed);
+    assert_eq!(head(&local.node.log, db).await.version, after.version);
+
+    let unchanged = backend.restore(proto::RestoreRequest { retry_key: retry_key(3), to_micros: 100, ..rewind }).await.unwrap();
+    assert_eq!(unchanged.predecessor, unchanged.successor);
+    assert_scope(&unchanged.successor, db, after.version.0);
+    assert!(unchanged.restored.is_none() && unchanged.cut_evidence.is_none());
+    assert_eq!(head(&local.node.log, db).await.version, after.version);
 }
 
 #[tokio::test]

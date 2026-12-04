@@ -139,7 +139,7 @@
         "rust/crates/cell/src/lifecycle/restore.rs"
       ],
       "require": {
-        "the cold restore reads the flag after the head and passes its version": "let\\s+_turn\\s+=\\s+turn\\.lock\\(\\)\\.await;\\s+let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Err\\(unknown\\(name\\)\\)\\s+\\};[\\s\\S]*?self\\.require_unsuspended\\(db\\)\\.await\\?;\\s+let\\s+mark\\s+=\\s+match\\s+decide::place\\(\\&current,\\s+self\\.options\\.me\\)\\s+\\{[\\s\\S]*?Place::Parked\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+self\\.storage\\.cold_restore\\(db,\\s+self\\.db_log\\(db\\),\\s+as_of_micros,\\s+version\\)\\.await\\?,"
+        "the cold restore checks suspension against the head it will replace": "let\\s+Some\\(current\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?\\s+else\\s+\\{\\s*return\\s+Err\\(unknown\\(name\\)\\)\\s*\\};\\s+self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?Place::Parked\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+version,[\\s\\S]*?self\\.require_unsuspended\\(db\\)\\.await\\?;[\\s\\S]*?self\\.storage\\.cold_restore\\(db,\\s+self\\.db_log\\(db\\),\\s+as_of_micros,\\s+version,\\s+scope_change\\)\\.await\\?;"
       }
     },
     {

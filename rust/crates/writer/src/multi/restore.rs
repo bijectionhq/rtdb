@@ -7,13 +7,13 @@
 use rtdb_fold::placed_roots::{ColdImage, ColdRoot};
 use rtdb_log::{checked_head, log_anomaly, write_anomaly};
 use rtdb_format::db_log::{KeptFork, Record};
-use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_fold::meta::{FoldMetaEffect, PinnedRoot, Restore, RestoreScopeChange};
 use rtdb_types::lineage::Digest;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use logkeeper_contract::{Digest32, Head, HeadVersion, Lsn, Record as LogRecord, Versioned, chain_step, leaf_digest};
+use logkeeper_contract::{Digest32, Head, HeadVersion, Lsn, Record as LogRecord, RootBasis, Versioned, chain_step, leaf_digest};
 use rtdb_log::DatabaseLog;
 
 use super::{fork::{ForkHistory, Forks}};
@@ -34,6 +34,17 @@ pub struct Restored {
 }
 
 impl Forks<'_> {
+    pub async fn restore_needed(&mut self, time: Timestamp) -> Result<bool> {
+        self.database.require_admitted(false)?;
+        self.database.refresh().await?;
+        self.database.authority()?;
+        let from = self.database.fork_history().restorable_range().await?.from;
+        if time < from {
+            return Err(rtdb_fold::persisted::history::before_history(from));
+        }
+        Ok(time < self.database.state().transactions.head().meta.head().system_time)
+    }
+
     /// Restores this database in place to system time `time` in its restorable range.
     ///
     /// The writer flushes and publishes its head and then appends `Restored`: from that record on, every batch after
@@ -118,6 +129,12 @@ impl Forks<'_> {
     /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`]; at or past the head's own time it
     /// changes nothing and returns the head as it was.
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
+        self.restore_cold_with_scope(log, time, expected, None).await
+    }
+
+    pub async fn restore_cold_with_scope(
+        &mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion, scope_change: Option<RestoreScopeChange>,
+    ) -> Result<(Versioned<Head>, Restored)> {
         Box::pin(async move {
             if self.database.write_state.writer.is_some() {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake", "A writer restores with restore_to"));
@@ -132,17 +149,21 @@ impl Forks<'_> {
                 return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/restore-awake",
                     "The database is awake; its writer restores it"));
             };
-            // A re-root leaves no checkpoint naming the parked segment, so one a crashed parker left is dropped here.
-            if let Some(checkpoint) = head.value.checkpoint()
-                && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
-            {
-                log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
-            }
             let ColdRoot::Root(parked) = ColdImage::of_head(root, parked_basis.clone(), through, last_masking).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };
             let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(parked.clone())).await?;
             self.database.install_committed(state);
+            if let Some(recorded) = scope_change.as_ref().and_then(|scope| scope.retry_digest)
+                .and_then(|retry| self.database.fork_history().restore_receipt(retry))
+            {
+                if matches!(parked_basis, RootBasis::Reroot { .. }) {
+                    let image = ColdImage::of_cold_head(&head.value)
+                        .ok_or_else(|| Anomaly::fault("rtdb/restore-head", "A replayed cold restore has no Cold head"))?;
+                    rtdb_fold::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, head.version.0, &image).await?;
+                }
+                return Ok((head, Restored { cap: recorded.cap, at: recorded.through, root: recorded.root, kept: None }));
+            }
             let from = self.database.fork_history().restorable_range().await?.from;
             if time < from {
                 return Err(rtdb_fold::persisted::history::before_history(from));
@@ -154,13 +175,28 @@ impl Forks<'_> {
                 return Ok((head, unchanged));
             }
             let at = next(through)?;
-            let restore = rtdb_fold::meta::Restore {
-                position: rtdb_fold::persisted::batch_at(&current, &self.database.buffers, time).await?,
+            let position = rtdb_fold::persisted::batch_at(&current, &self.database.buffers, time).await?;
+            let scope_change = match scope_change {
+                Some(mut scope) => {
+                    scope.cut_time_micros = self.database.fork_history().restore_cap_time(position).await?.map(|time| time.0);
+                    Some(scope)
+                }
+                None => None,
+            };
+            // A re-root leaves no checkpoint naming the parked segment, so one a crashed parker left is dropped here.
+            if let Some(checkpoint) = head.value.checkpoint()
+                && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
+            {
+                log.maintenance.drop_segment(&segment, checkpoint).await.map_err(write_anomaly)?;
+            }
+            let restore = Restore {
+                position,
                 cap: time,
                 at: state.coordinates.position(at)?,
                 through: parked.root_publish.through.0,
                 root: parked.root_publish.root,
                 kept: None,
+                scope_change,
             };
             let record = Record::Restored {
                 cap: time.0, position: restore.position, at: restore.through, root: restore.root, kept: None,
@@ -207,6 +243,12 @@ impl Forks<'_> {
 }
 
 impl ForkHistory<'_> {
+    pub fn restore_receipt(&self, retry: [u8; 32]) -> Option<Restore> {
+        self.database.state().transactions.head().meta.lineage().restores().iter().rev()
+            .find(|restore| restore.scope_change.as_ref().is_some_and(|scope| scope.retry_digest == Some(retry)))
+            .cloned()
+    }
+
     /// The system time of the newest batch at or below `position`, a restore's cap or a cut: the time a change feed
     /// reports the restore went back to, and the time a `seal_terminal` expects at its cut. `None` where no batch at or
     /// below `position` assigned one, position zero included.

@@ -137,12 +137,15 @@ impl ControlPlane {
                     let tier = self.control.route_record(&name).await?.value.tier;
                     self.control.route_new(keep, &pool, tier).await?;
                 }
-                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), as_of_micros, keep_as: keep_undone.clone(), kept: None }).await?;
+                let acted = self.act(&pool, db, &Act::Restore { name: name.clone(), database: db, retry_digest: None, as_of_micros, keep_as: keep_undone.clone(), kept: None }).await?;
                 if let (Some(keep), Some(kept)) = (&keep_undone, acted.kept) {
                     self.record_birth(&pool, kept, keep).await;
                 }
                 match acted.outcome.outcome()? {
-                    Outcome::Done => Ok(Reply::Restored { name, kept: acted.kept }),
+                    Outcome::Done => Ok(Reply::Restored {
+                        name, kept: acted.kept,
+                        receipt: acted.restored.ok_or_else(|| Anomaly::fault("rtdb.multi/restore-scope", "The restore answered no scope transition"))?,
+                    }),
                     Outcome::Gone => Ok(Reply::Gone),
                     other => Err(unexpected(&other)),
                 }

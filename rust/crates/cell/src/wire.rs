@@ -65,8 +65,12 @@ pub enum Act {
         name: String,
         as_of_micros: i64,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        database: Option<Db>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retry_digest: Option<[u8; 32]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         keep_as: Option<String>,
-        /// The kept fork's id, when the caller planned it ([`CellLifecycle::restore_as`]).
+        /// The kept fork's id, when the caller planned it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<Db>,
     },
@@ -203,6 +207,20 @@ pub struct ServingScope {
     pub cell: Cell,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreReceipt {
+    pub predecessor: ServingScope,
+    pub successor: ServingScope,
+    pub restored: Option<RestoredCut>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoredCut {
+    pub mark: RestoreMark,
+    pub source_through: u64,
+    pub source_root: [u8; 32],
+}
+
 /// A node's answer to an [`Act`]: the outcome; for a restore with `keep_as`, the database that keeps the undone head;
 /// for `RestorePoints`, the points; for a restore, its marker.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,9 +232,9 @@ pub struct Acted {
     pub kept: Option<Db>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<RestorePoints>,
-    /// For a restore that changed the database, its marker.
+    /// For a successful restore, the scopes and any new marker.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub restored: Option<RestoreMark>,
+    pub restored: Option<RestoreReceipt>,
     /// For a fork at a position, the system time of the parent's cut there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cut_time_micros: Option<i64>,
@@ -323,8 +341,8 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
             };
             Acted { cut_time_micros, sealed, ..plain(outcome) }
         }
-        Act::Restore { name, as_of_micros, keep_as, kept } => {
-            let (outcome, kept, restored) = lifecycle.restore_as(&name, as_of_micros, keep_as.as_deref(), kept).await?;
+        Act::Restore { name, database, retry_digest, as_of_micros, keep_as, kept } => {
+            let (outcome, kept, restored) = lifecycle.restore_scoped(&name, database, as_of_micros, keep_as.as_deref(), kept, retry_digest).await?;
             Acted { kept, restored, ..plain(outcome) }
         }
         Act::MoveOut { name, to } => plain(lifecycle.move_out(&name, &to).await?),

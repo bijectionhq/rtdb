@@ -768,22 +768,32 @@ pub(super) fn unbind_source(request: &proto::UnbindSourceRequest) -> Result<(), 
     retry_key(&request.retry_key)
 }
 
-/// A restore to the head undoes nothing, records nothing and carries no marker.
-pub(super) fn restore_done(done: &proto::RestoreDone, keeps: bool) -> Result<(), Status> {
-    let marked = done.restored.as_ref().is_none_or(|marker| match (marker.cap, marker.at) {
-        (Some(cap), Some(at)) => cap < at,
+pub(super) fn restore_done(done: &proto::RestoreDone, database_id: &[u8], keeps: bool) -> Result<(), Status> {
+    let predecessor = serving_scope_reply(done.predecessor.as_ref(), database_id)?;
+    let successor = serving_scope_reply(done.successor.as_ref(), database_id)?;
+    let placement = predecessor.pool == successor.pool && predecessor.cell == successor.cell;
+    let marked = match (&done.restored, &done.cut_evidence) {
+        (None, None) => predecessor == successor,
+        (Some(marker), Some(evidence)) => {
+            outcome_cut(evidence.surviving_cut.as_ref(), database_id)?;
+            let cut = evidence.surviving_cut.as_ref().ok_or_else(|| Status::internal("adapter restore omitted its surviving cut"))?;
+            predecessor.writer_epoch < successor.writer_epoch
+                && marker.cap == Some(cut.position) && marker.cap_time_micros == cut.time_micros
+                && marker.at.is_some_and(|at| evidence.source_through < at)
+                && evidence.source_through >= cut.position && evidence.source_root.len() == 32
+        }
         _ => false,
-    });
+    };
     let kept = match (keeps, &done.kept_database_id) {
-        (true, Some(kept)) => kept.len() == 16,
+        (true, Some(kept)) => kept.len() == 16 && kept.as_ref() != database_id,
         (false, None) => true,
         _ => false,
     };
-    let valid = marked && kept;
-    if !valid {
-        return Err(Status::internal("adapter restore returned an invalid marker"));
+    if placement && marked && kept {
+        Ok(())
+    } else {
+        Err(Status::internal("adapter restore returned invalid scopes or cut evidence"))
     }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -791,13 +801,23 @@ mod restore_tests {
     use super::*;
 
     #[test]
-    fn a_restore_without_a_marker_is_a_no_op_and_a_marker_must_lie_before_its_record() {
-        let done = |restored| proto::RestoreDone { restored, kept_database_id: None };
-        assert!(restore_done(&done(None), false).is_ok(), "a restore to the head undoes nothing");
-        let marker = |cap, at| Some(proto::ChangesRestored { cap: Some(cap), at: Some(at), ..Default::default() });
-        assert!(restore_done(&done(marker(3, 9)), false).is_ok());
-        assert!(restore_done(&done(marker(9, 9)), false).is_err());
-        assert!(restore_done(&done(None), true).is_err(), "a kept fork is named when keep_undone was given");
+    fn a_rewind_advances_the_epoch_and_proves_its_surviving_cut() {
+        let database_id: bytes::Bytes = vec![1; 16].into();
+        let scope = proto::ServingScope { database_id: database_id.clone(), writer_epoch: 7, pool: "p".into(), cell: "c".into() };
+        let mut done = proto::RestoreDone { predecessor: Some(scope.clone()), successor: Some(scope), ..Default::default() };
+        assert!(restore_done(&done, &database_id, false).is_ok());
+        assert!(restore_done(&done, &database_id, true).is_err());
+        done.successor.as_mut().unwrap().writer_epoch += 1;
+        assert!(restore_done(&done, &database_id, false).is_err());
+        done.restored = Some(proto::ChangesRestored { cap: Some(3), at: Some(9), cap_time_micros: None });
+        assert!(restore_done(&done, &database_id, false).is_err());
+        done.cut_evidence = Some(proto::RestoreCutEvidence {
+            surviving_cut: Some(proto::Cut { database_id: database_id.clone(), position: 3, time_micros: None }),
+            source_through: 8, source_root: vec![2; 32].into(),
+        });
+        assert!(restore_done(&done, &database_id, false).is_ok());
+        done.cut_evidence.as_mut().unwrap().source_through = 9;
+        assert!(restore_done(&done, &database_id, false).is_err());
     }
 }
 

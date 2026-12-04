@@ -570,6 +570,7 @@ The register of formats:
 | 99 | A quarantine record carries a pending, verified or accepted state. The verified state records the exact keeper-verified recovery bound. A record without a state is refused. |
 | 100 | Disposal tombstones live at `disposed/<database>/<version>` and hold the parent id, or the database's own id for a founder. A parent persists the child ids of pins it will deregister under `collection/released-pins/<parent>/`. Format 99 and unversioned tombstones are refused. |
 | 101 | Successful create and fork retry records carry their directory serving scopes. Receipts without a scope are refused. |
+| 102 | Folded restores retain their scope transition and the cut time for retry. The restore retry reply carries both scopes and evidence of the surviving cut. Format 101 roots and old restore receipts are refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

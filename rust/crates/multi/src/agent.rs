@@ -31,7 +31,7 @@ use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::{ResealRefused, Withdrawn, Won};
 use rtdb_fold::persisted::history::ForkFrom;
 use rtdb_writer::{ColdParked, JobDispatcher, JobPacing, MultiDatabase, Roll};
-use rtdb_fold::meta::{SourceBinding, SourceCursor};
+use rtdb_fold::meta::{Restore, RestoreScopeChange, SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
@@ -56,7 +56,7 @@ use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
 use rtdb_cell::decide::{Outcome, loss_undeclared};
 use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
-use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
@@ -978,20 +978,6 @@ fn fork_from(at: ForkAt) -> ForkFrom {
     }
 }
 
-/// The fold's newest restore as its marker, when the fold holds more restores than `before` or the newest goes back to
-/// `as_of_micros` (a retry of a restore that landed), with the system time of the batch at its cap. `None` when the
-/// restore changed nothing.
-async fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64) -> Result<Option<RestoreMark>> {
-    let head = database.head();
-    let restores = head.meta.lineage().restores();
-    let Some(newest) = restores.last().filter(|newest| restores.len() > before || newest.cap.0 == as_of_micros) else {
-        return Ok(None);
-    };
-    let (cap, at) = (newest.position, newest.at);
-    let cap_time_micros = database.fork_history().restore_cap_time(cap).await?.map(|time| time.0);
-    Ok(Some(RestoreMark { cap, at, cap_time_micros }))
-}
-
 /// The cell lifecycle's storage seam over this node: storage's domain and the serving node.
 struct NodeStorage {
     agent: OnceLock<Weak<Agent>>,
@@ -1059,13 +1045,17 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64, expected: HeadVersion) -> Fut<'_, Option<RestoreMark>> {
+    fn cold_restore(
+        &self, db: Db, log: DatabaseLog, as_of_micros: i64, expected: HeadVersion, scope_change: RestoreScopeChange,
+    ) -> Fut<'_, Option<Restore>> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
-            // The scratch opening has no fold to count restores in: a restore that sealed a new head is new.
-            let (after, _) = database.forks().restore_cold(&log, Timestamp(as_of_micros), expected).await?;
-            let restored = after.version != expected;
-            restore_mark(&database, if restored { 0 } else { usize::MAX }, as_of_micros).await
+            let retry = scope_change.retry_digest;
+            let (after, _) = database.forks().restore_cold_with_scope(&log, Timestamp(as_of_micros), expected, Some(scope_change)).await?;
+            if after.version != expected {
+                return Ok(database.head().meta.lineage().restores().last().cloned());
+            }
+            Ok(retry.and_then(|retry| database.fork_history().restore_receipt(retry)))
         })
     }
 
@@ -1258,14 +1248,17 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn restore_to(&self, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
+    fn check_restore(&self, as_of_micros: i64, retry_digest: Option<[u8; 32]>) -> Fut<'_, RestoreCheck> {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
-            let before = database.head().meta.lineage().restores().len();
-            if !database.fork_history().last_restored().is_some_and(|done| done.cap.0 == as_of_micros) {
-                database.forks().restore_to(Timestamp(as_of_micros), None).await?;
+            if let Some(recorded) = retry_digest.and_then(|retry| database.fork_history().restore_receipt(retry)) {
+                return Ok(RestoreCheck::Recorded(recorded));
             }
-            restore_mark(&database, before, as_of_micros).await
+            Ok(if database.forks().restore_needed(Timestamp(as_of_micros)).await? {
+                RestoreCheck::Rewind
+            } else {
+                RestoreCheck::AtHead
+            })
         })
     }
 

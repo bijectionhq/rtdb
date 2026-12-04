@@ -69,7 +69,7 @@ mod tests {
     async fn page_from_the_cap(until: u64) -> crate::ChangePage {
         use crate::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
         let head = HeadState { meta: Arc::new(meta), ..head };
         let memory = MemoryBudget::new(1 << 20);
@@ -99,7 +99,7 @@ mod tests {
         use rtdb_fold::persisted::projected;
         use crate::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
@@ -122,7 +122,7 @@ mod tests {
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
         use rtdb_fold::persisted::{projected, source_cut};
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
@@ -139,7 +139,7 @@ mod tests {
         use crate::{changed_store_keys, store_touches};
         use rtdb_fold::store::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
-        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None };
+        let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
         let memory = MemoryBudget::new(1 << 20);
         let mark = rtdb_fold::meta::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };

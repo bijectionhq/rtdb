@@ -31,6 +31,7 @@ use logkeeper_contract::{
 use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::Withdrawn;
+use rtdb_fold::meta::{Restore, RestoreScopeChange};
 use rtdb_writer::Roll;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
 use rtdb_types::log_address;
@@ -42,7 +43,7 @@ use rtdb_cell::edge::{Control, Edge, Next as EdgeNext, writer_digest};
 use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
-use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
 use rtdb_cell::timers::{LocalRequests, Runner};
 use rtdb_cell::Logs;
 
@@ -60,9 +61,6 @@ fn pool_id(pool: &Pool) -> Result<PoolId> {
 pub fn key(n: u8) -> KeyDigest { [n; 32] }
 
 fn ok<T: Send + 'static>(value: T) -> Fut<'static, T> { Box::pin(async move { Ok(value) }) }
-
-/// The marker every fake restore answers.
-pub const RESTORED: RestoreMark = RestoreMark { cap: 1, at: 2, cap_time_micros: None };
 
 // -------------------------------------------------------------------------------------------------
 // Storage and writer doubles
@@ -343,7 +341,9 @@ impl Writer for FakeWriter {
         })
     }
 
-    fn restore_to(&self, _as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
+    fn check_restore(&self, as_of_micros: i64, _retry_digest: Option<[u8; 32]>) -> Fut<'_, RestoreCheck> {
+        ok(if as_of_micros >= 100 { RestoreCheck::AtHead } else { RestoreCheck::Rewind })
+    }
     /// The parent's window is the one its fold holds: the one last set, else the one it was born with.
     /// The parent writes throughout: a flush cuts the root the child inherits.
     fn fork_root(&self, child: Db, _from: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {
@@ -488,6 +488,7 @@ pub struct FakeStorage {
     pub suspended: Arc<SuspendedReads>,
     /// What the writer each database last opened admits, as the wake read its suspension register.
     pub admissions: Mutex<HashMap<Db, WriterAdmission>>,
+    restores: Mutex<HashMap<(Db, [u8; 32]), Restore>>,
 }
 
 const LOSS: &str = "loss:";
@@ -614,7 +615,33 @@ impl Storage for FakeStorage {
         })
     }
 
-    fn cold_restore(&self, _db: Db, _log: DatabaseLog, _as_of: i64, _expected: HeadVersion) -> Fut<'_, Option<RestoreMark>> { ok(Some(RESTORED)) }
+    fn cold_restore(
+        &self, db: Db, log: DatabaseLog, as_of: i64, expected: HeadVersion, scope_change: RestoreScopeChange,
+    ) -> Fut<'_, Option<Restore>> {
+        Box::pin(async move {
+            let retry = scope_change.retry_digest.map(|key| (db, key));
+            if let Some(recorded) = retry.and_then(|key| self.restores.lock().get(&key).cloned()) {
+                return Ok(Some(recorded));
+            }
+            if as_of >= 100 { return Ok(None); }
+            let before = log.head().await.map_err(log_error)?;
+            let Head::Cold { through, chain, .. } = before.value else { panic!("restore of a cold head") };
+            let at = Lsn(through.0 + 1);
+            let leaves = vec![logkeeper_contract::leaf_digest(&Record::masking(Bytes::from_static(b"restore")))];
+            let next = Next::Reroot {
+                root: root_at(at), through: at, chain: logkeeper_contract::chain_fold_leaves(chain, &leaves),
+                leaves, last_masking: at,
+            };
+            let sealed = log.heads.seal(&log.db, expected, next).await.map_err(write_error)?.into_head();
+            assert_eq!(sealed.version.0, scope_change.successor_epoch);
+            let restore = Restore {
+                position: 0, cap: rtdb_types::Timestamp(as_of), at: at.0, through: through.0,
+                root: root_digest(&root_at(through)), kept: None, scope_change: Some(scope_change),
+            };
+            if let Some(retry) = retry { self.restores.lock().insert(retry, restore.clone()); }
+            Ok(Some(restore))
+        })
+    }
 
     /// A parked parent forks from its newest checkpoint; one that never flushed has none to fork from.
     fn cold_fork_root(&self, parent: Db, child: Db, _at: ForkAt, window: ChildWindow) -> Fut<'_, ForkPoint> {

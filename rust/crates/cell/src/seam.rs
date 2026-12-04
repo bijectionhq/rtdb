@@ -1,7 +1,7 @@
 //! The writer seam: what the cell lifecycle needs from storage, as a narrow port.
 //!
 //! The storage lane implements it over `rtdb_writer::DomainStorage` and `MultiDatabase` (`open_writer`, `park`,
-//! `restore_to`, `fork_root`/`cold_fork_point`/`close_fork_edge`, `fork_lost`); the lifecycle never touches storage otherwise. Every
+//! `restore_cold`, `fork_root`/`cold_fork_point`/`close_fork_edge`, `fork_lost`); the lifecycle never touches storage otherwise. Every
 //! method that writes through the log does so only through the `DatabaseLog` it is handed, and a writer appends only
 //! through the `Writer` capability the seal of the `Hot` head this node's CAS installed returned.
 
@@ -14,7 +14,7 @@ use rtdb_keys::storage::crypt::lineage::ChildBirth;
 use rtdb_fold::placed_roots::recovery::Withdrawn;
 use rtdb_writer::Roll;
 use rtdb_types::source::CredentialRef;
-use rtdb_fold::meta::{SourceCursor};
+use rtdb_fold::meta::{Restore, RestoreScopeChange, SourceCursor};
 use rtdb_store::directory::{Db, Millis};
 use rtdb_store::directory::registers::due::DueKind;
 use rtdb_store::directory::registers::named::SurvivingCut;
@@ -136,6 +136,12 @@ pub struct RestoreMark {
     pub cap_time_micros: Option<i64>,
 }
 
+pub enum RestoreCheck {
+    Recorded(Restore),
+    AtHead,
+    Rewind,
+}
+
 /// Storage's `history_floor()` and the history window in effect.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -185,10 +191,8 @@ pub trait Writer: Send + Sync {
     /// Park step 5 (storage's `seal_parked`): `seal(Cold{root, through: E})`, folding a tail a second fencer recovered
     /// (`TailBeyondRoot`) and sealing again. The seal is Logkeeper's, called through the writer's `Log`.
     fn seal_parked(&self) -> Fut<'_, Versioned<Head>>;
-    /// Hot restore (SPEC r4 §3.3 step 1h): under the writer's turn, stop admitting, drain, and append `Restored{cap:
-    /// as_of}` with the masking bit. No seal. Idempotent: a repeat at the same `as_of` changes nothing. Answers the
-    /// restore's marker, from the fold's newest restore; `None` when the restore changed nothing.
-    fn restore_to(&self, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>>;
+    /// Reads the hot writer's settled fold before the lifecycle decides whether to park for a restore.
+    fn check_restore(&self, time_micros: i64, retry_digest: Option<[u8; 32]>) -> Fut<'_, RestoreCheck>;
     /// The fork edge to `child`, then the root it inherits cut `from`: the newest retained root when it reaches the cut,
     /// else one flushed through the head, with the parent writing throughout (storage's `fork_root`), and the child's
     /// root over it, written as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`],
@@ -276,8 +280,10 @@ pub trait Storage: Send + Sync {
     /// Cold restore (step 1c, storage's `restore_cold`): on an opened database with no writer, fold
     /// `Restored{cap: as_of}` after the `Cold` head's root into a catalog-only root and seal the head to it through
     /// `log`, one CAS on `expected`, the head version the lifecycle read; another refuses `rtdb/restore-head-moved`.
-    /// Answers the restore's marker, as [`Writer::restore_to`] does.
-    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64, expected: HeadVersion) -> Fut<'_, Option<RestoreMark>>;
+    /// Answers the recorded restore when the request rewound history; a restore at the head changes nothing.
+    fn cold_restore(
+        &self, db: Db, log: DatabaseLog, time_micros: i64, expected: HeadVersion, scope_change: RestoreScopeChange,
+    ) -> Fut<'_, Option<Restore>>;
     /// A parked parent's fork: the edge, then `ForkRoot` over the parent's newest root object, read as of `at`, written
     /// as the child's root object before the lifecycle adopts its head on [`ForkPoint::basis`]. Storage refuses
     /// `rtdb/fork-depth` past its limit of 8, and `rtdb/fork-unchecked` when that root is a cold re-root's. The child is

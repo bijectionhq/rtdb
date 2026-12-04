@@ -78,6 +78,7 @@ pub enum Reply {
     /// The restore landed; `kept` holds the undone head when `keep_undone` was given.
     Restored {
         name: String,
+        receipt: crate::wire::RestoreReceipt,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         kept: Option<Db>,
     },

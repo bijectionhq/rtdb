@@ -290,7 +290,11 @@ contract DomainCollection {
         -- A snapshot kept longer is a parked fork, an ordinary database (LongTermSnapshotsAreParkedForks).
 
     @invariant RestoreInPlace
-        -- A restore to a time c in the restorable range is an operation on the same database id: its log, its vault, its keys and its descendants go on, and no successor database id or name move is involved.
+        -- Rewind is a restore to a surviving cut within the same database id and restorable time range.
+        -- The database keeps its log, vault, keys and descendants.
+        -- A restore that undoes history installs a new directory head before it replies.
+        -- The reply identifies the predecessor and successor serving scopes and the published root that supplies the surviving cut.
+        -- A restore at the current cut leaves the serving scope unchanged.
         -- The writer runs it under its own writer epoch: it flushes and publishes its head, then appends `Restored { cap, position, at, root, kept }`.
         -- With `keep_undone`, the name for a fork that keeps the undone head, the same record pins the head's root for that fork, whose database id is derived from the database, the name and the head it keeps, so a kept fork never exists without the name it is bound to and two restores keeping one name keep two forks.
         -- The writer refuses `rtdb/name-taken` when an earlier restore's kept fork still pinned by the database holds the name; the control plane refuses a name any other database holds when it binds it.

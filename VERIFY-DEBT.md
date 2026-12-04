@@ -51,6 +51,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `docs(rtdb): record the consolidated crate map` (codex-consolidate): built: no. Documentation only.
 - `refactor(cell): own the local attachment command loop` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native reopen`, `cargo test --locked -p rtdb-node --test native attachment`, and `cargo check --locked -p rtdb-cell -p rtdb-node -p rtdb-host --all-features --tests`.
+- `feat(adapter): advance the serving epoch on restore` (wave3-scope): built: no. Run `cargo test --locked -p rtdb-host restore`, `cargo test --locked -p rtdb-adapter-server restore_tests`, `cargo test --locked -p rtdb-e2e --test scenarios a_restore_in_place`, `cargo test --locked -p rtdb-writer --lib a_parked_database_restores` and `cargo test --locked -p rtdb-format format_101_predates_the_restore_scope`.
 
 - `refactor(types): own Store key scopes` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types --lib store::scope, cargo test --locked -p rtdb-session --lib workload_grant, cargo test --locked -p rtdb-flight-sql --test flight v1_contract.
 - `refactor(session): own placed SQL write submission` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native transaction`, `cargo test --locked -p rtdb-node --test native retry` and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --tests`.
