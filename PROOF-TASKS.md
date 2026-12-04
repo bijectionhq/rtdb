@@ -871,7 +871,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Terminal split correspondence
 
-- status: claimed
+- status: written ada203cf13
 - claimed: codex-rtdb 2026-12-05T00:35:13+01:00
 - proof: Split admission checks the reservation and child head, both lineage manifests, and the immutable filtered birth at the exact position and time.
   The disposal witness uses the ordered successor IDs and filter bytes from the dropped split decision.
