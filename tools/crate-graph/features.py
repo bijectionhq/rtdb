@@ -20,7 +20,6 @@ CONFIGS = [
     ('rtdb-node --features testing', ['-p', 'rtdb-node', '--features', 'testing']),
     ('rtdb-multi --features dst', ['-p', 'rtdb-multi', '--features', 'dst']),
     ('rtdb-flight-sql default', ['-p', 'rtdb-flight-sql']),
-    ('rtdb-flight-sql --features dst', ['-p', 'rtdb-flight-sql', '--features', 'dst']),
 ]
 # (label, base config, config with the feature): what the feature adds.
 DELTAS = [
@@ -28,7 +27,6 @@ DELTAS = [
     ('rtdb-server multi', 'rtdb-server default', 'rtdb-server --features multi'),
     ('rtdb-node dst', 'rtdb-node default', 'rtdb-node --features dst'),
     ('rtdb-node testing', 'rtdb-node default', 'rtdb-node --features testing'),
-    ('rtdb-flight-sql dst', 'rtdb-flight-sql default', 'rtdb-flight-sql --features dst'),
     ('rtdb-multi dst', 'rtdb-multi (the multi binary)', 'rtdb-multi --features dst'),
 ]
 

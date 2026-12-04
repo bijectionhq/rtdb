@@ -21,8 +21,11 @@ mod state;
 mod store_release;
 mod ticket;
 mod wire;
-#[cfg(feature = "dst")]
-pub mod dst;
+#[cfg(all(test, feature = "multi"))]
+mod dst;
+#[cfg(all(test, feature = "multi"))]
+#[path = "../tests/support/client.rs"]
+mod flight_client;
 #[cfg(feature = "multi")]
 mod follower;
 #[cfg(feature = "multi")]

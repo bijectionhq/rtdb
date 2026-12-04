@@ -126,14 +126,14 @@ impl ServerDriver {
         Ok((ServerHandle { address, cancellation, status: receiver }, Self { listener, service, tls }))
     }
 
-    #[cfg(feature = "dst")]
+    #[cfg(all(test, feature = "multi"))]
     pub(crate) fn for_dst(config: FlightConfig, node: Node, authenticator: Arc<Authenticator>, clock: Arc<dyn Clock>) -> Result<(ServerHandle, Self)> {
         config.validate(None)?;
         let address = config.address;
         Self::with_incoming(config, node, authenticator, clock, address, None, None, Binding::Ordinary)
     }
 
-    #[cfg(feature = "dst")]
+    #[cfg(all(test, feature = "multi"))]
     pub(crate) async fn run_dst(
         self,
         incoming: tokio::sync::mpsc::Receiver<tokio::io::DuplexStream>,

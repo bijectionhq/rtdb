@@ -7,7 +7,6 @@ publish.workspace = true
 
 [features]
 multi = ["dep:rtdb-adapter", "tonic/tls-ring", "tonic/tls-native-roots"]
-dst = ["multi", "rtdb-node/testing", "rtdb-node/dst", "dep:hyper-util", "dep:logkeeper-contract", "dep:logkeeper-testkit", "dep:rtdb-logkeeper", "dep:tower", "tokio/test-util"]
 testing = []
 
 [dependencies]
@@ -30,11 +29,6 @@ rtdb-expr.workspace = true
 rtdb-sql.workspace = true
 rtdb-log.workspace = true
 rtdb-node.workspace = true
-rtdb-logkeeper = { path = "../logkeeper", features = ["dst"], optional = true }
-logkeeper-contract = { workspace = true, optional = true }
-logkeeper-testkit = { workspace = true, optional = true }
-hyper-util = { version = "=0.1.18", features = ["tokio"], optional = true }
-tower = { version = "=0.5.3", features = ["util"], optional = true }
 rtdb-storage.workspace = true
 rtdb-auth.workspace = true
 rtdb-tx.workspace = true
@@ -71,10 +65,16 @@ prost-build.workspace = true
 protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
+rtdb-logkeeper = { path = "../logkeeper", features = ["dst"] }
+logkeeper-contract = { workspace = true }
+logkeeper-testkit = { workspace = true }
+hyper-util = { version = "=0.1.18", features = ["tokio"] }
+tower = { version = "=0.5.3", features = ["util"] }
+tokio = { workspace = true, features = ["test-util"] }
 rtdb-directory.workspace = true
 rtdb-flight-sql = { path = ".", features = ["multi"] }
 rtdb-testkit.workspace = true
-rtdb-node = { workspace = true, features = ["testing"] }
+rtdb-node = { workspace = true, features = ["dst", "testing"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 
 [lints]

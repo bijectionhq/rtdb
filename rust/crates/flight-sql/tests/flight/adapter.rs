@@ -489,7 +489,6 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     running.stop().await;
 }
 
-#[cfg(feature = "dst")]
 mod erase {
     use std::sync::Arc;
 

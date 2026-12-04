@@ -20,7 +20,10 @@ mod adapter;
 mod support;
 use support::{DEFAULT_DATABASE, ManualClock, Metrics, NoHttp, Running, TickClock};
 
-struct Client { client: FlightServiceClient<Channel>, headers: MetadataMap }
+#[path = "support/client.rs"]
+mod flight_client;
+use flight_client::Client;
+
 impl Client {
     async fn connect(server: &ServerHandle, basic: Option<&str>) -> Self {
         Self::connect_with_database(server, basic, None).await
@@ -49,10 +52,6 @@ impl Client {
         if let Some(cookie) = response.metadata().get("set-cookie") { this.headers.insert("cookie", cookie.clone()); }
         if let Some(auth) = response.metadata().get("authorization") { this.headers.insert("authorization", auth.clone()); }
         let _: Vec<_> = response.into_inner().try_collect().await.unwrap(); this
-    }
-    fn request<T>(&self, value: T) -> Request<T> { let mut request = Request::new(value); *request.metadata_mut() = self.headers.clone(); request }
-    async fn action(&mut self, name: &str, body: Bytes) -> std::result::Result<Vec<arrow_flight::Result>, Status> {
-        let request = self.request(Action { r#type: name.into(), body }); self.client.do_action(request).await?.into_inner().try_collect().await
     }
     async fn begin(&mut self) -> Bytes {
         let response = self.action("BeginTransaction", ActionBeginTransactionRequest {}.as_any().encode_to_vec().into()).await.unwrap();
