@@ -13,7 +13,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::HeadState;
 use rtdb_index_reader::visit_full_trie_events;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
 use rtdb_types::{EntityId, Iid, MemoryBudget, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;

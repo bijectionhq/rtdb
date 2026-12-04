@@ -43,7 +43,7 @@ use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_store::FrameRange;
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ReadPriority;
-use rtdb_cache::cache::{BufferPool, CacheLease, View};
+use rtdb_storage::cache::{BufferPool, CacheLease, View};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_query_scan::{PageTest, gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text, may_satisfy_not_null, page_temporal, summarize_headers};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
@@ -3932,7 +3932,7 @@ mod tests {
             let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
-            let cache = rtdb_cache::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
+            let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);
@@ -5412,7 +5412,7 @@ mod tests {
 
     #[tokio::test]
     async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
-        let budget = rtdb_cache::cache::CacheBudget::new(64);
+        let budget = rtdb_storage::cache::CacheBudget::new(64);
         let mut fixtures = Vec::new();
         for _ in 0..2 {
             let (state, table, _, store, _) = persisted_page_fixture().await;

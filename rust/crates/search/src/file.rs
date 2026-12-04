@@ -391,7 +391,7 @@ impl SearchFile {
         Self::open(source, columns)
     }
 
-    pub(crate) async fn open_remote(storage: &Arc<rtdb_cache::cache::BufferPool>, key: &rtdb_types::store::ObjectKey,
+    pub(crate) async fn open_remote(storage: &Arc<rtdb_storage::cache::BufferPool>, key: &rtdb_types::store::ObjectKey,
         footer: &FooterLocator, columns: &[String]) -> Result<Self> {
         Self::open_reader(Reader::remote(storage, key, footer).await?, columns)
     }
@@ -1413,7 +1413,7 @@ mod tests {
     async fn a_cold_ranked_read_fetches_neither_phrase_positions_nor_unrelated_postings() {
         use rtdb_types::store::ObjectKey;
         use rtdb_storage::ObjectStore;
-        use rtdb_cache::cache::BufferPool;
+        use rtdb_storage::cache::BufferPool;
 
         let columns = ["body".to_owned()];
         let mut rows: Vec<_> = (0..8192).map(|id| {
@@ -1457,7 +1457,7 @@ mod tests {
     #[tokio::test]
     async fn tree_rank_and_visibility_read_only_authenticated_ranges() {
         use rtdb_types::store::ObjectKey;
-        use rtdb_cache::cache::BufferPool;
+        use rtdb_storage::cache::BufferPool;
         use tree_file::{DOCUMENT, POSTING, TERM, VISIBILITY, event_key, ordinal, term_key};
 
         let columns = ["body".to_owned()];
@@ -1512,7 +1512,7 @@ mod tests {
         assert!(reads.iter().any(|range| range.start == event.start && range.end == event.end));
         let budget = rtdb_columnar::MemoryBudget::new(32 << 20);
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
-            rtdb_cache::cache::CacheBudget::with_memory(budget.prepay(16 << 20).unwrap()),
+            rtdb_storage::cache::CacheBudget::with_memory(budget.prepay(16 << 20).unwrap()),
             budget.prepay(1 << 20).unwrap()));
         let runtime = crate::SearchRuntime::with_tree_files(16 << 20, &rtdb_index_io::LocalArtefactStager);
         let scoped_first = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();

@@ -4,7 +4,7 @@ use rtdb_plan::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{LogicalType,ScalarType,Timestamp};
 use tokio_util::sync::CancellationToken;
 use rtdb_query_functions::parameters::BoundParameters;

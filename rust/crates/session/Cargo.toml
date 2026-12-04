@@ -41,7 +41,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-rtdb-cache.workspace = true
+rtdb-storage.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-store.workspace = true

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_cache::cache::{BufferPool, Cached, View};
+use rtdb_storage::cache::{BufferPool, Cached, View};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::EventBatch;
 use crate::page_reader::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};

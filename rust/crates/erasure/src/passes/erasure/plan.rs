@@ -13,7 +13,7 @@ use rtdb_index_footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold::erase_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_unit_store::UnitStore;
 use rtdb_keys::keyrings::PublicationKeys;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::{ObjectRef, Pos}};

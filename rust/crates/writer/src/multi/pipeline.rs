@@ -24,7 +24,7 @@ use rtdb_index_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_maintenance::CapRewrite;
 use rtdb_index_reader::{ReadKey, ReadSet, prefetch};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_metrics::dst_trace;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
@@ -2393,7 +2393,7 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
 /// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
 /// label the scope reads.
 async fn project_scoped_receipt(
-    head: &rtdb_index::head::HeadState, storage: &Arc<rtdb_cache::cache::BufferPool>, memory: &Arc<rtdb_columnar::MemoryBudget>, mut receipt: Receipt,
+    head: &rtdb_index::head::HeadState, storage: &Arc<rtdb_storage::cache::BufferPool>, memory: &Arc<rtdb_columnar::MemoryBudget>, mut receipt: Receipt,
     labels: &rtdb_types::rtdb_v1::LabelScope,
 ) -> Result<Receipt> {
     let cut = rtdb_index_meta::Cut { basis: receipt.basis, system_time: receipt.system_time };

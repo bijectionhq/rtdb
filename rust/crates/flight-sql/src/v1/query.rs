@@ -25,7 +25,7 @@ use rtdb_node::{Database, SessionIdentity, serving::{CustodyScan, QuerySource, Q
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 use rtdb_query::{QueryContext, QueryCursor};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_index_meta::CustodyGroupId;
 use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
 use sha2::{Digest, Sha256};

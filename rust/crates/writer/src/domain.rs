@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_store::directory::Registers;
-use rtdb_cache::{read_tiers::ReadTiers, cache::BufferPool};
+use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool};
 use rtdb_unit_store::UnitStore;
 use rtdb_keys::keyrings::{LeaseClock, UnitKeyrings};
 use rtdb_types::store::ObjectKey;
@@ -60,7 +60,7 @@ pub struct DomainOptions {
     pub search_audit: Arc<dyn rtdb_index_io::SearchAudit>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
-    pub read_cache: Option<Arc<rtdb_cache::disk_cache::DiskCache>>,
+    pub read_cache: Option<Arc<rtdb_storage::disk_cache::DiskCache>>,
     /// The node's plaintext cache (DEC-E6), which the domain's units are kept in once opened; `None` opens every read.
     pub plaintext_cache: Option<Arc<rtdb_unit_store::plaintext_cache::PlaintextCache>>,
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
@@ -249,13 +249,13 @@ impl DomainStorage {
 
     /// The domain's buffer pool, which reads every fork family's units, for collection, GC and the control plane's root
     /// objects; a database reads through its own pool, confined to its fork family, on the same budget.
-    pub fn buffers(&self) -> Arc<rtdb_cache::cache::BufferPool> {
+    pub fn buffers(&self) -> Arc<rtdb_storage::cache::BufferPool> {
         Arc::clone(&self.buffers)
     }
 
     /// A buffer pool of `bytes` over the domain's units that shares no cached page with [`Self::buffers`], for a
     /// reader that has to see each object as it is stored now.
-    pub fn unshared_buffers(&self, bytes: usize) -> Arc<rtdb_cache::cache::BufferPool> {
+    pub fn unshared_buffers(&self, bytes: usize) -> Arc<rtdb_storage::cache::BufferPool> {
         Arc::new(BufferPool::new(Arc::clone(&self.store), bytes))
     }
 

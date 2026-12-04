@@ -13,7 +13,7 @@ use rtdb_index_live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_types::store::ObjectKey;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_storage::object_store::ObjectStore;
 use rtdb_types::{
     Interval, Result, StructFields, TimeUnit, Timestamp, TransactionKey, TxId, Value,

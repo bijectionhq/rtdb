@@ -10,7 +10,6 @@ publish.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-index-pages.workspace = true
-rtdb-cache.workspace = true
 rtdb-store.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-fold.workspace = true

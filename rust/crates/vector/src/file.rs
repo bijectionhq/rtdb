@@ -18,7 +18,7 @@ use arrow_schema::{ArrowError, DataType, Field, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::ipc::{UncompressedBuffer, write_uncompressed_stream_from_buffers};
-use rtdb_cache::cache::CacheLease;
+use rtdb_storage::cache::CacheLease;
 use rtdb_types::{Anomaly, Iid, Result};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -436,7 +436,7 @@ impl Cluster {
     pub(crate) fn decode_bound(&self) -> usize {
         // Even an unaligned canonical block copies at most its body plus four rounded value buffers.
         self.read_len().saturating_add(
-            DECODE_SCRATCH_BYTES + size_of::<rtdb_cache::cache::CacheLease>() + 2 * BUFFER_OWNER_BYTES
+            DECODE_SCRATCH_BYTES + size_of::<rtdb_storage::cache::CacheLease>() + 2 * BUFFER_OWNER_BYTES
                 + 4 * (64 + BUFFER_OWNER_BYTES),
         )
     }
@@ -584,7 +584,7 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_types::store::ObjectKey;
     use rtdb_storage::ObjectStore;
-    use rtdb_cache::cache::{BufferPool, CacheLease};
+    use rtdb_storage::cache::{BufferPool, CacheLease};
     use rtdb_types::{EventHeader, EventOp, Interval, Timestamp};
 
     struct StoredBytes(Buffer);

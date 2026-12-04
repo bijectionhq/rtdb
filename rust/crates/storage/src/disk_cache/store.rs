@@ -9,8 +9,8 @@ use bytes::Bytes;
 use super::{DiskCache, cache_closed};
 use rtdb_store::{FrameRange, ObjectRead, ObservedRead, StoredObject};
 use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, RetainedBytes, object_store::ScanRange};
-use rtdb_storage::ReservedReads;
+use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes, object_store::ScanRange};
+use crate::ReservedReads;
 
 /// Removing an object invalidates its blocks before the provider call, so that a crash between the two cannot leave them recoverable,
 /// and again after it, for blocks a read kept meanwhile.
@@ -25,7 +25,7 @@ impl CachedStore {
     fn key(&self, key: &ObjectKey) -> Result<ObjectKey> { ObjectKey::new(format!("{}/{key}", self.namespace)) }
 
     fn admit_read(&self, key: &ObjectKey, version: Option<&rtdb_types::PhysicalObjectVersion>)
-        -> Result<(ObjectKey, rtdb_storage::io_region::IoAdmission)> {
+        -> Result<(ObjectKey, crate::io_region::IoAdmission)> {
         let mut cache_key = self.key(key)?;
         if let Some(version) = version { cache_key = super::versioned_key(&cache_key, version)?; }
         let scope = self.io.admit_read(self.cache.clone(), cache_key.clone())?;
@@ -33,7 +33,7 @@ impl CachedStore {
     }
 
     async fn read(&self, key: &ObjectKey, length: Option<u64>, range: Range<u64>, reservation: ReadReservation,
-        version: Option<&rtdb_types::PhysicalObjectVersion>, exact: Option<rtdb_storage::ReadPriority>) -> Result<RetainedBytes> {
+        version: Option<&rtdb_types::PhysicalObjectVersion>, exact: Option<crate::ReadPriority>) -> Result<RetainedBytes> {
         let (cache_key, admission) = self.admit_read(key, version)?;
         let size = match length {
             Some(length) => length,
@@ -52,7 +52,7 @@ impl CachedStore {
         self.get_reserved_range(key, range, reservation).await.map(|bytes| Bytes::from_owner(OwnedRead(bytes)))
     }
 
-    fn scan_ranges(self: Arc<Self>, read: rtdb_storage::object_store::ScanRead)
+    fn scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
         -> Result<futures::stream::BoxStream<'static, Result<RetainedBytes>>> {
         use futures::StreamExt;
         if self.cache.keeping.is_none() || !self.remote.reserved_reads().supports_scan_ranges(&read.key) {
@@ -156,7 +156,7 @@ impl rtdb_store::ObjectStore for CachedStore {
         let _operation = self.cache.operations.admit()?;
         let written = self.remote.put_file_with_publication(key, source).await?;
         self.cache.wrote(fs::metadata(source).map_err(|error| Error::io(source, error))?.len());
-        if let Err(error) = self.cache.warm(&self.key(key)?, source).await { tracing::debug!(target: "rtdb_cache::disk_cache::store", "Disk cache kept no copy of the upload of {key}: {error}"); }
+        if let Err(error) = self.cache.warm(&self.key(key)?, source).await { tracing::debug!(target: "crate::disk_cache::store", "Disk cache kept no copy of the upload of {key}: {error}"); }
         Ok(written)
     }
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> { let _scope = self.io.admit_read(self.cache.clone(), (self.namespace.clone(), directory.cloned()))?; let _operation = self.cache.operations.admit()?; self.cache.cancellation.run_until_cancelled(self.remote.list(directory)).await.ok_or_else(cache_closed)? }
@@ -172,58 +172,58 @@ impl rtdb_store::ObjectStore for CachedStore {
 
 #[async_trait]
 impl ObjectStore for CachedStore {
-    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn rtdb_storage::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn rtdb_storage::catalog_authority::CatalogAuthority> { Some(self) }
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
-    fn apple_sync(&self) -> rtdb_storage::AppleSync { self.remote.apple_sync() }
+    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
+    fn apple_sync(&self) -> crate::AppleSync { self.remote.apple_sync() }
     async fn recovery_hold(&self) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
         self.remote.recovery_hold().await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_types::store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_types::store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
 }
 
 #[async_trait]
-impl rtdb_storage::provider_publication::ProviderPublication for CachedStore {
+impl crate::provider_publication::ProviderPublication for CachedStore {
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
-        rtdb_storage::provider_publication::of(&*self.remote).s3_publication_address(key)
+        crate::provider_publication::of(&*self.remote).s3_publication_address(key)
     }
     async fn retirement_version(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectVersion>> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        let remote = rtdb_storage::provider_publication::of(&*self.remote);
+        let remote = crate::provider_publication::of(&*self.remote);
         self.cache.cancellation.run_until_cancelled(remote.retirement_version(key)).await.ok_or_else(cache_closed)?
     }
     async fn retirement_publication(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
         let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
         let _operation = self.cache.operations.admit()?;
-        let remote = rtdb_storage::provider_publication::of(&*self.remote);
+        let remote = crate::provider_publication::of(&*self.remote);
         self.cache.cancellation.run_until_cancelled(remote.retirement_publication(key)).await.ok_or_else(cache_closed)?
     }
 }
 
 #[async_trait::async_trait]
-impl rtdb_storage::search_staging::SearchStaging for CachedStore {
+impl crate::search_staging::SearchStaging for CachedStore {
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_types::search_staging::SearchStagingOwner>> {
-        rtdb_storage::search_staging::of(&*self.remote).search_staging_owner().await
+        crate::search_staging::of(&*self.remote).search_staging_owner().await
     }
-    fn requires_search_publication(&self) -> bool { rtdb_storage::search_staging::of(&*self.remote).requires_search_publication() }
+    fn requires_search_publication(&self) -> bool { crate::search_staging::of(&*self.remote).requires_search_publication() }
 }
 
 #[async_trait::async_trait]
-impl rtdb_storage::catalog_authority::CatalogAuthority for CachedStore {
+impl crate::catalog_authority::CatalogAuthority for CachedStore {
     async fn admit_catalog(
         &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
     ) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
-        rtdb_storage::catalog_authority::of(&*self.remote).admit_catalog(cut, checkpoint).await
+        crate::catalog_authority::of(&*self.remote).admit_catalog(cut, checkpoint).await
     }
-    fn defers_trie_releases(&self) -> bool { rtdb_storage::catalog_authority::of(&*self.remote).defers_trie_releases() }
+    fn defers_trie_releases(&self) -> bool { crate::catalog_authority::of(&*self.remote).defers_trie_releases() }
     async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        rtdb_storage::catalog_authority::of(&*self.remote).advance_catalog_floor(installed).await
+        crate::catalog_authority::of(&*self.remote).advance_catalog_floor(installed).await
     }
 }
 
@@ -254,11 +254,11 @@ impl ReservedReads for CachedStore {
     }
     async fn get_reserved_exact_scan_range(
         &self, key: &ObjectKey, length: u64, version: Option<&rtdb_types::PhysicalObjectVersion>,
-        range: Range<u64>, reservation: ReadReservation, priority: rtdb_storage::ReadPriority,
+        range: Range<u64>, reservation: ReadReservation, priority: crate::ReadPriority,
     ) -> Result<RetainedBytes> {
         self.read(key, Some(length), range, reservation, version, Some(priority)).await
     }
-    fn get_reserved_scan_ranges(self: Arc<Self>, read: rtdb_storage::object_store::ScanRead)
+    fn get_reserved_scan_ranges(self: Arc<Self>, read: crate::object_store::ScanRead)
         -> futures::stream::BoxStream<'static, Result<RetainedBytes>> {
         use futures::{StreamExt, TryStreamExt};
         futures::stream::once(async move { self.scan_ranges(read) }).try_flatten().boxed()
@@ -266,17 +266,17 @@ impl ReservedReads for CachedStore {
 }
 
 #[async_trait]
-impl rtdb_storage::retirement::Retirement for CachedStore {
-    fn ledger(&self) -> rtdb_types::Result<rtdb_storage::ledger::Ledger> {
-        rtdb_storage::retirement::of(self.remote.as_ref()).ledger()
+impl crate::retirement::Retirement for CachedStore {
+    fn ledger(&self) -> rtdb_types::Result<crate::ledger::Ledger> {
+        crate::retirement::of(self.remote.as_ref()).ledger()
     }
 
-    async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_storage::retirement::DeletionObserver) -> Result<rtdb_types::kernel::Settled> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<rtdb_types::kernel::Settled> {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         let cache_key = self.key(key)?;
         self.cache.invalidate(&cache_key)?;
-        let outcome = rtdb_storage::retirement::of(self.remote.as_ref()).delete_versions(key, observer).await?;
+        let outcome = crate::retirement::of(self.remote.as_ref()).delete_versions(key, observer).await?;
         self.cache.invalidate(&cache_key)?;
         Ok(outcome)
     }
@@ -285,7 +285,7 @@ impl rtdb_storage::retirement::Retirement for CachedStore {
         let _scope = self.io.admit()?;
         let _operation = self.cache.operations.admit()?;
         self.cache.invalidate(&self.key(key)?)?;
-        if !rtdb_storage::retirement::of(self.remote.as_ref()).reclaim_unreachable_object(key).await? {
+        if !crate::retirement::of(self.remote.as_ref()).reclaim_unreachable_object(key).await? {
             return Ok(false);
         }
         self.cache.invalidate(&self.key(key)?)?;

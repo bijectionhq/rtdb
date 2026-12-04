@@ -22,7 +22,7 @@ use rtdb_index_io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::{ObjectStore, ReadReservation};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};
 use rtdb_types::AnomalyKind;
 use sha2::{Digest, Sha256};

@@ -66,7 +66,7 @@ impl Tombstones {
         temporary.write_all(&kept).map_err(|error| Error::io(temporary.path(), error))?;
         temporary.as_file().sync_data().map_err(|error| Error::io(temporary.path(), error))?;
         temporary.persist(&self.path).map_err(|error| Error::io(&self.path, error.error))?;
-        rtdb_storage::sync_directory(directory, rtdb_storage::AppleSync::default()).map_err(|error| Error::io(directory, error))?;
+        crate::sync_directory(directory, crate::AppleSync::default()).map_err(|error| Error::io(directory, error))?;
         self.file = OpenOptions::new().append(true).open(&self.path).map_err(|error| Error::io(&self.path, error))?;
         self.appended = 0;
         Ok(())

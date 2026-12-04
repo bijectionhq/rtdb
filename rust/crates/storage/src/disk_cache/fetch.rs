@@ -5,7 +5,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_types::store::{Error, Result};
-use rtdb_storage::{ReadPriority, RetainedBytes};
+use crate::{ReadPriority, RetainedBytes};
 
 pub(super) struct Fetch {
     pub range: Range<u64>,
@@ -146,7 +146,7 @@ mod tests {
 
     use super::Fetch;
     use rtdb_types::store::Error;
-    use rtdb_storage::ReadPriority;
+    use crate::ReadPriority;
 
     #[tokio::test]
     async fn dropping_the_completion_owner_wakes_subscribers() {

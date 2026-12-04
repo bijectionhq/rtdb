@@ -13,7 +13,7 @@ use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges, StoreView};
 use rtdb_query::{QueryContext};
 use rtdb_index_reader::{ReadKey, ReadSet};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
 use rtdb_index_meta::CustodyGroupId;
 pub use rtdb_log::LogId;
@@ -735,7 +735,7 @@ pub trait ServingDriver: Send + Sync {
     fn lifecycle(&self) -> Option<&dyn Lifecycle> { None }
 
     async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
-        -> Result<(QueryView, Option<Arc<rtdb_cache::cache::BufferPool>>)> {
+        -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
         Ok((self.query(source, false, now, cancellation).await?, None))
     }
 

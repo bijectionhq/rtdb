@@ -10,7 +10,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::RowSource;
 use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
 use rtdb_plan::{ColumnId, Expr, Scan, Schema};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{EventHeader, EventOrigin, Iid, Result, RowVersion, TemporalBounds, Value};
 use tokio_util::sync::CancellationToken;
 

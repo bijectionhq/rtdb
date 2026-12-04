@@ -3,7 +3,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_types::{Timestamp, Value};
 use tokio_util::sync::CancellationToken;

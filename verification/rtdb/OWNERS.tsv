@@ -176,7 +176,6 @@ rust/crates/simulation/tests/sessions.rs	eg-w2-sim
 rust/crates/spatial/**	r-w4-query
 rust/crates/sql/**	r-w4-query
 rust/crates/store-api/**	r-w9-retire-docs
-rust/crates/cache/**	r-w3-storage
 rust/crates/storage/**	r-w3-storage
 rust/crates/storage/src/log/**	r-w2-replication
 rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase

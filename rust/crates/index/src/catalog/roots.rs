@@ -7,7 +7,7 @@ use rtdb_index_pages::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use rtdb_index_live::LiveIndex;
 use rtdb_index_meta::{FoldMeta, Cut};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,

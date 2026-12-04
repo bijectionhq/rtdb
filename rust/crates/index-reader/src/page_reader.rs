@@ -10,7 +10,7 @@ use rtdb_types::object_keys::TableSlug;
 use rtdb_store::FrameRange;
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ReadPriority;
-use rtdb_cache::cache::{BufferPool, CacheLease, Cached, View};
+use rtdb_storage::cache::{BufferPool, CacheLease, Cached, View};
 use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
 use rtdb_index_inventory::CatalogTrie;

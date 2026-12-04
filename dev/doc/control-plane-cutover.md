@@ -235,7 +235,7 @@ P6's issuer is deployable code:
 
 ### The zone peer cache and placement identity
 
-Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache miss before the provider. Its port, `rtdb_cache::peer_cache::ZonePeers`, is implemented here, in `cell/src/zone_peers.rs`.
+Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache miss before the provider. Its port, `rtdb_storage::peer_cache::ZonePeers`, is implemented here, in `cell/src/zone_peers.rs`.
 
 - **Roster.** `RosterPeers` reads two P4 sets: `member#<pool>#*` for this process's pool (its nodes and workers), and `worker#<domain>#*` for the storage domain's workers.
   It keeps the members in this process's zone that are `Serving` and advertise `peer_cache`. It reuses the list for 5 s, like `RosterWorkers`, and filters `expires_at` by its own clock on every call.
@@ -252,7 +252,7 @@ Storage's zone peer cache (`5adf445528`) asks a same-zone peer for a disk-cache 
 - **Terraform.** `multi_network.tf` adds `aws_vpc_security_group_ingress_rule.multi_peer_cache` on port 3003, one rule for each (listener, source) pair of `node` and `worker`, so traffic is allowed in both directions and from no other group. `multi.tf` maps the port on both task definitions, passes `--peer-cache-port`, and gives workers `--cache`. `terraform fmt` and `validate` pass on a scratch copy (validated through a wrapper root module, because the module declares `aws.replica`).
 - **Domain reads go through the disk cache.** `domain_storage` and `observed_domain_storage` take `cache: Option<&Arc<DiskCache>>` and pass it as `DomainOptions::read_cache`.
   The node passes `server.disk_cache()`, and the worker passes the cache its `--cache` opens before it builds its job service. The reconcile drill's scratch databases pass `None`.
-  The domain's units (data files, artefacts, catalog pages and roots, erasure notices) are read from that cache, then from the zone peer it consults, then from S3. Every other key family is read from S3 alone (`KeyFamily`, `rtdb_cache::read_tiers`).
+  The domain's units (data files, artefacts, catalog pages and roots, erasure notices) are read from that cache, then from the zone peer it consults, then from S3. Every other key family is read from S3 alone (`KeyFamily`, `rtdb_storage::read_tiers`).
 
 ### Placement gaps
 

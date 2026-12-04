@@ -8,7 +8,7 @@ use tokio::sync::watch;
 
 use super::{Geometry, unversioned_key, fetch::{Fetch, Subscription}, policy::{Candidate, Fate, MAXIMUM_HITS, Policy}, region::{HEADER, Log, Placed, Region, Reopened}};
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::{ReadPriority, RetainedBytes};
+use crate::{ReadPriority, RetainedBytes};
 
 const OBJECT_COST: usize = 160;
 const EXTENT_COST: usize = 160;

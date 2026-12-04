@@ -10,7 +10,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::head::HeadState;
 use rtdb_index_meta::Cut;
 use rtdb_index_reader::{KeySeek, OrderedWork, TableWork};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};

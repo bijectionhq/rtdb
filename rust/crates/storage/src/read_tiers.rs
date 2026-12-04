@@ -9,7 +9,7 @@ use bytes::Bytes;
 use tokio::io::AsyncWriteExt;
 
 use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_storage::ObjectStore;
+use crate::ObjectStore;
 use crate::{disk_cache::DiskCache, peer_cache::MAX_PEER_RANGE_BYTES};
 
 /// Passive: reads of a provider's immutable objects through a disk cache and its zone's peers.
@@ -52,7 +52,7 @@ impl ReadTiers {
         match self.try_fill_from_peer(key, length, sha256).await {
             Ok(kept) => kept,
             Err(error) => {
-                tracing::debug!(target: "rtdb_cache::read_tiers", %key, %error, "A peer fill failed; reading the provider");
+                tracing::debug!(target: "crate::read_tiers", %key, %error, "A peer fill failed; reading the provider");
                 false
             }
         }
@@ -74,7 +74,7 @@ impl ReadTiers {
         }
         file.flush().await.map_err(|error| Error::io(staged.path(), error))?;
         if digest.finish().as_ref() != sha256 {
-            tracing::warn!(target: "rtdb_cache::read_tiers", %key, "A zone peer's copy does not match its catalog digest; reading the provider");
+            tracing::warn!(target: "crate::read_tiers", %key, "A zone peer's copy does not match its catalog digest; reading the provider");
             return Ok(false);
         }
         self.cache.warm(&cache_key, staged.path()).await?;
@@ -99,7 +99,7 @@ impl ReadTiers {
     /// Drops this node's copy of `key`, best-effort: a copy that outlives its object is only bytes no read names.
     pub fn forget(&self, key: &ObjectKey) {
         if let Err(error) = self.cache_key(key).and_then(|cache_key| self.cache.invalidate(&cache_key)) {
-            tracing::debug!(target: "rtdb_cache::read_tiers", %key, %error, "The disk cache kept its copy of a removed or mismatched object");
+            tracing::debug!(target: "crate::read_tiers", %key, %error, "The disk cache kept its copy of a removed or mismatched object");
         }
     }
 }

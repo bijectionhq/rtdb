@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges};
 use rtdb_session::{StoreWatch, StoreWatchResult};
 use rtdb_crypt::tokens::TokenAuthority;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_index_meta::{erase_inflight::ERASED_SINCE_BASIS, erase_inflight::InflightBasis};

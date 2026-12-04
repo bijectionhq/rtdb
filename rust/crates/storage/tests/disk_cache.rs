@@ -8,7 +8,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{FrameRange, ObjectRead, ObservedRead, StoredObject};
 use rtdb_types::store::{Error, ObjectKey, Result};
 use rtdb_storage::{ObjectStore, ReadReservation};
-use rtdb_cache::{cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
+use rtdb_storage::{cache::{BufferPool, CacheBudget}, disk_cache::{DiskCache, Geometry}};
 use rtdb_storage::ReservedReads;
 use rtdb_storage::object_store::{ScanFetch, ScanSink};
 use tokio::sync::Semaphore;
@@ -1097,7 +1097,7 @@ async fn traffic_counts_fetches_network_reads_and_writes_and_pool_misses() {
     let store = cache.scope(ObjectKey::new("db/0").unwrap(), remote.clone()).unwrap();
     let fetched = ObjectKey::new("table/fetched.arrow").unwrap();
     remote.put(&fetched, Bytes::from_static(b"twelve bytes")).await.unwrap();
-    assert_eq!(cache.traffic(), rtdb_cache::disk_cache::DiskCacheTraffic::default());
+    assert_eq!(cache.traffic(), rtdb_storage::disk_cache::DiskCacheTraffic::default());
 
     assert_eq!(store.read_object(&fetched, ObjectRead::Whole).await.unwrap().as_ref(), b"twelve bytes");
     assert_eq!(store.read_object(&fetched, ObjectRead::Whole).await.unwrap().as_ref(), b"twelve bytes");

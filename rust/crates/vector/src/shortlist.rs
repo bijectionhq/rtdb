@@ -15,7 +15,7 @@ use rtdb_query::{QueryContext};
 use rtdb_query_accelerate::{CandidateIids, IidScope, OrderedIidBuffer};
 use rtdb_index_reader::visit_projected_data_events;
 use rtdb_types::store::ObjectKey;
-use rtdb_cache::cache::{BufferPool, CacheLease};
+use rtdb_storage::cache::{BufferPool, CacheLease};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Result, TableRef, TemporalBounds};
 use rtdb_types::AnomalyKind;
 use tokio_util::sync::CancellationToken;

@@ -409,7 +409,7 @@ mod tests {
         },
     };
 
-    use rtdb_cache::cache::BufferPool;
+    use rtdb_storage::cache::BufferPool;
     use rtdb_tx::transact::{Cell, CustodyPlacement, CustodyPlacementCommitments, Op, Row, Transact, TransactState, ValidTime, Window};
     use rtdb_format::protected_row::CustodyPayload;
     use rtdb_types::{

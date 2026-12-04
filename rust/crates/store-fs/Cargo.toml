@@ -33,7 +33,6 @@ libc = "0.2"
 
 [dev-dependencies]
 rtdb-metrics.workspace = true
-rtdb-cache.workspace = true
 rtdb-testkit.workspace = true
 
 [lints]

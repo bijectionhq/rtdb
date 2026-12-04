@@ -1,9 +1,9 @@
-use rtdb_storage::object_store::reserve_read;
+use crate::object_store::reserve_read;
 use rtdb_store::ObservedRead;
 use rtdb_store::ObjectRead;
 use rtdb_store::FrameRange;
 use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_storage::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ObjectReadAllocation, ScanRange, ScanRead}};
+use crate::{ObjectStore, ReadPriority, object_store::{ReadReservation, RetainedBytes, ObjectReadAllocation, ScanRange, ScanRead}};
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;
 use rtdb_types::{HostClock, MemoryBudget, MemoryReservation};
@@ -300,8 +300,8 @@ impl ScanTiming {
 impl BufferPool {
     pub fn host_clock(&self) -> &'static dyn HostClock { self.budget.clock }
 
-    pub fn spill_storage(&self) -> &'static dyn rtdb_storage::spill::SpillStorage {
-        &rtdb_storage::spill::LocalSpillStorage
+    pub fn spill_storage(&self) -> &'static dyn crate::spill::SpillStorage {
+        &crate::spill::LocalSpillStorage
     }
 
     pub fn new(store: Arc<dyn ObjectStore>, byte_limit: usize) -> Self {
@@ -350,14 +350,14 @@ impl BufferPool {
     /// Nothing is registered for a store that grants none, so a read costs no storage round trip.
     pub async fn admit_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
         -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
-        Ok(rtdb_storage::catalog_authority::of(&*self.store).admit_catalog(cut, checkpoint).await?.map(|custody| {
+        Ok(crate::catalog_authority::of(&*self.store).admit_catalog(cut, checkpoint).await?.map(|custody| {
             Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
         }))
     }
 
     pub async fn admit_writer_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
         -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
-        Ok(rtdb_storage::catalog_authority::of(&*self.store).admit_writer_catalog(cut, checkpoint).await?.map(|custody| {
+        Ok(crate::catalog_authority::of(&*self.store).admit_writer_catalog(cut, checkpoint).await?.map(|custody| {
             Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
         }))
     }
@@ -840,7 +840,7 @@ mod view_tests {
 
     #[tokio::test]
     async fn an_exact_read_does_not_cache_decrypted_bytes_against_provider_policy() {
-        let sealed = rtdb_storage::sealing::EncryptingStore::new(Arc::new(MemoryStore::default()), &[9; 32]).unwrap();
+        let sealed = crate::sealing::EncryptingStore::new(Arc::new(MemoryStore::default()), &[9; 32]).unwrap();
         let name = key("test");
         sealed.put(&name, Bytes::from_static(b"sealed")).await.unwrap();
         let pool = BufferPool::new(Arc::new(sealed), 1 << 20);

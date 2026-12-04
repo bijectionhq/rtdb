@@ -1098,7 +1098,7 @@ mod tests {
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store_fs::LocalStore;
     use rtdb_storage::ObjectStore;
-    use rtdb_cache::cache::BufferPool;
+    use rtdb_storage::cache::BufferPool;
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 
     const REPLAY_THROUGH: ReplicaPosition = ReplicaPosition(17);
@@ -1549,7 +1549,7 @@ mod tests {
     use object_store::{ClientOptions, StaticCredentialProvider, aws::AmazonS3Builder, azure::MicrosoftAzureBuilder,
         client::{HttpClient, HttpConnector, HttpError, HttpRequest, HttpResponse, HttpService},
         gcp::{GcpCredential, GoogleCloudStorageBuilder}};
-    use rtdb_cache::disk_cache::DiskCache;
+    use rtdb_storage::disk_cache::DiskCache;
     use rtdb_store_remote::RemoteStore;
 
     #[derive(Clone, Copy, Debug)]

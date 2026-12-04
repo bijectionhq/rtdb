@@ -151,7 +151,7 @@ mod tests {
     use rtdb_fold::erase_mask::{LineageErasures, ErasedSubjects};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_storage::ObjectStore;
-    use rtdb_cache::cache::BufferPool;
+    use rtdb_storage::cache::BufferPool;
     use rtdb_types::{EntityId, Interval, StructFields, Timestamp, TransactionKey, TxId, Value, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;

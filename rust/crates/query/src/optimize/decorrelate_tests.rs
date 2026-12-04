@@ -5,7 +5,7 @@ use rtdb_query_operators::{Ids, decorrelate};
 use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, Field, UnaryOp};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 use crate::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};

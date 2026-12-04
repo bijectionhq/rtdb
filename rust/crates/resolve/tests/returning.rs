@@ -4,7 +4,7 @@ use rtdb_index::{PartitionState};
 use rtdb_testkit::snapshot::over_bare_snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve, prepare_submission};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::{source::SourceTransaction, SqlArguments, SubmitOptions, TxOp, TxResolver};

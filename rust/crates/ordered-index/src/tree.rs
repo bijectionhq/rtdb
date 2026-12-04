@@ -13,7 +13,7 @@ use futures::{TryStreamExt, stream::FuturesOrdered};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_storage::IoRegion;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{AnomalyKind, EventHeader, Iid, Interval, Result, Timestamp};
 use ring::digest::{SHA256, digest};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};

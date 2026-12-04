@@ -10,6 +10,8 @@ publish.workspace = true
 remote = []
 
 [dependencies]
+rtdb-observe.workspace = true
+rtdb-affinity.workspace = true
 rtdb-metrics.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
@@ -38,6 +40,7 @@ tracing.workspace = true
 libc = "0.2"
 
 [dev-dependencies]
+rtdb-unit-store.workspace = true
 rtdb-testkit.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 

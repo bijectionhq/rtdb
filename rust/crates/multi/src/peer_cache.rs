@@ -4,7 +4,7 @@ use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_cache::{disk_cache::DiskCache, peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, StreamTransport, ZonePeers, serve_peer_connection}};
+use rtdb_storage::{disk_cache::DiskCache, peer_cache::{NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, StreamTransport, ZonePeers, serve_peer_connection}};
 use rtdb_types::Result;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::{TlsAcceptor, TlsConnector, rustls};

@@ -1,3 +1,11 @@
+//! Admitted storage I/O, byte custody and read caching.
+
+pub mod cache;
+pub mod cache_metrics;
+pub mod disk_cache;
+pub mod peer_cache;
+pub mod read_tiers;
+
 pub mod allocation;
 pub mod spill;
 pub mod catalog_authority;

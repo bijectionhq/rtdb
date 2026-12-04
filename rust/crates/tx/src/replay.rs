@@ -7,7 +7,7 @@ use rtdb_index_pages::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_index::head::HeadState;
 use rtdb_index_store::KeyRange;
 use rtdb_index_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use logkeeper_contract::Lsn;
 use rtdb_log::DbLogError;
 use rtdb_log::db_log::Epoch;

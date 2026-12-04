@@ -178,7 +178,7 @@ mod tests {
 
     use super::{Fetch, Scheduler};
     use rtdb_types::store::Error;
-    use rtdb_storage::{IoRegion, ReadPriority};
+    use crate::{IoRegion, ReadPriority};
     use rtdb_types::MemoryBudget;
     use tokio_util::sync::CancellationToken;
 

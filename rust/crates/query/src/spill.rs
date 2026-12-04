@@ -460,7 +460,7 @@ fn cancelled_spill_body_stops_before_the_next_chunk() {
 fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_cache::cache::BufferPool;
+    use rtdb_storage::cache::BufferPool;
     use std::collections::BTreeMap;
 
     for cancel_owner in [false, true] {

@@ -34,7 +34,6 @@ MAP = {
     'rtdb-storage': ('keys', 1, 'object store composition, I/O admission, and storage capabilities'),
     'rtdb-keys': ('keys', 0, 'lineage keyrings and unit ciphers'),
     'rtdb-store-remote': ('keys', 2, 'shared remote object transport and conditional publication'),
-    'rtdb-cache': ('keys', 2, 'buffer pool and ciphertext disk and peer read adapters'),
     'rtdb-unit-store': ('keys', 2, 'opens and publishes sealed units over the object store'),
     'rtdb-crypt': ('keys', 2, 'key generations, envelopes, custody, tokens'),
     'rtdb-fold': ('fold', 0, 'pure fold decisions'),

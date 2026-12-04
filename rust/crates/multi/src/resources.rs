@@ -2,7 +2,7 @@ use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_types::Result;
-use rtdb_cache::disk_cache::DiskCache;
+use rtdb_storage::disk_cache::DiskCache;
 
 use crate::config::NodeConfiguration;
 
@@ -17,7 +17,7 @@ pub(crate) fn open_disk_cache(
         None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
     };
     let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), clock)?;
-    let registration = rtdb_cache::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
+    let registration = rtdb_storage::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
     Ok((Some(cache), vec![registration]))
 }
 

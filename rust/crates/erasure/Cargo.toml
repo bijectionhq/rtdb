@@ -15,7 +15,6 @@ rtdb-index-ledger.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-index-footprint.workspace = true
 rtdb-index-pages.workspace = true
-rtdb-cache.workspace = true
 rtdb-unit-store.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true

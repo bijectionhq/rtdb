@@ -7,7 +7,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 
 use super::{Shared, index::{Hot, Queued}, region::{HEADER, Log, Placed, Record, Region, TRAILER}};
-use rtdb_storage::{ReadReservation, RetainedBytes};
+use crate::{ReadReservation, RetainedBytes};
 use rtdb_types::store::Result;
 
 /// Tombstones appended since the file was last rewritten, before the writer rewrites it.
@@ -74,7 +74,7 @@ impl Thread {
         }
         self.drain();
         for log in [Log::Probation, Log::Main] {
-            if let Err(error) = self.seal(log) { tracing::warn!(target: "rtdb_cache::disk_cache::writer", "Disk cache left a region unsealed: {error}"); }
+            if let Err(error) = self.seal(log) { tracing::warn!(target: "crate::disk_cache::writer", "Disk cache left a region unsealed: {error}"); }
         }
     }
 
@@ -82,7 +82,7 @@ impl Thread {
         while let Some(queued) = self.pending.pop_front() {
             if !self.shared.index.lock().wanted(&queued) { continue; }
             if let Err(error) = self.write(&queued) {
-                tracing::debug!(target: "rtdb_cache::disk_cache::writer", "Disk cache kept no copy of bytes {}.. of {}: {error}", queued.first, queued.key);
+                tracing::debug!(target: "crate::disk_cache::writer", "Disk cache kept no copy of bytes {}.. of {}: {error}", queued.first, queued.key);
                 self.shared.index.lock().discard(&queued);
             }
         }
@@ -153,8 +153,8 @@ impl Thread {
     fn rewrite_tombstones(&self) {
         let mut tombstones = self.shared.tombstones.lock();
         if self.stranded || tombstones.appended() < TOMBSTONE_REWRITE { return; }
-        let kept = rtdb_storage::sync_directory(&self.shared.regions, rtdb_storage::AppleSync::default()).map_err(|error| rtdb_types::store::Error::io(&self.shared.regions, error))
+        let kept = crate::sync_directory(&self.shared.regions, crate::AppleSync::default()).map_err(|error| rtdb_types::store::Error::io(&self.shared.regions, error))
             .and_then(|()| tombstones.retain_newer_than(self.shared.index.lock().oldest_record()));
-        if let Err(error) = kept { tracing::warn!(target: "rtdb_cache::disk_cache::writer", "Disk cache kept its tombstones: {error}"); }
+        if let Err(error) = kept { tracing::warn!(target: "crate::disk_cache::writer", "Disk cache kept its tombstones: {error}"); }
     }
 }

@@ -12,7 +12,7 @@ use rtdb_index_meta::FoldMeta;
 use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_index_meta::{CustodyGroupId, CustodyOccurrence};
 use rtdb_format::protected_row::CustodyPayload;
@@ -373,7 +373,7 @@ mod tests {
 
         use rtdb_index::head::HeadState;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
-        use rtdb_cache::cache::BufferPool;
+        use rtdb_storage::cache::BufferPool;
         use rtdb_tx::transact::TransactState;
         use rtdb_types::{MemoryBudget, Timestamp, rtdb_v1::ClaimSealer};
         use tokio_util::sync::CancellationToken;

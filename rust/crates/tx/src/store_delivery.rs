@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_format::db_log::Record;
 use rtdb_index::head::HeadState;
 use rtdb_index_reader::{ReadKey, prefetch};

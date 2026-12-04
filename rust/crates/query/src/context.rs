@@ -11,7 +11,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_index::read::Read;
 use rtdb_fold::erase_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
-use rtdb_cache::cache::{BufferPool, CatalogAdmission};
+use rtdb_storage::cache::{BufferPool, CatalogAdmission};
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, Timestamp, Value};
 use std::time::Instant;

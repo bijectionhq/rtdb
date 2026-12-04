@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 
 #[tokio::test]
 async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail() {

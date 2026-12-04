@@ -1,5 +1,4 @@
 # Production references to rtdb_storage::raw_unit outside rtdb-storage that predate sealed.py --check.
 # file<TAB>count; counts only fall. Regenerate with sealed.py --write.
-rust/crates/cache/src/disk_cache/store.rs	2
 rust/crates/store-fs/src/local.rs	2
 rust/crates/store-remote/src/lib.rs	2

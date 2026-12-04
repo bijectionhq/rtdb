@@ -9,7 +9,7 @@ use arrow_ipc::{Block, MetadataVersion, convert::fb_to_schema, reader::{FileDeco
 use arrow_schema::{DataType as T, Field, FieldRef, Fields, Schema, SchemaRef};
 use futures::{StreamExt, TryStreamExt};
 use rtdb_types::store::ObjectKey;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::Result;
 use sha2::{Digest, Sha256};
 
@@ -474,13 +474,13 @@ impl<W: Write> Writer<W> {
 /// Immutable bytes that keep their backing allocation alive for decoded Arrow buffers.
 pub enum Source {
     Bytes(bytes::Bytes),
-    Lease(rtdb_cache::cache::CacheLease),
+    Lease(rtdb_storage::cache::CacheLease),
     Mapped(memmap2::Mmap, rtdb_storage::LocalFile),
 }
 
 impl From<bytes::Bytes> for Source { fn from(bytes: bytes::Bytes) -> Self { Self::Bytes(bytes) } }
 impl From<Vec<u8>> for Source { fn from(bytes: Vec<u8>) -> Self { Self::Bytes(bytes.into()) } }
-impl From<rtdb_cache::cache::CacheLease> for Source { fn from(lease: rtdb_cache::cache::CacheLease) -> Self { Self::Lease(lease) } }
+impl From<rtdb_storage::cache::CacheLease> for Source { fn from(lease: rtdb_storage::cache::CacheLease) -> Self { Self::Lease(lease) } }
 
 impl Source {
     /// Keeps the mapped file and any cache lease alive until the last Arrow buffer closes.

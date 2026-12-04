@@ -34,7 +34,7 @@
     {
       "paths": ["rust/crates/writer/src/multi.rs"],
       "require": {
-        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,\\s*db_log: DbLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_cache::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
+        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,\\s*db_log: DbLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_storage::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
       }
     },
     {

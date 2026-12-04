@@ -13,7 +13,6 @@ experiments = []
 rtdb-fold.workspace = true
 rtdb-index-reader.workspace = true
 rtdb-index-snapshot.workspace = true
-rtdb-cache.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-artefact.workspace = true

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Scan, TemporalFilter};
 use rtdb_query_scan::{FragmentBytes, ScanFragment, encode_batch};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, TimeUnit, TransactionKey, Value};
 
 use crate::context::{Execution, OuterRows, QueryContext, cancelled};

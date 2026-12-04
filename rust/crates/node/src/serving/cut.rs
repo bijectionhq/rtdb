@@ -4,7 +4,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_meta::Cut;
 use rtdb_plan::{Catalog, QualifiedTable, TableBinding};
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, OverloadCause, Result, TableRef, rtdb_v1::{At, Basis}};
 
 use super::QueryHead;

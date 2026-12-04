@@ -9,7 +9,7 @@ use rtdb_index_io::SearchAudit;
 use rtdb_fold::erase_mask::ErasedSubjects;
 use rtdb_types::store::ObjectKey;
 use rtdb_storage::ObjectStore;
-use rtdb_cache::cache::BufferPool;
+use rtdb_storage::cache::BufferPool;
 use rtdb_types::{MemoryBudget, Result, TableRef, kernel::UnitSeal};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;

@@ -87,7 +87,7 @@ mod tests {
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, SqlSnapshotView};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_cache::cache::BufferPool;
+    use rtdb_storage::cache::BufferPool;
     use rtdb_types::{CatalogCheckpoint, ReplicaPosition, StorageEpoch, StorageVersion, Timestamp, TransactionKey, TxId};
 
     fn cut() -> CatalogCut {
