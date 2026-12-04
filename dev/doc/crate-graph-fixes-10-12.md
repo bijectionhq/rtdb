@@ -97,6 +97,9 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
    `rtdb-store` is retired.
    The ledger checks the committed grant and confirms the returned generation around a caller-supplied key destruction function, which removes the remaining production `storage → crypt` edge.
 3. `refactor(crypt,storage)`: move `format::page_layout` and `format::envelope::seal_header` into `rtdb-crypt`, then `storage::sealing` whole into `crypt::sealing`.
+   Deferred (2026-12-04): `ObjectStore` still takes `ObjectForm` and exposes unit operations, and storage still depends on format.
+   After slice 2, making either storage or format depend on crypt closes a production crate cycle.
+   The five-primitive store cut and the separation of sealing from the remaining format-specific calls are still required.
    Before the module moves, cut the four places the rest of `storage` names it:
    - `IoRegion::inherit_reading` stops wrapping `PlaintextView::inherit`, and the call sites compose the two;
    - `open_reclamation_ledger` and its `Cipher` parameter leave the `ObjectStore` trait with fix 3;

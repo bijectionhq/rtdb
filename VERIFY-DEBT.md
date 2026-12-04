@@ -412,6 +412,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(tx): collect adapter submission resolution inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped`.
 - `refactor(tx): Store apply takes one decision input` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib a_store_append_under_a_claimed_writer_is_staged_and_its_keys_read_back`. The Verus caller migration is in PROOF-TASKS.md.
 - `docs(crate-graph): drop fix 12 slice 8 after the placed log cutover` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
+- `docs(crate-graph): record the remaining sealing move gate` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
 
 
 ## Regressions
