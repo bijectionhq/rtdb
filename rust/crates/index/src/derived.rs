@@ -146,7 +146,7 @@ mod tests {
         let (fresh, artefact) = &derivation.artefacts()[0];
         assert!(![name(1), name(2)].contains(fresh));
         assert_eq!(artefact.metadata.as_ref(), Some(&record));
-        assert_eq!(store.get(&ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap()).await.unwrap().as_ref(), b"postings");
+        assert_eq!(store.read_object(&ObjectKey::new(published_object_key(*fresh).unwrap()).unwrap(), ObjectRead::Whole).await.unwrap().as_ref(), b"postings");
 
         let mut extended = descriptor.clone();
         extended.artefacts.push(artefact.clone());

@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, HashMap}, sync::{Arc, Weak}};
 
 use bytes::Bytes;
@@ -21,7 +22,7 @@ impl PageStore {
 
     /// A page by the digest its parent records, which lets the store read it from a zone peer and verify any copy.
     pub(super) async fn fetch(&self, page: PageRef) -> Result<Bytes> {
-        Ok(self.objects.get_expecting(&self.key(page)?, &page.digest).await?)
+        Ok(self.objects.read_object(&self.key(page)?, ObjectRead::Expecting(&page.digest)).await?)
     }
 
     pub(super) async fn load_table(&self, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {

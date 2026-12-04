@@ -25,6 +25,7 @@
 //! the page's plaintext.
 //! Every page a publish writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
 
+use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -597,8 +598,8 @@ impl BoundedCatalog {
             // Refuses as resource-exhausted, to be retried: skipping the read would fold a stats page the writer's differs from.
             let funded = self.cache.reads.prepay(sketch_read_bound(length)?)?;
             let bytes = match trie.metadata_object() {
-                Some(expected) => self.store.objects.get_expecting_sealed(&key, &expected).await?,
-                None => self.store.objects.get(&key).await?,
+                Some(expected) => self.store.objects.read_object(&key, ObjectRead::Sealed(&expected)).await?,
+                None => self.store.objects.read_object(&key, ObjectRead::Whole).await?,
             };
             let _held = funded.reserve(bytes.len())?;
             let opened = rtdb_format::metadata::MetadataFile::read_reserved(
@@ -1507,7 +1508,7 @@ mod tests {
         let next = written(&second, &installed, &store).await;
         let reached = reach(next, cache).await.unwrap();
         assert!(reached.contains(&root_key(&next, &rtdb_types::ObjectNameKey::for_tests()).unwrap()) && !reached.contains(&root_key(&root, &rtdb_types::ObjectNameKey::for_tests()).unwrap()), "a superseded top page is not reached");
-        for key in &reached { assert!(store.get(key).await.is_ok(), "every reached page is stored"); }
+        for key in &reached { assert!(store.read_object(key, ObjectRead::Whole).await.is_ok(), "every reached page is stored"); }
     }
 
     #[tokio::test]
@@ -1769,7 +1770,7 @@ mod tests {
             assert!(!holds_sketch(bytes.as_ref()), "no page the root writes holds the sketch, page {name:?}");
         }
         let key = catalog.sketch_page_key(oid).unwrap().expect("a sketched table names its sketch page");
-        assert!(holds_sketch(&store.get(&key).await.unwrap()), "the sketch page holds it");
+        assert!(holds_sketch(&store.read_object(&key, ObjectRead::Whole).await.unwrap()), "the sketch page holds it");
     }
 
     #[test]
@@ -1931,7 +1932,7 @@ mod tests {
         };
         for object in sealing.inner.list(None).await.unwrap() {
             if object.key == key { continue; }
-            assert!(!confirms(&store.get(&object.key).await.unwrap()), "{} confirms the guessed registers", object.key);
+            assert!(!confirms(&store.read_object(&object.key, ObjectRead::Whole).await.unwrap()), "{} confirms the guessed registers", object.key);
         }
         let reinstalled = installed(root, &store).await;
         assert_eq!(reinstalled.top_digest().unwrap(), root.digest, "the root still installs to its digest");
@@ -1972,7 +1973,7 @@ mod tests {
         assert_eq!(installed.table_catalog().metadata(&tables[2]).unwrap().hlls, catalog.table_catalog().metadata(&tables[2]).unwrap().hlls);
 
         let tampered = key(&tables[3]);
-        let stored = sealing.inner.get(&tampered).await.unwrap();
+        let stored = sealing.inner.read_object(&tampered, ObjectRead::Whole).await.unwrap();
         let mut forged = stored.to_vec();
         *forged.last_mut().unwrap() ^= 1;
         sealing.inner.delete(&tampered).await.unwrap();

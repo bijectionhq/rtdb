@@ -5,6 +5,7 @@
 //! A pack covers the source positions after its predecessor's through its own, and its pages name earlier pages of
 //! the same rebuild by generation, so a checkpoint reads through the chain of packs from its rebuild to itself.
 
+use rtdb_storage::ObjectRead;
 use std::{collections::BTreeMap, io::Write, path::Path, sync::Arc};
 
 use bytes::Bytes;
@@ -206,7 +207,7 @@ impl PackPages {
         let store = self.store.as_ref().ok_or_else(|| format_error("Ordered index pages have no store"))?;
         let end = offset.checked_add(length).filter(|end| *end <= pack.length)
             .ok_or_else(|| format_error("An ordered index pack range exceeds its file"))?;
-        let bytes = store.get_range(&pack.key, offset..end).await?;
+        let bytes = store.read_object(&pack.key, ObjectRead::Range(offset..end)).await?;
         if bytes.len() as u64 != length {
             return Err(format_error("An ordered index pack range changed length"));
         }

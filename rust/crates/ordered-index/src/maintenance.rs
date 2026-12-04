@@ -1,3 +1,5 @@
+use rtdb_storage::ObservedRead;
+use rtdb_storage::ObjectRead;
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -314,7 +316,7 @@ async fn read_flushed(
         return Err(format_error("An ordered index source differs from the adopted file"));
     }
     let input_bytes = memory.reserve(source.size)?;
-    let bytes = store.get_fresh(&source.object).await.map_err(source_read_error)?;
+    let bytes = store.read_object(&source.object, ObjectRead::Fresh).await.map_err(source_read_error)?;
     if bytes.len() != source.size {
         return Err(format_error("An ordered index source file changed length"));
     }
@@ -357,7 +359,7 @@ impl ReplayRangeReader<'_> {
         let retained = self.memory.reserve(allocation.retained_bytes.max(length))?;
         let scratch = (allocation.scratch_bytes > 0).then(|| self.memory.reserve(allocation.scratch_bytes)).transpose()?;
         let reservation = ReadReservation::funded(length, Arc::clone(&retained), scratch);
-        let observed = self.cancellation.run_until_cancelled(reservation.retaining_io(self.store.observe_range(key, range)))
+        let observed = self.cancellation.run_until_cancelled(reservation.retaining_io(self.store.observe_object(key, ObservedRead::Range(range))))
             .await.ok_or_else(cancelled)?.map_err(source_read_error)?;
         if observed.version.as_ref() != Some(&self.version) || observed.value.len() != length {
             return Err(format_error("An ordered source range differs from its observed file"));

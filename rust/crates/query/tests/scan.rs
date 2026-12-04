@@ -465,7 +465,7 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
     for codec in [arrow_ipc::CompressionType::LZ4_FRAME, arrow_ipc::CompressionType::ZSTD] {
         let store = Arc::new(MemoryStore::default());
         for object in original.list(None).await.unwrap() {
-            let bytes = original.get(&object.key).await.unwrap();
+            let bytes = original.read_object(&object.key, ObjectRead::Whole).await.unwrap();
             let bytes = if object.key.as_str().ends_with(".arrow") {
                 let mut reader = ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
                 let options = IpcWriteOptions::default().try_with_compression(Some(codec)).unwrap();
@@ -507,7 +507,7 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     let slug = &value.table_catalog().entry(&table()).unwrap().slug;
     let key: TrieKey = "l02-r2800000103-b00".parse().unwrap();
     for (source, target) in [(slug.data_key(&original.key), slug.data_key(&key)), (slug.metadata_key(&original.key), slug.metadata_key(&key))] {
-        let bytes = store.get(&ObjectKey::new(source).unwrap()).await.unwrap();
+        let bytes = store.read_object(&ObjectKey::new(source).unwrap(), ObjectRead::Whole).await.unwrap();
         store.put(&ObjectKey::new(target).unwrap(), bytes).await.unwrap();
     }
     let trie = CatalogTrie::notification(key, original.data_file_size, original.metadata).unwrap();
@@ -1161,7 +1161,7 @@ async fn persisted_root_count(snapshot: &Snapshot, store: &MemoryStore, trie_key
 
     let slug = &snapshot.table_entry(&table()).unwrap().slug;
     let key = ObjectKey::new(slug.metadata_key(trie_key)).unwrap();
-    let bytes = store.get(&key).await.unwrap();
+    let bytes = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     let metadata = MetadataFile::read_reader(std::io::Cursor::new(bytes)).unwrap();
     let [MetadataNode::Leaf { columns, .. }] = metadata.nodes() else {
         panic!("Expected one metadata leaf for the persisted block");

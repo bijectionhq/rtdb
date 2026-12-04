@@ -5007,8 +5007,8 @@ mod tests {
         let object = |sequence, length| Some(publication::PhysicalObject { sealed: None,
             name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()), sha256: Some(vec![0; 32]), length, version: None,
         });
-        let data = store.get(&keyed.data_key(&slug).unwrap()).await.unwrap();
-        let metadata = store.get(&keyed.metadata_key(&slug).unwrap()).await.unwrap();
+        let data = store.read_object(&keyed.data_key(&slug).unwrap(), ObjectRead::Whole).await.unwrap();
+        let metadata = store.read_object(&keyed.metadata_key(&slug).unwrap(), ObjectRead::Whole).await.unwrap();
         let published = CatalogTrie::published(&publication::File {
             data: object(1, Some(data.len() as u64)), metadata: object(2, None), trie_key: Some(keyed.key.to_string()), ..Default::default()
         }).unwrap();
@@ -5313,7 +5313,7 @@ mod tests {
         let (state, table, events, store, _) = persisted_page_fixture().await;
         let data = store.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
-        let bytes = store.get(&data).await.unwrap();
+        let bytes = store.read_object(&data, ObjectRead::Whole).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
@@ -5346,7 +5346,7 @@ mod tests {
         let (state, table, events, inner, _) = persisted_pages_with_directory(false, true).await;
         let data = inner.list(None).await.unwrap().into_iter()
             .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
-        let bytes = inner.get(&data).await.unwrap();
+        let bytes = inner.read_object(&data, ObjectRead::Whole).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
@@ -5398,7 +5398,7 @@ mod tests {
         assert_eq!(columns.columns[0].value(0).unwrap(), Value::I64(2));
         assert_eq!(observed.reads.lock().unwrap().as_slice(), [0..u64::from(index.prefix_length)]);
 
-        let original = inner.get(&key).await.unwrap();
+        let original = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let mut damaged = original.to_vec();
         damaged[0] ^= 1;
         inner.delete(&key).await.unwrap();
@@ -5441,7 +5441,7 @@ mod tests {
         overlay.declare_table(table.clone(), ["v".to_owned()]).unwrap();
         let snapshot = overlay.snapshot().unwrap();
         assert!(snapshot.iter_segments(&table).any(|segment| segment.row_count() == 0));
-        let bytes = inner.get(&key).await.unwrap();
+        let bytes = inner.read_object(&key, ObjectRead::Whole).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
         let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
@@ -5552,7 +5552,7 @@ mod tests {
         let bad = reader.open(&memory).await.unwrap().layout.decoder.page_range(1).unwrap().start as usize;
         assert!(reader.open_cached_layout(&memory));
         drop(reader);
-        let mut bytes = store.get(&key).await.unwrap().to_vec();
+        let mut bytes = store.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec();
         bytes[bad..bad + 8].fill(0);
         store.delete(&key).await.unwrap();
         store.put(&key, bytes.into()).await.unwrap();

@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -44,7 +45,7 @@ impl PageStore for ObjectPageStore {
         let key = ObjectKey::new(page_key(&self.prefix, digest))?;
         // A store that frames objects compares encodings, and two encodings of one content-addressed page differ.
         match self.store.put(&key, bytes.clone()).await {
-            Err(rtdb_storage::Error::ConflictingObject(_)) if self.store.get(&key).await? == bytes => {
+            Err(rtdb_storage::Error::ConflictingObject(_)) if self.store.read_object(&key, ObjectRead::Whole).await? == bytes => {
                 Ok(())
             }
             result => Ok(result?),
@@ -61,7 +62,7 @@ impl FreshPages<'_> {
     async fn read_page(&self, key: ObjectKey, length: u64) -> Result<Bytes> {
         let length = usize::try_from(length)
             .map_err(|error| Anomaly::fault("rtdb.storage/cow-page-length", error.to_string()))?;
-        Ok(self.store.get_fresh_exact(&key, length).await?)
+        Ok(self.store.read_object(&key, ObjectRead::FreshExact(length)).await?)
     }
 }
 

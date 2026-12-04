@@ -1,5 +1,6 @@
 //! The sketch pages a catalog image names, each as one replica holds it, by table oid.
 
+use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
@@ -223,7 +224,7 @@ pub(super) struct SketchPage {
 /// The page is checked against the digest of its bytes as stored, which is what its root commits to.
 async fn read_sketch_page(store: &PageStore, page: PageRef) -> Result<(SketchImage, BTreeMap<String, Vec<u8>>)> {
     let expected = rtdb_storage::ExpectedObject { sha256: page.digest, length: None };
-    match store.objects.get_expecting_sealed(&store.key(page)?, &expected).await {
+    match store.objects.read_object(&store.key(page)?, ObjectRead::Sealed(&expected)).await {
         Ok(bytes) => {
             let SketchPage { hlls } = decode(&bytes)?;
             if hlls.is_empty() { return Err(corrupt("A sketch page holds no sketch")); }

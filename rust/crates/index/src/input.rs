@@ -1,3 +1,4 @@
+use rtdb_storage::ObjectRead;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
@@ -57,7 +58,7 @@ pub async fn read_input_bytes(
 ) -> Result<RetainedBytes> {
     if cancellation.is_cancelled() { return Err(closed()); }
     let bytes = if let Some(expected) = sealed.filter(|_| position == 0) {
-        reservation.finish(store.get_expecting_sealed(key, expected).await?)?
+        reservation.finish(store.read_object(key, ObjectRead::Sealed(expected)).await?)?
     } else if ranges {
         store.reserved_reads().get_reserved_scan_range(key, position..position + reservation.length() as u64, reservation).await?
     } else {

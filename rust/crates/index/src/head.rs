@@ -368,6 +368,7 @@ fn scan_tries(tries: &TableTries, meta: &FoldMeta) -> Result<Vec<CatalogTrie>> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_storage::ObjectRead;
     use std::collections::BTreeMap;
 
     use rtdb_columnar::MemoryBudget;
@@ -677,7 +678,7 @@ mod tests {
         assert_eq!(erased.step(Pos(6), &rewrite).unwrap_err().code, "rtdb.index/head-step",
             "an erase-absorbing publication is folded only once its outputs' sketches are read");
         let rewritten = erased.make_event_resident(&rewrite).await.unwrap().step(Pos(6), &rewrite).unwrap();
-        let output = rtdb_format::metadata::MetadataFile::read(store.get(&key).await.unwrap().to_vec().into()).unwrap();
+        let output = rtdb_format::metadata::MetadataFile::read(store.read_object(&key, ObjectRead::Whole).await.unwrap().to_vec().into()).unwrap();
         assert_eq!(Some(sketches(&rewritten)), output.column_sketches().unwrap());
         assert_eq!(estimate(&sketches(&rewritten), "_id"), 2.0);
     }

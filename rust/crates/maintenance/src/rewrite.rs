@@ -2,6 +2,7 @@
 //! lifetime, sealed under the rewrite's own publication keyring. A rewrite that loses its race leaves its copies
 //! unreachable, for collection.
 
+use rtdb_storage::ObjectRead;
 use std::{io::Write as _, sync::Arc};
 
 use rtdb_format::{
@@ -70,7 +71,7 @@ async fn copy(store: &Arc<dyn ObjectStore>, form: ObjectForm, object: &publicati
     let mut at = 0;
     while at < length {
         let end = length.min(at.saturating_add(COPY_CHUNK));
-        staged.write_all(&store.get_range(&source, at..end).await?).map_err(staging)?;
+        staged.write_all(&store.read_object(&source, ObjectRead::Range(at..end)).await?).map_err(staging)?;
         at = end;
     }
     staged.as_file().sync_all().map_err(staging)?;
