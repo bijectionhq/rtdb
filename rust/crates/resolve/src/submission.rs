@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -201,6 +202,15 @@ pub fn prepare_scheduled_submission(
         match expanded { Some(operations) => output.extend(operations), None => output.push(Operation::Public(operation)) }
     }
     SourceTransaction::from_operations(output, options, memory)?.with_bounded_retry()
+}
+
+/// The digest of the operations as their client sent them, in the encoding a source log records them in.
+pub fn submission_fingerprint(operations: &[TxOp], options: &SubmitOptions, database: &str, memory: &Arc<MemoryBudget>) -> Result<[u8; 32]> {
+    let source = prepare_scheduled_submission(
+        operations.iter().cloned().map(ScheduledOperation::from), options.clone(), database,
+        memory, &rtdb_sql::PrepareOptions::default(),
+    )?;
+    Ok(Sha256::digest(source.encode()?.into_bytes()).into())
 }
 
 fn expand(

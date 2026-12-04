@@ -12,7 +12,6 @@ use rtdb_tx::ScheduledOperation;
 use rtdb_tx::ScheduledWrite;
 use rtdb_tx::{SubmitOptions, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp, rtdb_v1::At};
-use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_session::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, complete_write};
@@ -87,7 +86,7 @@ pub(crate) async fn submit(
     let retry = RetryKey::from_options(&options)?;
     let options = SubmitOptions { user_metadata: None, ..options };
     let operations: Vec<TxOp> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
-    let fingerprint = fingerprint(database, &operations, &options)?;
+    let fingerprint = rtdb_resolve::submission_fingerprint(&operations, &options, database.name(), &database.memory)?;
     let first = match open {
         Some(open) => first(open, database, cancellation).await?,
         None => FirstAttempt::None,
@@ -115,15 +114,6 @@ impl<F: Fn() -> Timestamp + Send + Sync> ResolveAttempt for FreshRead<'_, F> {
         }
         finish(self.database, batch, self.cancellation).await
     }
-}
-
-/// The digest of the operations as their client sent them, in the encoding a source log records them in.
-fn fingerprint(database: &Database, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {
-    let source = rtdb_resolve::prepare_scheduled_submission(
-        operations.iter().cloned().map(ScheduledOperation::from), options.clone(), database.name(),
-        &database.memory, &rtdb_sql::PrepareOptions::default(),
-    )?;
-    Ok(Sha256::digest(source.encode()?.into_bytes()).into())
 }
 
 async fn open_batch(
