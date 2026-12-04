@@ -41,6 +41,11 @@ struct Cell {
 }
 
 impl Cell {
+    /// The cell's store as a node reads it: its units opened under their keyrings.
+    fn units(&self) -> Arc<dyn rtdb_store::ObjectStore> {
+        Arc::new(rtdb_storage::sealing::unit_store::UnitStore::new(self.store.clone(), Arc::clone(&self.keyrings)))
+    }
+
     fn new() -> Self {
         Self::with_limits(Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 })
     }

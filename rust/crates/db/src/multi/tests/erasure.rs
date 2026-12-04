@@ -53,7 +53,7 @@ async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() 
         panic!("the issuer records its erase's deadline")
     };
     let applied = || async {
-        crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by
+        crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by
     };
 
     let first = cell.storage.run_erasures(DATABASE).await.unwrap();
@@ -745,7 +745,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     let (cell, parent, child) = erased_in_a_family().await;
     cell.storage.run_erasures(DATABASE).await.unwrap();
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let erase_by = crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
+    let erase_by = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
     drop(parent);
     drop(child);
     cell.storage.dispose(DATABASE).await.unwrap();
@@ -886,7 +886,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     use rtdb_index::footprint::{Locator as _, PageKind, Site, SketchLocator};
     let (cell, _parent, child) = erased_in_a_family().await;
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let table = table();
     let catalog = child.head().catalog.clone();
     let site = Site::Catalog { table: &table, catalog: &catalog, issuer: crate::head::database_id(DATABASE), position: Pos(position) };
@@ -909,7 +909,7 @@ async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_one
     use rtdb_storage::sealing::keyrings::{ObjectErasure, Puncture};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
     let descriptor = catalog.tries(&table()).await.unwrap().descriptors()[0].clone();
     let holding = cell.storage.erased_data_pages(&catalog, &table(), &descriptor, &subjects).await.unwrap()
