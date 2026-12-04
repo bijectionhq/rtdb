@@ -216,6 +216,18 @@ async fn erased_then_rebound() -> (Cell, MultiDatabase, u64) {
     replaying_child(rows, pg_at(PgPosition::Stream { lsn: 12 }), erase_one, None).await
 }
 
+/// Unbinds `writer`'s source under `key`, then binds it again from upstream's start, its snapshot below `snapshot_until`;
+/// returns the new binding's position.
+async fn unbound_then_rebound(writer: &mut MultiDatabase, key: &[u8], snapshot_until: Option<SourceCursor>) -> u64 {
+    assert_eq!(writer.unbind_source(&[key, b"/unbind"].concat()).await.unwrap().outcome, Outcome::Then);
+    let binding = SourceBinding { snapshot_until, ..binding(writer.database_id()) };
+    let receipt = writer.bind_source(&[key, b"/bind"].concat(), binding, None).await.unwrap();
+    assert_eq!(receipt.outcome, Outcome::Then);
+    let (_, start) = writer.source_start().expect("the rebound source runs");
+    assert_eq!(start.cursor, None, "the rebinding reads from upstream's start");
+    start.bound_at
+}
+
 #[tokio::test]
 async fn a_fresh_snapshot_after_an_erase_reads_the_erased_row_as_absent() {
     let (_cell, mut child, bound_at) = erased_then_rebound().await;
@@ -223,6 +235,12 @@ async fn a_fresh_snapshot_after_an_erase_reads_the_erased_row_as_absent() {
     child.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Snapshot { lsn: 20, batch_seq: 1 }) }).await.unwrap();
     assert_eq!(present_at(&child, child.head().cut(), "snapshot").await, 1,
         "the snapshot past the erase's cursor still drops the row the erase removed");
+
+    let bound_at = unbound_then_rebound(&mut child, b"again", None).await;
+    let rows = pg_rows(snapshot(50, 0), &[1, 2], "again");
+    child.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Snapshot { lsn: 50, batch_seq: 1 }) }).await.unwrap();
+    assert_eq!(present_at(&child, child.head().cut(), "again").await, 1,
+        "after an unbind and a rebind the fresh snapshot still drops the erased row");
 }
 
 #[tokio::test]
@@ -231,6 +249,12 @@ async fn a_new_upstream_insert_of_an_erased_id_in_the_stream_reads_as_present() 
     let rows = pg_rows(stream(30), &[1], "reinserted");
     child.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Stream { lsn: 31 }) }).await.unwrap();
     assert_eq!(present_at(&child, child.head().cut(), "reinserted").await, 1);
+
+    let bound_at = unbound_then_rebound(&mut child, b"again", None).await;
+    let rows = pg_rows(snapshot(50, 0), &[1, 2], "again");
+    child.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Snapshot { lsn: 50, batch_seq: 1 }) }).await.unwrap();
+    assert_eq!(present_at(&child, child.head().cut(), "again").await, 2,
+        "the stream re-insert outlives the unbind, so the rebinding's snapshot keeps row 1");
 }
 
 #[tokio::test]
@@ -250,6 +274,12 @@ async fn a_fresh_snapshot_after_a_stream_reinsert_of_an_erased_id_reads_it_as_pr
     grandchild.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Snapshot { lsn: 40, batch_seq: 1 }) }).await.unwrap();
     assert_eq!(present_at(&grandchild, grandchild.head().cut(), "snapshot").await, 2,
         "the stream re-insert lifted the erase, so the fresh snapshot keeps row 1");
+
+    let bound_at = unbound_then_rebound(&mut grandchild, b"again", None).await;
+    let rows = pg_rows(snapshot(60, 0), &[1, 2], "again");
+    grandchild.ingest(IngestBatch { bound_at, rows, end: pg_at(PgPosition::Snapshot { lsn: 60, batch_seq: 1 }) }).await.unwrap();
+    assert_eq!(present_at(&grandchild, grandchild.head().cut(), "again").await, 2,
+        "a rebinding's snapshot keeps row 1 as well");
 }
 
 #[tokio::test]
@@ -262,6 +292,12 @@ async fn a_partitioned_log_reset_to_earliest_after_an_erase_reads_the_erased_row
     child.ingest(IngestBatch { bound_at, rows: below, end: at(0, 3) }).await.unwrap();
     assert_eq!(present_at(&child, child.head().cut(), "replayed").await, 1,
         "below the high-water mark the log replays a snapshot, so row 1 stays erased even above the erase's cursor");
+
+    let bound_at = unbound_then_rebound(&mut child, b"again", Some(at(0, 3))).await;
+    let again = vec![doc(0, 1, "again", "a"), doc(1, 2, "again", "b"), doc(2, 1, "again", "a again")];
+    child.ingest(IngestBatch { bound_at, rows: again, end: at(0, 3) }).await.unwrap();
+    assert_eq!(present_at(&child, child.head().cut(), "again").await, 1,
+        "the rebinding reads its own snapshot below its high-water mark, so row 1 stays erased");
 
     child.ingest(IngestBatch { bound_at, rows: vec![doc(3, 1, "past", "new")], end: at(0, 4) }).await.unwrap();
     assert_eq!(present_at(&child, child.head().cut(), "past").await, 1, "past the high-water mark row 1 is a new upstream write");
