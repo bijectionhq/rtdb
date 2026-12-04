@@ -2243,7 +2243,7 @@ impl Writes<'_> {
         {
             rtdb_metrics::dst_trace::record("log_terminal", || serde_json::json!({
                 "stream_id": format!("{:032x}", self.database.log_number()), "epoch": writer_epoch.epoch.0,
-                "position": at.0, "payload_sha256": rtdb_metrics::dst_trace::hex(&tail),
+                "position": at.0, "payload_sha256": rtdb_types::hex_bytes(&tail),
                 "original_position": original_position, "outcome": outcome,
             }));
         }

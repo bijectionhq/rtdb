@@ -1496,3 +1496,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query-operators): time fused filters through the observation clock` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-observe --lib cursor_pull_measures_elapsed_time_from_the_supplied_clock` and `cargo check --locked -p rtdb-query-operators -p rtdb-query --tests`.
 - `refactor(cell): project native transaction receipts for the wire` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib native_receipt_keeps_an_armed_erase_deadline`, `cargo test --locked -p rtdb-native-api --lib a_late_durability_refusal_keeps_its_code`, and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
+
+- `refactor(reclaim): report diagnostics through the observation port` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-observe --lib diagnostic_fields_are_only_built_for_the_enabled_recorder`, `cargo test --locked -p rtdb-reclaim --lib ledger_trace` and `cargo test --locked -p rtdb-metrics --lib observation_is_a_single_prefixed_json_line`.

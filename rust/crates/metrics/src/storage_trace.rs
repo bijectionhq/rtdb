@@ -7,6 +7,7 @@ struct ProcessStorageTrace;
 
 pub fn install() {
     rtdb_observe::storage_trace::install(&ProcessStorageTrace);
+    dst_trace::install();
 }
 
 impl StorageTrace for ProcessStorageTrace {

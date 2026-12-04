@@ -8,4 +8,5 @@ pub use catalog::{CatalogMetric, CatalogMetricUnit, CatalogMetrics, CatalogRows}
 pub use observer::*;
 pub use trace::*;
 
+pub mod diagnostic_trace;
 pub mod storage_trace;

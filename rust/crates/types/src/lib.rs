@@ -115,7 +115,7 @@ mod calendar_value;
 pub use calendar_value::CalendarValue;
 
 mod ordered_hex;
-pub use ordered_hex::lex_hex;
+pub use ordered_hex::{hex_bytes, lex_hex};
 
 /// Local time for pacing, transport cutoffs, and observation.
 pub trait HostClock: Send + Sync {

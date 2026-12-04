@@ -3,7 +3,8 @@ use crate::{
 };
 #[cfg(test)]
 use crate::{DisposalImage, erase::TerminalReadback};
-use rtdb_metrics::dst_trace;
+use rtdb_observe::diagnostic_trace;
+use rtdb_types::hex_bytes;
 use rtdb_types::{
     Result,
     kernel::{Cut, Intake, KeyName, ObjectName, Pos, Settled},
@@ -154,7 +155,7 @@ fn observe_cas(
     replacement: u64,
     result: &Result<bool>,
 ) {
-    dst_trace::record("reclamation_cas", || {
+    diagnostic_trace::record("reclamation_cas", || {
         cas_fields(context, expected, replacement, result)
     });
 }
@@ -170,8 +171,8 @@ fn terminal_identity(terminal: &TerminalReadback) -> Value {
     json!({
         "database_id": database_id(terminal.database_id),
         "final_position": terminal.final_database_position,
-        "last_record_digest": dst_trace::hex(&terminal.last_record_digest),
-        "terminal_digest": dst_trace::hex(&terminal.terminal_digest),
+        "last_record_digest": hex_bytes(&terminal.last_record_digest),
+        "terminal_digest": hex_bytes(&terminal.terminal_digest),
     })
 }
 
@@ -247,7 +248,7 @@ pub(super) fn observe_local(database: DatabaseId, slot: LocalId, change: LocalCh
         LocalChange::Drain => "reclamation_io_drain",
         LocalChange::Drop => "reclamation_local_drop",
     };
-    dst_trace::record(label, || {
+    diagnostic_trace::record(label, || {
         let mut event = local_fields(database, slot.session(), slot.sequence());
         if let LocalChange::Admit { cut } = change {
             event["cut"] = json!(cut);
@@ -265,14 +266,14 @@ fn local_fields(database: DatabaseId, session: DatabaseId, sequence: u64) -> Val
 }
 
 pub(super) fn observe_grant(grant: &Grant, revision: u64) {
-    dst_trace::record(
+    diagnostic_trace::record(
         "reclamation_grant_readback",
         || json!({"database": database_id(grant.database()), "revision": revision, "grant": grant_identity(grant)}),
     );
 }
 
 pub(super) fn observe_delete(grant: &Grant, outcome: Settled) {
-    dst_trace::record("reclamation_delete_confirmed", || {
+    diagnostic_trace::record("reclamation_delete_confirmed", || {
         json!({
             "database": database_id(grant.database()),
             "grant": grant_identity(grant),
@@ -285,13 +286,13 @@ pub(super) fn observe_delete(grant: &Grant, outcome: Settled) {
 }
 
 fn database_id(id: DatabaseId) -> String {
-    dst_trace::hex(&id.0)
+    hex_bytes(&id.0)
 }
 
 fn grant_identity(grant: &Grant) -> Value {
     json!({
         "name": name(grant.name()),
-        "digest": grant.digest().as_ref().map(|digest| dst_trace::hex(digest)),
+        "digest": grant.digest().as_ref().map(|digest| hex_bytes(digest)),
     })
 }
 

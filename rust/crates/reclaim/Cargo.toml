@@ -10,7 +10,7 @@ publish.workspace = true
 remote = ["rtdb-keys/remote"]
 
 [dependencies]
-rtdb-metrics.workspace = true
+rtdb-observe.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 bytes.workspace = true

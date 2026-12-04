@@ -4,6 +4,7 @@ use std::{
     sync::{OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}},
 };
 
+use rtdb_observe::diagnostic_trace::{self, DiagnosticTrace};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -21,6 +22,20 @@ struct Observation {
     fields: Value,
 }
 
+struct Recorder;
+
+impl DiagnosticTrace for Recorder {
+    fn enabled(&self) -> bool { enabled() }
+
+    fn record(&self, event: &'static str, fields: Value) {
+        record(event, || fields);
+    }
+}
+
+pub(crate) fn install() {
+    diagnostic_trace::install(&Recorder);
+}
+
 pub fn enable() {
     crate::storage_trace::install();
     ENABLED.store(true, Ordering::Relaxed);
@@ -32,15 +47,6 @@ pub fn enabled() -> bool {
 
 pub fn digest(value: &[u8]) -> String {
     format!("{:x}", Sha256::digest(value))
-}
-
-pub fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    let mut encoded = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(&mut encoded, "{byte:02x}").expect("writing to String succeeds");
-    }
-    encoded
 }
 
 pub fn dev_store_gate(stage: &str) -> Option<&'static Path> {
