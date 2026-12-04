@@ -3,9 +3,9 @@
 
 use rtdb_directory::obligations::Owing;
 use rtdb_index::placed_roots::{ColdImage, RootRef, publication::put_cold};
-use rtdb_log::no_writer;
+use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
-use logkeeper_contract::{Digest32, FenceCertificate, Head, IdentityVerifier, Lsn, Refusal, SegmentRef, Versioned, WriteError};
+use logkeeper_contract::{Digest32, Head, Lsn, Refusal, Versioned, WriteError};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
@@ -144,16 +144,5 @@ impl SeatLifecycle<'_> {
                 "A rolled segment is still retained; park again once it drops"));
         }
         Ok(())
-    }
-}
-
-/// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper
-/// identities `verifier` admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum signed
-/// could drop a record.
-pub(super) fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
-    let refused = || Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum of signed replies");
-    match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier) {
-        Ok((end, chain, true)) => Ok((end, chain)),
-        Ok((_, _, false)) | Err(_) => Err(refused()),
     }
 }

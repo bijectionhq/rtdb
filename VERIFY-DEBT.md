@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(log): verify recovered fence ends at the log boundary` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::seated; cargo test --locked -p rtdb-writer --lib multi::tests::adapter.
+
 - `refactor(fold): persist tagged roots through the placed root adapter` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::seated; cargo test --locked -p rtdb-index --lib placed_roots.
 
 - `refactor(tx): own committed record application and replay` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-tx --lib replay; cargo test --locked -p rtdb-writer --lib replay; verification/lean/ordered_effect_composition.py and verification/lean/mixed_journal_roundtrip.py after rebind.

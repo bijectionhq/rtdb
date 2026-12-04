@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Clock, DbRef, Digest32, EndCause, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
+    BatchSeal, Checkpoint, Clock, DbRef, Digest32, EndCause, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
     Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, Versioned, WriteResult, fork_chain,
 };
+use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
 use crate::{LogLimits, address};
@@ -163,4 +164,15 @@ impl DatabaseLog {
 /// parent checkpoint's and the cap.
 pub fn fork_child(parent: &Checkpoint, cap: Lsn) -> (Lsn, Digest32, Lsn) {
     (cap, fork_chain(parent, cap), Lsn(parent.last_masking.0.min(cap.0)))
+}
+
+/// The end and chain digest a fence recovered, once its certificate holds a quorum of replies signed by keeper
+/// identities `verifier` admits. Refuses `rtdb/fence-certificate` otherwise: a park or a move on an end no quorum signed
+/// could drop a record.
+pub fn fenced_end(verifier: &dyn IdentityVerifier, segment: &SegmentRef, certificate: FenceCertificate) -> Result<(Lsn, Digest32)> {
+    let refused = || Anomaly::fault(crate::FENCE_CERTIFICATE, "The fence's certificate does not hold a quorum of signed replies");
+    match certificate.check_for(segment.id, segment.genesis.predecessor_end(), &segment.genesis.members, verifier) {
+        Ok((end, chain, true)) => Ok((end, chain)),
+        Ok((_, _, false)) | Err(_) => Err(refused()),
+    }
 }

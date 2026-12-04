@@ -4,7 +4,7 @@
 //! receipt. It applies only while the writer binding's epoch is this database's writer epoch at the ordered append:
 //! the check runs under the database's lock, and the append itself is fenced by the keepers under that writer epoch.
 
-use rtdb_log::no_writer;
+use rtdb_log::{fenced_end, no_writer};
 use rtdb_log::write_anomaly;
 use logkeeper_contract::{Lsn, Refusal};
 use rtdb_log::WriterSeal;
@@ -14,7 +14,7 @@ use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Datab
 
 use rtdb_tx::log_entry::RecordLog;
 
-use super::{pipeline::{Writes, WriteView}, Role, park::fenced_end, seat::{SeatLifecycle, Seating}};
+use super::{pipeline::{Writes, WriteView}, Role, seat::{SeatLifecycle, Seating}};
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

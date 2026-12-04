@@ -15,7 +15,7 @@ pub mod terminal;
 mod writer_seal;
 mod lost_end;
 
-pub use database_log::{DatabaseLog, PoolLog, fork_child};
+pub use database_log::{DatabaseLog, PoolLog, fenced_end, fork_child};
 pub use db_log::{DbLogError, DbLogResult, Epoch, Page, QuorumHead, SEGMENT_EXPIRED, WRITER_EQUIVOCATED};
 pub use limits::{LogId, LogLimits, ROLL_LEAD, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
