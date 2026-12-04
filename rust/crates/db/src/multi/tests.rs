@@ -3860,6 +3860,100 @@ async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u
 }
 
 #[tokio::test]
+async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
+    use rtdb_index::{catalog::{Limits, UnpublishedBudget}, store::StoreReads as _};
+    use rtdb_query::ReadKey;
+    use rtdb_types::EntityId;
+    use std::collections::BTreeSet;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    for id in 1..=10 {
+        cell.reach(100 + id);
+        let receipt = writer.transact(&put(id as u8, id, "persisted")).await.unwrap();
+        assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
+    }
+    writer.flush().await.unwrap().expect("the first versions are persisted");
+    cell.reach(111);
+    let updated = writer.transact(&put(11, 1, "updated")).await.unwrap();
+    assert!(matches!(updated.outcome, rtdb_tx::transact::Outcome::Then), "{updated:?}");
+    cell.reach(112);
+    let inserted = writer.transact(&put(12, 11, "live")).await.unwrap();
+    assert!(matches!(inserted.outcome, rtdb_tx::transact::Outcome::Then), "{inserted:?}");
+
+    let table = table();
+    let head = writer.head();
+    let iids = head.snapshot.iids(&table);
+    let point = |id| iids.of(&EntityId::Integer(id));
+    let keys = (1..=12).map(|id| ReadKey::Point { table: table.clone(), iid: point(id) }).collect::<BTreeSet<_>>();
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
+    let mut admission = budget.admit(0, 0).unwrap();
+    let read = rtdb_query::prefetch(&head, &writer.buffers, &keys, head.cut(), &mut admission).await.unwrap();
+    let mut separate_bytes = 0;
+    for key in keys {
+        let ReadKey::Point { iid, .. } = &key else { unreachable!() };
+        let iid = *iid;
+        let mut admission = budget.admit(0, 0).unwrap();
+        let individual = rtdb_query::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
+            .await.unwrap();
+        separate_bytes += individual.bytes();
+        assert_eq!(read.point(&table, iid).unwrap(), individual.point(&table, iid).unwrap(), "point {iid:?}");
+    }
+    assert_eq!(read.bytes(), separate_bytes, "prefetched histories retain their admission charges");
+    let updated = read.point(&table, point(1)).unwrap();
+    assert_eq!(updated.len(), 2);
+    assert!(updated[0].system_from > updated[1].system_from);
+    for id in 2..=11 {
+        let iid = point(id);
+        let history = read.point(&table, iid).unwrap();
+        assert_eq!(history.len(), 1, "point {id} has a retained row");
+        assert_eq!(history[0].iid, iid);
+    }
+    assert!(read.point(&table, point(12)).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
+    use rtdb_index::{catalog::{Limits, UnpublishedBudget}, store::StoreReads as _};
+    use rtdb_query::ReadKey;
+    use std::collections::BTreeSet;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"a").await;
+    put_adapter_key(&mut writer, 2, b"b").await;
+    writer.flush().await.unwrap().expect("the first two keys are persisted");
+    put_adapter_key(&mut writer, 3, b"c").await;
+    put_adapter_key(&mut writer, 4, b"b").await;
+
+    let table = table();
+    let ranges = [(&b"a"[..], &b"c"[..]), (b"b", b"d"), (b"d", b"e")];
+    let keys = ranges.map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo: lo.to_vec(), hi: hi.to_vec() });
+    let head = writer.head();
+    let budget = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap();
+    let mut admission = budget.admit(0, 0).unwrap();
+    let shared = rtdb_query::prefetch(&head, &writer.buffers, &BTreeSet::from(keys.clone()), head.cut(), &mut admission)
+        .await.unwrap();
+
+    let mut separate_bytes = 0;
+    for ((lo, hi), key) in ranges.into_iter().zip(keys) {
+        let mut admission = budget.admit(0, 0).unwrap();
+        let separate = rtdb_query::prefetch(&head, &writer.buffers, &BTreeSet::from([key]), head.cut(), &mut admission)
+            .await.unwrap();
+        separate_bytes += separate.bytes();
+        assert_eq!(shared.range(&table, lo, hi).unwrap(), separate.range(&table, lo, hi).unwrap());
+    }
+    assert_eq!(shared.bytes(), separate_bytes, "each copy of an overlapping history is charged");
+    let matches = |lo: &[u8], hi: &[u8]| shared.range(&table, lo, hi).unwrap().iter()
+        .map(|(key, events)| (key[0], events.len())).collect::<Vec<_>>();
+    assert_eq!(matches(b"a", b"c"), [(b'a', 1), (b'b', 2)]);
+    assert_eq!(matches(b"b", b"d"), [(b'b', 2), (b'c', 1)]);
+    assert!(matches(b"d", b"e").is_empty());
+}
+
+#[tokio::test]
 async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the_original_cut_and_deadline() {
     use crate::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();

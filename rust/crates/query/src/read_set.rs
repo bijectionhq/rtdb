@@ -176,15 +176,38 @@ pub async fn prefetch(
     let reader = Reader::new(head, storage, at, memory)?;
     let mut set = ReadSet::new(at);
     let mut charge = Charge { admission, bytes: 0 };
-    for key in keys {
+    let mut keys = keys.iter().peekable();
+    while let Some(key) = keys.next() {
         match key {
             ReadKey::Point { table, iid } => {
-                let events = reader.events(table, (*iid, *iid), &mut |event| charge.event(event)).await?;
-                set.points.insert((table.clone(), *iid), events);
+                let mut iids = vec![*iid];
+                while let Some(ReadKey::Point { table: next, iid }) = keys.peek().copied() {
+                    if next != table { break; }
+                    iids.push(*iid);
+                    keys.next();
+                }
+                let histories = reader.point_histories(table, &iids, &mut |event| charge.event(event)).await?;
+                for (iid, events) in iids.into_iter().zip(histories) {
+                    set.points.insert((table.clone(), iid), events);
+                }
+            }
+            ReadKey::Range { table, lo, hi } if *table == store_table() => {
+                let entries = reader.store_range(lo, hi, &mut |event| charge.event(event)).await?;
+                set.ranges.insert((table.clone(), lo.clone(), hi.clone()), entries);
             }
             ReadKey::Range { table, lo, hi } => {
-                let entries = reader.range(table, lo, hi, &mut |event| charge.event(event)).await?;
-                set.ranges.insert((table.clone(), lo.clone(), hi.clone()), entries);
+                // Range keys are ordered by table, so one identity scan can
+                // nominate each range at this cut.
+                let mut bounds = vec![(lo.as_slice(), hi.as_slice())];
+                while let Some(ReadKey::Range { table: next, lo, hi }) = keys.peek().copied() {
+                    if next != table { break; }
+                    bounds.push((lo.as_slice(), hi.as_slice()));
+                    keys.next();
+                }
+                let results = reader.ranges(table, &bounds, &mut |event| charge.event(event)).await?;
+                for ((lo, hi), entries) in bounds.into_iter().zip(results) {
+                    set.ranges.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
+                }
             }
             ReadKey::Count { table, range } => {
                 set.counts.insert((table.clone(), range.clone()), reader.count(table, range).await?);
@@ -303,6 +326,7 @@ fn event_bytes(event: &StoredEvent) -> Result<usize> {
 
 type Visit<'v> = dyn FnMut(StoredEvent) -> Result<()> + Send + 'v;
 type ChargeEvent<'v> = dyn FnMut(&StoredEvent) -> Result<()> + Send + 'v;
+type RangeEntries = Vec<(Vec<u8>, Vec<StoredEvent>)>;
 
 /// An inclusive IID span or a sorted list of the identities nominated for a key range.
 #[derive(Clone, Copy)]
@@ -442,34 +466,72 @@ impl<'a> Reader<'a> {
         Ok(events)
     }
 
-    async fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
-        if *table == store_table() { return self.store_range(lo, hi, charge).await; }
-        let mut scratch = self.memory.reserve(4096)?;
-        let mut entries = BTreeMap::<Iid, (Vec<u8>, Vec<StoredEvent>)>::new();
-        let mut held = 4096usize;
+    /// Multiple point reads of one table share a trie walk and page decoding.
+    async fn point_histories(
+        &self, table: &TableRef, iids: &[Iid], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<Vec<StoredEvent>>> {
+        if iids.len() <= 8 {
+            let mut histories = Vec::with_capacity(iids.len());
+            for &iid in iids {
+                histories.push(self.events(table, (iid, iid), charge).await?);
+            }
+            return Ok(histories);
+        }
+        let _scratch = self.memory.reserve(iids.len().saturating_mul(size_of::<Iid>() + size_of::<Vec<StoredEvent>>()))?;
+        let mut histories = vec![Vec::new(); iids.len()];
+        self.visit_selected(table, EventSelection::Selected(iids), None, &mut |event| {
+            charge(&event)?;
+            let index = iids.binary_search(&event.iid).expect("only requested identities are visited");
+            histories[index].push(event);
+            Ok(())
+        }).await?;
+        for events in &mut histories {
+            newest_first(events);
+        }
+        Ok(histories)
+    }
+
+    async fn ranges(
+        &self, table: &TableRef, bounds: &[(&[u8], &[u8])], charge: &mut ChargeEvent<'_>,
+    ) -> Result<Vec<RangeEntries>> {
+        let mut held = 4096usize.saturating_add(bounds.len().saturating_mul(96));
+        let mut scratch = self.memory.reserve(held)?;
+        let mut nominations = vec![BTreeMap::<Iid, (Vec<u8>, Vec<StoredEvent>)>::new(); bounds.len()];
         let identity_column = ["_id".to_owned()];
-        let whole = lo.is_empty() && hi.is_empty();
         self.visit_selected(table, EventSelection::Span(Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
             let StoredOperation::Put(cells) = &event.operation else { return Ok(()) };
             let Some(id) = cells.get("_id") else { return Ok(()) };
-            if entries.contains_key(&event.iid) { return Ok(()); }
-            let key = match key_bytes(id) {
-                Some(key) if key >= lo && (hi.is_empty() || key < hi) => key.to_vec(),
-                Some(_) => return Ok(()),
-                // An id with no byte order lies in no bounded range, and passing over it would answer a range that
-                // holds it as though it held nothing.
-                None if whole => event.iid.0.to_vec(),
-                None => return Err(unordered_id(table)),
-            };
-            held = held.saturating_add(key.len()).saturating_add(96);
-            grow(&mut scratch, held)?;
-            entries.insert(event.iid, (key, Vec::new()));
+            let bytes = key_bytes(id);
+            for (&(lo, hi), entries) in bounds.iter().zip(&mut nominations) {
+                if entries.contains_key(&event.iid) { continue; }
+                let key = match bytes {
+                    Some(key) if key >= lo && (hi.is_empty() || key < hi) => key,
+                    Some(_) => continue,
+                    None if lo.is_empty() && hi.is_empty() => &event.iid.0,
+                    None => return Err(unordered_id(table)),
+                };
+                held = held.saturating_add(key.len()).saturating_add(96);
+                grow(&mut scratch, held)?;
+                entries.insert(event.iid, (key.to_vec(), Vec::new()));
+            }
             Ok(())
         }).await?;
+
+        let mut results = Vec::with_capacity(bounds.len());
+        for entries in nominations {
+            results.push(self.range_history(table, entries, &mut scratch, held, charge).await?);
+        }
+        Ok(results)
+    }
+
+    async fn range_history(
+        &self, table: &TableRef, mut entries: BTreeMap<Iid, (Vec<u8>, Vec<StoredEvent>)>, scratch: &mut Arc<MemoryReservation>,
+        held: usize, charge: &mut ChargeEvent<'_>,
+    ) -> Result<RangeEntries> {
         // A wide range shares a second table pass rather than decoding the same
         // live segments and Arrow file pages once per matching entity.
         if entries.len() > 8 {
-            grow(&mut scratch, held.saturating_add(entries.len().saturating_mul(size_of::<Iid>())))?;
+            grow(scratch, held.saturating_add(entries.len().saturating_mul(size_of::<Iid>())))?;
             let iids = entries.keys().copied().collect::<Vec<_>>();
             self.visit_selected(table, EventSelection::Selected(&iids), None, &mut |event| {
                 charge(&event)?;
