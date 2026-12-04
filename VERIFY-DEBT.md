@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(writer): writer builds and publishes derived files` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-writer -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-node --test vector`.
+
 - `refactor(session): session reads role memberships` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-session --test authentication`.
 - `refactor(index): own paged catalog publication` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-index --lib pages; cargo check --locked -p rtdb-index-reader -p rtdb-writer --tests.
 

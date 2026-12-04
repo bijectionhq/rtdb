@@ -34,7 +34,6 @@ use rtdb_session::{ServingScope, cut::{self, QuerySource}, require_unlabelled_st
 
 use crate::{Database, DatabaseCatalog};
 
-mod derived;
 use rtdb_writer::{IngestActivity, run_source_ingest};
 use rtdb_session::FreshViewCoalescer;
 use rtdb_writer::WriterWorkGate;
@@ -828,6 +827,14 @@ impl MultiServing {
 
     pub async fn watch_applied(&self) -> rtdb_log::AppliedWatch {
         self.database.lock().await.watch_applied()
+    }
+
+    pub async fn build_derived(
+        &self, builders: &[Arc<dyn rtdb_index_artefact::ArtefactBuilder<rtdb_index::PartitionValue>>],
+        cancellation: &CancellationToken,
+    ) -> Result<()> {
+        if !self.is_writer().await { return Ok(()); }
+        self.writes.build_derived(builders, cancellation).await
     }
 
     pub async fn is_writer(&self) -> bool {

@@ -17,21 +17,24 @@ use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,
     Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, ROW_CUSTODY, prepare_custody, read_until, workload,
 };
-use rtdb_index::head::HeadState;
+use rtdb_index::{PartitionValue, head::HeadState};
+use rtdb_index_artefact::{ArtefactBuilder, ArtefactSource};
 use rtdb_index::store::KeyRange;
 use rtdb_fold::table_catalog::{Admission, Decision as CatalogDecision, UnpublishedBudget};
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot, SourceBinding, SourceCursor};
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_maintenance::CapRewrite;
+use rtdb_maintenance::{CapRewrite, available_artefact_jobs};
 use rtdb_index_reader::{ReadKey, ReadSet, prefetch};
 use rtdb_keys::storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_metrics::dst_trace;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, TableRef, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::JoinHandle,
 };
+
+use tokio_util::sync::CancellationToken;
 
 use rtdb_tx::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
@@ -391,6 +394,25 @@ impl WritePipeline {
         }
         database.seat_lifecycle().confirm_cut(cut).await?;
         Ok((database.head(), self.planned(database.ledger_reads.mark())))
+    }
+
+    /// Builds every derived file `builders` lack over the writer's confirmed head and publishes each through its write
+    /// pipeline, ordered between writes like a flush cut, planned against the erase ledgers the head reads under.
+    /// A publication the catalog does not apply, as when compaction superseded the trie meanwhile, leaves an orphan for
+    /// collection rather than failing the pass.
+    pub async fn build_derived(&self, builders: &[Arc<dyn ArtefactBuilder<PartitionValue>>], cancellation: &CancellationToken) -> Result<()> {
+        let (head, publisher) = self.planned_head().await?;
+        let tables = head.catalog.tables().cloned().collect::<Vec<TableRef>>();
+        let head = head.make_resident(&tables).await?;
+        let base = head.catalog.at();
+        let value = Arc::new(PartitionValue::at_head(&head, None, Default::default()));
+        for builder in builders {
+            let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
+            for job in available_artefact_jobs(value.trie_catalog(), &definitions) {
+                builder.build_derived(&job, ArtefactSource::Stored, &value, base, &publisher, cancellation).await?;
+            }
+        }
+        Ok(())
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
