@@ -91,7 +91,7 @@ Trie GC deletes artefacts whatever the setting, so turning search off leaves not
 | `index/tests/catalogs.rs`, `replication/src/tests.rs`
 
 | Partition-group artefacts
-| `format/src/keys.rs` (`PartGroup`, `ArtefactOwner`), `index/src/artefact.rs`, `maintenance/src/gc.rs`
+| `format/src/keys.rs` (`PartGroup`, `ArtefactOwner`), `maintenance/src/artefact/planning.rs`, `maintenance/src/gc.rs`
 | `format/tests/persistence.rs`, `maintenance/tests/artefacts.rs`, `maintenance/tests/gc.rs`, `replication/src/tests.rs`
 
 | Artefact GC
@@ -99,7 +99,7 @@ Trie GC deletes artefacts whatever the setting, so turning search off leaves not
 | `maintenance/tests/gc.rs`
 
 | Artefact lane
-| `index/src/artefact.rs`, `maintenance/src/artefact.rs`, `node/src/database.rs`
+| `maintenance/src/artefact/planning.rs`, `maintenance/src/artefact.rs`, `node/src/database.rs`
 | `maintenance/tests/artefacts.rs`
 
 | Analyzer, `MATCH`, `SEARCH_SCORE`

@@ -14,7 +14,7 @@ use rtdb_format::PublishRecord;
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::ArtefactDriver;
 use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};
-use rtdb_index::{artefact::available_artefact_jobs, artefact::retired_artefacts, artefact::stray_artefacts};
+use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, catalog_authority::CatalogAuthority};

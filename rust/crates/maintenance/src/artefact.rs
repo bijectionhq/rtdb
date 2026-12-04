@@ -1,3 +1,7 @@
+mod planning;
+
+pub use planning::{available_artefact_jobs, retired_artefacts, stray_artefacts};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -7,7 +11,6 @@ use rtdb_types::object_keys::{ArtefactId, TrieKey};
 use rtdb_index::PartitionValue;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
-use rtdb_index::{artefact::available_artefact_jobs, artefact::retired_artefacts, artefact::stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_types::store::ObjectKey;

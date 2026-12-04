@@ -400,6 +400,7 @@ The passive derived-catalog port supplies the input objects and the files a rebu
 
 The catalog decision belongs to `rtdb-fold::table_catalog`.
 Builders submit derived publications through the passive port in `rtdb-index-artefact` to the writer that owns the catalog.
+Maintenance plans artefact builds and retirements from the held trie inventory.
 
 `rtdb-index-artefact` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
 The build contract takes those values when it prepares an artefact against a captured catalog.

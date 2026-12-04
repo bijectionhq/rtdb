@@ -193,7 +193,7 @@ rule DropSearchIndex {
 -- Rules: Index lane
 ------------------------------------------------------------
 
--- Search jobs are the artefact lane's jobs (index/src/artefact.rs: available_artefact_jobs) for the definitions in force:
+-- Search jobs are the artefact lane's jobs (maintenance/src/artefact/planning.rs: available_artefact_jobs) for the definitions in force:
 -- a live trie above level 0, other than a level-1 current trie below the file size target, and other than a historical trie for a definition without history, lacking an artefact for the definition's artefact id and version.
 -- Level 0 and the partial level-1 current trie are rewritten within a block or two, so a node builds their search files itself when a query needs them.
 -- A partition group whose members are all live, lack the file, and fit the size limit is one job.
@@ -701,7 +701,7 @@ surface FullTextSearch {
 --   BuildAndUploadSearchFile(job)       — tokenise the data file's rows and upload the bundled index under the owner's artefact key
 --   EachCandidateCutByItsEntitysLaterEvents(scan) — CutByLaterEvents' subtraction, before narrowing and ranking
 --   EachResolvedRowMatchedFromItsSearchFileOrValue(scan, predicate) — MatchEvaluatedByTheScan's evaluation, in the scan, before its filter
---   retirement_publication(table)      — the derived publication retiring the definition versions that left force (index/src/artefact.rs: retired_artefacts)
+--   retirement_publication(table)      — the derived publication retiring the definition versions that left force (maintenance/src/artefact/planning.rs: retired_artefacts)
 --   StraySearchFilesDeleted(table)     — list the table's artefact objects and delete the unrecorded ones RetireSearchFiles names (stray_artefacts)
 
 ------------------------------------------------------------
