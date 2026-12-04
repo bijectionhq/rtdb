@@ -15,13 +15,16 @@ Run these commands from the repository root:
 
 [source,shell]
 ----
-cargo build --manifest-path rust/Cargo.toml --workspace --locked
-cargo test --manifest-path rust/Cargo.toml --workspace --locked
+cd rust
+cargo build --locked -p rtdb-multi --features s3,aws
+cargo build --locked -p rtdb-server -p rtdb-ffi -p rtdb-filesystem-observer
+cargo build --locked -p rtdb-identity-issuer
+cargo build --locked -p rtdb-conformance
 ----
 
-The server executable is `rust/target/debug/rtdb`.
-For a server-only build, use `cargo build --manifest-path rust/Cargo.toml -p rtdb-server --bin rtdb --locked`.
-The server's default feature set uses local storage; optional backends are selected through the features in `crates/server/Cargo.toml`.
+The cell executable is `rust/target/debug/rtdb-multi`.
+The `s3` and `aws` features enable S3 registers and AWS Private CA identity issuance.
+Run `./target/debug/rtdb-multi --build-info` from `rust/` to check the built executable's version and protocol.
 
 See link:../dev/doc/rtdb-crates-and-test-parity.md[crate contracts] and link:../dev/doc/xtdb-rust-rewrite.md[migration and rollback contracts].
 Implementation status and evidence are tracked in link:implementation-status.json[the status manifest].
@@ -30,23 +33,8 @@ The link:../dev/doc/rtdb-native-runtime.adoc[native runtime reference] connects 
 
 == Local development
 
-Run `rtdb dev --data .rtdb` to start one development process with the normal native node, its local source and replica logs, and its filesystem object store.
-The data directory defaults to `.rtdb`.
-Restart with the same directory to reuse your data, or choose a fresh directory for an independent instance.
-
-Connect a Bijection Flight SQL client to `grpc://127.0.0.1:3000` or run `psql -h 127.0.0.1 -p 5432 -U xtdb -d xtdb`.
-The local `xtdb` user has no password, and both listeners bind to loopback.
-Use `--port` and `--flight-sql-port` to run alongside other instances, `0` to choose a free port, or `-1` to disable a listener.
-Startup prints the bound addresses.
-
-On a fresh default development directory, the primary database serves `rtdb.v1.Transact` over its local replica log.
-Its database id and v1 receipts survive restart in that directory.
-Ordinary SQL uses the Classic partition, which has its own history.
-An applied Classic transaction makes the v1 branch route unavailable for that database.
-Use separate development directories when exercising Classic writes and v1 writes.
-
-`rtdb dev` has no Multi mode.
-Multi runs as the `rtdb-multi` cell processes, which read the storage domain from the `domainStorage` section of their node configuration; see link:../dev/doc/rtdb-native-runtime.adoc[the native runtime reference].
+For local Multi development, use a loopback `rtdb-multi node --local` with file-backed registers and a local storage domain.
+See the link:../dev/doc/rtdb-native-runtime.adoc[configuration and client settings] for the node process.
 
 == Ownership
 
