@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use arrow_flight::{self as flight, FlightData, sql::Any};
 use bytes::Bytes;
 use prost::{Message, Name};
-use rtdb_node::serving::{ROW_VISIBILITY, RowVisibility, ServingDriver, ServingScope};
+use rtdb_node::serving::{ROW_VISIBILITY, RowVisibility, ServingDriver, ServingScope, Workload};
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
@@ -602,4 +602,9 @@ pub(crate) fn require_main_source(branch: &str, layer: proto::Layer) -> Result<(
 /// The row-visibility capability a scoped call reads and writes through.
 pub(crate) fn row_visibility(driver: &dyn ServingDriver) -> Result<&dyn RowVisibility, Status> {
     driver.row_visibility().ok_or_else(|| error::unsupported(ROW_VISIBILITY))
+}
+
+/// The workload capability a managed workload's read root is served through.
+pub(crate) fn workload_root(driver: &dyn ServingDriver) -> Result<&dyn Workload, Status> {
+    driver.workload().ok_or_else(|| error::anomaly(rtdb_tx::transact::workload::denied()))
 }

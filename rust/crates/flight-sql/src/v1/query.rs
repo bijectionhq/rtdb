@@ -193,7 +193,7 @@ impl Service {
         }
         if call.session.caller.principal.workload_grant().is_some() {
             let (_, cut) = self.workload_root_cut(call).await?;
-            let view = driver.query_workload_root(source, cut, now, &call.cancellation).await.map_err(error::anomaly)?;
+            let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation).await.map_err(error::anomaly)?;
             return Ok(SelectedQuery { view, storage: None, follower: None });
         }
         let view = match visibility {

@@ -635,6 +635,29 @@ pub fn custody(driver: &dyn ServingDriver) -> Result<&dyn Custody> {
     driver.custody().ok_or_else(|| Anomaly::unsupported("rtdb/custody-release", "The attachment has no ordered custody catalog"))
 }
 
+/// A managed workload's verbs: its writer's requests, its read root's queries and changes, and funded appointments.
+#[async_trait]
+pub trait Workload: Send + Sync {
+    async fn managed_workload(&self, request: workload::Request, cancellation: &CancellationToken) -> Result<workload::Reply>;
+
+    async fn query_workload_root(
+        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<QueryView>;
+
+    async fn changes_workload_root(&self, request: Changes, cut: Basis, cancellation: &CancellationToken) -> Result<ChangePage>;
+
+    async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool>;
+
+    async fn managed_appointment_status(
+        &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
+    ) -> Result<Receipt>;
+}
+
+/// The refusal of a managed workload request by an attachment without the Workload capability.
+pub fn managed_workload_unsupported() -> Anomaly {
+    Anomaly::unsupported("rtdb/managed-workload", "The attachment has no managed workload writer")
+}
+
 /// Reads and writes under a caller's row-visibility labels.
 #[async_trait]
 pub trait RowVisibility: Send + Sync {
@@ -673,18 +696,10 @@ pub trait ServingDriver: Send + Sync {
     #[cfg(feature = "multi")]
     fn timed_store(&self) -> Option<&dyn TimedStore> { None }
 
-    async fn managed_appointment_ready(&self, _appointment: &workload::ManagedAppointment) -> Result<bool> {
-        Err(workload::denied())
-    }
-
-    async fn managed_appointment_status(
-        &self, _appointment: &workload::ManagedAppointment, _key: &[u8], _cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
-        Err(workload::denied())
-    }
-
     #[cfg(feature = "multi")]
     fn adapter(&self) -> Option<&dyn Adapter> { None }
+
+    fn workload(&self) -> Option<&dyn Workload> { None }
 
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { None }
 
@@ -720,23 +735,6 @@ pub trait ServingDriver: Send + Sync {
 
     async fn query_head(&self, _at: At, _now: Timestamp, _cancellation: &CancellationToken) -> Result<QueryHead> {
         Err(Anomaly::unsupported("rtdb/query-head", "The attachment cannot capture a query head"))
-    }
-
-    async fn managed_workload(&self, _request: workload::Request,
-                              _cancellation: &CancellationToken) -> Result<workload::Reply> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/managed-workload", "The attachment has no managed workload writer"))
-    }
-
-    async fn query_workload_root(
-        &self, _source: QuerySource, _cut: WorkloadReadCut, _now: Timestamp, _cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        Err(workload::denied())
-    }
-
-    async fn changes_workload_root(
-        &self, _request: Changes, _cut: Basis, _cancellation: &CancellationToken,
-    ) -> Result<ChangePage> {
-        Err(workload::denied())
     }
 
     /// Watches the log position this attachment has applied, and the log past it; a long

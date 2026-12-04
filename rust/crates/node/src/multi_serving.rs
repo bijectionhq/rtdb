@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Adapter, Custody, Lifecycle, RowVisibility, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Adapter, Custody, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -760,36 +760,9 @@ impl ServingDriver for MultiServing {
 
     fn adapter(&self) -> Option<&dyn Adapter> { Some(self) }
 
+    fn workload(&self) -> Option<&dyn Workload> { Some(self) }
+
     fn timed_store(&self) -> Option<&dyn TimedStore> { Some(self) }
-
-    async fn managed_workload(&self, request: workload::Request,
-                              cancellation: &CancellationToken) -> Result<workload::Reply> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let local = self.managed_workload_local(request.clone()).await;
-                if local.as_ref().err().is_some_and(|error| error.is(AnomalyKind::NoWriter))
-                    && let Some(route) = &self.route
-                {
-                    return route.forward_workload(self.database_id, request).await;
-                }
-                local
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
-        self.database.lock().await.managed_appointment_ready(appointment).await
-    }
-
-    async fn managed_appointment_status(
-        &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.managed_appointment_status(appointment, key).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
 
     async fn query(
         &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
@@ -801,68 +774,8 @@ impl ServingDriver for MultiServing {
         self.open_query_head(at, now, cancellation).await
     }
 
-    async fn query_workload_root(
-        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
-    ) -> Result<QueryView> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
-                head.meta.require_local_custody()?;
-                if head.meta.has_visibility_history() || cut.basis.database_id() != self.database_id {
-                    return Err(workload::denied());
-                }
-                let basis = match source.at {
-                    At::Exactly(basis) if basis.database_id() == self.database_id && basis <= cut.basis => basis,
-                    At::AtLeast(basis) if basis.database_id() == self.database_id && basis <= cut.basis => cut.basis,
-                    At::Linearizable => cut.basis,
-                    _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
-                        "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
-                };
-                let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
-                let snapshot = cut::read(&head, selected, &source.reads).await?;
-                Ok(QueryView {
-                    snapshot,
-                    cut: selected,
-                    claim: None,
-                    custody_groups: cut.custody_groups.clone().unwrap_or_default(),
-                    custody_contributors: Some(BTreeSet::new()),
-                    scoped_source_basis: None, label_filter: None,
-                    custody_scan: CustodyScan::at(&head, self.tokens.custody_vault()),
-                    key_generation: None,
-                })
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
     async fn watch_applied(&self) -> Option<rtdb_db::AppliedWatch> {
         Some(self.database.lock().await.watch_applied())
-    }
-
-    async fn changes_workload_root(
-        &self, mut request: Changes, cut: Basis, cancellation: &CancellationToken,
-    ) -> Result<ChangePage> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let head = self.current_head().await?;
-                let meta = &head.meta;
-                meta.require_local_custody()?;
-                if meta.has_visibility_history() || cut.database_id() != self.database_id
-                    || meta.has_custody_groups() && (request.tables.is_empty()
-                        || request.tables.iter().any(|table| meta.has_custody_relation(table, &head.snapshot.addresses())))
-                {
-                    return Err(workload::denied());
-                }
-                if request.after.is_some_and(|after| after.position() > cut.position()) {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
-                        "The changes cursor is beyond the admitted writer cut"));
-                }
-                let until = request.until;
-                request.until = Some(until.map_or(cut, |until| until.min(cut)));
-                let mut page = change_page(self.change_source(&head), &request).await?;
-                if until.is_some_and(|until| until > cut) { page.complete = false; }
-                Ok(page)
-            }).await.ok_or_else(interrupted)?
-        }).await
     }
 
     async fn transact(
@@ -941,6 +854,98 @@ impl ServingDriver for MultiServing {
                 })
                 .await
                 .ok_or_else(interrupted)?
+        }).await
+    }
+}
+
+#[async_trait]
+impl Workload for MultiServing {
+    async fn managed_workload(&self, request: workload::Request,
+                              cancellation: &CancellationToken) -> Result<workload::Reply> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let local = self.managed_workload_local(request.clone()).await;
+                if local.as_ref().err().is_some_and(|error| error.is(AnomalyKind::NoWriter))
+                    && let Some(route) = &self.route
+                {
+                    return route.forward_workload(self.database_id, request).await;
+                }
+                local
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn managed_appointment_ready(&self, appointment: &workload::ManagedAppointment) -> Result<bool> {
+        self.database.lock().await.managed_appointment_ready(appointment).await
+    }
+
+    async fn managed_appointment_status(
+        &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
+    ) -> Result<Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.managed_appointment_status(appointment, key).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn query_workload_root(
+        &self, source: QuerySource, cut: WorkloadReadCut, now: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<QueryView> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let head = self.current_head().await?;
+                head.meta.require_local_custody()?;
+                if head.meta.has_visibility_history() || cut.basis.database_id() != self.database_id {
+                    return Err(workload::denied());
+                }
+                let basis = match source.at {
+                    At::Exactly(basis) if basis.database_id() == self.database_id && basis <= cut.basis => basis,
+                    At::AtLeast(basis) if basis.database_id() == self.database_id && basis <= cut.basis => cut.basis,
+                    At::Linearizable => cut.basis,
+                    _ => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/basis-ahead",
+                        "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
+                };
+                let selected = crate::serving::cut::exact(&head, &self.storage, basis).await?;
+                let snapshot = cut::read(&head, selected, &source.reads).await?;
+                Ok(QueryView {
+                    snapshot,
+                    cut: selected,
+                    claim: None,
+                    custody_groups: cut.custody_groups.clone().unwrap_or_default(),
+                    custody_contributors: Some(BTreeSet::new()),
+                    scoped_source_basis: None, label_filter: None,
+                    custody_scan: CustodyScan::at(&head, self.tokens.custody_vault()),
+                    key_generation: None,
+                })
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn changes_workload_root(
+        &self, mut request: Changes, cut: Basis, cancellation: &CancellationToken,
+    ) -> Result<ChangePage> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let head = self.current_head().await?;
+                let meta = &head.meta;
+                meta.require_local_custody()?;
+                if meta.has_visibility_history() || cut.database_id() != self.database_id
+                    || meta.has_custody_groups() && (request.tables.is_empty()
+                        || request.tables.iter().any(|table| meta.has_custody_relation(table, &head.snapshot.addresses())))
+                {
+                    return Err(workload::denied());
+                }
+                if request.after.is_some_and(|after| after.position() > cut.position()) {
+                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead",
+                        "The changes cursor is beyond the admitted writer cut"));
+                }
+                let until = request.until;
+                request.until = Some(until.map_or(cut, |until| until.min(cut)));
+                let mut page = change_page(self.change_source(&head), &request).await?;
+                if until.is_some_and(|until| until > cut) { page.complete = false; }
+                Ok(page)
+            }).await.ok_or_else(interrupted)?
         }).await
     }
 }

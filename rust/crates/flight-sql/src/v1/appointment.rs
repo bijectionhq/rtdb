@@ -50,8 +50,8 @@ impl Service {
 
     pub(super) async fn managed_appointment_capabilities(&self, call: &Call) -> Result<Vec<u8>, Status> {
         let (database, appointment) = self.managed_appointment_attachment(call)?;
-        let driver = database.serving_driver().ok_or_else(denied)?;
-        driver.managed_appointment_ready(&appointment).await.map_err(error::anomaly)?;
+        let workload = database.serving_driver().and_then(|driver| driver.workload()).ok_or_else(denied)?;
+        workload.managed_appointment_ready(&appointment).await.map_err(error::anomaly)?;
         self.check_managed_appointment_attachment(call, &database, appointment.expires_at())?;
         Ok(proto::CapabilitiesResponse {
             api: super::API.into(),
@@ -65,8 +65,8 @@ impl Service {
 
     pub(super) async fn managed_appointment_status(&self, call: &Call, key: &[u8]) -> Result<Vec<u8>, Status> {
         let (database, appointment) = self.managed_appointment_attachment(call)?;
-        let driver = database.serving_driver().ok_or_else(denied)?;
-        let receipt = driver.managed_appointment_status(&appointment, key, &call.cancellation).await.map_err(error::anomaly)?;
+        let workload = database.serving_driver().and_then(|driver| driver.workload()).ok_or_else(denied)?;
+        let receipt = workload.managed_appointment_status(&appointment, key, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_managed_appointment_attachment(call, &database, appointment.expires_at())?;
         Ok(terminal_for(Some(appointment.namespace()), receipt)?.encode_to_vec())
     }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_auth::VerifiedWorkloadGrant;
-use rtdb_node::Database;
+use rtdb_node::{Database, serving::{ServingDriver, Workload}};
 use rtdb_tx::transact::workload::{
     self, Applied, Authority, Evidence, Family, Fence, Writer, Operation, Placement, Predecessor,
     Previous,
@@ -54,7 +54,7 @@ impl Service {
             ),
             _ => return Err(denied()),
         };
-        let reply = driver
+        let reply = managed(driver)?
             .managed_workload(
                 workload::Request {
                     point: point.clone(),
@@ -97,7 +97,7 @@ impl Service {
         let (operation, namespace) =
             request_operation(call, request, authority, grant.receipt_namespace(), digest)?;
         let request = workload::Request { point: point.clone(), namespace, expires_at, operation };
-        let reply = driver.managed_workload(request, &call.cancellation).await.map_err(error::anomaly)?;
+        let reply = managed(driver)?.managed_workload(request, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         grant
             .assignment(&call.database, driver.database_id(), self.0.node.now())
@@ -122,7 +122,7 @@ impl Service {
         else {
             return Err(denied());
         };
-        let reply = driver
+        let reply = managed(driver)?
             .managed_workload(
                 workload::Request {
                     point: point.clone(),
@@ -470,6 +470,10 @@ fn attempt_digest(body: &[u8]) -> [u8; 32] {
     hash.update(b"rtdb.v1/managed-workload-attempt\0");
     hash.update(body);
     hash.finalize().into()
+}
+
+fn managed(driver: &dyn ServingDriver) -> Result<&dyn Workload, Status> {
+    driver.workload().ok_or_else(|| error::anomaly(rtdb_node::serving::managed_workload_unsupported()))
 }
 
 fn denied() -> Status {

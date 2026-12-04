@@ -1040,7 +1040,7 @@ impl Service {
                     if !Arc::ptr_eq(&admitted, &database) || cut.custody_groups.is_some() {
                         return Err(error::unavailable("The Original Changes attachment is unavailable"));
                     }
-                    let page = driver.changes_workload_root(change.clone(), cut.basis, &call.cancellation)
+                    let page = super::workload_root(driver)?.changes_workload_root(change.clone(), cut.basis, &call.cancellation)
                         .await.map_err(error::anomaly)?;
                     let remaining = wait.saturating_sub(started.elapsed());
                     let answered = !page.groups.is_empty() || page.restored.is_some() || until.is_some() && page.complete || remaining.is_zero();
@@ -1056,7 +1056,7 @@ impl Service {
                 };
                 let now = self.0.node.now();
                 let source = rtdb_node::serving::QuerySource::new(rtdb_types::rtdb_v1::At::Exactly(cut.basis), change.reads());
-                let view = driver.query_workload_root(source, cut, now, &call.cancellation)
+                let view = super::workload_root(driver)?.query_workload_root(source, cut, now, &call.cancellation)
                     .await.map_err(error::anomaly)?;
                 let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()));
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
