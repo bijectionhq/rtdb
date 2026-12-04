@@ -24,7 +24,7 @@ impl std::fmt::Debug for SnapshotMemos {
 pub struct ReadHolds {
     catalog: Option<CatalogRead>,
     custody: Option<(CatalogRead, tokio::time::Instant)>,
-    certified: Option<Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
+    certified: Option<Arc<rtdb_trace::authority_trace::CertifiedRead>>,
 }
 
 
@@ -47,11 +47,11 @@ impl ReadHolds {
         Arc::clone(&self.catalog.as_ref()?.permit).downcast().ok()
     }
 
-    pub fn certify(&mut self, read: Arc<rtdb_metrics::authority_trace::CertifiedRead>) {
+    pub fn certify(&mut self, read: Arc<rtdb_trace::authority_trace::CertifiedRead>) {
         self.certified = Some(read);
     }
 
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_metrics::authority_trace::CertifiedRead>> {
+    pub fn certified_read(&self) -> Option<&Arc<rtdb_trace::authority_trace::CertifiedRead>> {
         self.certified.as_ref()
     }
 

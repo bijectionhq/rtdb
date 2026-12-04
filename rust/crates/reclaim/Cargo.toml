@@ -10,12 +10,12 @@ publish.workspace = true
 remote = ["rtdb-storage/remote"]
 
 [dependencies]
+rtdb-trace.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 bytes.workspace = true
 parking_lot.workspace = true
 ring = "0.17"
-rtdb-metrics.workspace = true
 rtdb-storage.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -26,6 +26,7 @@ rtdb-types = { path = "../types", default-features = false }
 
 [dev-dependencies]
 rtdb-store-remote.workspace = true
+rtdb-metrics.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true

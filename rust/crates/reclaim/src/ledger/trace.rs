@@ -3,7 +3,7 @@ use crate::{
 };
 #[cfg(test)]
 use crate::{DisposalImage, erase::TerminalReadback};
-use rtdb_metrics::dst_trace;
+use rtdb_trace::dst_trace;
 use rtdb_types::{
     Result,
     kernel::{Cut, Intake, KeyName, ObjectName, Pos, Settled},

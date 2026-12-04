@@ -148,6 +148,11 @@ flowchart TB
 The server handle exposes bound resources, and the server driver owns their run and teardown choices.
 The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
 
+### Runtime observations
+
+`rtdb-trace` owns the opt-in authority, point execution and simulation recordings.
+The host reads the sealing store’s retry counters into its metrics registry.
+
 ### Query crates
 
 - `rtdb-query-aggregate` owns aggregate result typing, scalar reducers, Arrow reduction layouts and percentile ranks.

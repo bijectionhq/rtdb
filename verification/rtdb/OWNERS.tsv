@@ -193,6 +193,7 @@ rust/crates/store/**	r-w3-storage
 rust/crates/temporal/**	r-w4-temporal
 rust/crates/text/**	r-w4-query
 rust/crates/tls/**	r-w2-replication
+rust/crates/trace/**	r-w2-replication
 rust/crates/trie/**	r-w5-compaction
 rust/crates/resolve/**	r-w4-temporal
 rust/crates/tx/**	r-w4-temporal

@@ -35,6 +35,7 @@ pub mod tls;
 pub mod tracing;
 pub mod metric_export;
 mod runtime;
+mod sealing_metrics;
 mod custody_provider;
 mod resources;
 pub mod peer_cache;

@@ -25,7 +25,7 @@ pub struct ProtectedReadIndex {
     pub offset: ReplicaPosition,
     pub wait: std::time::Duration,
     pub retention: Option<std::sync::Arc<dyn Send + Sync>>,
-    pub certified_read: Option<std::sync::Arc<rtdb_metrics::authority_trace::CertifiedRead>>,
+    pub certified_read: Option<std::sync::Arc<rtdb_trace::authority_trace::CertifiedRead>>,
 }
 
 

@@ -27,6 +27,7 @@ MAP = {
     'rtdb-java-date': ('base', 0, 'Java and Clojure compatibility: legacy date formatting, text and collections'),
     'rtdb-tls': ('base', 1, 'key stores'),
     'rtdb-observe': ('base', 1, 'observation vocabulary: metric rows, execution timers, trace spans and the traits that receive them'),
+    'rtdb-trace': ('base', 1, 'opt-in runtime trace recording'),
     'rtdb-metrics': ('base', 2, 'the metric registry and logging'),
     'rtdb-logkeeper': ('log', 0, 'adapter over Logkeeper: head register, segments, seal'),
     'rtdb-log': ('log', 1, "one database's log: entries, seat, head install, witnessed time"),

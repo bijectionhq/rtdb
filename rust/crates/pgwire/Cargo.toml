@@ -9,8 +9,9 @@ publish.workspace = true
 checkpoint-bench = ["rtdb-metrics/checkpoint-bench"]
 
 [dependencies]
+rtdb-trace.workspace = true
 rtdb-session.workspace = true
-rtdb-metrics.workspace = true
+rtdb-metrics = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true
 rtdb-types.workspace = true

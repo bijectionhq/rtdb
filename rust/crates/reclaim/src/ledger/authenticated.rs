@@ -908,7 +908,7 @@ impl ReclamationSnapshot {
         let binding = associated(database, revision);
         let plaintext = encode(&state, &self.renewals, &self.key_settlements, &self.erasure)?;
         let sealed = self.cipher.seal(&binding, &plaintext)?;
-        let observation = rtdb_metrics::dst_trace::enabled().then(|| {
+        let observation = rtdb_trace::dst_trace::enabled().then(|| {
             let change = change.into();
             let session = if let CasChange::Session { session, .. } = &change {
                 let mut cuts: Vec<_> = session_cut_roots(&state, *session)
@@ -950,14 +950,14 @@ fn session_cut_roots(
 fn associated(database: DatabaseId, revision: u64) -> String {
     format!(
         "rtdb.reclaim/ledger-v2/session-policy/{}/{revision}",
-        rtdb_metrics::dst_trace::hex(&database.0)
+        rtdb_trace::dst_trace::hex(&database.0)
     )
 }
 
 fn associated_legacy(database: DatabaseId, revision: u64) -> String {
     format!(
         "rtdb.reclaim/ledger-v2/{}/{revision}",
-        rtdb_metrics::dst_trace::hex(&database.0)
+        rtdb_trace::dst_trace::hex(&database.0)
     )
 }
 
@@ -1711,7 +1711,7 @@ mod tests {
 
     fn capture_native_trace() {
         if std::env::var_os("RTDB_CAPTURE_RECLAMATION_TRACE").is_some() {
-            rtdb_metrics::dst_trace::enable();
+            rtdb_trace::dst_trace::enable();
         }
     }
 

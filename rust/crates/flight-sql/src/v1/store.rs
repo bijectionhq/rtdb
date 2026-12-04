@@ -25,7 +25,7 @@ use prost::Message;
 use rtdb_index_store::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter, closure_fence::needs_closure_check};
 use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{StoreChanges, StoreSurface, StoreWatch}};
 use rtdb_auth::StoreScope;
-use rtdb_metrics::dst_trace;
+use rtdb_trace::dst_trace;
 use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
 use tonic::Status;
 

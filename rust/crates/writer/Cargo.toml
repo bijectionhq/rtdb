@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-trace.workspace = true
 rtdb-index-pages.workspace = true
 rtdb-cache.workspace = true
 rtdb-unit-store.workspace = true
@@ -18,7 +19,6 @@ rtdb-index-artefact.workspace = true
 rtdb-index-writer.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-index-mask.workspace = true
-rtdb-metrics.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-store.workspace = true
 arrow-array.workspace = true
@@ -58,6 +58,7 @@ uuid.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
+rtdb-metrics.workspace = true
 rtdb-index-footprint.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-search.workspace = true

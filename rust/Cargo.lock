@@ -5107,6 +5107,7 @@ dependencies = [
  "rtdb-storage",
  "rtdb-store",
  "rtdb-testkit",
+ "rtdb-trace",
  "rtdb-types",
  "rtdb-unit-store",
  "serde_json",
@@ -5488,6 +5489,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-store-api",
  "rtdb-testkit",
+ "rtdb-trace",
  "rtdb-tx",
  "rtdb-types",
  "serde",
@@ -5945,8 +5947,8 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
- "rtdb-metrics",
  "rtdb-testkit",
+ "rtdb-trace",
  "rtdb-trie",
  "rtdb-types",
  "tokio",
@@ -6306,6 +6308,7 @@ dependencies = [
  "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-text",
+ "rtdb-trace",
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",
@@ -6474,6 +6477,7 @@ dependencies = [
  "rtdb-session",
  "rtdb-sql",
  "rtdb-testkit",
+ "rtdb-trace",
  "rtdb-tx",
  "rtdb-types",
  "serde_json",
@@ -6558,6 +6562,7 @@ dependencies = [
  "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-text",
+ "rtdb-trace",
  "rtdb-trie",
  "rtdb-types",
  "serde",
@@ -6793,6 +6798,7 @@ dependencies = [
  "rtdb-store-fs",
  "rtdb-store-remote",
  "rtdb-testkit",
+ "rtdb-trace",
  "rtdb-types",
  "serde",
  "serde_json",
@@ -7039,9 +7045,9 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-keys",
  "rtdb-metrics",
- "rtdb-observe",
  "rtdb-store",
  "rtdb-testkit",
+ "rtdb-trace",
  "rtdb-types",
  "serde",
  "serde_json",
@@ -7211,6 +7217,19 @@ dependencies = [
  "subtle",
  "unicode-normalization",
  "zeroize",
+]
+
+[[package]]
+name = "rtdb-trace"
+version = "0.1.0"
+dependencies = [
+ "rtdb-types",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -7445,6 +7464,7 @@ dependencies = [
  "rtdb-store",
  "rtdb-temporal",
  "rtdb-testkit",
+ "rtdb-trace",
  "rtdb-trie",
  "rtdb-tx",
  "rtdb-types",

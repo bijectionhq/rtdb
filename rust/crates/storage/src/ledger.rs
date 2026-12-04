@@ -33,7 +33,7 @@ fn observe_cas(observer: Option<&dyn CasObserver>, expected: u64, replacement: u
     if let Some(observer) = observer {
         observer.finished(expected, replacement, result);
     } else {
-        rtdb_metrics::dst_trace::record("reclamation_cas", || serde_json::json!({
+        rtdb_trace::dst_trace::record("reclamation_cas", || serde_json::json!({
             "expected_revision": expected,
             "replacement_revision": replacement,
             "outcome": match result {

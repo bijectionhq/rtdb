@@ -87,7 +87,7 @@ pub fn record(event: &'static str, fields: impl FnOnce() -> Value) {
     bytes.push(b'\n');
     if let Err(error) = file.write_all(&bytes) {
         *trace = None;
-        tracing::warn!("Authority trace stopped after a write error: {error}");
+        tracing::warn!(target: "rtdb_metrics::authority_trace", "Authority trace stopped after a write error: {error}");
     }
 }
 

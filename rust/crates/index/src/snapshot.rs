@@ -207,11 +207,11 @@ impl Snapshot {
     pub fn catalog_read_permit<T: std::any::Any + Send + Sync>(&self) -> Option<Arc<T>> {
         self.holds.catalog_permit()
     }
-    pub fn with_certified_read(mut self, read: Arc<rtdb_metrics::authority_trace::CertifiedRead>) -> Self {
+    pub fn with_certified_read(mut self, read: Arc<rtdb_trace::authority_trace::CertifiedRead>) -> Self {
         self.holds.certify(read);
         self
     }
-    pub fn certified_read(&self) -> Option<&Arc<rtdb_metrics::authority_trace::CertifiedRead>> {
+    pub fn certified_read(&self) -> Option<&Arc<rtdb_trace::authority_trace::CertifiedRead>> {
         self.holds.certified_read()
     }
     /// Retains catalog, read-custody and certified-read permits without pinning in-memory live batches.

@@ -267,7 +267,7 @@ impl DiskCache {
         } else {
             vec![range.end]
         };
-        use rtdb_metrics::point_trace;
+        use rtdb_trace::point_trace;
         let sample = (point_trace::enabled() && object.priority == ReadPriority::Interactive)
             .then(|| (point_trace::now_ns(), range.start));
         let response_end = range.end;
@@ -309,7 +309,7 @@ impl DiskCache {
         let length = (range.end - range.start) as usize;
         if self.served_by_peer(object, fetch, &range, &ends, &mut verifier).await? { return Ok(()); }
         let provider_admits = object.remote.has_provider_admission();
-        let queued_at = (!provider_admits && rtdb_metrics::authority_trace::enabled()).then(|| self.clock.steady_now());
+        let queued_at = (!provider_admits && rtdb_trace::authority_trace::enabled()).then(|| self.clock.steady_now());
         let permit = if provider_admits {
             None
         } else {
@@ -320,7 +320,7 @@ impl DiskCache {
         if let Some(queued_at) = queued_at {
             let elapsed_ns = self.clock.steady_now().saturating_duration_since(queued_at).as_nanos() as u64;
             let end_ns = self.clock.wall_now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
-            rtdb_metrics::authority_trace::record("provider-read-queue", || serde_json::json!({
+            rtdb_trace::authority_trace::record("provider-read-queue", || serde_json::json!({
                 "key": object.remote_key.as_str(), "bytes": length, "elapsed_ns": elapsed_ns, "end_ns": end_ns,
             }));
         }

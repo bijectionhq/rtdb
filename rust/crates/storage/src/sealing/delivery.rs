@@ -13,7 +13,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_types::{MemoryBudget, MemoryReservation};
-use rtdb_metrics::authority_trace::CertifiedRead;
+use rtdb_trace::authority_trace::CertifiedRead;
 use rtdb_types::HostClock;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
 
