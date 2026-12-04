@@ -2554,13 +2554,6 @@ pub fn write_schema_message(schema: &Schema) -> Result<Vec<u8>> {
     write_schema_message_with_options(schema, &write_options()?)
 }
 
-pub(crate) fn write_java_schema_message(schema: &Schema) -> Result<Vec<u8>> {
-    let metadata = java_stream::schema_message(schema)?;
-    let mut bytes = Vec::new();
-    java_layout::frame(&mut bytes, &metadata, true).map_err(invalid)?;
-    Ok(bytes)
-}
-
 /// Encodes a framed schema using the caller's Arrow alignment and legacy framing options.
 /// The caller reserves codec scratch and retains the returned bytes' allocation charge.
 pub fn write_schema_message_with_options(schema: &Schema, options: &IpcWriteOptions) -> Result<Vec<u8>> {
