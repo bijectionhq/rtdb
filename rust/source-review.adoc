@@ -15,7 +15,7 @@ The frontend READMEs and explicit unsupported errors identify dialect work still
 * `crates/tx` contains typed source operations, native source/replica codecs, transaction-local resolution, SQL mutations, abort publication, and retained transaction errors.
 * `crates/replication` contains term admission, ordered append receipts, leader/follower drivers, applied-progress monitors, block production/adoption, recovery, and pending-block replay.
 * `crates/maintenance` contains deterministic job selection, streaming segment merges, publication, term-scoped trie GC, and block GC.
-* `crates/kafka`, `s3`, `azure`, `gcs`, and `pg-source` contain native backend and PostgreSQL snapshot/pgoutput implementations.
+* `crates/kafka`, `kafka-connect`, `s3`, `azure`, `gcs`, and `pg-source` contain native backend, Kafka Connect and PostgreSQL snapshot/pgoutput implementations.
 Their source audits and credential-chain completion are ongoing.
 * `crates/node` contains passive node/session handles, database catalog generations, resource factories, active lifecycle supervision, native query/submission services, prepared SQL, and runtime catalog integration.
 * `crates/auth` contains native configured-user, root-password, and OIDC authenticators, asynchronous principal revalidation, and the pinned superuser gate.

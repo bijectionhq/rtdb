@@ -3,12 +3,12 @@ use rtdb_format::generated::xtdb::kafka::proto as pb;
 use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result, jvm_number::Number};
 use serde::{Deserialize, Serialize};
 
-pub(crate) mod providers;
+pub mod providers;
 use crate::client::oauth::{self, OAuthConfig};
 
-pub(crate) fn trim_java(value: &str) -> &str { value.trim_matches(|ch| ch <= '\u{20}') }
+pub fn trim_java(value: &str) -> &str { value.trim_matches(|ch| ch <= '\u{20}') }
 
-pub(crate) fn signed_integer(value: &str) -> Option<i64> {
+pub fn signed_integer(value: &str) -> Option<i64> {
     let value = trim_java(value);
     if value.chars().any(|ch| ch.len_utf16() == 2) { return None; }
     match Number::parse_long(value).ok()? {
@@ -43,7 +43,7 @@ impl KafkaClusterConfig {
         Ok(properties)
     }
 
-    pub(crate) fn capture_client_properties(&self, memory: &Arc<MemoryBudget>) -> Result<ClientProperties> {
+    pub fn capture_client_properties(&self, memory: &Arc<MemoryBudget>) -> Result<ClientProperties> {
         if self.properties_file.is_none() && !providers::configured(&self.properties_map) {
             return Ok(ClientProperties { values: self.inline_properties(), allocation: None });
         }
@@ -70,9 +70,9 @@ impl KafkaClusterConfig {
     }
 }
 
-pub(crate) struct ClientProperties {
-    pub(crate) values: BTreeMap<String, String>,
-    pub(crate) allocation: Option<AllocationScope>,
+pub struct ClientProperties {
+    pub values: BTreeMap<String, String>,
+    pub allocation: Option<AllocationScope>,
 }
 
 pub(crate) fn properties_bound(properties: &BTreeMap<String, String>) -> Result<usize> {
@@ -142,7 +142,7 @@ pub fn native_properties(properties: &BTreeMap<String, String>) -> Result<BTreeM
 }
 
 /// Translates Java client properties to their librdkafka equivalents, returning the Java-only names it dropped.
-pub(crate) fn native_client_properties(properties: &BTreeMap<String, String>) -> Result<(BTreeMap<String, String>, Vec<String>, Option<OAuthConfig>)> {
+pub fn native_client_properties(properties: &BTreeMap<String, String>) -> Result<(BTreeMap<String, String>, Vec<String>, Option<OAuthConfig>)> {
     let mut properties = properties.clone();
     let jaas = properties.remove("sasl.jaas.config").map(|value| parse_jaas(&value)).transpose()?;
     let oauth = OAuthConfig::extract(&mut properties, jaas.as_ref().map(|(name, options)| (name.as_str(), options)))?;
@@ -336,7 +336,7 @@ fn translate(properties: &mut BTreeMap<String, String>, java: &str, native: &str
 
 pub(crate) fn invalid_config(message: impl Into<String>) -> Anomaly { Anomaly::incorrect("xtdb.kafka/invalid-config", message.into()) }
 
-pub(crate) fn parse_jaas(jaas: &str) -> Result<(String, BTreeMap<String, String>)> {
+pub fn parse_jaas(jaas: &str) -> Result<(String, BTreeMap<String, String>)> {
     let mut tokens = jaas_tokens(jaas).into_iter();
     let Some(JaasToken::Value(module)) = tokens.next() else { return Err(jaas_error()); };
     if !matches!(tokens.next(), Some(JaasToken::Value(flag)) if jaas_flag(&flag)) { return Err(jaas_error()); }

@@ -13,7 +13,7 @@ paths=(rust dev/doc allium aws)
 excluded=(
   --glob '!rust/vendor/**'
   --glob '!**/*LICEN[CS]E*' --glob '!**/*COPYRIGHT*' --glob '!**/*NOTICE*' --glob '!**/ASSEMBLY_EXCEPTION'
-  --glob '!rust/crates/kafka/src/connect/converter/charset/**'
+  --glob '!rust/crates/kafka-connect/src/converter/charset/**'
   --glob '!rust/crates/compat/data/**'
   --glob '!rust/crates/text/src/stop_words.rs'
   --glob '!rust/crates/expr/src/string/java_unicode_data.rs'

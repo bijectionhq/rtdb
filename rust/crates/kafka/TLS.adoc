@@ -177,7 +177,7 @@ The conservative material reservation bound still requires allocator measurement
 
 == Regression sources
 
-`tests/connect_registry_tls.rs` exercises public converter construction, Registry rule failure, the native dead-letter producer and an authenticated TLS listener.
+`../kafka-connect/tests/connect_registry_tls.rs` exercises public converter construction, Registry rule failure, the native dead-letter producer and an authenticated TLS listener.
 It covers nonfirst issuer selection, EC signature selection, Java TLS 1.2 and TLS 1.3 cipher names, explicit overrides of context defaults, rejected protocol fallback, unmatched issuers and converter cleanup.
 `tests/native_tls_ownership.rs` covers native configuration duplication, producer/consumer/admin retention, pre-TLS errors and setup callback errors or panics.
 Unit sources cover admission before material loading, independent JKS passwords, mixed invalid cipher lists, both key-manager selection strategies, certificate usage and validity ranking, and native TLS 1.2/TLS 1.3 alias selection.

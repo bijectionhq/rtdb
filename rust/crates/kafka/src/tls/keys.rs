@@ -7,7 +7,7 @@ use rtdb_types::Result;
 use super::invalid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Algorithm { SunX509, NewSunX509 }
+pub enum Algorithm { SunX509, NewSunX509 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum KeyType { Rsa, RsaPss, Dsa, Ec, EdDsa, Other }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -15,7 +15,7 @@ pub(crate) enum Status { Valid, Expired, ExtensionMismatch }
 pub(crate) struct KeyManager { algorithm: Algorithm, order: Vec<usize> }
 
 impl Algorithm {
-    pub(crate) fn parse(name: Option<&str>) -> Result<Self> {
+    pub fn parse(name: Option<&str>) -> Result<Self> {
         match name.unwrap_or("SunX509").to_ascii_uppercase().as_str() {
             "SUNX509" => Ok(Self::SunX509),
             "NEWSUNX509" | "PKIX" => Ok(Self::NewSunX509),

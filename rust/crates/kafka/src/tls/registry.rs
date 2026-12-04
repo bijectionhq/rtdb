@@ -5,7 +5,7 @@ use rtdb_tls::KeyStore;
 use super::{Algorithm, Material, NativeTls, Policy, TlsConfigError, TlsConfigResult, random, trust, validation};
 
 impl NativeTls {
-    pub(crate) fn from_registry(options: &BTreeMap<&str, &str>, trust: Option<&KeyStore>, identities: Option<&Material>, charge: Arc<MemoryReservation>) -> TlsConfigResult<Arc<Self>> {
+    pub fn from_registry(options: &BTreeMap<&str, &str>, trust: Option<&KeyStore>, identities: Option<&Material>, charge: Arc<MemoryReservation>) -> TlsConfigResult<Arc<Self>> {
         super::validate_provider(options.get("provider").copied().filter(|name| !name.is_empty())).map_err(TlsConfigError::from_invalid_anomaly)?;
         let algorithm = Algorithm::parse(options.get("keymanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(TlsConfigError::from_invalid_anomaly)?;
         let trust_algorithm = validation::Algorithm::parse(options.get("trustmanager.algorithm").copied().filter(|name| !name.is_empty())).map_err(TlsConfigError::from_invalid_anomaly)?;
@@ -32,7 +32,7 @@ impl NativeTls {
     }
 
     // This owner must outlive the returned context and every SSL connection and native key created from it.
-    pub(crate) unsafe fn registry_context(&self) -> TlsConfigResult<SslContext> {
+    pub unsafe fn registry_context(&self) -> TlsConfigResult<SslContext> {
         let context = unsafe { SSL_CTX_new_ex(self.random.as_ptr(), ptr::null(), openssl_sys::TLS_client_method()) };
         if context.is_null() { return Err(TlsConfigError::invalid(openssl::error::ErrorStack::get())); }
         let mut context = unsafe { SslContextBuilder::from_ptr(context) };
@@ -53,3 +53,5 @@ unsafe extern "C" {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transport;

@@ -45,7 +45,7 @@ The request's byte allowance covers the buffered response through decoding, and 
 The body completes before either decoder runs, and a typed native allocation refusal ends that request.
 The subject, reference and cache stages continue to consume the existing Registry schema value.
 The other Registry routes use the generic JSON consumer.
-The link:../../rust/crates/kafka/src/connect/registry/response/REFERENCE.adoc[Registry response reference] describes the source profile and broader decoder boundaries.
+The link:../../rust/crates/kafka-connect/src/registry/response/REFERENCE.adoc[Registry response reference] describes the source profile and broader decoder boundaries.
 Phase 2 qualifies native parser and allocator allowances.
 
 Focused regression sources cover buffered demand before a later error, empty frames and present empty bodies, full-frame and cumulative byte limits, raw duplicate preservation, admission before polling, vector growth and both context/cancellation release orders.

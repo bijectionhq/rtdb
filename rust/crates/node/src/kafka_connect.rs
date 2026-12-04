@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use prost::Message;
 use prost_types::Any;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_kafka::{KafkaClusterConfig, connect::{DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SinkRecord, SourceConfig, SourceDriver, SourceObserver, SourceOptions, SourceTransactions, DOCS_TYPE, proto}};
+use rtdb_kafka::KafkaClusterConfig;
+use rtdb_kafka_connect::{DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SinkRecord, SourceConfig, SourceDriver, SourceObserver, SourceOptions, SourceTransactions, DOCS_TYPE, proto};
 use rtdb_replication::{DriverStatus, TermHandle};
 use rtdb_storage::IoRegion;
 use rtdb_types::{Anomaly, Result, TableRef};
@@ -91,7 +92,7 @@ impl ExternalSource for KafkaConnectSource {
 }
 struct SharedRecordIndexer(Arc<tokio::sync::Mutex<Box<dyn RecordIndexer>>>);
 struct ConnectDateClock(Arc<dyn Clock>);
-impl rtdb_kafka::connect::DateClock for ConnectDateClock { fn now_millis(&self) -> i64 { self.0.now().0.div_euclid(1000) } }
+impl rtdb_kafka_connect::DateClock for ConnectDateClock { fn now_millis(&self) -> i64 { self.0.now().0.div_euclid(1000) } }
 #[async_trait]
 impl RecordIndexer for SharedRecordIndexer {
     async fn index_records(&mut self, records: Vec<SinkRecord>, transactions: &mut SourceTransactions<'_>) -> Result<()> {

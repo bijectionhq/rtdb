@@ -341,9 +341,9 @@ Built-in Connect pipelines gain schema-registry data-contract rules and DLQ supp
 **Where in the code.**
 - `RC/logkeeper/src/`
 - `RC/kafka/src/config.rs`
-- `RC/kafka/src/connect/converter.rs`
-- `RC/kafka/src/connect/transforms.rs`
-- `RC/kafka/src/connect/registry/`
+- `RC/kafka-connect/src/converter.rs`
+- `RC/kafka-connect/src/transforms.rs`
+- `RC/kafka-connect/src/registry/`
 
 ---
 

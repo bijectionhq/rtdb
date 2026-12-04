@@ -15,7 +15,7 @@ const HEADER_LIMIT: usize = 384 * 1024;
 mod resolve;
 
 #[derive(Clone)]
-pub(crate) struct Client(Arc<Configuration>);
+pub struct Client(Arc<Configuration>);
 
 struct Configuration {
     // SSL_CTX cleanup uses native keys after its ex-data callbacks have run; its library-context owner must drop last.
@@ -29,7 +29,7 @@ struct Configuration {
 }
 
 impl Client {
-    pub(crate) fn new(tls: SslContext, owner: Arc<crate::tls::NativeTls>, verify_names: bool, options: &BTreeMap<String, String>, charge: Arc<MemoryReservation>) -> rtdb_types::Result<Self> {
+    pub fn new(tls: SslContext, owner: Arc<crate::tls::NativeTls>, verify_names: bool, options: &BTreeMap<String, String>, charge: Arc<MemoryReservation>) -> rtdb_types::Result<Self> {
         let mut configuration = Configuration { tls, _owner: owner, verify_names, proxy: None, connect_timeout: None, read_timeout: None, charge };
         let duration = |name| -> rtdb_types::Result<Option<Duration>> {
             let millis = options.get(name).map(|value| value.parse::<i32>().map_err(|_| error("invalid-plugin-config", "Registry timeout must be a nonnegative Java integer"))).transpose()?.unwrap_or(60_000);
@@ -57,7 +57,7 @@ impl Client {
         Ok(Self(Arc::new(configuration)))
     }
 
-    pub(crate) async fn request(&self, mut method: Method, mut url: Url, mut headers: HeaderMap, body: Vec<u8>) -> Result<Response, Error> {
+    pub async fn request(&self, mut method: Method, mut url: Url, mut headers: HeaderMap, body: Vec<u8>) -> Result<Response, Error> {
         let mut body = Bytes::from(body);
         let mut proxy = self.0.proxy.clone();
         for _ in 0..20 {
@@ -273,7 +273,7 @@ fn drive(connection: &mut Option<Pin<Box<Connection>>>, cx: &mut Context<'_>) ->
     Ok(())
 }
 
-pub(crate) struct Response {
+pub struct Response {
     body: Incoming,
     connection: Option<Pin<Box<Connection>>>,
     status: StatusCode,
@@ -284,9 +284,9 @@ pub(crate) struct Response {
 }
 
 impl Response {
-    pub(crate) fn status(&self) -> StatusCode { self.status }
-    pub(crate) fn content_length(&self) -> Option<u64> { self.content_length }
-    pub(crate) fn bytes_stream(self) -> Self { self }
+    pub fn status(&self) -> StatusCode { self.status }
+    pub fn content_length(&self) -> Option<u64> { self.content_length }
+    pub fn bytes_stream(self) -> Self { self }
 }
 
 impl Stream for Response {
@@ -314,8 +314,8 @@ impl Stream for Response {
 }
 
 #[derive(Debug)]
-pub(crate) struct Error(pub(crate) &'static str);
-impl Error { pub(crate) fn without_url(self) -> Self { self } }
+pub struct Error(pub &'static str);
+impl Error { pub fn without_url(self) -> Self { self } }
 impl fmt::Display for Error { fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result { formatter.write_str(self.0) } }
 impl std::error::Error for Error {}
 

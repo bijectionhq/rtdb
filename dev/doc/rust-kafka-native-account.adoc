@@ -44,7 +44,7 @@ The policy reserves two receive limits plus 8MiB; default source settings produc
 The captured provider/file scope remains retained beside configuration.
 The scalar probe omits unrelated setters and callbacks.
 Configurations containing plugin.library.paths retain their original unaccounted path until a separate one-native-configuration boundary is implemented.
-link:../../rust/crates/kafka/src/connect/driver/NATIVE-ACCOUNT.adoc[The Connect caller contract] describes limit compatibility, first-large-batch errors, ownership and uncovered allocation classes.
+link:../../rust/crates/kafka-connect/src/driver/NATIVE-ACCOUNT.adoc[The Connect caller contract] describes limit compatibility, first-large-batch errors, ownership and uncovered allocation classes.
 Log-client activation and the remaining native codecs remain separate work.
 
 The new public regression sources are unexecuted in Phase 1.

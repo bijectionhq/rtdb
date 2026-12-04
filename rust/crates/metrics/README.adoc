@@ -143,8 +143,8 @@ Targets that stand for one of upstream's main loggers also answer to that logger
 |`rtdb_azure` |`xtdb.azure`
 |`rtdb_gcs` |`xtdb.gcp`
 |`rtdb_pg_source` |`xtdb.postgres`
-|`rtdb_kafka::connect` |`xtdb.kafka.connectsrc`
-|`rtdb_kafka` (otherwise) |`xtdb.api.log`
+|`rtdb_kafka_connect` |`xtdb.kafka.connectsrc`
+|`rtdb_kafka` |`xtdb.api.log`
 |===
 
 Every other target is reachable only by its `xtdb.<crate>.<module>` name; lines name the logger by that name.

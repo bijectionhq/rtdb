@@ -45,6 +45,7 @@ rtdb-db = { path = "crates/db" }
 rtdb-log = { path = "crates/log" }
 rtdb-node = { path = "crates/node" }
 rtdb-kafka = { path = "crates/kafka" }
+rtdb-kafka-connect = { path = "crates/kafka-connect" }
 rtdb-s3 = { path = "crates/s3" }
 rtdb-azure = { path = "crates/azure" }
 rtdb-gcs = { path = "crates/gcs" }

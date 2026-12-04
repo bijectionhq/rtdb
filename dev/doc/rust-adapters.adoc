@@ -51,7 +51,7 @@ This is the native process setting corresponding to the Kafka JVM's `org.apache.
 Use the final URL for the token service when configuring the endpoint.
 Kafka log and Connect broker clients fetch their initial credential during construction and use librdkafka's SASL background queue for refresh.
 With `OAuthBearerLoginModule`, use JAAS `ssl.*` options for the token endpoint's TLS settings.
-The link:../../rust/crates/kafka/README.adoc[Kafka adapter reference] lists accepted credentials and refresh settings.
+The link:../../rust/crates/kafka/README.adoc[Kafka adapter reference] lists accepted credentials and refresh settings, and the link:../../rust/crates/kafka-connect/README.adoc[Kafka Connect reference] covers the Connect source.
 
 == Dead-letter producer option text
 

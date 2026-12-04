@@ -15,7 +15,7 @@ const MATERIALS: [(SslMaterialKind, &str); 5] = [
     (SslMaterialKind::KeyStore, "ssl.keystore.location"),
 ];
 
-pub(crate) struct Configuration {
+pub struct Configuration {
     owner: Arc<NativeTls>,
     files: [Option<FileSnapshot>; 5],
     charge: Arc<MemoryReservation>,
@@ -50,7 +50,7 @@ impl SslMaterialLease for DirectoryConstruction {
 }
 
 impl Configuration {
-    pub(crate) fn capture(owner: Arc<NativeTls>, properties: &BTreeMap<String, String>, reserve: &mut impl FnMut(usize) -> Result<Arc<MemoryReservation>>) -> Result<Arc<Self>> {
+    pub fn capture(owner: Arc<NativeTls>, properties: &BTreeMap<String, String>, reserve: &mut impl FnMut(usize) -> Result<Arc<MemoryReservation>>) -> Result<Arc<Self>> {
         let size = MATERIALS.iter().try_fold(1024usize, |size, (_, name)| size.checked_add(properties.get(*name).map_or(0, String::len)).ok_or_else(overflow))?;
         let charge = reserve(size)?;
         let mut files = std::array::from_fn(|_| None);
@@ -64,7 +64,7 @@ impl Configuration {
         Ok(Arc::new(Self { owner, files, charge }))
     }
 
-    pub(crate) fn reservations(&self) -> impl Iterator<Item = &Arc<MemoryReservation>> {
+    pub fn reservations(&self) -> impl Iterator<Item = &Arc<MemoryReservation>> {
         self.owner.reservations().iter().chain(std::iter::once(&self.charge)).chain(self.files.iter().flatten().filter_map(|file| match &file.contents {
             Contents::Bytes(bytes) => Some(&bytes.charge), _ => None,
         }))

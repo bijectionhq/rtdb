@@ -10,8 +10,8 @@ use super::{Algorithm, KeyManager, KeyType, TlsConfigError, TlsConfigResult, inv
 #[derive(Clone)]
 /// Admitted client material; every exposed identity has a nonempty leaf-first certificate chain.
 /// Deferred entries retain their protected store and zeroized effective password through the last owner.
-pub(crate) enum Material { Eager(Arc<KeyStore>), SunJks(Arc<SunX509JksStore>), SunPkcs12(Arc<SunX509Pkcs12Store>), Deferred(Arc<ProtectedKeys>) }
-pub(crate) struct ProtectedKeys { store: Arc<ProtectedKeyStore>, password: Option<Zeroizing<String>>, _password_charge: Arc<MemoryReservation> }
+pub enum Material { Eager(Arc<KeyStore>), SunJks(Arc<SunX509JksStore>), SunPkcs12(Arc<SunX509Pkcs12Store>), Deferred(Arc<ProtectedKeys>) }
+pub struct ProtectedKeys { store: Arc<ProtectedKeyStore>, password: Option<Zeroizing<String>>, _password_charge: Arc<MemoryReservation> }
 pub(super) struct NativeIdentities { entries: Vec<ClientIdentity>, manager: KeyManager, charge: Arc<MemoryReservation> }
 pub(super) struct ClientIdentity { pub certificate: X509, pub chain: Stack<X509>, pub kind: KeyType, pub eligible: bool, key: Key }
 enum Key { Eager { key: PKey<Private>, _random: Arc<random::Context> }, Deferred { owner: Arc<ProtectedKeys>, index: usize } }
@@ -19,7 +19,7 @@ struct SelectedKey { key: PKey<Private>, _charge: Arc<MemoryReservation>, _rando
 
 impl Material {
     /// Initial decode charge; key recovery, deferred passwords and expanded PKCS12 chains reserve additional memory from the same budget.
-    pub(crate) fn allocation_bound(length: usize, format: StoreFormat, usage: StoreUse, algorithm: Algorithm, password: Option<&str>, key_password: Option<&str>) -> Result<usize> {
+    pub fn allocation_bound(length: usize, format: StoreFormat, usage: StoreUse, algorithm: Algorithm, password: Option<&str>, key_password: Option<&str>) -> Result<usize> {
         if format == StoreFormat::Java && usage != StoreUse::Trust && algorithm == Algorithm::NewSunX509 {
             ProtectedKeyStore::allocation_bound(length, password)
         } else if format == StoreFormat::Java && usage != StoreUse::Trust && algorithm == Algorithm::SunX509 {
@@ -29,7 +29,7 @@ impl Material {
 
     /// The supplied charge must cover `allocation_bound` before decoding or allocating the input buffer.
     /// Native provider acceptance is checked when creating native identities.
-    pub(crate) fn decode(bytes: &[u8], format: StoreFormat, usage: StoreUse, algorithm: Algorithm, password: Option<&str>, key_password: Option<&str>, charge: Arc<MemoryReservation>) -> Result<Self> {
+    pub fn decode(bytes: &[u8], format: StoreFormat, usage: StoreUse, algorithm: Algorithm, password: Option<&str>, key_password: Option<&str>, charge: Arc<MemoryReservation>) -> Result<Self> {
         if format == StoreFormat::Java && usage != StoreUse::Trust && algorithm == Algorithm::NewSunX509 {
             let password_charge = charge.budget().reserve(key_password.or(password).map_or(0, str::len).checked_add(256).ok_or_else(overflow)?)?;
             let store = Arc::new(ProtectedKeyStore::decode(bytes, password, charge)?);

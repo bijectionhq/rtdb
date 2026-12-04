@@ -8,11 +8,11 @@ use zeroize::Zeroizing;
 
 mod policy;
 use policy::Policy;
-pub(crate) mod keys;
+pub mod keys;
 use keys::{Algorithm, KeyManager, KeyType};
-pub(crate) mod identities;
+pub mod identities;
 use identities::{Material, NativeIdentities};
-pub(crate) mod trust;
+pub mod trust;
 pub(crate) mod validation;
 pub(crate) mod security;
 pub(crate) mod request;
@@ -21,7 +21,7 @@ mod names;
 pub(crate) mod random;
 mod registry;
 
-pub(crate) struct NativeTls {
+pub struct NativeTls {
     identities: Option<NativeIdentities>,
     random: Arc<random::Context>,
     signature_random: Arc<random::Context>,
@@ -32,7 +32,7 @@ pub(crate) struct NativeTls {
 }
 
 impl NativeTls {
-    pub(crate) fn from_java(options: &BTreeMap<String, String>, reserve: &mut impl FnMut(usize) -> Result<Arc<MemoryReservation>>) -> Result<Option<Arc<Self>>> {
+    pub fn from_java(options: &BTreeMap<String, String>, reserve: &mut impl FnMut(usize) -> Result<Arc<MemoryReservation>>) -> Result<Option<Arc<Self>>> {
         if !options.get("security.protocol").is_some_and(|protocol| protocol.eq_ignore_ascii_case("SSL") || protocol.eq_ignore_ascii_case("SASL_SSL")) { return Ok(None); }
         let bytes = options.iter().try_fold(65_536usize, |bytes, (name, value)| bytes.checked_add(name.len()).and_then(|bytes| bytes.checked_add(value.len())).ok_or_else(overflow))?;
         let mut reservations = vec![reserve(bytes.checked_mul(16).ok_or_else(overflow)?)?];
@@ -195,11 +195,11 @@ unsafe extern "C" {
     fn SSL_check_chain(ssl: *mut openssl_sys::SSL, certificate: *mut openssl_sys::X509, key: *mut openssl_sys::EVP_PKEY, chain: *mut openssl_sys::stack_st_X509) -> i32;
     fn SSL_certs_clear(ssl: *mut openssl_sys::SSL);
 }
-pub(crate) type TlsConfigResult<T> = std::result::Result<T, TlsConfigError>;
+pub type TlsConfigResult<T> = std::result::Result<T, TlsConfigError>;
 
 /// Typed failure for Kafka TLS configuration and PKIX path validation, keeping wire codes unchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TlsConfigError {
+pub enum TlsConfigError {
     Invalid(Option<String>),
     Other(Anomaly),
 }

@@ -15,7 +15,7 @@ testing = ["multi", "rtdb-db/test-util", "rtdb-types/test-key"]
 search = ["dep:rtdb-search", "dep:rtdb-text"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka = ["dep:rtdb-kafka"]
-kafka-connect = ["kafka"]
+kafka-connect = ["kafka", "dep:rtdb-kafka-connect"]
 s3 = ["dep:rtdb-s3", "rtdb-s3/versioning"]
 azure = ["dep:rtdb-azure"]
 gcs = ["dep:rtdb-gcs"]
@@ -56,6 +56,7 @@ rtdb-log = { workspace = true, optional = true }
 rtdb-replication.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-kafka = { workspace = true, optional = true }
+rtdb-kafka-connect = { workspace = true, optional = true }
 rtdb-s3 = { workspace = true, optional = true }
 rtdb-azure = { workspace = true, optional = true }
 rtdb-gcs = { workspace = true, optional = true }

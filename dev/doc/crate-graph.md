@@ -128,7 +128,7 @@ This is the whole-crate mapping that `ideal.py` measures; §7 refines it to modu
 
 `rtdb-identity` sits in `base` because the log authenticates keepers with node certificates (`logkeeper → identity`: `NodeIdentity`, `Trust`).
 `rtdb-affinity` sits in `base` because both the store's peer cache and the cell rank with it.
-`rtdb-kafka` sits in `log` for its Kafka log backend; its Connect ingestion is 70% of the crate and belongs in `serve` (fix 8).
+`rtdb-kafka` sits in `log` for its Kafka log backend; its Connect ingestion was 70% of the crate and now sits in `serve` as `rtdb-kafka-connect` (fix 8).
 
 ### 3.2 Band inversions
 
@@ -157,9 +157,9 @@ This is the whole-crate mapping that `ideal.py` measures; §7 refines it to modu
 | `metrics → maintenance` | base → writer | 1 | `CollectionObserver`, `gc`, `storage_requests` | 7 |
 | `metrics → plan` | base → fold | 5 (+8 gated) | `CatalogMetric*`, `Tracer`, `TraceValue` | 7 |
 | `metrics → storage` | base → store | 1 | `cache`, `disk_cache` | 7 |
-| `metrics → kafka`, `metrics → pg-source` | base → log, serve | gated | the Kafka and Postgres source observers | 7 |
+| `metrics → kafka`, `metrics → kafka-connect`, `metrics → pg-source` | base → log, serve | gated | the Kafka warning observer and the Kafka Connect and Postgres source observers | 7 |
 | `kafka → tx`, `kafka → replication` | log → writer | gated (`connect-ingest`) | Connect ingestion writing transactions | 8 |
-| `kafka → expr` | log → fold | 1 | `JavaFullMatcher` for Connect config providers | 8 |
+| `kafka → expr` | log → fold | 1 | `JavaFullMatcher` for the environment config provider's allowlist, which the log's own clients use too | 12 |
 | `kafka → fold` | log → fold | 1 | `fold::kafka` | 12 |
 | `kafka → format` | log → fold | 6 | `envelope`, `data`, `log`, `keys`, `ipc` | 12 |
 | `kafka → crypt` | log → keys | 1 | sealed records | 12 |
@@ -193,7 +193,7 @@ Each names the §13 module it moves code into.
 | 5 | Move `SessionIdentity`, `DatabaseAccess` and the `serving` types `auth` uses down into `rtdb-auth` (or a session-types module `node` and `auth` both read), and take `TransactionAuthorization` the same way, so `node` depends on `auth` | serve (auth under node); edge admission per IDEAL §9 later | Equivalence | 2 | `auth` depth 13 → 3, closure 38 → 4, pulled lines 455k → 29k; `pgwire` and `flight-sql` stop sitting on `node` through `auth` |
 | 6 | Move the artefact lane contract (`maintenance::artefact` and `maintenance::input`: `ArtefactDefinition`, `ArtefactBuilder`, `ArtefactJob`, `ArtefactSource`, `ArtefactKind`, `ArtefactDatabase`) into the fold (`rtdb-index`), leaving the job driver in `rtdb-maintenance` | fold | Equivalence | 3 | Clears every fold → writer edge |
 | 7 | Turn `rtdb-metrics` into a base registry: each owner (`maintenance`, `storage`, `plan`, `kafka`, `pg-source`, and `replication`'s 14 `plan` observer references) defines its own observer against the registry | base | Equivalence | 5 | `metrics` depth 12 → 2, closure 27 → 2; dissolves the dev-dependency cycle |
-| 8 | Split `rtdb-kafka`: `connect` (18.3k production lines, 70% of the crate) and the TLS client stack it uses become a Kafka Connect ingestion crate beside `rtdb-pg-source`; the log backend (`barrier`, `client`, `driver`, `sealed`, `tail`, `trim`, `topic_config`, `log_configuration`, `erasure`) stays | log (backend), serve (ingestion) | Equivalence | 4 | `kafka` depth 11 → 5, closure 24 → 9 (with fixes 3, 4 and 7) |
+| 8 | Split `rtdb-kafka`: `connect` (18.3k production lines, 70% of the crate) becomes `rtdb-kafka-connect` beside `rtdb-pg-source`; the log backend (`barrier`, `client`, `driver`, `sealed`, `tail`, `trim`, `topic_config`, `log_configuration`, `erasure`) stays, and so does the client stack Connect reads through it (`config` and its providers, `tls`, OAuth and the HTTP transport `http_client`), because the log's own clients use it. Landed | log (backend), serve (ingestion) | Equivalence | 2 (`tx`, `replication`) | `kafka` depth 10 → 5, closure 23 → 14; `expr` and `compat` stay for the config providers |
 | 9 | Break up `rtdb-types`: keep the twelve high-fan-in modules and the small value helpers; move the fourteen Java and Clojure compatibility modules (`jvm_number`, `java_text`, `java_hash_map`, `java_map`, `java_case`, `java_date`, `clojure_index`, `legacy_zone`, `zone`, `tzdb`, `calendar`, `sql_time`, `duration_text`, `instant_text`) into `rtdb-java-date` as a compatibility crate; move `owned_world`, `owned_schema`, `owned_changes`, `fixed_range` to the fold, `placed_attempt` and `assertion` to the writer, the `*_trace` modules to `rtdb-metrics`, `directory_io` to `rtdb-directory`; delete `db_log` (dead) | base, fold, writer | Equivalence | 0 (depth) | Shrinks the 47-dependent hub; every consumer stops recompiling for compatibility code it does not use |
 | 10 | Dissolve `rtdb-store` and cut `format` along the store line: object-key naming (`format::keys`, `generated`) and `db_log` names move into the store; `store::objects` moves to the writer, `store::keys` and `token_keys` to `rtdb-crypt`; `store::gc`, `store::replica_binding` and `storage::replay_replicas` are already dead (fix 1); `storage::sealing` (`EncryptingStore`, 5.9k lines) moves out of the store into keys | store, keys, writer, erasure | Design (what the store may know of keys) | 5 | Clears store → keys and store → fold except for `storage`'s page modules (fix 12) |
 | 11 | Decide where admission compiles SQL. Today `tx` (writer) calls `sql::prepare_*` and runs `query` to admit DML (173 production references); §13 puts `admit` in the pure fold. Either compile before submit and hand the writer a plan, or move admission into the fold and let the writer call it. Also move `tx → spatial`'s geometry readiness check into the fold | fold (admit), writer | Design | 1 now, 2 later | `tx` depth 9 → 7; the writer's closure loses the SQL front end once admission moves |
@@ -451,7 +451,7 @@ Module-level targets for every crate that must split; a crate not listed moves w
 | §13 module | Takes |
 |---|---|
 | base | `types` (the twelve vocabulary modules, value helpers), `columnar`, `temporal`, `text`, `affinity`, `lineage`, `identity` (less `fake`), `tls`, `storage::io_region`, `metrics` (registry only); compatibility: `java-date` plus the fourteen `types` Java and Clojure modules |
-| log | `logkeeper` (less `testing`), `log` (done: `db::{head, db_log, signed_time}`), `storage::log`, the Kafka log backend (`kafka::{barrier, client, driver, sealed, tail, trim, topic_config, log_configuration, erasure}`) |
+| log | `logkeeper` (less `testing`), `log` (done: `db::{head, db_log, signed_time}`), `storage::log`, the Kafka log backend and its client stack (`kafka::{barrier, client, config, tls, http_client, driver, sealed, tail, trim, topic_config, log_configuration, erasure}`) |
 | store | `storage::{object_store, error, cache, disk_cache?, durability, remote, read_lease, peer_cache, allocation, segments, local_catalog, write_vectored, remote_version_step, reclaim::names}`, `s3`, `gcs`, `azure`, `directory::{registers, store, s3}`, `format::{keys, generated}`, the `db_log` object names |
 | keys | `crypt` (less `key_table`, `framed_key`, `receiver_clock` → dead), `storage::sealing`, `store::{keys, token_keys}`, `format::envelope` |
 | fold | `fold` (less `cover` → dead), `trie`, `format` (less the store and keys parts), `index` (less `footprint`, `lineage_erasures`), `plan`, `expr`, `sql`, `xtql`, `query`, `search`, `vector`, `spatial`, `maintenance::{artefact, input}`, `node::ordered_index`, `types::{owned_world, owned_schema, owned_changes, fixed_range}`, `storage::{cow_pages, pack, read_tiers, publication_batch}` (fix 12), admission (fix 11) |
@@ -459,7 +459,7 @@ Module-level targets for every crate that must split; a crate not listed moves w
 | erasure | `reclaim`, `storage::reclaim` (less `names`), `db::domain::{erasure, erase_ledger, collection}`, `db::multi::{adapter_erase, reclaim}`, `index::{footprint, lineage_erasures}`, `maintenance::erase_mask`, `tx::resolver::footprint_grant*` |
 | cell | `rtdb-cell` (landed: the lifecycle, `admin`, `databases`, `peer`, `zone_peers`, `format_gate`), `directory`'s route, name, member and due records, `db::multi::due` (timers), `identity-issuer` (as the cell's issuance function) |
 | edge | `rtdb-edge` (landed: `front`, `ingress`, `relay`) |
-| serve | `node` (less `ordered_index` and backend wiring), `auth`, `pgwire`, `flight-sql` (less `dst`), `pg-codec` (with the three startup constants, landed), `adapter`, `pg-source`, `kafka::connect` |
+| serve | `node` (less `ordered_index` and backend wiring), `auth`, `pgwire`, `flight-sql` (less `dst`), `pg-codec` (with the three startup constants, landed), `adapter`, `pg-source`, `kafka-connect` (landed) |
 | process | `server`, `config`, `ffi`, `filesystem-observer`, `multi` (landed: `process`, `worker`, `agent`, `control`, `handoff`, `lifecycle_api`, `main`), `node::{backends, kafka_connect, postgres}` |
 | test | `conformance`, `e2e`, `simulation`, `flight-sql::dst`, `logkeeper::testing`, `identity::fake`, `db::multi::{log_cell, tests}` |
 

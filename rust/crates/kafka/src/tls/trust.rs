@@ -14,7 +14,7 @@ pub(super) fn defaults(reserve: &mut impl FnMut(usize) -> Result<Arc<MemoryReser
     decode(reserve(allocation_bound()?)?)
 }
 
-pub(crate) fn allocation_bound() -> Result<usize> {
+pub fn allocation_bound() -> Result<usize> {
     KeyStore::allocation_bound_with_passwords(CACERTS.len(), Some("changeit"), None)?
         .checked_add(CACERTS.len().checked_mul(32).ok_or_else(overflow)?).ok_or_else(overflow)
 }

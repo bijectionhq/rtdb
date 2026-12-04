@@ -3,10 +3,10 @@ use rdkafka::ClientConfig;
 use rtdb_columnar::MemoryBudget;
 use rtdb_types::{Anomaly, Result};
 use crate::tls::NativeTls;
-pub(crate) mod material;
-pub(crate) mod oauth;
+pub mod material;
+pub mod oauth;
 
-pub(crate) fn prepare(options: &BTreeMap<String, String>, memory: &Arc<MemoryBudget>) -> Result<ClientConfig> {
+pub fn prepare(options: &BTreeMap<String, String>, memory: &Arc<MemoryBudget>) -> Result<ClientConfig> {
     let (mut properties, ignored, oauth) = crate::config::native_client_properties(options)?;
     for name in ignored {
         tracing::warn!("The configuration '{name}' was supplied but isn't a known config.");

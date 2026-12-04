@@ -50,7 +50,7 @@ pub const UPSTREAM_ALIASES: [(&str, &str); 23] = [
     ("rtdb_azure", "xtdb.azure"),
     ("rtdb_gcs", "xtdb.gcp"),
     ("rtdb_pg_source", "xtdb.postgres"),
-    ("rtdb_kafka::connect", "xtdb.kafka.connectsrc"),
+    ("rtdb_kafka_connect", "xtdb.kafka.connectsrc"),
     ("rtdb_kafka", "xtdb.api.log"),
 ];
 
@@ -380,8 +380,8 @@ mod tests {
         assert!(configured.enabled("rtdb_server::metric_export", Level::DEBUG));
         assert!(configured.enabled("rtdb_azure::store", Level::DEBUG));
         assert!(!configured.enabled("rtdb_kafka::client", Level::ERROR));
-        assert!(configured.enabled("rtdb_kafka::connect::registry", Level::DEBUG));
-        assert!(!configured.enabled("rtdb_kafka::connect_extra", Level::ERROR));
+        assert!(configured.enabled("rtdb_kafka_connect::registry", Level::DEBUG));
+        assert!(!configured.enabled("rtdb_kafka::connect", Level::ERROR));
     }
 
     #[test]

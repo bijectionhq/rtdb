@@ -50,7 +50,7 @@ const RETRY_MAX: &str = "sasl.login.retry.backoff.max.ms";
 const UNSUPPORTED_AUTH: &str = "xtdb.kafka/unsupported-config";
 const MAX_TOKEN_RESPONSE: usize = 256 * 1024;
 
-pub(crate) struct OAuthConfig {
+pub struct OAuthConfig {
     endpoint: Url,
     endpoint_text: String,
     authorization: HeaderValue,
@@ -334,7 +334,7 @@ impl OAuthConfig {
         }))
     }
 
-    pub(crate) fn attach(
+    pub fn attach(
         self,
         config: &mut ClientConfig,
         memory: &Arc<MemoryBudget>,

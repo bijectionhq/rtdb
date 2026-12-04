@@ -1,16 +1,15 @@
 mod barrier;
-mod config;
-mod client;
+pub mod config;
+pub mod client;
 mod driver;
 mod erasure;
-mod http_client;
+pub mod http_client;
 mod sealed;
 mod log_configuration;
 mod tail;
-mod tls;
+pub mod tls;
 mod topic_config;
 mod trim;
-pub mod connect;
 
 pub use config::{KafkaClusterConfig, KafkaLogConfig, KafkaLogOptions, native_properties, parse_properties, producer_properties};
 pub use driver::KafkaLogDriver;
@@ -348,7 +347,7 @@ impl KafkaLog {
     }
 }
 
-fn client_config(properties: &BTreeMap<String, String>) -> ClientConfig {
+pub fn client_config(properties: &BTreeMap<String, String>) -> ClientConfig {
     let mut config = ClientConfig::new();
     for (key, value) in properties { config.set(key, value); }
     config

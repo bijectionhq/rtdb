@@ -145,7 +145,7 @@ const OIDC_PROPERTIES: &[&str] = &[
 
 #[cfg(feature = "kafka-connect")]
 pub(crate) mod connect {
-    use rtdb_kafka::connect::{PluginRegistry, PluginSpec, SourceConfig};
+    use rtdb_kafka_connect::{PluginRegistry, PluginSpec, SourceConfig};
 
     use crate::QualificationReport;
 

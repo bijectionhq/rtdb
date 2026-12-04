@@ -20,15 +20,15 @@ const FILE: &str = "org.apache.kafka.common.config.provider.FileConfigProvider";
 const DIRECTORY: &str = "org.apache.kafka.common.config.provider.DirectoryConfigProvider";
 const ENVIRONMENT: &str = "org.apache.kafka.common.config.provider.EnvVarConfigProvider";
 
-pub(crate) fn configured(properties: &Properties) -> bool {
+pub fn configured(properties: &Properties) -> bool {
     properties.get(PROVIDERS).is_some_and(|aliases| !aliases.is_empty())
 }
 
-pub(crate) fn control_property(name: &str) -> bool {
+pub fn control_property(name: &str) -> bool {
     name == PROVIDERS || name.starts_with("config.providers.")
 }
 
-pub(crate) fn resolve<'a>(
+pub fn resolve<'a>(
     original: &'a Properties, memory: &Arc<MemoryBudget>, reserve: &mut impl FnMut(usize) -> Result<()>,
 ) -> Result<Cow<'a, Properties>> {
     let Some(aliases) = original.get(PROVIDERS).filter(|aliases| !aliases.is_empty()) else {

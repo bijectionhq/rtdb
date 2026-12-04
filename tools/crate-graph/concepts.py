@@ -35,7 +35,7 @@ MODULES = {
     # cell
     'db::multi::due': 'cell',
     # serve
-    'kafka::connect': 'serve', 'kafka::tls': 'serve', 'kafka::config': 'serve',
+    'kafka-connect': 'serve', 'kafka::tls': 'serve', 'kafka::config': 'serve', 'kafka::http_client': 'serve',
     # process
     'node::backends': 'process', 'node::kafka_connect': 'process', 'node::postgres': 'process',
     # test
