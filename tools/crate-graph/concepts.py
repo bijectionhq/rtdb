@@ -24,7 +24,7 @@ MODULES = {
     # fold
     'types::owned_world': 'fold', 'types::owned_schema': 'fold', 'types::owned_changes': 'fold', 'types::fixed_range': 'fold',
     # writer
-    'db': 'writer', 'store::objects': 'writer', 'types::placed_attempt': 'writer', 'types::assertion': 'writer',
+    'db': 'writer', 'store::objects': 'writer', 'tx::placed_attempt': 'writer', 'tx::assertion': 'writer',
     # erasure
     'storage::reclaim': 'erasure', 'db::domain::erasure': 'erasure', 'db::domain::erase_ledger': 'erasure',
     'db::domain::collection': 'erasure', 'db::multi::adapter_erase': 'erasure', 'db::multi::reclaim': 'erasure',

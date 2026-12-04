@@ -56,7 +56,7 @@ fn arrow_byte_path_replica_wire_projection_and_prost_share_the_payload() {
 #[test]
 fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
     let source = SourcePosition(1);
-    let placement = PlacedAttemptScope::new("replica", 1).unwrap().issue()
+    let placement = rtdb_format::PlacedAttemptSeed::from_nonce(PlacedAttemptScope::new("replica", 1).unwrap(), [13; 16]).unwrap()
         .identify(source, Some("owner")).unwrap();
     let tx = pb::ResolvedTx { tx_id: Some(9), system_time_micros: Some(100),
         src_msg_id: Some(source.0), committed: Some(true), placed_attempt: Some(rtdb_format::envelope::encode_replica_outcome_attempt(placement).into()),
@@ -140,9 +140,7 @@ fn a_strict_replica_record_preserves_and_checks_its_original_staging_sample() {
 #[test]
 fn a_direct_placed_commit_keeps_its_source_and_replica_positions_separate() {
     let source = SourcePosition(1);
-    let attempt = PlacedAttemptScope::new("replica", 1)
-        .unwrap()
-        .issue()
+    let attempt = rtdb_format::PlacedAttemptSeed::from_nonce(PlacedAttemptScope::new("replica", 1).unwrap(), [13; 16]).unwrap()
         .identify(source, Some("owner"))
         .unwrap();
     let placed = PlacedReservation::new(attempt, Timestamp(90), b"request");
@@ -164,7 +162,7 @@ fn a_direct_placed_commit_keeps_its_source_and_replica_positions_separate() {
 #[test]
 fn a_physical_acceptance_stage_seals_its_log_cutoff_with_the_clock_certificate() {
     let source = SourcePosition(1);
-    let placement = PlacedAttemptScope::new("replica", 1).unwrap().issue()
+    let placement = rtdb_format::PlacedAttemptSeed::from_nonce(PlacedAttemptScope::new("replica", 1).unwrap(), [13; 16]).unwrap()
         .identify(source, Some("owner")).unwrap();
     let stage = |log_cutoff_micros, clock_certificate_sha256| pb::ResolvedTx {
         tx_id: Some(source.0), system_time_micros: Some(100), src_msg_id: Some(source.0), committed: Some(true),

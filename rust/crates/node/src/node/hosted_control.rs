@@ -4,9 +4,11 @@ use rtdb_columnar::ArrowCell;
 use rtdb_plan::Catalog;
 use rtdb_query::{HostedControlPoint, QueryCursor};
 use rtdb_tx::HostedControlWrite;
-use rtdb_format::{
+use rtdb_tx::{
     ASSERTION_FAMILY_FENCES,
     AssertionFamilyFenceMarker,
+};
+use rtdb_format::{
     PlacedAttempt,
     PlacedAttemptScope,
 };

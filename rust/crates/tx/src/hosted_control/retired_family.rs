@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_columnar::ArrowCell;
 use rtdb_query::{QueryContext, read_hosted_control_point, owned_row_event_position};
-use rtdb_format::{AssertionFamilyFenceMarker, Position, RootLandingBinding};
+use crate::{AssertionFamilyFenceMarker, Position, RootLandingBinding};
 use rtdb_types::{RootRowCarrier, TransactionKey, TxId};
 use sha2::{Digest, Sha256};
 

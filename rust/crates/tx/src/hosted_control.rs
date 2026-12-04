@@ -1003,7 +1003,7 @@ impl HostedControlWrite {
     }
 
     pub fn is_assertion_family_marker(&self) -> bool {
-        self.name() == rtdb_format::ASSERTION_FAMILY_FENCES && !self.is_check()
+        self.name() == crate::ASSERTION_FAMILY_FENCES && !self.is_check()
     }
 
     pub fn is_check(&self) -> bool {
@@ -1388,7 +1388,7 @@ mod retained_release_tests {
         let search = OwnedRelation::new("protected_search")?;
         operations.extend([
             TxOp::HostedControl(HostedControlWrite::new(
-                OwnedRelation::new(rtdb_format::ASSERTION_FAMILY_FENCES)?, scope, None, control("family"),
+                OwnedRelation::new(crate::ASSERTION_FAMILY_FENCES)?, scope, None, control("family"),
             )?),
             TxOp::OwnedPublishRoot { attempt: "1".repeat(22), fingerprint: [1; 32] },
             TxOp::OwnedErase { relation: search.clone(), id: EntityId::String("protected".into()) },
@@ -1611,7 +1611,7 @@ mod retained_release_tests {
         let world = Iid([1; 16]);
         let pin = Iid([2; 16]);
         let admission = OwnedRelation::new("bj_fact_root_admission")?;
-        let fences = OwnedRelation::new(rtdb_format::ASSERTION_FAMILY_FENCES)?;
+        let fences = OwnedRelation::new(crate::ASSERTION_FAMILY_FENCES)?;
         let carrier = OwnedRelation::new(ROOT_ROW_CARRIERS)?;
         let world_carrier = OwnedRelation::new(WORLD_ROW_CARRIER)?;
         let db_log = OwnedRelation::new("fact_row")?;
@@ -2652,9 +2652,9 @@ pub(crate) fn hosted_proposal_land(
     }
     let mut checked_families = std::collections::BTreeSet::new();
     for control in &controls {
-        if control.name() == rtdb_format::ASSERTION_FAMILY_FENCES {
+        if control.name() == crate::ASSERTION_FAMILY_FENCES {
             let EntityId::String(id) = control.id() else { return None; };
-            let family = rtdb_format::AssertionFamilyFenceMarker::family_id(id).ok()?;
+            let family = crate::AssertionFamilyFenceMarker::family_id(id).ok()?;
             if !control.is_check() || control.expected().is_some() || !checked_families.insert(family) {
                 return None;
             }

@@ -8,7 +8,8 @@ use rtdb_format::{envelope::{ReplicaBody, chained::{ChainedBody, ChainedReplicaF
 use rtdb_index::{PreparedSearchDelta, PreparedWrite};
 use rtdb_tx::{OwnedReplicaBody, ResolvedTx, TransactionResult};
 use rtdb_types::{Anomaly, ReplicaPosition, Result, Term, TermSequence, Timestamp, kernel::{Digest, Header, Pos}};
-use rtdb_format::{PlacedReservation, PlacedTerminal};
+use rtdb_format::PlacedReservation;
+use rtdb_tx::PlacedTerminal;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 

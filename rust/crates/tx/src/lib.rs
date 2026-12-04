@@ -40,3 +40,9 @@ pub use hosted_control::{
     replayed_world_parent, replayed_world_parent_locator,
 };
 pub use hosted_control::{is_public_root_version_marker, is_proposal_landing_frontier, is_root_partition_frontier, proposal_landing_write_rows};
+
+mod assertion;
+mod placed_attempt;
+
+pub use assertion::{ASSERTION_FAMILY_FENCES, AssertionFamilyFenceMarker, PlacedId, PlacementBinding, Position, RootLandingBinding};
+pub use placed_attempt::{PlacedTerminal, PlacedTransferDebt, PlacedTransfer, PlacedDecision, issue_placed_attempt};

@@ -43,7 +43,7 @@ pub struct AssertionFenceClaim<'a> {
     pub attempt: rtdb_format::PlacedAttempt,
     pub durable_predecessor: Option<rtdb_types::TransactionKey>,
     pub family: [u8; 16],
-    pub marker: rtdb_format::AssertionFamilyFenceMarker,
+    pub marker: crate::AssertionFamilyFenceMarker,
     pub winner: Option<AssertionFenceWorldWinner<'a>>,
     pub root_carrier: Option<&'a [u8]>,
     pub root_erases: &'a BTreeSet<(&'a OwnedRelation, &'a EntityId)>,

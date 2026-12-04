@@ -6219,7 +6219,7 @@ mod tests {
                 TxOp::OwnedRequireSpatialPath { relation: relation.clone(), name: path.clone(), columns: columns.clone(), encoding },
                 TxOp::HostedControl(control),
             ];
-            Ok(SourceTransaction::new(operations, options.clone(), &memory)?.with_placed_seed(Some(scope.issue())))
+            Ok(SourceTransaction::new(operations, options.clone(), &memory)?.with_placed_seed(Some(crate::issue_placed_attempt(scope))))
         };
 
         let before_backfill = resolver.resolve_source(
@@ -6229,7 +6229,7 @@ mod tests {
 
         let declaration = SourceTransaction::new(vec![TxOp::OwnedDeclareEncodedSpatialPath {
             relation: relation.clone(), name: path.clone(), columns: columns.clone(), encoding,
-        }], options.clone(), &memory)?.with_placed_seed(Some(scope.issue()));
+        }], options.clone(), &memory)?.with_placed_seed(Some(crate::issue_placed_attempt(scope)));
         let staged = resolver.resolve_source(durable.clone(), rtdb_types::kernel::Pos(3), SourcePosition(3), Timestamp(300), declaration, &context).await?;
         assert!(staged.result().committed(), "{:?}", staged.result().error());
 

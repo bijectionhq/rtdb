@@ -14,7 +14,8 @@ use rtdb_index::{CatalogCut, CatalogTrie, PartitionState, PreparedSearchDelta, S
 use rtdb_storage::{Error as StorageError, IoRegion, ObjectKey, ObjectStore, log::{AppendCapacity, LogOffset, LogRecord, ReplayHead}, object_store::ReadReservation};
 use rtdb_tx::{ResolveContext, ResolvedTx, SourceTransaction, TransactionResult, TransactionWriter, TxResolver, WriterPublication};
 use rtdb_types::{Anomaly, AnomalyCategory, EventOp, ReplicaPosition, Result, SourcePosition, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
-use rtdb_format::{PlacedReservation, PlacedTerminal};
+use rtdb_format::PlacedReservation;
+use rtdb_tx::PlacedTerminal;
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_metrics::write_path_trace;
 use tokio::sync::{mpsc, oneshot, watch};

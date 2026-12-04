@@ -2,7 +2,7 @@ use std::num::NonZeroU64;
 
 use sha2::{Digest, Sha256};
 
-use rtdb_types::{Anomaly, Result, SourcePosition, TransactionKey};
+use rtdb_types::{Anomaly, Result, SourcePosition};
 
 const SCOPE_BYTES: usize = 40;
 const SEED_BYTES: usize = SCOPE_BYTES + 16;
@@ -44,10 +44,6 @@ impl PlacedAttemptScope {
         let writer_epoch = NonZeroU64::new(u64::from_be_bytes(epoch)).ok_or_else(invalid)?;
         Ok(Self { history, writer_epoch })
     }
-
-    pub fn issue(self) -> PlacedAttemptSeed {
-        PlacedAttemptSeed { scope: self, nonce: *uuid::Uuid::new_v4().as_bytes() }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +53,11 @@ pub struct PlacedAttemptSeed {
 }
 
 impl PlacedAttemptSeed {
+    pub fn from_nonce(scope: PlacedAttemptScope, nonce: [u8; 16]) -> Result<Self> {
+        if nonce == [0; 16] { return Err(invalid()); }
+        Ok(Self { scope, nonce })
+    }
+
     pub fn encode(self) -> [u8; SEED_BYTES] {
         let mut bytes = [0; SEED_BYTES];
         bytes[..SCOPE_BYTES].copy_from_slice(&self.scope.encode());
@@ -69,8 +70,7 @@ impl PlacedAttemptSeed {
         let scope = PlacedAttemptScope::decode(&bytes[..SCOPE_BYTES])?;
         let mut nonce = [0; 16];
         nonce.copy_from_slice(&bytes[SCOPE_BYTES..]);
-        if nonce == [0; 16] { return Err(invalid()); }
-        Ok(Self { scope, nonce })
+        Self::from_nonce(scope, nonce)
     }
 
     pub fn identify(self, position: SourcePosition, principal: Option<&str>) -> Result<PlacedAttempt> {
@@ -170,52 +170,6 @@ impl PlacedReservation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlacedTerminal {
-    pub commitment: [u8; 32],
-    pub fenced: bool,
-}
-
-impl PlacedTerminal {
-    pub fn encode(self) -> Vec<u8> {
-        let mut wire = Vec::with_capacity(33);
-        wire.push(u8::from(self.fenced));
-        wire.extend(self.commitment);
-        wire
-    }
-
-    pub fn decode(wire: &[u8]) -> Result<Self> {
-        let (kind, commitment) = wire.split_first().ok_or_else(invalid)?;
-        if *kind > 1 { return Err(invalid()); }
-        Ok(Self { commitment: commitment.try_into().map_err(|_| invalid())?, fenced: *kind == 1 })
-    }
-}
-
-/// The unmatched reservation in a certified Original replica suffix.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlacedTransferDebt {
-    pub term: i64,
-    pub reserved_at: i64,
-    pub reservation: Vec<u8>,
-}
-
-/// The held destination's exact replica interval and Original debt census.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PlacedTransfer {
-    pub after: i64,
-    pub through: i64,
-    pub debt: Option<PlacedTransferDebt>,
-}
-
-/// Original disposition at the deciding receiver, before retry remapping.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlacedDecision {
-    pub key: TransactionKey,
-    pub committed: bool,
-}
-
 fn invalid() -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-placed-attempt", "Placed attempt needs a history, nonzero writer epoch and valid source position")
 }
@@ -242,7 +196,5 @@ mod tests {
         }
         assert!(PlacedAttempt::decode(&original.encode()[..ATTEMPT_BYTES - 1]).is_err());
         assert!(PlacedAttemptScope::new("same-history", 0).is_err());
-        let scope = PlacedAttemptScope::new("same-history", 7).unwrap();
-        assert_ne!(scope.issue().identify(SourcePosition(3), Some("alice")).unwrap().outcome_key(), original.outcome_key());
     }
 }

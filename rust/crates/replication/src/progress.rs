@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use rtdb_tx::TransactionResult;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, Timestamp, TransactionKey, TxId};
-use rtdb_format::{PlacedAttempt, PlacedDecision, PlacedReservation};
+use rtdb_format::{PlacedAttempt, PlacedReservation};
+use rtdb_tx::PlacedDecision;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 

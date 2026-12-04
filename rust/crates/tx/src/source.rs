@@ -3404,7 +3404,7 @@ mod tests {
 
         let memory = budget();
         let nonce = "0123456789abcdef0123456789abcdef";
-        let seed = PlacedAttemptScope::new("history", 7).unwrap().issue();
+        let seed = crate::issue_placed_attempt(PlacedAttemptScope::new("history", 7).unwrap());
         let ordinary = SourceTransaction::new(Vec::new(), SubmitOptions::default(), &memory).unwrap();
         let application = SourceTransaction::new(vec![TxOp::Sql {
             sql: format!("ASSERT TRUE /*{}*/", "x".repeat(16_384)), args: None,
@@ -3924,7 +3924,7 @@ mod tests {
                 ("not_after_micros".into(), Value::I64(2)),
             ]))),
         ])), &memory).unwrap();
-        let seed = PlacedAttemptScope::new("history", 7).unwrap().issue();
+        let seed = crate::issue_placed_attempt(PlacedAttemptScope::new("history", 7).unwrap());
         let cases = |op: TxOp| {
             let new = |metadata| request(op.clone(), metadata);
             [

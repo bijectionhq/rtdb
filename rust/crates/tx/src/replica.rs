@@ -79,7 +79,7 @@ fn decode(
     }
     let direct = message.checked_direct_placed_admission()?;
     if let Some(wire) = message.placed_slot_terminal.as_deref() {
-        let terminal = rtdb_format::PlacedTerminal::decode(wire)?;
+        let terminal = crate::PlacedTerminal::decode(wire)?;
         if message.placed_attempt.is_none() || (terminal.fenced && (
             message.committed != Some(false) || message.db_op.is_some() || message.acceptance_stage.is_some()
             || message.external_source_token.is_some() || message.search_delta.is_some()
@@ -211,11 +211,11 @@ fn decode(
             (false, Some(Value::List(effects))) => {
                 let effects = effects.scalar_values().ok_or_else(|| invalid("Resolved world effects have an invalid layout"))?;
                 let family_fence = controls.iter().any(|(table, _)| {
-                    table.schema == "public" && table.table == rtdb_format::ASSERTION_FAMILY_FENCES
+                    table.schema == "public" && table.table == crate::ASSERTION_FAMILY_FENCES
                 });
                 let hosted = worlds::verify(&tables, effects, key, memory, family_fence)?;
                 let ordinary_control_rows = || controls.iter()
-                    .filter(|(table, _)| table.table != rtdb_format::ASSERTION_FAMILY_FENCES)
+                    .filter(|(table, _)| table.table != crate::ASSERTION_FAMILY_FENCES)
                     .filter_map(|(_, write)| write.batch()).map(|batch| batch.len()).sum::<usize>();
                 let has_controls = !controls.is_empty()
                     || proof.is_some_and(|proof| proof.contains_key(crate::hosted_control::CONTROL_TABLES));
@@ -585,8 +585,8 @@ fn verify_hosted_controls(
             .batch()
             .filter(|batch| !batch.is_empty())
             .ok_or_else(mismatch)?;
-        if table.table == rtdb_format::ASSERTION_FAMILY_FENCES {
-            use rtdb_format::AssertionFamilyFenceMarker;
+        if table.table == crate::ASSERTION_FAMILY_FENCES {
+            use crate::AssertionFamilyFenceMarker;
 
             if batch.len() != 1 { return Err(mismatch()); }
             let bound = batch.arrow().get_array_memory_size().saturating_mul(4).saturating_add(8192);

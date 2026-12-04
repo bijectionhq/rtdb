@@ -1179,7 +1179,7 @@ mod tests {
                     revealed: None,
                 });
             }
-            Ok(SourceTransaction::new(ops, options.clone(), &memory)?.with_placed_seed(Some(scope.issue())))
+            Ok(SourceTransaction::new(ops, options.clone(), &memory)?.with_placed_seed(Some(crate::issue_placed_attempt(scope))))
         };
         let mut stale = TxResolver::new(base.tx_basis(), SourcePosition(3), None, &memory)?;
         let refused = stale.resolve_source(base.clone(), rtdb_types::kernel::Pos(4), SourcePosition(4), Timestamp(300), request(3)?, &context).await?;

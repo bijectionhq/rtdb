@@ -837,7 +837,7 @@ async fn skipped_malformed_arrow_keeps_diagnostics_and_orders_the_original_attem
     let mut fixture = fixture(ReplicationConfig { skipped_transactions: [SourcePosition(0)].into_iter().collect(), ..Default::default() }, 1 << 27).await;
     let scope = rtdb_format::PlacedAttemptScope::new("deployment/1/replica", 7).unwrap();
     Arc::get_mut(&mut fixture.driver.resolve).unwrap().owned_witness_scope = Some(scope);
-    let seed = scope.issue();
+    let seed = rtdb_tx::issue_placed_attempt(scope);
     use rtdb_format::envelope::{SourceBody, SourceMessage};
 
     let diagnostic = proto::Tx {

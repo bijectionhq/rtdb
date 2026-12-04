@@ -43,7 +43,8 @@ use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext,
 use rtdb_storage::cache::{BufferPool, CacheBudget};
 use rtdb_tx::{IDEMPOTENCY_GUARD_RESULT, RetainedAnomaly, ScheduledOperation, SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp, prepare_scheduled_submission};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, CatalogCut, EntityId, Interval, LogicalType, ReplicaPosition, Result, ScalarType, SourcePosition, TimeBasis, TimeUnit, Timestamp, TransactionKey, TxBasis, TxId, Value};
-use rtdb_format::{PlacedAttempt, PlacedDecision};
+use rtdb_format::PlacedAttempt;
+use rtdb_tx::PlacedDecision;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -788,7 +789,7 @@ impl Node {
             AwaitAuthority::Live { codec, .. } => Some(codec.as_ref()),
             _ => None,
         };
-        let seed = authority.map(|authority| authority.scope().issue());
+        let seed = authority.map(|authority| rtdb_tx::issue_placed_attempt(authority.scope()));
         let source = prepare_scheduled_submission(operations, options, database.name(), &self.factory.memory, &sql_options)?
             .with_placed_seed(seed);
         let (source, submitted_at) = match replay {

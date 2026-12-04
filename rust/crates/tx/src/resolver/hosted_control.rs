@@ -390,7 +390,7 @@ impl OpenTransaction<'_> {
     pub(super) async fn claim_assertion_family_fences(
         &mut self, owner: &str, operations: &[Operation], replay: bool,
     ) -> Result<()> {
-        use rtdb_format::AssertionFamilyFenceMarker;
+        use crate::AssertionFamilyFenceMarker;
 
         let mut controls = operations.iter().filter_map(|operation| match operation {
             Operation::Public(TxOp::HostedControl(control)) if control.is_assertion_family_marker() =>
@@ -471,7 +471,7 @@ impl OpenTransaction<'_> {
     }
 
     async fn assertion_fence_root_winner(
-        &self, owner: &str, id: &EntityId, winner: rtdb_format::Position,
+        &self, owner: &str, id: &EntityId, winner: crate::Position,
     ) -> Result<OwnedBatch> {
         let invalid = invalid_family_fence;
         let EntityId::String(fence) = id else { return Err(invalid()); };
@@ -510,7 +510,7 @@ impl OpenTransaction<'_> {
     }
 
     async fn assertion_fence_world_winner(
-        &self, owner: &str, operations: &[Operation], world: Iid, id: &EntityId, winner: rtdb_format::Position,
+        &self, owner: &str, operations: &[Operation], world: Iid, id: &EntityId, winner: crate::Position,
     ) -> Result<OwnedBatch> {
         let invalid = invalid_family_fence;
         let record = self.footprint.world(world).ok_or_else(invalid)?;

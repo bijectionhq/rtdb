@@ -1057,7 +1057,7 @@ async fn a_bounded_identity_survives_a_writer_epoch_change_but_is_local_to_its_p
     let request = |history, epoch| {
         SourceTransaction::new(vec![put(&context, 42, 0, i64::MAX)], SubmitOptions {
             user: Some("alice".into()), user_metadata: Some(metadata.clone()), ..Default::default()
-        }, &context.memory).unwrap().with_placed_seed(Some(PlacedAttemptScope::new(history, epoch).unwrap().issue()))
+        }, &context.memory).unwrap().with_placed_seed(Some(rtdb_tx::issue_placed_attempt(PlacedAttemptScope::new(history, epoch).unwrap())))
     };
     let mut resolve = async |position, source| {
         let resolved = resolver.resolve_source(state.snapshot(), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100), source, &context).await.unwrap();
@@ -1586,7 +1586,7 @@ async fn owned_range_witness_checks_only_its_relation_before_mutation() {
     let source = |operations| {
         let request = SourceTransaction::new(
             operations, SubmitOptions { user: Some("owner".into()), ..SubmitOptions::default() }, &context.memory,
-        ).unwrap().with_placed_seed(Some(scope.issue()));
+        ).unwrap().with_placed_seed(Some(rtdb_tx::issue_placed_attempt(scope)));
         let encoded = request.encode().unwrap();
         let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         SourceTransaction::decode(&message, &context.memory).unwrap()
@@ -1646,7 +1646,7 @@ async fn entity_region_refuses_a_shadowed_phantom_and_allows_disjoint_assertions
     let source = |operations| {
         let request = SourceTransaction::new(
             operations, SubmitOptions { user: Some("owner".into()), ..SubmitOptions::default() }, &context.memory,
-        ).unwrap().with_placed_seed(Some(scope.issue()));
+        ).unwrap().with_placed_seed(Some(rtdb_tx::issue_placed_attempt(scope)));
         let encoded = request.encode().unwrap();
         let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         SourceTransaction::decode(&message, &context.memory).unwrap()
@@ -1708,7 +1708,7 @@ async fn fixed_range_checks_full_old_and_new_keys_at_the_pinned_valid_instant() 
     let source = |operations| {
         let request = SourceTransaction::new(
             operations, SubmitOptions { user: Some("owner".into()), ..SubmitOptions::default() }, &context.memory,
-        ).unwrap().with_placed_seed(Some(scope.issue()));
+        ).unwrap().with_placed_seed(Some(rtdb_tx::issue_placed_attempt(scope)));
         let encoded = request.encode().unwrap();
         let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         SourceTransaction::decode(&message, &context.memory).unwrap()
@@ -1835,7 +1835,7 @@ async fn hosted_control_replacement_and_owned_facts_abort_together() {
     let source = |operations| {
         let request = SourceTransaction::new(
             operations, SubmitOptions { user: Some("owner".into()), ..SubmitOptions::default() }, &context.memory,
-        ).unwrap().with_placed_seed(Some(scope.issue()));
+        ).unwrap().with_placed_seed(Some(rtdb_tx::issue_placed_attempt(scope)));
         let encoded = request.encode().unwrap();
         let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
         SourceTransaction::decode(&message, &context.memory).unwrap()
@@ -2227,7 +2227,7 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory).unwrap();
     let placed = |epoch, context: &ResolveContext| {
-        request(vec![], context).with_placed_seed(Some(PlacedAttemptScope::new("same/history", epoch).unwrap().issue()))
+        request(vec![], context).with_placed_seed(Some(rtdb_tx::issue_placed_attempt(PlacedAttemptScope::new("same/history", epoch).unwrap())))
     };
     let table = TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE);
     let mut old = Vec::new();
