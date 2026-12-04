@@ -287,6 +287,12 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P27 The release of a declared loss's roots
 - status: todo
+- question: Clause (3) and `dev/doc/gc.allium` quantify over the family, but `rust/crates/db/src/domain/collection.rs:194–201` waits only for destroys originated by the lost database when a family member remains live.
+  A rooted successor can leave its own destroy owed while `release_lost` releases the predecessor; the existing deferral fixture sets the lost database as origin.
+  Should lost-root release wait for every family destroy or use disposal's origin filter?
+- question: Clause (4) requires a partially completed release to resume.
+  If `release` writes `loss-released` and `finish_disposal` then fails reading or updating the registry, `collection.rs:817–823` skips `release` on retry and calls `collect_db`, while `current_roots` still walks the missed live registry entries.
+  Should that retry rerun `finish_disposal` before collection?
 - files: `rust/crates/db/src/log_ended.rs` (`LostEnd::checked`, `Ended`), `rust/crates/db/src/domain/collection.rs` (`Reclamation::{release_lost, release, lost_predecessor, discharge_before_disposal, settle_records, collect_orphans}`, `SuccessorRooted::read`, `current_roots`, `released`), `rust/crates/db/src/domain/erasure/plan.rs` (`ErasePlan::resolve_before_disposal`); callers for context: `rust/crates/multi/src/agent.rs` (`NodeStorage::collect`, `Agent::lost_end`).
 - obligation: (1) no object reachable from a live root is deleted: after `release_lost`, every key the final `RetirementRecord` retires is deleted only once no root the lost database owns is current (its pins, open edges and its fork children's birth roots included) and no current root of another lineage member reaches it, so everything the successor or another fork reads at any cut it can still read stays; (2) the release needs both witnesses: it writes the record, the `loss-released` marker or a deregistration only after `LostEnd::checked` accepted an `End { cause: Lost { successor: Some(s) } }` and `SuccessorRooted::read` found a registered root of `s`'s own, and refuses `rtdb.multi/loss-successor-unrooted` with nothing written otherwise; (3) the release defers while owed: while the lost database's family owes a custody destroy, or a predicate erase scoped to it has no complete resolution, it writes nothing and refuses `rtdb.multi/disposal-awaits-destroy` or `rtdb.multi/disposal-awaits-resolution`, raising the disposal's incident within `DEADLINE_MARGIN`; (4) the final record cannot settle before the marker, so a release that stops part-way repeats whole.
 - maps-to: `dev/doc/gc.allium` `ReleaseLostRoots`, `CollectionPass` (current roots of a released member); `allium/rtdb-multi.allium` declared-loss sentence after the disposal witness.
@@ -294,6 +300,8 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P28 Drop the retired control record from the stage binding
 - status: todo
+- question: The stage binding and all current callers still carry `has_control` (`rust/crates/format/src/stage_binding.rs:78–90` and `rust/crates/format/src/envelope.rs:249–258`).
+  P28 asks for the production signature to change alongside the proof, and the proof lane can change the proof once the source signature lands.
 - files: `rust/crates/format/src/stage_binding.rs` (`check_binding`'s `has_control` parameter), `verification/verus/acceptance_stage/` (the harness and laws over it), and the caller `rust/crates/format/src/envelope.rs`, which now always passes `false`.
 - obligation: with ATTACH and DETACH DATABASE deleted, no chained kernel frame carries the control record (field 4 of `SequencedKernelRecord` is reserved), so `check_binding` binds a frame's outcome without a control arm: remove `has_control` from the function and the proof together, and keep the binding law over the remaining arms.
 - maps-to: `dev/doc/db.allium` (the chained kernel record)
