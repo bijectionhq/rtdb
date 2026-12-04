@@ -307,7 +307,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## H6 FenceBacked evidence for an empty continuation's terminal cut
 
-- status: claimed
+- status: written 3dd4ae4897
 - claimed: codex-rtdb 2026-12-04T23:38:49+01:00
 - proof: Both order paths require retained evidence at a positive cut.
   The fence arm comes from the parked register and matches the settled decision.
