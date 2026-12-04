@@ -194,6 +194,7 @@ pub struct ControlLifecycle {
 pub enum Request {
     Create(proto::CreateRequest),
     Drop(proto::DropRequest),
+    Delete { db: Db, retry_key: Bytes },
     Fork(proto::ForkRequest),
     Attach(proto::AttachRequest),
     Restore(proto::RestoreRequest),
@@ -226,6 +227,7 @@ impl Request {
         match self {
             Self::Create(_) => Verb::Create,
             Self::Drop(_) => Verb::Drop,
+            Self::Delete { .. } => Verb::DeleteDeployment,
             Self::Fork(_) => Verb::Fork,
             Self::Attach(_) => Verb::Attach,
             Self::Restore(_) => Verb::Restore,
@@ -246,7 +248,7 @@ impl Request {
                 Err(_) => Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
             },
             // A seal_terminal's mode is the terminal register's to answer ([`LifecycleApi::seal_terminal`]).
-            Self::Create(_) | Self::Drop(_) | Self::Attach(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_)
+            Self::Create(_) | Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_)
             | Self::Suspend(_) | Self::ReadSuspension(_) | Self::Resume(_) => Ok(false),
         }
     }
@@ -255,6 +257,7 @@ impl Request {
         match self {
             Self::Create(request) => &request.retry_key,
             Self::Drop(request) => &request.retry_key,
+            Self::Delete { retry_key, .. } => retry_key,
             Self::Fork(request) => &request.retry_key,
             Self::Attach(request) => &request.fork_retry_key,
             Self::Restore(request) => &request.retry_key,
@@ -271,6 +274,7 @@ impl Request {
         match self {
             Self::Create(request) => request.encode_to_vec(),
             Self::Drop(request) => request.encode_to_vec(),
+            Self::Delete { db, .. } => db.0.as_bytes().to_vec(),
             Self::Fork(request) => request.encode_to_vec(),
             Self::Attach(request) => request.encode_to_vec(),
             Self::Restore(request) => request.encode_to_vec(),
@@ -309,6 +313,7 @@ impl Request {
         match &mut keyless {
             Self::Create(request) => request.retry_key = Bytes::new(),
             Self::Drop(request) => request.retry_key = Bytes::new(),
+            Self::Delete { .. } => {}
             Self::Fork(request) => {
                 request.retry_key = Bytes::new();
                 request.mode = proto::LifecycleMode::Order.into();
@@ -334,7 +339,8 @@ impl Request {
 
     fn subject(&self) -> Option<&[u8]> {
         match self {
-            Self::Drop(request) => Some(&request.database_id),
+            Self::Drop(request) => request.scope.as_ref().map(|scope| scope.database_id.as_ref()),
+            Self::Delete { db, .. } => Some(db.0.as_bytes()),
             Self::Fork(request) => request.parent_cut.as_ref().map(|cut| cut.database_id.as_ref()),
             Self::Restore(request) => Some(&request.database_id),
             Self::BindSource(request) => Some(&request.database_id),
@@ -351,7 +357,7 @@ impl Request {
     fn plans(&self) -> bool {
         match self {
             Self::Create(_) | Self::Fork(_) => true,
-            Self::Drop(_) | Self::Attach(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) | Self::Suspend(_) | Self::ReadSuspension(_)
+            Self::Drop(_) | Self::Delete { .. } | Self::Attach(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) | Self::Suspend(_) | Self::ReadSuspension(_)
             | Self::Resume(_) => false,
             Self::Restore(request) => request.keep_undone.is_some(),
         }
@@ -603,8 +609,9 @@ impl LifecycleApi {
             Ok(Err(reason)) => return Err(reason),
             Err(error) => return Err(refusal(&error)),
         };
-        let drop = proto::DropRequest { database_id: wire(db), retry_key: admin_key(b"delete/id", db.0.as_bytes()), caller_label: Bytes::new() };
-        self.decide(caller, &RetryId::new(ADMIN_PRINCIPAL, &drop.retry_key), &Request::Drop(drop), None).await
+        let retry_key = admin_key(b"delete/id", db.0.as_bytes());
+        let id = RetryId::new(ADMIN_PRINCIPAL, &retry_key);
+        self.decide(caller, &id, &Request::Delete { db, retry_key }, None).await
     }
 
     /// The database the deployment `name` binds, with its `named/` record written so the drop resolves it, or the one
@@ -804,7 +811,11 @@ impl LifecycleApi {
     async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Planned>, record: &RetryRecord, again: bool) -> Result<Reply<Done>> {
         match request {
             Request::Create(request) => self.create(caller, id, request, planned, &record.request).await,
-            Request::Drop(request) => self.drop_database(caller, id, request, again).await,
+            Request::Drop(request) => {
+                let scope = scope_ref(request.scope.as_ref())?;
+                self.drop_database(caller, &scope.database_id, Some(scope.writer_epoch), &request.caller_label, id, again).await
+            }
+            Request::Delete { db, .. } => self.drop_database(caller, db.0.as_bytes(), None, &[], id, again).await,
             Request::Fork(request) => self.fork(id, request, planned, record).await,
             Request::Attach(_) => Ok(Err(unavailable())),
             Request::Restore(request) => self.restore(caller, id, request, planned).await,
@@ -861,22 +872,24 @@ impl LifecycleApi {
         })
     }
 
-    async fn drop_database(&self, caller: &Caller, id: &RetryId, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
+    async fn drop_database(
+        &self, caller: &Caller, database_id: &[u8], scope_epoch: Option<u64>, caller_label: &[u8], id: &RetryId, again: bool,
+    ) -> Result<Reply<Done>> {
         use rtdb_store::directory::registers::dropped::DropOrigin;
 
-        if request.caller_label.len() > rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES {
+        if caller_label.len() > rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES {
             return Err(Anomaly::incorrect("rtdb.multi/drop-caller-label", "A drop caller label may contain at most 256 bytes"));
         }
-        let resolved = match self.resolve(caller, &request.database_id).await? {
+        let origin = DropOrigin { caller_label: caller_label.to_vec(), retry: Some(id.clone()), scope_epoch };
+        let resolved = match self.resolve(caller, database_id).await? {
             Ok(resolved) => resolved,
             Err(reason @ Reason::Gone(Gone { cause, .. }))
                 if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 =>
             {
-                let db = Db(uuid::Uuid::from_slice(&request.database_id)
-                    .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
+                let db = chosen_id(database_id)?;
                 if again
                     && let Some(pool) = self.routed_pool(db).await?.filter(|pool| caller.admits(pool))
-                    && let Some(dropped) = self.dropped(&pool, db, Some(id)).await?
+                    && let Some(dropped) = self.dropped(&pool, db, &origin).await?
                 {
                     return Ok(Ok(dropped));
                 }
@@ -886,25 +899,20 @@ impl LifecycleApi {
         };
         let act = Act::DropBound {
             name: resolved.name.clone(), db: resolved.db,
-            origin: DropOrigin { caller_label: request.caller_label.to_vec(), retry: Some(id.clone()) },
+            origin: origin.clone(),
         };
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await?;
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
-            Ok(_) => {
-                Ok(self.dropped(&resolved.pool, resolved.db, None).await?.ok_or_else(|| {
-                    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/drop-unrecorded",
-                        format!("{}'s drop records no deadline yet; retry", resolved.db))
-                })?)
-            }
+            Ok(_) => self.dropped(&resolved.pool, resolved.db, &origin).await?.ok_or_else(|| gone(GoneCause::Dropped)),
             Err(reason) => Err(reason),
         })
     }
 
-    /// Reads the first drop's reply, matching its original authenticated request when recovering a lost act reply.
-    async fn dropped(&self, pool: &Pool, db: Db, retry: Option<&RetryId>) -> Result<Option<Done>> {
+    /// Reads the first drop's reply only for its original authenticated request.
+    async fn dropped(&self, pool: &Pool, db: Db, origin: &rtdb_store::directory::registers::dropped::DropOrigin) -> Result<Option<Done>> {
         self.registers().quarantines().require_clear(self.cell(), db).await?;
         Ok(self.registers().drops().dropped(pool, db).await?
-            .filter(|record| retry.is_none_or(|id| record.origin.retry.as_ref() == Some(id)))
+            .filter(|record| record.origin == *origin)
             .map(|record| Done::Dropped(proto::Dropped {
                 database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros,
                 caller_label: Some(record.origin.caller_label.into()),
@@ -1915,10 +1923,10 @@ fn restore_cut_anchor(position: u64, exact: Option<&rtdb_fold::meta::RestoredCut
     })).transpose()
 }
 
-/// The scope a suspension request names: a 16-byte database id and its writer epoch.
+/// The scope of a lifecycle request: a 16-byte database id and its writer epoch.
 fn scope_ref(scope: Option<&proto::ScopeRef>) -> Result<&proto::ScopeRef> {
     scope.filter(|scope| scope.database_id.len() == 16 && scope.writer_epoch > 0)
-        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/serving-scope", "A suspension request names its database and writer epoch"))
+        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/serving-scope", "A scoped request names its database and writer epoch"))
 }
 
 fn suspended_cut(db: Db, cut: &TerminalCut) -> proto::Cut {

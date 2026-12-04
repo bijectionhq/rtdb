@@ -641,9 +641,22 @@ pub(super) fn create(request: &proto::CreateRequest) -> Result<(), Status> {
 }
 
 pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> {
-    database(&request.database_id)?;
+    scope(request.scope.as_ref())?;
     require(request.caller_label.len() <= rtdb_types::lineage::MAX_DROP_CALLER_LABEL_BYTES, "drop caller label exceeds 256 bytes")?;
     retry_key(&request.retry_key)
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_drop_without_a_scope_is_refused() {
+    use prost::Message as _;
+
+    let mut legacy = vec![0x0a, 16];
+    legacy.extend_from_slice(&[1; 16]);
+    legacy.extend_from_slice(&[0x12, 16]);
+    legacy.extend_from_slice(&[2; 16]);
+    let request = proto::DropRequest::decode(legacy.as_slice()).unwrap();
+    assert_eq!(drop_database(&request).unwrap_err().code(), tonic::Code::InvalidArgument);
 }
 
 pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), Status> {
@@ -737,7 +750,7 @@ pub(super) fn restore(request: &proto::RestoreRequest) -> Result<(), Status> {
 }
 
 fn scope(scope: Option<&proto::ScopeRef>) -> Result<&proto::ScopeRef, Status> {
-    let scope = scope.ok_or_else(|| Status::invalid_argument("adapter suspension requests name their serving scope"))?;
+    let scope = scope.ok_or_else(|| Status::invalid_argument("adapter request must name its serving scope"))?;
     database(&scope.database_id)?;
     require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
     Ok(scope)

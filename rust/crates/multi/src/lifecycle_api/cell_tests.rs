@@ -246,6 +246,52 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
     assert_scope(&resumed.successor, db, head(&local.node.log, db).await.version.0);
     assert!(matches!(backend.read_suspension(read).await, Err(Reason::Gone(_))));
     assert!(matches!(backend.suspend(suspend).await, Err(Reason::Gone(_))));
+    assert!(matches!(backend.drop_database(scoped_drop(db, epoch, 4)).await, Err(Reason::Gone(_))));
+    assert!(registers.drops().dropped(&pool("p"), db).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_suspended_drop_binds_the_original_epoch_through_an_erase_only_wake() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    local.node.lifecycle.wake(db, false).await.unwrap();
+    let epoch = local.node.lifecycle.version(db).unwrap().0;
+    let drop = scoped_drop(db, epoch, 2);
+    backend.suspend(proto::SuspendRequest { scope: drop.scope.clone(), retry_key: retry_key(3) }).await.unwrap();
+
+    local.node.lifecycle.wake(db, false).await.unwrap();
+    let erase_only = local.node.lifecycle.version(db).unwrap().0;
+    assert!(erase_only > epoch);
+    assert!(matches!(backend.drop_database(scoped_drop(db, erase_only, 4)).await, Err(Reason::WriterEpochStale(_))));
+    assert!(registers.drops().dropped(&pool("p"), db).await.unwrap().is_none());
+
+    assert_eq!(backend.drop_database(drop).await.unwrap().database_id, created.database_id);
+    assert!(matches!(head(&local.node.log, db).await.value, Head::End { .. }));
+}
+
+#[tokio::test]
+async fn a_bound_drop_with_a_different_origin_cannot_report_the_first_receipt() {
+    use rtdb_store::directory::registers::dropped::{DropOrigin, DropRecord};
+
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let created = api.bind("alice").create(create("orders", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    let epoch = created.scope.unwrap().r#ref.unwrap().writer_epoch;
+    let record = DropRecord {
+        unreadable_by_micros: 10,
+        origin: DropOrigin {
+            caller_label: b"first".to_vec(),
+            retry: Some(RetryId::new("alice", &retry_key(2))),
+            scope_epoch: Some(epoch),
+        },
+    };
+    registers.drops().record_drop(&pool("p"), db, &record).await.unwrap();
+    assert!(matches!(api.bind("bob").drop_database(scoped_drop(db, epoch, 2)).await, Err(Reason::Gone(_))));
+    assert_eq!(registers.drops().dropped(&pool("p"), db).await.unwrap(), Some(record));
 }
 
 fn gone_with(cause: GoneCause, pool: Option<&str>, database: Option<Db>) -> Reason {
@@ -296,9 +342,9 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     assert_eq!(registers.names().name(&pool("p"), "orders-undone").await.unwrap().unwrap().value.serving(), Some(kept));
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders), "restored in place");
 
-    let dropped = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(4), caller_label: Bytes::new() }).await.expect("drop");
+    let dropped = backend.drop_database(scoped_drop(orders, after.version.0, 4)).await.expect("drop");
     assert_eq!(dropped.database_id, created.database_id);
-    let again = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(5), caller_label: Bytes::new() }).await;
+    let again = backend.drop_database(scoped_drop(orders, after.version.0, 5)).await;
     assert_eq!(again, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)), "a new key finds it dropped");
 }
 
@@ -597,7 +643,7 @@ async fn a_node_of_pool_q_is_refused_an_operation_on_a_pool_p_database() {
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
     let orders = db_of(&created.database_id);
     let other = api.bind_for(Caller::Pool(pool("q")), "alice");
-    let drop = proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(2), caller_label: Bytes::new() };
+    let drop = scoped_drop(orders, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, 2);
     assert_eq!(other.drop_database(drop.clone()).await, Err(Reason::Forbidden(Empty {})));
     let fork = exact_fork(&local.node, "orders", orders, 3).await;
     assert_eq!(other.fork(fork).await, Err(Reason::Forbidden(Empty {})));
@@ -640,7 +686,7 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     let created = backend.create(create("orders", 1)).await.unwrap();
     let db = db_of(&created.database_id);
     let caller_label = Bytes::from_static(&[0, 0xff, b't']);
-    let request = proto::DropRequest { caller_label: caller_label.clone(), ..drop_request(db, 2) };
+    let request = proto::DropRequest { caller_label: caller_label.clone(), ..scoped_drop(db, created.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, 2) };
 
     local.fail_after_acting.store(1, Ordering::SeqCst);
     assert_eq!(backend.drop_database(request.clone()).await, Err(Reason::Unavailable(Empty {})));
@@ -652,7 +698,15 @@ async fn a_bound_drop_recovers_the_first_receipt_after_a_lost_reply_and_disposal
     assert_eq!(*storage.disposed.lock(), vec![db]);
     let record = registers.drops().dropped(&pool, db).await.unwrap().unwrap();
     assert_eq!(record.origin.caller_label.as_slice(), caller_label.as_ref());
+    assert_eq!(record.origin.retry, Some(retry));
+    assert_eq!(record.origin.scope_epoch, request.scope.as_ref().map(|scope| scope.writer_epoch));
     let replacement = backend.create(create("orders", 3)).await.unwrap();
+    let different_key = proto::DropRequest { retry_key: retry_key(4), ..request.clone() };
+    for (principal, attempt) in [("bob", request.clone()), ("alice", different_key)] {
+        let id = RetryId::new(principal, &attempt.retry_key);
+        api.begin(&id, &super::Request::Drop(attempt.clone()).digest(), None, None).await.unwrap();
+        assert!(matches!(api.bind(principal).drop_database(attempt).await, Err(Reason::Gone(_))));
+    }
     let replayed = backend.drop_database(request.clone()).await.unwrap();
     assert_eq!(replayed.database_id, created.database_id);
     assert_eq!(replayed.unreadable_by_micros, record.unreadable_by_micros);
@@ -836,7 +890,13 @@ fn scripted(registers: &Registers, outcome: Answered) -> Arc<LifecycleApi> {
 }
 
 fn drop_request(db: Db, key: u8) -> proto::DropRequest {
-    proto::DropRequest { database_id: Bytes::copy_from_slice(db.0.as_bytes()), retry_key: retry_key(key), caller_label: Bytes::new() }
+    scoped_drop(db, 1, key)
+}
+
+fn scoped_drop(db: Db, writer_epoch: u64, key: u8) -> proto::DropRequest {
+    proto::DropRequest {
+        scope: Some(proto::ScopeRef { database_id: super::wire(db), writer_epoch }), retry_key: retry_key(key), caller_label: Bytes::new(),
+    }
 }
 
 #[tokio::test]
@@ -1067,7 +1127,9 @@ async fn dropping_an_attached_child_preserves_the_original_fork_receipt_until_ex
     let fork = exact_fork(&local.node, "orders", db_of(&created.database_id), 2).await;
     let receipt = backend.fork(fork.clone()).await.unwrap();
     backend.attach(attach(&fork, "copy")).await.unwrap();
-    backend.drop_database(drop_request(db_of(&receipt.database_id), 3)).await.unwrap();
+    let db = db_of(&receipt.database_id);
+    let epoch = local.node.lifecycle.serving_scope(db).await.unwrap().r#ref.writer_epoch;
+    backend.drop_database(scoped_drop(db, epoch, 3)).await.unwrap();
     assert_eq!(backend.fork(replay(&fork)).await, Ok(receipt));
 }
 
@@ -1377,9 +1439,9 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
 
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Ok(original));
     api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
-    let retry = proto::DropRequest { database_id: super::wire(db), retry_key: super::admin_key(b"delete/id", db.0.as_bytes()), caller_label: Bytes::new() };
-    let id = RetryId::new(super::ADMIN_PRINCIPAL, &retry.retry_key);
-    api.begin(&id, &super::Request::Drop(retry).digest(), None).await.unwrap();
+    let retry_key = super::admin_key(b"delete/id", db.0.as_bytes());
+    let id = RetryId::new(super::ADMIN_PRINCIPAL, &retry_key);
+    api.begin(&id, &super::Request::Delete { db, retry_key }.digest(), None, None).await.unwrap();
     assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
     local.node.lifecycle.end(db).await.unwrap();
     local.node.lifecycle.end_unbound(db, None).await.unwrap();

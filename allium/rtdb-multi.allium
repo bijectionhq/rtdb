@@ -1489,7 +1489,10 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- Past the retry record, the name that binds the chosen id answers the create, as a retried create of a planned id is answered.
     -- A delete drops the database the name binds, or answers the drop of the one its `Dropped` record names, under a retry record keyed by that database.
     -- A bound drop takes an opaque caller label of at most 256 bytes.
+    -- A scoped drop names the original writer epoch, including when a suspension has installed a later erase-only writer.
+    -- A retired epoch receives Gone and a different writer epoch receives WriterEpochStale.
     -- The first admitted drop fixes its label and deadline in the same record.
+    -- Only its authenticated principal and retry key receive that record as a receipt.
     -- The original authenticated retry can recover this receipt from the pool's drop record after losing the node's reply, including after the name binds a replacement or disposal collects the sealed evidence archive.
     -- The control process keeps the receipt under the retry key before sending it.
     -- A drop of the ended database answers `Gone` after both the deadline record and the retry reply have expired.

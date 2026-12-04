@@ -80,13 +80,26 @@ pub enum WriterAdmission {
 
 impl WriterAdmission {
     pub fn require_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+        self.require_epoch(db, current_epoch, writer_epoch)?;
+        self.require_unsuspended(db)
+    }
+
+    pub fn require_drop_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+        let drop_epoch = match self {
+            Self::Suspended { scope, .. } => scope.writer_epoch,
+            Self::Serving { .. } => current_epoch,
+        };
+        self.require_epoch(db, drop_epoch, writer_epoch)
+    }
+
+    fn require_epoch(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
         let error = if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
             Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}"))
         } else if writer_epoch != current_epoch || current_epoch == 0 {
             Anomaly::new(AnomalyCategory::Conflict, WRITER_EPOCH_STALE,
                 format!("Writer epoch {writer_epoch} is outside the current serving scope"))
         } else {
-            return self.require_unsuspended(db);
+            return Ok(());
         };
         Err(error
             .with_context("database", rtdb_types::log_address::database(db).simple().to_string().into())

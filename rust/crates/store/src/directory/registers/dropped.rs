@@ -26,6 +26,8 @@ pub struct DropOrigin {
     #[serde(deserialize_with = "caller_label")]
     pub caller_label: Vec<u8>,
     pub retry: Option<super::retry::RetryId>,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub scope_epoch: Option<u64>,
 }
 
 fn caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Vec<u8>, D::Error> {
@@ -88,11 +90,18 @@ mod tests {
         assert!(serde_json::from_str::<DropRecord>(r#"{"unreadable_by_micros":10}"#).is_err());
     }
 
+    #[test]
+    fn a_drop_record_without_its_scope_field_is_refused() {
+        assert!(serde_json::from_str::<DropRecord>(
+            r#"{"unreadable_by_micros":10,"origin":{"caller_label":[],"retry":null}}"#,
+        ).is_err());
+    }
+
     #[tokio::test]
     async fn the_first_recorded_drop_stands() {
         let registers = registers();
         let pool = Pool::new("p");
-        let first = DropRecord { unreadable_by_micros: 10, origin: DropOrigin { caller_label: vec![0, 255], retry: None } };
+        let first = DropRecord { unreadable_by_micros: 10, origin: DropOrigin { caller_label: vec![0, 255], ..DropOrigin::default() } };
         assert_eq!(registers.drops().record_drop(&pool, db(1), &first).await.unwrap(), first);
         assert_eq!(registers.drops().record_drop(&pool, db(1), &DropRecord { unreadable_by_micros: 20, origin: DropOrigin::default() }).await.unwrap(), first);
         assert_eq!(registers.drops().dropped(&pool, db(1)).await.unwrap(), Some(first));

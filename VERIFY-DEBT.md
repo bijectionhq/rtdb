@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(adapter): bind drops to the original writer scope` (scope-fixups): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib drop`, `cargo test --locked -p rtdb-adapter-server --lib legacy_drop`, `cargo test --locked -p rtdb-store --lib registers::dropped` and `cargo test --locked -p rtdb-format --lib format_109_predates_scoped_drop_records`.
+
 - `fix(adapter): report retired pool watch cursors` (scope-fixups): built: no. Run `cargo test --locked -p rtdb-host --features hosted --lib pool_watch`.
 
 - `feat(adapter): fork databases by byte key` (wave3-prefork): built: no. Run `cargo test --locked -p rtdb-writer --lib a_filtered_fork_keeps_its_cut_rows`, `cargo test --locked -p rtdb-host --features hosted a_filtered_fork_replays`, `cargo test --locked -p rtdb-fold --lib placed_roots::tests`, and `cargo test --locked -p rtdb-format --lib format_108_predates_filtered_fork_births`.

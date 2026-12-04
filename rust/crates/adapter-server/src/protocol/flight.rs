@@ -992,7 +992,7 @@ async fn lifecycle(
             use proto::drop_reply::Outcome;
             let request: proto::DropRequest = decode_control(frame)?;
             validate::drop_database(&request)?;
-            let database = request.database_id.clone();
+            let database = request.scope.as_ref().expect("validated scope").database_id.clone();
             let outcome = match backend.drop_database(request).await {
                 Ok(dropped) => {
                     if dropped.database_id != database {

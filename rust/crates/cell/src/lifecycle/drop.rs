@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use logkeeper_contract::{Head, HeadVersion, SegmentRef};
+use logkeeper_contract::{Head, HeadVersion, Refusal, SegmentRef};
 use rtdb_store::directory::{Db};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::due::DueKind;
@@ -61,12 +61,29 @@ impl CellLifecycle {
     async fn end_database(&self, db: Db, drop_quarantine: bool, origin: &DropOrigin) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
+        let log = self.db_log(db);
+        let (current, epoch) = match log.head_with_epoch().await {
+            Ok(head) => head,
+            Err(Refusal::NotFound) => return Ok(Outcome::Done),
+            Err(error) => return Err(log_error(error)),
+        };
+        super::checked(&log, &current.value)?;
+        if let Some(writer_epoch) = origin.scope_epoch {
+            let admission = self.admission(db).await?;
+            if let Err(error) = admission.require_drop_scope(&log.db, epoch, writer_epoch) {
+                // A retry can find the Cold head its own drop parked before sealing End.
+                if error.code == rtdb_types::GONE
+                    || !matches!(&current.value, Head::Cold { .. } | Head::End { .. })
+                    || !self.registers.drops().dropped(&self.options.pool, db).await?.is_some_and(|record| record.origin == *origin)
+                {
+                    return Err(error);
+                }
+            }
+        }
         // Step 1: before the decision.
         let before = self.timer(DueKind::Dispose, db, Duration::ZERO);
         self.arm(&before, None).await?;
         // Step 2: End first.
-        // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
-        let Some(current) = self.head(db).await? else { return Ok(Outcome::Done) };
         let quarantined = self.registers.quarantines().quarantine(&self.options.cell, db).await?
             .is_some_and(|record| record.active());
         if quarantined && !drop_quarantine {

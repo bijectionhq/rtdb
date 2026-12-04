@@ -932,8 +932,11 @@ message CreateReply {
 // An identical retry returns the first receipt for as long as its key is retained.
 // Recovery of a lost reply uses the persisted Drop record, including after
 // disposal collects the database's sealed evidence archive.
+// The scope names the original writer epoch, including while a suspension runs an erase-only writer at a higher epoch.
 message DropRequest {
-  bytes database_id = 1;
+  reserved 1;
+  reserved "database_id";
+  ScopeRef scope = 4;
   bytes retry_key = 2;
   // Opaque origin or tenant label, at most 256 bytes. Omission means empty.
   bytes caller_label = 3;
@@ -948,7 +951,8 @@ message Dropped {
   // fork child's own reads of what it inherited are the child's, and its
   // drop bounds them.
   sint64 unreadable_by_micros = 2;
-  // The label in the first Drop record. Present even when empty.
+  // The label in the first Drop record, returned to the authenticated principal and retry key that admitted it.
+  // Present even when empty.
   optional bytes caller_label = 3;
 }
 
