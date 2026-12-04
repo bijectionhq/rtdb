@@ -1,6 +1,6 @@
 //! `terminal/<cell>/<db>`: the `seal_terminal` decision of one database (TERM-v1), and its later drop.
 //!
-//! A CAS register, written only by the control plane:
+//! A CAS register written by the node serving the lifecycle operation:
 //! - `Deciding` is written before the seal reaches Logkeeper, so a decider that stops mid-seal leaves the decision
 //!   visible to its retry;
 //! - a refusal moves `Deciding → Refused`, kept as the audit of the attempt, and an ordered retry may move `Refused →
@@ -149,7 +149,7 @@ impl TerminalRegisters<'_> {
         Ok(format!("terminal/{cell}/{db}"))
     }
 
-    /// `db`'s terminal register, as the control plane last wrote it.
+    /// `db`'s terminal register, as the serving node last wrote it.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<TerminalRecord>>> {
         read(self.store, &Self::terminal_key(cell, db)?).await
     }
@@ -173,7 +173,7 @@ impl TerminalRegisters<'_> {
         Ok(dropping.dropped())
     }
 
-    /// The control plane's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
+    /// The serving node's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &TerminalRecord) -> Result<Put> {
         cas(self.store, &Self::terminal_key(cell, db)?, observed, record).await
     }

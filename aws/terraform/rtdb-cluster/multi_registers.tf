@@ -18,8 +18,10 @@
 #   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; create-only or if-match
 #   suspension/<cell>/<db>          hard suspension and its resume      the cell's nodes; create-only, then if-match;
 #                                                                       the `control` role reads it (read_suspension)
-# Every grant is on `<kind>/<pool>/*` (or `<kind>/<cell>/*`). An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches
-# the sharded `head/<pool>/<hh>/<db>` (r4 Q8); the pool stays the first segment for IAM.
+#   terminal/<cell>/<db>            terminal decision and later drop    the cell's nodes (create-only or if-match)
+#   terminal-seal/<cell>/<db>       exact seal at the terminal cut       the cell's nodes (create-only)
+#   masking-mark/<domain>/<db>      acknowledged ledger positions       the domain's nodes (create-only or if-match)
+# An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches the sharded `head/<pool>/<hh>/<db>` (r4 Q8).
 # Readers (r4 §5.2): nodes read every pool's `head/` (pool moves and forks read another pool's head; the cell is the
 # domain here), their own pool's `name/`, `member/`, `alias/`, `due/` and `domain/`, the cell's routes and keeper
 # hints; the control role reads every pool's `member/`, `alias/` and `domain/`. Workers read their pool's members
@@ -30,8 +32,7 @@
 #   1. The data bucket holds immutable objects (L3), the registers bucket mutable ones. Only here can the bucket
 #      policy deny every unconditional PutObject for every principal, operators included, without touching the data
 #      bucket, whose writers (flush, compaction, ledger overwrites) are not all conditional.
-#   2. Registers are scoped by pool and cell (§9), the data bucket by domain and `storage.prefix`; a bucket of their
-#      own keeps the `head/<pool>/` paths exact and the two IAM families disjoint.
+#   2. The registers bucket uses its own key layout, independent of the data bucket's `storage.prefix`.
 #   3. Registers carry no user data (L3) and no keys (L6), so they are encrypted with SSE-S3, keeping KMS out of the
 #      CAS path and the member heartbeat; the data bucket's policy (storage.tf) demands the domain key.
 #
@@ -40,7 +41,7 @@
 # S3 user guide, since November 2024; available in every commercial region). Every register write grant below
 # requires one of them (create: `if-none-match = "*"`; swap: `if-match` present), and the bucket policy denies any
 # PutObject under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/`, `retry/`, `dropped/`,
-# `parked-seal/` and `suspension/` that carries
+# `parked-seal/`, `suspension/`, `terminal/`, `terminal-seal/` and `masking-mark/` that carries
 # neither, for every principal (r4 Q18). Aliases and the pool's domain binding go through the register module's
 # compare-and-set (rust/crates/directory registers.rs `cas`, s3.rs: `If-None-Match: *` or `If-Match`), never a
 # blind put. The code gate stays too: only the register module issues puts there. A `due/` marker is create-only by
@@ -63,9 +64,13 @@ locals {
   multi_keeper_prefix  = local.multi_services ? "hint/${local.multi_config.cell}/" : null
   multi_pool_registers = ["head", "name", "member", "alias", "due", "domain", "dropped"]
 
-  # Cell-scoped registers a database's serving node writes (rtdb-directory registers.rs): the exact seal at a
-  # parked end, and the hard suspension every wake reads before it seals `Hot`. Neither is ever deleted.
-  multi_node_cell_prefixes = local.multi_services ? ["parked-seal/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : []
+  multi_node_cas_prefixes = local.multi_services ? [
+    "parked-seal/${local.multi_config.cell}/",
+    "suspension/${local.multi_config.cell}/",
+    "terminal/${local.multi_config.cell}/",
+    "masking-mark/${local.multi_domain}/",
+  ] : []
+  multi_node_create_only_prefixes = local.multi_services ? ["terminal-seal/${local.multi_config.cell}/"] : []
 
   # Per unit: the register prefixes it reads, creates (if-none-match), swaps (if-match) and deletes.
   multi_register_grants = { for key, unit in local.multi_units : key => (
@@ -74,10 +79,11 @@ locals {
         [for pool in local.multi_pools : "head/${pool}/"],
         [for kind in ["name", "member", "alias", "due", "domain", "dropped"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix],
-        local.multi_node_cell_prefixes,
+        local.multi_node_cas_prefixes,
+        local.multi_node_create_only_prefixes,
       )
-      create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], local.multi_node_cell_prefixes)
-      swap   = concat([for kind in ["head", "name", "member", "alias"] : "${kind}/${unit.pool}/"], local.multi_node_cell_prefixes)
+      create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
+      swap   = concat([for kind in ["head", "name", "member", "alias"] : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes)
       delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
@@ -163,7 +169,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain", "dropped", "parked-seal", "suspension"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain", "dropped", "parked-seal", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]
