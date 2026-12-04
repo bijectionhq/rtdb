@@ -8,7 +8,7 @@ mod storage {
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
     use rtdb_writer::{DomainOptions, DomainStorage};
-    use rtdb_crypt::lineage_secrets::KeyHomeLineageSecrets;
+    use rtdb_storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
     use rtdb_erasure::ByReachability;
     use rtdb_index_meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
     use rtdb_fold::table_catalog::Limits;

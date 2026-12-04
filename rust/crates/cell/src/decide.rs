@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_crypt::lineage::ChildBirth;
+use rtdb_storage::crypt::lineage::ChildBirth;
 use rtdb_store::directory::{Db, Pool};
 use rtdb_store::directory::registers::due::DueKind;
 use rtdb_store::directory::registers::route::Tier;

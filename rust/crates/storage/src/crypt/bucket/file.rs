@@ -28,7 +28,7 @@ use super::{
     BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
     StorageDomain, memory::bind,
 };
-use crate::{DataKey, aead, service::Qualification};
+use crate::crypt::{DataKey, aead, service::Qualification};
 
 const FILE_KMS: &[u8] = b"rtdb/file-kms/v1\0";
 const PRIMARY_REGION: &str = "local-primary";

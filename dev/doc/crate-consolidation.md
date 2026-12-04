@@ -26,7 +26,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `directory` | 2,552 | store | conditional-put registers; route/name/member/due content is cell | store |
 | `store` | 254 | store | byte-level reads, writes and provider observations | store |
 | `cache` | 4,030 | keys | buffer pool and ciphertext disk and peer read adapters | storage (keys band) |
-| `crypt` | 3,964 | keys | key generations, envelopes, custody, tokens | keys |
+| `crypt` | 3,964 | keys | key generations, envelopes, custody, tokens | storage (keys band) |
 | `keys` | 1,291 | keys | lineage keyrings and unit ciphers | keys |
 | `page-patch` | 204 | keys | page-preserving redaction and rebuilt summaries | erasure |
 | `storage` | 5,618 | keys | object store composition, I/O admission, and storage capabilities | keys |

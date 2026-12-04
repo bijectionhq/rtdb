@@ -19,7 +19,7 @@ use arrow_flight::FlightData;
 use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_crypt::tokens::{PageToken, TokenIssuer};
+use rtdb_storage::crypt::tokens::{PageToken, TokenIssuer};
 use rtdb_index_meta::erase_inflight::InflightBasis;
 use rtdb_node::{Database, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf}};
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};

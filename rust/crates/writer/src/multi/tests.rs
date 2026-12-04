@@ -2547,7 +2547,7 @@ async fn a_disposed_childs_tombstone_stays_while_its_parents_registry_pins_it_an
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     assert_eq!(Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap(), crate::erasure_test::collection::DisposalProgress::Gone);
-    assert!(!rtdb_crypt::lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().children.contains(&CHILD), "the child has left the lineage");
+    assert!(!rtdb_storage::crypt::lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().children.contains(&CHILD), "the child has left the lineage");
     assert!(cell.storage.disposed(CHILD).await.unwrap(), "the parent's registered pin still reads the child's tombstone");
 
     parent.erasure_work().reclaim_keys().await.unwrap();
@@ -2825,13 +2825,13 @@ async fn a_revocation_still_owed_when_its_writer_parks_is_handed_over_and_the_ne
 
 /// A database whose revocation of its own group `[5; 16]` was acknowledged while the key home could not read the key,
 /// so no writer destroyed it, with the vault that reads the key.
-async fn a_revocation_left_owed() -> (Cell, rtdb_crypt::CustodyVault) {
+async fn a_revocation_left_owed() -> (Cell, rtdb_storage::crypt::CustodyVault) {
     let (cell, vault, _failing) = a_revocation_left_owed_with_outage().await;
     (cell, vault)
 }
 
 /// [`a_revocation_left_owed`], with the flag that makes the key home fail custody key reads again.
-async fn a_revocation_left_owed_with_outage() -> (Cell, rtdb_crypt::CustodyVault, Arc<std::sync::atomic::AtomicBool>) {
+async fn a_revocation_left_owed_with_outage() -> (Cell, rtdb_storage::crypt::CustodyVault, Arc<std::sync::atomic::AtomicBool>) {
     let (cell, failing) = custody_outage().await;
     let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
     let group = [5; 16];
@@ -3022,7 +3022,7 @@ async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, r
     writer.writes().transact(&put(1, 1, "kept")).await.unwrap();
     drop(writer);
     cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, deadline).await.unwrap();
-    let lineage = rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let lineage = rtdb_storage::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
     let ended = cell.end(DATABASE).await;
     (cell, ended, rtdb_storage::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
 }
@@ -3040,7 +3040,7 @@ async fn a_childs_disposal_does_not_wait_on_its_parents_owed_destroy_and_the_fou
     cell.writer(CHILD, 1).await.park().await.unwrap();
     drop(parent);
     cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, Timestamp(i64::MAX)).await.unwrap();
-    let lineage = rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let lineage = rtdb_storage::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.expect("the child's disposal waits on no destroy it did not originate");
     let mut progress = Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap();
@@ -3078,7 +3078,7 @@ async fn a_disposal_whose_family_owes_a_destroy_deletes_nothing_and_defers() {
     assert_eq!(refused.code, crate::erasure_test::erasure::DISPOSAL_AWAITS_DESTROY);
     let after = stored_keys(&cell).await;
     assert!(before.is_subset(&after), "nothing was deleted: {:?}", before.difference(&after).collect::<Vec<_>>());
-    rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.expect("the birth record that finds the lineage key stays");
+    rtdb_storage::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.expect("the birth record that finds the lineage key stays");
     assert_eq!(owed_destroys(&cell).await.len(), 1);
 }
 
@@ -3139,7 +3139,7 @@ async fn a_disposal_deferred_on_an_owed_destroy_completes_once_the_destroy_is_di
         progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
     }
     assert_eq!(progress, crate::erasure_test::collection::DisposalProgress::Gone);
-    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
+    assert_eq!(rtdb_storage::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
 }
 
 /// `lost`'s `End` naming `successor` as its declared-loss successor, as a checked head reads it.
@@ -3222,7 +3222,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
 
     reclamation.release_lost(witness).await.unwrap();
     assert!(rtdb_index::disposal::released(store, DATABASE).await.unwrap());
-    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(store, CHILD).await.unwrap(), DATABASE);
+    assert_eq!(rtdb_storage::crypt::lineage_secrets::lineage_of(store, CHILD).await.unwrap(), DATABASE);
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 2);
     assert!(rtdb_storage::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_some());
@@ -3232,7 +3232,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
     assert!(rtdb_storage::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_none());
-    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
+    assert_eq!(rtdb_storage::crypt::lineage_secrets::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
     assert!(!rtdb_index::disposal::released(store, DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
     assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());
@@ -3247,14 +3247,14 @@ async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it(
     let reclamation = Reclamation::over(&cell.storage);
     reclamation.release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
     let pending = Uuid::from_u128(42);
-    rtdb_crypt::lineage::open_edge(store, DATABASE, pending, 0, None).await.unwrap();
+    rtdb_storage::crypt::lineage::open_edge(store, DATABASE, pending, 0, None).await.unwrap();
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
     assert!(rtdb_index::disposal::released(store, DATABASE).await.unwrap());
 
-    rtdb_crypt::lineage::close_edge(store, DATABASE, pending).await.unwrap();
+    rtdb_storage::crypt::lineage::close_edge(store, DATABASE, pending).await.unwrap();
     assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(!rtdb_index::disposal::released(store, DATABASE).await.unwrap());
     assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), None);
@@ -3327,7 +3327,7 @@ async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>)
     (cell, parent, child, sealed)
 }
 
-fn custody_vault(writer: &MultiDatabase) -> rtdb_crypt::CustodyVault {
+fn custody_vault(writer: &MultiDatabase) -> rtdb_storage::crypt::CustodyVault {
     writer.token_authority().custody_vault().with_origins(writer.head().meta.custody().origins())
 }
 
@@ -3922,7 +3922,7 @@ async fn a_pending_edge_pins_the_parents_newest_root_by_name_whatever_the_regist
     parent.writes().transact(&put(1, 1, "under the newest root")).await.unwrap();
     parent.flush_writer().flush().await.unwrap();
     let (at, root) = parent.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
-    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
+    rtdb_storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
     rtdb_index::root_registry::forget_roots(cell.store.as_ref(), DATABASE).await.unwrap();
     collect_all(&cell).await;
     cell.at(10 + 60_000_005);
@@ -4096,10 +4096,10 @@ async fn superseded_root_objects_are_retired_while_pinned_forked_and_newest_ones
     let before = root_objects(&cell, DATABASE).await;
     assert!(before.len() >= 5, "one root object per flush");
     let (_, at, root) = before[0].clone();
-    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
+    rtdb_storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, COPY, 0, Some((at, root))).await.unwrap();
     let (_, at, root) = before[1].clone();
     // An edge that pins no root of its own leads collection to the child, whose birth root names this one.
-    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
+    rtdb_storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
 
     Reclamation::over(&cell.storage).collect_db(&cell.logs.observer(DATABASE)).await.unwrap();
@@ -4135,7 +4135,7 @@ async fn a_fork_child_born_on_an_old_root_keeps_it() {
     parent.writes().transact(&put(1, 1, "under the old root")).await.unwrap();
     parent.flush_writer().flush().await.unwrap();
     let (old, at, root) = root_objects(&cell, DATABASE).await.into_iter().next_back().unwrap();
-    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
+    rtdb_storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, None).await.unwrap();
     cell.child(DATABASE, at, root).await;
     for key in 2..=6 {
         publish_root(&mut parent, key).await;
@@ -4291,13 +4291,13 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
 async fn a_fork_past_the_fanout_is_refused_and_leaves_the_child_unrecorded() {
     let cell = Cell::new();
     let store = cell.store.as_ref();
-    for n in 0..rtdb_crypt::lineage::MAX_FORK_FANOUT as u128 {
-        rtdb_crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n), rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.unwrap();
+    for n in 0..rtdb_storage::crypt::lineage::MAX_FORK_FANOUT as u128 {
+        rtdb_storage::crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000 + n), rtdb_storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.unwrap();
     }
     let extra = Uuid::from_u128(0x2_0000);
-    assert!(rtdb_crypt::lineage::record_child(store, DATABASE, extra, rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.is_err());
-    rtdb_crypt::lineage::record_child(store, SIBLING, extra, rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.expect("the refused child was left with no parent");
-    rtdb_crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000), rtdb_crypt::lineage::Birth::Fork { at: 0, as_of: None }).await
+    assert!(rtdb_storage::crypt::lineage::record_child(store, DATABASE, extra, rtdb_storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.is_err());
+    rtdb_storage::crypt::lineage::record_child(store, SIBLING, extra, rtdb_storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await.expect("the refused child was left with no parent");
+    rtdb_storage::crypt::lineage::record_child(store, DATABASE, Uuid::from_u128(0x1_0000), rtdb_storage::crypt::lineage::Birth::Fork { at: 0, as_of: None }).await
         .expect("a recorded child's retry is not a new child");
 }
 

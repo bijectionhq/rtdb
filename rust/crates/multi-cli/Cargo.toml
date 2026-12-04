@@ -19,7 +19,6 @@ kafka-connect = ["rtdb-host/kafka-connect"]
 rtdb-storage.workspace = true
 rtdb-host = { workspace = true, features = ["hosted"] }
 rtdb-cell.workspace = true
-rtdb-crypt.workspace = true
 rtdb-store.workspace = true
 rtdb-edge.workspace = true
 rtdb-metrics.workspace = true

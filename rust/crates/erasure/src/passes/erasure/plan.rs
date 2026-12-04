@@ -4,7 +4,7 @@ use rtdb_index::placed_roots::{ColdRoot, newest_cold};
 use rtdb_index::root_registry::{RegisteredRoot, read_registry, root_ref};
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_crypt::lineage::lineage;
+use rtdb_storage::crypt::lineage::lineage;
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
 use rtdb_index_inventory::CatalogTrie;
@@ -128,7 +128,7 @@ impl PageIndex for RootPages<'_> {
 
 /// The databases whose descendants `issuer`'s erase reaches: `issuer`, and every database id declared lost whose chain
 /// of successors leads to it, so that the forks taken of a lost database before its loss are its successor's family.
-pub(super) fn family(issuer: Uuid, lost: &rtdb_crypt::lineage::LossLinks) -> BTreeSet<Uuid> {
+pub(super) fn family(issuer: Uuid, lost: &rtdb_storage::crypt::lineage::LossLinks) -> BTreeSet<Uuid> {
     let mut family = BTreeSet::from([issuer]);
     while let Some(predecessor) = lost.iter()
         .find(|(predecessor, successor)| family.contains(successor) && !family.contains(predecessor))
@@ -158,7 +158,7 @@ impl<'a> ErasePlan<'a> {
     /// its own reads the parent's root it was born on, so that root stands for it. A declared loss's successor is the
     /// lost database id's child, so it and its forks count as the lost database id's descendants.
     pub(super) async fn members(&self, of: Uuid) -> Result<Vec<Member>> {
-        let databases: Vec<Uuid> = rtdb_crypt::lineage::tree(self.storage.store().as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
+        let databases: Vec<Uuid> = rtdb_storage::crypt::lineage::tree(self.storage.store().as_ref(), of).await?.into_iter().map(|(db, _)| db).collect();
         let cache = crate::erasure_writer::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let mut members = Vec::new();
         for database in databases {
@@ -181,8 +181,8 @@ impl<'a> ErasePlan<'a> {
                 Some(parent) => std::iter::once(parent).chain(recorded).collect(),
                 None => recorded,
             };
-            let lost = rtdb_crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
-            let chain = rtdb_crypt::lineage::through_losses(database, ancestors, &lost);
+            let lost = rtdb_storage::crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(database).chain(ancestors.iter().copied())).await?;
+            let chain = rtdb_storage::crypt::lineage::through_losses(database, ancestors, &lost);
             let successors = LineageSuccessors::resolved(Arc::clone(self.storage.store()), self.storage.units().clone(), database, &chain);
             let catalog = catalog.with_successors(Arc::new(successors));
             members.push(Member { database, root, catalog: Arc::new(catalog), through, chain });
@@ -309,7 +309,7 @@ impl<'a> ErasePlan<'a> {
         let store = self.storage.store().as_ref();
         let domain = self.storage.domain_name();
         let mut issuer = database;
-        while let Some(parent) = rtdb_crypt::lineage::lineage(store, issuer).await?.born_of {
+        while let Some(parent) = rtdb_storage::crypt::lineage::lineage(store, issuer).await?.born_of {
             issuer = parent.database;
             for position in erase_ledger::listed(store, domain, issuer).await? {
                 let entry = erase_ledger::entry(store, domain, issuer, position).await?;
@@ -364,8 +364,8 @@ impl<'a> ErasePlan<'a> {
         ciborium::from_reader(vault.open(group, request, &sealed).await?.bytes.as_slice()).map_err(corrupt)
     }
 
-    pub(crate) fn predicate_vault(&self, issuer: Uuid) -> rtdb_crypt::CustodyVault {
-        rtdb_crypt::CustodyVault::in_home(issuer, self.storage.families().custody_keys(issuer))
+    pub(crate) fn predicate_vault(&self, issuer: Uuid) -> rtdb_storage::crypt::CustodyVault {
+        rtdb_storage::crypt::CustodyVault::in_home(issuer, self.storage.families().custody_keys(issuer))
     }
 
     /// Destroys the predicate key of `issuer`'s erase at `position` once it is spent: every rooted member of its scope
@@ -398,7 +398,7 @@ impl<'a> ErasePlan<'a> {
             collection::Disposal::Absent => return Ok(()),
             collection::Disposal::Disposing => {}
         }
-        let lineage = rtdb_crypt::lineage::lineage(store, issuer).await?;
+        let lineage = rtdb_storage::crypt::lineage::lineage(store, issuer).await?;
         if lineage.children.is_empty() && lineage.edges.is_empty() {
             return Ok(());
         }

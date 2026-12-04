@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{
+use crate::crypt::{
     Context, Destroyed, KeyFailure, KeyRetirement, KeyService, Plaintext, SealedRecord, ServiceGeneration, ServicePlaintext,
     erased_under_view, open_in_generation, record_key_failure, seal_with_service,
 };
@@ -187,7 +187,7 @@ fn open_value(key: &[u8; 32], group: [u8; 16], binding: [u8; 32], envelope: &[u8
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_key_service::LocalKeyService;
+    use crate::crypt::local_key_service::LocalKeyService;
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];

@@ -2,7 +2,7 @@ use rtdb_store::ObjectStore as _;
 use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_crypt::StorageDomain;
+use rtdb_storage::crypt::StorageDomain;
 use rtdb_fold::table_catalog::Limits;
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_testkit::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};

@@ -8,7 +8,7 @@ use rtdb_index::PartitionValue;
 use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
-use rtdb_crypt::{KeyService, database_keys::DatabaseKeys};
+use rtdb_storage::crypt::{KeyService, database_keys::DatabaseKeys};
 use rtdb_store::directory::Registers;
 use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool};
 use rtdb_storage::unit_store::UnitStore;
@@ -24,8 +24,8 @@ use rtdb_log::db_log::DbLog;
 
 use crate::{MultiDatabase, MultiOptions};
 use rtdb_index::catalog::roots::FollowedSuccessors;
-use rtdb_crypt::lineage::{self, LossLinks};
-use rtdb_crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
+use rtdb_storage::crypt::lineage::{self, LossLinks};
+use rtdb_storage::crypt::lineage_secrets::{self, KeyHomeLineageSecrets};
 use rtdb_index_pages::Successors;
 
 use rtdb_storage::custody_due;
@@ -36,7 +36,7 @@ mod jobs;
 pub(crate) use jobs::DomainJobs;
 pub use dispatch::{JobDispatcher, JobPacing, WorkerDirectory};
 
-pub use rtdb_crypt::StorageDomain as DomainId;
+pub use rtdb_storage::crypt::StorageDomain as DomainId;
 
 /// What every database of the domain shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]

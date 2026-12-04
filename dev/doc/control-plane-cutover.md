@@ -667,7 +667,7 @@ pub enum RetainedKind { Head, Recovery, Held }                                //
 
 // rtdb_writer::DomainStorage (landed): one storage domain's objects and keys, rooted at data/<domain>/
 pub fn new(domain: DomainId, store: Arc<dyn ObjectStore>, keys: Arc<dyn KeyService>, options: DomainOptions) -> Self;
-pub fn domain(&self) -> DomainId;                                                                 // = rtdb_crypt::StorageDomain
+pub fn domain(&self) -> DomainId;                                                                 // = rtdb_storage::crypt::StorageDomain
 pub async fn writer_database(&self, db_id: Uuid, signer: Arc<dyn rtdb_identity::Signer>) -> Result<MultiDatabase>;   // seated by open_writer(Won)
 pub async fn scratch(&self, db_id: Uuid) -> Result<MultiDatabase>;                                   // never claims or appends
 pub async fn dispose(&self, db_id: Uuid) -> Result<()>;                                              // tombstones the roots, idempotent

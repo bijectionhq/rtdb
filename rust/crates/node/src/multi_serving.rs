@@ -5,7 +5,7 @@ use std::{collections::{BTreeMap, BTreeSet}, net::IpAddr, sync::{Arc, Weak}, tim
 use async_trait::async_trait;
 use rtdb_index_store::{StoreChangedKeys, StoreChanges};
 use rtdb_session::{StoreWatch, StoreWatchResult, Writer};
-use rtdb_crypt::tokens::TokenAuthority;
+use rtdb_storage::crypt::tokens::TokenAuthority;
 use rtdb_storage::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
@@ -2319,7 +2319,7 @@ mod tests {
         let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
 
         let opened = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
-        let page = rtdb_crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
+        let page = rtdb_storage::crypt::tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
         writer.transact(write(2, "two", None), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();

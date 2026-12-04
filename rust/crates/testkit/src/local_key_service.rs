@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_crypt::{
+use rtdb_storage::crypt::{
     DataKey, Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, ServiceGeneration, key_state,
     random_key, unwrap_wrapped_key, wrap_with_key, wrapped_data_key_size,
 };

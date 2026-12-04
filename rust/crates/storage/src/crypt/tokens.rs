@@ -14,7 +14,7 @@ use rtdb_types::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::{DataKey, KeyService, ServiceGeneration, aead, erased_under_view, record_key_failure};
+use crate::crypt::{DataKey, KeyService, ServiceGeneration, aead, erased_under_view, record_key_failure};
 
 const FORMAT: &[u8] = b"RTDBT\x01";
 const KEY_FORMAT: &[u8] = b"RTDBT\x02";
@@ -113,7 +113,7 @@ pub struct TokenAuthority {
     service: Arc<dyn KeyService>,
     keys: Arc<dyn TokenKeys>,
     /// Where the database's custody group keys live, for a Multi database; a classic one's are generations of `service`.
-    custody: Option<Arc<dyn crate::CustodyKeys>>,
+    custody: Option<Arc<dyn crate::crypt::CustodyKeys>>,
 }
 
 pub struct TokenIssuer {
@@ -268,15 +268,15 @@ impl TokenAuthority {
         self.open(Purpose::PeerReply, message).await.map(|(body, _)| body)
     }
 
-    pub fn custody_vault(&self) -> crate::CustodyVault {
+    pub fn custody_vault(&self) -> crate::crypt::CustodyVault {
         match &self.custody {
-            Some(custody) => crate::CustodyVault::in_home(self.database_id, Arc::clone(custody)),
-            None => crate::CustodyVault::new(self.database_id, Arc::clone(&self.service)),
+            Some(custody) => crate::crypt::CustodyVault::in_home(self.database_id, Arc::clone(custody)),
+            None => crate::crypt::CustodyVault::new(self.database_id, Arc::clone(&self.service)),
         }
     }
 
     /// This authority, whose custody vault keeps its group keys in `custody` rather than in its key service.
-    pub fn with_custody_keys(self, custody: Arc<dyn crate::CustodyKeys>) -> Self {
+    pub fn with_custody_keys(self, custody: Arc<dyn crate::crypt::CustodyKeys>) -> Self {
         Self { custody: Some(custody), ..self }
     }
 
@@ -828,7 +828,7 @@ mod tests {
 
     async fn service() -> Arc<dyn KeyService> {
         Arc::new(
-            crate::BucketKeyService::memory(crate::StorageDomain::new("tokens").unwrap())
+            crate::crypt::BucketKeyService::memory(crate::crypt::StorageDomain::new("tokens").unwrap())
                 .await
                 .unwrap(),
         )

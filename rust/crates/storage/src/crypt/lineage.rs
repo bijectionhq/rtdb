@@ -10,15 +10,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_storage::sealing::Register;
-use rtdb_storage::ObjectStore;
+use crate::sealing::Register;
+use crate::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use rtdb_types::kernel::MAX_FORK_DEPTH;
 
-use rtdb_storage::versioned::{Versioned, framed, unframed};
+use crate::versioned::{Versioned, framed, unframed};
 
 /// Each declared loss as `(lost, successor)`. A database may have several: a declaration Logkeeper refused leaves a
 /// successor that never wakes beside the one a later declaration made.

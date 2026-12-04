@@ -30,7 +30,7 @@ use parking_lot::Mutex;
 use rtdb_types::{Anomaly, Result, kernel::RetirementGrant};
 use zeroize::Zeroizing;
 
-use crate::{
+use crate::crypt::{
     DataKey, ServiceGeneration, aead,
     service::{
         Destroyed, KeyFailure, KeyRetirement, KeyService, Qualification, RetirementBackend,

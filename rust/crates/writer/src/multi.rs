@@ -2,7 +2,7 @@ use rtdb_log::no_writer;
 use rtdb_index::exact_mirror::{ExactQuorumMirror, VerifiedExactState};
 use std::{sync::Arc, time::Duration};
 
-use rtdb_crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
+use rtdb_storage::crypt::{database_keys::DatabaseKeys, token_keys::StoredTokenKeys, tokens::TokenAuthority};
 use rtdb_format::db_log::Record;
 use rtdb_index::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
@@ -151,7 +151,7 @@ pub struct MultiOptions {
     /// The domain's key service narrowed to this database, which holds its token keys.
     pub token_key_service: DatabaseKeys,
     /// This database's custody group keys, in the key home under its fork family's lineage.
-    pub custody_keys: Arc<dyn rtdb_crypt::CustodyKeys>,
+    pub custody_keys: Arc<dyn rtdb_storage::crypt::CustodyKeys>,
     /// The most erases of this database that may wait for their erase job before a new one is refused
     /// `Overloaded{erase}`.
     pub erase_backlog: usize,

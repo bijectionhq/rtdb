@@ -1,5 +1,6 @@
 //! Admitted storage I/O, byte custody and read caching.
 
+pub mod crypt;
 pub mod cache;
 pub mod cache_metrics;
 pub mod disk_cache;

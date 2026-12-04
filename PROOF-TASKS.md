@@ -704,3 +704,11 @@ No prover runs until the final pass: a written task names its checker command in
   The mixed-journal codec and decision checks use the v14 source at `9b8edee28c`, with the existing mutation controls.
 - Both baseline source checks and all eleven mutation projections passed under `python3 -I`.
   Run the Lean drivers with their existing arguments during the final proof pass.
+
+## Rebind the custody and envelope primitives under storage
+
+- status: todo
+- Move `rust/crates/crypt/src/aad.rs` and `rust/crates/crypt/src/key_state.rs` into `rust/crates/storage/src/crypt/` with their harness bindings.
+- In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/storage/src/crypt/aad.rs`.
+- In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/storage/src/crypt/key_state.rs`.
+- Remove the explicit path attributes in `rust/crates/storage/src/crypt/mod.rs` when the mounted files move.

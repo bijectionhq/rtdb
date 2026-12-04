@@ -3,7 +3,7 @@ use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 use async_trait::async_trait;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::{ErasureProfile, RetirementGrant}};
 
-use crate::{DataKey, ServiceGeneration, aead, invalid_envelope};
+use crate::crypt::{DataKey, ServiceGeneration, aead, invalid_envelope};
 
 /// What a key service guarantees (SPEC P5 `qualification()`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -115,7 +115,7 @@ type RetirementFuture<'a> = Pin<Box<dyn Future<Output = Result<Destroyed>> + Sen
 /// The retirement capability the opener keeps before sharing the key service with readers and writers.
 ///
 /// ```compile_fail
-/// use rtdb_crypt::{KeyService, ServiceGeneration};
+/// use rtdb_storage::crypt::{KeyService, ServiceGeneration};
 ///
 /// async fn destroy_without_retirement(service: &dyn KeyService, generation: ServiceGeneration) {
 ///     service.destroy(&generation).await.unwrap();
@@ -181,7 +181,7 @@ pub fn unwrap_wrapped_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::local_key_service::LocalKeyService;
+    use crate::crypt::local_key_service::LocalKeyService;
 
     #[test]
     fn erasure_qualification_cannot_waive_database_key_durability() {

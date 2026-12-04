@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_crypt::{CustodyKeys, CustodyVault};
+use rtdb_storage::crypt::{CustodyKeys, CustodyVault};
 use rtdb_index::head::HeadState;
 use rtdb_fold::table_catalog::{Limits, UnpublishedBudget};
 use rtdb_storage::cache::BufferPool;

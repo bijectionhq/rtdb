@@ -11,7 +11,7 @@ use logkeeper_contract::Lsn;
 use rtdb_log::DbLogError;
 use rtdb_store::directory::{Cell, Db, Registers};
 use rtdb_log::db_log::Epoch;
-use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
+use rtdb_storage::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
     COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, PHYSICAL_ERASURE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, TIMED_TRANSACT, TRANSACT_REQUIRES, Terminal, Transact,

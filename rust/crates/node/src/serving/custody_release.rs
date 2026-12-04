@@ -376,7 +376,7 @@ pub(crate) async fn check_release_cut(
     }
     for &group in groups {
         if !head.meta.custody().group_live(group)? {
-            return Err(rtdb_crypt::erased_under_view());
+            return Err(rtdb_storage::crypt::erased_under_view());
         }
     }
     Ok(())
@@ -386,7 +386,7 @@ fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration)
     if meta.custody().group_live(registration.group)? {
         Ok(())
     } else {
-        Err(rtdb_crypt::erased_under_view())
+        Err(rtdb_storage::crypt::erased_under_view())
     }
 }
 
@@ -519,7 +519,7 @@ mod tests {
             cancellation: &CancellationToken,
         ) -> Result<()> {
             if generation == Some(7) {
-                return Err(rtdb_crypt::erased_under_view());
+                return Err(rtdb_storage::crypt::erased_under_view());
             }
             let head = self.current_custody(cancellation).await?;
             check_release_cut(self, &head, writer, groups, head.cut().system_time, cancellation).await
@@ -737,7 +737,7 @@ mod tests {
                 .check_contributors(&expected, &[registration], Some(7))
                 .await
                 .unwrap_err(),
-            rtdb_crypt::erased_under_view()
+            rtdb_storage::crypt::erased_under_view()
         );
         let incomplete = [(GROUP, occurrence), ([99; 16], [99; 32])].into();
         assert!(

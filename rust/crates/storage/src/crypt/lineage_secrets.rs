@@ -13,9 +13,9 @@ use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex}};
 use bytes::Bytes;
 use keyhome::LineageSecrets as KeyHomeSecrets;
 use rtdb_types::store::Error as StorageError;
-use rtdb_storage::sealing::Passthrough;
+use crate::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use crate::ObjectStore;
 use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
 use uuid::Uuid;
 
@@ -48,7 +48,7 @@ pub async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) 
 /// Removes the disposed `database`'s birth record, once no descendant walks through it. A missing record is a completed
 /// retry.
 pub async fn forget_birth(store: &dyn ObjectStore, database: Uuid) -> Result<()> {
-    rtdb_storage::versioned::delete_missing_ok(store, &record_key(database)?).await
+    crate::versioned::delete_missing_ok(store, &record_key(database)?).await
 }
 
 /// Whether `database`'s birth record identifies it as its family's founder.
@@ -124,7 +124,7 @@ impl KeyHomeLineageSecrets {
 impl KeyHomeLineageSecrets {
     /// `database`'s custody group keys, held in the key home under its fork family's lineage, so every fork of the
     /// family reads the groups it inherits through the one key.
-    pub fn custody_keys(&self, database: Uuid) -> Arc<dyn crate::CustodyKeys> {
+    pub fn custody_keys(&self, database: Uuid) -> Arc<dyn crate::crypt::CustodyKeys> {
         Arc::new(FamilyCustody { families: Arc::clone(&self.0), database })
     }
 }
@@ -145,13 +145,13 @@ fn custody_error(error: keyhome::Error) -> Anomaly {
     }
 }
 
-impl crate::CustodyKeys for FamilyCustody {
+impl crate::crypt::CustodyKeys for FamilyCustody {
     fn create(&self, origin: Uuid, group: [u8; 16]) -> Boxed<'_, ()> {
         Box::pin(async move {
             let lineage = keyhome::LineageId(self.families.founder(self.database).await?.into_bytes());
             match self.families.keys.create_custody(lineage, origin.into_bytes(), group).await {
                 Ok(()) => Ok(()),
-                Err(keyhome::Error::Punctured) => Err(crate::erased_under_view()),
+                Err(keyhome::Error::Punctured) => Err(crate::crypt::erased_under_view()),
                 Err(error) => Err(custody_error(error)),
             }
         })

@@ -5,7 +5,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "the disposal writes the retirement record before its tombstone": "Disposal::Undisposed\\s*=>\\s*\\{\\s*ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s*let\\s*parent\\s*=\\s*rtdb_crypt::lineage::lineage\\(store,\\s*db_id\\)\\.await\\?\\.parent\\(\\);\\s*reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s*rtdb_index::disposal::DisposalTombstone::write\\(store,\\s*db_id,\\s*parent\\)\\.await\\?;\\s*\\}",
+        "the disposal writes the retirement record before its tombstone": "Disposal::Undisposed\\s*=>\\s*\\{\\s*ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s*let\\s*parent\\s*=\\s*rtdb_storage::crypt::lineage::lineage\\(store,\\s*db_id\\)\\.await\\?\\.parent\\(\\);\\s*reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s*rtdb_index::disposal::DisposalTombstone::write\\(store,\\s*db_id,\\s*parent\\)\\.await\\?;\\s*\\}",
         "an absent disposal returns before creating a record": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s*super::collection::Disposal::Undisposed"
       }
     },

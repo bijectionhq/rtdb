@@ -52,7 +52,6 @@ rust/crates/binder/**	eg-w8-access
 rust/crates/columnar/**	r-w5-compaction
 rust/crates/conformance/**	r-w2-replication
 rust/crates/conformance/src/controls.rs	r-w4-query
-rust/crates/crypt/**	r-w7-erase
 rust/crates/db/**	eg-multi-holder
 rust/crates/e2e/**	eg-w2-sim
 rust/crates/erasure/**	r-w7-erase
@@ -175,6 +174,10 @@ rust/crates/spatial/**	r-w4-query
 rust/crates/sql/**	r-w4-query
 rust/crates/store-api/**	r-w9-retire-docs
 rust/crates/storage/**	r-w3-storage
+rust/crates/storage/src/crypt/**	r-w7-erase
+rust/crates/crypt/src/aad.rs	r-w7-erase
+rust/crates/crypt/src/key_state.rs	r-w7-erase
+rust/crates/crypt/qualification/**	r-w7-erase
 rust/crates/storage/src/log/**	r-w2-replication
 rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase
 rust/crates/storage/src/sealing/delivery.rs	r-w7-erase

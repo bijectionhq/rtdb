@@ -2589,7 +2589,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     let mut pinned = published_data(&parent).await;
     assert_eq!(pinned.len(), 1, "one flush publishes one file");
     let pinned = pinned.remove(0);
-    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
+    rtdb_storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, Some((at, root))).await.unwrap();
     drain(&cell, DATABASE, &mut parent, 10).await;
     assert!(published_data(&parent).await.iter().all(|data| data.key != pinned.key), "compaction left the edge's root the only one naming it");
 

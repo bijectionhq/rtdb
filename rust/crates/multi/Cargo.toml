@@ -18,7 +18,7 @@ checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-store-fs?/checkpoint-ben
 multi = ["dep:rtdb-store-fs", "dep:rtdb-keys", "dep:rtdb-fold", "dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka-connect = ["multi", "rtdb-node/kafka-connect"]
-s3 = ["dep:rtdb-s3", "rtdb-crypt/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
+s3 = ["dep:rtdb-s3", "rtdb-storage/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
 # Serialization audit: profile heap allocations into BIJECTION_DHAT_DIR.
 dhat-heap = ["dep:dhat"]
 pg-source = ["multi", "rtdb-node/pg-source"]
@@ -55,7 +55,6 @@ arrow-array.workspace = true
 arrow-schema.workspace = true
 serde.workspace = true
 rtdb-node.workspace = true
-rtdb-crypt.workspace = true
 rtdb-writer = { path = "../writer", optional = true }
 rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }

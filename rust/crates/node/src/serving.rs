@@ -2,7 +2,7 @@ use rtdb_index_store::holds::{StoreVersionHoldKey, StoreVersionHoldReply, StoreV
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_crypt::tokens::{PageToken, TokenAuthority};
+use rtdb_storage::crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{head::HeadState, read::Read};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};

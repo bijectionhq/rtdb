@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_crypt::CustodyVault;
+use rtdb_storage::crypt::CustodyVault;
 use rtdb_format::data::StoredOperation;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index::head::HeadState;
@@ -163,7 +163,7 @@ impl CustodyScan {
         let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
             Ok(clear) => clear,
             // The scan has already dropped every version an erase at its cut covers, so the version here is not erased.
-            Err(error) if error.code == rtdb_crypt::erased_under_view().code => {
+            Err(error) if error.code == rtdb_storage::crypt::erased_under_view().code => {
                 if let Err(unexplained) = self.meta.custody().explain_missing_key(false, Some(sealed.group)) {
                     let remasked = self.snapshot.remasked().await?;
                     if !remasked.is_some_and(|remasked| remasked.revoked_groups().contains(&sealed.group)) { return Err(unexplained); }
@@ -236,7 +236,7 @@ pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups
     let vault = vault.clone().with_origins(meta.custody().origins());
     for &group in groups {
         if !meta.custody().group_live(group)? {
-            return Err(rtdb_crypt::erased_under_view());
+            return Err(rtdb_storage::crypt::erased_under_view());
         }
         vault.check_readable(group).await?;
     }
@@ -251,7 +251,7 @@ fn payload_error(error: serde_json::Error) -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_crypt::{KeyRetirement, ServiceGeneration};
+    use rtdb_storage::crypt::{KeyRetirement, ServiceGeneration};
     use rtdb_testkit::local_key_service::LocalKeyService;
     use rtdb_reclaim::erase::CondemnedKey;
     use sha2::{Digest, Sha256};

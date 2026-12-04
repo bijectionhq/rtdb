@@ -1926,7 +1926,7 @@ mod tests {
 
     #[tokio::test]
     async fn ledger_key_destructor_requires_a_committed_grant_and_exact_provider_confirmation() {
-        use rtdb_crypt::KeyService;
+        use rtdb_storage::crypt::KeyService;
         use rtdb_testkit::local_key_service::LocalKeyService;
 
         use crate::ledger::deletion::destroy_key_grant;

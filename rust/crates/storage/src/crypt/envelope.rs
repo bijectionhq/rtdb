@@ -1,7 +1,7 @@
 use rtdb_types::{Result, kernel::DatabaseId};
 use zeroize::Zeroizing;
 
-use crate::{
+use crate::crypt::{
     Context, KeyFailure, KeyService, SealedRecord, ServiceGeneration, aad, aead,
     invalid_envelope,
 };

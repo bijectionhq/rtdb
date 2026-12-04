@@ -364,7 +364,7 @@ fn open_response<T: DeserializeOwned>(key: &[u8; 32], request: &[u8], body: &[u8
     let response: SignedResponse = serde_json::from_slice(body).map_err(|_| unavailable())?;
     let payload = decode_hex(&response.payload_hex).ok_or_else(unavailable)?;
     let signature = fixed_hex(&response.signature_hex).map_err(|_| unavailable())?;
-    rtdb_crypt::custody_provider::verify_response(key, request, &payload, &signature)?;
+    rtdb_storage::crypt::custody_provider::verify_response(key, request, &payload, &signature)?;
     serde_json::from_slice(&payload).map_err(|_| unavailable())
 }
 

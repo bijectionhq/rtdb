@@ -618,10 +618,10 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
     };
     record_birth(store, child, &root).await?;
     match (root.lost(), &root) {
-        (Some(lost), _) => rtdb_crypt::lineage::record_child(store, lost, child, rtdb_crypt::lineage::Birth::DeclaredLoss).await?,
+        (Some(lost), _) => rtdb_storage::crypt::lineage::record_child(store, lost, child, rtdb_storage::crypt::lineage::Birth::DeclaredLoss).await?,
         (None, ColdRoot::Fork(fork)) => {
-            let birth = rtdb_crypt::lineage::Birth::Fork { at: fork.at, as_of: fork.as_of().map(|time| time.0) };
-            rtdb_crypt::lineage::record_child(store, fork.parent, child, birth).await?
+            let birth = rtdb_storage::crypt::lineage::Birth::Fork { at: fork.at, as_of: fork.as_of().map(|time| time.0) };
+            rtdb_storage::crypt::lineage::record_child(store, fork.parent, child, birth).await?
         }
         (None, _) => {}
     }
@@ -640,8 +640,8 @@ pub async fn put_unflushed_loss_successor(store: &dyn ObjectStore, lost: Uuid, s
     let cold = match (birth.decode()?, &birth.basis) {
         (ColdRoot::Empty { window, .. }, RootBasis::Empty) => ColdImage::of(&ColdRoot::Empty { window, lost: Some(lost) }, RootBasis::Empty)?,
         (ColdRoot::Fork(fork), RootBasis::Fork { .. }) => {
-            rtdb_crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
-            rtdb_crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
+            rtdb_storage::crypt::lineage::open_edge(store, fork.parent, successor, 0, Some((fork.at, fork.root))).await?;
+            rtdb_storage::crypt::lineage::root_edge(store, fork.parent, successor, fork.at, fork.root).await?;
             ColdImage::of(&ColdRoot::Fork(ForkRoot { cut: ForkCut::DeclaredLoss { lost }, ..fork }), birth.basis.clone())?
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
@@ -662,7 +662,7 @@ async fn record_birth(store: &dyn ObjectStore, database: Uuid, root: &ColdRoot) 
             return Err(Anomaly::incorrect("rtdb/birth-record", "A database is born only on an empty root or a fork root"));
         }
     };
-    rtdb_crypt::lineage_secrets::write_birth(store, database, parent).await
+    rtdb_storage::crypt::lineage_secrets::write_birth(store, database, parent).await
 }
 
 #[cfg(test)]

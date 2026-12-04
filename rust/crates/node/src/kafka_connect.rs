@@ -4,7 +4,7 @@ use prost::Message;
 use prost_types::Any;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index_meta::{SourceBinding, SourceCursor};
-use rtdb_crypt::source_credentials::{SourceCredentials, SourceSecret};
+use rtdb_storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
 use rtdb_kafka::KafkaClusterConfig;
 use rtdb_kafka_connect::{DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};

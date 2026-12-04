@@ -464,7 +464,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
 
     let (forked, born) = fork_parked(&cell, &handle, DATABASE, CHILD).await;
     assert_eq!(forked.through, parked.root.through, "the child's log continues from the parent's root");
-    assert!(rtdb_crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_crypt::lineage::edge_key(CHILD)),
+    assert!(rtdb_storage::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_storage::crypt::lineage::edge_key(CHILD)),
         "the edge is in the parent's manifest");
     assert_eq!(forked.birth_window().unwrap(), Some(rtdb_index_meta::DEFAULT_HISTORY_WINDOW));
 
@@ -776,12 +776,12 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     let point = parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point;
     assert_eq!(point.cap, Some(cut));
     assert_eq!(Lsn(point.at), sealed.value.recorded(), "the fork inherits the parked root");
-    let edges = rtdb_crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap();
-    assert_eq!(edges[&rtdb_crypt::lineage::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
+    let edges = rtdb_storage::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert_eq!(edges[&rtdb_storage::crypt::lineage::edge_key(COPY)].roots, [(point.at, point.root)], "the edge records the root its fork read");
     assert_eq!(parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point.root, point.root, "a repeat keeps the edge");
 
     crate::close_fork_edge(&cell.storage, DATABASE, COPY).await.unwrap();
-    assert!(rtdb_crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+    assert!(rtdb_storage::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -905,8 +905,8 @@ async fn a_collection_pass_racing_a_fork_with_its_edge_but_no_root_yet_deletes_n
     let Head::Cold { root, through, last_masking, basis, .. } = sealed.value.clone() else { panic!("parked") };
     let ColdRoot::Root(parked) = ColdImage::of_head(root, basis, through, last_masking).decode().unwrap() else { panic!("a parked root") };
     let newest = Some((parked.root_publish.through.0, parked.root_publish.root));
-    rtdb_crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, newest).await.unwrap();
-    let pending = &rtdb_crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap()[&rtdb_crypt::lineage::edge_key(CHILD)];
+    rtdb_storage::crypt::lineage::open_edge(cell.store.as_ref(), DATABASE, CHILD, 0, newest).await.unwrap();
+    let pending = &rtdb_storage::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap()[&rtdb_storage::crypt::lineage::edge_key(CHILD)];
     assert!(pending.roots.is_empty(), "the edge is pending");
     assert_eq!(pending.newest, newest, "and pins the parent's newest root by name");
 
@@ -1092,7 +1092,7 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
         let refused = parent.forks().fork_cold(OTHER, ForkFrom::Head, window).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.multi/history-window");
     }
-    assert!(!rtdb_crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_crypt::lineage::edge_key(OTHER)),
+    assert!(!rtdb_storage::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_storage::crypt::lineage::edge_key(OTHER)),
         "nothing was written for the refused child");
 }
 
@@ -1321,7 +1321,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
         "it reads the fork parent's root, and serves once the lost child's End names it");
     handle.sibling(successor).adopt_fork(cold.root.clone(), basis).await.unwrap();
     assert_eq!(cell.storage.loss_links([CHILD]).await.unwrap(), [(CHILD, successor)].into(), "the successor is born of the loss");
-    assert!(rtdb_crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_crypt::lineage::edge_key(successor)),
+    assert!(rtdb_storage::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&rtdb_storage::crypt::lineage::edge_key(successor)),
         "the edge to the parent the basis names is in its manifest");
 }
 
@@ -1365,7 +1365,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     let successor_log = handle.sibling(successor);
     successor_log.heads.create(&successor_log.db, cold.root.clone()).await.unwrap();
     assert_eq!(cell.storage.loss_links([DATABASE]).await.unwrap(), [(DATABASE, successor)].into(), "the successor is born of the loss");
-    assert_eq!(rtdb_crypt::lineage_secrets::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
+    assert_eq!(rtdb_storage::crypt::lineage_secrets::lineage_of(cell.store.as_ref(), successor).await.unwrap(), DATABASE, "it joins the lost database's family");
 }
 
 /// Reseals `writer` onto fresh members, as a roll or a lost member does, and opens the next writer on the `Won`.

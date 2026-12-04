@@ -243,7 +243,7 @@ impl Forks<'_> {
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
             let cap = self.fork_cap(from).await?;
             let newest = self.database.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root));
-            rtdb_crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, newest).await?;
+            rtdb_storage::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, newest).await?;
             let reaching = self.database.fork_history().newest_retained(None)
                 .filter(|(_, root_publish)| cap.is_some_and(|cap| cap <= root_publish.t_through))
                 .map(|(_, root_publish)| (root_publish.through.0, root_publish.root));
@@ -255,7 +255,7 @@ impl Forks<'_> {
                 .filter(|(_, root_publish)| (root_publish.through.0, root_publish.root) == (at, root))
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
-            rtdb_crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
+            rtdb_storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
             let parent = self.root_checkpoint(self.database.state().coordinates.lsn(at)?).await?;
             let window = self.database.state().transactions.head().meta.retention().readable_window();
             Ok(ForkOrigin { point: ForkPoint { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent })
@@ -329,8 +329,8 @@ impl Forks<'_> {
         let depth = root.depth.checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
             .ok_or_else(rtdb_index_meta::fork_too_deep)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
-        rtdb_crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
-        rtdb_crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
+        rtdb_storage::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
+        rtdb_storage::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
         let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
         self.database.install_committed(state);
         let cap = self.fork_cap(from).await?;

@@ -245,7 +245,7 @@ impl Call {
         }
     }
 
-    pub(crate) fn store_watch_signer(&self) -> Result<rtdb_crypt::store_watch_drain::Signer, Status> {
+    pub(crate) fn store_watch_signer(&self) -> Result<rtdb_storage::crypt::store_watch_drain::Signer, Status> {
         let session = Uuid::parse_str(&self.session.id).map_err(arrow)?;
         self.service.0.auth.keys.store_watch_signer(session).map_err(status)
     }

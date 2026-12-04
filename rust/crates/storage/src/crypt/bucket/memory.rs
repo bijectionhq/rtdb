@@ -1,6 +1,6 @@
 //! Deterministic in-memory key media for the simulator, development and tests.
 
-use crate::service::Qualification;
+use crate::crypt::service::Qualification;
 use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
@@ -12,7 +12,7 @@ use super::{
     BucketKeyService, BucketPosture, DomainKey, EncryptionContext, KeyBucket, KeyPosture, Medium,
     StorageDomain,
 };
-use crate::{DataKey, aead};
+use crate::crypt::{DataKey, aead};
 
 /// A key bucket. `set_posture` simulates drift.
 pub struct MemoryBucket {

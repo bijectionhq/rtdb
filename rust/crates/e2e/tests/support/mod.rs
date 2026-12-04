@@ -20,7 +20,7 @@ use std::time::{Duration, SystemTime};
 use rtdb_columnar::MemoryBudget;
 use rtdb_index::placed_roots::{ColdImage};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
-use rtdb_crypt::lineage_secrets::KeyHomeLineageSecrets;
+use rtdb_storage::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::{ByReachability, Collector};
 use rtdb_tx::external_source::SourceFactories;
 use rtdb_store::directory::{ConditionalStore, Db, Expect, FileStore, Millis, Pool, Put, Registers};
@@ -416,9 +416,9 @@ impl Cell {
     /// The node's own opening of the pool's storage domain over the cell's shared media, as
     /// `rtdb_host::domain::domain_storage` opens it over S3, the key buckets and KMS.
     async fn domain_storage(&self, memory: &Arc<MemoryBudget>) -> Result<(DomainStorage, Arc<UnitKeyrings>)> {
-        let domain = rtdb_crypt::StorageDomain::new(DOMAIN)?;
+        let domain = rtdb_storage::crypt::StorageDomain::new(DOMAIN)?;
         let store: Arc<dyn rtdb_storage::ObjectStore> = self.objects.clone();
-        let keys = rtdb_crypt::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
+        let keys = rtdb_storage::crypt::BucketKeyService::files(domain.clone(), self.key_files.0.clone()).await?;
         let (home, kms) = self.key_home().await?;
         let keyrings = Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::clone(&home), Arc::clone(&kms)))));
         let lineage_secrets = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));

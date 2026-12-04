@@ -75,7 +75,7 @@ fn unpinned_floor(read_floor: Timestamp, t_through: Timestamp, meta: Option<&rtd
 /// roots its fork edges pin, and the roots its fork children not yet rooted on their own are born on.
 async fn protected_roots(store: &dyn ObjectStore, db: Uuid) -> Result<BTreeSet<(u64, Digest)>> {
     let mut protected = BTreeSet::new();
-    let lineage = rtdb_crypt::lineage::lineage(store, db).await?;
+    let lineage = rtdb_storage::crypt::lineage::lineage(store, db).await?;
     let mut children = lineage.children.clone();
     if let Some(registry) = read_registry(store, db).await? {
         protected.extend(registry.walked().copied());

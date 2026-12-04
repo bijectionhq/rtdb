@@ -1,4 +1,4 @@
-use rtdb_crypt::{lineage, lineage_secrets};
+use rtdb_storage::crypt::{lineage, lineage_secrets};
 use rtdb_storage::{ObjectStore, sealing::Passthrough, versioned};
 use rtdb_store::ObjectRead;
 use rtdb_types::store::ObjectKey;
