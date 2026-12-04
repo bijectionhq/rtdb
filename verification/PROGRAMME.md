@@ -611,7 +611,9 @@ The Multi release gate must substantiate those obligations with the current keep
 It must also exercise an old acknowledgement or submission racing a version-pinned handoff, with a retry after the successor becomes writable. [Current Multi writer path](../dev/doc/rtdb-multi-writer-driven.md#kernel-rollout)
 The in-process Multi suite uses real keeper state machines and the public lifecycle, `rtdb.v1.Transact` and pgwire read paths.
 The enabled cases exercise a fresh session after an acknowledged write and retain an acknowledged write through killed-writer failover.
-The park case awaits withdrawal ordering, and the historical fork, restore, declared-loss and erase cases await a writer-published application root.
+The park path withdraws its writer after sealing the Cold head.
+The park case still reaches `rtdb/writer-fenced` during its own park transition. [Park ordering and remaining refusal](https://github.com/bijectionhq/rtdb/commit/ce95709a1e4316944686573ae0944f8905a3b644)
+The historical fork, restore, declared-loss and erase cases await a writer-published application root.
 The segment-drop case awaits the production segment-key path. [Multi scenario suite and pending cases](https://github.com/bijectionhq/rtdb/commit/0c4e8c289ae43e61e4c1f2b4a94f739c330746b9)
 
 | Earlier obligation | Current coverage |

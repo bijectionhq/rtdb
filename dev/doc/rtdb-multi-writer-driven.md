@@ -23,10 +23,10 @@ It checks the bounded ring neighbourhood that contains the node's takeover candi
 Workers can read any database's published pages within the pool.
 A node that cannot read the selected head format refuses installation. [Neighbourhood format gate](https://github.com/bijectionhq/rtdb/commit/4ae54a2b594fc7931f38ab68058b01be47d537a8) · [Worker read-format check](https://github.com/bijectionhq/rtdb/commit/69216710d16e8f89bb0dbfa2e3312e89e524b4a9)
 
-**Pin expiry.** The timer asks the sealed segment's keepers for a fresh fence witness.
-It starts family collection while the database stays parked when the earliest keeper time is past the recorded expiry.
-An earlier witness schedules one retry for the remaining gap.
-The storage pass still needs time-based pin filtering to release an expired pin before the next fold. [Pin-expiry control and storage follow-up](https://github.com/bijectionhq/rtdb/commit/e54b9b0b0978e13e4b15c330d300e0e7f1d14ae8)
+**Pin expiry.** A new pin deadline schedules a collection pass.
+Collection judges retention against the greater of the folded and freshly obtained keeper-witnessed lower bounds.
+A failed witness round leaves the folded bound in force, and collection can proceed while the database stays parked.
+For a previously armed pin-expiry marker, the timer asks the sealed segment's keepers for a fresh fence witness and schedules a retry if the earliest keeper time has yet to pass the expiry. [Collection and pin deadlines](https://github.com/bijectionhq/rtdb/commit/08fc9fa5543c3b7112cfe7f7cdbd57240d068ebe) · [Previously armed timers](https://github.com/bijectionhq/rtdb/commit/e54b9b0b0978e13e4b15c330d300e0e7f1d14ae8)
 
 **Handoff and park.** The departing writer fences its segment and withdraws.
 The adapter reply identifies the departing writer, its recorded applied cut and the successor head version.
