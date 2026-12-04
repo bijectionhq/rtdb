@@ -134,7 +134,7 @@ impl MultiDatabase {
             None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
-        let publication = self.publications().publication();
+        let publication = self.publications_under(tenure).publication();
         let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
         self.record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.register_roots(tenure, Some(&root_publish)).await?;

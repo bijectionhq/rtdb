@@ -624,7 +624,17 @@ impl MultiDatabase {
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its tenure.
     pub(super) fn publications(&self) -> Publications {
-        let tag = crate::domain::TenureTag::new(Arc::clone(&self.store), self.options.database, self.tenure.map(|tenure| tenure.epoch.0));
+        self.publications_tagged(self.tenure.map(|tenure| tenure.epoch.0))
+    }
+
+    /// Like [`Self::publications`], tagged with `tenure`: a cold restore cuts its root under the head's version with no
+    /// writer seated.
+    pub(super) fn publications_under(&self, tenure: Tenure) -> Publications {
+        self.publications_tagged(Some(tenure.epoch.0))
+    }
+
+    fn publications_tagged(&self, epoch: Option<u64>) -> Publications {
+        let tag = crate::domain::TenureTag::new(Arc::clone(&self.store), self.options.database, epoch);
         Publications { units: self.options.units.clone(), tag }
     }
 
