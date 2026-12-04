@@ -172,7 +172,6 @@ rust/crates/store-api/**	r-w9-retire-docs
 rust/crates/keys/src/storage/crypt/**	r-w7-erase
 rust/crates/keys/src/storage/crypt/aad.rs	r-w7-erase
 rust/crates/keys/src/storage/crypt/key_state.rs	r-w7-erase
-rust/crates/crypt/qualification/**	r-w7-erase
 rust/crates/keys/src/storage/remote_version_step.rs	r-w2-replication
 rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase
 rust/crates/keys/src/storage/sealing/delivery.rs	r-w7-erase

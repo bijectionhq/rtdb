@@ -1,8 +1,8 @@
 {
   "defaults": {
     "tool": "tlc",
-    "config": "rust/crates/crypt/qualification/S3KeyCustody.cfg",
-    "source": "rust/crates/crypt/qualification/S3KeyCustody.tla"
+    "config": "verification/tla/S3KeyCustody.cfg",
+    "source": "verification/tla/S3KeyCustody.tla"
   },
   "cases": [
     {
