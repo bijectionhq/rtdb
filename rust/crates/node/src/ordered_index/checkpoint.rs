@@ -350,7 +350,7 @@ pub(super) async fn publish(
     let store = tree.storage.object_store();
     let publication = IoRegion::retaining(scratch, store.write(&manifest, encoded.into(), rtdb_storage::Precondition::AbsentOrIdentical)).await?;
     if let Some(publication) = publication
-        && let Some(visible) = store.retirement_publication(&manifest).await?
+        && let Some(visible) = rtdb_storage::provider_publication::of(store.as_ref()).retirement_publication(&manifest).await?
     {
         if visible != publication {
             return Err(format_error("Published checkpoint identity changed"));
@@ -489,6 +489,7 @@ mod tests {
     };
 
     use super::*;
+    use rtdb_storage::provider_publication::ProviderPublication;
     use rtdb_storage::ReservedReads;
 
     struct InstalledStore(Arc<MemoryStore>, Arc<ManifestEvidence>);
@@ -510,6 +511,7 @@ mod tests {
     #[async_trait::async_trait]
     impl ObjectStore for InstalledStore {
         fn reserved_reads(&self) -> &dyn ReservedReads { self }
+        fn provider_publication(&self) -> Option<&dyn ProviderPublication> { Some(self) }
         fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
         async fn head(&self, key: &ObjectKey) -> rtdb_storage::Result<StoredObject> {
             self.0.head(key).await
@@ -537,9 +539,6 @@ mod tests {
             self.0.write(key, bytes, precondition).await?;
             self.retirement_publication(key).await
         }
-        async fn retirement_publication(&self, key: &ObjectKey) -> rtdb_storage::Result<Option<PhysicalObjectPublication>> {
-            Ok(Some(PhysicalObjectPublication::Version(version(key, "original"))))
-        }
         async fn put_file(&self, key: &ObjectKey, path: &Path) -> rtdb_storage::Result<()> {
             self.0.put_file(key, path).await
         }
@@ -554,6 +553,13 @@ mod tests {
     }
 
     impl ReservedReads for InstalledStore {}
+
+    #[async_trait::async_trait]
+    impl ProviderPublication for InstalledStore {
+        async fn retirement_publication(&self, key: &ObjectKey) -> rtdb_storage::Result<Option<PhysicalObjectPublication>> {
+            Ok(Some(PhysicalObjectPublication::Version(version(key, "original"))))
+        }
+    }
 
     #[tokio::test]
     async fn checkpoint_refuses_retired_json_manifests() -> Result<()> {

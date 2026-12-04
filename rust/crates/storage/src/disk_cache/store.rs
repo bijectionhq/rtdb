@@ -83,6 +83,7 @@ impl CachedStore {
 #[async_trait]
 impl ObjectStore for CachedStore {
     fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
@@ -90,9 +91,6 @@ impl ObjectStore for CachedStore {
     /// The read tiers' cached provider: [`crate::sealing::unit_store::UnitStore`] checks what it returns against the
     /// catalog digest and drops a copy that does not match.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
-    fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
-        self.remote.s3_publication_address(key)
-    }
     fn permits_shared_read_cache(&self) -> bool { self.remote.permits_shared_read_cache() }
     fn apple_sync(&self) -> crate::AppleSync { self.remote.apple_sync() }
     fn local_maintenance_store(&self) -> Option<&crate::LocalStore> { self.remote.local_maintenance_store() }
@@ -114,16 +112,6 @@ impl ObjectStore for CachedStore {
     }
     async fn observe_range(&self, key: &ObjectKey, range: Range<u64>) -> Result<crate::ObjectObservation<Bytes>> {
         self.remote.observe_range(key, range).await
-    }
-    async fn retirement_version(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectVersion>> {
-        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.cancellation.run_until_cancelled(self.remote.retirement_version(key)).await.ok_or_else(cache_closed)?
-    }
-    async fn retirement_publication(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
-        let _operation = self.cache.operations.admit()?;
-        self.cache.cancellation.run_until_cancelled(self.remote.retirement_publication(key)).await.ok_or_else(cache_closed)?
     }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {
         self.get_range(key, 0..self.head(key).await?.size).await
@@ -187,6 +175,25 @@ impl ObjectStore for CachedStore {
     }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
+}
+
+#[async_trait]
+impl crate::provider_publication::ProviderPublication for CachedStore {
+    fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
+        crate::provider_publication::of(&*self.remote).s3_publication_address(key)
+    }
+    async fn retirement_version(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectVersion>> {
+        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
+        let _operation = self.cache.operations.admit()?;
+        let remote = crate::provider_publication::of(&*self.remote);
+        self.cache.cancellation.run_until_cancelled(remote.retirement_version(key)).await.ok_or_else(cache_closed)?
+    }
+    async fn retirement_publication(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        let _scope = self.io.admit_read(self.cache.clone(), self.key(key)?)?;
+        let _operation = self.cache.operations.admit()?;
+        let remote = crate::provider_publication::of(&*self.remote);
+        self.cache.cancellation.run_until_cancelled(remote.retirement_publication(key)).await.ok_or_else(cache_closed)?
+    }
 }
 
 #[async_trait::async_trait]

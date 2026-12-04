@@ -1214,10 +1214,10 @@ mod tests {
         let cell = config.open_cell(&root, &remotes, rtdb_storage::IoRegion::new()).await.unwrap();
         let observed_key = ObjectKey::new("observed/logical ~file").unwrap();
         let physical_key = Path::from(format!("{}/{observed_key}", inventory.root)).to_string();
-        assert_eq!(cell.retirement_version(&observed_key).await.unwrap(), None);
+        assert_eq!(rtdb_storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap(), None);
         let initial = client.put_object().bucket(&bucket).key(&physical_key)
             .body(ByteStream::from_static(b"old version")).send().await.unwrap();
-        let observed = cell.retirement_version(&observed_key).await.unwrap().unwrap();
+        let observed = rtdb_storage::provider_publication::of(&*cell).retirement_version(&observed_key).await.unwrap().unwrap();
         assert_eq!(observed.namespace.bucket, bucket);
         assert_eq!(observed.namespace.endpoint, Some(endpoint_url.to_string()));
         assert_eq!(observed.namespace.region.as_deref(), Some("us-east-1"));

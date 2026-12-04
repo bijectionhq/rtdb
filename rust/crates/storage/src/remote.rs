@@ -1,5 +1,6 @@
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
+use crate::provider_publication::ProviderPublication;
 use crate::reclaim::{
     Settled,
     deletion::{ConfirmedDeletion, GrantedDeletion},
@@ -354,35 +355,9 @@ impl RemoteStore {
 }
 
 #[async_trait]
-impl ObjectStore for RemoteStore {
-    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
-    fn reserved_reads(&self) -> &dyn ReservedReads { self }
-    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
-    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
-    /// `get` does.
-    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
+impl ProviderPublication for RemoteStore {
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(S3ObjectNamespace, String)> {
         Some((self.s3_namespace()?.clone(), self.objects.path(key).ok()?.to_string()))
-    }
-
-    fn permits_shared_read_cache(&self) -> bool { true }
-    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
-
-    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
-        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
-    }
-    async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
-        let namespace = self.version_namespace.clone();
-        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
-            let path = objects.path(&key)?;
-            let metadata = objects.metadata(&key).await?;
-            Ok(ObjectObservation {
-                version: physical_version(namespace.as_deref(), &path, metadata.version),
-                value: StoredObject { key, size: metadata.size },
-            })
-        }).await
     }
     async fn retirement_version(&self, key: &ObjectKey) -> Result<Option<PhysicalObjectVersion>> {
         let Some(namespace) = self.version_namespace.clone() else { return Ok(None); };
@@ -408,6 +383,37 @@ impl ObjectStore for RemoteStore {
                 Err(error) => return Err(error),
             };
             Ok(observed_terminal(&namespace, &objects.path(&key)?, allocation, metadata.version.as_deref(), metadata.e_tag))
+        }).await
+    }
+}
+
+#[async_trait]
+impl ObjectStore for RemoteStore {
+    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn ProviderPublication> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
+    fn reserved_reads(&self) -> &dyn ReservedReads { self }
+    fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
+    fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
+    /// The catalog digest is checked by the sealing layer above, which holds the read tiers; a provider returns what
+    /// `get` does.
+    async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> Result<Bytes> { self.get(key).await }
+
+    fn permits_shared_read_cache(&self) -> bool { true }
+    fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
+
+    async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
+        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move { objects.head(&key).await }).await
+    }
+    async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
+        let namespace = self.version_namespace.clone();
+        self.io.read_async(self.objects.clone(), key.clone(), move |objects, key| async move {
+            let path = objects.path(&key)?;
+            let metadata = objects.metadata(&key).await?;
+            Ok(ObjectObservation {
+                version: physical_version(namespace.as_deref(), &path, metadata.version),
+                value: StoredObject { key, size: metadata.size },
+            })
         }).await
     }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes> {

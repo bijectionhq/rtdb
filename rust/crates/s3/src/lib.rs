@@ -514,7 +514,7 @@ mod tests {
             }
         });
         let result = async {
-            let observed = store.retirement_version(&file).await.unwrap().unwrap();
+            let observed = rtdb_storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap().unwrap();
             assert_eq!(observed, rtdb_types::PhysicalObjectVersion {
                 namespace: S3ObjectNamespace {
                     bucket: "cell".into(),
@@ -525,7 +525,7 @@ mod tests {
                 version: "version+/=".into(),
             });
             for _ in 0..4 {
-                assert_eq!(store.retirement_version(&file).await.unwrap(), None, "retirement observation returned an unusable provider version");
+                assert_eq!(rtdb_storage::provider_publication::of(&*store).retirement_version(&file).await.unwrap(), None, "retirement observation returned an unusable provider version");
             }
             server.await.unwrap();
         };

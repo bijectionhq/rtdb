@@ -338,9 +338,6 @@ pub trait IndexPageLifecycle: Send + Sync {
 
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
-    /// Identifies a loose allocation by the S3 address this owner will use,
-    /// including for names reserved before the first provider write.
-    fn s3_publication_address(&self, _key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> { None }
     /// Whether returned bytes may be reused across reads without returning to this owner.
     fn permits_shared_read_cache(&self) -> bool { false }
     /// Whether physical transfers already acquire provider capacity.
@@ -361,6 +358,8 @@ pub trait ObjectStore: Send + Sync {
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { None }
     /// This store's part in search; `None` stages nothing.
     fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { None }
+    /// This store's provider publications; `None` publishes no provider version.
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { None }
     async fn head(&self, key: &ObjectKey) -> Result<StoredObject>;
     /// Reads current metadata for the key from the backing provider.
     /// The default is suitable when `head` already obtains current provider metadata.
@@ -370,14 +369,6 @@ pub trait ObjectStore: Send + Sync {
     /// A fresh metadata read, with a provider version when the store can observe one.
     async fn observe_head(&self, key: &ObjectKey) -> Result<ObjectObservation<StoredObject>> {
         Ok(ObjectObservation { value: self.head_fresh(key).await?, version: None })
-    }
-    /// Observes the current provider version of a loose object owned by this store.
-    /// Missing, inherited, packed or unversioned objects return no evidence.
-    async fn retirement_version(&self, _key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectVersion>> {
-        Ok(None)
-    }
-    async fn retirement_publication(&self, key: &ObjectKey) -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        Ok(self.retirement_version(key).await?.map(rtdb_types::PhysicalObjectPublication::Version))
     }
     async fn get(&self, key: &ObjectKey) -> Result<Bytes>;
     /// [`ObjectStore::get`] of an object whose bytes, as this store returns them, hash to `sha256`.

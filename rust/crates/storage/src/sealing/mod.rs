@@ -371,7 +371,7 @@ impl EncryptingStore {
             if !file.matches(&existing).await? {
                 return Err(Error::ConflictingObject(key.to_string()));
             }
-            return if with_publication { self.inner.retirement_publication(key).await } else { Ok(None) };
+            return if with_publication { crate::provider_publication::of(&*self.inner).retirement_publication(key).await } else { Ok(None) };
         }
         let publication = self.publication(key);
         let sealed = match publication {
@@ -401,7 +401,7 @@ impl EncryptingStore {
         if !matches {
             return written;
         }
-        if with_publication { self.inner.retirement_publication(key).await } else { Ok(None) }
+        if with_publication { crate::provider_publication::of(&*self.inner).retirement_publication(key).await } else { Ok(None) }
     }
 
     fn coalesces_scan_ranges(&self, key: &ObjectKey) -> bool {
@@ -575,6 +575,7 @@ fn refused_retry(key: &ObjectKey, error: Error) -> Error {
 #[async_trait]
 impl ObjectStore for EncryptingStore {
     fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
@@ -582,9 +583,6 @@ impl ObjectStore for EncryptingStore {
     /// Unchecked: the catalog digest covers the bytes as stored, which this store decrypts in `get` without exposing,
     /// and the classic deployments it serves have no zone peers whose copies would need checking.
     async fn get_expecting_sealed(&self, key: &ObjectKey, _expected: &ExpectedObject) -> crate::Result<Bytes> { self.get(key).await }
-    fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
-        self.inner.s3_publication_address(key)
-    }
     fn apple_sync(&self) -> crate::AppleSync { self.inner.apple_sync() }
     fn local_maintenance_store(&self) -> Option<&crate::LocalStore> {
         if self.classic_control.is_some() {
@@ -636,18 +634,6 @@ impl ObjectStore for EncryptingStore {
             value: self.plain(observed.value)?,
             version: observed.version,
         })
-    }
-    async fn retirement_version(
-        &self,
-        key: &ObjectKey,
-    ) -> crate::Result<Option<rtdb_types::PhysicalObjectVersion>> {
-        self.inner.retirement_version(key).await
-    }
-    async fn retirement_publication(
-        &self,
-        key: &ObjectKey,
-    ) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        self.inner.retirement_publication(key).await
     }
     async fn get(&self, key: &ObjectKey) -> crate::Result<Bytes> {
         self.open(key, self.inner.get(key).await?).await
@@ -757,14 +743,14 @@ impl ObjectStore for EncryptingStore {
             match self.seal_missing(key, bytes.clone()).await? {
                 Some(sealed) => sealed,
                 None if ordered => return Ok(None),
-                None => return self.inner.retirement_publication(key).await,
+                None => return crate::provider_publication::of(&*self.inner).retirement_publication(key).await,
             }
         } else {
             self.seal(key, bytes.clone()).await?
         };
         match self.inner.write(key, sealed, precondition).await {
             Err(Error::ConflictingObject(_)) if self.existing_for_put(key).await?.as_ref() == Some(&bytes) => {
-                if ordered { Ok(None) } else { self.inner.retirement_publication(key).await }
+                if ordered { Ok(None) } else { crate::provider_publication::of(&*self.inner).retirement_publication(key).await }
             }
             written => written,
         }
@@ -799,6 +785,19 @@ impl ObjectStore for EncryptingStore {
     }
     async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {
         self.inner.forget(key).await
+    }
+}
+
+#[async_trait]
+impl crate::provider_publication::ProviderPublication for EncryptingStore {
+    fn s3_publication_address(&self, key: &ObjectKey) -> Option<(rtdb_types::S3ObjectNamespace, String)> {
+        crate::provider_publication::of(&*self.inner).s3_publication_address(key)
+    }
+    async fn retirement_version(&self, key: &ObjectKey) -> crate::Result<Option<rtdb_types::PhysicalObjectVersion>> {
+        crate::provider_publication::of(&*self.inner).retirement_version(key).await
+    }
+    async fn retirement_publication(&self, key: &ObjectKey) -> crate::Result<Option<rtdb_types::PhysicalObjectPublication>> {
+        crate::provider_publication::of(&*self.inner).retirement_publication(key).await
     }
 }
 

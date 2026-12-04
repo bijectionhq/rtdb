@@ -57,7 +57,7 @@ struct VersionedFile {
 impl VersionedFile {
     fn for_key(storage: &BufferPool, key: &ObjectKey, published: Option<&rtdb_format::log::proto::PublishedObjectVersion>) -> Result<Option<Self>> {
         let Some(version) = published.and_then(|version| version.physical_version()) else { return Ok(None) };
-        if !storage.object_store().s3_publication_address(key).is_some_and(|(namespace, key)| {
+        if !rtdb_storage::provider_publication::of(storage.object_store().as_ref()).s3_publication_address(key).is_some_and(|(namespace, key)| {
             namespace == version.namespace && key == version.key
         }) {
             return Ok(None);

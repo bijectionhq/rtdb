@@ -11,6 +11,7 @@ pub mod object_store;
 pub mod pack;
 pub mod peer_cache;
 pub mod read_lease;
+pub mod provider_publication;
 pub mod raw_unit;
 pub mod reclaim;
 mod reserved_reads;

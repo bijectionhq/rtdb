@@ -310,7 +310,7 @@ impl OpenTransaction<'_> {
         let memory = &self.context.memory;
         let store = self.context.storage.object_store().as_ref();
         let require_publication = || async {
-            if store.retirement_publication(&key).await?.map(PublishedObjectVersion::from).as_ref() != Some(publication) {
+            if rtdb_storage::provider_publication::of(store).retirement_publication(&key).await?.map(PublishedObjectVersion::from).as_ref() != Some(publication) {
                 return Err(uncovered("The source trie publication changed"));
             }
             Ok::<_, Anomaly>(())

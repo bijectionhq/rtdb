@@ -298,7 +298,7 @@ async fn publication_versions_come_from_the_acknowledgement_or_verified_existing
         let retried = store.write(&path, contents.clone(), rtdb_storage::Precondition::AbsentOrIdentical).await.unwrap().unwrap().into_version().unwrap();
         assert_eq!(retried.version, "retried-version", "the same read must supply the body and version");
         assert_eq!(retried.namespace, written.namespace);
-        assert_eq!(store.retirement_version(&path).await.unwrap().unwrap().version, "unbound-current-version");
+        assert_eq!(rtdb_storage::provider_publication::of(&store).retirement_version(&path).await.unwrap().unwrap().version, "unbound-current-version");
         assert!(matches!(store.write(&path, Bytes::from_static(b"other"), rtdb_storage::Precondition::AbsentOrIdentical).await, Err(Error::ConflictingObject(_))));
         io.close_and_wait().await;
         assert!(db_log.pending.lock().unwrap().is_empty());
@@ -326,7 +326,7 @@ async fn multipart_file_publication_reports_the_version_whose_bytes_were_verifie
         assert_eq!(publication.key, key.as_str());
         assert_eq!(publication.version, "verified-version");
     }
-    assert_eq!(store.retirement_version(&key).await.unwrap().unwrap().version, "unverified-head-version");
+    assert_eq!(rtdb_storage::provider_publication::of(&store).retirement_version(&key).await.unwrap().unwrap().version, "unverified-head-version");
     contents[1024 * 1024] = 29;
     std::fs::write(&file, &contents).unwrap();
     assert!(matches!(store.put_file_with_publication(&key, &file).await, Err(Error::ConflictingObject(_))));
