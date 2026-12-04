@@ -426,7 +426,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Guarded append proof after classic log removal
 
-- status: written
+- status: written d958d55b6a
 - claimed: codex-rtdb 2026-12-04T17:28:24+01:00
 - proof: the placed writer checks the acknowledged append end and takes its keeper-witnessed upper bound.
   Replay uses the first folded witness covering the original position, and equality at the cutoff refuses.
