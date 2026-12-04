@@ -14,7 +14,7 @@ use keyhome::{Key32, KeyBucket, Kms};
 use rtdb_index::fold_meta::CredentialRef;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::multi::ingest::{SourceCredentials, SourceSecret};
+use rtdb_tx::external_source::{SourceCredentials, SourceSecret};
 
 const MAGIC: &[u8; 8] = b"RTDBSC1\0";
 

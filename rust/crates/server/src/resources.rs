@@ -25,9 +25,9 @@ pub(crate) fn open_disk_cache(
 /// The external source kinds a Multi node runs, by binding kind, each dereferencing a binding's credential through
 /// `credentials`, its storage domain's key home.
 #[cfg(feature = "multi")]
-pub fn source_factories(credentials: &Arc<dyn rtdb_db::SourceCredentials>, memory: &Arc<MemoryBudget>) -> rtdb_db::SourceFactories {
+pub fn source_factories(credentials: &Arc<dyn rtdb_tx::external_source::SourceCredentials>, memory: &Arc<MemoryBudget>) -> rtdb_tx::external_source::SourceFactories {
     #[allow(unused_mut)]
-    let mut sources = rtdb_db::SourceFactories::new();
+    let mut sources = rtdb_tx::external_source::SourceFactories::new();
     #[cfg(feature = "pg-source")]
     {
         let factory = rtdb_node::PostgresSourceFactory::new(Arc::clone(credentials), Arc::clone(memory));

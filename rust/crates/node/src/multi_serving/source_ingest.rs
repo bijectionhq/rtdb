@@ -4,7 +4,8 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_db::{IngestBatch, IngestPort, Ingested, MultiDatabase, SourceFactories, SourceStart, WritePipeline, unknown_source_kind};
+use rtdb_db::{MultiDatabase, WritePipeline};
+use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_index::fold_meta::SourceCursor;
 use rtdb_types::Result;
 use tokio::{sync::Mutex, time::Instant};

@@ -31,6 +31,7 @@ rtdb-flight-sql = { workspace = true, features = ["multi"] }
 rtdb-columnar.workspace = true
 rtdb-db.workspace = true
 rtdb-erasure.workspace = true
+rtdb-tx.workspace = true
 rtdb-directory.workspace = true
 rtdb-edge.workspace = true
 rtdb-identity.workspace = true

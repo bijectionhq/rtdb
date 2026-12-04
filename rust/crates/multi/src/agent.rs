@@ -25,12 +25,13 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded, MultiDatabase, ResealRefused,
-    Roll, SourceBinding, SourceCursor, SourceFactories, SourceStart, Withdrawn, Won, unknown_source_kind,
+    ChildBirth, ColdImage, ColdParked, ColdRoot, ForkFrom, FreshProbe, JobDispatcher, JobPacing, LogEnded,
+    MultiDatabase, ResealRefused, Roll, SourceBinding, SourceCursor, Withdrawn, Won,
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
+use rtdb_tx::external_source::{SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::ring_position;

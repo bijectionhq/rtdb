@@ -4,7 +4,8 @@
 use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_db::{IngestBatch, IngestPort, IngestRow, Ingested, PgPosition, SourceCursor, SourcePosition, SourceStart};
+use rtdb_index::fold_meta::{PgPosition, SourceCursor, SourcePosition};
+use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -188,7 +189,7 @@ impl SourceDriver {
 }
 
 #[async_trait]
-impl rtdb_db::SourceDriver for SourceDriver {
+impl rtdb_tx::external_source::SourceDriver for SourceDriver {
     /// Reads upstream from `start` until `cancellation` fires, handing each batch to `port`.
     async fn run(self: Box<Self>, start: SourceStart, port: Arc<dyn IngestPort>, cancellation: CancellationToken) -> Result<()> {
         let _sampling_region = self.sampling.clone().drop_guard();

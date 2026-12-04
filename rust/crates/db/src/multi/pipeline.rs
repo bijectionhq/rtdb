@@ -38,7 +38,7 @@ use rtdb_log::db_log::retained_charge;
 use crate::log_entry::RecordLog;
 
 use super::flush::UploadedCut;
-use super::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
+use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next, no_writer,

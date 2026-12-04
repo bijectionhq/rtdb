@@ -33,11 +33,6 @@ pub use multi::flush::{FlushRead, FlushWriter};
 pub use multi::pipeline::{WriteView, Writes};
 pub use multi::adapter_submit::{AdapterHandoff, AdapterWriter};
 pub use rtdb_log::WriterSeal;
-pub use multi::ingest::{
-    IngestBatch, IngestPort, IngestRow, Ingested, SourceCredentials, SourceDriver, SourceFactories, SourceFactory, SourceSecret, SourceStart,
-    SourceWrite,
-    unknown_source_kind,
-};
 pub use rtdb_index::fold_meta::{CredentialRef, LEGAL_ERASURE_BOUND, PgPosition, SourceBinding, SourceCursor, SourcePosition};
 pub use multi::restore::Restored;
 pub use rtdb_format::db_log::KeptFork;

@@ -352,7 +352,7 @@ impl Writer for FakeWriter {
     fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>) -> Fut<'_, u64> {
         let db = self.db;
         let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
-            if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_db::unknown_source_kind(&source.kind)); }
+            if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_tx::external_source::unknown_source_kind(&source.kind)); }
             bound.insert(db, BoundSource { source, cursor });
             Ok(())
         }, true);

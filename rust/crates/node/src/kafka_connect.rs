@@ -3,7 +3,8 @@ use async_trait::async_trait;
 use prost::Message;
 use prost_types::Any;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_db::{IngestPort, SourceBinding, SourceCredentials, SourceCursor, SourceFactory, SourceSecret, SourceStart};
+use rtdb_db::{SourceBinding, SourceCursor};
+use rtdb_tx::external_source::{IngestPort, SourceCredentials, SourceFactory, SourceSecret, SourceStart};
 use rtdb_kafka::KafkaClusterConfig;
 use rtdb_kafka_connect::{DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
 use rtdb_types::{Anomaly, Result, TableRef};
@@ -105,7 +106,7 @@ impl SourceFactory for KafkaConnectSourceFactory {
 
     /// Opens a driver for `binding`, with the cluster connection and credentials its key-home credential holds, and a
     /// date environment captured for it.
-    async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn rtdb_db::SourceDriver>> {
+    async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn rtdb_tx::external_source::SourceDriver>> {
         let (source, remote) = self.connection(binding).await?;
         let indexer = if source.indexer.type_url == DOCS_TYPE { Box::new(DocsIndexer::new(docs_table(&source.indexer)?)) as Box<dyn RecordIndexer> }
         else { self.indexers.get(&source.indexer.type_url).ok_or_else(|| invalid("Kafka Connect indexer type is not registered"))?.open(&source.indexer)? };
@@ -136,7 +137,7 @@ struct ConnectDateClock(Arc<dyn Clock>);
 impl rtdb_kafka_connect::DateClock for ConnectDateClock { fn now_millis(&self) -> i64 { self.0.now().0.div_euclid(1000) } }
 struct KafkaConnectDriver { driver: SourceDriver, _reservation: Arc<MemoryReservation> }
 #[async_trait]
-impl rtdb_db::SourceDriver for KafkaConnectDriver {
+impl rtdb_tx::external_source::SourceDriver for KafkaConnectDriver {
     async fn run(self: Box<Self>, start: SourceStart, port: Arc<dyn IngestPort>, cancellation: CancellationToken) -> Result<()> {
         let Self { driver, _reservation } = *self;
         Box::new(driver).run(start, port, cancellation).await
@@ -154,7 +155,8 @@ fn invalid_credential(message: impl Into<String>) -> Anomaly { Anomaly::incorrec
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use rtdb_db::{CredentialRef, SourceWrite};
+    use rtdb_db::CredentialRef;
+    use rtdb_tx::external_source::SourceWrite;
     use rtdb_kafka_connect::SinkRecord;
     struct Indexer;
     impl RecordIndexer for Indexer {

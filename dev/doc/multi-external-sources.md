@@ -105,7 +105,7 @@ The driver stamps each row with the change's upstream position, so the position,
 - `SourceCursor`, `SourceBinding`: passive values inside `FoldMeta`.
 - `IngestPort`: passive, implemented by the writer's `WritePipeline`: `ingest(batch) -> Ingested`, which answers with the cursor upstream may be acknowledged through, and `restart(bound_at, snapshot_until) -> SourceStart`, which binds the running source again from upstream's start.
 - `SourceIngest`: Active Object, one per bound database, started and stopped by the writer's serving with its job loop, and inside its region.
-- `SourceFactory` and `SourceDriver`, in the writer band (`rtdb-db` today), replace `node/src/config.rs`'s `ExternalSourceFactory`, `ExternalSource` and `ExternalSourceDriver`: a driver's `run` takes a `SourceStart` and an `IngestPort` instead of a `TermHandle`.
+- `SourceFactory` and `SourceDriver`, in the writer band (`rtdb-tx`), replace `node/src/config.rs`'s `ExternalSourceFactory`, `ExternalSource` and `ExternalSourceDriver`: a driver's `run` takes a `SourceStart` and an `IngestPort` instead of a `TermHandle`.
   A factory validates a binding's settings before it is folded and opens a driver for a running binding, dereferencing its credential.
   The source crates (`rtdb-pg-source`, the Kafka Connect crate) implement them as leaves, and the process crate plugs them in by kind, as `dev/doc/crate-graph-target.md` draws (`source-kafka`, `source-postgres` → writer).
 

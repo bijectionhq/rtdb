@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
-use rtdb_db::{IngestBatch, IngestPort, Ingested, PgPosition, SourceCursor, SourcePosition, SourceStart, SourceWrite};
+use rtdb_index::fold_meta::{PgPosition, SourceCursor, SourcePosition};
+use rtdb_tx::external_source::{IngestBatch, IngestPort, Ingested, SourceStart, SourceWrite};
 use rtdb_types::Value;
 use crate::{ConfirmationState, Remote, SourceConfig, SslMode, snapshot::SnapshotReader, stream::ChangeStream, wire::Connection};
 
@@ -128,7 +129,7 @@ fn remote_from_env() -> Remote {
 #[tokio::test]
 #[ignore = "requires an explicitly configured PostgreSQL 17+ server with wal_level=logical and replication credentials"]
 async fn a_driver_ingests_its_snapshot_batch_by_batch_then_the_stream_and_restarts_a_snapshot_it_lost() {
-    use rtdb_db::SourceDriver as _;
+    use rtdb_tx::external_source::SourceDriver as _;
     use tokio_util::sync::CancellationToken;
     let remote = remote_from_env();
     let suffix = uuid::Uuid::new_v4().simple().to_string();

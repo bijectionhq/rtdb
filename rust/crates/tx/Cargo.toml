@@ -35,6 +35,7 @@ bytes.workspace = true
 prost.workspace = true
 sha2.workspace = true
 tracing.workspace = true
+zeroize = "1"
 store.workspace = true
 store_judge = { package = "bijection-store-judge", path = "../../vendor/bijection-store-judge" }
 

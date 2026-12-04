@@ -103,7 +103,7 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration)
     };
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
-    let credentials: Arc<dyn rtdb_db::SourceCredentials> = Arc::new(rtdb_server::domain_source_credentials(settings).await?);
+    let credentials: Arc<dyn rtdb_tx::external_source::SourceCredentials> = Arc::new(rtdb_server::domain_source_credentials(settings).await?);
     let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?, rtdb_server::domain_segment_keys(settings).await?).await?;
     tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments

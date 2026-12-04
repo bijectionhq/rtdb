@@ -4,7 +4,7 @@ use rtdb_index::fold_meta::{CredentialRef, PgPosition, SourceBinding, SourceCurs
 use rtdb_tx::transact::Outcome;
 
 use super::*;
-use crate::multi::ingest::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};
+use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};
 
 fn binding(owner: [u8; 16]) -> SourceBinding {
     SourceBinding {

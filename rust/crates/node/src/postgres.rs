@@ -4,7 +4,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use prost_types::Any;
 use rtdb_columnar::MemoryBudget;
-use rtdb_db::{SourceBinding, SourceCredentials, SourceCursor, SourceFactory, SourceSecret};
+use rtdb_db::{SourceBinding, SourceCursor};
+use rtdb_tx::external_source::{SourceCredentials, SourceFactory, SourceSecret};
 use rtdb_pg_source::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE, upstream_past};
 use rtdb_types::{Anomaly, Result};
 
@@ -94,7 +95,7 @@ impl SourceFactory for PostgresSourceFactory {
     fn validate(&self, settings: &[u8]) -> Result<()> { self.configuration(&configuration_of(settings)).map(|_| ()) }
 
     /// Opens a driver for `binding`, with the connection and credentials its key-home credential holds.
-    async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn rtdb_db::SourceDriver>> {
+    async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn rtdb_tx::external_source::SourceDriver>> {
         let (source, remote) = self.connection(binding).await?;
         let indexer = Some(&source.indexer).filter(|indexer| indexer.type_url != DIRECT_MIRROR_TYPE).map(|indexer| {
             self.indexers.get(&indexer.type_url).ok_or_else(|| invalid("PostgreSQL indexer is absent"))?.open(indexer)

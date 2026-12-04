@@ -1,7 +1,8 @@
 use std::{collections::BTreeMap, fmt, ops::Deref, sync::Arc, time::Duration};
 use rdkafka::{Message, Offset, TopicPartitionList, client::ClientContext, consumer::{BaseConsumer, Consumer, ConsumerContext}, error::KafkaError, message::{Headers, Timestamp as KafkaTimestamp}, statistics::Statistics};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_db::{IngestBatch, IngestPort, IngestRow, Ingested, SourceCursor, SourcePosition, SourceStart};
+use rtdb_index::fold_meta::{SourceCursor, SourcePosition};
+use rtdb_tx::external_source::{IngestBatch, IngestPort, IngestRow, Ingested, SourceStart};
 use rtdb_types::{AllocationScope, Anomaly, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -199,7 +200,7 @@ impl SourceDriver {
     }
 }
 #[async_trait::async_trait]
-impl rtdb_db::SourceDriver for SourceDriver {
+impl rtdb_tx::external_source::SourceDriver for SourceDriver {
     /// Reads the partition from `start` until `cancellation` fires, handing each batch to `port`; offsets are never
     /// committed to Kafka, since the cursor the writer folds is where a binding resumes.
     async fn run(self: Box<Self>, start: SourceStart, port: Arc<dyn IngestPort>, cancellation: CancellationToken) -> Result<()> {
@@ -320,7 +321,7 @@ mod tests {
         let cursor = SourceCursor::Partitions(BTreeMap::from([(0, 9)]));
         assert_eq!(resume_offset(Some(&cursor), 0, 4).unwrap(), 9);
         assert_eq!(resume_offset(Some(&cursor), 1, 4).unwrap(), 4);
-        let pg = SourceCursor::Pg(rtdb_db::PgPosition::Stream { lsn: 1 });
+        let pg = SourceCursor::Pg(rtdb_index::fold_meta::PgPosition::Stream { lsn: 1 });
         assert!(resume_offset(Some(&pg), 0, 4).unwrap_err().code.ends_with("invalid-cursor"));
     }
 }

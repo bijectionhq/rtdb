@@ -1,6 +1,6 @@
 use std::{borrow::Cow, sync::Arc};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_db::SourceWrite;
+use rtdb_tx::external_source::SourceWrite;
 use rtdb_types::{ListValue, Result, StructFields, TableRef, Timestamp, Value};
 use super::{ConnectSchema, SchemaKind, SinkRecord, error};
 
