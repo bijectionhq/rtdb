@@ -628,6 +628,18 @@ class ShellTests(unittest.TestCase):
             read, (read.replace("&head", "&other_head"),),
         )
 
+    def test_adapter_erase_stays_under_the_selected_writer_through_the_pass_port(self):
+        for law, original, replacement in (
+            ("the adapter routes erasure under the selected writer lock",
+             "self.serve(async { self.database.lock().await.erase_rows(request).await }).await",
+             "self.database.lock().await.erase_rows(request).await"),
+            ("the writer gives the configured erasure pass its own database",
+             "erasure.erase(self, request).await", "erasure.erase(other, request).await"),
+            ("the configured pass dispatches the same mutable writer to erase_rows",
+             "erase_rows(database, request).await", "erase_rows(other, request).await"),
+        ):
+            self.check_rejected_replacements("adapter-erase", law, original, (replacement,))
+
     def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
         require_role = 'call.lifecycle("rtdb/erase", "This attachment has no erase entry point")?'
         self.check_rejected_replacements(

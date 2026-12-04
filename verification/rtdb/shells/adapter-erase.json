@@ -5,6 +5,7 @@
         "rust/crates/erasure/src/passes/adapter_erase.rs"
       ],
       "require": {
+        "the configured pass dispatches the same mutable writer to erase_rows": "impl\\s+crate::erasure_writer::domain::AdapterErasure\\s+for\\s+OrderedAdapterErasure\\s*\\{\\s*async\\s+fn\\s+erase\\(&self,\\s*database:\\s*&mut\\s+MultiDatabase,\\s*request:\\s*EraseRows\\)\\s*->\\s*Result<ErasedRows>\\s*\\{\\s*erase_rows\\(database,\\s*request\\)\\.await\\s*\\}\\s*\\}",
         "the adapter takes its erase site from the writer it uses": "let site = db\\.erasure\\(\\)\\.erase_site\\(\\);\\s*AdapterErase \\{ db, site \\}\\.erase_rows\\(request\\)\\.await",
         "a recorded retry denies a frame and needs a clear scan from its stored attempt": "async fn never_committed\\(&self, key: &\\[u8\\]\\) -> Result<bool> \\{\\s*if self\\.recorded_frame\\(key\\)\\.await\\?\\.is_some\\(\\) \\{ return Ok\\(false\\); \\}\\s*let Some\\(from\\) = super::erase_progress::attempt\\(self\\.site\\.store\\.as_ref\\(\\), &self\\.site\\.domain, self\\.site\\.database, key\\)\\.await\\?\\s*else \\{ return Ok\\(true\\) \\};\\s*Ok\\(self\\.db\\.erasure\\(\\)\\.committed_since\\(key, from\\)\\.await\\? == Some\\(false\\)\\)",
         "the receipt-missing path checks the retry and records the attempt before transacting": "None => \\{\\s*if !self\\.never_committed\\(&key\\)\\.await\\? \\{[^}]*KEY_EXPIRED[^}]*\\}\\s*self\\.record_attempt\\(&key\\)\\.await\\?;(?s:.*?)self\\.db\\.writes\\(\\)\\.transact\\(&Transact"
@@ -18,6 +19,22 @@
         "the scan budget is 65536 records": "const ATTEMPT_SCAN_RECORDS: u64 = 1 << 16;",
         "the writer cannot clear a retry below its floor or past its scan budget": "let \\(start, floor, head\\) = \\{\\s*let state = self\\.database\\.state\\(\\);\\s*\\(state\\.coordinates\\.lsn\\(from\\)\\?, state\\.log_floor, state\\.head\\)\\s*\\};\\s*if start < floor \\|\\| head\\.0\\.saturating_sub\\(start\\.0\\) > ATTEMPT_SCAN_RECORDS \\{ return Ok\\(None\\); \\}",
         "the scan reads the writer log above the attempt through its captured head": "let mut next = start\\.0\\.saturating_add\\(1\\);\\s*while next <= head\\.0 \\{\\s*let page = match self\\.database\\.db_log\\.read\\(logkeeper_contract::Lsn\\(next\\)\\)\\.await \\{\\s*Ok\\(page\\) => page,\\s*Err\\(rtdb_log::DbLogError::Trimmed \\{ \\.\\. \\}\\) => return Ok\\(None\\),[^;]*;\\s*let mut read = None;\\s*for \\(at, bytes\\) in page\\.records\\.into_iter\\(\\)\\.filter\\(\\|\\(at, _\\)\\| at\\.0 >= next && at\\.0 <= head\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/multi_serving.rs"
+      ],
+      "require": {
+        "the adapter routes erasure under the selected writer lock": "async\\s+fn\\s+erase_rows\\(&self,\\s*request:\\s*rtdb_tx::adapter::EraseRows,\\s*_cancellation:\\s*&CancellationToken\\)\\s*->\\s*Result<rtdb_tx::adapter::ErasedRows>\\s*\\{\\s*self\\.serve\\(async\\s*\\{\\s*self\\.database\\.lock\\(\\)\\.await\\.erase_rows\\(request\\)\\.await\\s*\\}\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "the writer gives the configured erasure pass its own database": "pub\\s+async\\s+fn\\s+erase_rows\\(&mut\\s+self,\\s*request:\\s*rtdb_tx::adapter::EraseRows\\)\\s*->\\s*Result<rtdb_tx::adapter::ErasedRows>\\s*\\{\\s*let\\s+erasure\\s*=\\s*Arc::clone\\(&self\\.options\\.domain_storage\\.options\\(\\)\\.adapter_erasure\\);\\s*erasure\\.erase\\(self,\\s*request\\)\\.await\\s*\\}"
       }
     }
   ]

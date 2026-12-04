@@ -601,7 +601,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Erasure crate source cutover (codex-erasure-crate)
 
-- status: todo (proof lane)
+- status: written
+- claimed: codex-rtdb 2026-12-04T18:33:13+0100
+- proof: The shell and mutation controls mount the extracted passes and use the domain accessors.
+  Adapter erasure retains the same locked writer through the configured port, erase site, retry scan and ordered write.
 - paths: Replace `rust/crates/db/src/domain/{collection,collector,erase_progress,erasure}` with `rust/crates/erasure/src/passes/{collection,collector,erase_progress,erasure}`, including the children of `collection` and `erasure`. Replace `rust/crates/db/src/multi/adapter_erase.rs` with `rust/crates/erasure/src/passes/adapter_erase.rs`. Active shell mounts use these paths.
 - find/replace: Within the moved sources, change `crate::domain::erase_progress::` to `super::erase_progress::` in the adapter. Change writer-side references to `crate::erasure_writer::domain::` or to the writer's root exports. Storage field matches now use `store()`, `units()`, `options()`, `families()`, `domain_name()`, `collection_clock()` and `collection_masking_marks()` on `DomainStorage`. Apply these replacements to any pending proof controls mounted on the moved source before running the affected areas.
 
