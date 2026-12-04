@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use rtdb_store::directory::registers::name::NameRecord;
@@ -24,7 +24,7 @@ use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::{ScopeRef, WriterAdmission};
-use logkeeper_contract::{CheckpointEvidence, Ending, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
+use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
@@ -204,12 +204,6 @@ impl CellLifecycle {
     /// observed version, fencing that orphan.
     async fn seal(&self, db: Db, expected: HeadVersion, next: Next) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.db_log(db);
-        if matches!(next, Next::End(Ending::Lost { .. })) && let Some(limits) = log.limits {
-            // Termination evidence excludes new quorum acknowledgements. A loss can seal without a fence quorum,
-            // so wait one quiet window to expire any lease started before the keepers were terminated.
-            let until = tokio::time::Instant::from_std(self.clock.runtime_now()) + Duration::from_millis(limits.quiet_ms);
-            tokio::time::sleep_until(until).await;
-        }
         for _ in 0..SEAL_ATTEMPTS {
             match log.heads.seal(&log.db, expected, next.clone()).await {
                 Ok(sealed) => return Ok(Ok(sealed)),
@@ -612,6 +606,27 @@ impl CellLifecycle {
     // ---------------------------------------------------------------------------------------------
     // Declared loss
 
+    fn loss_deadline(&self, evidence: &LossEvidence) -> Result<Instant> {
+        check_loss_evidence(evidence)?;
+        // A loss can seal without a fence quorum. Termination excludes new quorum acknowledgements, so one quiet
+        // window from receipt of the evidence outlasts any segment lease started before termination.
+        let quiet_ms = self.own.limits.map_or(0, |limits| limits.quiet_ms);
+        Ok(self.clock.runtime_now() + Duration::from_millis(quiet_ms))
+    }
+
+    async fn wait_for_loss_deadline(&self, deadline: Instant) {
+        if self.clock.runtime_now() < deadline {
+            tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+        }
+    }
+
+    async fn seal_lost_head(
+        &self, db: Db, expected: HeadVersion, evidence: &LossEvidence, continued: Option<Continued>, deadline: Instant,
+    ) -> Result<std::result::Result<Sealed, Refusal>> {
+        self.wait_for_loss_deadline(deadline).await;
+        self.seal(db, expected, decide::lost(evidence, continued)).await
+    }
+
     /// Declared loss of `name`'s database `D`, an operator step (SPEC r4 §3.3, §9 Q11), never automatic:
     /// 1. the evidence that the lost keepers' instances are terminated;
     /// 2. `D′` as a fork of `D` inheriting its newest durable root (`Cold{ForkRoot}` cut `DeclaredLoss`, held from
@@ -637,10 +652,11 @@ impl CellLifecycle {
     /// [`CellLifecycle::declare_lost`] in one call, with a successor it plans: [`CellLifecycle::prepare_loss`], then
     /// [`CellLifecycle::seal_loss`]. Answers the prefix `D` and `D′` share.
     pub async fn declare_lost_surviving(&self, name: &str, evidence: &LossEvidence) -> Result<(Outcome, Option<SurvivingCut>)> {
+        let deadline = self.loss_deadline(evidence)?;
         let planned = Db(uuid::Uuid::new_v4());
-        let (outcome, surviving) = self.prepare_loss(name, evidence, planned).await?;
+        let (outcome, surviving) = self.prepare_loss_at(name, evidence, planned, deadline).await?;
         let Outcome::Created { db: successor } = outcome else { return Ok((outcome, surviving)) };
-        Ok((self.seal_loss(name, evidence, successor).await?, surviving))
+        Ok((self.seal_loss_at(name, evidence, successor, deadline).await?, surviving))
     }
 
     /// Steps 1 and 2 of [`CellLifecycle::declare_lost`] with `successor` as `D′`, deciding nothing: `Created{D′}` and
@@ -650,12 +666,19 @@ impl CellLifecycle {
     /// Repeatable: a `D′` already made is not made again, and a `D` already sealed lost to `D′`, whether or not the
     /// name has moved, answers the same `D′` and prefix.
     pub async fn prepare_loss(&self, name: &str, evidence: &LossEvidence, successor: Db) -> Result<(Outcome, Option<SurvivingCut>)> {
-        check_loss_evidence(evidence)?;
+        let deadline = self.loss_deadline(evidence)?;
+        self.prepare_loss_at(name, evidence, successor, deadline).await
+    }
+
+    async fn prepare_loss_at(
+        &self, name: &str, evidence: &LossEvidence, successor: Db, deadline: Instant,
+    ) -> Result<(Outcome, Option<SurvivingCut>)> {
         let (db, _) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok((outcome, None)),
         };
         if db == successor { return self.prepared(successor).await; }
+        self.wait_for_loss_deadline(deadline).await;
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
@@ -669,7 +692,7 @@ impl CellLifecycle {
         // What survives the lost database is its newest checkpoint, else its birth basis (Logkeeper's ruling 5); a
         // successor continues it from either.
         let Some(durable) = self.storage.durable(db).await? else {
-            return match self.seal(db, current.version, decide::lost(evidence, None)).await? {
+            return match self.seal_lost_head(db, current.version, evidence, None, deadline).await? {
                 Ok(_) => {
                     self.drop_writer(db).await;
                     Ok((Outcome::Gone, None))
@@ -712,12 +735,17 @@ impl CellLifecycle {
     /// that is not parked any more (its `fork` timer ended it) is refused `rtdb.multi/loss-successor-ended`, and the
     /// declaration starts again with another.
     pub async fn seal_loss(&self, name: &str, evidence: &LossEvidence, successor: Db) -> Result<Outcome> {
-        check_loss_evidence(evidence)?;
+        let deadline = self.loss_deadline(evidence)?;
+        self.seal_loss_at(name, evidence, successor, deadline).await
+    }
+
+    async fn seal_loss_at(&self, name: &str, evidence: &LossEvidence, successor: Db, deadline: Instant) -> Result<Outcome> {
         let (db, observed) = match self.bound(name).await? {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
         if db == successor { return Ok(Outcome::Created { db: successor }); }
+        self.wait_for_loss_deadline(deadline).await;
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
@@ -747,7 +775,7 @@ impl CellLifecycle {
             root: durable.root,
             durable: durable.point.checkpoint().cloned(),
         };
-        match self.seal(db, current.version, decide::lost(evidence, Some(continued))).await? {
+        match self.seal_lost_head(db, current.version, evidence, Some(continued), deadline).await? {
             Ok(_) => {}
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
             Err(Refusal::NotLost) => {
@@ -846,52 +874,5 @@ fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_log::Write
             Some(rtdb_log::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
         }
         CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use rtdb_testkit::cell::{FakeStorage, SharedLog, key, registers};
-
-    struct OnePool(PoolLog);
-
-    impl Logs for OnePool {
-        fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn a_declared_loss_waits_out_the_segment_head_lease() {
-        let shared = SharedLog::default();
-        let storage = Arc::new(FakeStorage::default());
-        let pool = Pool::new("p");
-        let writer = shared.as_writer(key(1)).pool_log(&pool, &storage);
-        let mut operator = shared.as_writer(key(2)).pool_log(&pool, &storage);
-        operator.limits = Some(rtdb_log::LogLimits {
-            quiet_ms: 100, quota_bytes: 4096, max_record_bytes: 1024, db_log: rtdb_log::LogId(1),
-        });
-        let options = Options {
-            cell: Cell::new("c"), pool, node: NodeId::new("operator"), me: key(2), timing: Timing::default(),
-        };
-        let lifecycle = CellLifecycle::new(registers(), Arc::new(OnePool(operator)), storage, options, &rtdb_testkit::TestHostClock).unwrap();
-        let db = Db(uuid::Uuid::new_v4());
-        let log = writer.database(db.0);
-        let cold = log.heads.create(&log.db, bytes::Bytes::from_static(b"empty")).await.unwrap();
-        let hot = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap();
-        let segment = hot.head().value.segment().unwrap();
-        shared.lose_quorum(segment.id);
-        let next = Next::End(Ending::Lost {
-            evidence: logkeeper_contract::LossEvidence {
-                keepers: segment.genesis.members[..2].iter().map(|member| member.keeper).collect(),
-                statement: bytes::Bytes::from_static(b"keeper instances terminated"),
-            },
-            durable: None,
-            successor: None,
-        });
-        let mut seal = std::pin::pin!(lifecycle.seal(db, hot.head().version, next));
-        assert!(tokio::time::timeout(Duration::from_millis(99), &mut seal).await.is_err());
-        assert_eq!(log.head().await.unwrap().version, hot.head().version);
-        let settled = seal.await.unwrap().unwrap();
-        assert!(matches!(settled.head().value, Head::End { .. }));
     }
 }

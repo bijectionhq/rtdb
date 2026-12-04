@@ -600,6 +600,7 @@ No prover runs until the final pass: a written task names its checker command in
   Prove delivery revalidates the scope and checks the current head remotely once the lease cannot exclude a fence.
   Prove the bound from an intersecting acknowledgement and fence quorum, keeper receipt time, local send time, clock rate and timer precision.
   Cover a delayed acknowledgement, a voluntary fence, a roll that preserves its epoch, and a declared loss that seals without a fence quorum.
+  For a declared loss, prove that a deadline one quiet window after receipt of confirmed termination evidence outlasts the old segment's lease, that the request waits for the deadline before taking the database's turn, and that both parts of a one-call declaration use that deadline.
 - suspension obligation: A scoped read admitted before the `Suspending` CAS is refused when its delivery revalidation observes that CAS, even if its segment lease is still valid.
   Prove a seat's suspension admission cannot substitute for the register while the CAS can land independently of the seat.
 - source correspondence: In P35's serving obligation, find “Revalidate each scoped read batch, changes page and head confirmation before sending data or evidence.” and replace it with “Revalidate each scoped read batch, changes page and head confirmation before sending data or evidence. Read the suspension register at every scope check. Compare the epoch against the writer seat only under an unexpired lease on the same segment with no observed fence or head movement, otherwise read Logkeeper's current head.”
@@ -608,7 +609,7 @@ No prover runs until the final pass: a written task names its checker command in
   In `test_roll_marks_unknown_fenced_and_equivocated_results_for_admission`, replace `Refusal::Fenced | Refusal::Equivocated { .. }` in `observed` with `Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. }`.
   In `test_roll_checks_the_fence_signal_after_draining`, replace `if stand.fence_seen.load(Ordering::Acquire) {` with `if stand.fence_seen() {`.
   In `test_a_lost_roll_cannot_keep_rolling_in_place`, replace `stand.fence_seen.store(true, Ordering::Release);` with `self.observed(Err(failed.error))` and use `Err(failed.error)` as the replacement mutation for that signal.
-- maps-to: `allium/rtdb-multi.allium` `NoCommitAfterASuspensionReceipt`, `rust/crates/log/src/seat_writer.rs` (`append_on`, `has_head_lease`, `observe_head`, `roll`, `withdraw`), `rust/crates/writer/src/multi/suspension.rs` (`require_scope`), `rust/crates/cell/src/lifecycle.rs` (`seal`).
+- maps-to: `allium/rtdb-multi.allium` `NoCommitAfterASuspensionReceipt`, `rust/crates/log/src/seat_writer.rs` (`append_on`, `has_head_lease`, `observe_head`, `roll`, `withdraw`), `rust/crates/writer/src/multi/suspension.rs` (`require_scope`), `rust/crates/cell/src/lifecycle.rs` (`loss_deadline`, `prepare_loss_at`, `seal_loss_at`, `seal_lost_head`).
 
 ## Catalog retirement fixtures after the table-drop cutover
 

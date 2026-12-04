@@ -1530,7 +1530,9 @@ rule NoCommitAfterASuspensionReceipt {
     -- The lease lasts strictly less than `q - ceil(2*d*q) - 1 ms`, rounding the drift margin up to a millisecond and allowing for the keepers' whole-millisecond timers.
     -- A voluntary fence invalidates the local check before it is sent, and a roll keeps the epoch but needs a new acknowledgement on the new segment.
     -- Once the lease expires or a fence or foreign head is seen, the scope check reads the current head from Logkeeper.
-    -- A declared loss, which can seal without a fence quorum, waits a quiet window after receiving termination evidence so any lease backed by the lost quorum has expired.
+    -- Each loss request sets a deadline one quiet window after receipt of confirmed termination evidence on the node's monotonic clock.
+    -- The request waits until that deadline before taking the database's turn, and its loss seal checks the same deadline before replacing the head.
+    -- Termination excludes new quorum acknowledgements, so any lease backed by the lost quorum has expired by the deadline even when the loss seals without a fence quorum.
     -- The database continues to serve its own reads, changes, holds, head confirmations and suspension reads.
     -- Writer handoff, the successor's handoff seal and a terminal seal order refuse `Suspended`.
     -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and with a custody group's revocation it is the only commit that moves the head past the fence cut.

@@ -1357,3 +1357,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Rebind the temporal proof sources under fold: run `python3 verification/rtdb/check_verus_bindings.py && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py temporal temporal_admission && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/link/run.py --area temporal`.
 
 - Post-move proof binding audit and the feed poll closure: run `python3 verification/rtdb/check_verus_bindings.py && python3 verification/rtdb/shell_gate.py change-feed && (cd verification/rtdb && python3 -m unittest shell_gate.ShellTests.test_feed_rejects_a_page_from_another_head)`.
+
+- `fix(cell): wait out declared losses before taking the database turn` (loss-wait): built: no. Run `cargo test --locked -p rtdb-cell --test declared_loss`; this target now also contains `a_declared_loss_waits_out_the_segment_head_lease`.
