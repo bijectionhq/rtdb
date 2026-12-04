@@ -257,7 +257,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | dev | `rtdb-writer` | `rtdb-search` | `cut-wiring` | Remove the unused search dependency left by the move of erasure tests. |
 | normal | `rtdb-conformance` | `rtdb-testkit` | `cut-wiring` | Move fixture reuse behind a dev-dependency. |
 | normal | `rtdb-edge` | `rtdb-store` | `cut-wiring` | Resolve routes and membership through the cell port. |
-| normal | `rtdb-flight-sql` | `rtdb-expr` | `cut-wiring` | Move scalar evaluation and normalization behind the request port. |
 | normal | `rtdb-flight-sql` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts index and catalog access behind the cell-issued handle. |
 | normal | `rtdb-flight-sql` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts custody and delivery behind the cell-issued handle. |
 | normal | `rtdb-flight-sql` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |

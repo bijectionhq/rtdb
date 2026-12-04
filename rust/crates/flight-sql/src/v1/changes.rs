@@ -1237,14 +1237,9 @@ async fn change_page(
                             )
                         });
                         for row in 0..batch.num_rows() {
-                            let value = rtdb_columnar::read_value(
-                                time_field,
-                                batch.column(time_index).as_ref(),
-                                row,
-                            )
-                            .map_err(error::anomaly)?;
-                            let time = rtdb_expr::timestamp_micros(&value, &context.timezone)
-                                .map_err(error::anomaly)?;
+                            let time = rtdb_session::history_event_time(
+                                time_field, batch.column(time_index).as_ref(), row, &context.timezone,
+                            ).map_err(error::anomaly)?;
                             if last_time != Some(time) {
                                 reader_groups += 1;
                                 last_time = Some(time);

@@ -200,7 +200,7 @@ impl Ticket {
                 }.map(Bytes::from);
                 let Some(Value::Object(mut basis)) = object.remove("basis") else { return Err(invalid_ticket()); };
                 let current_time = Instant::parse_iso(&take_string(&mut basis, "currentTime")?).map_err(|_| invalid_ticket())?;
-                let timezone = rtdb_expr::normalize_timezone(&take_string(&mut basis, "defaultTz")?).map_err(|_| invalid_ticket())?;
+                let timezone = rtdb_types::ZoneId::parse(&take_string(&mut basis, "defaultTz")?).map_err(|_| invalid_ticket())?.to_string();
                 let snapshot_token = take_string(&mut basis, "snapshotToken")?;
                 let snapshot_time = match basis.remove("snapshotTime") {
                     Some(Value::Null) => None,

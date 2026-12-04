@@ -5306,7 +5306,6 @@ dependencies = [
  "rtdb-adapter-server",
  "rtdb-cell",
  "rtdb-columnar",
- "rtdb-expr",
  "rtdb-flight-sql",
  "rtdb-fold",
  "rtdb-format",

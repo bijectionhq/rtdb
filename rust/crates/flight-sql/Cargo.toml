@@ -24,7 +24,6 @@ rtdb-format.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
 rtdb-query-functions.workspace = true
-rtdb-expr.workspace = true
 rtdb-sql.workspace = true
 rtdb-keys.workspace = true
 rtdb-tx.workspace = true

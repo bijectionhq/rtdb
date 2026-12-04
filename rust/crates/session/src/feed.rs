@@ -14,6 +14,22 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+/// Decodes the event time projected by a SQL history read.
+pub fn history_event_time(
+    field: &arrow_schema::Field, column: &dyn arrow_array::Array, row: usize, timezone: &str,
+) -> Result<Timestamp> {
+    let value = rtdb_columnar::read_value(field, column, row)?;
+    rtdb_expr::timestamp_micros(&value, timezone)
+}
+
+#[cfg(test)]
+#[test]
+fn history_event_time_uses_the_projected_timestamp() {
+    let batch = arrow_array::TimestampMicrosecondArray::from(vec![Some(-2), Some(7)]).with_timezone("UTC");
+    let field = arrow_schema::Field::new("time", arrow_array::Array::data_type(&batch).clone(), false);
+    assert_eq!(history_event_time(&field, &batch, 1, "UTC").unwrap(), Timestamp(7));
+}
+
 pub type CustodyContributors = BTreeSet<(CustodyGroupId, [u8; 32])>;
 
 pub struct WorkloadReadCut {

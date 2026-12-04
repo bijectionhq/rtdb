@@ -1422,3 +1422,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(ordered-index): stage packs through the artefact port` (query-rest): built: no. Run `cargo test --locked -p rtdb-ordered-index a_written_pack_serves_its_pages_and_manifest_by_generation` and `cargo test --locked -p rtdb-ordered-index a_checkpoint_published_in_a_pack_reopens_its_revisions_and_page_reads`.
 
 - `refactor(cell): own applied progress and witnessed log operations` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib mirror_evidence_rejects_a_regressed_head`, `cargo test --locked -p rtdb-session --lib inflight`, and `cargo test --locked -p rtdb-flight-sql --lib timed_append`.
+
+- `refactor(flight-sql): use session and value time operations` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib history_event_time` and `cargo test --locked -p rtdb-flight-sql --lib ticket`.
