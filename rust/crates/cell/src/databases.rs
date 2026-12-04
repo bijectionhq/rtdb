@@ -3,7 +3,7 @@
 //! storage entry points (`rtdb_db::DomainStorage`, which the process opens
 //! with `rtdb_server::multi::domain_storage`), which own objects, keys, install
 //! and disposal. A writer's seat comes from its own CAS on the head register
-//! (`MultiDatabase::open_writer(Won)`), never from a keeper grant.
+//! (`SeatLifecycle::open_writer(Won)`), never from a keeper grant.
 
 use std::sync::Arc;
 
@@ -20,7 +20,7 @@ use crate::peer::LineageDbId;
 /// What the node needs from storage to build and dispose of databases.
 #[async_trait::async_trait]
 pub trait WriterDatabases: Send + Sync {
-    /// A database over `db_id`'s storage, not yet seated: `MultiDatabase::open_writer` seats it on a head this node won.
+    /// A database over `db_id`'s storage, not yet seated: `SeatLifecycle::open_writer` seats it on a head this node won.
     async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase>;

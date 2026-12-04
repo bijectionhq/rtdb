@@ -8,7 +8,7 @@ use crate::decide::{self, Outcome};
 use super::CellLifecycle;
 
 impl CellLifecycle {
-    /// Planned move, the old writer's half: storage's `MultiDatabase::fence_for_move` stops and drains, fences this
+    /// Planned move, the old writer's half: storage's `SeatLifecycle::fence_for_move` stops and drains, fences this
     /// writer's own segment (the writer may fence it at any time, S1) and withdraws; then the writer closes. The head
     /// stays `Hot{me}` over a fenced segment. A seal installs only the sealer's own key (`Next::Hot{writer}` must be
     /// the caller's), so `to` performs the CAS itself: the caller sends it the `Takeover` peer request, and `to` seals
@@ -39,7 +39,7 @@ impl CellLifecycle {
         Ok(Outcome::Redirect { writer: to })
     }
 
-    /// An adapter handoff, the successor's half (storage's `MultiDatabase::adapter_handoff` is the old writer's): the
+    /// An adapter handoff, the successor's half (storage's `SeatLifecycle::adapter_handoff` is the old writer's): the
     /// old writer replied `last_writer` and epoch `handed + 1`, then withdrew; this node takes that epoch by sealing
     /// `Hot{me}` with `handed` as the expected version, so no other seal lands between the handoff and this one.
     ///

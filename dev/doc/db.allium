@@ -3543,7 +3543,7 @@ rule WriterOpensOnWonHead {
     -- A writer opening on a `Reroot` basis refuses `rtdb/reroot-root` unless `prev` names the root object at `prev`'s `through` by its digest, and `rtdb/reroot-leaves` unless its leaves are the one leaf of the `Restored` record the new root's fold carries at its `through`.
     -- A fork child's first writer appends `Forked` as the log record right after its `log_through`, at the application position right after the root it inherits.
     -- The writer's entries carry as their epoch the head version its own CAS installed, since head versions only grow; a roll in place keeps it.
-    -- See: db/src/multi/seat.rs (MultiDatabase::open_writer)
+    -- See: db/src/multi/seat.rs (SeatLifecycle::open_writer)
     when: WriterInstalled(database, head, root, tail)
 
     requires: head.names_segment_at_version
@@ -3601,9 +3601,9 @@ rule FreshRead {
 
 rule WriterCoversRolledSegments {
     -- The log rolls a writer's segment `ROLL_LEAD` before `D_SEG`, or near `MAX_SEGMENT_RECORDS` records, whichever comes first, or once a member is lost (`Writer::needs_reseal`), and the writer rolls onto a fresh segment, handing over its old segment's newest checkpoint.
-    -- The writer tick's roll and a keeper-loss roll are rolls in place (`MultiDatabase::roll`): the writer is still the writer, so it keeps its seat and every append in flight.
+    -- The writer tick's roll and a keeper-loss roll are rolls in place (`SeatLifecycle::roll`): the writer is still the writer, so it keeps its seat and every append in flight.
     -- A roll is in place only while its segment is unfenced: no call on it was answered `Fenced` or left `Unknown`, and the keepers answer it unfenced (`SeatWriter::unfenced`).
-    -- A fenced reseal never rolls in place: another writer may hold authority, so the writer tears down and seals onward through the fenced path (`MultiDatabase::withdraw`, `Withdrawn::reseal`, a fresh `open_writer`).
+    -- A fenced reseal never rolls in place: another writer may hold authority, so the writer tears down and seals onward through the fenced path (`SeatLifecycle::withdraw`, `Withdrawn::reseal`, a fresh `open_writer`).
     -- An append whose outcome Logkeeper could not settle (`WriteError::Unknown`, which includes a member answering `Fenced` after the batch was sent while another may hold it) is never read as not applied: the writer reseals by teardown, and the recovered end decides whether the batch landed.
     -- Only a definite refusal (`WriteError::Definite`) says nothing of the batch was appended.
     -- The lead is a writer tick and a margin, so the log does not refuse a writer's appends `Expired` at `D_SEG` in the steady state.

@@ -19,7 +19,7 @@ use rtdb_log::DatabaseLog;
 use uuid::Uuid;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use super::{MultiDatabase, QuorumHead, seat::{checked_head, log_anomaly}};
+use super::{QuorumHead, seat::{SeatLifecycle, SeatStatus, checked_head, log_anomaly}};
 
 /// Where a fresh read answers.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -150,20 +150,17 @@ impl WeakFreshProbe {
     pub fn upgrade(&self) -> Option<FreshProbe> { self.0.upgrade().map(FreshProbe) }
 }
 
-impl MultiDatabase {
+impl SeatLifecycle<'_> {
     /// Has this database's fresh reads, and its exact mirror's probe, share `probe`'s rounds. A writer that opens
     /// without one takes a probe of its own over its won log.
     pub fn read_fresh(&mut self, probe: FreshProbe) {
-        self.fresh = Some(probe);
+        self.database.seat_state.fresh = Some(probe);
     }
-
-    /// The probe this database's fresh reads go through, once it has one.
-    pub fn fresh_probe(&self) -> Option<FreshProbe> { self.fresh.clone() }
 
     /// Makes this database's state cover every commit up to now, or refuses: what a linearizable read and a lookup
     /// that must see every commit wait on. It never guesses; a database with no probe refuses.
     pub(super) async fn confirm_fresh_read(&mut self) -> Result<Lsn> {
-        let Some(probe) = self.fresh.clone() else { return Err(unprobed()) };
+        let Some(probe) = self.database.seat_state.fresh.clone() else { return Err(unprobed()) };
         let cut = probe.cut().await?;
         self.confirm_cut(cut).await
     }
@@ -174,37 +171,42 @@ impl MultiDatabase {
     ///   head moved past it: it withdraws.
     /// - **A reader** catches up to a `Hot` cut, and answers a `Cold` one only at the root it opened.
     pub(super) async fn confirm_cut(&mut self, cut: FreshCut) -> Result<Lsn> {
-        if self.writer.is_some() {
+        if self.database.writer.is_some() {
             // A roll of this seat installs its fresh segment before it publishes it, so a cut of another segment waits for
             // the roll in flight before it reads as the head moving past this writer.
-            let own = match (self.db_log.seat(), &cut) {
+            let own = match (self.database.db_log.seat(), &cut) {
                 (Some(seat), FreshCut::Hot { segment, .. }) if *segment != seat.segment().id => Some(seat.writer.settled().await.segment.id),
                 (seat, _) => seat.map(|seat| seat.segment().id),
             };
             match cut {
                 FreshCut::Hot { segment, target, .. } if Some(segment) == own => {
-                    if self.state().head < target {
+                    if self.database.state().head < target {
                         return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/fresh-uncommitted",
                             "The writer's own segment has not committed what it accepted"));
                     }
                 }
                 _ => {
-                    self.writer_epoch = None;
-                    self.withdraw_writer();
+                    self.database.seat_state.epoch = None;
+                    self.database.withdraw_writer();
                     return Err(super::no_writer());
                 }
             }
         } else {
             match cut {
-                FreshCut::Hot { target, .. } => self.catch_up(target).await?,
-                FreshCut::Cold { through, .. } if self.committed.as_ref().is_some_and(|state| state.head == through) => {}
+                FreshCut::Hot { target, .. } => self.database.catch_up(target).await?,
+                FreshCut::Cold { through, .. } if self.database.committed.as_ref().is_some_and(|state| state.head == through) => {}
                 FreshCut::Cold { .. } => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/parked",
                     "The database is parked at a root this database has not opened")),
             }
         }
-        self.erasure_work().refresh_ledgers().await?;
+        self.database.erasure_work().refresh_ledgers().await?;
         Ok(cut.position())
     }
+}
+
+impl SeatStatus<'_> {
+    /// The probe this database's fresh reads go through, once it has one.
+    pub fn fresh_probe(&self) -> Option<FreshProbe> { self.database.seat_state.fresh.clone() }
 }
 
 pub(super) fn unprobed() -> Anomaly {

@@ -139,7 +139,7 @@ impl Fixture {
             log.inject(*call, error.clone());
         }
         let multi = self.cell.logs().writer_on(self.database, node, log.clone()).await?;
-        let db_writer = Writer { placement, epoch: multi.head_version().context("an opened writer seals a head version")?.0 };
+        let db_writer = Writer { placement, epoch: multi.seat_status().head_version().context("an opened writer seals a head version")?.0 };
         let multi = Arc::new(
             MultiServing::new(multi, Arc::clone(&self.cell.memory))
                 .with_writer_gate(),

@@ -82,7 +82,7 @@ fn woken(log: &DatabaseLog, writer: Box<dyn Writer>, version: HeadVersion, cold:
 async fn wake(cell: &Cell, handle: &DatabaseLog, cold: Versioned<Head>) -> MultiDatabase {
     let (won, writer) = seal_hot(handle, cold.version).await;
     let mut database = cell.storage.writer_database(handle.database()).await.unwrap();
-    database.open_writer(woken(handle, writer, won.version, &cold.value)).await.unwrap();
+    database.seat_lifecycle().open_writer(woken(handle, writer, won.version, &cold.value)).await.unwrap();
     database
 }
 
@@ -101,7 +101,7 @@ impl Opened {
 
 /// Withdraws `writer` and reseals its segment onto fresh members through its capability.
 async fn reseal(cell: &Cell, writer: &mut MultiDatabase) -> Won {
-    let withdrawn = writer.withdraw().await.expect("a seated writer hands back its capability");
+    let withdrawn = writer.seat_lifecycle().withdraw().await.expect("a seated writer hands back its capability");
     withdrawn.reseal(cell.store.as_ref()).await.unwrap_or_else(|refused| panic!("the reseal is refused: {:?}", refused.anomaly))
 }
 
@@ -121,7 +121,7 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
         root: ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap(), tail: Vec::new(),
     };
     let mut database = writer_database(&cell).await;
-    assert_eq!(database.open_writer(stale).await.unwrap_err().code, "rtdb/no-writer",
+    assert_eq!(database.seat_lifecycle().open_writer(stale).await.unwrap_err().code, "rtdb/no-writer",
         "a version the head has moved past is not this writer's CAS");
 
     // The refused open consumed that capability; the node's next seal over its own segment installs another.
@@ -130,7 +130,7 @@ async fn a_writer_appends_nothing_until_the_head_names_its_segment() {
     assert_eq!(won.tail, vec![segment], "the refused writer's segment is the tail above the birth root");
     let own = won.segment().clone();
     let mut database = writer_database(&cell).await;
-    database.open_writer(won).await.unwrap();
+    database.seat_lifecycle().open_writer(won).await.unwrap();
     let receipt = database.transact(&put(1, 1, "awake")).await.unwrap();
     let query = handle.reads.query(&own).await.unwrap();
     assert!(query.commit.0 >= receipt.basis.position(), "the write is in the writer's own segment");
@@ -147,7 +147,7 @@ async fn adopt_window(log: &Mem, handle: &DatabaseLog, writer: &MultiDatabase, m
     let at = Lsn(handle.reads.query(&segment).await.unwrap().target.0 + 1);
     use crate::log_entry::RecordLog;
     let mut entry = crate::log_entry::Entry {
-        epoch: Epoch(writer.head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
+        epoch: Epoch(writer.seat_status().head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
     };
     log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None).unwrap());
 }
@@ -160,8 +160,8 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
     let mut writer = wake(&cell, &handle, cold).await;
     let last = writer.transact(&put(1, 1, "parked")).await.unwrap();
 
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     let Head::Cold { root, through, chain, basis: RootBasis::Checkpoint(_), last_masking } = &sealed.value else {
         panic!("a park records the checkpoint it sealed at")
     };
@@ -189,8 +189,8 @@ async fn park_after_a_roll(after: bool) {
     if after {
         last = second.transact(&put(2, 2, "on S2")).await.unwrap();
     }
-    let parked = second.park_cold().await.unwrap();
-    let sealed = second.seal_parked(parked).await.unwrap();
+    let parked = second.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = second.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(!log.holds_key(s1.id), "the park dropped S1's K_S before sealing Cold");
     assert_eq!(handle.reads.read(&s1, Lsn(1), 1).await, Err(Refusal::Punctured));
 
@@ -219,15 +219,15 @@ async fn a_segment_a_crash_left_undropped_after_the_cold_seal_drops_once_the_dat
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "before the park")).await.unwrap();
     let parked_on = segment(&handle).await;
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
 
     let mut woken = wake(&cell, &handle, sealed).await;
     assert_eq!(woken.db_log.seat().unwrap().stand().tail, vec![parked_on.clone()], "the woken writer reaches the sealed segment");
-    let resealed = woken.park_cold().await.unwrap();
+    let resealed = woken.seat_lifecycle().park_cold().await.unwrap();
     assert!(!log.holds_key(parked_on.id), "the next park drops it before sealing");
-    woken.seal_parked(resealed).await.unwrap();
+    woken.seat_lifecycle().seal_parked(resealed).await.unwrap();
 }
 
 #[tokio::test]
@@ -238,16 +238,16 @@ async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
     let mut writer = wake(&cell, &handle, cold).await;
     let applied = writer.transact(&put(1, 1, "preserved")).await.unwrap();
 
-    let first = writer.park_cold().await.unwrap();
+    let first = writer.seat_lifecycle().park_cold().await.unwrap();
     let through = first.root.through;
-    let cold = writer.seal_parked(first).await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(first).await.unwrap();
     let original = crate::multi::roots::object_at(cell.store.as_ref(), DATABASE, through).await.unwrap();
 
     let mut writer = wake(&cell, &handle, cold).await;
     assert_eq!(writer.head().cut().basis, applied.basis, "the first wake preserves the data cut");
-    let next = writer.park_cold().await.unwrap();
+    let next = writer.seat_lifecycle().park_cold().await.unwrap();
     assert!(next.root.through > through);
-    let cold = writer.seal_parked(next).await.unwrap();
+    let cold = writer.seat_lifecycle().seal_parked(next).await.unwrap();
     let same_root = crate::multi::roots::object_at(cell.store.as_ref(), DATABASE, through).await.unwrap();
     assert_eq!(same_root, original);
 
@@ -265,7 +265,7 @@ async fn a_record_a_keeper_accepted_past_the_parked_root_refuses_the_park_as_tai
     writer.flush().await.unwrap();
     adopt_window(&log, &handle, &writer, 3_600_000_000).await;
 
-    assert_eq!(writer.park_cold().await.unwrap_err().code, "rtdb/park-tail-moving",
+    assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap_err().code, "rtdb/park-tail-moving",
         "the fence recovered an end past the root the park cut, which the fenced writer cannot fold");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
@@ -291,10 +291,10 @@ async fn a_seal_whose_fence_recovers_a_record_past_the_parked_root_refuses_as_ta
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     adopt_window(&log, &handle, &writer, 7_200_000_000).await;
 
-    assert_eq!(writer.seal_parked(parked).await.unwrap_err().code, "rtdb/park-tail-moving");
+    assert_eq!(writer.seat_lifecycle().seal_parked(parked).await.unwrap_err().code, "rtdb/park-tail-moving");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -306,7 +306,7 @@ async fn a_park_whose_fence_certificate_is_short_of_a_quorum_is_refused() {
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
     log.short_fence(segment(&handle).await.id, 1);
-    assert_eq!(writer.park_cold().await.unwrap_err().code, "rtdb/fence-certificate");
+    assert_eq!(writer.seat_lifecycle().park_cold().await.unwrap_err().code, "rtdb/fence-certificate");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -317,8 +317,8 @@ async fn a_park_sealed_on_a_chain_other_than_the_recovered_one_is_refused() {
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "before")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    assert_eq!(writer.seal_parked(ColdParked { chain: [9; 32], ..parked }).await.unwrap_err().code, "rtdb/chain-mismatch");
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    assert_eq!(writer.seat_lifecycle().seal_parked(ColdParked { chain: [9; 32], ..parked }).await.unwrap_err().code, "rtdb/chain-mismatch");
     assert!(matches!(handle.head().await.unwrap().value, Head::Hot { .. }), "nothing was sealed");
 }
 
@@ -332,9 +332,9 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     writer.flush().await.unwrap();
     let c = writer.head().cut().system_time;
     writer.transact(&put(2, 2, "undone")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let parked_on = segment(&handle).await;
-    let parked_head = writer.seal_parked(parked.clone()).await.unwrap();
+    let parked_head = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     let parked_root = ColdImage::of_cold_head(&parked_head.value).unwrap().root;
     assert!(log.holds_key(parked_on.id), "the parker crashed before its drop");
 
@@ -372,8 +372,8 @@ async fn a_root_with_no_batch_at_or_below_its_cut_reads_no_recorded_time() {
     let log = Mem::new();
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
-    let parked = writer.park_cold().await.unwrap();
-    let through = writer.seal_parked(parked).await.unwrap().value.recorded().0;
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let through = writer.seat_lifecycle().seal_parked(parked).await.unwrap().value.recorded().0;
     assert!(through > 0, "the wake and the park logged records that are no batches");
 
     let mut reader = cell.storage.reader_database(DATABASE).await.unwrap();
@@ -419,8 +419,8 @@ async fn a_re_root_naming_another_previous_root_is_refused_at_adopt_and_one_nami
     writer.flush().await.unwrap();
     let c = writer.head().cut().system_time;
     writer.transact(&put(2, 2, "undone")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     let (sealed, _) = cell.storage.reader_database(DATABASE).await.unwrap().forks().restore_cold(&handle, c).await.unwrap();
     let Head::Cold { root, through, last_masking, basis: RootBasis::Reroot { prev, leaves }, .. } = sealed.value.clone() else {
         panic!("a cold restore re-roots the parked root")
@@ -441,7 +441,7 @@ async fn a_re_root_naming_another_previous_root_is_refused_at_adopt_and_one_nami
         .await.unwrap();
     let (won, writer) = seal_hot(&other, adopted.version).await;
     let mut database = writer_database(&cell).await;
-    let refused = database.open_writer(woken(&other, writer, won.version, &adopted.value)).await.unwrap_err();
+    let refused = database.seat_lifecycle().open_writer(woken(&other, writer, won.version, &adopted.value)).await.unwrap_err();
     assert_eq!(refused.code, crate::multi::seat::REROOT_LEAVES);
 }
 
@@ -452,8 +452,8 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "inherited")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
     let (forked, born) = fork_parked(&cell, &handle, DATABASE, CHILD).await;
     assert_eq!(forked.through, parked.root.through, "the child's log continues from the parent's root");
@@ -476,7 +476,7 @@ async fn a_fork_of_a_parked_database_is_adopted_on_a_fork_root_basis_naming_the_
 
     let (won, writer) = seal_hot(&child, born.version).await;
     let mut woken = cell.storage.writer_database(CHILD).await.unwrap();
-    woken.open_writer(Won { log: child, writer, version: won.version, root: forked, tail: Vec::new() }).await.unwrap();
+    woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: forked, tail: Vec::new() }).await.unwrap();
     assert_eq!(super::visible_docs(&woken).await, 1);
     assert_eq!(woken.state().forked.map(|(_, pin)| pin.at), Some(parked.root.through.0),
         "the child's first record, right after the parent's root, pins it");
@@ -489,8 +489,8 @@ async fn a_fork_child_whose_basis_names_another_parent_root_than_its_fork_root_i
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "inherited")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
     let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
         .forks().fork_cold(CHILD, ForkFrom::Head, crate::DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -519,8 +519,8 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "the chain's first row")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let mut sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let mut sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
     let mut parent = DATABASE;
     for depth in 1..=rtdb_index::fold_meta::MAX_FORK_DEPTH {
@@ -530,9 +530,9 @@ async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth
         assert_eq!(fork_parent(&born.value).0.db, parent_ref(parent), "each child's basis names its own parent");
         let mut woken = wake_db(&cell, &handle, child).await;
         assert_eq!(depth_of(&woken), depth, "the fold opened from the ForkRoot carries its depth");
-        let parked = woken.park_cold().await.unwrap();
+        let parked = woken.seat_lifecycle().park_cold().await.unwrap();
         assert_eq!(parked.root.depth, depth, "the child's own root copies the depth forward");
-        sealed = woken.seal_parked(parked.clone()).await.unwrap();
+        sealed = woken.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
         assert_eq!(crate::newest_root(cell.store.as_ref(), child).await.unwrap().map(|root| root.depth), Some(depth));
         parent = child;
     }
@@ -551,7 +551,7 @@ async fn fail_over(cell: &Cell, log: &Mem, next: KeyDigest) -> (MultiDatabase, O
     let won = Won::failover(handle, writer, cell.store.as_ref(), won).await.unwrap();
     let opened = Opened::of(&won);
     let mut database = writer_database(cell).await;
-    database.open_writer(won).await.unwrap();
+    database.seat_lifecycle().open_writer(won).await.unwrap();
     (database, opened)
 }
 
@@ -595,15 +595,15 @@ async fn a_write_acknowledged_after_the_last_flush_survives_a_planned_move() {
 
     // The writer hands its database to another node: it fences its segment, and the next writer seals at once.
     let next = log.log(&cell, [2; 32], DATABASE);
-    let version = first.head_version().unwrap();
+    let version = first.seat_status().head_version().unwrap();
     let committed = handle.reads.query(&segment(&handle).await).await.unwrap().commit;
-    assert_eq!(first.fence_for_move().await.unwrap(), committed);
+    assert_eq!(first.seat_lifecycle().fence_for_move().await.unwrap(), committed);
     assert!(first.transact(&put(3, 3, "after the move")).await.is_err(), "the old writer has withdrawn");
     let (moved, writer) = seal_hot(&next, version).await;
     let won = Won::failover(next, writer, cell.store.as_ref(), moved).await.unwrap();
     assert_eq!(won.tail.len(), 1, "the old writer's last segment is the tail above its root");
     let mut second = writer_database(&cell).await;
-    second.open_writer(won).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
 
     assert_eq!(second.head().cut().basis, acknowledged.basis);
     assert_eq!(super::visible_docs(&second).await, 2);
@@ -616,8 +616,8 @@ async fn a_loss_successor_carries_its_marker_and_a_loss_link_that_outlives_its_b
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "before the loss")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     assert_eq!(cell.storage.newest_root(DATABASE).await.unwrap().map(|image| image.root),
         ColdImage::of_cold_head(&sealed.value).map(|image| image.root));
     let mut awake = wake(&cell, &handle, sealed).await;
@@ -666,14 +666,14 @@ async fn a_writer_whose_member_is_lost_reseals_onto_fresh_members_with_every_wri
     let (handle, cold) = born(&cell, &log).await;
     let mut first = wake(&cell, &handle, cold).await;
     let acknowledged = first.transact(&put(1, 1, "before the reseal")).await.unwrap();
-    assert!(!first.needs_reseal());
+    assert!(!first.seat_status().needs_reseal());
     log.lose_member(segment(&handle).await.id);
-    assert!(first.needs_reseal());
+    assert!(first.seat_status().needs_reseal());
 
     let won = reseal(&cell, &mut first).await;
     assert_eq!(won.tail.len(), 1, "the degraded segment is the tail above the empty root");
     let mut second = writer_database(&cell).await;
-    second.open_writer(won).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(second.head().cut().basis, acknowledged.basis);
     second.transact(&put(2, 2, "after the reseal")).await.unwrap();
 }
@@ -688,13 +688,13 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     let degraded = segment(&handle).await;
     let seat = Arc::clone(&writer.db_log.seat().unwrap().writer);
     log.lose_member(degraded.id);
-    assert!(writer.needs_reseal());
+    assert!(writer.seat_status().needs_reseal());
 
-    assert!(matches!(writer.roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
     assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
     assert_ne!(segment(&handle).await.id, degraded.id, "onto a fresh segment");
     assert_eq!(writer.db_log.seat().unwrap().stand().tail.last(), Some(&degraded), "the degraded segment joins the tail");
-    assert!(!writer.needs_reseal());
+    assert!(!writer.seat_status().needs_reseal());
     writer.transact(&put(2, 2, "after the roll")).await.unwrap();
     assert_eq!(super::visible_docs(&writer).await, 2);
 }
@@ -708,9 +708,9 @@ async fn a_fenced_writer_never_rolls_in_place() {
     writer.transact(&put(1, 1, "before the fence")).await.unwrap();
     let fenced = segment(&handle).await;
     handle.maintenance.fence(&fenced).await.expect("a fence of the writer's segment");
-    assert!(writer.needs_reseal());
+    assert!(writer.seat_status().needs_reseal());
 
-    assert_eq!(writer.roll().await.unwrap(), crate::multi::Roll::Fenced, "it seals onward by teardown");
+    assert_eq!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::Fenced, "it seals onward by teardown");
     assert_eq!(segment(&handle).await.id, fenced.id, "the head is unchanged");
 }
 
@@ -725,7 +725,7 @@ async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_th
     log.lose_member(degraded.id);
     let won = reseal(&cell, &mut first).await;
     let mut second = writer_database(&cell).await;
-    second.open_writer(won).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(second.db_log.seat().unwrap().stand().tail, vec![degraded.clone()]);
 
     second.transact(&put(2, 2, "after the reseal")).await.unwrap();
@@ -746,7 +746,7 @@ async fn a_writer_reopened_on_a_new_segment_parks_before_its_first_write_there()
     log.lose_member(segment(&handle).await.id);
     let won = reseal(&cell, &mut first).await;
     let mut second = writer_database(&cell).await;
-    second.open_writer(won).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
 
     second.park().await.unwrap();
     assert_eq!(super::visible_docs(&second).await, 1);
@@ -762,8 +762,8 @@ async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlem
     writer.flush().await.unwrap();
     let cut = writer.head().cut().system_time;
     writer.transact(&put(2, 2, "after the cut")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     let point = parent.forks().cold_fork_point(COPY, ForkFrom::AsOf(cut)).await.unwrap().point;
@@ -817,8 +817,8 @@ async fn a_fork_at_a_past_cut_of_a_parked_parent_inherits_exactly_the_rows_at_or
     writer.transact(&put(2, 2, "after the cut")).await.unwrap();
     writer.flush().await.unwrap();
     writer.transact(&put(3, 3, "at the park")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     for (child, from) in [(CHILD, ForkFrom::AsOf(cut)), (super::SIBLING, ForkFrom::Position(first.basis.position()))] {
         let (forked, basis) = cell.storage.reader_database(DATABASE).await.unwrap()
@@ -855,8 +855,8 @@ async fn parked_with_two_rows(cell: &Cell, handle: &DatabaseLog, cold: Versioned
     writer.transact(&put(1, 1, "before the pass")).await.unwrap();
     writer.flush().await.unwrap();
     writer.transact(&put(2, 2, "added while the pass runs")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    writer.seal_parked(parked).await.unwrap()
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    writer.seat_lifecycle().seal_parked(parked).await.unwrap()
 }
 
 /// Forks `CHILD` from `DATABASE`'s sealed head while a collection pass of `DATABASE` runs, collects everything once
@@ -914,8 +914,8 @@ async fn a_fork_childs_birth_root_keeps_the_parents_root_through_a_collection_be
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "inherited")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
     fork_parked(&cell, &handle, DATABASE, CHILD).await;
     crate::close_fork_edge(&cell.storage, DATABASE, CHILD).await.unwrap();
 
@@ -1077,8 +1077,8 @@ async fn a_fork_with_a_birth_window_out_of_bounds_is_refused_before_its_edge_ope
     let (handle, cold) = born(&cell, &log).await;
     let mut writer = wake(&cell, &handle, cold).await;
     writer.transact(&put(1, 1, "parent")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked.clone()).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked.clone()).await.unwrap();
 
     let mut parent = cell.storage.reader_database(DATABASE).await.unwrap();
     for window in [Duration::ZERO, crate::MAX_HISTORY_WINDOW + Duration::from_micros(1)] {
@@ -1200,8 +1200,8 @@ async fn parked_on_a_quorum(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<H
     let (handle, cold) = born(cell, log).await;
     let mut writer = wake(cell, &handle, cold).await;
     writer.transact(&put(1, 1, "parked")).await.unwrap();
-    let parked = writer.park_cold().await.unwrap();
-    let sealed = writer.seal_parked(parked).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
     assert!(matches!(&sealed.value, Head::Cold { basis: RootBasis::Checkpoint(checkpoint), .. }
         if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. })), "a park records the quorum that sealed it");
     (handle, sealed)
@@ -1321,7 +1321,7 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     cell.store.delete(&crate::multi::roots::root_key(DATABASE, parent.through).unwrap()).await.unwrap();
 
     let mut woken = cell.storage.writer_database(CHILD).await.unwrap();
-    let refused = woken.open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
+    let refused = woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
         .await.unwrap_err();
     assert_eq!(refused.category, rtdb_types::AnomalyCategory::NotFound, "{refused:?}");
 }
@@ -1353,7 +1353,7 @@ async fn resealed(cell: &Cell, log: &Mem, handle: &DatabaseLog, mut writer: Mult
     let won = reseal(cell, &mut writer).await;
     let opened = Opened::of(&won);
     let mut next = writer_database(cell).await;
-    next.open_writer(won).await.unwrap();
+    next.seat_lifecycle().open_writer(won).await.unwrap();
     (next, opened)
 }
 
@@ -1371,7 +1371,7 @@ async fn s1_undropped_under_a_covering_root(cell: &Cell, log: &Mem) -> (Database
     faults.inject(LogCall::DropSegment, WriteError::unknown(UnknownCause::Keepers));
     won.log.maintenance = faults;
     let mut second = writer_database(cell).await;
-    second.open_writer(won).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
     second.transact(&put(2, 2, "on S2")).await.unwrap();
     assert!(second.flush().await.is_err(), "the log refused the drop of S1");
     let newest = crate::multi::roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
@@ -1446,8 +1446,8 @@ async fn a_held_watch_opens_below_a_dropped_segment_across_a_park_and_a_wake() {
     second.flush().await.unwrap();
     assert!(!log.holds_key(s1.id), "the watch keeps no segment");
     let s2 = segment(&handle).await;
-    let parked = second.park_cold().await.unwrap();
-    let sealed = second.seal_parked(parked).await.unwrap();
+    let parked = second.seat_lifecycle().park_cold().await.unwrap();
+    let sealed = second.seat_lifecycle().seal_parked(parked).await.unwrap();
 
     let mut woken = wake(&cell, &handle, sealed).await;
     woken.transact(&put(3, 3, "after the wake")).await.unwrap();
@@ -1560,7 +1560,7 @@ async fn a_writer_holding_an_acknowledged_erase_reseals_and_reopens_with_the_row
     log.lose_member(segment(&handle).await.id);
     let won = reseal(&cell, &mut first).await;
     let mut second = writer_database(&cell).await;
-    second.open_writer(won).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(super::visible_docs(&second).await, 1);
     second.transact(&put(4, 4, "after the reseal")).await.unwrap();
     assert_eq!(super::visible_docs(&second).await, 2);
@@ -1584,7 +1584,7 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
     log.lose_member(segment(&handle).await.id);
     let won = reseal(&cell, &mut first).await;
     let mut second = writer_database(&cell).await;
-    second.open_writer(won).await.unwrap();
+    second.seat_lifecycle().open_writer(won).await.unwrap();
     assert_eq!(super::visible_docs(&second).await, 1, "the erased row stays absent across the reopen");
     second.transact(&put(4, 4, "after the reseal")).await.unwrap();
     assert_eq!(super::visible_docs(&second).await, 2);
@@ -1601,17 +1601,17 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
     let (won, writer) = seal_hot(&handle, cold.version).await;
     log.expire(writer.segment().id);
     let mut database = writer_database(&cell).await;
-    database.open_writer(woken(&handle, writer, won.version, &cold.value)).await.unwrap();
+    database.seat_lifecycle().open_writer(woken(&handle, writer, won.version, &cold.value)).await.unwrap();
 
     for attempt in ["expired", "retried"] {
         let refused = database.transact(&put(1, 1, attempt)).await.err().map(|error| (error.category, error.code));
         assert_eq!(refused, Some((rtdb_types::AnomalyCategory::Unavailable, rtdb_log::db_log::SEGMENT_EXPIRED.into())), "{attempt}");
     }
-    assert!(database.needs_reseal());
+    assert!(database.seat_status().needs_reseal());
 
     let won = reseal(&cell, &mut database).await;
     let mut resealed = writer_database(&cell).await;
-    resealed.open_writer(won).await.unwrap();
+    resealed.seat_lifecycle().open_writer(won).await.unwrap();
     resealed.transact(&put(1, 1, "after the reseal")).await.unwrap();
     assert_eq!(visible_docs(&resealed).await, 1);
 }

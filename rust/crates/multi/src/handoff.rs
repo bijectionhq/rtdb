@@ -1,5 +1,5 @@
 //! The adapter handoff's placement. Storage's handoff on this node fences and withdraws the writer
-//! (`MultiDatabase::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
+//! (`SeatLifecycle::adapter_handoff`); this hook then asks the database's `rank` successor in the pool to seal over it
 //! (`Request::SealHandoff`, `CellLifecycle::seal_handoff`), so the adapter client never chooses where it lands.
 
 use std::time::Duration;

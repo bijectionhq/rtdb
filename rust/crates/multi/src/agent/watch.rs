@@ -43,7 +43,7 @@ impl Agent {
     }
 
     /// The writer tick: every `reseal_every` (or β, when shorter), each database this node writes self-seals if
-    /// storage says it must (`MultiDatabase::needs_reseal`); an append error checks at once ([`super::InUse`]), this
+    /// storage says it must (`SeatStatus::needs_reseal`); an append error checks at once ([`super::InUse`]), this
     /// catches the rest. Then each written database whose pending witness has waited β beacons. A beacon's error is
     /// logged and never fails the tick: a `Fenced` one leaves `needs_reseal` set, and the next tick reseals.
     ///

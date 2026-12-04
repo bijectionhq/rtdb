@@ -10,7 +10,7 @@ use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::Datab
 
 use crate::log_entry::RecordLog;
 
-use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, write_anomaly}};
+use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{SeatLifecycle, Seating, write_anomaly}};
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,7 +24,7 @@ pub struct AdapterWriter {
 ///
 /// The seal is the cell lifecycle's planned move on the successor node: its seal of the head register at `version`
 /// to `Hot{successor}`, which installs head version `version + 1` as the successor's epoch, then
-/// `MultiDatabase::open_writer` on the `Won` that seal returns. A seal expecting any other version fails, so no other
+/// `SeatLifecycle::open_writer` on the `Won` that seal returns. A seal expecting any other version fails, so no other
 /// seal lands between this handoff and that one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdapterHandoff {
@@ -46,6 +46,35 @@ fn fenced(current: Option<u64>) -> Anomaly {
 
 fn frame_unavailable() -> Anomaly {
     Anomaly::new(AnomalyCategory::NotFound, "rtdb.adapter/frame-unavailable", "The log no longer retains the frame at the cut")
+}
+
+impl SeatLifecycle<'_> {
+    /// Hands the writer epoch off from `from_epoch`, or the current epoch when none is named: flushes and publishes
+    /// the head, fences this writer's own segment as [`SeatLifecycle::fence_for_move`] does, then withdraws this
+    /// database's writer so no submission bound to the departing epoch applies here again. The successor seals its
+    /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
+    /// than after the keepers find this writer silent. The database is then [`crate::SeatStatus::handed_off`].
+    pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
+        self.database.refresh().await?;
+        let epoch = match self.database.role() {
+            Role::Writer(current) => current.0,
+            Role::Follower => return Err(no_writer()),
+        };
+        if from_epoch.is_some_and(|from| from != epoch) {
+            return Err(fenced(Some(epoch)));
+        }
+        self.database.park().await?;
+        let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
+        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
+            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
+        let cut = self.database.head().cut();
+        let version = super::seat::seat_version(&seat).await?.0;
+        let last_writer = seat.segment().genesis.writer;
+        self.database.seat_state.epoch = None;
+        self.database.withdraw_writer();
+        self.database.seat_state.seating = Seating::HandedOff;
+        Ok(AdapterHandoff { epoch, cut, version, last_writer })
+    }
 }
 
 impl MultiDatabase {
@@ -91,32 +120,5 @@ impl MultiDatabase {
         self.refresh().await?;
         self.require_adapter_epoch(epoch)?;
         self.transact(&Transact::adapter(principal, submit)).await
-    }
-
-    /// Hands the writer epoch off from `from_epoch`, or the current epoch when none is named: flushes and publishes
-    /// the head, fences this writer's own segment as [`MultiDatabase::fence_for_move`] does, then withdraws this
-    /// database's writer so no submission bound to the departing epoch applies here again. The successor seals its
-    /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
-    /// than after the keepers find this writer silent. The database is then [`MultiDatabase::handed_off`].
-    pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
-        self.refresh().await?;
-        let epoch = match self.role() {
-            Role::Writer(current) => current.0,
-            Role::Follower => return Err(no_writer()),
-        };
-        if from_epoch.is_some_and(|from| from != epoch) {
-            return Err(fenced(Some(epoch)));
-        }
-        self.park().await?;
-        let seat = self.db_log.seat().cloned().ok_or_else(no_writer)?;
-        fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
-            seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-        let cut = self.head().cut();
-        let version = super::seat::seat_version(&seat).await?.0;
-        let last_writer = seat.segment().genesis.writer;
-        self.writer_epoch = None;
-        self.withdraw_writer();
-        self.seat = Seating::HandedOff;
-        Ok(AdapterHandoff { epoch, cut, version, last_writer })
     }
 }

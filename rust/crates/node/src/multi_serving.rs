@@ -1182,7 +1182,7 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
-        self.serve(async { self.database.lock().await.adapter_handoff(from_epoch).await }).await
+        self.serve(async { self.database.lock().await.seat_lifecycle().adapter_handoff(from_epoch).await }).await
     }
 }
 

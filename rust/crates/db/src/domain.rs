@@ -302,7 +302,7 @@ impl DomainStorage {
         MultiDatabase::open(options, db_log, Arc::clone(&self.options.clock))
     }
 
-    /// A database of `db_id` that writes once [`MultiDatabase::open_writer`] installs it on a `Hot` head this node's CAS
+    /// A database of `db_id` that writes once [`crate::SeatLifecycle::open_writer`] installs it on a `Hot` head this node's CAS
     /// won: the head's version is its fencing token, and the writer capability in `Won` is the only way it appends.
     pub async fn writer_database(&self, db_id: Uuid) -> Result<MultiDatabase> {
         let database = self.open(db_id).await?;

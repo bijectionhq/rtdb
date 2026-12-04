@@ -101,7 +101,7 @@ pub(super) async fn walk(log: &DatabaseLog, store: &dyn ObjectStore, current: &S
     Ok((root, tail))
 }
 
-/// A writer withdrawn from its database, with the capability to write its segment ([`MultiDatabase::withdraw`]): what
+/// A writer withdrawn from its database, with the capability to write its segment ([`SeatLifecycle::withdraw`]): what
 /// its self-seal consumes.
 pub struct Withdrawn {
     pub log: DatabaseLog,
@@ -178,7 +178,7 @@ fn continues(older: &SegmentRef, predecessor: &Predecessor, verifier: &dyn Ident
         && fence.check_for(older.id, older.genesis.predecessor_end(), &older.genesis.members, verifier).is_ok_and(|(recovered, at, _)| recovered == *end && at == *chain)
 }
 
-/// What [`MultiDatabase::roll`] did.
+/// What [`SeatLifecycle::roll`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Roll {
     /// The writer needs no roll.
@@ -209,11 +209,11 @@ pub(crate) enum Seating {
     Seated(WriterSeat),
     /// A park is flushing the seat: admission refuses new batches until it returns.
     Parking(WriterSeat),
-    /// A park's fence withdrew the writer; the head still names the seat until [`MultiDatabase::seal_parked`] installs
+    /// A park's fence withdrew the writer; the head still names the seat until [`SeatLifecycle::seal_parked`] installs
     /// the parked root.
     Parked(WriterSeat),
     /// An adapter handoff fenced this database's segment and withdrew its writer. The head still names the segment
-    /// until a successor's seal lands over it; only [`MultiDatabase::open_writer`] here leaves this state.
+    /// until a successor's seal lands over it; only [`SeatLifecycle::open_writer`] here leaves this state.
     HandedOff,
 }
 
@@ -230,7 +230,42 @@ impl Seating {
     }
 }
 
+pub(super) struct SeatState {
+    /// The epoch this database opened under when it won a seat.
+    pub(super) epoch: Option<WriterEpoch>,
+    pub(super) seating: Seating,
+    /// The head register a reader queries once the control plane hands it over.
+    pub(super) fresh: Option<super::FreshProbe>,
+    pub(super) assigned_follower: std::sync::Weak<()>,
+}
+
+impl SeatState {
+    pub(super) fn unseated() -> Self {
+        Self { epoch: None, seating: Seating::Unseated, fresh: None, assigned_follower: std::sync::Weak::new() }
+    }
+}
+
+pub struct SeatLifecycle<'a> {
+    pub(super) database: &'a mut MultiDatabase,
+}
+
 impl MultiDatabase {
+    pub fn seat_lifecycle(&mut self) -> SeatLifecycle<'_> {
+        SeatLifecycle { database: self }
+    }
+}
+
+pub struct SeatStatus<'a> {
+    pub(super) database: &'a MultiDatabase,
+}
+
+impl MultiDatabase {
+    pub fn seat_status(&self) -> SeatStatus<'_> {
+        SeatStatus { database: self }
+    }
+}
+
+impl SeatLifecycle<'_> {
     /// Installs this database as the writer of the `Hot` head `won` names, and reports the position it opened at.
     ///
     /// It reads the head first and refuses `rtdb/no-writer` unless the head names `won.segment` at `won.version`: a
@@ -238,10 +273,10 @@ impl MultiDatabase {
     /// records above it from `won.tail` and its own segment, settles what a previous writer left
     /// pending, and only then appends. A fork child's first writer appends `Forked` as the first record of its own,
     /// right after the parent root's `through`.
-    /// When the genesis names the root it opens from, the root's basis is checked as [`MultiDatabase::check_root_basis`]
+    /// When the genesis names the root it opens from, the root's basis is checked as [`SeatLifecycle::check_root_basis`]
     /// checks it.
     pub async fn open_writer(&mut self, won: Won) -> Result<Pos> {
-        if self.writer.is_some() {
+        if self.database.writer.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
                 "An active writer reopens only through a fresh database"));
         }
@@ -272,39 +307,39 @@ impl MultiDatabase {
         }
         // Head versions only grow, so they order this writer's entries after every earlier writer's.
         let writer_epoch = WriterEpoch { epoch: Epoch(version.0) };
-        self.keepers.seat(rtdb_log::KeeperWitness::new(&log));
-        if self.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
-            self.fresh = Some(super::FreshProbe::new(log.clone()));
+        self.database.keepers.seat(rtdb_log::KeeperWitness::new(&log));
+        if self.database.seat_state.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
+            self.database.seat_state.fresh = Some(super::FreshProbe::new(log.clone()));
         }
-        self.db_log = self.db_log.seated(Seat {
+        self.database.db_log = self.database.db_log.seated(Seat {
             log, writer: Arc::new(SeatWriter::new(writer, tail)), epoch: writer_epoch.epoch,
-            witnessed: Arc::clone(&self.witnessed),
+            witnessed: Arc::clone(&self.database.witnessed),
         });
-        self.seat = Seating::Seated(WriterSeat { version, opened });
-        self.clear_exact_mirror();
-        let state = Committed::from_cold(self.options.database, &self.catalogs, &cold).await?;
-        self.install_committed(state);
+        self.database.seat_state.seating = Seating::Seated(WriterSeat { version, opened });
+        self.database.clear_exact_mirror();
+        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, &cold).await?;
+        self.database.install_committed(state);
         if let Some(basis) = &named {
             self.check_root_basis(&cold, basis).await?;
         }
         // A predecessor that stopped between a ledger write and its mark left a committed erase or revocation whose retry
         // this writer acknowledges from the fold, so the mark covers it before anything is served.
-        if let Some(marks) = self.options.domain_storage.masking_marks() {
-            marks.repair(self.store.as_ref(), self.options.database).await?;
+        if let Some(marks) = self.database.options.domain_storage.masking_marks() {
+            marks.repair(self.database.store.as_ref(), self.database.options.database).await?;
         }
-        self.refresh().await?;
-        self.witnessed.resume(self.state().witnessed.clone());
-        if self.state().epoch > writer_epoch.epoch {
+        self.database.refresh().await?;
+        self.database.witnessed.resume(self.database.state().witnessed.clone());
+        if self.database.state().epoch > writer_epoch.epoch {
             return Err(super::no_writer());
         }
-        self.writer_epoch = Some(writer_epoch);
-        let unwritten = self.state().head == opened;
+        self.database.seat_state.epoch = Some(writer_epoch);
+        let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { .. }) && unwritten {
             // A failover finds these bytes only as a root object, so a creator that skipped writing it is covered here.
-            super::roots::put_birth_root(self.store.as_ref(), self.options.database, &root).await?;
+            super::roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }) {
-            super::roots::put_cold_if_missing(self.store.as_ref(), self.options.database, writer_epoch.epoch.0, &root).await?;
+            super::roots::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let first = match cold {
             ColdRoot::Fork(fork) if unwritten => Some(rtdb_format::db_log::Record::Forked {
@@ -312,8 +347,8 @@ impl MultiDatabase {
             }),
             _ => None,
         };
-        self.start_writer(writer_epoch, first).await?;
-        let state = self.state();
+        self.database.start_writer(writer_epoch, first).await?;
+        let state = self.database.state();
         Ok(Pos(state.coordinates.position(state.head)?))
     }
 
@@ -331,22 +366,22 @@ impl MultiDatabase {
                 if Uuid::from_u128(parent.db.db.0) != fork.parent || *cap != parent.through {
                     return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                let image = super::roots::object_at(self.store.as_ref(), fork.parent, parent.through).await?;
+                let image = super::roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?;
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
                 if !parent.names(&image.root) || !inherited {
                     return Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                self.options.domain_storage.parent_roots().remember_object(parent.db.clone(), &image);
+                self.database.options.domain_storage.parent_roots().remember_object(parent.db.clone(), &image);
                 Ok(())
             }
             (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_ROOT_BASIS, "A fork child's head is not on a `RootBasis::Fork`")),
             (ColdRoot::Root(_), RootBasis::Reroot { prev, leaves }) => {
-                let previous = super::roots::object_at(self.store.as_ref(), self.options.database, prev.through).await?;
+                let previous = super::roots::object_at(self.database.store.as_ref(), self.database.options.database, prev.through).await?;
                 if !prev.names(&previous.root) {
                     return Err(Anomaly::fault(REROOT_ROOT, "A re-root's basis names another root than the one it replaced"));
                 }
-                let state = self.state();
+                let state = self.database.state();
                 let at = state.coordinates.position(cold_through(cold))?;
                 let leaf = super::restore::folded_restore_leaf(&state.transactions.head().meta, at)?;
                 if leaves.last() != Some(&leaf) {
@@ -358,14 +393,7 @@ impl MultiDatabase {
         }
     }
 
-    /// A member of this writer's segment fenced or expired it, or was lost, or the segment nears its lifetime: the writer
-    /// must roll, in place ([`MultiDatabase::roll`]) or by a self-seal ([`MultiDatabase::withdraw`], then
-    /// [`Withdrawn::reseal`]).
-    pub fn needs_reseal(&self) -> bool {
-        self.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
-    }
-
-    /// The writer's roll in place, when it must roll ([`MultiDatabase::needs_reseal`]) and its segment is unfenced
+    /// The writer's roll in place, when it must roll ([`SeatStatus::needs_reseal`]) and its segment is unfenced
     /// ([`SeatWriter::unfenced`]): the segment's lifetime or record count, or a lost member. Its seat's capability seals
     /// the head onto a fresh segment and `K_S` ([`SeatWriter::roll`]), handing over the newest checkpoint a root object
     /// carries in the old segment, while the database, its seat and its epoch stay and the appends in flight on the old
@@ -376,15 +404,15 @@ impl MultiDatabase {
     /// Any other refusal decided before any fence leaves the writer on its old segment and fails; after any other, the
     /// seat holds no capability and appends nothing more ([`Roll::Lost`]).
     pub async fn roll(&mut self) -> Result<Roll> {
-        if !self.needs_reseal() {
+        if !self.database.seat_status().needs_reseal() {
             return Ok(Roll::NotDue);
         }
-        let seat = self.db_log.seat().cloned().ok_or_else(super::no_writer)?;
+        let seat = self.database.db_log.seat().cloned().ok_or_else(super::no_writer)?;
         if !seat.writer.unfenced(seat.log.reads.as_ref()).await {
             return Ok(Roll::Fenced);
         }
         let from = seat.segment().id;
-        let checkpoint = super::roots::newest_checkpoint_in(self.store.as_ref(), self.options.database, from).await?;
+        let checkpoint = super::roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, from).await?;
         match seat.writer.roll(from, checkpoint).await {
             Ok(end) => Ok(Roll::InPlace(end)),
             Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
@@ -399,36 +427,45 @@ impl MultiDatabase {
     /// seat once every append and checkpoint in flight has returned: what the writer's self-seal consumes. `None` when
     /// no writer is seated here, or its capability was already taken.
     pub async fn withdraw(&mut self) -> Option<Withdrawn> {
-        self.writer_epoch = None;
-        self.withdraw_writer();
-        let seat = self.db_log.seat()?.clone();
+        self.database.seat_state.epoch = None;
+        self.database.withdraw_writer();
+        let seat = self.database.db_log.seat()?.clone();
         let writer = seat.writer.withdraw().await?;
         Some(Withdrawn { log: seat.log, writer })
     }
 
-    /// The head version this writer's next seal expects, once [`MultiDatabase::open_writer`] installed it.
-    pub fn head_version(&self) -> Option<HeadVersion> {
-        self.seat.held().map(|seat| seat.version)
-    }
-
     /// Starts a park of the seated writer: admission refuses new batches until [`Self::end_parking`].
     pub(super) fn begin_parking(&mut self) -> Result<WriterSeat> {
-        let Seating::Seated(seat) = self.seat else { return Err(super::no_writer()) };
-        self.seat = Seating::Parking(seat);
+        let Seating::Seated(seat) = self.database.seat_state.seating else { return Err(super::no_writer()) };
+        self.database.seat_state.seating = Seating::Parking(seat);
         Ok(seat)
     }
 
     /// Ends the park [`Self::begin_parking`] started: `Parked` once its fence withdrew the writer, else seated again.
     pub(super) fn end_parking(&mut self, fenced: bool) {
-        if let Seating::Parking(seat) = self.seat {
-            self.seat = if fenced { Seating::Parked(seat) } else { Seating::Seated(seat) };
+        if let Seating::Parking(seat) = self.database.seat_state.seating {
+            self.database.seat_state.seating = if fenced { Seating::Parked(seat) } else { Seating::Seated(seat) };
         }
     }
+}
 
-    /// An adapter handoff ([`MultiDatabase::adapter_handoff`]) fenced this database's segment and withdrew its writer,
+impl SeatStatus<'_> {
+    /// A member of this writer's segment fenced or expired it, or was lost, or the segment nears its lifetime: the writer
+    /// must roll, in place ([`SeatLifecycle::roll`]) or by a self-seal ([`SeatLifecycle::withdraw`], then
+    /// [`Withdrawn::reseal`]).
+    pub fn needs_reseal(&self) -> bool {
+        self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
+    }
+
+    /// The head version this writer's next seal expects, once [`SeatLifecycle::open_writer`] installed it.
+    pub fn head_version(&self) -> Option<HeadVersion> {
+        self.database.seat_state.seating.held().map(|seat| seat.version)
+    }
+
+    /// An adapter handoff ([`SeatLifecycle::adapter_handoff`]) fenced this database's segment and withdrew its writer,
     /// and no writer was opened here since. A writer recovering an interrupted write is not handed off.
     pub fn handed_off(&self) -> bool {
-        matches!(self.seat, Seating::HandedOff)
+        matches!(self.database.seat_state.seating, Seating::HandedOff)
     }
 }
 

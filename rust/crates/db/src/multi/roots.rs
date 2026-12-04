@@ -443,7 +443,7 @@ pub(crate) async fn put_root(store: &dyn ObjectStore, db: Uuid, epoch: u64, root
 
 /// Writes the root object of a `Cold` head a seal installed, on the basis the log gave it: a park's `Sealed`
 /// checkpoint, or a cold re-root's `Reroot`. It goes after the seal, which is what gives it its basis; a wake writes it
-/// again when it is missing ([`super::MultiDatabase::open_writer`]), so a crash between the two leaves nothing a
+/// again when it is missing ([`crate::SeatLifecycle::open_writer`]), so a crash between the two leaves nothing a
 /// failover walks to without its object.
 pub(crate) async fn put_cold(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     if !matches!((&image.basis, image.decode()?), (RootBasis::Checkpoint(_) | RootBasis::Reroot { .. }, ColdRoot::Root(_))) {

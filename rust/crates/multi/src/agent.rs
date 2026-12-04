@@ -3,7 +3,7 @@
 //!
 //! Authority is only the head register's: this node writes a database once its own CAS installed `Hot{segment, me}`
 //! ([`rtdb_cell::lifecycle::CellLifecycle`]), and its writer appends only to that segment (storage's
-//! `MultiDatabase::open_writer(Won)`). There is no acquire or give-up step, no lease, no read fence and no serving watchdog:
+//! `SeatLifecycle::open_writer(Won)`). There is no acquire or give-up step, no lease, no read fence and no serving watchdog:
 //! a writer that goes silent is fenced by the keepers and sealed over by another node after `q` (S1), and a fresh read
 //! anywhere answers by the one reader rule, through the node's shared rounds (`cell::fresh`).
 //!
@@ -78,7 +78,7 @@ pub struct AgentOptions {
     pub job_every: Duration,
     /// How often the node runs its share of the pool's `due/` timers.
     pub timers_every: Duration,
-    /// The writer tick: how often each written database is checked for a self-seal (`MultiDatabase::needs_reseal`).
+    /// The writer tick: how often each written database is checked for a self-seal (`SeatStatus::needs_reseal`).
     pub reseal_every: Duration,
     /// β: how long a written database's pending keeper witness may wait for an append before the writer tick appends a
     /// `Beacon` to fold it (`MultiDatabase::witness_beacon_due`). The tick runs at least this often.
@@ -135,7 +135,7 @@ impl Drop for InUse {
         };
         // After an append error: a splice or call that ends on a writer whose segment a member fenced, or whose member
         // was lost, reseals now rather than at the next tick.
-        if serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
+        if serving.database().try_lock().is_ok_and(|database| database.seat_status().needs_reseal())
             && let Ok(runtime) = tokio::runtime::Handle::try_current()
         {
             let db = Db(self.db_id.0);
@@ -525,8 +525,8 @@ impl Agent {
             Anomaly::overloaded_with(OverloadCause::AwakeState, "The node has no free database open slot")
         })?;
         let mut database = self.databases.writer_database(db_id).await?;
-        database.read_fresh(self.fresh.of(db));
-        database.open_writer(won).await?;
+        database.seat_lifecycle().read_fresh(self.fresh.of(db));
+        database.seat_lifecycle().open_writer(won).await?;
         if !self.loss_declared(db, database.lost_parent()).await? {
             return Err(loss_undeclared(db));
         }
@@ -960,32 +960,32 @@ impl Writer for NodeWriter {
         Box::pin(async move {
             self.agent()?.close_view(self.db_id).await;
             self.serving.shutdown_writer().await?;
-            self.serving.database().lock().await.fence_for_move().await
+            self.serving.database().lock().await.seat_lifecycle().fence_for_move().await
         })
     }
 
     /// A database busy under its lock reads as not needing it; the next tick looks again.
     fn needs_reseal(&self) -> bool {
-        self.serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
+        self.serving.database().try_lock().is_ok_and(|database| database.seat_status().needs_reseal())
     }
 
     fn roll(&self) -> Fut<'_, Roll> {
-        Box::pin(async move { self.serving.database().lock().await.roll().await })
+        Box::pin(async move { self.serving.database().lock().await.seat_lifecycle().roll().await })
     }
 
-    /// Storage's adapter handoff fenced and withdrew this writer (`MultiDatabase::handed_off`).
+    /// Storage's adapter handoff fenced and withdrew this writer (`SeatStatus::handed_off`).
     fn withdrawn(&self) -> bool { handed_off(&self.serving) }
 
     /// Takes the capability to write the segment out of the database for its self-seal, once every append and
-    /// checkpoint in flight returned (`MultiDatabase::withdraw`): the database writes nothing more. `None` when it
+    /// checkpoint in flight returned (`SeatLifecycle::withdraw`): the database writes nothing more. `None` when it
     /// holds none, as after an adapter handoff or an earlier withdrawal.
     fn withdraw(&self) -> Fut<'_, Option<Withdrawn>> {
-        Box::pin(async move { Ok(self.serving.database().lock().await.withdraw().await) })
+        Box::pin(async move { Ok(self.serving.database().lock().await.seat_lifecycle().withdraw().await) })
     }
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
-            let parked = self.serving.database().lock().await.park_cold().await?;
+            let parked = self.serving.database().lock().await.seat_lifecycle().park_cold().await?;
             let due = owed(&parked.owing);
             *self.parked.lock() = Some(parked);
             Ok(due)
@@ -996,7 +996,7 @@ impl Writer for NodeWriter {
         Box::pin(async move {
             let parked = self.parked.lock().take().ok_or_else(|| Anomaly::fault("rtdb.multi/park", "seal_parked before park_cold"))?;
             // The lifecycle retires this writer after the park decision.
-            self.serving.database().lock().await.seal_parked(parked).await
+            self.serving.database().lock().await.seat_lifecycle().seal_parked(parked).await
         })
     }
 
@@ -1106,10 +1106,10 @@ impl Writer for NodeWriter {
     }
 }
 
-/// Storage's adapter handoff fenced and withdrew this database's writer (`MultiDatabase::handed_off`). A database
+/// Storage's adapter handoff fenced and withdrew this database's writer (`SeatStatus::handed_off`). A database
 /// busy under its lock reads as not handed off: a hint, not a guard.
 fn handed_off(serving: &MultiServing) -> bool {
-    serving.database().try_lock().is_ok_and(|database| database.handed_off())
+    serving.database().try_lock().is_ok_and(|database| database.seat_status().handed_off())
 }
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`

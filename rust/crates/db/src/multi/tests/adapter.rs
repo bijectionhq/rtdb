@@ -177,7 +177,7 @@ async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     assert_eq!(error.code, ADAPTER_FENCED, "a binding to another epoch");
     assert_eq!(error.context.get("epoch").and_then(|epoch| epoch.as_u64()), Some(epoch));
 
-    let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
+    let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     assert_eq!(handed.epoch, epoch);
     let after = writer.adapter_submit(epoch, PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")])).await;
     assert_eq!(after.unwrap_err().code, ADAPTER_FENCED, "the departed writer's binding no longer applies");
@@ -194,10 +194,10 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    assert!(!writer.handed_off());
+    assert!(!writer.seat_status().handed_off());
 
-    let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
-    assert!(writer.handed_off());
+    let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
+    assert!(writer.seat_status().handed_off());
     let head = cell.logs.head(DATABASE).await.unwrap();
     assert_eq!(head.version, HeadVersion(handed.version), "the head still names the handed-off writer");
     let segment = head.value.segment().expect("awake");
@@ -208,7 +208,7 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
         .seal(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await
         .expect("the successor's seal does not wait for the keepers to find the old writer silent");
     assert_eq!(claimed.head().version, HeadVersion(handed.version + 1));
-    assert!(writer.handed_off(), "a successor's seal elsewhere leaves this database handed off");
+    assert!(writer.seat_status().handed_off(), "a successor's seal elsewhere leaves this database handed off");
 }
 
 #[tokio::test]
@@ -216,14 +216,14 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let handed = writer.adapter_handoff(Some(epoch)).await.unwrap();
+    let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
 
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let Sealed::Hot { head: sealed, writer } = log.heads.seal(&log.db, HeadVersion(handed.version), Next::Hot { checkpoint: None }).await.unwrap()
     else { panic!("a seal to Hot returns the writer") };
     let won = Won::failover(log, writer, cell.store.as_ref(), sealed).await.unwrap();
-    writer.open_writer(won).await.unwrap();
-    assert!(!writer.handed_off());
+    writer.seat_lifecycle().open_writer(won).await.unwrap();
+    assert!(!writer.seat_status().handed_off());
     assert_eq!(writer.role(), Role::Writer(rtdb_log::db_log::Epoch(handed.version + 1)));
 }
 

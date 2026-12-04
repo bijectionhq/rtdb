@@ -196,7 +196,7 @@ impl CutUpload {
 impl MultiDatabase {
     /// The root a writer plans jobs at: its newest published one.
     pub fn job_root(&self) -> Option<JobRoot> {
-        let writer_epoch = self.writer_epoch?;
+        let writer_epoch = self.seat_state.epoch?;
         self.state().newest_root()
             .map(|root| JobRoot {
                 through: root.root_publish.through.0, digest: root.root_publish.root,
@@ -641,9 +641,9 @@ impl MultiDatabase {
     pub async fn park(&mut self) -> Result<Parked> {
         self.refresh().await?;
         let writer_epoch = self.authority()?;
-        self.begin_parking()?;
+        self.seat_lifecycle().begin_parking()?;
         let parked = self.park_as(writer_epoch).await;
-        self.end_parking(false);
+        self.seat_lifecycle().end_parking(false);
         parked
     }
 
@@ -705,7 +705,7 @@ impl MultiDatabase {
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.
     pub(super) fn publications(&self) -> Publications {
-        self.publications_tagged(self.writer_epoch.map(|writer_epoch| writer_epoch.epoch.0))
+        self.publications_tagged(self.seat_state.epoch.map(|writer_epoch| writer_epoch.epoch.0))
     }
 
     /// Like [`Self::publications`], tagged with `writer_epoch`: a cold restore cuts its root under the head's version with no

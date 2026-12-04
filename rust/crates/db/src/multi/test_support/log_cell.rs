@@ -226,7 +226,7 @@ impl LogCell {
             Head::End { .. } => return Err(Anomaly::gone("The database has ended")),
         };
         let mut database = self.storage.writer_database(db_id).await?;
-        database.open_writer(won).await?;
+        database.seat_lifecycle().open_writer(won).await?;
         Ok(database)
     }
 
@@ -280,7 +280,7 @@ impl LogCell {
         };
         let state = Committed::from_cold(db_id, &database.catalogs, &root).await?;
         database.install_committed(state);
-        database.read_fresh(FreshProbe::new(log));
+        database.seat_lifecycle().read_fresh(FreshProbe::new(log));
         if database.db_log.seat().is_some() {
             database.refresh().await?;
         }

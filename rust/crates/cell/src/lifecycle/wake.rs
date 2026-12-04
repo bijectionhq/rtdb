@@ -50,7 +50,7 @@ impl CellLifecycle {
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/wake-contended", format!("{db}'s head kept moving; retry")))
     }
 
-    /// The writer's roll (SPEC r4 §3.3; storage's `MultiDatabase::needs_reseal`), checked on every writer tick and after
+    /// The writer's roll (SPEC r4 §3.3; storage's `SeatStatus::needs_reseal`), checked on every writer tick and after
     /// an append error. Returns whether it rolled.
     ///
     /// A writer whose segment is unfenced, due by its lifetime or record count or degraded by a lost member, is still

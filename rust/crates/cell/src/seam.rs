@@ -141,27 +141,27 @@ pub struct RestorableRange {
     pub through_micros: i64,
 }
 
-/// One database this node writes: installed on a `Hot` head it won (storage's `MultiDatabase::open_writer(Won)`).
+/// One database this node writes: installed on a `Hot` head it won (storage's `SeatLifecycle::open_writer(Won)`).
 pub trait Writer: Send + Sync {
     /// Stops admitting writes and waits until every append in flight is acknowledged or refused (drop step 1).
     fn stop(&self) -> Fut<'_, ()>;
-    /// A planned move's old-writer half (storage's `MultiDatabase::fence_for_move`): stop and drain, fence this
+    /// A planned move's old-writer half (storage's `SeatLifecycle::fence_for_move`): stop and drain, fence this
     /// writer's own segment, recover its end, and withdraw. The head still names the fenced segment; the new writer
     /// seals `Hot{itself}` over it and takes the segment as the tail above its root (`Won::failover`).
     fn fence_for_move(&self) -> Fut<'_, Lsn>;
-    /// The writer must roll (storage's `MultiDatabase::needs_reseal`): its segment's lifetime or record count is near,
+    /// The writer must roll (storage's `SeatStatus::needs_reseal`): its segment's lifetime or record count is near,
     /// a member was lost, or a member fenced it.
     fn needs_reseal(&self) -> bool;
-    /// The roll in place (storage's `MultiDatabase::roll`): when the segment is unfenced, the writer's own capability
+    /// The roll in place (storage's `SeatLifecycle::roll`): when the segment is unfenced, the writer's own capability
     /// seals the head onto a fresh segment and stays this node's writer. A fenced reseal never rolls in place: it
     /// answers `Roll::Fenced`, and the lifecycle seals onward by teardown ([`Writer::withdraw`]).
     fn roll(&self) -> Fut<'_, Roll>;
     /// Storage withdrew this writer without the lifecycle asking: an adapter handoff (storage's
-    /// `MultiDatabase::adapter_handoff`) stopped it, and the head names its segment until the successor seals
+    /// `SeatLifecycle::adapter_handoff`) stopped it, and the head names its segment until the successor seals
     /// over it ([`CellLifecycle::seal_handoff`](super::lifecycle::CellLifecycle::seal_handoff)). It appends nothing
     /// more, so the lifecycle must not keep answering for it. A writer busy under its lock reads as not withdrawn.
     fn withdrawn(&self) -> bool { false }
-    /// The self-seal's first step (storage's `MultiDatabase::withdraw`): withdraw this writer and take its capability to
+    /// The self-seal's first step (storage's `SeatLifecycle::withdraw`): withdraw this writer and take its capability to
     /// write the segment out of its database, once every append and checkpoint in flight returned. The database writes
     /// nothing more. `None` when it holds none: an adapter handoff or an earlier withdrawal took it.
     fn withdraw(&self) -> Fut<'_, Option<Withdrawn>>;

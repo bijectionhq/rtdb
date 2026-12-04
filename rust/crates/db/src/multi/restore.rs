@@ -44,7 +44,7 @@ impl Forks<'_> {
     /// database holds, and creates its log from the root, as for any fork.
     /// It is an append under the writer's own turn, with no seal: a writer whose segment is fenced is refused before any
     /// effect, and it holds the database for the whole restore, so no write interleaves with it. To park the database
-    /// afterwards, the caller runs `restore_to`, then [`MultiDatabase::park_cold`], then [`MultiDatabase::seal_parked`].
+    /// afterwards, the caller runs `restore_to`, then [`crate::SeatLifecycle::park_cold`], then [`crate::SeatLifecycle::seal_parked`].
     /// A parked database restores with [`Forks::restore_cold`] instead.
     /// Refuses `rtdb/history-window` below [`ForkHistory::restorable_range`], `rtdb/restore-unflushed` (Busy)
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still

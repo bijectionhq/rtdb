@@ -353,7 +353,7 @@ impl WritePipeline {
 
     /// Admits a linearizable read under the seal: its fresh round is shared with every concurrent read and runs
     /// outside the command queue; the cut it returns is then confirmed between commit groups, and the read returns
-    /// only once the database covers every commit (`MultiDatabase::confirm_cut`). Answers the cut the round answered
+    /// only once the database covers every commit (`SeatLifecycle::confirm_cut`). Answers the cut the round answered
     /// at, which the read is at or above ([`super::FreshCut::position`]).
     pub async fn confirm_read(&self) -> Result<super::FreshCut> {
         let cut = self.fresh_cut().await?;
@@ -364,7 +364,7 @@ impl WritePipeline {
     /// The cut of a fresh round sent after this call (`FreshProbe::cut`).
     async fn fresh_cut(&self) -> Result<super::FreshCut> {
         let probe = self.fresh.get_or_try_init(|| async {
-            self.database.lock().await.fresh_probe().ok_or_else(super::fresh::unprobed)
+            self.database.lock().await.seat_status().fresh_probe().ok_or_else(super::fresh::unprobed)
         }).await?;
         probe.cut().await
     }
@@ -383,7 +383,7 @@ impl WritePipeline {
         if !matches!(database.role(), Role::Writer(_)) {
             return Err(no_writer());
         }
-        database.confirm_cut(cut).await?;
+        database.seat_lifecycle().confirm_cut(cut).await?;
         Ok((database.head(), self.planned(database.ledger_reads.mark())))
     }
 
@@ -720,7 +720,7 @@ async fn run(
                 let _ = reply.send(result);
             }
             Command::ConfirmRead(cut, reply) => {
-                let result = Box::pin(async { database.lock().await.confirm_cut(cut).await.map(|_| ()) }).await;
+                let result = Box::pin(async { database.lock().await.seat_lifecycle().confirm_cut(cut).await.map(|_| ()) }).await;
                 let _ = reply.send(result);
             }
             Command::Shutdown { reply } => {
@@ -1464,7 +1464,7 @@ impl MultiDatabase {
     /// Admission (§2.1): runs before time assignment, any prefetch and any append, and refuses with no effect.
     /// The returned reservation is held until the batch applies, so a committed batch never fails for memory.
     pub(super) fn admit(&self, request: &Transact) -> Result<Admission> {
-        if self.seat.parking() {
+        if self.seat_state.seating.parking() {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/parking",
                 "The database is parking and admits no new batch"));
         }
@@ -1781,7 +1781,7 @@ impl MultiDatabase {
         self.require_authority(writer_epoch)?;
         // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
         let Some(head) = self.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::db_log_error)? else {
-            self.writer_epoch = None;
+            self.seat_state.epoch = None;
             self.withdraw_writer();
             return Err(no_writer());
         };

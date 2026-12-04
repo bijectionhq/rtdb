@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::{Arc, Weak}, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_format::db_log::Record;
@@ -50,7 +50,7 @@ pub mod ingest;
 pub mod backup;
 pub mod restore;
 pub mod roots;
-mod seat;
+pub(crate) mod seat;
 pub use seat::{ResealRefused, Roll, Withdrawn, Won, checked_head};
 pub mod parent_roots;
 mod park;
@@ -385,12 +385,7 @@ pub struct MultiDatabase {
     /// The pool prefetch, queries and serving read the database's files through, over `store`.
     buffers: Arc<rtdb_storage::cache::BufferPool>,
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
-    /// The writer epoch this database was opened under; `None` for a scratch database, which never appends.
-    writer_epoch: Option<WriterEpoch>,
-    /// The head this database writes under, once `open_writer` installed it.
-    seat: seat::Seating,
-    /// The head register a reader's fresh reads query, once the control plane handed it over.
-    fresh: Option<FreshProbe>,
+    seat_state: seat::SeatState,
     custody: custody::Custody,
     /// One per database, so each observation covers the ones before it.
     decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
@@ -416,7 +411,6 @@ pub struct MultiDatabase {
     unrooted: Option<rtdb_maintenance::jobs::LedgerMark>,
     applied: tokio::sync::watch::Sender<u64>,
     writer: Option<Writer>,
-    assigned_follower: Weak<()>,
     store_reads: store_hold::StoreReads,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
@@ -431,7 +425,7 @@ pub struct MultiDatabase {
 }
 
 impl MultiDatabase {
-    /// A database over `db_log`, through `DomainStorage`. It only reads until [`MultiDatabase::open_writer`] seats it.
+    /// A database over `db_log`, through `DomainStorage`. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
         options: MultiOptions,
         db_log: DbLog,
@@ -465,9 +459,7 @@ impl MultiDatabase {
             store,
             buffers,
             clock,
-            writer_epoch: None,
-            seat: seat::Seating::Unseated,
-            fresh: None,
+            seat_state: seat::SeatState::unseated(),
             custody: custody::Custody::new(token_keys, tokens),
             decision_clock,
             witnessed,
@@ -484,7 +476,6 @@ impl MultiDatabase {
             unrooted: None,
             applied: tokio::sync::watch::channel(0).0,
             writer: None,
-            assigned_follower: Weak::new(),
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
             #[cfg(test)]
@@ -568,7 +559,7 @@ impl MultiDatabase {
                 return Err(no_writer());
             }
             // No writer is installed yet: the writer epoch this database was opened under is what authorises the terminal.
-            if self.writer_epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
+            if self.seat_state.epoch.is_none_or(|opened| opened.epoch != writer_epoch.epoch) {
                 return Err(no_writer());
             }
             self.append_under(writer_epoch, envelope(terminal, self.state().coordinates)?).await?;
@@ -666,7 +657,7 @@ impl MultiDatabase {
     }
 
     pub async fn store_writer_handoff_receipt(&mut self, handoff: StoreWriterHandoff) -> Result<Receipt> {
-        self.confirm_fresh_read().await?;
+        self.seat_lifecycle().confirm_fresh_read().await?;
         Ok(self.durable_lookup(BTreeSet::new(), |state, set| state.store_writer_handoff_receipt(set, handoff)).await?.0)
     }
 
@@ -780,7 +771,7 @@ impl MultiDatabase {
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
     pub fn exact_mirror(&self) -> ExactQuorumMirror {
         ExactQuorumMirror {
-            fresh: self.fresh.clone(),
+            fresh: self.seat_state.fresh.clone(),
             snapshot: Arc::clone(&self.exact_mirror),
             listing: LedgerListing {
                 store: Arc::clone(&self.store), domain: self.options.domain.clone(), marks: self.options.domain_storage.masking_marks(),
@@ -806,11 +797,11 @@ impl MultiDatabase {
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
-        if self.writer.is_some() || self.writer_epoch.is_some() || self.assigned_follower.strong_count() != 0 {
+        if self.writer.is_some() || self.seat_state.epoch.is_some() || self.seat_state.assigned_follower.strong_count() != 0 {
             return Err(follower_unavailable());
         }
         self.refresh().await?;
-        self.assigned_follower = Arc::downgrade(owner);
+        self.seat_state.assigned_follower = Arc::downgrade(owner);
         Ok(())
     }
 
@@ -838,7 +829,7 @@ impl MultiDatabase {
     }
 
     fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
-        if !self.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.writer.is_some() {
+        if !self.seat_state.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.writer.is_some() {
             return Err(follower_unavailable());
         }
         self.committed.as_ref().ok_or_else(follower_unavailable)
@@ -966,7 +957,7 @@ impl MultiDatabase {
             self.refuse_pending(writer_epoch).await?;
             self.erasure_work().finish_pending_erasure().await
         }.await;
-        self.writer_epoch = None;
+        self.seat_state.epoch = None;
         self.withdraw_writer();
         result
     }
@@ -1009,7 +1000,7 @@ impl MultiDatabase {
 
     fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
         if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
-            self.writer_epoch = None;
+            self.seat_state.epoch = None;
         }
         if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }
             | DbLogError::Conflict { .. } | DbLogError::Unavailable)
@@ -1028,14 +1019,14 @@ impl MultiDatabase {
         match self.replay(None).await {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
             Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
-                self.writer_epoch = None;
+                self.seat_state.epoch = None;
                 self.withdraw_writer();
             }
             replayed => replayed?,
         }
         self.erasure_work().refresh_ledgers().await?;
         if self.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
-            self.writer_epoch = None;
+            self.seat_state.epoch = None;
             self.withdraw_writer();
         }
         Ok(())
