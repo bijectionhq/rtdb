@@ -169,7 +169,9 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     };
     let appointment = match appointment {
         Some(FundingInput::Appointment { owner, command, sample, .. }) => {
-            match resolve_appointment(view, request, owner, command, sample, stored.as_ref(), cut, fingerprint)? {
+            match resolve_appointment(view, AppointmentResolve {
+                request, owner, command, sample, previous: stored.as_ref(), cut, fingerprint,
+            })? {
                 AppointmentDecision::Replay(receipt) => return Ok(Decision::Answer(receipt)),
                 decision => Some(decision),
             }

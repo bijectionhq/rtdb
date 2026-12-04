@@ -73,7 +73,7 @@ pub use pipeline::{Decision, Frame, Terminal, TransactPipeline, TxKey};
 pub use funding::{DECISION_CLOCK_OFFER, FundedReceipt, FundingCommand, FundingInput, funding_invalid, funding_kernel_unavailable, funding_unsupported};
 pub use funding::appointment::{AppointmentCommand, FUNDED_APPOINTMENT, appointment_invalid, appointment_unavailable};
 use funding::{FundingDecision, resolve_funding};
-use funding::appointment::{AppointmentDecision, check_appointment_effects, resolve_appointment};
+use funding::appointment::{AppointmentDecision, AppointmentResolve, check_appointment_effects, resolve_appointment};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Window {

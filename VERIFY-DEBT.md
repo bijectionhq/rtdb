@@ -420,6 +420,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `docs(crate-graph): record the remaining sealing move gate` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
 - `docs(crate-graph): record the shared key-home boundary` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
 
+- `refactor(tx): appointment decisions carry their ordered inputs together` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx --tests` and `cargo test --locked -p rtdb-tx --lib transact::funding::appointment::tests`.
 
 ## Regressions
 

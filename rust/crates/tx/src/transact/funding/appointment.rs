@@ -509,10 +509,18 @@ pub(in crate::transact) fn address_read_key(request: &Transact) -> Option<ReadKe
     Some(db_writer::ReceiptRow::read_key(Some(APPOINTMENT_ADDRESS_NAMESPACE), &address))
 }
 
-pub(in crate::transact) fn resolve_appointment(
-    view: &View<'_>, request: &Transact, owner: [u8; 32], command: AppointmentCommand,
-    sample: Option<AppointmentSample>, previous: Option<&StoredReceipt>, cut: Cut, fingerprint: [u8; 32],
-) -> Result<AppointmentDecision> {
+pub(in crate::transact) struct AppointmentResolve<'a> {
+    pub(in crate::transact) request: &'a Transact,
+    pub(in crate::transact) owner: [u8; 32],
+    pub(in crate::transact) command: AppointmentCommand,
+    pub(in crate::transact) sample: Option<AppointmentSample>,
+    pub(in crate::transact) previous: Option<&'a StoredReceipt>,
+    pub(in crate::transact) cut: Cut,
+    pub(in crate::transact) fingerprint: [u8; 32],
+}
+
+pub(in crate::transact) fn resolve_appointment(view: &View<'_>, input: AppointmentResolve<'_>) -> Result<AppointmentDecision> {
+    let AppointmentResolve { request, owner, command, sample, previous, cut, fingerprint } = input;
     request.check_appointment_shape(command)?;
     if owner == [0; 32] || command.booking() == [0; 16] { return Err(appointment_invalid()); }
     let order = StageOrder { cut, fingerprint };
