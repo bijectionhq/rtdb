@@ -31,6 +31,7 @@ mod format_gate;
 pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
 mod funded;
 mod reclaim;
+mod custody;
 mod erase_ledger;
 mod erase_predicate;
 mod obligations;
@@ -385,8 +386,7 @@ pub struct MultiDatabase {
     seat: seat::Seating,
     /// The head register a reader's fresh reads query, once the control plane handed it over.
     fresh: Option<FreshProbe>,
-    token_keys: Arc<StoredTokenKeys>,
-    tokens: TokenAuthority,
+    custody: custody::Custody,
     /// One per database, so each observation covers the ones before it.
     decision_clock: Arc<rtdb_tx::WitnessDecisionClock>,
     /// The interval the keepers witnessed at this database's newest append, which its seat takes.
@@ -395,10 +395,6 @@ pub struct MultiDatabase {
     keepers: Arc<rtdb_log::signed_time::SeatedKeeperWitness>,
     /// What timed and funded writes are decided on: `keepers`, unless the options replace it.
     time_witnesses: Arc<dyn rtdb_log::WitnessSource>,
-    row_custody: bool,
-    /// The fold's newest custody revocation through which the key home was found to hold no key this database owes
-    /// destroying: a memo of the fold, valid only while it equals the fold's own (`revocation_owed`).
-    custody_settled: std::sync::Mutex<Option<Basis>>,
     catalogs: Catalogs,
     flush_cut: FlushCut,
     /// The unpublished bytes admitted and not yet absorbed into a flush (§2.1).
@@ -467,14 +463,11 @@ impl MultiDatabase {
             writer_epoch: None,
             seat: seat::Seating::Unseated,
             fresh: None,
-            token_keys,
-            tokens,
+            custody: custody::Custody::new(token_keys, tokens),
             decision_clock,
             witnessed,
             keepers,
             time_witnesses,
-            row_custody: false,
-            custody_settled: std::sync::Mutex::new(None),
             catalogs,
             flush_cut,
             unpublished,
@@ -499,14 +492,14 @@ impl MultiDatabase {
     /// Creates the database's token keys; idempotent. Its units' keys
     /// need no creating here: a publication creates its keyring, and the fork family's lineage key, at its first upload.
     pub(crate) async fn create_keys(&self) -> Result<()> {
-        self.token_keys.install(&self.options.token_key_service, 1).await.map(|_| ())
+        self.custody.create_keys(&self.options.token_key_service).await
     }
 
     pub fn retained_log_bytes(&self) -> Option<u64> {
         self.committed.as_ref().and_then(Committed::retained_bytes)
     }
 
-    pub fn token_authority(&self) -> TokenAuthority { self.tokens.clone() }
+    pub fn token_authority(&self) -> TokenAuthority { self.custody.tokens().clone() }
 
     /// Has compaction keep the versions superseded within the last `window` of system time in this database's
     /// current files, from the record this appends on; refuses a window past [`MAX_HISTORY_WINDOW`].
@@ -529,11 +522,11 @@ impl MultiDatabase {
 
     /// Custody groups are keyed in the key home, by their fork family's lineage.
     pub fn with_row_custody(mut self) -> Result<Self> {
-        self.row_custody = true;
+        self.custody.hold_rows();
         Ok(self)
     }
 
-    pub fn supports_row_custody(&self) -> bool { self.row_custody }
+    pub fn supports_row_custody(&self) -> bool { self.custody.holds_rows() }
 
     pub fn database_id(&self) -> [u8; 16] {
         *self.options.database.as_bytes()
@@ -621,7 +614,8 @@ impl MultiDatabase {
             self.finish_pending_erasure().await?;
         }
         let claims = self
-            .tokens
+            .custody
+            .tokens()
             .verify_claims_in(request.claims(), scope.map(|scope| scope.labels))
             .await;
         let planned = match self.decide_one(request, scope, &claims).await {

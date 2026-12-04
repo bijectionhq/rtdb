@@ -1462,13 +1462,13 @@ impl MultiDatabase {
         let claims = match &request.operation {
             workload::Operation::Submit { authority: authority @ workload::Authority::OriginalFamilyWrite { .. }, transaction: Some(transaction), .. } => {
                 let scope = authority.original_family_claim_scope(request.namespace)?;
-                self.tokens.verify_original_family_claims(transaction.claims(), &scope).await
+                self.custody.tokens().verify_original_family_claims(transaction.claims(), &scope).await
             }
             workload::Operation::Submit { authority, transaction: Some(transaction), .. } => {
                 let binding = authority.assignment_binding()?.ok_or_else(workload::denied)?;
-                self.tokens.verify_workload_claims(transaction.claims(), binding).await
+                self.custody.tokens().verify_workload_claims(transaction.claims(), binding).await
             }
-            _ => self.tokens.verify_claims_in(std::iter::empty(), None).await,
+            _ => self.custody.tokens().verify_claims_in(std::iter::empty(), None).await,
         };
         let now = (self.clock)();
         self.append_authority(writer_epoch.epoch)?;
@@ -1493,7 +1493,7 @@ impl MultiDatabase {
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
-            let vault = self.tokens.custody_vault().with_origins(self.durable_transactions().head().meta.custody_origins());
+            let vault = self.custody.tokens().custody_vault().with_origins(self.durable_transactions().head().meta.custody_origins());
             prepare_custody(&mut transaction, &vault).await?;
             let clock = self.append_authority(writer_epoch.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload::denied()); }

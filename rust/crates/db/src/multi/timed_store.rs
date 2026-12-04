@@ -126,7 +126,7 @@ impl MultiDatabase {
             .ok_or_else(authorization_expired)?;
 
         let mut admission = self.admit(&preview)?;
-        let claims = self.tokens.verify_claims_in(std::iter::empty(), None).await;
+        let claims = self.custody.tokens().verify_claims_in(std::iter::empty(), None).await;
         let now = self.sample_ordering_clock(&preview).await;
         let writer = self.writer.as_ref().ok_or_else(no_writer)?;
         let head = writer.pipeline.read_head(&preview)?;

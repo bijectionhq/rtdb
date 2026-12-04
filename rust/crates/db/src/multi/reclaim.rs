@@ -106,7 +106,7 @@ impl MultiDatabase {
     /// Nothing is done once a pass has settled every revocation the fold holds, so each revocation arms its
     /// descendants at least once, from the pass that settles it.
     async fn record_revocations(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<()> {
-        let settled = *self.custody_settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let settled = self.custody.settled();
         if meta.latest_custody_revocation() == settled { return Ok(()); }
         let own = meta.head().basis.database_id();
         let mut by_position = std::collections::BTreeMap::<u64, Vec<[u8; 16]>>::new();
@@ -141,7 +141,7 @@ impl MultiDatabase {
     async fn destroy_revoked_custody_keys(&mut self) -> Result<ReclaimedKeys> {
         self.authority()?;
         let meta = Arc::clone(&self.state().transactions.head().meta);
-        let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
+        let vault = self.custody.tokens().custody_vault().with_origins(meta.custody_origins());
         let mut owed = Vec::new();
         for (group, revoked) in own_revocations(&meta) {
             if !vault.destroyed(group).await? { owed.push((group, revoked)); }
@@ -188,7 +188,7 @@ impl MultiDatabase {
     pub fn revocation_owed(&self) -> bool {
         let Some(committed) = self.committed.as_ref() else { return false };
         let latest = committed.transactions.head().meta.latest_custody_revocation();
-        latest.is_some() && *self.custody_settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner) != latest
+        latest.is_some() && self.custody.settled() != latest
             || self.inherited_revocation_owed()
     }
 
@@ -198,7 +198,7 @@ impl MultiDatabase {
         if self.inherited_revocation_owed() { return true; }
         if !self.revocation_owed() { return false; }
         let meta = Arc::clone(&self.state().transactions.head().meta);
-        let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
+        let vault = self.custody.tokens().custody_vault().with_origins(meta.custody_origins());
         for (group, _) in meta.custody_revocations() {
             if vault.owns(group) && !vault.destroyed(group).await.unwrap_or(false) {
                 return true;
@@ -209,7 +209,7 @@ impl MultiDatabase {
     }
 
     fn settle_custody(&self, through: Option<rtdb_types::rtdb_v1::Basis>) {
-        *self.custody_settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = through;
+        self.custody.settle(through);
     }
 
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses

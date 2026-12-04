@@ -98,10 +98,10 @@ impl MultiDatabase {
                 self.check_managed_appointment(writer_epoch.epoch, appointment, Timestamp::MIN).await?;
                 appointment.check_request(self.durable_transactions(), request, command)?;
                 (FundingInput::managed_appointment(command, appointment),
-                    self.tokens.verify_workload_claims(request.claims(), appointment.claim_binding()?).await)
+                    self.custody.tokens().verify_workload_claims(request.claims(), appointment.claim_binding()?).await)
             }
             None => (FundingInput::new(command, owner),
-                self.tokens.verify_claims_in(request.claims(), scope.map(|scope| scope.labels)).await),
+                self.custody.tokens().verify_claims_in(request.claims(), scope.map(|scope| scope.labels)).await),
         };
         let namespace = scope.map(|scope| scope.receipt_namespace);
         let durable = self.durable_transactions().clone();
