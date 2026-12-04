@@ -504,6 +504,7 @@ fn validate_boolean_factory(input: &LogicalType) -> Result<()> {
 pub struct SumFactory<'a> { input: &'a LogicalType, output: &'a LogicalType }
 impl<'a> SumFactory<'a> {
     pub fn input(&self) -> &LogicalType { self.input }
+    pub fn output(&self) -> &LogicalType { self.output }
     pub fn new(input: &'a LogicalType,output: &'a LogicalType) -> Result<Self> {
         validate_sum_factory(input,without_nullability(output))?;
         Ok(Self { input,output: without_nullability(output) })

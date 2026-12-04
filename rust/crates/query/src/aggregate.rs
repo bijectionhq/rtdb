@@ -1356,24 +1356,25 @@ impl ScalarGroups {
         let _scratch = execution.context.memory.reserve(4096)?;
         let source = page.arrow_column(argument);
         let input = without_nullability(summer.input());
-        let numeric = matches!(summer.output, LogicalType::Scalar(ScalarType::I32 | ScalarType::I64 | ScalarType::F32 | ScalarType::F64))
+        let output = summer.output();
+        let numeric = matches!(output, LogicalType::Scalar(ScalarType::I32 | ScalarType::I64 | ScalarType::F32 | ScalarType::F64))
             .then(|| NumericColumn::bind(source?, None)).flatten();
-        let float32 = summer.output == &LogicalType::Scalar(ScalarType::F32);
+        let float32 = output == &LogicalType::Scalar(ScalarType::F32);
         let floating = source.filter(|column| {
-            numeric.is_none() && (float32 || summer.output == &LogicalType::Scalar(ScalarType::F64))
+            numeric.is_none() && (float32 || output == &LogicalType::Scalar(ScalarType::F64))
                 && admits_reduction_column(column, |field, logical| {
                     NumericColumn::admits_leaf(field, logical, None) || decimal_leaf(field, logical)
                 })
         });
-        let decimal = match summer.output {
+        let decimal = match output {
             LogicalType::Scalar(ScalarType::Decimal { scale, bit_width: 128, .. }) if *scale >= 0 =>
                 source.filter(|column| admits_reduction_column(column, decimal_leaf)).map(|column| (column, *scale)),
             _ => None,
         };
-        let duration = match summer.output {
-            LogicalType::Scalar(ScalarType::Duration(output)) => source
+        let duration = match output {
+            LogicalType::Scalar(ScalarType::Duration(unit)) => source
                 .filter(|column| accepts_typed_column(column, |ty| matches!(ty, DataType::Duration(_))))
-                .map(|column| (column, *output)),
+                .map(|column| (column, *unit)),
             _ => None,
         };
         for (index, group) in mapping.iter().enumerate() {
@@ -1382,7 +1383,7 @@ impl ScalarGroups {
             let state = &mut self.values[group];
             if let Some(column) = &numeric {
                 if let Some(value) = column.get(index)? {
-                    state.add_numeric(value, summer.output)?;
+                    state.add_numeric(value, output)?;
                 }
                 continue;
             }
@@ -1393,7 +1394,7 @@ impl ScalarGroups {
                     } else {
                         NumericCell::read_number_arrow(cell)?
                     };
-                    state.add_numeric(value, summer.output)?;
+                    state.add_numeric(value, output)?;
                 }
                 continue;
             }
