@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `dev(verify): rebind the child tombstone retry check` (codex-equiv-recover): built: no. Static shell binding only.
 
 - `dev(format): register the operator quarantine drop act` (codex-equiv-recover): built: no. Wire name inventory only.
+- `docs(verification): record the c7 design rulings` (codex-c7-rulings): built: no. Cargo check and test filters: none (documentation only).
 
 - `docs(testkit): record the landed fixture cutovers` (codex-testkit): built: no. Documentation and deferred commands only, so no Cargo check or test filter.
 - `fix(cell): keep keeper disposal pending after a quarantine drop` (codex-equiv-recover): built: no. Run `cargo test --locked -p rtdb-testkit quarantine` and `cargo test --locked -p rtdb-multi a_quarantined_drop_does_not_issue_an_erasure_receipt`.

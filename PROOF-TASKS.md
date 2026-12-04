@@ -85,7 +85,7 @@ No prover runs until the final pass: a written task names its checker command in
   The earlier Flight and Logkeeper `dst` evidence remains valid for the historical wave.
 
 ## P8 Later, when their source lands
-- status: todo (config and classic retirement recorded; page payload projection written, schema and literal-value law open)
+- status: todo (config and classic retirement recorded, page payload projection written, literal-value proof open)
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - question: a surviving row can contain the same value as an erased row, and a bloom rebuilt only from surviving rows can still report a false positive for an erased value.
   Does the page obligation mean that no erased version contributes payload or statistics, with summaries equal to recomputation over surviving versions?
@@ -94,6 +94,10 @@ No prover runs until the final pass: a written task names its checker command in
   The shell binds the Arrow child rebuild, entity-key clearing, statistics on the replacement batch and installation of the replacement statistics.
 - question: Does the page-value law fix the source schema and original block lengths?
   The patch deliberately preserves both, so a field or type inferred solely from erased rows can still be described by the schema.
+- answered: The page-value law covers values and statistics derived from values (c7, 2026-12-04).
+  The source schema and original block lengths are structure and are deliberately preserved for row addressing.
+  The schema may still describe a field used only by erased rows because the field's existence is structural.
+  Field names that can themselves contain personal data are a schema-erasure question tracked under [Open product items](#open-product-items).
 - Predicate erase with forks and ERASE-INFLIGHT (w5-perase): now its own task, P15.
 - External sources exactly-once (SOURCES-v1): now its own task, P9.
 - Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`, wiring pending): reads unchanged at every cut; no erased value in data, stats, blooms or bounds.
@@ -101,6 +105,8 @@ No prover runs until the final pass: a written task names its checker command in
 - The deleted config crate's ownership entry and gates are retired.
   The remaining configuration correspondence is the server test that refuses retired keys, the Multi create and fold history-window limits, and the resolver's supplied-time lead bound.
 - Areas retired by the non-Multi deletion: done in `dev(verification): retire the proof areas mounted on the classic replication crate` (eg-s6/b2) for the areas mounted on `rust/crates/replication`; their re-check is P25.
+- Areas retired by the placed cutover: the standalone classic exact durable-range token validator proofs (c7, 2026-12-04).
+  Retain the placed claim's read and range checks.
 
 ## P9 External sources ingest exactly once
 - status: written 6382bff3b7
@@ -426,7 +432,9 @@ No prover runs until the final pass: a written task names its checker command in
 - answered: The parent publishes a release record for each child before deregistering its pin. `finish_disposal` replays the records even with an empty registry, so a child whose timer settled while pinned still gets its tombstone collected.
 - question: `Family::refresh` obtains a materialized `lineage::tree` before reading each member's tombstone.
   Can it resume with a member from that tree after another pass has unlinked it and collected its tombstone, and where does the deleting reader revalidate membership or pin state in that interleaving?
-- answered: `Family::refresh` revalidates the parent link after reading the tombstone and skips an unlinked child. Tombstone cleanup revalidates the lineage and pins and deletes only the observed immutable version key. A stale delete skips a missing version and preserves a replacement.
+- answered: Tombstone deletion is conditional on the version the deleting reader observed and the membership and pin checks it revalidates before deleting (c7, 2026-12-04).
+  `Family::refresh` revalidates the parent link after reading the tombstone and skips an unlinked child.
+  The deleting reader uses the observed immutable key as the version precondition, so a missing version is skipped and a replacement under a new key survives.
 - proof: Tombstone versions retain the parent and outlast lineage unlink and birth removal.
   A deleting pass revalidates the parent link, manifest, birth and registry and removes only versions it observed.
   Pin release intents precede deregistration and replay by child from storage.
@@ -566,16 +574,17 @@ No prover runs until the final pass: a written task names its checker command in
   `resolve_placed_fence` has no runtime caller, but the code remains registered in persisted names.
 - question: Is continuing to verify the standalone exact range validators and the placed claim's read and range checks the intended contract after the cutover?
   The placed session writer checks a tracked `Guard::Unchanged` claim, and the classic exact durable-range token validators currently have no placed caller.
+- answered: No. After the cutover the contract consists only of the read and range checks of the placed claim, `Guard::Unchanged` (c7, 2026-12-04).
 - files: `verification/verus/system_time/proof.rs` and `verification/verus/temporal_admission/proof.rs` include `rust/crates/resolve/src/resolver.rs` as a whole-file correspondence source.
   The deferred Rust items are `SqlResolve::head_receipt_time`, `Resolving::source_abort`, and the classic private-replay, bounded-retry and placed-attempt branches in `Resolving::build_source`.
   Their dependencies include `Resolve::head_receipt_time` and `ResolveInput::SourceAbort` in `rust/crates/tx/src/resolve.rs` and the retry and retention helpers in `rust/crates/resolve/src/resolver/`.
   The `idempotency_window` Verus area separately mounts `rust/crates/tx/src/idempotency_window.rs` and `rust/crates/tx/src/guard_attribution.rs`.
   The P31 shell `verification/rtdb/shells/funded-clock-range.json` binds the funded slot and terms time, exclusive deadline, and changed-frontier range check to `resolver.rs`.
-- obligation: Narrow the correspondence sources to the surviving funded writer clock and durable range checks before removing the classic resolver branches and their exclusive dependencies.
+- obligation: Narrow the correspondence sources to the surviving funded writer clock and the placed claim's read and range checks before removing the classic resolver branches and their exclusive dependencies.
   Preserve the Multi SQL retry and refusal paths, system-time smoothing, and the admission of retained records.
   Review `TxResolver::resolve_placed_fence` with the format owner because the classic receiver wrote its `rtdb/attempt-fenced` outcome into replica records.
 - maps-to: `allium/rtdb-multi.allium` `SessionWritesUseTheWriter`
-- mutation-controls: Rebind the P31 shell checks to the surviving funded clock and exact range callers.
+- mutation-controls: Rebind the P31 shell checks to the surviving funded clock and the placed claim's range checks.
   The P7 `verify_system_time_replay` driver in `verification/run.py` mutates `self.smooth(log_time)` in `Resolving::source_abort` and runs `source_abort_stages_only_its_aborted_row_and_smooths_time`.
   Retarget the control to writer ordering before removing that abort path or its fixture.
 
@@ -594,3 +603,8 @@ No prover runs until the final pass: a written task names its checker command in
 - In `verification/verus/store_append_application/laws.rs`, replace the historical path `index/src/branches/store/writer_fence.rs` with `index-writer/src/writer_fence.rs`.
 - Remove `#[path = "../../index/src/store/writer_fence.rs"]` from `rust/crates/index-writer/src/lib.rs` and keep `mod writer_fence;`.
 - Run `python3 verification/rtdb/check_verus_bindings.py` and `python3 verification/rtdb/shell_gate.py`.
+
+## Open product items
+
+- Decide how schema erasure should handle field names that themselves contain personal data (c7, 2026-12-04).
+  P8 can proceed under the page-value ruling.
