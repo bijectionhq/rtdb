@@ -415,8 +415,10 @@ impl Builder {
                 ])?)
             } else { None };
             let Output::File(writer) = output else { unreachable!("Tree pages require durable offsets"); };
-            let (terms, written_root) = super::tree_file::write(writer, directory, visibility, plan,
-                (self.format >= PACKED_FORMAT_VERSION).then_some(positions), revisions, documents, erases)?;
+            let extras = super::tree_file::TreeExtras {
+                positions: (self.format >= PACKED_FORMAT_VERSION).then_some(positions), revisions, token_sequences: documents, erases,
+            };
+            let (terms, written_root) = super::tree_file::write(writer, directory, visibility, plan, extras)?;
             summaries = terms;
             root = Some(written_root);
         } else {

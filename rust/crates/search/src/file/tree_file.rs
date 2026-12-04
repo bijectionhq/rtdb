@@ -107,10 +107,18 @@ fn text_revision_rows(columns: &[FixedSizeBinaryArray], start: usize, len: usize
     Table::TextRevisions.array(vec![list(Arc::new(values), std::iter::repeat_n(len, columns.len()), item)?])
 }
 
+/// The tables a tree writes beside its terms and pages, each present where its format or build mode carries it.
+pub(super) struct TreeExtras {
+    pub(super) positions: Option<Vec<u32>>,
+    pub(super) revisions: Option<Vec<FixedSizeBinaryArray>>,
+    pub(super) token_sequences: Option<StructArray>,
+    pub(super) erases: Option<StructArray>,
+}
+
 pub(super) fn write(writer: &mut Writer<impl Write>, mut fields: Vec<(Table, StructArray)>,
     [(_, events), (_, runs), (_, row_runs)]: [(Table, StructArray); 3], plan: PostingPlan,
-    positions: Option<Vec<u32>>, revisions: Option<Vec<FixedSizeBinaryArray>>, token_sequences: Option<StructArray>,
-    erases: Option<StructArray>) -> Result<(TermSummaries, WrittenRoot)> {
+    extras: TreeExtras) -> Result<(TermSummaries, WrittenRoot)> {
+    let TreeExtras { positions, revisions, token_sequences, erases } = extras;
     let take = |fields: &mut Vec<(Table, StructArray)>, field: Table| -> StructArray {
         let at = fields.iter().position(|(table, _)| *table as usize == field as usize).expect("writer populated this table");
         fields.remove(at).1
