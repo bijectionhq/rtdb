@@ -14,7 +14,7 @@ use rtdb_storage::{
     Error, IoRegion, ObjectKey,
     remote::{
         ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads,
-        RemoteKeyLayout, S3_RETIREMENT_ATTRIBUTE, strong_entity_tag, valid_object_version,
+        S3_RETIREMENT_ATTRIBUTE, provider_path, strong_entity_tag, valid_object_version,
     },
 };
 use rtdb_types::{
@@ -43,7 +43,6 @@ pub struct VersionedInventory {
     client: Client,
     namespace: S3ObjectNamespace,
     root: ObjectKey,
-    key_layout: RemoteKeyLayout,
     request_payer: Option<RequestPayer>,
     scope_multipart_listing: bool,
     terminal_allocation: Option<uuid::Uuid>,
@@ -79,7 +78,7 @@ impl ClassicVersionRetirement for VersionedInventory {
     }
 
     async fn settle_staging_upload(&self, upload: uuid::Uuid, version: Option<&str>) -> rtdb_storage::Result<()> {
-        let path = self.key_layout.provider_path(&format!("{}/.tmp/upload-{upload}", self.root))?;
+        let path = provider_path(&format!("{}/.tmp/upload-{upload}", self.root))?;
         let result = async {
             if let Some(version) = version.filter(|version| valid_object_version(version.as_bytes())) {
                 return self.retire_version_at_path(path.as_ref(), version).await;
@@ -128,12 +127,7 @@ impl VersionedInventory {
     }
 
     pub(crate) fn new(client: Client, namespace: S3ObjectNamespace, root: ObjectKey, requester_pays: bool, scope_multipart_listing: bool) -> Self {
-        Self { reads: IoRegion::new(), client, namespace, root, key_layout: RemoteKeyLayout::Escaped, request_payer: requester_pays.then_some(RequestPayer::Requester), scope_multipart_listing, terminal_allocation: None }
-    }
-
-    pub(crate) fn with_key_layout(mut self, layout: RemoteKeyLayout) -> Self {
-        self.key_layout = layout;
-        self
+        Self { reads: IoRegion::new(), client, namespace, root, request_payer: requester_pays.then_some(RequestPayer::Requester), scope_multipart_listing, terminal_allocation: None }
     }
 
     async fn inspect<T, A, F>(&self, selection: A, inspect: impl FnOnce(Arc<Self>, A) -> F + Send + 'static) -> Result<T>
@@ -552,7 +546,7 @@ impl VersionedInventory {
     }
 
     fn object_path(&self, key: &ObjectKey) -> rtdb_storage::Result<Path> {
-        self.key_layout.provider_path(&format!("{}/{key}", self.root))
+        provider_path(&format!("{}/{key}", self.root))
     }
 
     async fn version_status(&self, key: &str, version: &str) -> Result<VersionStatus> {

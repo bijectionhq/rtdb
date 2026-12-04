@@ -1,5 +1,4 @@
 mod credential;
-mod classic_keys;
 #[cfg(feature = "versioning")]
 mod versions;
 #[cfg(feature = "versioning")]
@@ -15,7 +14,7 @@ use rtdb_format::generated::xtdb::aws::proto as pb;
 use rtdb_format::keys::StorageRoot;
 use rtdb_storage::{
     IoRegion, ObjectKey, ObjectStore,
-    remote::{RemoteKeyLayout, RemoteStore},
+    remote::RemoteStore,
 };
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 use serde::{Deserialize, Serialize};
@@ -64,7 +63,7 @@ pub struct S3Config {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StoreKind {
-    Classic(RemoteKeyLayout),
+    Classic,
     Cell,
 }
 
@@ -139,27 +138,15 @@ impl S3Config {
     /// Credential aliases are resolved at opening; default credentials refresh during requests.
     /// The owner closes and joins `io` after store consumers finish and before shutting down the runtime.
     pub async fn open(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
-        Ok(self.open_classic(storage_root, remotes, io, RemoteKeyLayout::Escaped).await?)
+        Ok(self.open_classic(storage_root, remotes, io).await?)
     }
 
-    pub async fn open_classic_jvm_literal(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
-        let (declared, _) = self.declared_classic_key_scope(storage_root)?;
-        let (endpoint, _) = self.endpoint_addressing()?;
-        let express = AmazonS3Builder::from_env().get_config_value(&AmazonS3ConfigKey::S3Express);
-        if endpoint.as_ref().map(url::Url::as_str) != declared.endpoint.as_deref()
-            || express.as_deref() == Some("true")
-        {
-            return Err(Anomaly::incorrect("rtdb.s3/classic-key-scope", "Literal S3 requires the declared provider addressing"));
-        }
-        Ok(self.open_classic(storage_root, remotes, io, RemoteKeyLayout::LiteralS3).await?)
-    }
-
-    async fn open_classic(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>, layout: RemoteKeyLayout) -> Result<Arc<RemoteStore>> {
+    async fn open_classic(&self, storage_root: &ObjectKey, remotes: &dyn S3CredentialResolver, io: Arc<IoRegion>) -> Result<Arc<RemoteStore>> {
         if self.terminal_scope.is_some() {
             return Err(Anomaly::incorrect("xtdb.aws/terminal-scope", "A terminal S3 allocation must be opened as a cell"));
         }
         self.require_cell_root(storage_root)?;
-        self.open_store(storage_root, remotes, io, StoreKind::Classic(layout)).await
+        self.open_store(storage_root, remotes, io, StoreKind::Classic).await
     }
 
     /// Opens the cell's immutable namespace. Any result that leaves an
@@ -224,7 +211,7 @@ impl S3Config {
         if let Some(endpoint) = &endpoint { builder = builder.with_config(AmazonS3ConfigKey::S3Endpoint, endpoint.as_str()).with_allow_http(endpoint.scheme() == "http"); }
         #[cfg(feature = "versioning")]
         let classic_inventory = match kind {
-            StoreKind::Classic(layout) => Some(self.authorized_inventory(prefix.clone(), &authorization)?.with_key_layout(layout)),
+            StoreKind::Classic => Some(self.authorized_inventory(prefix.clone(), &authorization)?),
             StoreKind::Cell => None,
         };
         let ordinary = configure_authorization(builder, authorization)?;
@@ -240,15 +227,9 @@ impl S3Config {
             endpoint: endpoint.map(|endpoint| endpoint.to_string()),
             region: Some(region.unwrap_or_else(|| "us-east-1".into())),
         };
-        if let StoreKind::Classic(layout) = kind {
-            #[cfg(feature = "versioning")]
-            if layout == RemoteKeyLayout::LiteralS3
-                && classic_inventory.as_ref().is_some_and(|inventory| inventory.namespace() != &namespace)
-            {
-                return Err(Anomaly::incorrect("rtdb.s3/classic-key-scope", "The store and inventory resolve to different S3 namespaces"));
-            }
+        if kind == StoreKind::Classic {
             let client = build_client(ordinary.clone())?;
-            let store = RemoteStore::new_classic_s3(client.clone(), prefix, io, layout).with_catalog_ledger()?;
+            let store = RemoteStore::new_classic_s3(client.clone(), prefix, io).with_catalog_ledger()?;
             let store = if has_ledger_offsets { store.with_ledger_listing(client) } else { store };
             #[cfg(feature = "versioning")]
             let store = {
@@ -443,86 +424,6 @@ mod tests {
         config.path_style_access_enabled = false;
         config.endpoint = Some("http://127.0.0.1:9000".into());
         assert!(!config.endpoint_addressing().unwrap().1);
-    }
-
-    #[cfg(feature = "versioning")]
-    #[tokio::test]
-    async fn classic_literal_s3_keeps_exact_keys_in_reads_listings_and_version_inventory() {
-        use std::{collections::BTreeMap, time::Duration};
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-        use tokio::net::TcpListener;
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut config = S3Config::new("bucket");
-        config.endpoint = Some(format!("http://{}", listener.local_addr().unwrap()));
-        config.region = Some("us-east-1".into());
-        config.credentials = Some(S3Credentials { access_key: "test".into(), secret_key: "test-secret".into() });
-        let root = ObjectKey::new("root%3F").unwrap();
-        let remotes = BTreeMap::new();
-        let literal_io = IoRegion::new();
-        let legacy_io = IoRegion::new();
-        let store = config.open_classic_jvm_literal(&root, &remotes, literal_io.clone()).await.unwrap();
-        let legacy = config.open(&root, &remotes, legacy_io.clone()).await.unwrap();
-        let inventory = config
-            .open_inventory(&root, &remotes)
-            .await
-            .unwrap()
-            .with_key_layout(RemoteKeyLayout::LiteralS3);
-        let server = tokio::spawn(async move {
-            let listing = "<ListBucketResult><Contents><Key>root%3F/data/t?</Key><Size>1</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents><Contents><Key>root%3F/data/t%3F</Key><Size>1</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents></ListBucketResult>";
-            let versions = "<ListVersionsResult><IsTruncated>false</IsTruncated><Version><Key>root%3F/data/t?</Key><VersionId>literal-question</VersionId><IsLatest>true</IsLatest></Version></ListVersionsResult>";
-            for (method, target, version, body) in [
-                ("GET", "/bucket/root%253F/data/t%3F", "literal-question", "q"),
-                ("GET", "/bucket/root%253F/data/t%253F", "literal-percent", "p"),
-                ("GET", "/bucket/root%25253F/data/t%253F", "escaped-question", "l"),
-                ("GET", "/bucket?list-type=2&prefix=root%253F%2Fdata%2F", "", listing),
-                ("GET", "/bucket", "", versions),
-            ] {
-                let (stream, _) = listener.accept().await.unwrap();
-                let mut reader = BufReader::new(stream);
-                let mut line = String::new();
-                reader.read_line(&mut line).await.unwrap();
-                if body == versions {
-                    let target = line.strip_prefix("GET ").unwrap().strip_suffix(" HTTP/1.1\r\n").unwrap();
-                    let (path, query) = target.split_once('?').unwrap();
-                    assert_eq!(path.trim_end_matches('/'), "/bucket");
-                    let query: BTreeMap<_, _> = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
-                    assert!(query.contains_key("versions"));
-                    assert_eq!(query["prefix"], "root%3F/data/t?");
-                } else {
-                    assert_eq!(line, format!("{method} {target} HTTP/1.1\r\n"));
-                }
-                while line != "\r\n" {
-                    line.clear();
-                    assert_ne!(reader.read_line(&mut line).await.unwrap(), 0);
-                }
-                let reply = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nx-amz-version-id: {version}\r\nConnection: close\r\n\r\n{body}", body.len());
-                reader.get_mut().write_all(reply.as_bytes()).await.unwrap();
-            }
-        });
-        tokio::time::timeout(Duration::from_secs(10), async {
-            let question = ObjectKey::new("data/t?").unwrap();
-            let percent = ObjectKey::new("data/t%3F").unwrap();
-            let observed = store.observe_fresh_exact(&question, 1).await.unwrap();
-            assert_eq!(observed.value.as_ref(), b"q");
-            let exact = observed.version.unwrap();
-            assert_eq!(exact.key, "root%3F/data/t?");
-            assert_eq!(exact.version, "literal-question");
-            let observed = store.observe_fresh_exact(&percent, 1).await.unwrap();
-            assert_eq!(observed.value.as_ref(), b"p");
-            assert_eq!(observed.version.unwrap().key, "root%3F/data/t%3F");
-            let escaped = legacy.observe_fresh_exact(&question, 1).await.unwrap().version.unwrap();
-            assert_eq!(escaped.key, "root%253F/data/t%3F");
-            let listed = store.list(Some(&ObjectKey::new("data").unwrap())).await.unwrap();
-            assert_eq!(listed.into_iter().map(|entry| entry.key).collect::<Vec<_>>(), [percent, question.clone()]);
-
-            assert!(!inventory.owns_publication(&question, &escaped));
-            assert!(inventory.owns_publication(&question, &exact));
-            assert!(!inventory.exact_retirement_absent(&question, &exact).await.unwrap());
-            server.await.unwrap();
-        }).await.unwrap();
-        literal_io.close_and_wait().await;
-        legacy_io.close_and_wait().await;
     }
 
     #[tokio::test]

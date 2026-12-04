@@ -84,29 +84,6 @@ The report records the variable's name and omits its value and the broker and co
 Custom OAuth hooks, file token retrieval, and client assertions require a native adapter.
 Broker authentication, token issuance and refresh, TLS material, and librdkafka client construction require deployment-time verification.
 
-== Literal-key S3 namespaces
-
-Native RTDB accepts the optional `keyLayout: jvm_literal` field on the Classic `!S3` object store.
-The default is `legacy_rtdb`.
-Specify the region and declare any custom endpoint in the same configuration.
-
-[source,yaml]
-----
-storage: !Remote
-  objectStore: !S3
-    bucket: fixture-bucket
-    region: us-east-1
-    prefix: snapshots
-    keyLayout: jvm_literal
-----
-
-Use a newly allocated namespace.
-The profile selects a single spelling for all provider operations and isolates its disk cache by provider configuration.
-The persisted profile has its own native configuration type.
-Every RTDB process that can open the namespace must understand that type and select the same layout, including after restart or replacement.
-Keep an existing `legacy_rtdb` namespace on its original profile until an offline migration has reconciled its physical keys and grants.
-Multi cell storage uses its own key layout and configuration.
-
 == Cutover inventory
 
 Ordinary node YAML names the primary database while attached database configurations live in its durable catalog.

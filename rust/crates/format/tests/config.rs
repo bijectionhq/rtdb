@@ -94,3 +94,14 @@ fn config_rejects_unknown_fields_null_nonnullable_fields_and_zero_partitions() {
     assert_eq!(decode_database_yaml("partitions: 2").unwrap().partitions, Some(2));
     assert!(decode_database_yaml("externalSource: null").unwrap().external_source.is_none());
 }
+
+#[test]
+fn the_jvm_literal_s3_layout_is_refused_in_yaml_and_in_a_stored_configuration() {
+    let yaml = decode_database_yaml("storage: !Remote\n  objectStore: !S3\n    bucket: data\n    region: us-east-1\n    keyLayout: jvm_literal").unwrap_err();
+    assert!(yaml.message.as_deref().is_some_and(|message| message.contains("keyLayout")), "{yaml:?}");
+    let stored = prost_types::Any {
+        type_url: "type.googleapis.com/xtdb.aws.proto.S3JvmLiteralObjectStoreConfig".into(),
+        value: xtdb::aws::proto::S3ObjectStoreConfig { bucket: Some("data".into()), ..Default::default() }.encode_to_vec(),
+    };
+    assert_eq!(unpack_s3_store(&stored).unwrap_err().message.as_deref(), Some("Expected an S3 object store configuration"));
+}

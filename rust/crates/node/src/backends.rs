@@ -5,7 +5,7 @@ use async_trait::async_trait;
 #[cfg(any(feature = "kafka", feature = "azure", feature = "gcs"))]
 use prost::Message;
 #[cfg(feature = "s3")]
-use rtdb_format::config::{S3_JVM_LITERAL_STORE, S3_STORE, unpack_s3_store};
+use rtdb_format::config::{S3_STORE, unpack_s3_store};
 #[cfg(any(feature = "kafka", feature = "s3", feature = "azure", feature = "gcs"))]
 use prost_types::Any;
 #[cfg(any(feature = "kafka", feature = "s3", feature = "azure", feature = "gcs"))]
@@ -32,8 +32,7 @@ impl NativeResources {
     }
     #[cfg(feature = "s3")]
     pub fn with_s3(self, remotes: Arc<dyn rtdb_s3::S3CredentialResolver>) -> Result<Self> {
-        self.register_storage(S3_STORE, Arc::new(S3Factory { remotes: remotes.clone(), literal: false }))?
-            .register_storage(S3_JVM_LITERAL_STORE, Arc::new(S3Factory { remotes, literal: true }))
+        self.register_storage(S3_STORE, Arc::new(S3Factory { remotes }))
     }
     #[cfg(feature = "azure")]
     pub fn with_azure(self, remotes: Arc<dyn rtdb_azure::AzureCredentialResolver>) -> Result<Self> {
@@ -46,7 +45,6 @@ impl NativeResources {
 #[cfg(feature = "s3")]
 struct S3Factory {
     remotes: Arc<dyn rtdb_s3::S3CredentialResolver>,
-    literal: bool,
 }
 #[cfg(feature = "s3")]
 #[async_trait]
@@ -55,9 +53,6 @@ impl RemoteStorageFactory for S3Factory {
 
     async fn open(&self, configuration: &Any, storage_root: &ObjectKey, io: Arc<IoRegion>) -> Result<Arc<dyn ObjectStore>> {
         let config = rtdb_s3::S3Config::from_proto(&unpack_s3_store(configuration)?);
-        if self.literal {
-            return config.open_classic_jvm_literal(storage_root, self.remotes.as_ref(), io).await;
-        }
         config.open(storage_root, self.remotes.as_ref(), io).await
     }
 }

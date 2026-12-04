@@ -76,30 +76,8 @@ pub fn decode_provider_key(relative: &str) -> Result<ObjectKey> {
     ObjectKey::new(decoded)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum RemoteKeyLayout {
-    #[default]
-    Escaped,
-    LiteralS3,
-}
-
-impl RemoteKeyLayout {
-    pub fn provider_path(self, key: &str) -> Result<Path> {
-        match self {
-            Self::Escaped => Ok(Path::from(key)),
-            Self::LiteralS3 if key.len() <= 1024 =>
-                Path::parse(key).map_err(|_| Error::InvalidKey(key.to_owned())),
-            Self::LiteralS3 => Err(Error::InvalidKey(key.to_owned())),
-        }
-    }
-
-    fn logical_key(self, relative: &str) -> Result<ObjectKey> {
-        match self {
-            Self::Escaped => decode_provider_key(relative),
-            Self::LiteralS3 => ObjectKey::new(relative),
-        }
-    }
-}
+/// The provider path of a logical key: each segment percent-encoded, as `decode_provider_key` reverses.
+pub fn provider_path(key: &str) -> Result<Path> { Ok(Path::from(key)) }
 
 /// The result of this specific conditional publication.
 #[derive(Debug, PartialEq, Eq)]
@@ -175,7 +153,6 @@ impl RemoteStore {
             objects: Arc::new(RemoteObjects {
                 client,
                 prefix,
-                key_layout: RemoteKeyLayout::Escaped,
                 uploads: None,
                 hide_tombstones: false,
                 ledger_listing: None,
@@ -190,10 +167,8 @@ impl RemoteStore {
         }
     }
 
-    pub fn new_classic_s3(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>, key_layout: RemoteKeyLayout) -> Self {
-        let mut store = Self::new_in(client, Some(prefix), io);
-        Arc::make_mut(&mut store.objects).key_layout = key_layout;
-        store
+    pub fn new_classic_s3(client: Arc<dyn ProviderStore>, prefix: ObjectKey, io: Arc<IoRegion>) -> Self {
+        Self::new_in(client, Some(prefix), io)
     }
 
     /// Cell storage publishes a final object with one conditional provider
@@ -207,7 +182,6 @@ impl RemoteStore {
             objects: Arc::new(RemoteObjects {
                 client,
                 prefix: Some(prefix),
-                key_layout: RemoteKeyLayout::Escaped,
                 uploads: None,
                 hide_tombstones: true,
                 ledger_listing: None,
@@ -232,7 +206,6 @@ impl RemoteStore {
         let objects = Arc::new(RemoteObjects {
             client,
             prefix: Some(prefix),
-            key_layout: RemoteKeyLayout::Escaped,
             uploads: Some(uploads),
             hide_tombstones: true,
             ledger_listing: None,
@@ -652,7 +625,6 @@ impl ObjectStore for RemoteStore {
 struct RemoteObjects {
     client: Arc<dyn ProviderStore>,
     prefix: Option<ObjectKey>,
-    key_layout: RemoteKeyLayout,
     uploads: Option<Arc<dyn PublicationUploads>>,
     hide_tombstones: bool,
     ledger_listing: Option<Arc<dyn PaginatedListStore>>,
@@ -786,8 +758,8 @@ impl RemoteObjects {
 
     fn path_for(&self, relative: &str) -> Result<Path> {
         match &self.prefix {
-            Some(prefix) => self.key_layout.provider_path(&format!("{prefix}/{relative}")),
-            None => self.key_layout.provider_path(relative),
+            Some(prefix) => provider_path(&format!("{prefix}/{relative}")),
+            None => provider_path(relative),
         }
     }
 
@@ -1134,7 +1106,7 @@ impl RemoteObjects {
     }
 
     async fn list(&self, directory: Option<&ObjectKey>) -> Result<Vec<StoredObject>> {
-        let namespace = self.prefix.as_ref().map(|key| self.key_layout.provider_path(key.as_str())).transpose()?;
+        let namespace = self.prefix.as_ref().map(|key| provider_path(key.as_str())).transpose()?;
         let path = directory.map(|key| self.path(key)).transpose()?.or_else(|| namespace.clone());
         let prefix = namespace.map(|path| format!("{path}/"));
         let mut stream = self.client.list(path.as_ref());
@@ -1154,7 +1126,7 @@ impl RemoteObjects {
                 None => metadata.location.as_ref(),
             };
             if relative.split('/').any(|part| part == ".tmp") { continue; }
-            let key = self.key_layout.logical_key(relative)?;
+            let key = decode_provider_key(relative)?;
             if directory.is_some_and(|directory| !key.is_under(directory)) { continue; }
             if self.hide_tombstones && metadata.size == 0 {
                 match self.metadata(&key).await {
@@ -1223,33 +1195,6 @@ mod tests {
             store: "test", source: Box::new(std::io::Error::other("403 AccessDenied PermissionDenied")),
         };
         assert!(matches!(provider_error(&key, error), Error::Remote { .. }));
-    }
-
-    #[tokio::test]
-    async fn classic_literal_s3_writes_and_copies_to_literal_keys() {
-        let provider = Arc::new(object_store::memory::InMemory::new());
-        let root = ObjectKey::new("root%3F").unwrap();
-        let store = RemoteStore::new_classic_s3(provider.clone(), root, IoRegion::new(), RemoteKeyLayout::LiteralS3);
-        let question = ObjectKey::new("data/t?").unwrap();
-        let percent = ObjectKey::new("data/t%3F").unwrap();
-        let copied = ObjectKey::new("data/key#2").unwrap();
-        let input = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(input.path(), b"percent").unwrap();
-
-        store.put(&question, Bytes::from_static(b"question")).await.unwrap();
-        store.put_file(&percent, input.path()).await.unwrap();
-        store.copy(&percent, &copied).await.unwrap();
-        for (physical, expected) in [
-            ("root%3F/data/t?", b"question".as_slice()),
-            ("root%3F/data/t%3F", b"percent".as_slice()),
-            ("root%3F/data/key#2", b"percent".as_slice()),
-        ] {
-            let path = Path::parse(physical).unwrap();
-            assert_eq!(provider.get(&path).await.unwrap().bytes().await.unwrap().as_ref(), expected);
-        }
-        assert!(matches!(provider.head(&Path::parse("root%253F/data/t%3F").unwrap()).await,
-            Err(object_store::Error::NotFound { .. })));
-        store.close_and_wait().await;
     }
 
     #[tokio::test]

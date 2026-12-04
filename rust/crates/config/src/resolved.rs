@@ -173,7 +173,7 @@ fn database_report(name: &str, database: &DatabaseConfig, node: &NodeConfigurati
 
 fn object_store(any: &prost_types::Any, root: Option<&str>, node: &NodeConfiguration, path: &str, report: &mut QualificationReport) -> Value {
     match kind(any) {
-        kind @ (rtdb_format::config::S3_STORE | rtdb_format::config::S3_JVM_LITERAL_STORE) => {
+        rtdb_format::config::S3_STORE => {
             report.feature("s3", path);
             let Ok(config) = rtdb_format::config::unpack_s3_store(any) else { return malformed(path, report); };
             nonempty(config.bucket.as_deref(), path, report);
@@ -183,7 +183,7 @@ fn object_store(any: &prost_types::Any, root: Option<&str>, node: &NodeConfigura
             if let Some(root) = root.and_then(|root| ObjectKey::new(root).ok()) {
                 if rtdb_s3::S3Config::from_proto(&config).object_prefix(&root).is_err() { report.gap("invalid-native-prefix", path, "The production provider rejected its object prefix."); }
             }
-            json!({"kind":"s3", "bucket":config.bucket, "region":config.region, "root":prefix, "endpoint":config.endpoint.as_deref().map(|value| endpoint(value,path,report)), "path_style":config.path_style_access_enabled, "credential_alias":config.remote, "credentials":"[redacted]", "key_layout":if kind == rtdb_format::config::S3_JVM_LITERAL_STORE { "jvm_literal" } else { "legacy_rtdb" }})
+            json!({"kind":"s3", "bucket":config.bucket, "region":config.region, "root":prefix, "endpoint":config.endpoint.as_deref().map(|value| endpoint(value,path,report)), "path_style":config.path_style_access_enabled, "credential_alias":config.remote, "credentials":"[redacted]"})
         }
         "xtdb.azure.proto.AzureBlobStorageConfig" => {
             report.feature("azure", path);

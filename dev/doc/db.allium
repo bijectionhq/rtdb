@@ -1203,11 +1203,7 @@ config {
 -- Azure allocation settlement verifies all exact-name inventory pages for snapshots and live and soft-deleted blob versions.
 -- GCS allocation settlement verifies the absence of live, versioned and soft-deleted generations at the exact granted object name.
 -- An unavailable provider inventory or a retained version leaves the grant pending.
--- The native Classic S3 provider defaults to the legacy escaped key layout.
--- The literal Classic S3 profile records its layout in a distinct provider configuration type.
--- Its reads, listings, publications, and internal staging keys use literal storage paths.
--- Its disk cache is scoped to the literal provider configuration.
--- A declared literal namespace must be fresh or qualified for literal access at the fenced catalog and log cut.
+-- The native Classic S3 provider stores each key percent-escaped per path segment.
 -- Ordinary latest-block recovery refreshes discovery after a missing root or table block.
 -- It retries only when the refreshed listing reveals a strictly newer block.
 -- With a provider that admits a cursor during recovery, ordinary startup opens the replica tail before installing the checkpoint.
