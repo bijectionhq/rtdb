@@ -63,7 +63,7 @@ struct StoreBatch {
     clock: Timestamp,
     pages: Vec<StorePage>,
     #[cfg(feature = "multi")]
-    delivery: Option<rtdb_node::FollowerStoreDelivery>,
+    delivery: Option<rtdb_session::FollowerStoreDelivery>,
     hold: Option<rtdb_node::serving::StoreReadTurn>,
 }
 
@@ -73,7 +73,7 @@ pub(crate) struct StoreReplyGuard {
     pub(crate) basis: Basis,
     ranges: Vec<KeyRange>,
     #[cfg(feature = "multi")]
-    pub(crate) delivery: Option<rtdb_node::FollowerStoreDelivery>,
+    pub(crate) delivery: Option<rtdb_session::FollowerStoreDelivery>,
     pub(crate) hold: Option<rtdb_node::serving::StoreReadTurn>,
 }
 
@@ -96,7 +96,7 @@ struct StoreRanges<'a> {
     observation: std::sync::Mutex<RankObservation>,
     retained_basis: Option<Basis>,
     #[cfg(feature = "multi")]
-    delivery: std::sync::Mutex<Option<rtdb_node::FollowerStoreDelivery>>,
+    delivery: std::sync::Mutex<Option<rtdb_session::FollowerStoreDelivery>>,
     hold: std::sync::Mutex<Option<rtdb_node::serving::StoreReadTurn>>,
 }
 
@@ -150,7 +150,7 @@ impl ::store::source::RangeSource for StoreRanges<'_> {
             #[cfg(feature = "multi")]
             if let Some(delivery) = batch.delivery {
                 let mut admitted = self.delivery.lock().map_err(|_| Status::internal("Rank delivery state is unavailable"))?;
-                rtdb_node::FollowerStoreDelivery::include_in(&mut admitted, delivery).map_err(error::follower)?;
+                rtdb_session::FollowerStoreDelivery::include_in(&mut admitted, delivery).map_err(error::follower)?;
             }
             let at = ::store::Version(batch.basis.position());
             let pages = batch.pages.into_iter().map(|page| ::store::source::RangePage {
@@ -287,7 +287,7 @@ impl Service {
 
     #[cfg(feature = "multi")]
     async fn check_follower_store_reply(
-        &self, delivery: Option<&rtdb_node::FollowerStoreDelivery>, ranges: &[KeyRange],
+        &self, delivery: Option<&rtdb_session::FollowerStoreDelivery>, ranges: &[KeyRange],
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<(), Status> {
         if let Some(delivery) = delivery {

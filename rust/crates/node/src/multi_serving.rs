@@ -28,7 +28,7 @@ use crate::serving::{
     AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
 };
-use rtdb_session::{Adapter, AdapterLifecycle, CustodyScan, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_unlabelled_store};
+use rtdb_session::{Adapter, AdapterLifecycle, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
 use crate::{Database, DatabaseCatalog};
 
@@ -139,39 +139,6 @@ pub struct MultiFollower {
     owner: Arc<()>,
 }
 
-#[derive(Debug)]
-pub struct FollowerStoreDelivery {
-    basis: Basis,
-    owner: Weak<()>,
-}
-
-impl FollowerStoreDelivery {
-    pub fn include(&mut self, other: Self) -> Result<()> {
-        if !self.owner.ptr_eq(&other.owner) || self.basis.database_id() != other.basis.database_id() {
-            return Err(interrupted());
-        }
-        self.basis = self.basis.min(other.basis);
-        Ok(())
-    }
-
-    pub fn include_in(admitted: &mut Option<Self>, read: Self) -> Result<()> {
-        match admitted {
-            Some(admitted) => admitted.include(read),
-            None => {
-                *admitted = Some(read);
-                Ok(())
-            },
-        }
-    }
-}
-
-pub struct MultiFollowerProgress {
-    pub applied_position: u64,
-    pub retained_from: Basis,
-    pub writer_head: Basis,
-    pub writer_head_position: u64,
-}
-
 impl MultiFollower {
     pub fn matches_driver(&self, driver: &dyn ServingDriver) -> bool {
         std::ptr::addr_eq(Arc::as_ptr(&self.serving) as *const dyn ServingDriver, driver)
@@ -188,7 +155,7 @@ impl MultiFollower {
                 let page = rtdb_session::store_page(&head, &self.serving.storage, selected, &read).await?;
                 self.serving.database.lock().await
                     .check_follower_store_basis(&self.owner, page.cut.basis, std::slice::from_ref(&read.range)).await?;
-                let delivery = FollowerStoreDelivery { basis: page.cut.basis, owner: Arc::downgrade(&self.owner) };
+                let delivery = FollowerStoreDelivery::new(page.cut.basis, &self.owner);
                 Ok((page, delivery))
             }).await.ok_or_else(interrupted)?
         }).await
@@ -198,16 +165,9 @@ impl MultiFollower {
         &self, reads: &mut (dyn ExactSizeIterator<Item = StoreRead> + Send),
         at: At, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<(Vec<StorePage>, Option<FollowerStoreDelivery>)> {
-        let mut page_at = at;
-        let mut pages = Vec::with_capacity(reads.len());
-        let mut delivery = None;
-        for read in reads {
-            let (page, received) = self.read_store(read, page_at, now, cancellation).await?;
-            FollowerStoreDelivery::include_in(&mut delivery, received)?;
-            page_at = At::Exactly(page.cut.basis);
-            pages.push(page);
-        }
-        Ok((pages, delivery))
+        rtdb_session::read_follower_store_batch(reads, at, |read, at| {
+            self.read_store(read, at, now, cancellation)
+        }).await
     }
 
     async fn follower_head(&self) -> Result<HeadState> {
@@ -221,14 +181,14 @@ impl MultiFollower {
     ) -> Result<()> {
         self.serving.serve(async {
             cancellation.run_until_cancelled(async {
-                if !delivery.owner.ptr_eq(&Arc::downgrade(&self.owner)) {
+                if !delivery.belongs_to(&self.owner) {
                     return Err(interrupted());
                 }
                 let head = self.follower_head().await?;
-                if head.cut().basis.database_id() != delivery.basis.database_id() {
+                if head.cut().basis.database_id() != delivery.basis().database_id() {
                     return Err(interrupted());
                 }
-                self.serving.database.lock().await.check_follower_store_basis(&self.owner, delivery.basis, ranges).await
+                self.serving.database.lock().await.check_follower_store_basis(&self.owner, delivery.basis(), ranges).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -236,7 +196,7 @@ impl MultiFollower {
     pub async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<(StoreWatchResult, FollowerStoreDelivery)> {
         self.follower_head().await?;
         let result = self.serving.store_watch(watch, cancellation).await?;
-        let delivery = FollowerStoreDelivery { basis: watch.after, owner: Arc::downgrade(&self.owner) };
+        let delivery = FollowerStoreDelivery::new(watch.after, &self.owner);
         self.check_store_delivery(&delivery, &watch.ranges, cancellation).await?;
         Ok((result, delivery))
     }
@@ -244,7 +204,7 @@ impl MultiFollower {
     pub async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<(StoreChangedKeys, FollowerStoreDelivery)> {
         self.follower_head().await?;
         let page = self.serving.store_changed_keys(changes, cancellation).await?;
-        let delivery = FollowerStoreDelivery { basis: changes.after, owner: Arc::downgrade(&self.owner) };
+        let delivery = FollowerStoreDelivery::new(changes.after, &self.owner);
         self.check_store_delivery(&delivery, changes.ranges(), cancellation).await?;
         Ok((page, delivery))
     }
@@ -262,13 +222,8 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let mut database = self.serving.database.lock().await;
                 database.follower_head(&self.owner)?;
-                let applied_position = cut.basis.position();
-                let retained_from = Basis::new(cut.basis.database_id(), 0);
                 let (writer_head, writer_head_position) = database.follower_writer_head(&self.owner).await?;
-                if writer_head.database_id() != cut.basis.database_id() || writer_head_position < applied_position {
-                    return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/follower-progress-unavailable", "The writer head does not cover the selected follower cut"));
-                }
-                Ok(Some(MultiFollowerProgress { applied_position, retained_from, writer_head, writer_head_position }))
+                Ok(Some(MultiFollowerProgress::selected(cut, writer_head, writer_head_position)?))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -337,14 +292,6 @@ impl MultiFollower {
         }).await
     }
 }
-
-fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
-    if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
-        return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
-    }
-    Ok(())
-}
-
 
 /// Passive value: what an unscoped read's gates admitted against one head.
 struct AdmittedRead {
