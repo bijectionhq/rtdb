@@ -13,7 +13,7 @@ import subprocess
 
 path = Path("dev/doc/rtdb-native-runtime.adoc")
 doc = path.read_text()
-restart = Path("rust/crates/node/src/serving/restart.rs").read_text()
+restart = Path("rust/crates/session/src/restart.rs").read_text()
 directory = Path("rust/crates/directory/src/registers.rs").read_text()
 units = Path("rust/crates/storage/src/sealing/unit_store.rs").read_text()
 collection = Path("rust/crates/db/src/domain/collection.rs").read_text()

@@ -6,7 +6,7 @@ The writer that installed the current journal epoch grants an allocated name onl
 Floor advancement governs logical read admission, and the recovery roots bound journal trim.
 The Multi collector records upload tenures and walks the retained lineage roots and unrooted publications for one database before deleting objects.
 The collector persists the seals it needs to retry puncture after an interrupted delete.
-If a read loses a file before it returns any rows, the read can restart from the database's newest root. [Read restart policy](../../rust/crates/node/src/serving/restart.rs)
+If a read loses a file before it returns any rows, the read can restart from the database's newest root. [Read restart policy](../../rust/crates/session/src/restart.rs)
 Its gate still needs to show that settling a publication uses the exact root already walked and that a new reference cannot cross the final reachability check and provider deletion. [Multi collector](../../rust/crates/erasure/src/passes/collection.rs) · [Publication handoff](../rtdb/RTDB/Reclaim/Refines/Multi.lean)
 The design below records the earlier residence-ledger approach.
 

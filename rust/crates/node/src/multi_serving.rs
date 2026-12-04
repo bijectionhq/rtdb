@@ -3019,7 +3019,7 @@ mod tests {
             raw.delete(key).await.unwrap();
         }
         let mut attempts = 0;
-        let read = crate::serving::restart::on_newest_root(|| {
+        let read = rtdb_session::restart::on_newest_root(|| {
             attempts += 1;
             let stale = stale.take();
             let (writer, cell, cancellation) = (&writer, &cell, &cancellation);

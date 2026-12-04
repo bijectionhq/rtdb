@@ -4,7 +4,7 @@ use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_node::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, PreparedSql, control_schema};
 use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
-use rtdb_node::serving::restart::{Restarts, after_delivery, restarts};
+use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
 use rtdb_plan::{ControlStatement, DiscardTarget};
 use rtdb_query::{QueryContext, QueryCursor};

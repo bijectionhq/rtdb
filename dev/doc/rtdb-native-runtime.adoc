@@ -85,7 +85,7 @@ Collection runs per database and walks the retained roots of its lineage before 
 An ended writer's stray uploads become eligible when no retained root or unrooted publication needs them.
 An erasure patch can become reachable through a later keyring update, so collection checks that dependency when retiring the predecessor or sweeping the disposed issuer.
 A read that loses a file before producing any output restarts on the database's newest root up to three times, then returns `rtdb/read-restarts-exhausted`.
-A read that has already produced output returns the retryable `rtdb/root-collected` error if it loses a file. link:../../rust/crates/node/src/serving/restart.rs[Read restart policy]
+A read that has already produced output returns the retryable `rtdb/root-collected` error if it loses a file. link:../../rust/crates/session/src/restart.rs[Read restart policy]
 A control plane collecting a disposed database passes over it again every `collectionInterval` until it is gone.
 Each publication has its own keyring under the fork family's lineage key.
 The erase job writes replacement patches, registers the scoped replacements and punctures sealed pages that databases outside the erase scope no longer need.

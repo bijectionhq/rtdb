@@ -34,7 +34,6 @@ pub(crate) mod custody;
 pub mod custody_release;
 pub mod cut;
 mod reads;
-pub mod restart;
 mod sizes;
 pub(crate) use sizes::store_size_snapshot;
 pub mod ranked_ivf;

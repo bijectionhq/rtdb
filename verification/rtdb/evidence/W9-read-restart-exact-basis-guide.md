@@ -18,7 +18,7 @@ pgwire = source("rust/crates/pgwire/src/protocol.rs").split("async fn open_prime
 assert "primed.advance(&memory)" in pgwire and "restarts.retry(error)" in pgwire
 flight = source("rust/crates/flight-sql/src/v1/query.rs").split("async fn open_first_batch", 1)[1]
 assert "open_v1_query(call, request.clone())" in flight and "cursor.next_batch()" in flight and "READ_RESTARTS" in flight
-restart = source("rust/crates/node/src/serving/restart.rs")
+restart = source("rust/crates/session/src/restart.rs")
 assert "rtdb/root-collected" in restart and "code == \"rtdb.storage/missing-object\"" in restart and "erased-under-view" not in restart
 session = source("rust/crates/node/src/session.rs").split("pub async fn read_basis", 1)[1].split("pub async fn prepare_basis", 1)[0]
 assert "Phase::Reading { basis" in session and "return Ok(basis)" in session
