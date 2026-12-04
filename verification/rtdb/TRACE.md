@@ -14,6 +14,7 @@
 | P14 bounded replay and confined residence | `db/src/{replay.rs,domain.rs,multi.rs}` and `node/src/multi_serving.rs` `mirrored_head` | `shells/multi-replay.json`, `shells/view-cache.json`, and the P10 same-head rule |
 | P16 exclusion and carried taint | `index/src/catalog/publish.rs` `TableCat::revocation_carry` and `Life::revocation_admitted_in` | `catalog_publish` contracts on `output_excludes_revoked_group`, `exclusion_backed_by_plan`, and `revocation_carried` |
 | P17 exclusion-aware custody index | `format/src/custody_index.rs` `any_excluding`, `with`, `join`, `filtered`, and the summary codec, with `index/src/catalog/pages.rs` and `maintenance/src/key_tables.rs` | `RTDB.Repr.Catalog.CustodyIndex.Exclusions` |
+| P18 writer-owned scan for adapter erase retries | `db/src/multi/adapter_erase.rs` `erase_rows` and `AdapterErase::never_committed`, `db/src/multi/erase_port.rs` `MultiDatabase::{erase_site, committed_since}` | `RTDB.Erase.AdapterRetry` `recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`, `recorded_frame_blocks_execution`, and `shells/adapter-erase.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -42,6 +43,14 @@ It models `erase_rows` under the serialized writer and its log fence, with the r
 A crash after `record_attempt` can leave the anchor without an append, and receipt expiry leaves the anchor and committed-position history intact.
 The new-key result concerns a completed erase of its selected subjects and retains every prior mask.
 The correspondence to the storage and log ports is by source review.
+
+P18 checks the split in `301e70bdc2` by comparing the writer scan with its predecessor.
+The adapter passes the same writer and gathers its store, domain, and database into `EraseSite`.
+It loads the first attempt through those handles and passes its position with the same key to the writer.
+The scan converts that position with the writer's coordinates, takes the floor and head from the same state, and reads and decodes `self.db_log` above the converted position through the captured head.
+The bytes of the scan are identical apart from its visibility; its 65,536-record budget is unchanged.
+The Lean scan's `start`, `floor`, and `head` are these log coordinates, with `.unknown` for a trimmed, over-budget, or unavailable suffix.
+The shell controls target an over-budget scan that returns clear and admission that skips the recorded-frame check.
 
 P10 binds the read cut, masking check, and custody scan to the same `head` parameter.
 It also requires the masking check to propagate failure before constructing `AdmittedRead`.

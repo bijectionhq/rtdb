@@ -136,6 +136,20 @@ class ShellTests(unittest.TestCase):
             pool, (pool.replace("Arc::clone(&store)", "Arc::clone(&options.domain_storage.store)"),),
         )
 
+    def test_adapter_retry_cannot_clear_a_scan_past_its_budget(self):
+        bound = "if start < floor || head.0.saturating_sub(start.0) > ATTEMPT_SCAN_RECORDS { return Ok(None); }"
+        self.check_rejected_replacements(
+            "adapter-erase", "the writer cannot clear a retry below its floor or past its scan budget",
+            bound, (bound.replace("Ok(None)", "Ok(Some(false))"),),
+        )
+
+    def test_adapter_retry_cannot_ignore_a_recorded_frame(self):
+        frame = "if self.recorded_frame(key).await?.is_some() { return Ok(false); }"
+        self.check_rejected_replacements(
+            "adapter-erase", "a recorded retry denies a frame and needs a clear scan from its stored attempt",
+            frame, ("",),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

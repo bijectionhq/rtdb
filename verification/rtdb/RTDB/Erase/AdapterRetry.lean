@@ -97,6 +97,28 @@ theorem trimmed_attempt_without_receipt_expires (state : State) (start : Nat)
     decideRequest state = .keyExpired := by
   simp [decideRequest, scanSince, noReceipt, noFrame, recorded, trimmed]
 
+theorem recorded_retry_requires_clear_scan (state : State) (start : Nat)
+    (noReceipt : state.receipt = false) (recorded : state.firstAttempt = some start) :
+    decideRequest state = .execute ↔ state.frame = false ∧ scanSince state start = .clear := by
+  cases frame : state.frame with
+  | false =>
+    by_cases clear : scanSince state start = .clear
+    · simp [decideRequest, noReceipt, recorded, frame, clear]
+    · simp [decideRequest, noReceipt, recorded, frame, clear]
+  | true => simp [decideRequest, noReceipt, frame]
+
+theorem recorded_retry_past_scan_budget_expires (state : State) (start : Nat)
+    (noReceipt : state.receipt = false) (recorded : state.firstAttempt = some start)
+    (pastBudget : maxScanRecords < state.head - start) : decideRequest state = .keyExpired := by
+  have unknown : scanSince state start = .unknown := by
+    unfold scanSince
+    rw [if_pos (Or.inr (Or.inl pastBudget))]
+  cases frame : state.frame <;> simp [decideRequest, noReceipt, recorded, frame, unknown]
+
+theorem recorded_frame_blocks_execution (state : State)
+    (frame : state.frame = true) : decideRequest state ≠ .execute := by
+  cases receipt : state.receipt <;> simp [decideRequest, receipt, frame]
+
 theorem execute_requires_no_commit {state : State} (sound : Invariant state)
     (allowed : decideRequest state = .execute) : state.commits = [] := by
   cases commits : state.commits with
@@ -201,6 +223,9 @@ theorem recording_after_commit_allows_a_crash_to_lose_the_attempt :
 #print axioms committed_without_receipt_expires
 #print axioms uncommitted_attempt_with_complete_suffix_executes
 #print axioms trimmed_attempt_without_receipt_expires
+#print axioms recorded_retry_requires_clear_scan
+#print axioms recorded_retry_past_scan_budget_expires
+#print axioms recorded_frame_blocks_execution
 #print axioms at_most_one_erase_per_key
 #print axioms fresh_key_reissue_masks_its_subjects
 #print axioms reissue_preserves_visibility_of_already_masked_subjects
