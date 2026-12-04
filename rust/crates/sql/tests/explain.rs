@@ -79,9 +79,9 @@ fn depth(row: &StructFields<Value>) -> usize { let Value::Utf8(value) = &row["de
 
 #[derive(Default)]
 struct Samples(AtomicUsize);
-impl rtdb_plan::ExecutionObserver for Samples {
-    fn record_duration(&self, _: rtdb_plan::ExecutionTimer, _: std::time::Duration) { self.0.fetch_add(1, Ordering::SeqCst); }
-    fn record_error(&self, _: rtdb_plan::ExecutionError) {}
+impl rtdb_observe::ExecutionObserver for Samples {
+    fn record_duration(&self, _: rtdb_observe::ExecutionTimer, _: std::time::Duration) { self.0.fetch_add(1, Ordering::SeqCst); }
+    fn record_error(&self, _: rtdb_observe::ExecutionError) {}
 }
 
 #[tokio::test]

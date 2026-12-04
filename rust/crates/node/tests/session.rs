@@ -14,10 +14,10 @@ use tokio_util::sync::CancellationToken;
 
 struct State { clock: i64, extra_nanos: u32, submissions: Vec<(String, Vec<TxOp>, SubmitOptions)>, observations: Vec<&'static str>, abort: Option<Anomaly> }
 #[derive(Default)]
-struct Metrics { durations: Mutex<Vec<rtdb_plan::ExecutionTimer>>, errors: Mutex<Vec<rtdb_plan::ExecutionError>> }
-impl rtdb_plan::ExecutionObserver for Metrics {
-    fn record_duration(&self, timer: rtdb_plan::ExecutionTimer, _: Duration) { self.durations.lock().push(timer); }
-    fn record_error(&self, error: rtdb_plan::ExecutionError) { self.errors.lock().push(error); }
+struct Metrics { durations: Mutex<Vec<rtdb_observe::ExecutionTimer>>, errors: Mutex<Vec<rtdb_observe::ExecutionError>> }
+impl rtdb_observe::ExecutionObserver for Metrics {
+    fn record_duration(&self, timer: rtdb_observe::ExecutionTimer, _: Duration) { self.durations.lock().push(timer); }
+    fn record_error(&self, error: rtdb_observe::ExecutionError) { self.errors.lock().push(error); }
 }
 struct Service { state: Mutex<State>, memory: Arc<MemoryBudget>, metrics: Arc<Metrics> }
 impl Service {
@@ -28,7 +28,7 @@ impl Service {
 #[async_trait]
 impl SessionService for Service {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_plan::ExecutionObserver>> { Some(self.metrics.clone()) }
+    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Some(self.metrics.clone()) }
     fn user(&self) -> Option<&str> { Some("alice") }
     fn check_open(&self) -> Result<()> { Ok(()) }
     async fn revalidate(&self) -> Result<()> { Ok(()) }
@@ -77,7 +77,7 @@ async fn show_basis_after_async_submit_does_not_await_or_resolve_pending_read_on
 
 #[tokio::test]
 async fn connection_transaction_metrics_distinguish_async_submission_sync_wait_and_abort() {
-    use rtdb_plan::{ExecutionError, ExecutionTimer};
+    use rtdb_observe::{ExecutionError, ExecutionTimer};
     let service = Service::new(); let mut session = service.session();
     session.submit_tx(vec![operation()], Default::default()).await.unwrap();
     assert_eq!(*service.metrics.durations.lock(), [ExecutionTimer::TxSubmit]);

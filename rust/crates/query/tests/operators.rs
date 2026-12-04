@@ -79,7 +79,7 @@ async fn admitted_unsigned_values_sort_exactly_through_spills_and_release_on_can
 }
 
 #[derive(Default)]
-struct Metrics { durations: std::sync::Mutex<Vec<rtdb_plan::ExecutionTimer>>, errors: std::sync::Mutex<Vec<rtdb_plan::ExecutionError>> }
+struct Metrics { durations: std::sync::Mutex<Vec<rtdb_observe::ExecutionTimer>>, errors: std::sync::Mutex<Vec<rtdb_observe::ExecutionError>> }
 
 #[tokio::test]
 async fn tracing_cursor_parentage_counts_actual_operator_and_output_pages() {
@@ -298,9 +298,9 @@ async fn cancelled_query_closes_started_operator_spans_and_unpulled_query_has_no
     assert_eq!(batch.batch().num_rows(), 1);
     assert!(!context.cancellation.is_cancelled());
 }
-impl rtdb_plan::ExecutionObserver for Metrics {
-    fn record_duration(&self, timer: rtdb_plan::ExecutionTimer, _: std::time::Duration) { self.durations.lock().unwrap().push(timer); }
-    fn record_error(&self, error: rtdb_plan::ExecutionError) { self.errors.lock().unwrap().push(error); }
+impl rtdb_observe::ExecutionObserver for Metrics {
+    fn record_duration(&self, timer: rtdb_observe::ExecutionTimer, _: std::time::Duration) { self.durations.lock().unwrap().push(timer); }
+    fn record_error(&self, error: rtdb_observe::ExecutionError) { self.errors.lock().unwrap().push(error); }
 }
 
 #[tokio::test]
@@ -315,12 +315,12 @@ async fn metered_cursor_records_lifetime_once_and_counts_pull_and_consumer_error
     assert!(metrics.durations.lock().unwrap().is_empty());
     first.record_consumer_error();
     first.cancel(); drop(first);
-    assert_eq!(*metrics.durations.lock().unwrap(), [rtdb_plan::ExecutionTimer::Query]);
+    assert_eq!(*metrics.durations.lock().unwrap(), [rtdb_observe::ExecutionTimer::Query]);
     assert!(second.next_batch().await.unwrap().is_some());
     context.cancellation.cancel();
     assert!(second.next_batch().await.is_err()); drop(second);
     assert_eq!(metrics.durations.lock().unwrap().len(), 2);
-    assert_eq!(*metrics.errors.lock().unwrap(), [rtdb_plan::ExecutionError::Query, rtdb_plan::ExecutionError::Query]);
+    assert_eq!(*metrics.errors.lock().unwrap(), [rtdb_observe::ExecutionError::Query, rtdb_observe::ExecutionError::Query]);
     drop(prepared.execute(query_context(Default::default()), vec![]).await.unwrap());
     assert_eq!(metrics.durations.lock().unwrap().len(), 2);
 }

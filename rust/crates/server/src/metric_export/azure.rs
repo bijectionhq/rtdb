@@ -1,6 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::CatalogMetric;
+use rtdb_observe::CatalogMetric;
 use rtdb_types::{Anomaly, Result};
 use serde_json::{Value, json};
 use super::{MetricPublisher, points::{Destination, Point, Points}};

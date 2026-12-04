@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{Node, NodeOptions, NodeServices};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows, CatalogUser, CatalogUsers};
+use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_server::{health::{HealthConfig, HealthDriver}, prometheus};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, Result, TableRef};
@@ -78,7 +79,7 @@ async fn node_metrics_report_the_memory_cache_and_available_compaction_jobs() {
     assert!(rows.rows().iter().any(|metric| matches!(metric, CatalogMetric::Gauge { name, tags, value, .. }
         if name == "compactor.jobs.available" && *value == 0.0 && tags.get("db").is_some_and(|db| db == "xtdb"))));
     let allocator_gauge = |expected: &str, allocator: &str, database: &str| rows.rows().iter().find_map(|metric| match metric {
-        CatalogMetric::Gauge { name, tags, unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value }
+        CatalogMetric::Gauge { name, tags, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value }
             if name == expected && tags.get("allocator").map(String::as_str) == Some(allocator) && tags.get("database").map(String::as_str) == Some(database) => Some(*value),
         _ => None,
     });
@@ -101,8 +102,8 @@ fn prometheus_names_escaping_units_and_payload_lifetime() {
         CatalogMetric::Gauge { name: "node.tx.lag.MsgId".into(), tags: tags.clone(), unit: None, value: f64::NAN },
         CatalogMetric::Timer { name: "query.timer".into(), tags, count: 2, total_ns: 1_000_000_001.0, mean_ns: Some(500_000_000), max_ns: Some(750_000_000), p75_ns: Some(750_000_000), p95_ns: None, p99_ns: None, p999_ns: None, percentiles_ns: [750_000_000.0; 6] },
         CatalogMetric::DistributionSummary { name: "commit.lag".into(), tags: BTreeMap::new(), unit: None, count: 2, total: 3.25, maximum: 2.0, percentiles: [1.25, 2.0, 2.0] },
-        CatalogMetric::Gauge { name: "allocator.memory".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: 42.0 },
-        CatalogMetric::Gauge { name: "block.upload.seconds".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Seconds), value: 7.0 },
+        CatalogMetric::Gauge { name: "allocator.memory".into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: 42.0 },
+        CatalogMetric::Gauge { name: "block.upload.seconds".into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Seconds), value: 7.0 },
     ];
     let bytes = prometheus::render(&metrics, &memory).unwrap();
     let text = std::str::from_utf8(&bytes).unwrap();

@@ -8,7 +8,8 @@ use rtdb_node::{
     AutonomousTxOptions, Clock, DatabaseAccess, NativeResources, Node, NodeOptions, NodeServices,
     NativeSession, SessionIdentity,
 };
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows, CatalogUser, CatalogUsers};
+use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_tx::{Documents, TransactionAuthorization, TxOp};
 use rtdb_types::{Anomaly, Result, StructFields, TableRef, Timestamp, Value};
 use serde_json::{Value as Json, json};

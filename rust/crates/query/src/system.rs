@@ -8,7 +8,8 @@ use futures::{StreamExt, stream::BoxStream};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{keys::TrieKey, log::proto::ArtefactRecord};
 use rtdb_index::{CatalogTrie, Snapshot, TrieState};
-use rtdb_plan::{CatalogMetric, CatalogRows, CatalogUser, Scan, TableBinding};
+use rtdb_plan::{CatalogUser, Scan, TableBinding};
+use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, pg_name_oid, pg_table_oid};
 
 use crate::{columnar::{BatchCursor, Column, ColumnBatch}, context::{Execution, QueryContext}, invalid, system_schema::{definition, instant}};

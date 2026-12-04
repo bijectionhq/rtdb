@@ -4,7 +4,8 @@ use arrow_array::{Array, ArrayRef, NullArray, RecordBatch, RecordBatchOptions};
 use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaRef};
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch, ResultArrayFunding, copy_array_refs, copy_nullable_cells, estimate_builder_bytes_refs, estimate_copy_cell_bytes, retain_result_array, to_field};
-use rtdb_plan::{Catalog, ExecutionError, ExecutionSample, ExecutionTimer, Expr, Relation, RelationNode, Schema};
+use rtdb_plan::{Catalog, ExecutionSample, Expr, Relation, RelationNode, Schema};
+use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use rtdb_types::rtdb_v1::ClaimFootprint;
 
@@ -50,7 +51,7 @@ fn row_bytes(values: &[Value], capacity: usize) -> Result<usize> {
 #[async_trait]
 pub(crate) trait RowCursor: Send {
     async fn next(&mut self) -> Result<Option<OwnedRow>>;
-    fn trace_attributes(&self, _span: &mut dyn rtdb_plan::TraceSpan) {}
+    fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { None }
 }
 pub(crate) type BoxCursor = Box<dyn RowCursor>;
@@ -786,7 +787,7 @@ impl crate::columnar::BatchCursor for RowBatchedColumns {
         }
         ColumnBatch::take_ranges(sources, &spans, rows, memory)
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span); }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
 }
 

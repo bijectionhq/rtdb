@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_maintenance::{CollectionObserver, gc::erasure_incidents, storage_requests};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReplicaRecordKind};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReplicaRecordKind};
 use rtdb_types::{Anomaly, Result, TableRef};
 
 const TIMERS: [ExecutionTimer; 18] = [ExecutionTimer::Query, ExecutionTimer::TxAwait, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute, ExecutionTimer::PgwireTransaction, ExecutionTimer::TxOp, ExecutionTimer::CompactorJob, ExecutionTimer::DurableCommitLag, ExecutionTimer::StagedCommitLag, ExecutionTimer::BlockUpload, ExecutionTimer::TrieDelete, ExecutionTimer::BlockFileDelete, ExecutionTimer::TableBlockFileDelete, ExecutionTimer::OffloadedPayloadDelete,
@@ -116,7 +116,7 @@ impl Registry {
         if let Some(meters) = replica.get_mut(database) { record(meters, now); }
     }
     fn counter(&self, name: &str, count: f64) -> CatalogMetric { CatalogMetric::Counter { name: name.into(), tags: self.tags(), count } }
-    fn gauge(&self, name: &str, value: f64) -> CatalogMetric { CatalogMetric::Gauge { name: name.into(), tags: self.tags(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value } }
+    fn gauge(&self, name: &str, value: f64) -> CatalogMetric { CatalogMetric::Gauge { name: name.into(), tags: self.tags(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value } }
     /// The provider must not sample or roll this registry recursively, mutate its registrations during rollover, or retain its node through a strong ownership cycle.
     /// Keep the returned guard for the provider's region; dropping it unregisters future observations.
     pub fn register_provider(&self, provider: Arc<dyn CatalogMetrics>) -> Result<MetricRegistration> {

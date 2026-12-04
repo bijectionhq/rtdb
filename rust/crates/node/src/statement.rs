@@ -1,7 +1,8 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use rtdb_columnar::{MemoryReservation, OwnedBatch};
-use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement, TraceValue};
+use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
+use rtdb_observe::TraceValue;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor, RuntimeSchema, SharedPlan, SharedPlanKey};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::{PreparedDml, ScheduledOperation, SqlArguments, TxOp};
@@ -928,17 +929,17 @@ mod shared_plan_tests {
     struct PreparationTracer(Stages);
     struct PreparationSpan { stages: Stages, name: String, path: Option<String> }
 
-    impl rtdb_plan::Tracer for PreparationTracer {
+    impl rtdb_observe::Tracer for PreparationTracer {
         fn query_enabled(&self) -> bool { true }
         fn transaction_enabled(&self) -> bool { false }
-        fn start(&self, _: Option<rtdb_plan::SpanContext>, name: &str, _: &[(&str, TraceValue<'_>)]) -> Option<Box<dyn rtdb_plan::TraceSpan>> {
+        fn start(&self, _: Option<rtdb_observe::SpanContext>, name: &str, _: &[(&str, TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
             if !name.starts_with("xtdb.query.prepare.") && name != "xtdb.query" { return None; }
             Some(Box::new(PreparationSpan { stages: Arc::clone(&self.0), name: name.into(), path: None }))
         }
     }
 
-    impl rtdb_plan::TraceSpan for PreparationSpan {
-        fn context(&self) -> rtdb_plan::SpanContext { rtdb_plan::SpanContext { trace_id: [1; 16], span_id: [1; 8] } }
+    impl rtdb_observe::TraceSpan for PreparationSpan {
+        fn context(&self) -> rtdb_observe::SpanContext { rtdb_observe::SpanContext { trace_id: [1; 16], span_id: [1; 8] } }
         fn attribute(&mut self, name: &str, value: TraceValue<'_>) {
             if name == "rebind.path" && let TraceValue::Text(path) = value { self.path = Some(path.into()); }
         }

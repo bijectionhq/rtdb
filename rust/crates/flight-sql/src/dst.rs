@@ -30,7 +30,7 @@ use rtdb_node::{
     ApplicationPlacement, Clock, Membership, MultiServing, NativeResources, Node, NodeOptions,
     NodeServices, SignedTime, WitnessSource, TestCell,
 };
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_types::{Anomaly, MemoryBudget, TableRef, Timestamp};
 use serde::Serialize;

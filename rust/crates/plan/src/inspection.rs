@@ -3,7 +3,8 @@ use rtdb_types::StructFields;
 use async_trait::async_trait;
 use rtdb_types::{Result, Value};
 
-use crate::{CatalogRows, Field};
+use crate::Field;
+use rtdb_observe::CatalogRows;
 
 pub type InspectionRow = StructFields<Value>;
 

@@ -41,7 +41,7 @@ impl ConnectionDriver {
         };
         let stream = stream.take().ok_or_else(|| protocol("Connection transport is absent after authentication"))?;
         let registration = self.registry.register(self.process);
-        if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_plan::ConnectionEvent::Opened); }
+        if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Opened); }
         let sample = point_trace::selects_application(settings.parameters.get("application_name").map(String::as_str));
         let gateway = settings.gateway_session_state;
         let mut protocol = crate::protocol::ProtocolSession::new(session, self.node, self.config.clone(), settings, Arc::clone(&registration.slot));

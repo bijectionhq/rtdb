@@ -133,7 +133,7 @@ async fn spill_shuffle_replays_probe_partitions_within_each_build_partition() {
 
 #[tokio::test]
 async fn hash_join_traces_completed_spill_bytes_and_decoded_replay_frames() {
-    use rtdb_plan::Tracer;
+    use rtdb_observe::Tracer;
 
     for threshold in [1, 100] {
         let mut execution = execution(32, threshold);

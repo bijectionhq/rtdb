@@ -4,7 +4,7 @@ use rtdb_metrics::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpValue, decode_trace_request, encode_trace_response,
 };
-use rtdb_plan::{TraceValue, Tracer};
+use rtdb_observe::{TraceValue, Tracer};
 use rtdb_server::{config::TracingSettings, tracing::TraceExporter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 

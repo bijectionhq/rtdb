@@ -6,7 +6,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{Clock, Node, NodeOptions, NodeServices};
 use rtdb_pgwire::{ServerConfig, ServerDriver, ServerHandle};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;

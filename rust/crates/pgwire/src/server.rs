@@ -87,20 +87,20 @@ impl ServerHandle {
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
     /// The provider retains only published connection counts and their allocation ownership.
-    pub fn metrics_provider(&self) -> Result<Arc<dyn rtdb_plan::CatalogMetrics>> {
+    pub fn metrics_provider(&self) -> Result<Arc<dyn rtdb_observe::CatalogMetrics>> {
         let reservation = self.memory.reserve(512)?;
         Ok(Arc::new(ConnectionMetrics { status: self.status.clone(), registry: self.registry.clone(), memory: Arc::clone(&self.memory), _reservation: reservation }))
     }
 }
 struct ConnectionMetrics { status: watch::Receiver<ServerStatus>, registry: Weak<CancellationRegistry>, memory: Arc<rtdb_columnar::MemoryBudget>, _reservation: Arc<rtdb_columnar::MemoryReservation> }
-impl rtdb_plan::CatalogMetrics for ConnectionMetrics {
-    fn metrics(&self) -> Result<rtdb_plan::CatalogRows<rtdb_plan::CatalogMetric>> {
+impl rtdb_observe::CatalogMetrics for ConnectionMetrics {
+    fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
         let reservation = self.memory.reserve(2048)?;
         let status = self.status.borrow();
         let active = self.registry.upgrade().map_or(0, |registry| registry.slots.lock().unwrap_or_else(|error| error.into_inner()).len());
         let rows = [("pgwire.active_connections", active), ("pgwire.pending_connections", status.pending_connections)].into_iter()
-            .map(|(name, value)| rtdb_plan::CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: None, value: value as f64 }).collect();
-        Ok(rtdb_plan::CatalogRows::new(rows, reservation))
+            .map(|(name, value)| rtdb_observe::CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: None, value: value as f64 }).collect();
+        Ok(rtdb_observe::CatalogRows::new(rows, reservation))
     }
 }
 
@@ -158,7 +158,7 @@ impl ServerDriver {
                             None
                         } else {
                             state.refused_connections = state.refused_connections.saturating_add(1);
-                            if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_plan::ConnectionEvent::Refused); }
+                            if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
                             None
                         }
                     }
@@ -171,7 +171,7 @@ impl ServerDriver {
                     pending.push_back((stream, address));
                 } else {
                     state.refused_connections = state.refused_connections.saturating_add(1);
-                    if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_plan::ConnectionEvent::Refused); }
+                    if let Some(observer) = self.node.execution_observer() { observer.connection_event(rtdb_observe::ConnectionEvent::Refused); }
                 }
             }
         }
@@ -210,10 +210,10 @@ pub async fn serve_read_only_tls(
 }
 
 #[derive(Default)]
-pub(crate) struct CancellationRegistry { slots: Mutex<BTreeMap<i32, Weak<CancellationSlot>>>, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>> }
+pub(crate) struct CancellationRegistry { slots: Mutex<BTreeMap<i32, Weak<CancellationSlot>>>, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>> }
 impl CancellationRegistry {
     pub fn register(self: &Arc<Self>, process: i32) -> Registration { let slot = Arc::new(CancellationSlot::default()); self.slots.lock().unwrap_or_else(|error| error.into_inner()).insert(process, Arc::downgrade(&slot)); Registration { process, slot, registry: Arc::clone(self) } }
-    pub fn cancel(&self, process: i32) { if let Some(slot) = self.slots.lock().unwrap_or_else(|error| error.into_inner()).get(&process).and_then(Weak::upgrade) { if let Some(observer) = &self.observer { observer.connection_event(rtdb_plan::ConnectionEvent::Cancelled); } slot.cancel(); } }
+    pub fn cancel(&self, process: i32) { if let Some(slot) = self.slots.lock().unwrap_or_else(|error| error.into_inner()).get(&process).and_then(Weak::upgrade) { if let Some(observer) = &self.observer { observer.connection_event(rtdb_observe::ConnectionEvent::Cancelled); } slot.cancel(); } }
 }
 pub(crate) struct Registration { process: i32, pub slot: Arc<CancellationSlot>, registry: Arc<CancellationRegistry> }
 impl Drop for Registration { fn drop(&mut self) { self.registry.slots.lock().unwrap_or_else(|error| error.into_inner()).remove(&self.process); } }
@@ -235,17 +235,17 @@ mod tests {
 
     #[test]
     fn connection_gauges_count_authenticated_registrations_and_retained_pending_status() {
-        use rtdb_plan::CatalogMetrics;
+        use rtdb_observe::CatalogMetrics;
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
         let registry = Arc::new(CancellationRegistry::default());
         let registration = registry.register(1);
         let (_, status) = watch::channel(ServerStatus { active_connections: 3, pending_connections: 4, ..Default::default() });
         let provider = ConnectionMetrics { status, registry: Arc::downgrade(&registry), _reservation: memory.reserve(512).unwrap(), memory };
         let rows = provider.metrics().unwrap();
-        assert!(rows.rows().iter().any(|metric| matches!(metric, rtdb_plan::CatalogMetric::Gauge { name, value, .. } if name == "pgwire.active_connections" && *value == 1.0)));
-        assert!(rows.rows().iter().any(|metric| matches!(metric, rtdb_plan::CatalogMetric::Gauge { name, value, .. } if name == "pgwire.pending_connections" && *value == 4.0)));
+        assert!(rows.rows().iter().any(|metric| matches!(metric, rtdb_observe::CatalogMetric::Gauge { name, value, .. } if name == "pgwire.active_connections" && *value == 1.0)));
+        assert!(rows.rows().iter().any(|metric| matches!(metric, rtdb_observe::CatalogMetric::Gauge { name, value, .. } if name == "pgwire.pending_connections" && *value == 4.0)));
         drop(registration);
-        assert!(provider.metrics().unwrap().rows().iter().any(|metric| matches!(metric, rtdb_plan::CatalogMetric::Gauge { name, value, .. } if name == "pgwire.active_connections" && *value == 0.0)));
+        assert!(provider.metrics().unwrap().rows().iter().any(|metric| matches!(metric, rtdb_observe::CatalogMetric::Gauge { name, value, .. } if name == "pgwire.active_connections" && *value == 0.0)));
     }
 
     #[test]

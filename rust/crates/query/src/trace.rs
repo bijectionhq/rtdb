@@ -2,7 +2,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
-use rtdb_plan::{JoinPlanEvidence, Relation, RelationNode, SpanContext, TraceSpan, TraceValue, Tracer};
+use rtdb_plan::{JoinPlanEvidence, Relation, RelationNode};
+use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::Result;
 use crate::{QueryContext, pages::{BoxPageCursor, OwnedPage, PageCursor}};
 
@@ -233,7 +234,8 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
     use rtdb_columnar::MemoryBudget;
-    use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, RegexFormBuilder, RegexReplacement, Relation, RelationNode, Schema, SpanContext, Tracer};
+    use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, RegexFormBuilder, RegexReplacement, Relation, RelationNode, Schema};
+    use rtdb_observe::{SpanContext, Tracer};
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};
     use tokio_util::sync::CancellationToken;

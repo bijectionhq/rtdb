@@ -2320,9 +2320,9 @@ impl crate::columnar::BatchCursor for CoveredBatches {
         self.batches.next_batch().await?.map(crate::columnar::ColumnBatch::from_owned).transpose()
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
-        span.attribute("scan_ordered_seek", rtdb_plan::TraceValue::Boolean(true));
-        span.attribute("scan_ordered_covered", rtdb_plan::TraceValue::Boolean(true));
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
+        span.attribute("scan_ordered_seek", rtdb_observe::TraceValue::Boolean(true));
+        span.attribute("scan_ordered_covered", rtdb_observe::TraceValue::Boolean(true));
         self.batches.trace_attributes(span);
     }
 }
@@ -2482,9 +2482,9 @@ impl crate::columnar::BatchCursor for OrderedPayload {
         Ok(None)
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
-        span.attribute("scan_ordered_seek", rtdb_plan::TraceValue::Boolean(true));
-        span.attribute("scan_ordered_payload_batches", rtdb_plan::TraceValue::Boolean(true));
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
+        span.attribute("scan_ordered_seek", rtdb_observe::TraceValue::Boolean(true));
+        span.attribute("scan_ordered_payload_batches", rtdb_observe::TraceValue::Boolean(true));
     }
 }
 
@@ -3062,7 +3062,7 @@ impl ScanVerifier<'_> {
 impl BatchCursor for ScanCursor {
     async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         use crate::trace::OperatorCounter;
         let mut counts = self.completed;
         let mut evidence = self.completed_evidence;
@@ -3070,17 +3070,17 @@ impl BatchCursor for ScanCursor {
             counts.add(part.counts());
             if let Some(part) = part.evidence() { evidence.get_or_insert_default().add(part); }
         }
-        span.attribute("scan_db", rtdb_plan::TraceValue::Text(&self.database));
-        span.attribute("scan_source", rtdb_plan::TraceValue::Text(&self.source));
+        span.attribute("scan_db", rtdb_observe::TraceValue::Text(&self.database));
+        span.attribute("scan_source", rtdb_observe::TraceValue::Text(&self.source));
         if self.restoring_indexes != 0 {
-            span.attribute("scan_restoring_indexes", rtdb_plan::TraceValue::Unsigned(self.restoring_indexes));
+            span.attribute("scan_restoring_indexes", rtdb_observe::TraceValue::Unsigned(self.restoring_indexes));
         }
         if let Some(evidence) = evidence {
             OperatorCounter::ScanDecodedBytes.record(span, evidence.decoded_bytes);
             OperatorCounter::ScanGatheredBytes.record(span, evidence.gathered_bytes);
             OperatorCounter::ScanSelectedRows.record(span, evidence.selected_rows);
         }
-        for (name, value) in [("scan_files_pruned", counts.files_pruned), ("scan_files_used", counts.files_used), ("scan_pages_pruned", counts.pages_pruned), ("scan_pages_used", counts.pages_used), ("scan_rows_read", counts.rows_read)] { span.attribute(name, rtdb_plan::TraceValue::Unsigned(value)); }
+        for (name, value) in [("scan_files_pruned", counts.files_pruned), ("scan_files_used", counts.files_used), ("scan_pages_pruned", counts.pages_pruned), ("scan_pages_used", counts.pages_used), ("scan_rows_read", counts.rows_read)] { span.attribute(name, rtdb_observe::TraceValue::Unsigned(value)); }
         if let Some(evidence) = &self.join_iid_evidence {
             OperatorCounter::JoinFilterBuildDistinctKeys.record(span, evidence.build_distinct);
             OperatorCounter::JoinFilterBuildDistinctKeysComplete.record(span, u64::from(evidence.complete));

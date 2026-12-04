@@ -1532,7 +1532,7 @@ impl BatchCursor for BatchJoin {
         }
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(stats) = &self.spec.spill_stats {
             crate::trace::OperatorCounter::SpillBytesWritten.record(span, stats.bytes_written);
             stats.replay.record(span);

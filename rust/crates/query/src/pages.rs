@@ -31,7 +31,7 @@ impl PageBuilder {
 #[async_trait]
 pub(crate) trait PageCursor: Send {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>>;
-    fn trace_attributes(&self, _span: &mut dyn rtdb_plan::TraceSpan) {}
+    fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { None }
 }
 pub(crate) type BoxPageCursor = Box<dyn PageCursor>;
@@ -49,7 +49,7 @@ impl PageCursor for RetainedPageState {
         tokio::task::consume_budget().await;
         self.input.next_page().await
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span); }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
 }
 
@@ -73,7 +73,7 @@ impl PageCursor for RowPageCursor {
         if rows.is_empty() { return Ok(None); }
         Ok(Some(OwnedPage { rows: rows.into_iter(), _reservation: reservation }))
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span); }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
 }
 

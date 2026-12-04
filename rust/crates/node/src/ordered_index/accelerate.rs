@@ -1340,14 +1340,14 @@ impl<T: BoundAtom + Send + Sync> OrderedBatches for CoveredSeek<T> {
         Ok(batch)
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         span.attribute(
             "scan_ordered_sliced_rows",
-            rtdb_plan::TraceValue::Unsigned(self.sliced_rows),
+            rtdb_observe::TraceValue::Unsigned(self.sliced_rows),
         );
         span.attribute(
             "scan_ordered_gathered_rows",
-            rtdb_plan::TraceValue::Unsigned(self.gathered_rows),
+            rtdb_observe::TraceValue::Unsigned(self.gathered_rows),
         );
     }
 }

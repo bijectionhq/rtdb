@@ -6,7 +6,8 @@ use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows, CatalogUser, CatalogUsers};
+use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_tx::{SqlArguments, TransactionAuthorization, TxOp};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
 

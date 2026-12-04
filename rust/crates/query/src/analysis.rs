@@ -138,7 +138,7 @@ impl PageCursor for Measured {
         result
     }
     fn scan_counts(&self) -> Option<ScanCounts> { self.input.scan_counts() }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span); }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
 }
 
 pub(crate) fn wrap_batches(input: crate::columnar::BoxBatchCursor, node: Option<Arc<AnalysisNode>>, memory: &Arc<rtdb_columnar::MemoryBudget>) -> crate::columnar::BoxBatchCursor {
@@ -159,5 +159,5 @@ impl crate::columnar::BatchCursor for MeasuredBatches {
         self.input.skip_complete_pages(rows)
     }
     fn scan_counts(&self) -> Option<ScanCounts> { self.input.scan_counts() }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span); }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
 }

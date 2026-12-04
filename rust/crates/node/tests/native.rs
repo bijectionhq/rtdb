@@ -9,7 +9,8 @@ use rtdb_columnar::read_value;
 use rtdb_format::database::proto::{DatabaseConfig, LocalLog, LocalStorage, database_config};
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::*;
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows, CatalogUser, CatalogUsers};
+use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::{Documents, EntityIds, SqlArguments, TransactionAuthorization, TxOp};
 use rtdb_types::{Anomaly, EntityId, OwnedIdentityScan, Result, TableRef, Timestamp, TxBasis, TxId, Value};
@@ -260,7 +261,7 @@ async fn prepared_read_cache_metrics_count_repeat_preparations_and_charge_bytes(
         _ => None,
     });
     let bytes = |expected| snapshot.rows().iter().find_map(|metric| match metric {
-        CatalogMetric::Gauge { name, tags, unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value }
+        CatalogMetric::Gauge { name, tags, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value }
             if name == expected && tags.is_empty() => Some(*value),
         _ => None,
     });
@@ -4512,22 +4513,22 @@ async fn an_ordered_sql_write_can_encode_its_own_revision_exactly() {
 #[derive(Clone, Default)]
 struct BatchSortTrace(Arc<std::sync::Mutex<BTreeMap<String, u64>>>);
 
-impl rtdb_plan::Tracer for BatchSortTrace {
+impl rtdb_observe::Tracer for BatchSortTrace {
     fn query_enabled(&self) -> bool { true }
     fn transaction_enabled(&self) -> bool { false }
-    fn start(&self, _: Option<rtdb_plan::SpanContext>, _: &str, _: &[(&str, rtdb_plan::TraceValue<'_>)]) -> Option<Box<dyn rtdb_plan::TraceSpan>> {
+    fn start(&self, _: Option<rtdb_observe::SpanContext>, _: &str, _: &[(&str, rtdb_observe::TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         Some(Box::new(self.clone()))
     }
 }
 
-impl rtdb_plan::TraceSpan for BatchSortTrace {
-    fn context(&self) -> rtdb_plan::SpanContext {
-        rtdb_plan::SpanContext { trace_id: [1; 16], span_id: [1; 8] }
+impl rtdb_observe::TraceSpan for BatchSortTrace {
+    fn context(&self) -> rtdb_observe::SpanContext {
+        rtdb_observe::SpanContext { trace_id: [1; 16], span_id: [1; 8] }
     }
-    fn attribute(&mut self, name: &str, value: rtdb_plan::TraceValue<'_>) {
+    fn attribute(&mut self, name: &str, value: rtdb_observe::TraceValue<'_>) {
         let value = match value {
-            rtdb_plan::TraceValue::Unsigned(value) => value,
-            rtdb_plan::TraceValue::Boolean(value) => u64::from(value),
+            rtdb_observe::TraceValue::Unsigned(value) => value,
+            rtdb_observe::TraceValue::Boolean(value) => u64::from(value),
             _ => return,
         };
         let mut trace = self.0.lock().unwrap();

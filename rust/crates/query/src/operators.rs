@@ -1111,7 +1111,7 @@ impl crate::columnar::BatchCursor for BatchLimit {
             return batch.slice(skipped, count, &self.context.memory).map(Some);
         }
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(input) = &self.input { input.trace_attributes(span); }
     }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> {
@@ -1133,8 +1133,8 @@ impl crate::columnar::BatchCursor for BatchUnion {
         }
         Ok(None)
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
-        span.attribute("union_all_columnar", rtdb_plan::TraceValue::Boolean(true));
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
+        span.attribute("union_all_columnar", rtdb_observe::TraceValue::Boolean(true));
     }
 }
 
@@ -1475,7 +1475,7 @@ struct BatchFilteredUnnest {
 
 #[async_trait]
 impl crate::columnar::BatchCursor for BatchFilteredUnnest {
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         self.fallback.trace_opens(span);
         if let Some(counts) = &self.counts {
             crate::trace::OperatorCounter::LeftUnnestCandidates.record(span, counts.candidates);
@@ -1629,7 +1629,7 @@ struct BatchApplyPlan {
 }
 
 impl BatchApplyPlan {
-    fn trace_opens(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_opens(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         if let Some(opens) = &self.inner_executions {
             crate::trace::OperatorCounter::InnerExecutions.record(span, opens.load(Ordering::Relaxed));
         }
@@ -1767,7 +1767,7 @@ impl BatchApplyPlan {
 
 #[async_trait]
 impl crate::columnar::BatchCursor for BatchApply {
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         self.plan.trace_opens(span);
     }
 

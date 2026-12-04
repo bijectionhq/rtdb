@@ -32,7 +32,8 @@ use rtdb_columnar::{ArrowCell, ColumnReader, EntityIdRef, MemoryBudget, read_val
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_format::{database::proto::DatabaseConfig, envelope::{SourceBody, SourceMessage}, log::proto::{AttachDatabase, DetachDatabase, resolved_tx::DbOp}};
 use rtdb_maintenance::CollectionObserver;
-use rtdb_plan::{CatalogMetrics, CatalogUsers};
+use rtdb_plan::CatalogUsers;
+use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_storage::cache::{BufferPool, CacheBudget};
 use rtdb_tx::{IDEMPOTENCY_GUARD_RESULT, RetainedAnomaly, ScheduledOperation, SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp, prepare_scheduled_submission};
@@ -56,8 +57,8 @@ pub struct NodeServices {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
     pub catalog_users: Arc<dyn CatalogUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
-    pub execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
-    pub tracer: Option<Arc<dyn rtdb_plan::Tracer>>,
+    pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+    pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     /// Where a read-only database's compactor sends what it produced, to be published by the database's writer elsewhere.
     /// Absent, a read-only database runs no compactor.
     pub compaction_relay: Option<Arc<dyn crate::database::CompactionRelay>>,
@@ -269,8 +270,8 @@ impl Node {
             Arc::downgrade(&self.catalog), Arc::downgrade(&self.factory), Arc::downgrade(&self.shared_plans), Arc::clone(self.memory()),
         )?))
     }
-    pub fn execution_observer(&self) -> Option<Arc<dyn rtdb_plan::ExecutionObserver>> { self.factory.execution_observer.clone() }
-    pub fn tracer(&self) -> Option<Arc<dyn rtdb_plan::Tracer>> { self.factory.tracer.clone() }
+    pub fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.factory.execution_observer.clone() }
+    pub fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.factory.tracer.clone() }
     /// Opens persisted catalogs and returns their unstarted owner.
     /// Run the driver once, then request shutdown and await it before releasing the node's resources.
     pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Self, NodeDriver)> {
@@ -810,7 +811,7 @@ impl Node {
         let submitted_bytes = payload.len() as u64;
         let append_time = submitted_at.unwrap_or_else(|| self.now());
         let position = {
-            let _append = rtdb_plan::ExecutionSample::new(self.execution_observer(), rtdb_plan::ExecutionTimer::SourceAppend);
+            let _append = rtdb_plan::ExecutionSample::new(self.execution_observer(), rtdb_observe::ExecutionTimer::SourceAppend);
             cancellation.run_until_cancelled(database.replication.submit_source_encoded(payload, append_time)).await.ok_or_else(cancelled)??
         };
         #[cfg(feature = "checkpoint-bench")]
@@ -4739,7 +4740,7 @@ async fn open_log_sql(
 #[async_trait]
 impl SessionService for NativeSessionService {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_plan::ExecutionObserver>> { self.node.factory.execution_observer.clone() }
+    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.factory.execution_observer.clone() }
     fn user(&self) -> Option<&str> { self.identity.user() }
     fn check_open(&self) -> Result<()> {
         self.node.ensure_open()?;
@@ -4850,13 +4851,13 @@ impl SessionService for NativeSessionService {
         let request = transaction.into_source()?;
         let observer = self.node.execution_observer();
         let position = {
-            let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_plan::ExecutionTimer::SourceAppend);
+            let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::SourceAppend);
             cancellation.run_until_cancelled(attachment.replication.submit_source_interactive(request, self.node.now()))
                 .await.ok_or_else(cancelled)??
         };
         let submitted = SubmittedTx { tx_id: TxId(position.0), placed_receipt: None };
         let placement = Arc::downgrade(&attachment);
-        let _await = rtdb_plan::ExecutionSample::new(observer, rtdb_plan::ExecutionTimer::TxAwait);
+        let _await = rtdb_plan::ExecutionSample::new(observer, rtdb_observe::ExecutionTimer::TxAwait);
         let result = self.node.await_source_submission(
             database, position, self.identity.as_ref(), Some(&placement), cancellation,
         ).await?;

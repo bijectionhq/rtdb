@@ -165,7 +165,7 @@ pub(crate) struct ReplicaAppender {
     /// Predecessor chain and latest durable publication for the next kernel frame.
     header: Header,
     durable_commit_observer: Option<DurableCommitObserver>,
-    execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
+    execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,7 +213,7 @@ impl ReplicaAppender {
         self
     }
     pub fn starting_at(mut self, sequence: TermSequence) -> Self { self.sequence = sequence; self }
-    pub fn with_execution_observer(mut self, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>) -> Self {
+    pub fn with_execution_observer(mut self, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>) -> Self {
         self.execution_observer = observer;
         self
     }
@@ -333,7 +333,7 @@ impl ReplicaAppender {
             };
         }
         let append_sample = matches!(&write.body, WriteBody::Resolved(..))
-            .then(|| rtdb_plan::ExecutionSample::new(self.execution_observer.clone(), rtdb_plan::ExecutionTimer::ReplicaAppend));
+            .then(|| rtdb_plan::ExecutionSample::new(self.execution_observer.clone(), rtdb_observe::ExecutionTimer::ReplicaAppend));
         let resolved;
         let interactive = write.interactive.as_ref();
         let (body, allow_offload) = if let Some(interactive) = interactive {

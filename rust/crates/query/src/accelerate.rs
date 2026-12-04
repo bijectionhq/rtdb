@@ -527,7 +527,7 @@ pub trait OrderedCandidates: Send {
 #[async_trait]
 pub trait OrderedBatches: Send {
     async fn next_batch(&mut self) -> Result<Option<OwnedBatch>>;
-    fn trace_attributes(&self, _span: &mut dyn rtdb_plan::TraceSpan) {}
+    fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
 }
 
 /// Narrows a scan before it opens.

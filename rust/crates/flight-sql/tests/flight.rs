@@ -12,7 +12,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{Clock, Membership, Node, NodeOptions, NodeServices};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
@@ -45,21 +45,21 @@ impl Running {
     fn start_with_placements<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str]) -> StartFuture<'a> {
         Self::start_with_tracer(password, config, placements, None)
     }
-    fn start_with_tracer<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>) -> StartFuture<'a> {
+    fn start_with_tracer<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>) -> StartFuture<'a> {
         Self::start_with_options(password, config, placements, tracer, NodeOptions::default())
     }
-    fn start_with_options<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
+    fn start_with_options<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
         Self::start_with_resources(password, config, placements, tracer, options, None)
     }
-    fn start_with_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions, resources: Option<Arc<dyn rtdb_node::ResourceFactory>>) -> StartFuture<'a> {
+    fn start_with_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions, resources: Option<Arc<dyn rtdb_node::ResourceFactory>>) -> StartFuture<'a> {
         let resources = resources.map(|resources| Box::new(move |_: Arc<dyn Clock>| resources) as FixtureResources);
         Self::start_with_clocked_resources(password, config, placements, tracer, options, resources)
     }
     /// `resources` receives the node clock so that a local log stamps transactions on the same clock the node reads at.
-    fn start_with_clocked_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, options: NodeOptions, resources: Option<FixtureResources>) -> StartFuture<'a> {
+    fn start_with_clocked_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions, resources: Option<FixtureResources>) -> StartFuture<'a> {
         Box::pin(Self::open(password, config, placements, tracer, options, resources))
     }
-    async fn open(password: Option<&str>, mut config: FlightConfig, placements: &[&str], tracer: Option<Arc<dyn rtdb_plan::Tracer>>, mut options: NodeOptions, resources: Option<FixtureResources>) -> Self {
+    async fn open(password: Option<&str>, mut config: FlightConfig, placements: &[&str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, mut options: NodeOptions, resources: Option<FixtureResources>) -> Self {
         let node_clock: Arc<dyn Clock> = Arc::new(TickClock(AtomicI64::new(1_000_000)));
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: password.map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
         let mut services = NodeServices { clock: node_clock.clone(), tracer, ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };

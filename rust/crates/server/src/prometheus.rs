@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::CatalogMetric;
+use rtdb_observe::CatalogMetric;
 use rtdb_types::{Anomaly, Result};
 
 struct ReservedText { value: String, _reservation: Arc<MemoryReservation>, limit: usize }
@@ -96,7 +96,7 @@ fn metric_help(name: &str) -> &'static str {
 fn base_name(metric: &CatalogMetric) -> String {
     let mut name = metric.name().chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == ':' { c } else { '_' }).collect::<String>();
     if let CatalogMetric::Gauge { unit: Some(unit), .. } | CatalogMetric::DistributionSummary { unit: Some(unit), .. } = metric {
-        let suffix = match unit { rtdb_plan::CatalogMetricUnit::Bytes => "_bytes", rtdb_plan::CatalogMetricUnit::Seconds => "_seconds" };
+        let suffix = match unit { rtdb_observe::CatalogMetricUnit::Bytes => "_bytes", rtdb_observe::CatalogMetricUnit::Seconds => "_seconds" };
         if !name.ends_with(suffix) { name.push_str(suffix); }
     }
     name

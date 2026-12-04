@@ -76,7 +76,7 @@ pub(super) enum ReceiptWrite {
 
 impl ReceiptLookup {
     pub(super) fn new(snapshot: &Snapshot, context: &ResolveContext, time: Timestamp, timezone: &str,
-        parent: Option<rtdb_plan::SpanContext>,
+        parent: Option<rtdb_observe::SpanContext>,
     ) -> Result<Self> {
         Ok(Self {
             snapshot: snapshot.clone(),

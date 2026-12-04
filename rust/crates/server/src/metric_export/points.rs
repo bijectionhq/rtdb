@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::CatalogMetric;
+use rtdb_observe::CatalogMetric;
 use rtdb_types::{Anomaly, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -9,7 +9,7 @@ pub(super) enum Destination { CloudWatch, Azure }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Unit { None, Count, Milliseconds, Bytes, Seconds }
 impl Unit {
-    fn from_catalog(unit: Option<rtdb_plan::CatalogMetricUnit>) -> Self { match unit { None => Self::None, Some(rtdb_plan::CatalogMetricUnit::Bytes) => Self::Bytes, Some(rtdb_plan::CatalogMetricUnit::Seconds) => Self::Seconds } }
+    fn from_catalog(unit: Option<rtdb_observe::CatalogMetricUnit>) -> Self { match unit { None => Self::None, Some(rtdb_observe::CatalogMetricUnit::Bytes) => Self::Bytes, Some(rtdb_observe::CatalogMetricUnit::Seconds) => Self::Seconds } }
 }
 pub(super) struct Point { pub name: String, pub tags: BTreeMap<String, String>, pub value: f64, pub unit: Unit, pub aggregate: Option<(i32, f64)> }
 pub(super) struct Points { pub values: Vec<Point>, pub _reservation: Arc<MemoryReservation> }
@@ -83,8 +83,8 @@ mod tests {
     fn cloudwatch_preserves_declared_gauge_and_summary_units() {
         let memory = MemoryBudget::new(1 << 22);
         let rows = Points::new(&[
-            CatalogMetric::Gauge { name: "allocated".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: 42.0 },
-            CatalogMetric::DistributionSummary { name: "lag".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Seconds), count: 1, total: 0.5, maximum: 0.5, percentiles: [0.5; 3] },
+            CatalogMetric::Gauge { name: "allocated".into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: 42.0 },
+            CatalogMetric::DistributionSummary { name: "lag".into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Seconds), count: 1, total: 0.5, maximum: 0.5, percentiles: [0.5; 3] },
         ], Destination::CloudWatch, &memory).unwrap();
         assert_eq!(rows.values[0].unit, Unit::Bytes);
         assert!(rows.values.iter().filter(|point| point.name.starts_with("lag") && point.name != "lag.count").all(|point| point.unit == Unit::Seconds));

@@ -83,7 +83,7 @@ async fn closing_without_run_releases_bound_listeners_and_resource_owners() {
 
 #[tokio::test]
 async fn configured_disk_cache_is_opened_and_registered_without_remote_storage() {
-    use rtdb_plan::{CatalogMetric, CatalogMetrics};
+    use rtdb_observe::{CatalogMetric, CatalogMetrics};
     let directory = tempfile::tempdir().unwrap();
     let yaml = format!("server: null\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\ndiskCache: {{path: {}, maxSizeBytes: 12345}}", directory.path().display());
     let config = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false).unwrap();

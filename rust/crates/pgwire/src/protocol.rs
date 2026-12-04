@@ -294,7 +294,7 @@ impl ProtocolSession {
     fn begin_implicit(&mut self, read_only: Option<bool>) -> Result<()> { if self.session.state().status() != TransactionStatus::Idle { return Ok(()); } let mut settings = rtdb_node::TransactionSettings::default(); settings.access = read_only.map(|read_only| if read_only { rtdb_node::AccessSettings::ReadOnly(Default::default()) } else { rtdb_node::AccessSettings::ReadWrite(Default::default()) }); self.session.state_mut().begin_with(settings)?; self.implicit = true; Ok(()) }
     fn end_transaction(&mut self) { self.retired.append(&mut self.portals); self.implicit = false; self.transaction_generation = self.transaction_generation.wrapping_add(1); }
     async fn commit(&mut self, permit: Option<ReplaySubmissionPermit>) -> Result<()> {
-        let _sample = rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_plan::ExecutionTimer::PgwireTransaction);
+        let _sample = rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction);
         let state = self.session.state_mut();
         #[cfg(feature = "checkpoint-bench")]
         let started = write_path_trace::start(state.database());
@@ -846,7 +846,7 @@ impl ProtocolSession {
     }
 
     fn control_options(&self) -> ControlExecutionOptions { ControlExecutionOptions { frontend: ControlFrontend::PostgreSql, implicit_transaction: self.implicit } }
-    fn record_transaction_error(&self) { if let Some(observer) = self.node.execution_observer() { observer.record_error(rtdb_plan::ExecutionError::Transaction); } }
+    fn record_transaction_error(&self) { if let Some(observer) = self.node.execution_observer() { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
     async fn description<W: AsyncWrite + Unpin>(columns: Option<&[Column]>, fallback: PgType, writer: &mut Writer<W>) -> Result<()> { match columns { Some(columns) => writer.columns(columns, fallback).await, None => writer.empty(b'n').await } }
 
     async fn execute<W: AsyncWrite + Unpin>(&mut self, portal: &mut Portal, limit: usize, commit_dml_before_reply: bool, permit: Option<ReplaySubmissionPermit>, writer: &mut Writer<W>) -> Result<()> {
@@ -910,7 +910,7 @@ impl ProtocolSession {
             }
             (PreparedKind::Control(control), _) => {
                 let statement = control.statement();
-                let _sample = matches!(statement, ControlStatement::Commit(_)).then(|| rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_plan::ExecutionTimer::PgwireTransaction));
+                let _sample = matches!(statement, ControlStatement::Commit(_)).then(|| rtdb_plan::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction));
                 let options = self.control_options();
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
                 let result = Box::pin(self.session.execute_control_arrow_with(statement, args.as_ref(), &portal.cancellation, options)).await;
@@ -2068,9 +2068,9 @@ mod tests {
         impl rtdb_maintenance::CollectionObserver for Services {
             fn table_failed(&self, _: Option<&rtdb_types::TableRef>, error: &Anomaly) { panic!("{error}"); }
         }
-        impl rtdb_plan::CatalogMetrics for Services {
-            fn metrics(&self) -> Result<rtdb_plan::CatalogRows<rtdb_plan::CatalogMetric>> {
-                Ok(rtdb_plan::CatalogRows::new(Vec::new(), Arc::new(())))
+        impl rtdb_observe::CatalogMetrics for Services {
+            fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> {
+                Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(())))
             }
         }
 

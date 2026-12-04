@@ -22,7 +22,6 @@ rtdb-log rtdb-tx  # band: log -> writer; db_log classifies tx Effects and signed
 rtdb-metrics rtdb-kafka  # band: base -> log
 rtdb-metrics rtdb-maintenance  # band: base -> writer
 rtdb-metrics rtdb-pg-source  # band: base -> serve
-rtdb-metrics rtdb-plan  # band: base -> fold
 rtdb-metrics rtdb-storage  # band: base -> store
 rtdb-multi rtdb-adapter  # band: cell -> serve
 rtdb-multi rtdb-auth  # band: cell -> serve

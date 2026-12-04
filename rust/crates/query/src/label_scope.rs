@@ -96,7 +96,7 @@ impl BatchCursor for LabelScoped {
         Ok(None)
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span) }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
 
     fn scan_counts(&self) -> Option<ScanCounts> { self.input.scan_counts() }
 }

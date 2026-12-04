@@ -4882,6 +4882,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rtdb-columnar",
  "rtdb-index",
+ "rtdb-observe",
  "rtdb-plan",
  "rtdb-tx",
  "rtdb-types",
@@ -5000,6 +5001,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-node",
+ "rtdb-observe",
  "rtdb-pgwire",
  "rtdb-plan",
  "rtdb-query",
@@ -5247,6 +5249,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-node",
+ "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-replication",
@@ -5549,8 +5552,8 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-kafka",
  "rtdb-maintenance",
+ "rtdb-observe",
  "rtdb-pg-source",
- "rtdb-plan",
  "rtdb-storage",
  "rtdb-types",
  "serde_json",
@@ -5630,6 +5633,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-logkeeper",
  "rtdb-maintenance",
+ "rtdb-observe",
  "rtdb-pg-source",
  "rtdb-plan",
  "rtdb-query",
@@ -5657,6 +5661,14 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-observe"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "rtdb-types",
 ]
 
 [[package]]
@@ -5732,6 +5744,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-node",
+ "rtdb-observe",
  "rtdb-pg-codec",
  "rtdb-plan",
  "rtdb-query",
@@ -5754,6 +5767,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rtdb-columnar",
+ "rtdb-observe",
  "rtdb-text",
  "rtdb-types",
  "serde",
@@ -5786,6 +5800,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-metrics",
+ "rtdb-observe",
  "rtdb-plan",
  "rtdb-sql",
  "rtdb-storage",
@@ -5830,6 +5845,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-maintenance",
+ "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-storage",
@@ -5953,6 +5969,7 @@ dependencies = [
  "rtdb-maintenance",
  "rtdb-metrics",
  "rtdb-node",
+ "rtdb-observe",
  "rtdb-pg-source",
  "rtdb-pgwire",
  "rtdb-plan",
@@ -6028,6 +6045,7 @@ dependencies = [
  "rtdb-compat",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-storage",
@@ -6158,6 +6176,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-metrics",
+ "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
  "rtdb-spatial",

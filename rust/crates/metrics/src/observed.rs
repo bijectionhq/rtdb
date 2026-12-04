@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::Result;
 use crate::{MetricRegistration, Registry, overflow, step::ObservedCounter, wall_time_millis};
 

@@ -15,7 +15,7 @@ use crate::placed_receipts::is_placed_token;
 #[async_trait]
 pub trait SessionService: Send + Sync {
     fn memory(&self) -> &Arc<MemoryBudget>;
-    fn execution_observer(&self) -> Option<Arc<dyn rtdb_plan::ExecutionObserver>> { None }
+    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { None }
     fn user(&self) -> Option<&str>;
     fn check_open(&self) -> Result<()>;
     async fn revalidate(&self) -> Result<()>;
@@ -831,7 +831,7 @@ impl Session {
     }
     async fn submit_to(&mut self, database: String, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, mode: CommitMode, submission: Submission) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
-        let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_plan::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_plan::ExecutionTimer::TxExecute });
+        let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
         self.ensure_open()?;
         self.require_open_world()?;
@@ -859,13 +859,13 @@ impl Session {
             CommitMode::Async => self.service.submit_scheduled_async(&database, operations, options, &self.cancellation).await,
             CommitMode::Sync => self.service.submit_scheduled(&database, operations, options, permit, &self.cancellation).await,
         }.inspect_err(|_| {
-            if let Some(observer) = &observer { observer.record_error(rtdb_plan::ExecutionError::Transaction); }
+            if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
         })?;
         self.finish_submission(database, submitted, mode, observer, None).await
     }
     async fn finish_submission(
         &mut self, database: String, submitted: SubmittedTx, mode: CommitMode,
-        observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>, confirmed: Option<TransactionResult>,
+        observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>, confirmed: Option<TransactionResult>,
     ) -> Result<CommitResult> {
         let token = if let Some(receipt) = &submitted.placed_receipt {
             receipt.clone()
@@ -884,11 +884,11 @@ impl Session {
                 let (result, applied) = match confirmed {
                     Some(result) => (result, None),
                     None => {
-                        let _await = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_plan::ExecutionTimer::TxAwait);
+                        let _await = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::TxAwait);
                         self.service.await_submission(&database, &submitted, &self.cancellation).await?
                     }
                 };
-                if matches!(result, TransactionResult::Aborted { .. }) { if let Some(observer) = &observer { observer.record_error(rtdb_plan::ExecutionError::Transaction); } }
+                if matches!(result, TransactionResult::Aborted { .. }) { if let Some(observer) = &observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); } }
                 self.set_await_token(Some(applied.unwrap_or(token)))?;
                 self.last_submitted = Some(LastSubmittedTx::Executed(result.clone()));
                 Ok(CommitResult::Executed(result))
@@ -965,7 +965,7 @@ impl Session {
             let transaction = transaction.ok_or_else(interactive_unavailable)?;
             let database = self.database.to_string();
             let observer = self.service.execution_observer();
-            let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_plan::ExecutionTimer::TxExecute);
+            let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), rtdb_observe::ExecutionTimer::TxExecute);
             let (submitted, result) = self.service.commit_interactive(&database, transaction, &self.cancellation).await?;
             return self.finish_submission(database, submitted, CommitMode::Sync, observer, Some(result)).await;
         }

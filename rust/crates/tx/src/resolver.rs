@@ -92,17 +92,17 @@ pub struct ResolveContext {
     pub cancellation: CancellationToken,
     pub default_tz: String,
     pub authorization: Arc<dyn TransactionAuthorization>,
-    pub execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
-    pub tracer: Option<Arc<dyn rtdb_plan::Tracer>>,
+    pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+    pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
 }
 
 impl ResolveContext {
-    fn query_context(&self, snapshot: Snapshot, time: Timestamp, timezone: &str, parent: Option<rtdb_plan::SpanContext>) -> Result<Arc<QueryContext>> {
+    fn query_context(&self, snapshot: Snapshot, time: Timestamp, timezone: &str, parent: Option<rtdb_observe::SpanContext>) -> Result<Arc<QueryContext>> {
         let catalog = CatalogSnapshot::new(self.database.clone(), BTreeMap::from([(self.database.clone(), DatabaseSnapshot::unfiltered(vec![snapshot], Arc::clone(&self.storage)))]), true)?;
         Ok(QueryContext::new(catalog, Arc::clone(&self.memory), time, timezone, self.query_options.clone(), &self.cancellation)?
             .with_accelerators(Arc::clone(&self.scan_accelerators)).with_tracer(self.tracer.clone(), parent))
     }
-    fn transaction_span(&self, parent: Option<rtdb_plan::SpanContext>, name: &str, attributes: &[(&str, rtdb_plan::TraceValue<'_>)]) -> Option<Box<dyn rtdb_plan::TraceSpan>> {
+    fn transaction_span(&self, parent: Option<rtdb_observe::SpanContext>, name: &str, attributes: &[(&str, rtdb_observe::TraceValue<'_>)]) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracer.as_ref().filter(|tracer| tracer.transaction_enabled()).and_then(|tracer| tracer.start(parent, name, attributes))
     }
     fn check_cancelled(&self) -> Result<()> {
@@ -394,7 +394,7 @@ impl TxResolver {
     }
 
     pub async fn resolve_source_abort(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
-        let _span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_plan::TraceValue::Unsigned(0))]);
+        let _span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(0))]);
         context.check_cancelled()?;
         let base = self.resolving_snapshot(durable)?;
         let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
@@ -447,8 +447,8 @@ impl TxResolver {
         writer: Option<WriterPublication<'_>>,
         classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<(ResolvedTx, Timestamp), SourceFailure> {
-        let _sample = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_plan::ExecutionTimer::TxOp);
-        let span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_plan::TraceValue::Unsigned(request.operations.len() as u64))]);
+        let _sample = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_observe::ExecutionTimer::TxOp);
+        let span = context.transaction_span(None, "xtdb.transaction", &[("operations.count", rtdb_observe::TraceValue::Unsigned(request.operations.len() as u64))]);
         context.check_cancelled()?;
         if request.requires_durable_predecessor() && !self.queue.is_empty() {
             return Err(Anomaly::fault("rtdb.tx/strict-predecessor", "A strict source transaction requires a durable predecessor").into());
@@ -756,7 +756,7 @@ impl TxResolver {
         let (mut tx, prepared_writes, result) = match candidate {
             Ok((original, writes)) => (original, writes, TransactionResult::Committed { tx_key: key }),
             Err(error) if error.is_caller_error() => {
-                if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_plan::ExecutionError::Transaction); }
+                if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
                 let mut tx = OpenTransaction::new(base.clone(), key, &request.options, context)?;
                 tx.decision = decision;
                 let result = TransactionResult::Aborted {
@@ -784,7 +784,7 @@ impl TxResolver {
         {
             if !error.is_caller_error() { return Err(error.into()); }
             drop(resolved);
-            if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_plan::ExecutionError::Transaction); }
+            if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
             let mut tx = OpenTransaction::new(base, key, &request.options, context)?;
             tx.decision = decision;
             let result = TransactionResult::Aborted { tx_key: key, error: Some(crate::RetainedAnomaly::new(error, &context.memory)?) };
@@ -866,7 +866,7 @@ impl TxResolver {
         let (result, metadata) = match writer.write(&mut tx).await? {
             WriterResult::Committed { user_metadata } => (TransactionResult::Committed { tx_key: key }, user_metadata),
             WriterResult::Aborted { error, user_metadata } => {
-                if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_plan::ExecutionError::Transaction); }
+                if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
                 drop(tx); tx = OpenTransaction::new(base, key, &options, context)?;
                 (TransactionResult::Aborted { tx_key: key, error: Some(crate::RetainedAnomaly::new(error, &context.memory)?) }, user_metadata)
             }
@@ -1045,7 +1045,7 @@ struct PendingOwnedChanges {
 }
 
 pub struct OpenTransaction<'a> {
-    buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext, trace_parent: Option<rtdb_plan::SpanContext>,
+    buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext, trace_parent: Option<rtdb_observe::SpanContext>,
     unique_changes: OwnedUniqueChanges,
     capacity_changes: OwnedCapacityChanges,
     owned_worlds: BTreeMap<Iid, (rtdb_types::OwnedWorld, Arc<MemoryReservation>)>,
@@ -1511,8 +1511,8 @@ impl<'a> OpenTransaction<'a> {
             false
         };
         let span = match operation {
-            Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_plan::TraceValue::Text(sql))]),
-            Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_plan::TraceValue::Text(&self.context.database)), ("schema", rtdb_plan::TraceValue::Text(&table.schema)), ("table", rtdb_plan::TraceValue::Text(&table.table))]),
+            Operation::Public(TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.sql", &[("query.text", rtdb_observe::TraceValue::Text(sql))]),
+            Operation::Public(TxOp::PatchDocs { table, .. } | TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, .. }) => self.context.transaction_span(self.trace_parent, "xtdb.transaction.patch-docs", &[("db", rtdb_observe::TraceValue::Text(&self.context.database)), ("schema", rtdb_observe::TraceValue::Text(&table.schema)), ("table", rtdb_observe::TraceValue::Text(&table.table))]),
             _ => None,
         };
         let parent = self.trace_parent;

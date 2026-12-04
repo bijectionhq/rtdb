@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use rtdb_columnar::MemoryBudget;
 use rtdb_metrics::{OtlpValue, TraceRecorder, decode_trace_request};
-use rtdb_plan::{TraceValue, Tracer};
+use rtdb_observe::{TraceValue, Tracer};
 
 #[tokio::test]
 async fn bounded_queue_preserves_parentage_attributes_and_payload_lease_after_receiver_drop() {

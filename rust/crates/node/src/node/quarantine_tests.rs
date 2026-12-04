@@ -2,7 +2,8 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use rtdb_format::database::proto::{LocalLog, LocalStorage, database_config};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows, CatalogUser, CatalogUsers};
+use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_replication::{INSTALL_REFUSED, QUARANTINED};
 use rtdb_tx::Documents;
 use rtdb_types::{StructFields, TableRef, Value};

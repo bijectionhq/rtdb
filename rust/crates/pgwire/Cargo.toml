@@ -9,6 +9,7 @@ publish.workspace = true
 checkpoint-bench = ["rtdb-types/checkpoint-bench"]
 
 [dependencies]
+rtdb-observe.workspace = true
 async-trait.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true

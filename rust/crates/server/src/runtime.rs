@@ -170,7 +170,7 @@ impl ServerDriver {
         let tracing = if config.tracing.enabled {
             match crate::tracing::TraceExporter::open(&config.tracing, Arc::clone(&memory)) { Ok(tracing) => Some(tracing), Err(error) => { ::tracing::warn!("Failed to create tracer; tracing is disabled: {error}"); None } }
         } else { None };
-        let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_plan::Tracer>);
+        let tracer = tracing.as_ref().map(|(handle, _)| handle.recorder().clone() as Arc<dyn rtdb_observe::Tracer>);
         let auth = Authenticator::open_native(
             config.auth.clone(), Arc::clone(&memory), Arc::new(SystemClock), Duration::from_secs(30), 4 * 1024 * 1024,
         ).await?;

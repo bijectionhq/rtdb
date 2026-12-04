@@ -645,7 +645,7 @@ impl ReplicationDriver {
                 );
                 let _resolution = rtdb_plan::ExecutionSample::new(
                     context.execution_observer.clone(),
-                    rtdb_plan::ExecutionTimer::ResolveSource,
+                    rtdb_observe::ExecutionTimer::ResolveSource,
                 );
                 let result = match work {
                     SourceWork::Resolve(request, _) if publication.is_some() => {

@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_plan::CatalogRows;
+use rtdb_observe::CatalogRows;
 use rtdb_query::{OrderedIndexInventory, OrderedIndexStorage, QueryContext};
 use rtdb_types::{OwnedRelation, Result, TableRef};
 

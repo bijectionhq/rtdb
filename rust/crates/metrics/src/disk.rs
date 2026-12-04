@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Weak}};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage::{cache::CacheBudget, disk_cache::{DiskCache, DiskCacheStats, DiskCacheTraffic}};
 use rtdb_types::Result;
 use crate::{MetricRegistration, Registry, step::ObservedCounter, wall_time_millis};
@@ -87,7 +87,7 @@ impl CatalogMetrics for MemoryCacheMetrics {
 fn gauges(stats: DiskCacheStats) -> Vec<CatalogMetric> {
     let free = i128::from(stats.maximum_bytes) - i128::from(stats.used_bytes);
     [("disk-cache.usedBytes", stats.used_bytes as f64), ("disk-cache.freeBytes", free as f64), ("disk-cache.maxSizeBytes", stats.maximum_bytes as f64)]
-        .into_iter().map(|(name, value)| CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value }).collect()
+        .into_iter().map(|(name, value)| CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value }).collect()
 }
 
 #[cfg(test)]

@@ -456,8 +456,8 @@ pub(crate) struct DatabaseFactory {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
     pub authorization: Arc<dyn TransactionAuthorization>,
     pub observer: Arc<dyn CollectionObserver>,
-    pub execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
-    pub tracer: Option<Arc<dyn rtdb_plan::Tracer>>,
+    pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+    pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     pub external_sources: ExternalSources,
     pub quarantines: Arc<rtdb_replication::Quarantines>,
     pub compaction_relay: Option<Arc<dyn CompactionRelay>>,
@@ -836,13 +836,13 @@ impl DatabaseDriver {
 
 struct PublishCompaction { replication: ReplicationHandle }
 /// Times each completed compaction job into `compactor.job.timer`; the reference stops its job timer only once the job returns.
-struct TimedCompaction { executor: SegmentCompactor, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>> }
+struct TimedCompaction { executor: SegmentCompactor, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>> }
 #[async_trait]
 impl CompactionExecutor for TimedCompaction {
     async fn execute(&self, job: &CompactionJob, cancellation: &CancellationToken) -> Result<PublishRecord> {
         let started = std::time::Instant::now();
         let added = self.executor.execute(job, cancellation).await?;
-        if let Some(observer) = &self.observer { observer.record_duration(rtdb_plan::ExecutionTimer::CompactorJob, started.elapsed()); }
+        if let Some(observer) = &self.observer { observer.record_duration(rtdb_observe::ExecutionTimer::CompactorJob, started.elapsed()); }
         Ok(added)
     }
 }

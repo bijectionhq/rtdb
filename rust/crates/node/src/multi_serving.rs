@@ -3089,11 +3089,11 @@ mod tests {
     impl rtdb_tx::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
     impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_types::TableRef>, _: &Anomaly) {} }
     impl rtdb_plan::CatalogUsers for Placed {
-        fn users(&self) -> Result<rtdb_plan::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_plan::CatalogRows::new(Vec::new(), Arc::new(()))) }
+        fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
         fn is_superuser(&self, _: &str) -> bool { false }
     }
-    impl rtdb_plan::CatalogMetrics for Placed {
-        fn metrics(&self) -> Result<rtdb_plan::CatalogRows<rtdb_plan::CatalogMetric>> { Ok(rtdb_plan::CatalogRows::new(Vec::new(), Arc::new(()))) }
+    impl rtdb_observe::CatalogMetrics for Placed {
+        fn metrics(&self) -> Result<rtdb_observe::CatalogRows<rtdb_observe::CatalogMetric>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }
     }
 
     /// Attaches a reader of `db_id` to `node` as `name`, as the head CAS to `version` installing `segment` placed it.

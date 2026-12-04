@@ -327,7 +327,7 @@ impl BatchCursor for TopKWindow {
         }
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         match &self.state {
             State::Selected { .. } => {
                 OperatorCounter::WindowInputOrderReused.record(span, 0);

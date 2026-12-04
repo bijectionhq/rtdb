@@ -12,8 +12,8 @@ kafka = ["dep:rtdb-kafka"]
 pg-source = ["dep:rtdb-pg-source"]
 
 [dependencies]
+rtdb-observe.workspace = true
 rtdb-types.workspace = true
-rtdb-plan.workspace = true
 rtdb-columnar.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-storage.workspace = true

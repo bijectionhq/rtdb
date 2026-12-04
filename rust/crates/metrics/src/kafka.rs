@@ -3,7 +3,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryReservation;
 use rtdb_kafka::{KafkaObserver, KafkaWarning, connect::{SourceIdentity, SourceObserver, SourceRegistration, SourceStatus}};
-use rtdb_plan::CatalogMetric;
+use rtdb_observe::CatalogMetric;
 use rtdb_types::Result;
 use tokio::sync::watch;
 use crate::{Registry, overflow, wall_time_millis, histogram::CommitLag};
@@ -26,12 +26,12 @@ impl Sources {
             for (name, value, unit) in [
                 ("xtdb.kafka_connect_source.connection_state", if status.connected { 1.0 } else { 0.0 }, None),
                 ("xtdb.kafka_connect_source.current_offset", status.current_offset.unwrap_or(-1) as f64, None),
-                ("xtdb.kafka_connect_source.last_event_time", status.last_event_epoch_seconds.unwrap_or(0) as f64, Some(rtdb_plan::CatalogMetricUnit::Seconds)),
+                ("xtdb.kafka_connect_source.last_event_time", status.last_event_epoch_seconds.unwrap_or(0) as f64, Some(rtdb_observe::CatalogMetricUnit::Seconds)),
                 ("xtdb.kafka_connect_source.records_lag", status.records_lag.map_or(f64::NAN, |lag| lag as f64), None),
             ] { rows.push(CatalogMetric::Gauge { name: name.into(), tags: tags.clone(), unit, value }); }
             let lag = if step { source.commit_lag.step_snapshot(now_ms) } else { source.commit_lag.snapshot(now_ms) };
             rows.push(CatalogMetric::DistributionSummary { name: "xtdb.kafka_connect_source.commit_lag_seconds".into(), tags,
-                unit: Some(rtdb_plan::CatalogMetricUnit::Seconds), count: lag.count, total: lag.total, maximum: lag.maximum, percentiles: lag.percentiles });
+                unit: Some(rtdb_observe::CatalogMetricUnit::Seconds), count: lag.count, total: lag.total, maximum: lag.maximum, percentiles: lag.percentiles });
         }
     }
     pub fn roll_step(&mut self, now: i64, closing: bool) { for source in self.entries.values_mut() { source.records.poll(now, closing); source.commit_lag.roll_step(now, closing); } }
@@ -68,7 +68,7 @@ impl KafkaObserver for Registry {
 mod tests {
     use super::*;
     use rtdb_columnar::MemoryBudget;
-    use rtdb_plan::CatalogMetrics;
+    use rtdb_observe::CatalogMetrics;
     #[test]
     fn source_registration_observes_published_status_and_unregisters_on_drop() {
         let memory = MemoryBudget::new(1 << 22);

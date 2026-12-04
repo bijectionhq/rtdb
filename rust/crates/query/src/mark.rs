@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter, TraceSpan, TraceValue};
+use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
+use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use crate::{context::Execution, invalid};
 use crate::columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, poll_nested_batch};

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::SharedPlans;
 use rtdb_types::{Anomaly, Result};
 use crate::{DatabaseCatalog, database::DatabaseFactory};
@@ -34,9 +34,9 @@ impl CatalogMetrics for NodeMetrics {
         let mut rows = Vec::with_capacity(15 + databases.rows().len() * metrics_per_database + restoring_tables);
         let push_allocator = |rows: &mut Vec<CatalogMetric>, allocator: &str, database: &str, allocated: usize, limit: usize| {
             let tags = BTreeMap::from([("allocator".into(), allocator.into()), ("database".into(), database.into())]);
-            rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.allocated".into(), tags: tags.clone(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: allocated as f64 });
+            rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.allocated".into(), tags: tags.clone(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: allocated as f64 });
             if limit < usize::MAX {
-                rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.limit".into(), tags, unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: limit as f64 });
+                rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.limit".into(), tags, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: limit as f64 });
             }
         };
         for (database, restoring) in databases.rows().iter().zip(&restoring) {
@@ -50,8 +50,8 @@ impl CatalogMetrics for NodeMetrics {
                 ("node.tx.latestProcessedMsgId", processed as f64), ("node.tx.lag.MsgId", lag), ("xtdb.log.leader", leader), ("xtdb.block.last_upload_time", status.last_flush_epoch_seconds as f64),
                 ("rtdb.live.retained", database.live_batch_bytes() as f64)] {
                 let unit = match name {
-                    "xtdb.block.last_upload_time" => Some(rtdb_plan::CatalogMetricUnit::Seconds),
-                    "rtdb.live.retained" => Some(rtdb_plan::CatalogMetricUnit::Bytes),
+                    "xtdb.block.last_upload_time" => Some(rtdb_observe::CatalogMetricUnit::Seconds),
+                    "rtdb.live.retained" => Some(rtdb_observe::CatalogMetricUnit::Bytes),
                     _ => None,
                 };
                 rows.push(CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::from([("db".into(), database.name().into())]), unit, value });
@@ -84,10 +84,10 @@ impl CatalogMetrics for NodeMetrics {
         push_allocator(&mut rows, "query", "", factory.query_memory.used_bytes(), factory.query_memory.limit_bytes());
         // Upstream's memory cache holds nothing evictable: every cached buffer is pinned by its allocator.
         for (name, value) in [("memory-cache.pinnedBytes", retained as f64), ("memory-cache.evictableBytes", 0.0), ("memory-cache.freeBytes", limit as f64 - retained as f64)] {
-            rows.push(CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value });
+            rows.push(CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value });
         }
-        rows.push(CatalogMetric::Gauge { name: "rtdb.cache.retained.bytes".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: factory.cache.retained_bytes() as f64 });
-        rows.push(CatalogMetric::Gauge { name: "rtdb.cache.limit.bytes".into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: factory.cache.limit_bytes() as f64 });
+        rows.push(CatalogMetric::Gauge { name: "rtdb.cache.retained.bytes".into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: factory.cache.retained_bytes() as f64 });
+        rows.push(CatalogMetric::Gauge { name: "rtdb.cache.limit.bytes".into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: factory.cache.limit_bytes() as f64 });
         if let Some(plans) = self.shared_plans.upgrade() {
             let stats = plans.stats();
             for (name, count) in [
@@ -102,7 +102,7 @@ impl CatalogMetrics for NodeMetrics {
                 ("rtdb.query.cache.plan.charged.bytes", stats.plan_charged_bytes),
                 ("rtdb.query.cache.syntax.retained.bytes", stats.syntax_retained_bytes),
             ] {
-                rows.push(CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: Some(rtdb_plan::CatalogMetricUnit::Bytes), value: bytes as f64 });
+                rows.push(CatalogMetric::Gauge { name: name.into(), tags: BTreeMap::new(), unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: bytes as f64 });
             }
         }
         Ok(CatalogRows::new(rows, reservation))

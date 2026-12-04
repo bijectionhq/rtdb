@@ -106,7 +106,7 @@ pub struct OrderedIndexStorage {
 #[async_trait::async_trait]
 pub trait OrderedIndexInventory: Send + Sync {
     /// Resolve the published index files for the database in this query's captured catalog.
-    async fn sample(&self, database: &str, context: &QueryContext) -> Result<rtdb_plan::CatalogRows<OrderedIndexStorage>>;
+    async fn sample(&self, database: &str, context: &QueryContext) -> Result<rtdb_observe::CatalogRows<OrderedIndexStorage>>;
 }
 
 #[derive(Clone)]
@@ -282,7 +282,7 @@ impl CatalogSnapshot {
     pub fn database_names(&self) -> impl Iterator<Item = &str> { self.databases.keys().map(String::as_str) }
 
     /// Lists visible table identities in schema and table order under a name-only reservation.
-    pub fn table_names_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_plan::CatalogRows<TableRef>> {
+    pub fn table_names_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableRef>> {
         let overflow = || invalid("catalog-size", "Table identities exceed addressable memory");
         let bytes = self.table_name_sources(database)?.try_fold(4096usize, |bytes, (schema, table)| {
             bytes.checked_add(schema.len()).and_then(|n| n.checked_add(table.len()))
@@ -291,7 +291,7 @@ impl CatalogSnapshot {
         let reservation = memory.reserve(bytes)?;
         let names = self.table_name_sources(database)?.collect::<BTreeSet<_>>();
         let rows = names.into_iter().map(|(schema, table)| TableRef::new(schema, table)).collect();
-        Ok(rtdb_plan::CatalogRows::new(rows, reservation))
+        Ok(rtdb_observe::CatalogRows::new(rows, reservation))
     }
 
     fn table_name_sources<'a>(&'a self, database: &'a str) -> Result<impl Iterator<Item = (&'a str, &'a str)>> {
@@ -346,12 +346,12 @@ impl CatalogSnapshot {
 
     /// Reserves schema enumeration and joins before creating the returned table bindings.
     /// Clones of the result share its retained allocation charge.
-    pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_plan::CatalogRows<TableBinding>> {
+    pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableBinding>> {
         let overflow = || invalid("catalog-size", "Table metadata allocation exceeds addressable memory");
         let mut bytes = crate::system_schema::allocation_bound(database)?;
         for partition in &self.database(database)?.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
         let reservation = memory.reserve(bytes)?;
-        Ok(rtdb_plan::CatalogRows::new(self.tables(database)?, reservation))
+        Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
     }
     pub fn database(&self, name: &str) -> Result<&DatabaseSnapshot> {
         Ok(self.database_capture(name)?.snapshot())
@@ -550,15 +550,15 @@ impl Default for QueryOptions {
 /// Where a query's executions are observed and its spans are parented, and the application name the spans carry.
 #[derive(Clone, Default)]
 pub(crate) struct QueryTracing {
-    pub observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>,
-    pub tracer: Option<Arc<dyn rtdb_plan::Tracer>>,
-    pub parent: Option<rtdb_plan::SpanContext>,
+    pub observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
+    pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
+    pub parent: Option<rtdb_observe::SpanContext>,
     pub application_name: Option<(Arc<str>, Arc<rtdb_columnar::MemoryReservation>)>,
 }
 
 impl QueryTracing {
     /// The tracer, if it records query spans.
-    pub fn query_tracer(&self) -> Option<&Arc<dyn rtdb_plan::Tracer>> { self.tracer.as_ref().filter(|tracer| tracer.query_enabled()) }
+    pub fn query_tracer(&self) -> Option<&Arc<dyn rtdb_observe::Tracer>> { self.tracer.as_ref().filter(|tracer| tracer.query_enabled()) }
 }
 
 #[derive(Clone)]
@@ -625,9 +625,9 @@ impl QueryContext {
         Arc::make_mut(&mut self).delivery_guard = Some(guard);
         self
     }
-    pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_plan::ExecutionObserver>> { self.tracing.observer.as_ref() }
+    pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_observe::ExecutionObserver>> { self.tracing.observer.as_ref() }
     /// Applies only to cursors opened from this context; existing cursors retain their original observer.
-    pub fn with_observer(mut self: Arc<Self>, observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>) -> Arc<Self> {
+    pub fn with_observer(mut self: Arc<Self>, observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>) -> Arc<Self> {
         Arc::make_mut(&mut self).tracing.observer = observer;
         self
     }
@@ -637,14 +637,14 @@ impl QueryContext {
         self
     }
     /// Applies explicit span parentage to subsequently opened executions without thread-local context.
-    pub fn with_tracer(mut self: Arc<Self>, tracer: Option<Arc<dyn rtdb_plan::Tracer>>, parent: Option<rtdb_plan::SpanContext>) -> Arc<Self> {
+    pub fn with_tracer(mut self: Arc<Self>, tracer: Option<Arc<dyn rtdb_observe::Tracer>>, parent: Option<rtdb_observe::SpanContext>) -> Arc<Self> {
         let tracing = &mut Arc::make_mut(&mut self).tracing;
         tracing.tracer = tracer;
         tracing.parent = parent;
         self
     }
 
-    pub fn start_preparation_span(&self, name: &'static str) -> Option<Box<dyn rtdb_plan::TraceSpan>> {
+    pub fn start_preparation_span(&self, name: &'static str) -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         self.tracing.query_tracer()?.start(self.tracing.parent, name, &[])
     }
 

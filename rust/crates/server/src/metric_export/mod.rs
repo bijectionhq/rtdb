@@ -6,7 +6,7 @@ mod points;
 use std::{sync::Arc, time::{Duration, SystemTime, UNIX_EPOCH}};
 use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{CatalogMetric, CatalogMetrics};
+use rtdb_observe::{CatalogMetric, CatalogMetrics};
 use rtdb_types::{Anomaly, Result};
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
@@ -110,7 +110,7 @@ fn report(result: Result<()>) { if let Err(error) = result { ::tracing::warn!("M
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_plan::{CatalogRows, ExecutionError, ExecutionObserver};
+    use rtdb_observe::{CatalogRows, ExecutionError, ExecutionObserver};
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Sink { samples: std::sync::Mutex<Vec<f64>> }
     #[async_trait::async_trait]

@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::{Arc, Weak}};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_pg_source::{SourceAssignmentMetrics, SourceMetrics, SourceMetricsFactory, SourceObserver, SourcePhase};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result};
 use crate::{MetricRegistration, Registry, histogram::CommitLag, overflow, wall_time_millis};
 
@@ -56,11 +56,11 @@ impl PostgresMetrics {
         let mut rows = Vec::with_capacity(6);
         rows.push(CatalogMetric::Counter { name: "xtdb.postgres_source.events.total".into(), tags: tags.clone(), count: state.events.value(now, step) });
         rows.push(CatalogMetric::Counter { name: "xtdb.postgres_source.commits.total".into(), tags: tags.clone(), count: state.commits.value(now, step) });
-        rows.push(CatalogMetric::DistributionSummary { name: "xtdb.postgres_source.commit_lag_seconds".into(), tags: tags.clone(), unit: Some(rtdb_plan::CatalogMetricUnit::Seconds), count: lag.count, total: lag.total, maximum: lag.maximum, percentiles: lag.percentiles });
+        rows.push(CatalogMetric::DistributionSummary { name: "xtdb.postgres_source.commit_lag_seconds".into(), tags: tags.clone(), unit: Some(rtdb_observe::CatalogMetricUnit::Seconds), count: lag.count, total: lag.total, maximum: lag.maximum, percentiles: lag.percentiles });
         for (name, value, unit) in [
-            ("xtdb.postgres_source.last_event_time", status.as_ref().and_then(|status| status.last_commit_time).map_or(0.0, |time| time.0.div_euclid(1_000_000) as f64), Some(rtdb_plan::CatalogMetricUnit::Seconds)),
+            ("xtdb.postgres_source.last_event_time", status.as_ref().and_then(|status| status.last_commit_time).map_or(0.0, |time| time.0.div_euclid(1_000_000) as f64), Some(rtdb_observe::CatalogMetricUnit::Seconds)),
             ("xtdb.postgres_source.connection_state", if status.as_ref().is_some_and(|status| status.phase == SourcePhase::Streaming) { 1.0 } else { 0.0 }, None),
-            ("xtdb.postgres_source.wal_lag_bytes", wal.filter(|(generation, _)| *generation == state.generation && state.assigned.is_some()).map_or(f64::NAN, |(_, value)| value), Some(rtdb_plan::CatalogMetricUnit::Bytes)),
+            ("xtdb.postgres_source.wal_lag_bytes", wal.filter(|(generation, _)| *generation == state.generation && state.assigned.is_some()).map_or(f64::NAN, |(_, value)| value), Some(rtdb_observe::CatalogMetricUnit::Bytes)),
         ] { rows.push(CatalogMetric::Gauge { name: name.into(), tags: tags.clone(), unit, value }); }
         Ok(CatalogRows::new(rows, reservation))
     }

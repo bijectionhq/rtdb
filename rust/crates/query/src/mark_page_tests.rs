@@ -314,7 +314,7 @@ async fn shared_mark_stops_after_true_within_loaded_candidate_rows() {
 
 #[tokio::test]
 async fn shared_mark_reuses_the_first_spill_page_until_a_later_page_is_reached() {
-    use rtdb_plan::Tracer;
+    use rtdb_observe::Tracer;
     use Value::{Bool, I64, Null};
 
     let comparison = Expr::binary(BinaryOp::Eq, column(0), Expr::binary(BinaryOp::Add, column(1), literal(0)));
@@ -447,7 +447,7 @@ async fn spilled_scalar_mark_retains_null_facts_from_other_partitions() {
 
 #[tokio::test]
 async fn scalar_membership_traces_replay_and_peak_rows_across_build_partitions() {
-    use rtdb_plan::Tracer;
+    use rtdb_observe::Tracer;
     use Value::{Bool, I64, Null};
 
     let ty = LogicalType::Scalar(ScalarType::I64).maybe();

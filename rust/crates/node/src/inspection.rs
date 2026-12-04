@@ -5,7 +5,8 @@ use arrow_array::{ArrayRef, RecordBatch, RecordBatchOptions, builder::{Int64Buil
 use arrow_schema::{Field, Schema};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{envelope::{ReplicaBody, SourceBody, SourceMessage}, log::proto};
-use rtdb_plan::{CatalogInspection, CatalogRows, InspectionRequest, InspectionRow};
+use rtdb_plan::{CatalogInspection, InspectionRequest, InspectionRow};
+use rtdb_observe::CatalogRows;
 use rtdb_storage::{ReadReservation, log::LogRange};
 use rtdb_types::{Anomaly, ReplicaPosition, Result, SourcePosition};
 

@@ -4026,7 +4026,7 @@ fn conform_array(array: &ArrayRef, logical: &LogicalType, target: &LogicalType, 
 pub(crate) trait BatchCursor: Send {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>>;
     fn skip_complete_pages(&mut self, _rows: u64) -> Result<u64> { Ok(0) }
-    fn trace_attributes(&self, _span: &mut dyn rtdb_plan::TraceSpan) {}
+    fn trace_attributes(&self, _span: &mut dyn rtdb_observe::TraceSpan) {}
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { None }
 }
 pub(crate) type BoxBatchCursor = Box<dyn BatchCursor>;
@@ -4060,7 +4060,7 @@ impl BatchCursor for RetainedBatchState {
         self.input.next_batch().await
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span) }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
 }
 
@@ -4101,7 +4101,7 @@ impl BatchCursor for CoalescingBatches {
         ColumnBatch::take_ranges(sources, &spans, rows, memory)
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span); }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
 }
 
@@ -4364,7 +4364,7 @@ impl BatchCursor for BatchFilter {
             return Ok(Some(batch));
         }
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         self.input.trace_attributes(span);
         if let Some(count) = self.scalar_fallbacks {
             OperatorCounter::PredicateScalarFallbacks.record(span, count);
@@ -9121,7 +9121,7 @@ impl BatchCursor for BatchProject {
         Ok(Some(output))
     }
     fn skip_complete_pages(&mut self, rows: u64) -> Result<u64> { self.input.skip_complete_pages(rows) }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) { self.input.trace_attributes(span) }
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span) }
     fn scan_counts(&self) -> Option<crate::analysis::ScanCounts> { self.input.scan_counts() }
 }
 
@@ -9496,7 +9496,7 @@ impl BatchCursor for BatchExpressions {
         drop(batch);
         finish_expression_page(columns, owners, len, base, reservation, memory).map(Some)
     }
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         self.input.trace_attributes(span);
         if let Some(count) = self.scalar_fallbacks {
             OperatorCounter::ProjectionScalarFallbacks.record(span, count);

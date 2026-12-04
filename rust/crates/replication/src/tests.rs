@@ -83,7 +83,7 @@ async fn fixture_over(config: ReplicationConfig, replica_message_limit: usize, c
 
 async fn fixture_observed_over(config: ReplicationConfig, replica_message_limit: usize, clock: Option<ReplicationClock>,
     wrap_replica: impl FnOnce(Arc<MemoryLog>) -> Arc<dyn Log>, store: Arc<MemoryStore>, objects: Arc<dyn ObjectStore>,
-    execution_observer: Option<Arc<dyn rtdb_plan::ExecutionObserver>>, memory: Arc<MemoryBudget>) -> Fixture {
+    execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>, memory: Arc<MemoryBudget>) -> Fixture {
     let source = Arc::new(MemoryLog::new(1 << 28));
     let replica = Arc::new(MemoryLog::new(replica_message_limit));
     let cache = Arc::new(BufferPool::new(Arc::clone(&objects), 1 << 27));

@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{SpanContext, TraceSpan, TraceValue, Tracer};
+use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
 use rtdb_types::{Anomaly, Result};
 use tokio::sync::Notify;
 

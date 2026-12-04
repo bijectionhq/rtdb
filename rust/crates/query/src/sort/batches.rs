@@ -397,15 +397,15 @@ impl BatchCursor for BatchSort {
         Ok(None)
     }
 
-    fn trace_attributes(&self, span: &mut dyn rtdb_plan::TraceSpan) {
-        span.attribute("sort_columnar", rtdb_plan::TraceValue::Boolean(true));
+    fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
+        span.attribute("sort_columnar", rtdb_observe::TraceValue::Boolean(true));
         span.attribute(
             "sort_arrow_keys",
-            rtdb_plan::TraceValue::Boolean(self.used_native),
+            rtdb_observe::TraceValue::Boolean(self.used_native),
         );
         span.attribute(
             "sort_columnar_spill",
-            rtdb_plan::TraceValue::Boolean(self.spilled),
+            rtdb_observe::TraceValue::Boolean(self.spilled),
         );
     }
 }

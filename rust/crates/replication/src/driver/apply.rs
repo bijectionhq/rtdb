@@ -11,7 +11,7 @@ impl ReplicationDriver {
     ) -> Result<()> {
         let _apply = rtdb_plan::ExecutionSample::new(
             self.resolve.execution_observer.clone(),
-            rtdb_plan::ExecutionTimer::ReadBackApply,
+            rtdb_observe::ExecutionTimer::ReadBackApply,
         );
         self.install_classic_transaction(write, search_delta)
             .await?;
@@ -106,7 +106,7 @@ impl ReplicationDriver {
 
     /// Times a record this node applies as a follower, however its handling ends, as the reference's `FollowerLogProcessor` does.
     fn replica_process_timer(&self, message: &ReplicaBody) -> Option<ReplicaProcessTimer> {
-        use rtdb_plan::ReplicaRecordKind as Kind;
+        use rtdb_observe::ReplicaRecordKind as Kind;
         if self.leader.is_some() {
             return None;
         }
@@ -167,7 +167,7 @@ impl ReplicationDriver {
                             #[cfg(feature = "checkpoint-bench")]
                             write_path_trace::record(&self.resolve.database, head.source_position().0, "apply_start", write_path_trace::start(&self.resolve.database));
                             if let Some(prepared) = &pending.interactive {
-                                let _apply = rtdb_plan::ExecutionSample::new(self.resolve.execution_observer.clone(), rtdb_plan::ExecutionTimer::ReadBackApply);
+                                let _apply = rtdb_plan::ExecutionSample::new(self.resolve.execution_observer.clone(), rtdb_observe::ExecutionTimer::ReadBackApply);
                                 let revision = prepared.revision.lock().take().ok_or_else(|| invalid("Interactive publication lost its prepared revision"))?;
                                 self.partition.install_write(revision, None)?;
                                 self.rebase_serving()?;
@@ -548,9 +548,9 @@ fn arrow_build_leader_installs_only_the_readback_delta_and_reuses_prepared_buffe
 
 /// Records one follower record's handling time when dropped.
 struct ReplicaProcessTimer {
-    observer: Arc<dyn rtdb_plan::ExecutionObserver>,
+    observer: Arc<dyn rtdb_observe::ExecutionObserver>,
     database: String,
-    kind: rtdb_plan::ReplicaRecordKind,
+    kind: rtdb_observe::ReplicaRecordKind,
     started: std::time::Instant,
 }
 impl Drop for ReplicaProcessTimer {

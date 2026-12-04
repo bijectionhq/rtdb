@@ -4,7 +4,8 @@ use arrow_array::{Array, RecordBatch, RecordBatchOptions};
 use arrow_schema::{Schema as ArrowSchema, SchemaRef};
 use rtdb_columnar::MemoryReservation;
 use rtdb_format::ipc::RecordSpans;
-use rtdb_plan::{Schema, TraceSpan, TraceValue};
+use rtdb_plan::Schema;
+use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_types::{LogicalType, Result, ScalarType};
 
 use crate::{

@@ -4,7 +4,8 @@ use rtdb_conformance::faults::{Action, FaultResources, FaultSchedule, KeyMatch, 
 use rtdb_format::database::proto::{DatabaseConfig, LocalLog, LocalStorage, database_config};
 use rtdb_maintenance::CollectionObserver;
 use rtdb_node::{AutonomousTxOptions, Clock, DatabaseAccess, Membership, NativeResources, Node, NodeOptions, NodeServices, SessionIdentity};
-use rtdb_plan::{CatalogMetric, CatalogMetrics, CatalogRows, CatalogUser, CatalogUsers};
+use rtdb_plan::{CatalogUser, CatalogUsers};
+use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::{Documents, TransactionAuthorization, TxOp};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};

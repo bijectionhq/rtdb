@@ -25,11 +25,11 @@ fn sql(text: &str) -> TxOp { TxOp::Sql { sql: text.into(), args: None } }
 
 #[derive(Default)]
 struct QueryRuns(std::sync::atomic::AtomicUsize);
-impl rtdb_plan::Tracer for QueryRuns {
+impl rtdb_observe::Tracer for QueryRuns {
     fn query_enabled(&self) -> bool { true }
     fn transaction_enabled(&self) -> bool { false }
-    fn start(&self, _: Option<rtdb_plan::SpanContext>, name: &str, _: &[(&str, rtdb_plan::TraceValue<'_>)])
-        -> Option<Box<dyn rtdb_plan::TraceSpan>> {
+    fn start(&self, _: Option<rtdb_observe::SpanContext>, name: &str, _: &[(&str, rtdb_observe::TraceValue<'_>)])
+        -> Option<Box<dyn rtdb_observe::TraceSpan>> {
         if name == "xtdb.query" { self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
         None
     }
@@ -382,9 +382,9 @@ async fn transaction_trace_contains_one_sql_span_per_operation_and_skipped_zero_
 
 #[derive(Default)]
 struct Metrics(std::sync::atomic::AtomicUsize);
-impl rtdb_plan::ExecutionObserver for Metrics {
-    fn record_duration(&self, _: rtdb_plan::ExecutionTimer, _: std::time::Duration) {}
-    fn record_error(&self, error: rtdb_plan::ExecutionError) { assert_eq!(error, rtdb_plan::ExecutionError::Transaction); self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+impl rtdb_observe::ExecutionObserver for Metrics {
+    fn record_duration(&self, _: rtdb_observe::ExecutionTimer, _: std::time::Duration) {}
+    fn record_error(&self, error: rtdb_observe::ExecutionError) { assert_eq!(error, rtdb_observe::ExecutionError::Transaction); self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
 }
 
 #[tokio::test]
