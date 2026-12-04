@@ -166,5 +166,6 @@ The child starts database-local holds, fences, erases and restore history fresh 
 A restore clips definitions and custody placements, holds the existing fences and erasure state, adds a cap, and rewinds the source binding without rewinding its cursor.
 
 The P4 receipt-routing checks bind both request branches, every batch ingress and the transition through the serial writer to the reply.
-The serial gate propagates a failure to owe the latest revocation.
-A retry returning a stored receipt for an older revocation remains open while its own due record can be absent, as logged under P4.
+The serial gate selects every revoked group named by the request that the committed head records as owned by this database.
+This selection also applies to a stored receipt for an older revocation.
+A failure to owe any selected destroy prevents the response, independently of the attempt to execute it.

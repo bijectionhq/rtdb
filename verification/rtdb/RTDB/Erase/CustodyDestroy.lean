@@ -101,12 +101,28 @@ theorem revocation_in_either_branch_always_routes_to_serial (request : Request)
     route request = .serial := by
   rcases revokes with main | otherwise <;> simp [route, Request.batchable, Request.revokes, *]
 
-def canReply (request : Request) (transactionSucceeded latestDebtWritten : Bool) : Bool :=
-  transactionSucceeded && (!request.revokes || latestDebtWritten)
+structure CommittedRevocation where
+  group : Nat
+  due : Due
 
-theorem a_serial_revocation_cannot_reply_if_recording_latest_debt_failed (request : Request)
-    (revokes : request.revokes = true) : canReply request true false = false := by
-  simp [canReply, revokes]
+def debtFor (requested : List Nat) (own : Nat) (head : List CommittedRevocation) : List CommittedRevocation :=
+  head.filter fun record => decide (record.due.origin = own ∧ record.group ∈ requested)
+
+def canReply (succeeded : Bool) (debts : List CommittedRevocation) (wrote : CommittedRevocation → Bool) : Bool :=
+  succeeded && debts.all wrote
+
+theorem an_acknowledged_retry_owes_its_own_group {requested : List Nat} {own : Nat}
+    {head : List CommittedRevocation} {wrote : CommittedRevocation → Bool} {group : CommittedRevocation}
+    (committed : group ∈ head) (owned : group.due.origin = own) (named : group.group ∈ requested)
+    (receipt : canReply true (debtFor requested own head) wrote = true) : wrote group = true := by
+  have debt : group ∈ debtFor requested own head :=
+    List.mem_filter.mpr ⟨committed, decide_eq_true ⟨owned, named⟩⟩
+  exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp receipt).2 group debt
+
+theorem a_later_revocation_does_not_replace_a_requested_older_group
+    {old newer : CommittedRevocation} {own : Nat} (owned : old.due.origin = own) (different : newer.group ≠ old.group) :
+    debtFor [old.group] own [old, newer] = [old] := by
+  simp [debtFor, owned, different]
 
 def withinMargin (pagingFrom : Int) (upper : Option Int) : Bool :=
   upper.isNone || upper.any (fun witness => decide (pagingFrom ≤ witness))
@@ -138,7 +154,8 @@ theorem an_unexplained_missing_key_faults (erased revoked : Bool) :
 #print axioms a_receipt_without_recorded_debt_breaks_the_order
 #print axioms a_wait_raises_only_in_the_margin_or_without_a_witness
 #print axioms revocation_in_either_branch_always_routes_to_serial
-#print axioms a_serial_revocation_cannot_reply_if_recording_latest_debt_failed
+#print axioms an_acknowledged_retry_owes_its_own_group
+#print axioms a_later_revocation_does_not_replace_a_requested_older_group
 #print axioms an_unexplained_missing_key_faults
 
 end RTDB.Erase.CustodyDestroy
