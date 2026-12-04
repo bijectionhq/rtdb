@@ -17,9 +17,8 @@ arrow-array.workspace = true
 arrow-schema.workspace = true
 arrow-select.workspace = true
 rtdb-kafka.workspace = true
-rtdb-expr.workspace = true
 rtdb-types.workspace = true
-rtdb-java-date = { workspace = true, features = ["legacy-date"] }
+rtdb-java-date = { workspace = true, features = ["legacy-date", "java-regex"] }
 rtdb-tls.workspace = true
 zeroize = "1.8"
 rtdb-format.workspace = true

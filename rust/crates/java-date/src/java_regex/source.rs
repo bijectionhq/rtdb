@@ -1,6 +1,7 @@
 use rtdb_types::Result;
-use rtdb_java_date::java_text::JavaText;
-use crate::{EvalContext, numeric::overflow};
+use crate::java_text::JavaText;
+use rtdb_types::AllocationScope;
+use super::{overflow, reserve};
 
 pub(super) struct PatternInput<'a> { pub original: JavaText<'a>, pub points: Vec<u32> }
 
@@ -13,11 +14,11 @@ pub(super) fn work_bytes(source: JavaText<'_>) -> Result<usize> {
 pub(super) fn supplementary(point: u32) -> bool { point >= 0x10000 || (0xd800..=0xdfff).contains(&point) }
 
 impl<'a> PatternInput<'a> {
-    pub(super) fn new(original: JavaText<'a>, context: &EvalContext<'_>) -> Result<Self> {
+    pub(super) fn new(original: JavaText<'a>, allocation: Option<&AllocationScope>) -> Result<Self> {
         let count = original.code_points().count();
         let quoted_capacity = count.checked_mul(4).and_then(|count| count.checked_add(2)).ok_or_else(overflow)?;
         let bytes = count.checked_add(quoted_capacity).and_then(|count| count.checked_mul(std::mem::size_of::<u32>())).ok_or_else(overflow)?;
-        context.reserve(bytes)?;
+        reserve(allocation, bytes)?;
         let mut points = Vec::with_capacity(count);
         points.extend(original.code_points());
         let points = remove_quotes(&points, quoted_capacity);

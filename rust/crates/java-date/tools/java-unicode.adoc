@@ -1,6 +1,6 @@
 = Java regular-expression Unicode catalog
 
-`generate_java_unicode.py` generates `src/string/java_unicode_data.rs` from digest-pinned Unicode 16.0 data and the OpenJDK 25 `Character` catalog.
+`generate_java_unicode.py` generates `src/java_regex/java_unicode_data.rs` from digest-pinned Unicode 16.0 data and the OpenJDK 25 `Character` catalog.
 Run it with the directory containing the named source files as its sole argument.
 The generator transforms source data; compilation and regression execution are separate operations.
 The generated data carries the Unicode License V3 notice, with the full notice in `../LICENSE-UNICODE`.

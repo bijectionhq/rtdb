@@ -23,6 +23,8 @@ pub mod java_date;
 mod clojure_index;
 mod sql_time;
 mod duration_text;
+#[cfg(feature = "java-regex")]
+pub mod java_regex;
 pub mod java_text;
 mod legacy_zone;
 #[cfg(feature = "legacy-date")]

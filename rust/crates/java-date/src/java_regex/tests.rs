@@ -1,16 +1,16 @@
 use super::*;
 use rtdb_types::MemoryBudget;
-use rtdb_java_date::java_text::JavaString;
-use crate::EvaluationScope;
+use crate::java_text::JavaString;
+use rtdb_types::AllocationScope;
 
 fn raw(pattern: &[u16]) -> Pattern {
-    compile_text(JavaText::from_utf16(pattern), JavaText::from_utf8(""), &EvalContext::default()).unwrap()
+    compile_text(JavaText::from_utf16(pattern), JavaText::from_utf8(""), None).unwrap()
 }
 
 fn translation(pattern: JavaText<'_>) -> Translation {
-    let context = EvalContext::default();
-    let source = PatternInput::new(pattern, &context).unwrap();
-    Translator { source: &source, position: 0, flags: Flags::default(), scopes: Vec::new(), output: String::new(), names: Vec::new(), literals: Vec::new(), supplementary: source.points.iter().copied().any(supplementary), predicate_bmp: true, syntax_prefix_verified: true, syntax: None }.translate(&context).unwrap()
+    let allocation = None;
+    let source = PatternInput::new(pattern, &allocation).unwrap();
+    Translator { source: &source, position: 0, flags: Flags::default(), scopes: Vec::new(), output: String::new(), names: Vec::new(), literals: Vec::new(), supplementary: source.points.iter().copied().any(supplementary), predicate_bmp: true, syntax_prefix_verified: true, syntax: None }.translate(&allocation).unwrap()
 }
 
 #[test]
@@ -18,8 +18,8 @@ fn escaped_surrogate_slice_keeps_bmp_search_starts() {
     let source = r"a\uD800|(?!\A).\b{g}b";
     let translated = translation(JavaText::from_utf8(source));
     assert!(!translated.supplementary, "{}", translated.pattern);
-    let pattern = compile(source, "", &EvalContext::default()).unwrap();
-    assert!(pattern.search("😀b", &EvalContext::default()).unwrap(), "{:?} {:?}", pattern.regex, Expr::parse_java_tree(&translated.pattern));
+    let pattern = compile(source, "", None).unwrap();
+    assert!(pattern.search("😀b", None).unwrap(), "{:?} {:?}", pattern.regex, Expr::parse_java_tree(&translated.pattern));
 }
 
 #[test]
@@ -41,8 +41,8 @@ fn whole_matches_reuse_the_pattern_and_release_each_subject_charge() {
     assert_eq!(memory.used_bytes(), 0);
 }
 
-fn failure(pattern: &[u16], context: &EvalContext<'_>) -> failure::PatternFailure {
-    match compile_text(JavaText::from_utf16(pattern), JavaText::from_utf8(""), context).err().unwrap() {
+fn failure(pattern: &[u16], allocation: Option<&AllocationScope>) -> failure::PatternFailure {
+    match compile_text(JavaText::from_utf16(pattern), JavaText::from_utf8(""), allocation).err().unwrap() {
         CompileFailure::Pattern(failure) => failure,
         CompileFailure::Resource(error) => panic!("{error}"),
     }
@@ -67,8 +67,8 @@ fn utf8_and_unit_views_have_identical_grammar_names_and_matches() {
         assert_eq!(from_utf8.names, from_units.names);
         assert_eq!(from_utf8.supplementary, from_units.supplementary);
         let input = source.encode_utf16().collect::<Vec<_>>();
-        assert_eq!(raw(&units).search_text(JavaText::from_utf16(&input), &EvalContext::default()).unwrap(), expected);
-        assert_eq!(compile(pattern, "", &EvalContext::default()).unwrap().search(source, &EvalContext::default()).unwrap(), expected);
+        assert_eq!(raw(&units).search_text(JavaText::from_utf16(&input), None).unwrap(), expected);
+        assert_eq!(compile(pattern, "", None).unwrap().search(source, None).unwrap(), expected);
     }
 }
 
@@ -77,14 +77,14 @@ fn literal_escaped_quoted_and_ranged_surrogates_reach_the_unit_matcher() {
     for unit in [0xd800, 0xdc00, 0xdfff] {
         for pattern in [vec![unit], vec![0x5c, unit], vec![0x5c, 0x51, unit, 0x5c, 0x45], vec![0x5b, 0xd800, 0x2d, 0xdfff, 0x5d]] {
             let pattern = raw(&pattern);
-            assert!(pattern.search_text(JavaText::from_utf16(&[unit]), &EvalContext::default()).unwrap());
-            assert!(!pattern.search("?", &EvalContext::default()).unwrap());
-            assert!(!pattern.search("�", &EvalContext::default()).unwrap());
+            assert!(pattern.search_text(JavaText::from_utf16(&[unit]), None).unwrap());
+            assert!(!pattern.search("?", None).unwrap());
+            assert!(!pattern.search("�", None).unwrap());
         }
     }
     let pattern = raw(&[0x5c, 0x51, 0xd800, 0x2e, 0x2a, 0x5c, 0x45]);
-    assert!(pattern.search_text(JavaText::from_utf16(&[0xd800, 0x2e, 0x2a]), &EvalContext::default()).unwrap());
-    assert!(!pattern.search_text(JavaText::from_utf16(&[0xd800, 0x61]), &EvalContext::default()).unwrap());
+    assert!(pattern.search_text(JavaText::from_utf16(&[0xd800, 0x2e, 0x2a]), None).unwrap());
+    assert!(!pattern.search_text(JavaText::from_utf16(&[0xd800, 0x61]), None).unwrap());
 }
 
 #[test]
@@ -92,11 +92,11 @@ fn split_utf8_ranges_keep_their_unit_without_reencoding() {
     let pair = JavaText::from_utf8("😀");
     for range in [0..1, 1..2] {
         let half = pair.slice_units(range).unwrap();
-        let pattern = compile_text(half, JavaText::from_utf8(""), &EvalContext::default()).unwrap();
-        assert!(pattern.search_text(half, &EvalContext::default()).unwrap());
-        assert!(!pattern.search("?", &EvalContext::default()).unwrap());
+        let pattern = compile_text(half, JavaText::from_utf8(""), None).unwrap();
+        assert!(pattern.search_text(half, None).unwrap());
+        assert!(!pattern.search("?", None).unwrap());
     }
-    assert!(raw(&[0xd83d, 0xde00]).search("😀", &EvalContext::default()).unwrap());
+    assert!(raw(&[0xd83d, 0xde00]).search("😀", None).unwrap());
 }
 
 #[test]
@@ -105,14 +105,14 @@ fn comments_consume_raw_units_until_the_selected_java_line_ending() {
         let mut pattern = "(?x)#".encode_utf16().collect::<Vec<_>>();
         pattern.extend([0xd800, 0x2a, ending, 0x61]);
         let source = if ending == 10 || ending == 13 { vec![0x61] } else { vec![ending, 0x61] };
-        assert!(raw(&pattern).search_text(JavaText::from_utf16(&source), &EvalContext::default()).unwrap());
+        assert!(raw(&pattern).search_text(JavaText::from_utf16(&source), None).unwrap());
     }
     let mut pattern = "(?dx)#".encode_utf16().collect::<Vec<_>>();
     pattern.extend([0xd800, 13, 0x2a, 10, 0x61]);
-    assert!(raw(&pattern).search("a", &EvalContext::default()).unwrap());
+    assert!(raw(&pattern).search("a", None).unwrap());
     let mut pattern = "(?x)#".encode_utf16().collect::<Vec<_>>();
     pattern.extend([0xd800, 0, 0x61]);
-    assert!(raw(&pattern).search("\0a", &EvalContext::default()).unwrap());
+    assert!(raw(&pattern).search("\0a", None).unwrap());
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn raw_units_select_supplementary_lookbehind_from_the_remaining_source() {
     assert!(translated.pattern.starts_with("(?j<="));
     assert!(translation(JavaText::from_utf8("(?<=a)b")).pattern.starts_with("(?<="));
     let pattern = [0x28, 0x3f, 0x3c, 0x3d, 0xd800, 0x29, 0x61];
-    assert!(raw(&pattern).search_text(JavaText::from_utf16(&[0xd800, 0x61]), &EvalContext::default()).unwrap());
+    assert!(raw(&pattern).search_text(JavaText::from_utf16(&[0xd800, 0x61]), None).unwrap());
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn quote_preprocessing_preserves_points_and_its_checked_capacity() {
         (vec![0x5c, 0x5c, 0x51, 0xd800], vec![0x5c, 0x5c, 0x51, 0xd800]),
         (vec![0x5c, 0x51, 0x5c, 0x45, 0x5c, 0x51, 0x32, 0x5c, 0x45], vec![0x5c, 0x78, 0x33, 0x32]),
     ] {
-        let source = PatternInput::new(JavaText::from_utf16(&input), &EvalContext::default()).unwrap();
+        let source = PatternInput::new(JavaText::from_utf16(&input), None).unwrap();
         assert_eq!(source.points, expected);
         assert!(source.points.len() <= input.len() * 4 + 2);
         assert_eq!(source.original.units().collect::<Vec<_>>(), input);
@@ -152,7 +152,7 @@ fn work_accounting_equals_utf8_bytes_and_does_not_price_surrogates_as_replacemen
     assert_eq!(work_bytes(JavaText::from_utf16(&[0xd800, 0xdc00])).unwrap(), 4);
     assert_eq!(work_bytes(JavaText::from_utf16(&[0xd800, 0xd800])).unwrap(), 6);
     let input = vec![0xd800; PATTERN_BYTES / 3 + 1];
-    let error = compile_text(JavaText::from_utf16(&input), JavaText::from_utf8(""), &EvalContext::default()).err().unwrap();
+    let error = compile_text(JavaText::from_utf16(&input), JavaText::from_utf8(""), None).err().unwrap();
     assert!(matches!(error, CompileFailure::Resource(error) if error.code == "rtdb.expr/regex-limit" && error.is(rtdb_types::AnomalyKind::ProgramLimitExceeded)));
 }
 
@@ -164,7 +164,7 @@ fn syntax_indices_use_quoted_code_points_while_patterns_keep_original_units() {
         ("\t\\Q.\\E(".encode_utf16().collect(), 4, "Unclosed group"),
         (vec![0xd800, 0x28], 2, "Unclosed group"),
     ] {
-        let failure = failure(&pattern, &EvalContext::default());
+        let failure = failure(&pattern, None);
         assert_eq!(failure.pattern.view().units().collect::<Vec<_>>(), pattern);
         let syntax = failure.syntax.unwrap();
         assert_eq!(syntax.index, index);
@@ -175,7 +175,7 @@ fn syntax_indices_use_quoted_code_points_while_patterns_keep_original_units() {
 #[test]
 fn unknown_property_description_retains_raw_name_units_and_original_pattern() {
     let input = [0xd800, 0x5c, 0x70, 0x7b, 0xdc00, 0x7d];
-    let failure = failure(&input, &EvalContext::default());
+    let failure = failure(&input, None);
     assert_eq!(failure.pattern.view().units().collect::<Vec<_>>(), input);
     assert_eq!(failure.adapter_point, Some(6));
     let syntax = failure.syntax.unwrap();
@@ -190,8 +190,8 @@ fn syntax_and_unmapped_dynamic_failures_keep_their_charges_after_scope_drop() {
     for input in [vec![0xd800, 0x28], format!("\\p{{x={}}}", "a".repeat(8192)).encode_utf16().collect()] {
         let memory = MemoryBudget::new(128 * 1024 * 1024);
         let failure = {
-            let scope = EvaluationScope::new(&memory).unwrap();
-            failure(&input, &EvalContext { allocation: Some(&scope), ..Default::default() })
+            let scope = AllocationScope::new(&memory).unwrap();
+            failure(&input, Some(&scope))
         };
         let texts = failure.pattern.retained_bytes() + failure.syntax.as_ref().map_or(0, |syntax| syntax.description.retained_bytes());
         assert!(memory.used_bytes() >= texts + failure.error().code.capacity() + failure.error().message.as_ref().map_or(0, String::capacity));
@@ -206,8 +206,8 @@ fn syntax_and_unmapped_dynamic_failures_keep_their_charges_after_scope_drop() {
 fn backend_failures_retain_source_without_claiming_a_java_index() {
     let memory = MemoryBudget::new(64 * 1024 * 1024);
     let failure = {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        failure(&[0x2a], &EvalContext { allocation: Some(&scope), ..Default::default() })
+        let scope = AllocationScope::new(&memory).unwrap();
+        failure(&[0x2a], Some(&scope))
     };
     assert!(failure.syntax.is_none());
     assert_eq!(failure.adapter_point, None);
@@ -221,12 +221,12 @@ fn backend_failures_retain_source_without_claiming_a_java_index() {
 fn deferred_grammar_failures_do_not_claim_later_native_errors_are_java_errors() {
     for input in ["(*)", "(*", "*)", "(a{3,2}", "(?x)\\p{unknown}", "(?x:a)(", "[\\p{unknown}]"] {
         let input = input.encode_utf16().collect::<Vec<_>>();
-        let failure = failure(&input, &EvalContext::default());
+        let failure = failure(&input, None);
         assert!(failure.syntax.is_none());
         assert_eq!(failure.pattern.view().units().collect::<Vec<_>>(), input);
     }
     for input in [vec![0xd800, 0x28, 0x2a], vec![0xdc00, 0x28, 0x2a, 0x29]] {
-        let failure = failure(&input, &EvalContext::default());
+        let failure = failure(&input, None);
         assert!(failure.syntax.is_none());
         assert_eq!(failure.pattern.view().units().collect::<Vec<_>>(), input);
     }
@@ -241,9 +241,9 @@ fn failed_retained_copy_drops_the_partial_error_lease() {
         let description = JavaString::allocation_bound_utf8("Unclosed group").unwrap();
         let texts = pattern + if include_pattern { description } else { 0 };
         let memory = MemoryBudget::new(4096 + retained + texts - 1);
-        let scope = EvaluationScope::new(&memory).unwrap();
+        let scope = AllocationScope::new(&memory).unwrap();
         let syntax = Some(Syntax { description: Description::Static("Unclosed group"), index: 1 });
-        let error = CompileFailure::retain(error, JavaText::from_utf8("("), Some(1), syntax, &EvalContext { allocation: Some(&scope), ..Default::default() });
+        let error = CompileFailure::retain(error, JavaText::from_utf8("("), Some(1), syntax, Some(&scope));
         assert!(matches!(error, CompileFailure::Resource(error) if error.code == "rtdb/memory-budget-exceeded"));
         assert_eq!(memory.used_bytes(), 4096);
         drop(scope);
@@ -256,8 +256,8 @@ fn preprocessing_admits_both_point_arrays_before_construction() {
     let points = 7usize;
     let bytes = (points + points * 4 + 2) * std::mem::size_of::<u32>() + 256;
     let memory = MemoryBudget::new(4096 + bytes - 1);
-    let scope = EvaluationScope::new(&memory).unwrap();
-    assert!(PatternInput::new(JavaText::from_utf8("\\Q1.*\\E"), &EvalContext { allocation: Some(&scope), ..Default::default() }).is_err());
+    let scope = AllocationScope::new(&memory).unwrap();
+    assert!(PatternInput::new(JavaText::from_utf8("\\Q1.*\\E"), Some(&scope)).is_err());
     assert_eq!(memory.used_bytes(), 4096);
     drop(scope);
     assert_eq!(memory.used_bytes(), 0);

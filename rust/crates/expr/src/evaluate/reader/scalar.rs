@@ -326,7 +326,7 @@ fn prepare_inner<'a>(expr: &'a Expr,ty: LogicalType,frame: &'a EvaluationFrame<'
                         Some(text) => text,
                         None => { scalar_ref(&source.into_value()?)?; return Err(invalid("regexp_replace")); }
                     };
-                    frame.replacements.ok_or_else(||Anomaly::fault("rtdb.expr/replacement-binding","Replacement invocation is unavailable"))?.get(expr)?.replace(text,frame.context).map(scalar)
+                    frame.replacements.ok_or_else(||Anomaly::fault("rtdb.expr/replacement-binding","Replacement invocation is unavailable"))?.get(expr)?.replace(text, frame.context.allocation).map(|text| scalar(Value::Utf8(text)))
                 },frame)
             }
             Expr::Subscript { expr,index,.. } => {
@@ -614,10 +614,10 @@ fn call<'a>(function: ResolvedFunction<'a>, args: &'a [Expr], ty: LogicalType, f
             return deferred(ty, async move {
                 let pattern = pattern.demand().await?;
                 let Value::Utf8(pattern) = scalar_ref(&pattern)? else { return Err(invalid("like_regex")); };
-                let pattern = crate::string::pattern::compile(pattern, flags, frame.context)?;
+                let pattern = rtdb_java_date::java_regex::compile(pattern, flags, frame.context.allocation)?;
                 let input = input.demand().await?;
                 let Value::Utf8(input) = scalar_ref(&input)? else { return Err(invalid("like_regex")); };
-                pattern.search(input, frame.context).map(|value| scalar(Value::Bool(value)))
+                pattern.search(input, frame.context.allocation).map(|value| scalar(Value::Bool(value)))
             }, frame);
         }
         if let ResolvedFunction::Known(ScalarFunction::String(func @ (StringFunction::Like | StringFunction::Ilike))) = function {

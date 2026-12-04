@@ -237,7 +237,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | normal | `rtdb-flight-sql` | `rtdb-query-functions` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | Send writes and receive results through session ports. |
-| normal | `rtdb-kafka-connect` | `rtdb-expr` | `cut-query` | Move Java regular-expression compatibility to its non-query owner. |
 | normal | `rtdb-kafka-connect` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
 | normal | `rtdb-kafka-connect` | `rtdb-kafka` | `cut-wiring` | Inject Kafka transport into the source adapter at the root. |
 | normal | `rtdb-native-api` | `rtdb-fold` | `cut-wiring` | Translate catalog and index values at the owning port. |

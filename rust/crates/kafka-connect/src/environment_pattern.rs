@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_expr::JavaFullMatcher;
+use rtdb_java_date::java_regex::JavaFullMatcher;
 use rtdb_java_date::java_text::JavaText;
 use rtdb_kafka::config::providers::EnvironmentPatterns;
 use rtdb_types::{MemoryBudget, Result};
@@ -28,5 +28,14 @@ mod tests {
         let mut matches = JavaPatterns.compile(r"(?i:kafka_(?:name|token))", &memory).unwrap();
         assert!(matches("KAFKA_NAME").unwrap());
         assert!(!matches("KAFKA_NAME_NO").unwrap());
+    }
+
+    #[test]
+    fn connect_environment_allowlists_support_java_quoting_and_backreferences() {
+        let memory = MemoryBudget::new(1 << 29);
+        let mut matches = JavaPatterns.compile(r"\QKAFKA_\E(?<part>[A-Z]+)_\k<part>", &memory).unwrap();
+        assert!(matches("KAFKA_TLS_TLS").unwrap());
+        assert!(!matches("KAFKA_TLS_SSL").unwrap());
+        assert!(!matches("OTHER_KAFKA_TLS_TLS").unwrap());
     }
 }

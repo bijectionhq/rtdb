@@ -16,7 +16,7 @@ excluded=(
   --glob '!rust/crates/kafka-connect/src/converter/charset/**'
   --glob '!rust/crates/java-date/data/**'
   --glob '!rust/crates/text/src/stop_words.rs'
-  --glob '!rust/crates/expr/src/string/java_unicode_data.rs'
+  --glob '!rust/crates/java-date/src/java_regex/java_unicode_data.rs'
   --glob '!*.lock'
   --glob '!**/.terraform/**'
 )
@@ -59,7 +59,7 @@ check journal '[A-Za-z0-9_.-]*journal[A-Za-z0-9_-]*' \
 check JournalId 'JournalId' '' --glob '!rust/crates/log/src/keeper/mod.rs'
 check incarnation '[A-Za-z0-9_]*incarnation[A-Za-z0-9_]*' '' -i
 check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.allium' \
-  --glob '!rust/crates/expr/**' --glob '!rust/crates/xtql/**'
+  --glob '!rust/crates/expr/**' --glob '!rust/crates/xtql/**' --glob '!rust/crates/java-date/src/java_regex/java_unicode_data.rs'
 check head_lin '[A-Za-z0-9_]*head_lin[A-Za-z0-9_]*|HeadLin' '' \
   --glob '!rust/crates/fold/src/kafka.rs' --glob '!dev/doc/control-plane-cutover.md'
 check q_W 'q_W|qW|q_w' '' --glob '!dev/doc/control-plane-cutover.md'

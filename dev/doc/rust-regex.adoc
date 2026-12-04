@@ -4,9 +4,9 @@
 External flags recognize `i`, `s`, and `m`; other characters are ignored, matching the pinned expression implementation.
 The SQL planner retains the pinned rejection of `REGEXP_REPLACE` start and occurrence arguments.
 
-The expression module translates Java literals, quoting, character ranges and intersections, predefined classes, supported character properties, inline flags, anchors, capture groups, backreferences, variable-length lookaround, atomic groups, and possessive quantifiers into the native matcher.
+`rtdb-java-date::java_regex` translates Java literals, quoting, character ranges and intersections, predefined classes, supported character properties, inline flags, anchors, capture groups, backreferences, variable-length lookaround, atomic groups, and possessive quantifiers into the native matcher.
 Translation and compiled patterns are passive, per-call values.
-The caller's `EvaluationScope` owns their memory reservations and the returned replacement buffer.
+The caller's `AllocationScope` owns their memory reservations and the returned replacement buffer.
 The vendored matcher enforces separate delegated-NFA, DFA-cache, backtracking-attempt and retained-branch limits.
 Pattern byte length, nesting, capture count and counted repetition also have explicit bounds.
 Replacement first counts the output bytes, reserves that size, and then writes the output.

@@ -1,13 +1,14 @@
 use std::alloc::Layout;
-use rtdb_types::{Anomaly, Result, Value};
-use rtdb_java_date::java_text::{JavaString, JavaText};
-use crate::{EvalContext, numeric::overflow};
+use rtdb_types::{Anomaly, Result};
+use crate::java_text::{JavaString, JavaText};
+use rtdb_types::AllocationScope;
+use super::{overflow, reserve};
 use super::{Pattern, compile_text, regex_error, source::work_bytes, failure::{CompileFailure, RetainedAnomaly, retain_text, retain_units}};
-use super::super::{add, check_size, illegal};
+use super::illegal;
 
 #[cfg(test)] mod tests;
 
-pub(crate) struct CompiledReplacement { pattern: Pattern, replacement: JavaString }
+pub struct CompiledReplacement { pattern: Pattern, replacement: JavaString }
 
 #[derive(Debug)]
 pub(crate) enum ReplacementFailure { Java(JavaReplacementFailure), Native(NativeReplacementFailure), Resource(Anomaly) }
@@ -26,39 +27,39 @@ enum Message<'a> { Static(&'static str), Named { prefix: &'static str, name: Jav
 enum Part { Unit(u16), Group(usize) }
 type ExpansionResult<'a> = std::result::Result<(), ExpansionFailure<'a>>;
 
-pub(crate) fn compile_replacement(pattern: &str, replacement: &str, flags: &str, context: &EvalContext<'_>) -> Result<CompiledReplacement> {
-    let replacement = postgres_backrefs(JavaText::from_utf8(replacement), context)?;
-    Ok(CompiledReplacement { pattern: super::compile(pattern, flags, context)?, replacement })
+pub fn compile_replacement(pattern: &str, replacement: &str, flags: &str, allocation: Option<&AllocationScope>) -> Result<CompiledReplacement> {
+    let replacement = postgres_backrefs(JavaText::from_utf8(replacement), allocation)?;
+    Ok(CompiledReplacement { pattern: super::compile(pattern, flags, allocation)?, replacement })
 }
 
-pub(crate) fn compile_replacement_pattern(pattern: JavaText<'_>, replacement: &str, flags: &str, context: &EvalContext<'_>) -> Result<CompiledReplacement> {
-    compile_replacement_text(pattern, JavaText::from_utf8(replacement), JavaText::from_utf8(flags), context).map_err(CompileFailure::legacy)
+pub fn compile_replacement_pattern(pattern: JavaText<'_>, replacement: &str, flags: &str, allocation: Option<&AllocationScope>) -> Result<CompiledReplacement> {
+    compile_replacement_text(pattern, JavaText::from_utf8(replacement), JavaText::from_utf8(flags), allocation).map_err(CompileFailure::legacy)
 }
 
-pub(crate) fn compile_replacement_text(pattern: JavaText<'_>, replacement: JavaText<'_>, flags: JavaText<'_>, context: &EvalContext<'_>) -> std::result::Result<CompiledReplacement, CompileFailure> {
-    let replacement = postgres_backrefs(replacement, context).map_err(CompileFailure::Resource)?;
-    Ok(CompiledReplacement { pattern: compile_text(pattern, flags, context)?, replacement })
+pub(crate) fn compile_replacement_text(pattern: JavaText<'_>, replacement: JavaText<'_>, flags: JavaText<'_>, allocation: Option<&AllocationScope>) -> std::result::Result<CompiledReplacement, CompileFailure> {
+    let replacement = postgres_backrefs(replacement, allocation).map_err(CompileFailure::Resource)?;
+    Ok(CompiledReplacement { pattern: compile_text(pattern, flags, allocation)?, replacement })
 }
 
 impl CompiledReplacement {
-    pub(crate) fn replace(&self, source: &str, context: &EvalContext<'_>) -> Result<Value> {
-        let output = self.replace_text(JavaText::from_utf8(source), context).map_err(|failure| failure.legacy(context))?;
-        utf8(output.view(), context).map(Value::Utf8)
+    pub fn replace(&self, source: &str, allocation: Option<&AllocationScope>) -> Result<String> {
+        let output = self.replace_text(JavaText::from_utf8(source), allocation).map_err(|failure| failure.legacy(allocation))?;
+        utf8(output.view(), allocation)
     }
 
-    pub(crate) fn replace_text(&self, source: JavaText<'_>, context: &EvalContext<'_>) -> std::result::Result<JavaString, ReplacementFailure> {
-        let retain = |error| self.retain(ExpansionFailure::Native(error), context);
+    pub(crate) fn replace_text(&self, source: JavaText<'_>, allocation: Option<&AllocationScope>) -> std::result::Result<JavaString, ReplacementFailure> {
+        let retain = |error| self.retain(ExpansionFailure::Native(error), allocation);
         unit_bytes(source.len_units()).map_err(&retain)?;
         let bytes = work_bytes(source).map_err(&retain)?.checked_mul(32).and_then(|bytes| bytes.checked_add(8192)).ok_or_else(overflow).map_err(&retain)?;
-        context.reserve(bytes).map_err(&retain)?;
+        reserve(allocation, bytes).map_err(&retain)?;
         let mut units = Vec::with_capacity(source.len_units());
         units.extend(source.units());
         let mut length = 0usize;
-        self.pass(&units, |part| { length = add(length, part.len()).map_err(ExpansionFailure::Native)?; Ok(()) }).map_err(|failure| self.retain(failure, context))?;
-        context.reserve(unit_bytes(length).map_err(&retain)?).map_err(&retain)?;
+        self.pass(&units, |part| { length = add(length, part.len()).map_err(ExpansionFailure::Native)?; Ok(()) }).map_err(|failure| self.retain(failure, allocation))?;
+        reserve(allocation, unit_bytes(length).map_err(&retain)?).map_err(&retain)?;
         let mut output = Vec::with_capacity(length);
-        self.pass(&units, |part| { output.extend_from_slice(part); Ok(()) }).map_err(|failure| self.retain(failure, context))?;
-        retain_units(&output, context).map_err(&retain)
+        self.pass(&units, |part| { output.extend_from_slice(part); Ok(()) }).map_err(|failure| self.retain(failure, allocation))?;
+        retain_units(&output, allocation).map_err(&retain)
     }
 
     fn pass<'a>(&'a self, source: &[u16], mut emit: impl FnMut(&[u16]) -> ExpansionResult<'a>) -> ExpansionResult<'a> {
@@ -83,14 +84,14 @@ impl CompiledReplacement {
         emit(&source[end..])
     }
 
-    fn retain(&self, failure: ExpansionFailure<'_>, context: &EvalContext<'_>) -> ReplacementFailure {
+    fn retain(&self, failure: ExpansionFailure<'_>, allocation: Option<&AllocationScope>) -> ReplacementFailure {
         match failure {
-            ExpansionFailure::Java(kind, message) => match message.retain(context) {
+            ExpansionFailure::Java(kind, message) => match message.retain(allocation) {
                 Ok(message) => ReplacementFailure::Java(JavaReplacementFailure { kind, message, replacement: self.replacement.clone() }),
                 Err(error) => ReplacementFailure::Resource(error),
             },
             ExpansionFailure::Native(error) if error.is(rtdb_types::AnomalyKind::ResourceExhausted) => ReplacementFailure::Resource(error),
-            ExpansionFailure::Native(error) => match RetainedAnomaly::retain(error, context) {
+            ExpansionFailure::Native(error) => match RetainedAnomaly::retain(error, allocation) {
                 Ok(error) => ReplacementFailure::Native(NativeReplacementFailure { replacement: self.replacement.clone(), error }),
                 Err(error) => ReplacementFailure::Resource(error),
             },
@@ -99,9 +100,9 @@ impl CompiledReplacement {
 }
 
 impl ReplacementFailure {
-    fn legacy(self, context: &EvalContext<'_>) -> Anomaly {
+    fn legacy(self, allocation: Option<&AllocationScope>) -> Anomaly {
         match self {
-            Self::Java(failure) => match utf8(failure.message.view(), context) {
+            Self::Java(failure) => match utf8(failure.message.view(), allocation) {
                 Ok(message) => match failure.kind {
                     ReplacementExceptionKind::IllegalArgument => Anomaly::incorrect("xtdb.expression/illegal-argument-exception", message),
                     ReplacementExceptionKind::IndexOutOfBounds => Anomaly::fault("xtdb.error/unknown", message),
@@ -115,28 +116,28 @@ impl ReplacementFailure {
 }
 
 impl Message<'_> {
-    fn retain(self, context: &EvalContext<'_>) -> Result<JavaString> {
+    fn retain(self, allocation: Option<&AllocationScope>) -> Result<JavaString> {
         match self {
-            Self::Static(message) => retain_text(JavaText::from_utf8(message), context),
+            Self::Static(message) => retain_text(JavaText::from_utf8(message), allocation),
             Self::Named { prefix, name, suffix } => {
                 let length = prefix.len().checked_add(name.len_units()).and_then(|length| length.checked_add(suffix.len())).ok_or_else(overflow)?;
-                context.reserve(unit_bytes(length)?)?;
+                reserve(allocation, unit_bytes(length)?)?;
                 let mut units = Vec::with_capacity(length);
                 units.extend(prefix.encode_utf16());
                 units.extend(name.units());
                 units.extend(suffix.encode_utf16());
-                retain_units(&units, context)
+                retain_units(&units, allocation)
             },
             Self::Group(group) => {
-                context.reserve(64)?;
-                retain_text(JavaText::from_utf8(&format!("No group {group}")), context)
+                reserve(allocation, 64)?;
+                retain_text(JavaText::from_utf8(&format!("No group {group}")), allocation)
             },
         }
     }
 }
 
-fn postgres_backrefs(source: JavaText<'_>, context: &EvalContext<'_>) -> Result<JavaString> {
-    context.reserve(unit_bytes(source.len_units())?)?;
+fn postgres_backrefs(source: JavaText<'_>, allocation: Option<&AllocationScope>) -> Result<JavaString> {
+    reserve(allocation, unit_bytes(source.len_units())?)?;
     let mut output = Vec::with_capacity(source.len_units());
     let mut units = source.units().peekable();
     while let Some(unit) = units.next() {
@@ -150,7 +151,7 @@ fn postgres_backrefs(source: JavaText<'_>, context: &EvalContext<'_>) -> Result<
         }
         output.push(unit);
     }
-    retain_units(&output, context)
+    retain_units(&output, allocation)
 }
 
 fn replacement_parts<'a>(source: JavaText<'a>, pattern: &Pattern, groups: usize, mut emit: impl FnMut(Part) -> ExpansionResult<'a>) -> ExpansionResult<'a> {
@@ -203,11 +204,14 @@ fn unit_bytes(length: usize) -> Result<usize> {
 fn ascii_digit(unit: u16) -> bool { (0x30..=0x39).contains(&unit) }
 fn ascii_alphanumeric(unit: u16) -> bool { ascii_digit(unit) || (0x41..=0x5a).contains(&unit) || (0x61..=0x7a).contains(&unit) }
 
-fn utf8(source: JavaText<'_>, context: &EvalContext<'_>) -> Result<String> {
+fn utf8(source: JavaText<'_>, allocation: Option<&AllocationScope>) -> Result<String> {
     let length = check_size(source.java_utf8_len()?)?;
     let bytes = Layout::array::<u8>(length).map_err(|_| overflow())?.size();
-    context.reserve(bytes)?;
+    reserve(allocation, bytes)?;
     let mut output = Vec::with_capacity(length);
     output.extend(source.java_utf8_bytes());
     String::from_utf8(output).map_err(|_| illegal("Java UTF8 encoder produced invalid UTF8"))
 }
+
+fn add(left: usize, right: usize) -> Result<usize> { check_size(left.checked_add(right).ok_or_else(overflow)?) }
+fn check_size(size: usize) -> Result<usize> { if size > i32::MAX as usize { Err(overflow()) } else { Ok(size) } }

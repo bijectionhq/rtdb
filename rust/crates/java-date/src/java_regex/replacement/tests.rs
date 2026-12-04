@@ -1,13 +1,13 @@
 use super::*;
 use rtdb_types::{AnomalyCategory, MemoryBudget};
-use crate::EvaluationScope;
+use rtdb_types::AllocationScope;
 
 fn units(value: &str) -> Vec<u16> { value.encode_utf16().collect() }
 fn raw(pattern: &str, replacement: &[u16]) -> CompiledReplacement {
-    compile_replacement_text(JavaText::from_utf8(pattern), JavaText::from_utf16(replacement), JavaText::from_utf8(""), &EvalContext::default()).unwrap()
+    compile_replacement_text(JavaText::from_utf8(pattern), JavaText::from_utf16(replacement), JavaText::from_utf8(""), None).unwrap()
 }
 fn output(pattern: &str, replacement: &[u16], source: &[u16]) -> Vec<u16> {
-    raw(pattern, replacement).replace_text(JavaText::from_utf16(source), &EvalContext::default()).unwrap().view().units().collect()
+    raw(pattern, replacement).replace_text(JavaText::from_utf16(source), None).unwrap().view().units().collect()
 }
 
 #[test]
@@ -20,7 +20,7 @@ fn postgres_normalization_is_one_length_preserving_unit_pass() {
         (vec![0x5c, 0xd800, 0x5c, 0x31, 0xdc00], vec![0x5c, 0xd800, 0x24, 0x31, 0xdc00]),
         (vec![0xd83d, 0xde00, 0x5c, 0x5c, 0xdfff], vec![0xd83d, 0xde00, 0x5c, 0x5c, 0xdfff]),
     ] {
-        let normalized = postgres_backrefs(JavaText::from_utf16(&source), &EvalContext::default()).unwrap();
+        let normalized = postgres_backrefs(JavaText::from_utf16(&source), None).unwrap();
         assert_eq!(normalized.view().len_units(), source.len());
         assert_eq!(normalized.view().units().collect::<Vec<_>>(), expected);
     }
@@ -41,10 +41,10 @@ fn utf8_and_raw_replacements_share_groups_escapes_and_empty_match_rules() {
         ("😀", "", "x", "x?x?x"),
         ("😀", r"\G", "x", "x😀"),
     ] {
-        let compiled = compile_replacement(pattern, replacement, "", &EvalContext::default()).unwrap();
-        assert_eq!(compiled.replace(source, &EvalContext::default()).unwrap(), Value::Utf8(expected.into()));
-        let result = raw(pattern, &units(replacement)).replace_text(JavaText::from_utf16(&units(source)), &EvalContext::default()).unwrap();
-        assert_eq!(utf8(result.view(), &EvalContext::default()).unwrap(), expected);
+        let compiled = compile_replacement(pattern, replacement, "", None).unwrap();
+        assert_eq!(compiled.replace(source, None).unwrap(), expected);
+        let result = raw(pattern, &units(replacement)).replace_text(JavaText::from_utf16(&units(source)), None).unwrap();
+        assert_eq!(utf8(result.view(), None).unwrap(), expected);
     }
 }
 
@@ -59,9 +59,9 @@ fn escaped_and_fragmented_surrogate_units_join_only_in_the_completed_result() {
         (r"(\uD83D)x", vec![0x24, 0x31, 0xde00], vec![0xd83d, 0x78]),
         (r"x(\uDE00)", vec![0xd83d, 0x24, 0x31], vec![0x78, 0xde00]),
     ] {
-        let result = raw(pattern, &replacement).replace_text(JavaText::from_utf16(&source), &EvalContext::default()).unwrap();
+        let result = raw(pattern, &replacement).replace_text(JavaText::from_utf16(&source), None).unwrap();
         assert_eq!(result.view().units().collect::<Vec<_>>(), pair);
-        assert_eq!(utf8(result.view(), &EvalContext::default()).unwrap(), "😀");
+        assert_eq!(utf8(result.view(), None).unwrap(), "😀");
     }
     assert_eq!(output("x", &[0xd800], &[0x78]), [0xd800]);
     assert_eq!(output("x", &[0xdc00], &[0x78]), [0xdc00]);
@@ -95,7 +95,7 @@ fn replacement_failures_preserve_first_exception_class_and_exact_message() {
     ] {
         let replacement = units(replacement);
         let compiled = raw("x", &replacement);
-        let failure = compiled.replace_text(JavaText::from_utf8("xx"), &EvalContext::default()).unwrap_err();
+        let failure = compiled.replace_text(JavaText::from_utf8("xx"), None).unwrap_err();
         let ReplacementFailure::Java(failure) = failure else { panic!("Java replacement failure") };
         assert_eq!(failure.kind, kind);
         assert_eq!(failure.message.view().units().collect::<Vec<_>>(), units(message));
@@ -103,7 +103,7 @@ fn replacement_failures_preserve_first_exception_class_and_exact_message() {
     }
     for replacement in [vec![0xd800, 0x24, 0xdfff], vec![0x24, 0x7b, 0xd800, 0x7d]] {
         let compiled = raw("x", &replacement);
-        let ReplacementFailure::Java(failure) = compiled.replace_text(JavaText::from_utf8("x"), &EvalContext::default()).unwrap_err() else { panic!("Java replacement failure") };
+        let ReplacementFailure::Java(failure) = compiled.replace_text(JavaText::from_utf8("x"), None).unwrap_err() else { panic!("Java replacement failure") };
         assert_eq!(failure.kind, ReplacementExceptionKind::IllegalArgument);
         assert_eq!(failure.replacement.view().units().collect::<Vec<_>>(), replacement);
     }
@@ -122,9 +122,9 @@ fn replacement_error_stops_after_the_first_successful_match_prefix() {
 fn normalized_replacement_keeps_its_lease_after_metadata_and_preparation_drop() {
     let memory = MemoryBudget::new(128 * 1024 * 1024);
     let replacement = {
-        let scope = EvaluationScope::new(&memory).unwrap();
+        let scope = AllocationScope::new(&memory).unwrap();
         let input = [0xd800, 0x5c, 0x31, 0xdc00];
-        let compiled = compile_replacement_text(JavaText::from_utf8("(x)"), JavaText::from_utf16(&input), JavaText::from_utf8(""), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap();
+        let compiled = compile_replacement_text(JavaText::from_utf8("(x)"), JavaText::from_utf16(&input), JavaText::from_utf8(""), Some(&scope)).unwrap();
         compiled.replacement.clone()
     };
     assert_eq!(replacement.view().units().collect::<Vec<_>>(), [0xd800, 0x24, 0x31, 0xdc00]);
@@ -139,8 +139,8 @@ fn raw_output_and_its_clones_retain_storage_after_the_row_scope_ends() {
     for (source, expected) in [([0x78, 0x78], [0xd800, 0xd800]), ([0xd800, 0x7a], [0xd800, 0x7a])] {
         let memory = MemoryBudget::new(64 * 1024);
         let output = {
-            let scope = EvaluationScope::new(&memory).unwrap();
-            compiled.replace_text(JavaText::from_utf16(&source), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap()
+            let scope = AllocationScope::new(&memory).unwrap();
+            compiled.replace_text(JavaText::from_utf16(&source), Some(&scope)).unwrap()
         };
         assert_eq!(output.view().units().collect::<Vec<_>>(), expected);
         assert_eq!(memory.used_bytes(), output.retained_bytes());
@@ -156,10 +156,10 @@ fn raw_output_and_its_clones_retain_storage_after_the_row_scope_ends() {
 fn java_failure_retains_message_and_replacement_after_both_scopes_end() {
     let memory = MemoryBudget::new(128 * 1024 * 1024);
     let failure = {
-        let preparation = EvaluationScope::new(&memory).unwrap();
-        let compiled = compile_replacement_text(JavaText::from_utf8("x"), JavaText::from_utf16(&[0xd800, 0x24, 0x39]), JavaText::from_utf8(""), &EvalContext { allocation: Some(&preparation), ..Default::default() }).unwrap();
-        let row = EvaluationScope::new(&memory).unwrap();
-        compiled.replace_text(JavaText::from_utf8("x"), &EvalContext { allocation: Some(&row), ..Default::default() }).unwrap_err()
+        let preparation = AllocationScope::new(&memory).unwrap();
+        let compiled = compile_replacement_text(JavaText::from_utf8("x"), JavaText::from_utf16(&[0xd800, 0x24, 0x39]), JavaText::from_utf8(""), Some(&preparation)).unwrap();
+        let row = AllocationScope::new(&memory).unwrap();
+        compiled.replace_text(JavaText::from_utf8("x"), Some(&row)).unwrap_err()
     };
     let ReplacementFailure::Java(failure) = failure else { panic!("Java replacement failure") };
     assert_eq!(failure.kind, ReplacementExceptionKind::IndexOutOfBounds);
@@ -174,8 +174,8 @@ fn native_matcher_failure_retains_its_diagnostic_after_the_row_scope_ends() {
     let compiled = raw(r"\A(?:(?=ab)c|a\b{g}b)\z", &units("$9"));
     let memory = MemoryBudget::new(64 * 1024);
     let failure = {
-        let scope = EvaluationScope::new(&memory).unwrap();
-        compiled.replace_text(JavaText::from_utf8("ab"), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap_err()
+        let scope = AllocationScope::new(&memory).unwrap();
+        compiled.replace_text(JavaText::from_utf8("ab"), Some(&scope)).unwrap_err()
     };
     let ReplacementFailure::Native(failure) = failure else { panic!("native matcher failure") };
     assert_eq!(failure.error.error().category, AnomalyCategory::Fault);
@@ -193,8 +193,8 @@ fn normalization_admits_scratch_and_retained_copy_without_untracked_fallback() {
     let retained = JavaString::allocation_bound_utf16(&source).unwrap();
     for (extra, expected) in [(scratch - 1, 4096), (scratch + retained - 1, 4096 + scratch)] {
         let memory = MemoryBudget::new(4096 + extra);
-        let scope = EvaluationScope::new(&memory).unwrap();
-        let error = postgres_backrefs(JavaText::from_utf16(&source), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap_err();
+        let scope = AllocationScope::new(&memory).unwrap();
+        let error = postgres_backrefs(JavaText::from_utf16(&source), Some(&scope)).unwrap_err();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         assert_eq!(memory.used_bytes(), expected);
         drop(scope);
@@ -206,8 +206,8 @@ fn normalization_admits_scratch_and_retained_copy_without_untracked_fallback() {
 fn source_admission_fails_before_match_or_replacement_parsing() {
     let compiled = raw("x", &units("$9"));
     let memory = MemoryBudget::new(4096 + 32 + 8192 + 256 - 1);
-    let scope = EvaluationScope::new(&memory).unwrap();
-    let failure = compiled.replace_text(JavaText::from_utf8("x"), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap_err();
+    let scope = AllocationScope::new(&memory).unwrap();
+    let failure = compiled.replace_text(JavaText::from_utf8("x"), Some(&scope)).unwrap_err();
     assert!(matches!(failure, ReplacementFailure::Resource(error) if error.code == "rtdb/memory-budget-exceeded"));
     assert_eq!(memory.used_bytes(), 4096);
     drop(scope);
@@ -220,8 +220,8 @@ fn retained_output_copy_failure_keeps_only_the_live_scope_charges() {
     let scratch = 32 + 8192 + 256 + 6 + 256;
     let retained = JavaString::allocation_bound_utf16(&units("abc")).unwrap();
     let memory = MemoryBudget::new(4096 + scratch + retained - 1);
-    let scope = EvaluationScope::new(&memory).unwrap();
-    let failure = compiled.replace_text(JavaText::from_utf8("x"), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap_err();
+    let scope = AllocationScope::new(&memory).unwrap();
+    let failure = compiled.replace_text(JavaText::from_utf8("x"), Some(&scope)).unwrap_err();
     assert!(matches!(failure, ReplacementFailure::Resource(error) if error.code == "rtdb/memory-budget-exceeded"));
     assert_eq!(memory.used_bytes(), 4096 + scratch);
     drop(scope);
@@ -234,8 +234,8 @@ fn wrapper_byte_admission_counts_the_retained_unit_result_overlap() {
     let scratch = 32 + 8192 + 256 + 2 + 256;
     let retained = JavaString::allocation_bound_utf16(&units("中")).unwrap();
     let memory = MemoryBudget::new(4096 + scratch + retained + 3 + 256 - 1);
-    let scope = EvaluationScope::new(&memory).unwrap();
-    let error = compiled.replace("x", &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap_err();
+    let scope = AllocationScope::new(&memory).unwrap();
+    let error = compiled.replace("x", Some(&scope)).unwrap_err();
     assert_eq!(error.code, "rtdb/memory-budget-exceeded");
     assert_eq!(memory.used_bytes(), 4096 + scratch);
     drop(scope);
@@ -248,8 +248,8 @@ fn failed_java_failure_message_admission_releases_partial_storage() {
     let scratch = 32 + 8192 + 256;
     let description = JavaString::allocation_bound_utf8("Illegal group reference: group index is missing").unwrap();
     let memory = MemoryBudget::new(4096 + scratch + description - 1);
-    let scope = EvaluationScope::new(&memory).unwrap();
-    let failure = compiled.replace_text(JavaText::from_utf8("x"), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap_err();
+    let scope = AllocationScope::new(&memory).unwrap();
+    let failure = compiled.replace_text(JavaText::from_utf8("x"), Some(&scope)).unwrap_err();
     assert!(matches!(failure, ReplacementFailure::Resource(error) if error.code == "rtdb/memory-budget-exceeded"));
     assert_eq!(memory.used_bytes(), 4096 + scratch);
     drop(scope);
@@ -262,8 +262,8 @@ fn failed_named_failure_copy_leaves_no_retained_message_allocation() {
     let scratch = 32 + 8192 + 256 + "No group with name {missing}".len() * 2 + 256;
     let description = JavaString::allocation_bound_utf16(&units("No group with name {missing}")).unwrap();
     let memory = MemoryBudget::new(4096 + scratch + description - 1);
-    let scope = EvaluationScope::new(&memory).unwrap();
-    let failure = compiled.replace_text(JavaText::from_utf8("x"), &EvalContext { allocation: Some(&scope), ..Default::default() }).unwrap_err();
+    let scope = AllocationScope::new(&memory).unwrap();
+    let failure = compiled.replace_text(JavaText::from_utf8("x"), Some(&scope)).unwrap_err();
     assert!(matches!(failure, ReplacementFailure::Resource(error) if error.code == "rtdb/memory-budget-exceeded"));
     assert_eq!(memory.used_bytes(), 4096 + scratch);
     drop(scope);
@@ -274,10 +274,10 @@ fn failed_named_failure_copy_leaves_no_retained_message_allocation() {
 fn failed_native_diagnostic_retention_drops_the_temporary_under_its_scope() {
     let compiled = raw("x", &units("replacement"));
     let memory = MemoryBudget::new(4096 + 8192 + 256);
-    let scope = EvaluationScope::new(&memory).unwrap();
-    let context = EvalContext { allocation: Some(&scope), ..Default::default() };
-    context.reserve(8192).unwrap();
-    let failure = compiled.retain(ExpansionFailure::Native(Anomaly::fault("test/native", "diagnostic")), &context);
+    let scope = AllocationScope::new(&memory).unwrap();
+    let allocation = Some(&scope);
+    reserve(allocation, 8192).unwrap();
+    let failure = compiled.retain(ExpansionFailure::Native(Anomaly::fault("test/native", "diagnostic")), allocation);
     assert!(matches!(failure, ReplacementFailure::Resource(error) if error.code == "rtdb/memory-budget-exceeded"));
     assert_eq!(memory.used_bytes(), 4096 + 8192 + 256);
     drop(scope);

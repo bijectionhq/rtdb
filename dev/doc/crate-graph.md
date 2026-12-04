@@ -62,7 +62,7 @@ The rest needs the design decisions in fixes 11 and 12.
 |---|---|
 | Workspace packages (`rust/crates/*`) | 52 |
 | Lines of Rust reached from targets | 757k: 484k production, 21k feature-gated production, 252k test, 0.2k build |
-| ...of which generated data | 85k (`expr/src/string/java_unicode_data.rs`) |
+| ...of which generated data | 85k (`java-date/src/java_regex/java_unicode_data.rs`) |
 | Internal normal edges | 355 |
 | ...used in production | 314 |
 | ...referenced only behind `#[cfg(feature)]` | 33 (3 of them not `optional`) |
@@ -408,7 +408,7 @@ Feature-gated production lines by feature: `multi` 9,932 (`node` 4,318, `flight-
 
 ### 6.7 Oversized files and types
 
-Largest files (production lines): `expr/src/string/java_unicode_data.rs` 85,295 (generated); `query/src/columnar.rs` 6,590; `tx/src/resolver.rs` 5,306; `node/src/node.rs` 4,849; `query/src/scan.rs` 4,292; `format/src/ipc.rs` 3,557; `tx/src/source.rs` 3,372; `query/src/aggregate.rs` 2,677; `query/src/columnar/functions.rs` 2,548; `index/src/live.rs` 2,366; `reclaim/src/erase.rs` 2,121; `tx/src/hosted_control.rs` 2,008.
+Largest files (production lines): `java-date/src/java_regex/java_unicode_data.rs` 85,295 (generated); `query/src/columnar.rs` 6,590; `tx/src/resolver.rs` 5,306; `node/src/node.rs` 4,849; `query/src/scan.rs` 4,292; `format/src/ipc.rs` 3,557; `tx/src/source.rs` 3,372; `query/src/aggregate.rs` 2,677; `query/src/columnar/functions.rs` 2,548; `index/src/live.rs` 2,366; `reclaim/src/erase.rs` 2,121; `tx/src/hosted_control.rs` 2,008.
 
 Largest types (lines across all their impl blocks):
 

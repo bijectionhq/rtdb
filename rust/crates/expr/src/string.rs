@@ -4,7 +4,6 @@ use crate::numeric::{inapplicable, integer, number, overflow};
 use rtdb_types::{Anomaly, Result, Value};
 
 mod format;
-mod java_unicode;
 pub(crate) mod pattern;
 pub(crate) mod render;
 

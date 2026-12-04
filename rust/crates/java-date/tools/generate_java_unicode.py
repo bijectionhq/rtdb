@@ -215,5 +215,5 @@ emit_entries('CASE_MAPPINGS', '&[(u32, u32, u32, u32)]', [f'(0x{cp:x}, 0x{up:x},
 emit_entries('ASCII_UPPER', '&[(u32, &str)]', [f'(0x{cp:x}, {quote(value)})' for cp, value in ascii_upper])
 emit_entries('ASCII_LOWER', '&[(u32, &str)]', [f'(0x{cp:x}, {quote(value)})' for cp, value in ascii_lower])
 out.append(f'pub(super) const ASSIGNED: usize = {assigned_index};\n')
-Path(__file__).resolve().parent.parent.joinpath('src/string/java_unicode_data.rs').write_text('\n'.join(out))
+Path(__file__).resolve().parent.parent.joinpath('src/java_regex/java_unicode_data.rs').write_text('\n'.join(out))
 print(f'Generated {len(names)} names, {len(block_aliases)} block aliases, {len(script_aliases)} script aliases, {len(sets)} range sets')

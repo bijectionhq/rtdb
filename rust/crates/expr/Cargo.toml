@@ -10,7 +10,7 @@ stacker.workspace = true
 futures.workspace = true
 async-stream.workspace = true
 rtdb-types.workspace = true
-rtdb-java-date = { workspace = true, features = ["arrow", "legacy-date"] }
+rtdb-java-date = { workspace = true, features = ["arrow", "legacy-date", "java-regex"] }
 rtdb-plan.workspace = true
 rtdb-text.workspace = true
 rtdb-columnar.workspace = true
@@ -27,7 +27,6 @@ chrono.workspace = true
 chrono-tz.workspace = true
 regex.workspace = true
 fancy-regex.workspace = true
-regex-syntax.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 
