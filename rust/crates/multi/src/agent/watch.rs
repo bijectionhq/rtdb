@@ -226,7 +226,7 @@ impl Agent {
     /// Whether `db_id` is unused for `after` and its source committed nothing in it.
     fn idle_for(&self, db_id: LineageDbId, after: Duration) -> bool {
         self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
-            tenancy.in_use == 0 && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.source_quiet_for(after)
+            tenancy.in_use == 0 && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.handle().source_quiet_for(after)
         })
     }
 

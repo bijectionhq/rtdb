@@ -701,7 +701,7 @@ impl Agent {
     /// database serves without it.
     async fn run_jobs(&self, db_id: LineageDbId, serving: &MultiServing, demand: Arc<Notify>) {
         let pacing = JobPacing { every: self.options.job_every, backstop: self.options.job_every * JOB_BACKSTOP };
-        if let Err(error) = serving.run_jobs(Arc::clone(&self.jobs), pacing, demand).await {
+        if let Err(error) = serving.handle().run_jobs(Arc::clone(&self.jobs), pacing, demand).await {
             tracing::warn!(%db_id, code = %error.code, "The job loop did not start; the database serves without compaction");
         }
     }
@@ -709,7 +709,7 @@ impl Agent {
     /// Starts the database's source ingest, if it runs a source. Like the job loop it is not on the open's path: a source
     /// that does not start is logged and the database serves without ingesting it.
     async fn run_source(&self, db_id: LineageDbId, serving: &MultiServing) {
-        if let Err(error) = serving.run_source(&self.sources).await {
+        if let Err(error) = serving.handle().run_source(&self.sources).await {
             tracing::warn!(%db_id, code = %error.code, "The source did not start; the database serves without ingesting it");
         }
     }
@@ -730,7 +730,7 @@ impl Agent {
         let removed = self.holdings.lock().remove(&db_id);
         self.close_view(db_id).await;
         if let Some(tenancy) = removed
-            && let Err(error) = tenancy.serving.shutdown_writer().await
+            && let Err(error) = tenancy.serving.handle().shutdown_writer().await
         {
             tracing::warn!(%db_id, code = %error.code, "The writer did not shut down cleanly");
         }
@@ -1297,14 +1297,14 @@ impl Writer for NodeWriter {
     fn stop(&self) -> Fut<'_, ()> {
         Box::pin(async move {
             self.agent()?.close_view(self.db_id).await;
-            self.serving.shutdown_writer().await
+            self.serving.handle().shutdown_writer().await
         })
     }
 
     fn fence_for_move(&self) -> Fut<'_, Lsn> {
         Box::pin(async move {
             self.agent()?.close_view(self.db_id).await;
-            self.serving.shutdown_writer().await?;
+            self.serving.handle().shutdown_writer().await?;
             self.serving.database().lock().await.seat_lifecycle().fence_for_move().await
         })
     }
@@ -1377,12 +1377,12 @@ impl Writer for NodeWriter {
             let binding = SourceBinding {
                 owner: self.db_id.0.into_bytes(), kind, settings, credential, rewound: false, bound_at: 0, snapshot_until: None,
             };
-            self.serving.bind_source(&agent.sources, retry_key, binding, cursor).await
+            self.serving.handle().bind_source(&agent.sources, retry_key, binding, cursor).await
         })
     }
 
     fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()> {
-        Box::pin(async move { self.serving.unbind_source(retry_key).await })
+        Box::pin(async move { self.serving.handle().unbind_source(retry_key).await })
     }
 
     fn restore_points(&self) -> Fut<'_, RestorePoints> {
@@ -1410,7 +1410,7 @@ impl Writer for NodeWriter {
     }
 
     fn scan_store_closure(&self) -> Fut<'_, bool> {
-        Box::pin(async move { self.serving.scan_store_closure().await })
+        Box::pin(async move { self.serving.handle().scan_store_closure().await })
     }
 
     /// The drain order (§9 Q7). A database busy under its lock reads as zero rather than wait.

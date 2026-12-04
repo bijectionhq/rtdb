@@ -7,15 +7,13 @@ use crate::{StoreChangedKeys, StoreChanges};
 use crate::{AdapterReader, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer, change_page};
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role};
-use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
+use rtdb_writer::{MultiDatabase, ReclaimedKeys, Role};
 use rtdb_cell::{database_handle::DatabaseHandle, read_progress::InflightBasis};
 #[cfg(test)]
 use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
 use rtdb_fold::head::HeadState;
 use rtdb_types::applied_cut::Cut;
 use rtdb_fold::meta::FoldMeta;
-use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_fold::store::{sizes::StorageSizes};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
@@ -35,15 +33,12 @@ use rtdb_cell::{read_progress::{self, AppliedProgress, MirrorEvidence}, timed_st
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
-use rtdb_writer::{IngestActivity, run_source_ingest};
 use crate::FreshViewCoalescer;
 use rtdb_writer::WriterWorkGate;
 
 pub struct MultiServing {
     clock: &'static dyn rtdb_types::HostClock,
     handle: DatabaseHandle,
-    jobs: std::sync::Mutex<Option<CancellationToken>>,
-    source: std::sync::Mutex<Option<RunningSource>>,
     database_id: [u8; 16],
     access: Option<rtdb_types::tenant_access::TenantAccess>,
     tokens: TokenAuthority,
@@ -57,21 +52,6 @@ pub struct MultiServing {
     heads: FreshViewCoalescer<Arc<HeadState>>,
     exact_mirror: rtdb_fold::exact_mirror::ExactQuorumMirror,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
-}
-
-/// A source command's receipt: refused when the writer refused the command.
-fn source_settled(receipt: &Receipt) -> Result<()> {
-    match &receipt.outcome {
-        Outcome::Then => Ok(()),
-        Outcome::Refused { error } => Err(error.clone()),
-        other => Err(Anomaly::fault("rtdb/source-command", format!("A source command settled {other:?}"))),
-    }
-}
-
-/// A writer's running source ingest: what stops it, and the port that remembers its last commit.
-struct RunningSource {
-    cancellation: CancellationToken,
-    activity: Arc<IngestActivity>,
 }
 
 pub struct MultiFollower {
@@ -320,6 +300,8 @@ impl MultiServing {
     /// The writer this serves; the control plane drives its writer epoch through it.
     pub fn database(&self) -> &Arc<Mutex<MultiDatabase>> { self.handle.kernel() }
 
+    pub fn handle(&self) -> &DatabaseHandle { &self.handle }
+
     fn runtime_now(&self) -> Instant { self.clock.runtime_now().into() }
 
     /// Serves `database`, reading its files through the database's own pool, confined to its fork family.
@@ -345,8 +327,6 @@ impl MultiServing {
             handle,
             storage: buffers,
             access: None,
-            jobs: Default::default(),
-            source: Default::default(),
             memory,
             placement_cpu: None,
             route: None,
@@ -382,7 +362,7 @@ impl MultiServing {
 
     pub async fn close_writer(&self) -> Result<()> {
         self.drain_writer().await?;
-        self.shutdown_writer().await
+        self.handle.shutdown_writer().await
     }
 
     pub fn with_write_route(mut self, route: Arc<dyn MultiWriteRoute>) -> Self {
@@ -586,107 +566,6 @@ impl MultiServing {
         self.current_head().await.map(drop)
     }
 
-    pub async fn shutdown_writer(&self) -> Result<()> {
-        self.stop_source();
-        self.stop_jobs();
-        self.handle.write_pipeline().shutdown().await
-    }
-
-    /// Advances the Store closure scan by one step that progresses, between ordered writes; the writer tick drives it.
-    pub async fn scan_store_closure(&self) -> Result<bool> {
-        self.handle.write_pipeline().scan_store_closure().await
-    }
-
-    /// Parks the database between ordered writes, after stopping its source and its job loop.
-    pub async fn park(&self) -> Result<Parked> {
-        self.stop_source();
-        self.stop_jobs();
-        self.handle.write_pipeline().park().await
-    }
-
-    /// Plans and dispatches this writer's jobs now, then on each notification of `demand`, paced by `pacing`
-    /// (`JobDispatcher::run`), until the writer shuts down or parks. A later call replaces the running loop.
-    pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, pacing: JobPacing, demand: Arc<tokio::sync::Notify>) -> Result<()> {
-        if !self.is_writer().await {
-            return Err(no_writer());
-        }
-        let cancellation = CancellationToken::new();
-        let (writes, db_id, token) = (Arc::clone(self.handle.write_pipeline()), Uuid::from_bytes(self.database_id), cancellation.clone());
-        tokio::spawn(async move { dispatcher.run(db_id, &writes, pacing, &demand, token).await });
-        if let Some(previous) = self.jobs.lock().expect("job loop lock").replace(cancellation) {
-            previous.cancel();
-        }
-        Ok(())
-    }
-
-    /// Starts ingesting the database's running source, if it runs one, with its kind from `kinds`. A later call replaces
-    /// the running ingest. Refuses `rtdb/source-kind` when this node does not register the binding's kind.
-    pub async fn run_source(&self, kinds: &SourceFactories) -> Result<bool> {
-        if !self.is_writer().await {
-            return Err(no_writer());
-        }
-        let Some((binding, _)) = SourceStart::running(self.handle.kernel().lock().await.head().meta) else {
-            self.stop_source();
-            return Ok(false);
-        };
-        kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
-        let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(self.handle.write_pipeline()), self.clock) };
-        let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
-        tokio::spawn(run_source_ingest(
-            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(self.handle.kernel()), port, running.cancellation.clone(),
-        ));
-        if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
-            previous.cancellation.cancel();
-        }
-        Ok(true)
-    }
-
-    /// Whether the database's source committed no batch in the last `after`; true when it runs none. Idle parking
-    /// waits for it, so a database parks only once upstream has gone quiet, and its `source` timer polls from there.
-    pub fn source_quiet_for(&self, after: Duration) -> bool {
-        self.source.lock().expect("source lock").as_ref().is_none_or(|running| running.activity.quiet_for(after))
-    }
-
-    /// Binds the database's external source at `cursor`, or from upstream's start when `None`, and starts ingesting it;
-    /// a database that already runs one is rebound, and a batch read under the old binding is refused. The binding's
-    /// settings are checked by its kind before anything is folded, and a binding from upstream's start records the
-    /// high-water mark its kind reads, below which it reads a snapshot. Answers the position of the record that bound
-    /// it; a repeat under `retry_key` answers from its receipt, and a refused command is the error.
-    pub async fn bind_source(
-        &self, kinds: &SourceFactories, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
-    ) -> Result<u64> {
-        let kind = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
-        kind.validate(&binding.settings)?;
-        let snapshot_until = match cursor {
-            None => kind.snapshot_until(&binding).await?,
-            Some(_) => None,
-        };
-        let receipt = self.handle.write_pipeline().bind_source(retry_key, SourceBinding { snapshot_until, ..binding }, cursor).await?;
-        source_settled(&receipt)?;
-        self.run_source(kinds).await?;
-        Ok(receipt.basis.position())
-    }
-
-    /// Stops the database's external source and its ingest; a refused command is the error.
-    pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<()> {
-        let receipt = self.handle.write_pipeline().unbind_source(retry_key).await?;
-        source_settled(&receipt)?;
-        self.stop_source();
-        Ok(())
-    }
-
-    fn stop_source(&self) {
-        if let Some(source) = self.source.lock().expect("source lock").take() {
-            source.cancellation.cancel();
-        }
-    }
-
-    fn stop_jobs(&self) {
-        if let Some(jobs) = self.jobs.lock().expect("job loop lock").take() {
-            jobs.cancel();
-        }
-    }
-
     /// The log stream number of this database when this node is its writer.
     pub async fn written_stream(&self) -> Option<u128> {
         self.handle.written_stream().await
@@ -698,14 +577,6 @@ impl MultiServing {
 
     pub async fn watch_applied(&self) -> AppliedProgress {
         self.handle.watch_applied().await
-    }
-
-    pub async fn build_derived(
-        &self, builders: &[Arc<dyn rtdb_fold::artefact_contracts::ArtefactBuilder<rtdb_fold::PartitionValue>>],
-        cancellation: &CancellationToken,
-    ) -> Result<()> {
-        if !self.is_writer().await { return Ok(()); }
-        self.handle.write_pipeline().build_derived(builders, cancellation).await
     }
 
     pub async fn is_writer(&self) -> bool {
@@ -1338,10 +1209,6 @@ fn require_ordinary_request(request: &Transact) -> Result<()> {
 
 
 
-fn no_writer() -> Anomaly {
-    Anomaly::new(AnomalyCategory::Unavailable, "rtdb/no-writer", "This node has no active writer epoch").with_kind(AnomalyKind::NoWriter)
-}
-
 fn interrupted() -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Interrupted,
@@ -1377,6 +1244,7 @@ impl MultiFollower {
 mod tests {
     use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
+    use rtdb_writer::{JobDispatcher, JobPacing};
 
     use rtdb_tx::transact::TRANSACT_REQUIRES;
     use rtdb_query::{
@@ -1452,9 +1320,9 @@ mod tests {
         writer.transact(write(1, "one", None), &cancellation).await.unwrap();
         let scratch = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory));
 
-        scratch.build_derived(&[], &cancellation).await.unwrap();
+        scratch.handle().build_derived(&[], &cancellation).await.unwrap();
         assert_eq!(scratch.transact(write(2, "two", None), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
-        scratch.build_derived(&[], &cancellation).await.unwrap();
+        scratch.handle().build_derived(&[], &cancellation).await.unwrap();
     }
 
     struct NoWorkers;
@@ -1476,7 +1344,7 @@ mod tests {
             .with_safe_default_protocol_versions().unwrap().with_root_certificates(rustls::RootCertStore::empty()).with_no_client_auth();
         let dispatcher = Arc::new(JobDispatcher::new(cell.storage().clone(), Arc::new(NoWorkers), Arc::new(tls)));
         let pacing = JobPacing { every: Duration::from_secs(30), backstop: Duration::from_secs(600) };
-        assert_eq!(scratch.run_jobs(dispatcher, pacing, Default::default()).await.unwrap_err().code, "rtdb/no-writer");
+        assert_eq!(scratch.handle().run_jobs(dispatcher, pacing, Default::default()).await.unwrap_err().code, "rtdb/no-writer");
     }
 
     #[tokio::test]
@@ -1613,7 +1481,7 @@ mod tests {
     /// Runs the writer tick's scan until it answers that no step progressed.
     async fn scan_until_idle(writer: &MultiServing) -> usize {
         let mut steps = 0;
-        while writer.scan_store_closure().await.unwrap() {
+        while writer.handle().scan_store_closure().await.unwrap() {
             steps += 1;
             assert!(steps < 32, "a finite closure finishes");
         }
@@ -1644,7 +1512,7 @@ mod tests {
         let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
         let routes = close_two_routes(&writer).await;
 
-        let parked = writer.park().await.unwrap();
+        let parked = writer.handle().park().await.unwrap();
         let due: Vec<_> = parked.obligations.obligations.iter().map(|obligation| obligation.reason).collect();
         assert!(due.contains(&rtdb_store::directory::obligations::ObligationReason::Closure), "{due:?}");
 

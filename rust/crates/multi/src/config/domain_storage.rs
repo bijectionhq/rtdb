@@ -14,7 +14,7 @@ pub struct DomainStorageSettings {
     /// The collector's cadence, which also paces passes over a disposal still in progress; the server itself runs no
     /// collection loop.
     pub collection_interval: Duration,
-    /// How often a writer plans and dispatches its jobs (`MultiServing::run_jobs`).
+    /// How often a writer plans and dispatches its jobs (`DatabaseHandle::run_jobs`).
     pub job_interval: Duration,
     /// `T_INFLIGHT`: how long past an erase's admission work opened before it is still served
     /// (`rtdb_fold::meta::erase_inflight`).

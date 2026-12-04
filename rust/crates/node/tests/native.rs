@@ -1318,7 +1318,7 @@ async fn a_placed_catalog_starts_empty_and_holds_exactly_what_is_attached_and_de
     node.detach_local("shop".into()).await.unwrap();
     assert!(node.catalog().database("shop").is_err());
     assert!(node.catalog().database_names().is_empty());
-    placed.serving("shop").shutdown_writer().await.unwrap();
+    placed.serving("shop").handle().shutdown_writer().await.unwrap();
     placed.attach("shop").await;
     assert_eq!(node.catalog().database_names(), BTreeSet::from(["shop".to_owned()]));
     placed.stop().await;

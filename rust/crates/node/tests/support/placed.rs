@@ -193,7 +193,7 @@ impl Placed {
     /// from what the cell holds durably: a restart of `name`.
     pub async fn restart(&self, name: &str) -> Arc<Database> {
         self.node.detach_local(name.into()).await.unwrap();
-        self.serving(name).shutdown_writer().await.unwrap();
+        self.serving(name).handle().shutdown_writer().await.unwrap();
         self.attach(name).await
     }
 
@@ -278,7 +278,7 @@ impl Placed {
     pub async fn stop(self) {
         let writers: Vec<_> = self.attached.lock().unwrap().values().map(|attached| Arc::clone(&attached.serving)).collect();
         for serving in writers {
-            serving.shutdown_writer().await.unwrap();
+            serving.handle().handle().shutdown_writer().await.unwrap();
         }
         self.node.shutdown();
         tokio::time::timeout(Duration::from_secs(10), self.driver).await.unwrap().unwrap().unwrap();

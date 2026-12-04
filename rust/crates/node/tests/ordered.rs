@@ -207,7 +207,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
     let mut child = placed.node.session("child", Arc::new(Authority)).unwrap();
     assert_eq!(ids(child.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);
     drop((session, child));
-    serving.shutdown_writer().await.unwrap();
+    serving.handle().shutdown_writer().await.unwrap();
     placed.stop().await;
 }
 
