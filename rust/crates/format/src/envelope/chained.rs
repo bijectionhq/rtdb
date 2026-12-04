@@ -73,7 +73,7 @@ pub enum ChainedBody {
     },
     /// Each table's column sketches are dropped here: from this position every replica's catalog holds none of the
     /// sketches it held before, so the writer's next root names no sketch page it cannot read. Never empty.
-    SketchesDropped(Vec<crate::db_log::DroppedSketches>),
+    SketchesDropped(Vec<rtdb_types::catalog::DroppedSketches>),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -258,11 +258,11 @@ impl ChainedReplicaFrame {
     }
 }
 
-fn decode_sketch_drops(dropped: proto::SketchesDropped) -> Result<Vec<crate::db_log::DroppedSketches>> {
+fn decode_sketch_drops(dropped: proto::SketchesDropped) -> Result<Vec<rtdb_types::catalog::DroppedSketches>> {
     if dropped.tables.is_empty() {
         return Err(super::invalid("A chained sketch drop names no table"));
     }
-    dropped.tables.into_iter().map(|table| Ok(crate::db_log::DroppedSketches {
+    dropped.tables.into_iter().map(|table| Ok(rtdb_types::catalog::DroppedSketches {
         oid: table.oid.ok_or_else(|| super::invalid("A chained sketch drop is missing a table's oid"))?,
         through: table.through_micros.ok_or_else(|| super::invalid("A chained sketch drop is missing a table's erase time"))?,
     })).collect()
@@ -454,8 +454,8 @@ mod tests {
             term: Term(2),
             sequence: TermSequence(1),
             body: ChainedBody::SketchesDropped(vec![
-                crate::db_log::DroppedSketches { oid: 3, through: 0 },
-                crate::db_log::DroppedSketches { oid: 9, through: i64::MAX },
+                rtdb_types::catalog::DroppedSketches { oid: 3, through: 0 },
+                rtdb_types::catalog::DroppedSketches { oid: 9, through: i64::MAX },
             ]),
         };
         let encoded = frame.clone().encode().unwrap();
@@ -477,7 +477,7 @@ mod tests {
     #[test]
     fn envelope_chained_sketch_drop_bounds_the_complete_table_list() {
         let tables: Vec<_> = (u32::MAX - 1499..=u32::MAX)
-            .map(|oid| crate::db_log::DroppedSketches { oid, through: i64::MIN })
+            .map(|oid| rtdb_types::catalog::DroppedSketches { oid, through: i64::MIN })
             .collect();
         let bound = sketch_drop_encoded_len_bound(tables.len()).unwrap();
         let frame = ChainedReplicaFrame {

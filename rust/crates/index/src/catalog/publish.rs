@@ -106,7 +106,7 @@ pub enum CatalogEvent {
     /// Advances the ordered cursor without changing any table.
     Advance,
     /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
-    DropSketches(Vec<rtdb_format::db_log::DroppedSketches>),
+    DropSketches(Vec<rtdb_types::catalog::DroppedSketches>),
     Floor(Pos),
     TableFloor { table: TableRef, through: Pos },
 }

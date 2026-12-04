@@ -682,7 +682,7 @@ mod tests {
         assert_eq!(descendant.snapshot.column_sketches(&docs()), None);
 
         let oid = descendant.catalog.table_catalog().entry(&docs()).unwrap().oid;
-        let drop = CatalogEvent::DropSketches(vec![rtdb_format::db_log::DroppedSketches { oid, through: 5 }]);
+        let drop = CatalogEvent::DropSketches(vec![rtdb_types::catalog::DroppedSketches { oid, through: 5 }]);
         let dropped = descendant.step(Pos(1_000), &drop).unwrap();
         let meta = dropped.catalog.table_catalog().metadata(&docs()).cloned().unwrap();
         assert_eq!(meta.sketches_dropped, Some(rtdb_index_catalog::SketchDrop { at: Pos(1_000), through: Timestamp(5) }));

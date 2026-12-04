@@ -100,7 +100,7 @@ struct NamingExecutor(AtomicUsize);
 impl CompactionExecutor for NamingExecutor {
     async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
         let seq = 1000 + self.0.fetch_add(1, Ordering::SeqCst) as u64;
-        let publication = Publication { table_oid: rtdb_format::catalog::FIRST_TABLE_OID, base: job.base(), inputs: job.names().collect(),
+        let publication = Publication { table_oid: rtdb_types::catalog::FIRST_TABLE_OID, base: job.base(), inputs: job.names().collect(),
             tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None };
         Ok(record(publication, vec![descriptor(seq, job.output())]))
     }

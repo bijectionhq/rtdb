@@ -2,6 +2,7 @@
 
 mod wire;
 
+use rtdb_types::catalog::DroppedSketches;
 use rtdb_types::object_keys::{ObjectId, ObjectKind};
 
 use prost::Message;
@@ -205,14 +206,6 @@ pub enum Record {
 /// The bytes of a [`Record::FlushCut`]'s seal: Logkeeper's batch seal, `last ‖ previous_last ‖ previous ‖ chain ‖ commit ‖
 /// signature`.
 pub const BATCH_SEAL_BYTES: usize = 8 + 8 + 32 + 32 + 8 + 64;
-
-/// One table of a `SketchesDropped`: its catalog oid, and the latest admission time, in microseconds, of an inherited
-/// erase naming it that the drop covers.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DroppedSketches {
-    pub oid: u32,
-    pub through: i64,
-}
 
 impl Record {
     /// The `Publish` record of `publication`, whose outputs the descriptors `outputs` name, in order.

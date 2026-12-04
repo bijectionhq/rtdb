@@ -1,6 +1,7 @@
 use std::path::Path;
 
-use rtdb_format::{PublishRecord, catalog::TableEntry, log::proto::publication};
+use rtdb_format::{PublishRecord, log::proto::publication};
+use rtdb_types::catalog::TableEntry;
 use rtdb_types::object_keys::TrieKey;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::{Result, StatsSeed, kernel::{ObjectRef, Publication}};

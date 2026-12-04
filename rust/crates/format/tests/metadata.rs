@@ -325,7 +325,7 @@ fn a_sealed_meta_file_carries_the_union_of_its_pages_column_sketches() {
     let opened = MetadataFile::read_reserved(Cursor::new(index), Some((&published, length)), &memory).unwrap();
 
     let pages = [&first, &second].map(|page| hll::from_event_batch(page, 0..page.num_rows(), seed).unwrap()["v"].clone());
-    let expected = BTreeMap::from([("v".to_owned(), hll::combine(&pages[0], &pages[1]).unwrap())]);
+    let expected = BTreeMap::from([("v".to_owned(), rtdb_types::catalog::combine_hll_registers(&pages[0], &pages[1]).unwrap())]);
     let sketches = opened.file.column_sketches().unwrap().expect("the run index carries the file's sketches");
     assert_eq!(sketches, expected);
     assert_eq!(hll::Hll::from_bytes(sketches["v"].clone()).unwrap().estimate().round(), 3.0);

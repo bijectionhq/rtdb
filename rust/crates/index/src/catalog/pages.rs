@@ -588,7 +588,7 @@ impl BoundedCatalog {
                 std::io::Cursor::new(bytes), trie.run_index.as_ref().map(|index| (index, length)), &funded)?;
             for (name, sketch) in opened.file.column_sketches()?.into_iter().flatten() {
                 let joined = match sketches.get(&name) {
-                    Some(previous) => rtdb_format::hll::combine(previous, &sketch)?,
+                    Some(previous) => rtdb_types::catalog::combine_hll_registers(previous, &sketch)?,
                     None => sketch,
                 };
                 sketches.insert(name, joined);

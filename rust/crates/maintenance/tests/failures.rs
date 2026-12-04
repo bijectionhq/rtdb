@@ -243,7 +243,7 @@ struct SuccessfulJob;
 #[async_trait]
 impl CompactionExecutor for SuccessfulJob {
     async fn execute(&self, job: &CompactionJob, _: &CancellationToken) -> Result<PublishRecord> {
-        PublishRecord::new(&Publication { table_oid: rtdb_format::catalog::FIRST_TABLE_OID, base: job.base(), inputs: job.names().collect(),
+        PublishRecord::new(&Publication { table_oid: rtdb_types::catalog::FIRST_TABLE_OID, base: job.base(), inputs: job.names().collect(),
             tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None }, Vec::new())
     }
 }

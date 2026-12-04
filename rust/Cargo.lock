@@ -5646,7 +5646,6 @@ dependencies = [
  "async-trait",
  "imbl",
  "rtdb-fold",
- "rtdb-format",
  "rtdb-index-mask",
  "rtdb-types",
  "serde",

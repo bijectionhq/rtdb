@@ -1,45 +1,6 @@
 use arrow_schema::Schema;
 use rtdb_types::{Anomaly, Result, TableRef};
 
-use crate::generated::xtdb::block::proto as pb;
-use rtdb_types::object_keys::TableSlug;
-
-pub const FIRST_TABLE_OID: u32 = 16_384;
-
-pub fn sort_relation_names<T>(names: &mut [(String, T)]) {
-    names.sort_by(|(a, _), (b, _)| a.encode_utf16().cmp(b.encode_utf16()));
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TableEntry {
-    pub oid: u32,
-    pub table: TableRef,
-    pub slug: TableSlug,
-}
-
-impl TableEntry {
-    /// A table registered under `oid`, whose objects live under that oid for good: a renewed oid keeps the slug, so no
-    /// later oid, nor any name, reaches an object key.
-    pub fn new(oid: u32, table: TableRef) -> Result<Self> {
-        Ok(Self { oid, slug: TableSlug::for_oid(oid), table })
-    }
-
-    pub fn from_proto(entry: &pb::TableEntry) -> Result<Self> {
-        let oid = entry.oid.filter(|oid| *oid > 0).ok_or_else(|| invalid("Table entry has no valid OID"))?;
-        let name = |value: &Option<String>| value.clone().filter(|name| !name.is_empty())
-            .ok_or_else(|| invalid("Table entry has no qualified name"));
-        Ok(Self {
-            oid,
-            table: TableRef::new(name(&entry.schema_name)?, name(&entry.table_name)?),
-            slug: TableSlug::recorded(entry.slug.clone().unwrap_or_default())?,
-        })
-    }
-
-    pub fn to_proto(&self) -> pb::TableEntry {
-        pb::TableEntry { oid: Some(self.oid), schema_name: Some(self.table.schema.clone()), table_name: Some(self.table.table.clone()), slug: Some(self.slug.as_str().to_owned()) }
-    }
-}
-
 
 /// Digest of the encoded checkpoint root, before encryption or packing.
 pub fn publication_digest(bytes: &[u8]) -> [u8; 32] {

@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::catalog::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
+use rtdb_types::catalog::{TableEntry, FIRST_TABLE_OID, sort_relation_names};
 use rtdb_types::{Anomaly, LogicalType, Result, TableRef};
 use serde::{Deserialize, Serialize};
 
@@ -87,7 +87,7 @@ impl TableMeta {
         let mut hlls = self.hlls.clone();
         for (name, bytes) in &delta.hlls {
             hlls.insert(name.clone(), match hlls.get(name) {
-                Some(previous) => rtdb_format::hll::combine(previous, bytes)?, None => bytes.clone(),
+                Some(previous) => rtdb_types::catalog::combine_hll_registers(previous, bytes)?, None => bytes.clone(),
             });
         }
         let mut declared_columns = self.declared_columns.clone();
@@ -375,12 +375,12 @@ impl TableCatalog {
     /// The tables whose sketches a writer drops before it publishes a root: each holding statistics that an erase in
     /// another database of the lineage issued names after the table's last drop, with that erase's time.
     /// A table's sketches go whether or not this registry still holds any, since another replica may hold them.
-    pub fn sketch_drops(&self, inherited_erase: impl Fn(&TableRef) -> Option<rtdb_types::Timestamp>) -> Vec<rtdb_format::db_log::DroppedSketches> {
+    pub fn sketch_drops(&self, inherited_erase: impl Fn(&TableRef) -> Option<rtdb_types::Timestamp>) -> Vec<rtdb_types::catalog::DroppedSketches> {
         self.entries.values().filter_map(|entry| {
             let meta = self.tables.get(&entry.table)?;
             let t_e = inherited_erase(&entry.table)?;
             meta.sketches_dropped.is_none_or(|drop| !drop.covers(t_e))
-                .then_some(rtdb_format::db_log::DroppedSketches { oid: entry.oid, through: t_e.0 })
+                .then_some(rtdb_types::catalog::DroppedSketches { oid: entry.oid, through: t_e.0 })
         }).collect()
     }
     /// This registry with `sketches` joined into `table`'s column sketches: what a rewrite that absorbed an erase restores
@@ -391,7 +391,7 @@ impl TableCatalog {
             meta.sketched = meta.sketched.changed();
             for (name, sketch) in sketches {
                 let joined = match meta.hlls.get(name) {
-                    Some(previous) => rtdb_format::hll::combine(previous, sketch)?,
+                    Some(previous) => rtdb_types::catalog::combine_hll_registers(previous, sketch)?,
                     None => sketch.clone(),
                 };
                 meta.hlls.insert(name.clone(), joined);
@@ -521,7 +521,7 @@ mod tests {
             let erased = inherited(t_e);
             registry.sketch_drops(|table| erased.inherited_t_e(table))
         };
-        assert_eq!(drops(&registry, 10), vec![rtdb_format::db_log::DroppedSketches { oid, through: 10 }]);
+        assert_eq!(drops(&registry, 10), vec![rtdb_types::catalog::DroppedSketches { oid, through: 10 }]);
 
         let dropped = registry.with_sketches_dropped(&docs(), Pos(7), Timestamp(10));
         let meta = dropped.metadata(&docs()).unwrap();

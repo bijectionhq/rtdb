@@ -109,7 +109,7 @@ pub(crate) fn table_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, 
         if meta.row_count == 0 { continue; }
         let sketch = partition.column_sketches(&table.table)?.get(column)?;
         combined = Some(match combined {
-            Some(held) => rtdb_format::hll::combine(&held, sketch).ok()?,
+            Some(held) => rtdb_types::catalog::combine_hll_registers(&held, sketch).ok()?,
             None => sketch.clone(),
         });
     }

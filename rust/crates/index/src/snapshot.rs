@@ -5,7 +5,8 @@ use std::any::{Any, TypeId};
 
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
-use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TableEntry, TrieCatalog};
+use crate::{CatalogTrie, LiveIndex, LiveTable, StagedWrite, TrieCatalog};
+use rtdb_types::catalog::TableEntry;
 use rtdb_index_catalog::{TableCatalog, absent_type};
 
 #[derive(Clone)]

@@ -4,7 +4,7 @@
 use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
 use rtdb_types::object_keys::{TrieKey, published_object_key};
 use rtdb_storage::{ObjectKey, ObjectStore, UnitName, allocation::ObjectAllocator};
-use rtdb_format::catalog::TableEntry;
+use rtdb_types::catalog::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{ObjectName, Pos}};
 use rtdb_index_artefact::{DerivedCatalog, DerivedInput, StagedDerived};

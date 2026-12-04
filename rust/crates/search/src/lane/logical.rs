@@ -1186,7 +1186,7 @@ mod tests {
     /// Each table's catalog entry, holding `rows` durable rows.
     fn table_catalog(files: &BTreeMap<TableRef, Vec<publication::File>>, rows: i64) -> TableCatalog {
         let entries = files.keys().enumerate()
-            .map(|(index, table)| rtdb_format::catalog::TableEntry::new(rtdb_format::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap());
+            .map(|(index, table)| rtdb_types::catalog::TableEntry::new(rtdb_types::catalog::FIRST_TABLE_OID + index as u32, table.clone()).unwrap());
         let tables = files.keys().map(|table| (table.clone(), TableMeta { row_count: rows, ..TableMeta::default() })).collect();
         TableCatalog::from_schema(entries, tables).unwrap()
     }

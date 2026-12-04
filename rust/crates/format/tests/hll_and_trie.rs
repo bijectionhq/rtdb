@@ -1,4 +1,4 @@
-use rtdb_format::{hll::{self, Hll}, memory_trie};
+use rtdb_format::{hll::Hll, memory_trie};
 use rtdb_trie::{PersistedNode, PersistedTrie};
 
 #[test]
@@ -11,9 +11,9 @@ fn hll_registers_use_big_endian_maxima_and_null_free_cardinality() {
     let merged = left.combined(&right).unwrap();
     assert_eq!(&merged.as_bytes()[..8], &[0, 0, 0, 23, 0, 0, 0, 23]);
     assert!((merged.estimate() - 2.001955671862574).abs() < 1e-12);
-    assert_eq!(hll::combine(left.as_bytes(), right.as_bytes()).unwrap(), hll::combine(right.as_bytes(), left.as_bytes()).unwrap());
+    assert_eq!(rtdb_types::catalog::combine_hll_registers(left.as_bytes(), right.as_bytes()).unwrap(), rtdb_types::catalog::combine_hll_registers(right.as_bytes(), left.as_bytes()).unwrap());
     assert_eq!(merged.combined(&merged).unwrap(), merged);
-    assert!(hll::combine(&[0; 4], &[0; 8]).is_err());
+    assert!(rtdb_types::catalog::combine_hll_registers(&[0; 4], &[0; 8]).is_err());
 }
 
 #[test]

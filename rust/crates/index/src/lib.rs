@@ -28,7 +28,6 @@ pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollectio
 pub use rtdb_types::CatalogCut;
 pub use snapshot::Snapshot;
 pub use trie_catalog::{CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieState};
-pub use rtdb_format::catalog::TableEntry;
 pub use rtdb_format::data::{StoredEvent, StoredOperation};
 mod search_manifest;
 

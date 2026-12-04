@@ -6,6 +6,7 @@ pub mod rtdb_v1;
 mod frame_digest;
 pub use frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 mod id;
+pub mod catalog;
 mod erase_predicate;
 pub use erase_predicate::ErasePredicate;
 mod text_fingerprint;

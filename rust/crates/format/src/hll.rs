@@ -4,6 +4,7 @@ use std::{ops::Range, sync::Arc};
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use arrow_schema::{DataType, Field};
 use rtdb_columnar::ColumnPresence;
+use rtdb_types::catalog::combine_hll_registers;
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, StatsSeed};
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;
@@ -68,22 +69,11 @@ impl Hll {
         estimate
     }
 
-    pub fn combined(&self, other: &Self) -> Result<Self> { Self::from_bytes(combine(&self.bytes, &other.bytes)?) }
+    pub fn combined(&self, other: &Self) -> Result<Self> { Self::from_bytes(combine_hll_registers(&self.bytes, &other.bytes)?) }
 }
 
 impl Default for Hll {
     fn default() -> Self { Self { bytes: vec![0; DEFAULT_REGISTER_COUNT * 4] } }
-}
-
-pub fn combine(left: &[u8], right: &[u8]) -> Result<Vec<u8>> {
-    if left.len() != right.len() || left.len() % 4 != 0 { return Err(invalid("HLL buffers must have the same register count")); }
-    let mut combined = Vec::with_capacity(left.len());
-    for (left, right) in left.chunks_exact(4).zip(right.chunks_exact(4)) {
-        let left = i32::from_be_bytes(left.try_into().map_err(invalid)?);
-        let right = i32::from_be_bytes(right.try_into().map_err(invalid)?);
-        combined.extend_from_slice(&left.max(right).to_be_bytes());
-    }
-    Ok(combined)
 }
 
 pub fn from_column(field: &Field, array: &dyn Array, seed: StatsSeed) -> Result<Vec<u8>> {

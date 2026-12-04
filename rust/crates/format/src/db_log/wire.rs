@@ -452,7 +452,7 @@ impl TryFrom<Record> for super::Record {
                         return Err(invalid("A sketch drop names no table"));
                     }
                     Self::SketchesDropped {
-                        tables: dropped.tables.into_iter().map(|table| super::DroppedSketches { oid: table.oid, through: table.through }).collect(),
+                        tables: dropped.tables.into_iter().map(|table| rtdb_types::catalog::DroppedSketches { oid: table.oid, through: table.through }).collect(),
                     }
                 }
                 Kind::StoreHold(hold) => Self::StoreHold {
