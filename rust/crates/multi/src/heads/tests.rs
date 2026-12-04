@@ -39,10 +39,12 @@ impl Logs for OneLog {
     }
 }
 
-/// The log's reads, counting each batched `heads` call and the databases it names.
+/// The log's reads, counting each batched `heads` call and the databases it names, and, once `unlink` is set, serving
+/// each seal path in reverse, as a keeper serving another history would.
 struct BatchedReads {
     inner: Arc<Log>,
     batches: std::sync::Mutex<Vec<usize>>,
+    unlink: std::sync::atomic::AtomicBool,
 }
 
 impl logkeeper_contract::Reads for BatchedReads {
@@ -74,7 +76,13 @@ impl logkeeper_contract::Reads for BatchedReads {
     fn seals_after<'a>(&'a self, segment: &'a SegmentRef, after: Lsn, max: usize)
         -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<Vec<BatchSeal>>>
     {
-        self.inner.seals_after(segment, after, max)
+        Box::pin(async move {
+            let mut path = self.inner.seals_after(segment, after, max).await?;
+            if self.unlink.load(std::sync::atomic::Ordering::SeqCst) {
+                path.reverse();
+            }
+            Ok(path)
+        })
     }
     fn seal_holding<'a>(&'a self, segment: &'a SegmentRef, at: Lsn) -> logkeeper_contract::BoxFuture<'a, logkeeper_contract::ReadResult<BatchSeal>> {
         self.inner.seal_holding(segment, at)
@@ -122,7 +130,7 @@ impl Fixture {
             cell_id(), pool_id(), LogConfig::new(Q), memory.identities(), Arc::new(NoRoots),
         ).unwrap());
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
-        let reads = Arc::new(BatchedReads { inner: Arc::clone(&log), batches: Default::default() });
+        let reads = Arc::new(BatchedReads { inner: Arc::clone(&log), batches: Default::default(), unlink: Default::default() });
         let logs = Arc::new(OneLog { log: Arc::clone(&log), reads: Arc::clone(&reads), verifier: memory.identities() });
         let heads = NodeHeads::new(registers.clone(), logs, Cell::new("cell"));
         Self { keepers, head_registers, log, reads, registers, heads }
@@ -240,4 +248,24 @@ async fn an_awake_head_this_node_writes_is_sealed_here_with_no_keeper_round() {
     let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head") };
     assert_eq!(decode(head.sealed.as_ref().unwrap(), None).unwrap(), (tip.genesis, tip.seal));
     assert!(keepers.is_empty(), "the local writer's own seal: {keepers:?}");
+}
+
+#[tokio::test]
+async fn a_seal_path_whose_seals_do_not_link_is_refused_as_corrupted() {
+    let fixture = Fixture::new();
+    let awake = fixture.create("awake", 1).await;
+    let cold = fixture.log.head(&address(awake)).await.unwrap().unwrap();
+    let (_, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let writer = writer.expect("a hot seal");
+    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
+    writer.append(Lsn(2), vec![Record::plain(Bytes::from_static(b"two"))]).await.unwrap();
+    let principal = || reader(&["awake"]);
+
+    let linked = fixture.read(principal().await, &[query(awake, Some(0))]).await;
+    let Some(Kind::Awake(head)) = &linked[0].head else { panic!("an awake head: {linked:?}") };
+    assert_eq!(head.path.len(), 2, "two batches since the floor");
+
+    fixture.reads.unlink.store(true, std::sync::atomic::Ordering::SeqCst);
+    let unlinked = fixture.read(principal().await, &[query(awake, Some(0))]).await;
+    assert!(matches!(&unlinked[0].head, Some(Kind::Refusal(_))), "a path that neither links nor re-signs is refused: {unlinked:?}");
 }
