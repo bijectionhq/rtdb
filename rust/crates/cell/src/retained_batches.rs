@@ -9,7 +9,7 @@ use rtdb_fold::store::watch::StoreWatchIndex;
 use rtdb_types::applied_cut::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_fold::persisted::ReadKey;
-use rtdb_cell::read_files::DatabaseFiles;
+use crate::{read_capture, read_files::DatabaseFiles};
 use rtdb_fold::temporal::time_map;
 use rtdb_types::{EntityId, Iid, MemoryBudget, Result, TableRef, Timestamp, Value, kernel::Pos, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
@@ -72,10 +72,9 @@ pub async fn read_applied_batches(
     } else {
         tables.iter().cloned().collect()
     };
-    let scanned = crate::cut::Reads::Tables(tables.clone());
     let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
-    crate::cut::require_erasures_masked(head, from, &scanned).await?;
-    let snapshot = crate::cut::read(head, current, &scanned).await?;
+    read_capture::require_erasures_masked(head, from, tables.iter().cloned()).await?;
+    let snapshot = read_capture::read(head, current, &tables).await?;
     let erased = snapshot.lineage_erasures();
     let mut admission = rtdb_fold::persisted::read_admission(CHANGE_READ_BYTES)?;
     let cancellation = CancellationToken::new();
@@ -215,4 +214,18 @@ fn event_bytes(event: &StoredEvent) -> Result<u64> {
     };
     let key = event.entity_key.as_ref().map_or(0, |key| key.len());
     Ok((document.saturating_add(key) as u64).saturating_add(EVENT_OVERHEAD))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn an_applied_batch_read_stops_at_its_captured_head() {
+    let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| Timestamp(10)));
+    let id = uuid::Uuid::from_u128(1);
+    cell.create(id).await;
+    let database = crate::database_handle::DatabaseHandle::open(cell.writer(id, 1).await);
+    let head = database.current_head().await.unwrap();
+    let after = head.cut().basis.position();
+    let files = database.files();
+    let batches = read_applied_batches(&head, &files, &cell.memory, &BTreeSet::new(), after, u64::MAX).await.unwrap();
+    assert!(batches.is_empty());
 }

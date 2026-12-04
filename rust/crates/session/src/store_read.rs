@@ -17,7 +17,8 @@ use rtdb_types::{Anomaly, Iid, MemoryBudget, Result, TableRef, rtdb_v1::Basis};
 
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 
-use crate::{StoreChangedKeys, StoreChanges, StoreTouches, batch_store_touches, read_applied_batches};
+use crate::{StoreChangedKeys, StoreChanges, StoreTouches};
+use rtdb_cell::retained_batches::{batch_store_touches, read_applied_batches};
 
 /// The bytes one read of the balances may take: one small row per bucket.
 const SIZES_READ_BYTES: u64 = 8 << 20;

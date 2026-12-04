@@ -9,7 +9,7 @@ use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_cell::read_files::DatabaseFiles;
-use crate::feed_batches::{AppliedBatch, read_applied_batches};
+use rtdb_cell::retained_batches::{AppliedBatch, read_applied_batches};
 use crate::StatementRead;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
 use tokio::time::Instant;

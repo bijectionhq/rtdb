@@ -51,8 +51,6 @@ pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, 
 mod view_cache;
 pub use view_cache::FreshViewCoalescer;
 
-mod feed_batches;
-pub use feed_batches::{AppliedBatch, BatchWrite, batch_store_touches, read_applied_batches};
 
 mod feed;
 pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, history_event_time, point_histories};

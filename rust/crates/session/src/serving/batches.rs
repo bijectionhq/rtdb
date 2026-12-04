@@ -10,7 +10,8 @@ use rtdb_types::{EntityId, MemoryBudget, TableRef, Timestamp, Value, kernel::Pos
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ChangeSource, change_page, read_applied_batches};
+    use crate::{ChangeSource, change_page};
+    use rtdb_cell::retained_batches::read_applied_batches;
     use rtdb_store::ObjectStore as _;
 
     /// A head at position 9 whose `docs` table has two flushed files, of the rows batches 1 and 2 wrote and of those
@@ -97,7 +98,6 @@ mod tests {
     #[tokio::test]
     async fn a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker() {
         use crate::ServingScope;
-        use rtdb_fold::persisted::projected;
         use crate::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };

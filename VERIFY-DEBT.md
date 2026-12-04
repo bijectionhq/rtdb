@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): capture retained change batches on the read port` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib retained_batches` and `cargo test --locked -p rtdb-session --lib serving::batches`.
+
 - `refactor(cell): route placed file access through the read capability` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib database_handle`, `cargo test --locked -p rtdb-session --lib serving`, `cargo test --locked -p rtdb-flight-sql --test flight` and `cargo check --locked -p rtdb-e2e --tests`.
 
 - `refactor(adapter): share byte-table and settlement contracts` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-tx --lib adapter_resolve`, `cargo test --locked -p rtdb-session --lib adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop` and `cargo test --locked -p rtdb-adapter-server --lib`.
