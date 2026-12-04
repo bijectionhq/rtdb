@@ -1,0 +1,180 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::RwLock;
+use rtdb_identity::Clock as _;
+use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool, Registers};
+use rtdb_store::directory::registers::member::{MemberKey, MemberRecord, MembershipSnapshot, SnapshotRead, records_format_gate};
+use rtdb_store::directory::registers::ring_position;
+use rtdb_store::directory::store::Tag;
+use rtdb_types::{HostClock, Result};
+use tokio_util::sync::CancellationToken;
+
+use crate::rank::{Candidate, K, order};
+
+pub const POLL_EVERY: Duration = Duration::from_secs(2);
+
+/// The latest published membership versions. A node follows its own pool and a cell edge follows each pool.
+#[derive(Default)]
+pub struct Membership {
+    pools: RwLock<BTreeMap<Pool, Arc<PoolSnapshot>>>,
+}
+
+pub struct PoolSnapshot {
+    pub version: Tag,
+    refresh_by: Millis,
+    nodes: Vec<Candidate>,
+    pub(crate) workers: Vec<(MemberKey, MemberRecord)>,
+}
+
+impl PoolSnapshot {
+    fn new(version: Tag, snapshot: MembershipSnapshot) -> Self {
+        let (nodes, workers): (Vec<_>, Vec<_>) = snapshot.members.into_iter().partition(|(_, record)| record.role.is_node());
+        let mut nodes: Vec<_> = nodes.into_iter().map(|(key, record)| Candidate { key, record }).collect();
+        nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
+        Self { version, refresh_by: snapshot.refresh_by, nodes, workers }
+    }
+
+    pub fn rank(&self, key: &str, now: Millis, format: Option<FormatVersion>) -> Vec<Candidate> {
+        let from = ring_position(key);
+        let start = self.nodes.partition_point(|candidate| candidate.key.ring < from);
+        let candidates = self.nodes[start..].iter().chain(&self.nodes[..start]).take(K).cloned().collect();
+        order(key, candidates, now, format)
+    }
+
+    pub(crate) fn read_format(&self, node: &NodeId, now: Millis) -> Option<FormatVersion> {
+        if self.refresh_by <= now { return None; }
+        let mine = self.nodes.iter().position(|candidate| candidate.key.node == *node && candidate.record.expires_at > now)?;
+        let len = self.nodes.len();
+        let start = (mine + len - K.min(len)) % len;
+        let neighbours = self.nodes[start..].iter().chain(&self.nodes[..start]).take((2 * K).min(len));
+        records_format_gate(neighbours.map(|candidate| &candidate.record).chain(self.workers.iter().map(|(_, record)| record)), now)
+    }
+
+    pub fn ranks_first(&self, node: &NodeId, key: &str, now: Millis) -> bool {
+        self.rank(key, now, None).first().is_some_and(|candidate| candidate.key.node == *node)
+    }
+}
+
+impl Membership {
+    pub fn pool(&self, pool: &Pool) -> Option<Arc<PoolSnapshot>> { self.pools.read().get(pool).cloned() }
+
+    pub async fn refresh(&self, registers: &Registers, pool: &Pool) -> Result<()> {
+        let current = self.pool(pool);
+        let known = current.as_ref().map(|view| &view.version);
+        let observed = registers.members().snapshot(pool, known).await?;
+        let mut pools = self.pools.write();
+        if pools.get(pool).map(|view| &view.version) != known { return Ok(()); }
+        match observed {
+            SnapshotRead::Changed(observed) => {
+                pools.insert(pool.clone(), Arc::new(PoolSnapshot::new(observed.tag, observed.value)));
+            }
+            SnapshotRead::Missing => { pools.remove(pool); }
+            SnapshotRead::Unchanged => {}
+        }
+        Ok(())
+    }
+
+    pub async fn refresh_all(&self, registers: &Registers) -> Result<()> {
+        let pools = registers.members().snapshot_pools().await?;
+        self.pools.write().retain(|pool, _| pools.contains(pool));
+        let mut failure = None;
+        for pool in pools {
+            if let Err(error) = self.refresh(registers, &pool).await { failure.get_or_insert(error); }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+
+    pub async fn run_cell(&self, registers: &Registers, cancellation: CancellationToken) {
+        let mut ticks = tokio::time::interval(POLL_EVERY);
+        loop {
+            tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = ticks.tick() => {}
+            }
+            if let Err(error) = self.refresh_all(registers).await {
+                tracing::warn!(code = %error.code, "Could not refresh pool membership");
+            }
+        }
+    }
+
+    /// The published first candidate refreshes the snapshot. If it stops, any live node can replace the stale
+    /// version, with the CAS deciding which publication wins.
+    pub async fn publish(
+        &self, registers: &Registers, pool: &Pool, node: &NodeId, clock: &dyn HostClock, heartbeat: Duration,
+    ) -> Result<()> {
+        self.refresh(registers, pool).await?;
+        let current = self.pool(pool);
+        let now = clock.unix_millis();
+        if current.as_ref().is_some_and(|view| {
+            view.refresh_by > now && !view.ranks_first(node, pool.as_str(), now)
+        }) { return Ok(()); }
+        let members = registers.members().members(pool).await?.into_iter()
+            .filter(|(_, record)| record.expires_at > now).collect();
+        let refresh_by = now.saturating_add(crate::lifecycle::millis(heartbeat).saturating_mul(2));
+        let snapshot = MembershipSnapshot { refresh_by, members };
+        if let Some(tag) = registers.members().put_snapshot(pool, current.as_ref().map(|view| &view.version), &snapshot).await?.applied() {
+            let mut pools = self.pools.write();
+            if pools.get(pool).map(|view| &view.version) == current.as_ref().map(|view| &view.version) {
+                pools.insert(pool.clone(), Arc::new(PoolSnapshot::new(tag, snapshot)));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_store::directory::FileStore;
+    use rtdb_store::directory::registers::member::MemberRole;
+
+    use super::*;
+
+    #[test]
+    fn workers_hold_the_format_gate_without_taking_ring_slots() {
+        let node = NodeId::new("node");
+        let worker = NodeId::new("worker");
+        let members = [(node.clone(), MemberRole::Node, 3), (worker, MemberRole::Worker, 2)].into_iter().map(|(node, role, reads_up_to)| {
+            let key = MemberKey { ring: ring_position(node.as_str()), node };
+            let record = MemberRecord { role, zone: "a".into(), addr: "localhost:1".into(), key_digest: "aa".into(),
+                peer_cache: None, cache: None, reads_up_to, draining: role == MemberRole::Worker, utilization: 0.0, expires_at: 20 };
+            (key, record)
+        }).collect();
+        let snapshot = PoolSnapshot::new(Tag("snapshot".into()), MembershipSnapshot { refresh_by: 10, members });
+        assert_eq!(snapshot.read_format(&node, 5), Some(2));
+        assert_eq!(snapshot.read_format(&node, 10), None);
+        let candidates = snapshot.rank("database", 5, None);
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].key.node, node);
+    }
+
+    #[tokio::test]
+    async fn membership_keeps_one_version_and_ranks_without_rereading_the_store() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("p");
+        let node = NodeId::new("node");
+        let worker = NodeId::new("worker");
+        let mut members = Vec::new();
+        for (id, role) in [(node.clone(), MemberRole::Node), (worker, MemberRole::Worker)] {
+            let key = MemberKey { ring: ring_position(id.as_str()), node: id };
+            let record = MemberRecord { role, zone: "a".into(), addr: "localhost:1".into(), key_digest: "aa".into(),
+                peer_cache: None, cache: None, reads_up_to: 2, draining: false, utilization: 0.0, expires_at: 20 };
+            members.push((key, record));
+        }
+        let snapshot = MembershipSnapshot { refresh_by: 10, members };
+        let version = registers.members().put_snapshot(&pool, None, &snapshot).await.unwrap().applied().unwrap();
+        let membership = Membership::default();
+        membership.refresh(&registers, &pool).await.unwrap();
+        let first = membership.pool(&pool).unwrap();
+        membership.refresh(&registers, &pool).await.unwrap();
+        assert!(Arc::ptr_eq(&first, &membership.pool(&pool).unwrap()));
+        assert!(first.ranks_first(&node, "unknown database", 5));
+        assert!(first.rank("unknown database", 5, Some(3)).is_empty());
+        assert!(first.rank("unknown database", 20, None).is_empty());
+        registers.members().put_snapshot(&pool, Some(&version), &MembershipSnapshot { refresh_by: 11, members: vec![] }).await.unwrap();
+        assert!(membership.pool(&pool).unwrap().ranks_first(&node, "unknown database", 5));
+        membership.refresh(&registers, &pool).await.unwrap();
+        assert!(membership.pool(&pool).unwrap().rank("unknown database", 5, None).is_empty());
+    }
+}

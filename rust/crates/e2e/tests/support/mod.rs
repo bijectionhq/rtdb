@@ -258,8 +258,8 @@ impl Cell {
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, rtdb_host::process_runtime::process_clock())).await?;
         let node_id = identity.node().to_string();
         let pool = Pool::new(options.pool.as_str());
-        let workers = MemberWorkers::new(self.registers.clone(), pool.clone(), rtdb_host::process_runtime::process_clock());
-        let gate = PoolFormatGate::new(self.registers.clone(), pool.clone(), rtdb_store::directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
+        let workers = MemberWorkers::new(Arc::default(), pool.clone(), rtdb_host::process_runtime::process_clock());
+        let gate = PoolFormatGate::new(pool.clone(), rtdb_store::directory::NodeId::new(node_id.clone()), Arc::clone(&workers));
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
             .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))

@@ -87,9 +87,8 @@ impl Ingress {
             .ok_or_else(|| Anomaly::incorrect("rtdb.multi/sni", "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::overloaded_with(OverloadCause::Connections, "This pool has reached its connection limit"))?;
-        let candidates = self.edge.pool_candidates(&pool).await?;
+        let candidates = self.edge.pool_candidates(&pool);
         let Some((mut node, first)) = self.offer(&candidates, &hello).await else {
-            self.edge.forget_pool(&pool);
             return Err(Anomaly::new(AnomalyCategory::Unavailable, NO_NODE, format!("No node serves pool {pool} now")));
         };
         client.write_all(&first).await.map_err(io)?;

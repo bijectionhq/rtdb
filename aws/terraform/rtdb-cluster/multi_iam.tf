@@ -243,7 +243,7 @@ locals {
       { Sid = "LineageKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.multi_domain_keys, Condition = local.multi_key_context },
     ], local.multi_data_sse)
 
-    # Ingress: no domain storage, no keys and no certificate. It reads routes, names and members
+    # Ingress: no domain storage, no keys and no certificate. It reads only membership snapshots
     # (multi_registers.tf) and nothing else.
     ingress = []
 

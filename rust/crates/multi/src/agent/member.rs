@@ -12,6 +12,12 @@ use tokio_util::sync::CancellationToken;
 use super::Agent;
 
 impl Agent {
+    pub(super) async fn refresh_membership(&self) -> rtdb_types::Result<()> {
+        let heartbeat = (self.options.member_ttl / 3).max(Duration::from_millis(100));
+        self.membership.publish(&self.registers, &self.pool, &self.member, self.clock, heartbeat).await
+    }
+
+
     /// Writes the member record and refreshes its `expires_at` every third of the TTL. A failed write only lets the
     /// record expire sooner; it never stops serving (R4).
     /// The node first binds its pool to the storage domain it serves, and advertises only once it has: a node whose
@@ -34,8 +40,15 @@ impl Agent {
                     Err(error) => tracing::warn!(code = %error.code, "Could not bind the pool to its storage domain"),
                 }
             }
-            if bound && let Err(error) = self.registers.members().advertise_member(&self.pool, &self.member, &self.member_record()).await {
-                tracing::warn!(code = %error.code, "Could not refresh the member record");
+            if bound {
+                match self.registers.members().advertise_member(&self.pool, &self.member, &self.member_record()).await {
+                    Ok(_) => {
+                        if let Err(error) = self.refresh_membership().await {
+                            tracing::warn!(code = %error.code, "Could not refresh pool membership");
+                        }
+                    }
+                    Err(error) => tracing::warn!(code = %error.code, "Could not refresh the member record"),
+                }
             }
             tokio::select! {
                 _ = cancellation.cancelled() => return,

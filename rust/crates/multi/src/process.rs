@@ -178,6 +178,10 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
     let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
+    let membership = Arc::new(rtdb_cell::membership::Membership::default());
+    settings.configuration = settings.configuration.with_adapter_handoff(Arc::new(crate::handoff::HandToSuccessor::new(
+        &settings.identity, Arc::clone(&membership), settings.runtime_clock,
+    )?));
     let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), agent: Default::default() });
     let placed = PlacedOptions { adapter_ingress: Some(adapter.clone()), ..Default::default() };
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
@@ -192,7 +196,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         settings.heads.attach_pool_watch(pool.clone(), settings.runtime_clock);
         Ok::<_, Anomaly>(rtdb_cell::databases::writer_databases(
             storage, &settings.identity, &settings.registers, &pool,
-            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log,
+            timer_sink as Arc<dyn rtdb_store::directory::obligations::ObligationSink>, settings.logs.parent_roots(), own_log, membership,
         ))
     }.await;
     let databases = match opened {
@@ -280,16 +284,23 @@ pub struct IngressSettings {
 
 /// Runs the edge until cancelled. It holds no certificate: it never terminates TLS or dials a peer.
 pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationToken) -> Result<()> {
-    let edge = Edge::new(settings.registers, settings.cell, settings.options.route_ttl, None, settings.clock);
+    let edge = Edge::new(settings.registers.clone(), settings.cell, settings.options.route_ttl, None, settings.clock);
+    let membership = Arc::clone(edge.membership());
     let ingress = Ingress::new(edge, settings.options)?;
     let mut served = JoinSet::new();
     for listener in settings.listeners {
         served.spawn(rtdb_edge::ingress::serve(listener, Arc::clone(&ingress), cancellation.clone()));
     }
+    let refresh = cancellation.child_token();
+    let membership_task = tokio::spawn(async move {
+        membership.run_cell(&settings.registers, refresh).await;
+    });
     let mut failure = None;
     while let Some(result) = served.join_next().await {
         if let Ok(Err(error)) = result { failure.get_or_insert(error); }
     }
+    membership_task.abort();
+    let _ = membership_task.await;
     failure.map_or(Ok(()), Err)
 }
 

@@ -122,8 +122,6 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
         Some(relay) => configuration.with_adapter_lifecycle(Arc::new(relay.clone())),
         None => configuration,
     };
-    // An adapter handoff on this node asks the database's rank successor to seal over it.
-    let configuration = configuration.with_adapter_handoff(Arc::new(crate::handoff::HandToSuccessor::new(&identity, registers.clone(), runtime_clock)?));
     let heads = crate::heads::NodeHeads::new(
         registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     );

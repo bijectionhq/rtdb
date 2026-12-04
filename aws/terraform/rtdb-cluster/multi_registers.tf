@@ -4,7 +4,8 @@
 #   head/<pool>/<hh>/<db>           Hot | Cold | End and writer epoch  that pool's nodes; create-only or if-match
 #   headfeed/<pool>/<range>/<seq>     evidence of a head transition      that pool's nodes; create-only, then delete
 #   headfeed-state/<pool>/<range>     tail and unfinished head CAS       that pool's nodes; create-only or if-match
-#   name/<pool>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
+#   name/<pool>/v2/<hh>/<name>              Bound | Dropped | Moved             that pool's nodes; create-only or if-match
+#   membership/<pool>/snapshot     versioned pool membership          that pool's nodes; create-only or if-match
 #   member/<pool>/<ring>/<node>     self-written hints (T9: inert)      that pool's nodes and workers; create or if-match
 #   alias/<pool>/{writer,node}/<id> a node's pointer to its member key  that pool's nodes; create or if-match
 #   domain/<pool>/domain            the storage domain the pool serves  that pool's nodes; create-only; the `control`
@@ -18,7 +19,7 @@
 #   source-watch/<pool>/...       source streams, offsets and waits   that pool's nodes; CAS, then delete waits
 #   due/<pool>/migration/...       completed timer format import       that pool's nodes; create-only
 #   dropped/<pool>/<db>             first Drop receipt             that pool's nodes; create-only, then delete
-#   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
+#   route/<cell>/v2/<hh>/<name>             name → pool                         the `control` role only; create-only or if-match
 #   named/<cell>/<db>               birth name, tenant grants and loss         the `control` role only; create-only or if-match
 #   retry/<cell>/<hh>/<p>/<key>     lifecycle retry decision or fork expiry          the `control` role only; create, if-match, delete
 #   due/<cell>/retry/<hh>/...       retry-key expiry timers             the `control` role only; create-only, then delete
@@ -34,9 +35,8 @@
 # An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches the sharded `head/<pool>/<hh>/<db>` (r4 Q8).
 # Readers (r4 §5.2): nodes read every pool's heads and names, plus the cell's named records, for authorized adapter lookups.
 # Nodes read their own pool's members, aliases, timers and domain, the cell's routes and keeper hints.
-# The control role reads every pool's members, aliases and domain. Workers read their pool's members
-# (job dispatch and the zone peer cache run over them). Ingress, the edge, reads routes and every pool's names and
-# members (`SNI → route → pool → rank(db, members)`) and writes nothing.
+# The control role reads every pool's membership, aliases and domain. Workers read their pool's members.
+# Ingress maps pool SNI to a node using the pool's published membership snapshot.
 #
 # Which bucket: a separate registers bucket, not prefixes in the domain data bucket. Three reasons.
 #   1. The data bucket holds immutable objects (L3), the registers bucket mutable ones. Only here can the bucket
@@ -69,9 +69,9 @@
 locals {
   multi_pools          = local.multi_services ? keys(local.multi_config.pools) : []
   multi_registers_arn  = one(aws_s3_bucket.multi_registers[*].arn)
-  multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/" : null
+  multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/v2/" : null
   multi_keeper_prefix  = local.multi_services ? "hint/${local.multi_config.cell}/" : null
-  multi_pool_registers = ["head", "name", "member", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"]
+  multi_pool_registers = ["head", "member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"]
 
   multi_node_cas_prefixes = local.multi_services ? [
     "parked-seal/${local.multi_config.cell}/",
@@ -89,14 +89,14 @@ locals {
   multi_register_grants = { for key, unit in local.multi_units : key => (
     unit.role == "node" ? {
       read = concat(
-        flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/", "due/${pool}/by-db/"]]),
-        [for kind in ["member", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"] : "${kind}/${unit.pool}/"],
+        flatten([for pool in local.multi_pools : ["head/${pool}/", "name/${pool}/v2/", "due/${pool}/by-db/"]]),
+        [for kind in ["member", "membership", "alias", "due", "domain", "dropped", "source-watch", "deadline", "headfeed", "headfeed-state"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix, local.multi_control_named_prefix],
         local.multi_node_cas_prefixes,
         local.multi_node_create_only_prefixes,
       )
-      create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
-      swap   = concat([for kind in ["head", "name", "member", "alias", "headfeed-state"] : "${kind}/${unit.pool}/"], ["due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
+      create = concat([for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/"], local.multi_node_cas_prefixes, local.multi_node_create_only_prefixes)
+      swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state"] : "${kind}/${unit.pool}/"], ["name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
       delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/"]
       } : unit.role == "worker" ? {
       read   = ["member/${unit.pool}/"]
@@ -104,7 +104,7 @@ locals {
       swap   = ["member/${unit.pool}/"]
       delete = ["member/${unit.pool}/"]
       } : {
-      read   = concat([local.multi_route_prefix], [for pool in local.multi_pools : "name/${pool}/"], [for pool in local.multi_pools : "member/${pool}/"], [for pool in local.multi_pools : "alias/${pool}/"])
+      read   = [for pool in local.multi_pools : "membership/${pool}/"]
       create = []
       swap   = []
       delete = []
@@ -120,7 +120,7 @@ locals {
     read = concat(
       [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix],
       local.multi_services ? ["quarantine/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : [],
-      flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
+      flatten([for pool in local.multi_pools : [for kind in ["membership", "member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
     )
     create = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
     swap   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix]
@@ -190,7 +190,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "name", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "headfeed", "headfeed-state", "name", "membership", "alias", "route", "due", "source-watch", "deadline", "deadline-receipt", "named", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]
@@ -225,7 +225,10 @@ locals {
         Effect    = "Allow"
         Action    = "s3:ListBucket"
         Resource  = local.multi_registers_arn
-        Condition = { StringLike = { "s3:prefix" = [for prefix in grants.read : "${prefix}*"] } }
+        Condition = { StringLike = { "s3:prefix" = concat(
+          [for prefix in grants.read : "${prefix}*"],
+          key == "control" || key == "ingress" ? ["membership/"] : [],
+        ) } }
       },
       {
         Sid      = "RegistersRead"

@@ -591,6 +591,7 @@ The register of formats:
 | 120 | Cold root format 10 retains the selected prefix or range. The child's first committed batch carries that filter in `Forked` at log tag 42, and the adapter's `Forked` receipt carries the same selection on replay. The reader refuses log tag 25, cold root format 9 and format 119 stores. |
 | 121 | Named deadline slots and retry receipts use versioned registers, and the head-change feed carries versioned Due entries. Timer index keys can carry a generation suffix. Readers refuse unknown deadline record and event formats. |
 | 122 | Birth registers use format 3 with immutable feed keys. Logkeeper format 16 binds the key in every head, segment genesis and checkpoint header. Ordered pool feed state uses format 2, and the adapter accepts range cursors. Readers refuse older birth, genesis and feed encodings. |
+| 123 | Name and route registers use format 2 under versioned, SHA-256-sharded keys. Membership snapshots have conditional version reads. Readers refuse old route and name envelopes. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

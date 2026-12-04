@@ -725,6 +725,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     control.route_new("n", &p, Tier::Standard).await.expect("route");
     let db = created(&x, "n").await;
     let edge = Edge::new(registers.clone(), Cell::new("c"), Duration::from_secs(60), None, &crate::TestHostClock);
+    edge.membership().publish(&registers, &p, &rtdb_store::directory::NodeId::new("x"), &crate::TestHostClock, Duration::from_secs(10)).await.unwrap();
     // The edge caches a ring in which only x exists.
     let resolved = edge.resolve("n").await.expect("resolve");
     assert_eq!(resolved.candidates.iter().map(|candidate| candidate.key.node.as_str()).collect::<Vec<_>>(), vec!["x"]);
@@ -737,7 +738,7 @@ async fn a_request_sent_by_a_stale_ring_is_redirected_to_the_writer() {
     let EdgeNext::To(writer) = edge.follow("n", &p, db, &answer).await.expect("follow") else { panic!("no redirect") };
     assert_eq!(writer.key.node.as_str(), "y");
     assert_eq!(writer.record.addr, "y:7000");
-    assert_eq!(edge.ring(&p, db).await.expect("ring")[0].key.node.as_str(), "y", "the cache now leads with the writer");
+    assert_eq!(edge.ring(&p, db)[0].key.node.as_str(), "y", "the cache now leads with the writer");
     assert!(x.lifecycle.writing().is_empty());
 }
 

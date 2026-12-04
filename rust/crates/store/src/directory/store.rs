@@ -50,6 +50,12 @@ impl Put {
     }
 }
 
+pub enum ReadVersion {
+    Missing,
+    Unchanged,
+    Changed(Vec<u8>, Tag),
+}
+
 /// One object store's conditional writes and listing. Keys are `/`-separated, each component non-empty and made of
 /// `[A-Za-z0-9._-]` ([`check_key`]).
 ///
@@ -59,6 +65,15 @@ impl Put {
 pub trait ConditionalStore: Send + Sync {
     /// The object at `key` and its tag. A strongly consistent read.
     async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, Tag)>>;
+    /// Reads the body only when the observed version differs from `known`.
+    async fn get_version(&self, key: &str, known: Option<&Tag>) -> Result<ReadVersion> {
+        Ok(match self.get(key).await? {
+            None => ReadVersion::Missing,
+            Some((_, tag)) if known == Some(&tag) => ReadVersion::Unchanged,
+            Some((bytes, tag)) => ReadVersion::Changed(bytes, tag),
+        })
+    }
+
     /// Writes `bytes` at `key` if `expect` holds.
     async fn put(&self, key: &str, bytes: Vec<u8>, expect: Expect) -> Result<Put>;
     /// Deletes `key`, unconditionally. Only a key's own writer deletes it: a member its own item, a timer runner a

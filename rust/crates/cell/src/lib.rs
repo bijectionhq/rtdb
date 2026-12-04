@@ -61,6 +61,7 @@ mod local_catalog;
 pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, OpenDatabases, PlacementAt, PlacementToken, Reopen};
 pub mod peer;
 pub mod rank;
+pub mod membership;
 pub mod seam;
 pub mod timers;
 mod view_cache;

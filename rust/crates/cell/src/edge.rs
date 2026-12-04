@@ -8,7 +8,7 @@
 //! Only the control plane writes `route/` ([`Control`]), the name's [`Tier`] included; ingress holds read grants on
 //! `route/`, `name/` and `member/` only.
 
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use parking_lot::Mutex;
 use rtdb_store::directory::{Cell, Db, FormatVersion, Millis, Pool, Put, Registers, Tagged};
@@ -20,7 +20,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, lru::Lru};
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, millis};
-use super::rank::{self, Candidate, K};
+use super::membership::Membership;
+use super::rank::{Candidate, K};
+use rtdb_store::directory::store::Tag;
 use super::seam::Fut;
 
 /// A name as the edge resolved it: its pool, its database, and the members to try, best first.
@@ -43,7 +45,6 @@ pub enum Next {
 }
 
 const ROUTE_CACHE_ENTRIES: usize = 4_096;
-const POOL_RING_CACHE_ENTRIES: usize = 256;
 
 struct Cached<T> {
     value: T,
@@ -59,16 +60,22 @@ pub struct Edge {
     format: Option<FormatVersion>,
     routes: Mutex<Lru<String, Cached<Pool>>>,
     rings: Mutex<Rings>,
-    pool_rings: Mutex<Lru<Pool, Cached<Vec<Candidate>>>>,
+    membership: Arc<Membership>,
 }
 
 /// Each database's ring of candidate writers, as last read.
-type Rings = Lru<(Pool, Db), Cached<Vec<Candidate>>>;
+type Rings = Lru<(Pool, Db), Cached<Ring>>;
+
+#[derive(Clone)]
+struct Ring {
+    version: Tag,
+    candidates: Vec<Candidate>,
+}
 
 impl Edge {
     pub fn new(registers: Registers, cell: Cell, ttl: Duration, format: Option<FormatVersion>, clock: &'static dyn rtdb_types::HostClock) -> Self {
         Self { registers, cell, ttl, format, clock, routes: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
-            rings: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)), pool_rings: Mutex::new(Lru::new(POOL_RING_CACHE_ENTRIES)) }
+            rings: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)), membership: Arc::default() }
     }
 
     fn fresh<T: Clone>(&self, cached: Option<&mut Cached<T>>, now: Millis) -> Option<T> {
@@ -92,7 +99,7 @@ impl Edge {
             let pool = self.route(name).await?;
             match self.registers.names().name(&pool, name).await?.map(|observed| observed.value) {
                 Some(NameRecord::Bound { db, .. }) => {
-                    let candidates = self.ring(&pool, db).await?;
+                    let candidates = self.ring(&pool, db);
                     return Ok(Resolved { pool, db, candidates });
                 }
                 Some(NameRecord::Moved { .. }) => self.forget(name),
@@ -102,35 +109,34 @@ impl Edge {
         Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} does not exist")))
     }
 
-    /// The ranked members for `db` in `pool`, cached: a stale ring sends a request to a node that redirects it.
-    pub async fn ring(&self, pool: &Pool, db: Db) -> Result<Vec<Candidate>> {
+    pub fn membership(&self) -> &Arc<Membership> { &self.membership }
+
+    pub async fn refresh_membership(&self) -> Result<()> { self.membership.refresh_all(&self.registers).await }
+
+    /// The ranked members for `db` in the current membership version.
+    pub fn ring(&self, pool: &Pool, db: Db) -> Vec<Candidate> {
+        let Some(snapshot) = self.membership.pool(pool) else { return Vec::new(); };
         let now = self.clock.unix_millis();
-        if let Some(ring) = self.fresh(self.rings.lock().get_mut(&(pool.clone(), db)), now) { return Ok(ring); }
-        let ranked = rank::rank(&self.registers, pool, &db.to_string(), K, now, self.format).await?;
-        self.rings.lock().insert((pool.clone(), db), Cached { value: ranked.clone(), at: now }, 1);
-        Ok(ranked)
+        let key = (pool.clone(), db);
+        let cached = self.fresh(self.rings.lock().get_mut(&key), now);
+        if let Some(ring) = cached.filter(|ring| ring.version == snapshot.version) {
+            return ring.candidates.into_iter().filter(|candidate| candidate.record.is_candidate(now, self.format)).collect();
+        }
+        let candidates = snapshot.rank(&db.to_string(), now, self.format);
+        if !candidates.is_empty() {
+            let ring = Ring { version: snapshot.version.clone(), candidates: candidates.clone() };
+            self.rings.lock().insert(key, Cached { value: ring, at: now }, 1);
+        }
+        candidates
     }
 
     pub fn forget(&self, name: &str) { self.routes.lock().remove(name); }
 
-    pub async fn pool_candidates(&self, name: &str) -> Result<Vec<String>> {
-        let pool = Pool::new(name);
-        let now = self.clock.unix_millis();
-        let cached = self.fresh(self.pool_rings.lock().get_mut(&pool), now);
-        let ranked = match cached {
-            Some(ranked) => ranked,
-            None => {
-                let ranked = rank::rank(&self.registers, &pool, name, K, now, self.format).await?;
-                if !ranked.is_empty() {
-                    self.pool_rings.lock().insert(pool, Cached { value: ranked.clone(), at: now }, 1);
-                }
-                ranked
-            }
-        };
-        Ok(ranked.into_iter().map(|candidate| candidate.record.addr).collect())
+    pub fn pool_candidates(&self, name: &str) -> Vec<String> {
+        self.membership.pool(&Pool::new(name)).into_iter()
+            .flat_map(|snapshot| snapshot.rank(name, self.clock.unix_millis(), self.format))
+            .map(|candidate| candidate.record.addr).collect()
     }
-
-    pub fn forget_pool(&self, name: &str) { self.pool_rings.lock().remove(&Pool::new(name)); }
 
     /// The member whose writer key is `writer`, through its writer alias: two reads, never a listing of the pool.
     pub async fn writer(&self, pool: &Pool, writer: KeyDigest) -> Result<Option<Candidate>> {
@@ -145,8 +151,9 @@ impl Edge {
                     // Put the writer first in the cached ring, so the next request goes straight there.
                     let mut rings = self.rings.lock();
                     if let Some(ring) = rings.get_mut(&(pool.clone(), db)) {
-                        ring.value.retain(|other| other.key != candidate.key);
-                        ring.value.insert(0, candidate.clone());
+                        ring.value.candidates.retain(|other| other.key != candidate.key);
+                        ring.value.candidates.insert(0, candidate.clone());
+                        ring.value.candidates.truncate(K);
                     }
                     Ok(Next::To(candidate))
                 }

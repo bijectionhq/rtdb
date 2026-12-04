@@ -13,7 +13,7 @@ use rtdb_writer::parent_roots::ParentRoots;
 use rtdb_writer::{DomainStorage, MultiDatabase};
 use rtdb_store::directory::{Domain, Pool, Registers};
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::registers::member::{MemberKey, MemberRecord, MemberRole};
+use crate::membership::Membership;
 use rtdb_identity::{NodeIdentity, admit_pool};
 use rtdb_types::Result;
 use tokio::net::TcpListener;
@@ -63,12 +63,13 @@ pub fn writer_databases(
     obligation_sink: Arc<dyn rtdb_store::directory::obligations::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: rtdb_log::PoolLog,
+    membership: Arc<Membership>,
 ) -> Arc<dyn WriterDatabases> {
     // A witness round names no database: the pool's clock, scope and verifier are all it reads.
     let witnesses = Arc::new(rtdb_log::KeeperWitness::new(&own_log.database(uuid::Uuid::nil())));
     let node = rtdb_store::directory::NodeId::new(identity.node().to_string());
-    let workers = MemberWorkers::new(registers.clone(), pool.clone(), storage.options().runtime_clock);
-    let gate = crate::format_gate::PoolFormatGate::new(registers.clone(), pool.clone(), node, Arc::clone(&workers));
+    let workers = MemberWorkers::new(membership, pool.clone(), storage.options().runtime_clock);
+    let gate = crate::format_gate::PoolFormatGate::new(pool.clone(), node, Arc::clone(&workers));
     let storage = storage
         .with_obligation_sink(obligation_sink)
         .with_masking_marks(registers.clone())
@@ -139,52 +140,27 @@ impl JobService for Jobs {
 }
 
 /// How long a node reuses its pool's worker list before listing `member/` again.
-const WORKERS_FRESH: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// The pool's workers as `member/<pool>/` holds them, read for `rtdb_writer::JobDispatcher` and for the format gate
-/// (`format_gate::PoolFormatGate`), cached for `WORKERS_FRESH`. Member keys do not name a role, so it is the one reader
-/// of the whole pool, and the node's job dispatch and format gate share it. A worker belongs to one pool and serves
-/// that pool's storage domain, so the domain a dispatch names is the pool's. The list is a hint: two writers may route
-/// one job differently, which is safe because a worker's output takes effect only through the writer's own `Publish`.
+/// The pool's workers in its published membership version.
 pub struct MemberWorkers {
     pub(crate) clock: &'static dyn rtdb_types::HostClock,
-    registers: Registers,
+    membership: Arc<Membership>,
     pool: Pool,
-    /// Every worker record of the pool, draining or expired included, and when they were read.
-    cache: parking_lot::Mutex<Option<WorkersRead>>,
 }
 
-/// The pool's worker records and when they were read.
-type WorkersRead = (std::time::Instant, Vec<(MemberKey, MemberRecord)>);
-
 impl MemberWorkers {
-    pub fn new(registers: Registers, pool: Pool, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
-        Arc::new(Self { registers, pool, clock, cache: parking_lot::Mutex::default() })
+    pub fn new(membership: Arc<Membership>, pool: Pool, clock: &'static dyn rtdb_types::HostClock) -> Arc<Self> {
+        Arc::new(Self { membership, pool, clock })
     }
 
-    /// Every worker record of the pool, as the last listing within `WORKERS_FRESH` found them.
-    pub async fn records(&self) -> Result<Vec<(MemberKey, MemberRecord)>> {
-        if let Some((at, workers)) = self.cache.lock().as_ref()
-            && self.clock.runtime_now().saturating_duration_since(*at) < WORKERS_FRESH
-        {
-            return Ok(workers.clone());
-        }
-        let workers: Vec<_> = self.registers.members().members(&self.pool).await?
-            .into_iter()
-            .filter(|(_, record)| record.role == MemberRole::Worker)
-            .collect();
-        *self.cache.lock() = Some((self.clock.runtime_now(), workers.clone()));
-        Ok(workers)
-    }
+    pub fn membership(&self) -> &Arc<Membership> { &self.membership }
 }
 
 #[async_trait::async_trait]
 impl rtdb_writer::WorkerDirectory for MemberWorkers {
-    /// The workers serving and unexpired by this node's clock.
     async fn workers(&self, _domain: &rtdb_writer::DomainId) -> Result<Vec<(rtdb_identity::NodeId, std::net::SocketAddr)>> {
         let now = self.clock.unix_millis();
-        Ok(self.records().await?
-            .into_iter()
+        let Some(snapshot) = self.membership.pool(&self.pool) else { return Ok(Vec::new()); };
+        Ok(snapshot.workers.iter()
             .filter(|(_, record)| record.is_worker(now))
             .filter_map(|(key, record)| {
                 let node = uuid::Uuid::parse_str(key.node.as_str()).ok().map(rtdb_identity::NodeId)?;

@@ -30,12 +30,16 @@ impl Cluster {
             role: MemberRole::Node, zone: "a".into(), addr: "127.0.0.1:7000".into(), key_digest: "00".into(), peer_cache: None, cache: None,
             reads_up_to: 1, draining: false, utilization: 0.0, expires_at: SystemClock.unix_millis() + 600_000,
         };
-        self.registers.members().advertise_member(&pool, &NodeId::new(&node), &record).await.unwrap();
+        let key = self.registers.members().advertise_member(&pool, &NodeId::new(&node), &record).await.unwrap();
+        self.registers.members().put_snapshot(&pool, None, &rtdb_store::directory::registers::member::MembershipSnapshot {
+            refresh_by: record.expires_at, members: vec![(key, record)],
+        }).await.unwrap();
     }
 
-    fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
+    async fn ingress(&self, node_client_port: u16) -> Arc<Ingress> {
         let options = IngressOptions { k: 1, route_ttl: Duration::from_secs(600), node_within: Duration::from_secs(5), node_client_port, ..Default::default() };
         let routes = Edge::new(self.registers.clone(), self.cell.clone(), options.route_ttl, None, &TestHostClock);
+        routes.refresh_membership().await.unwrap();
         Ingress::new(routes, options).unwrap()
     }
 }
@@ -64,7 +68,7 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
     let connector = TlsConnector::from(Arc::new(tls_client));
 
     let node = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let ingress = cluster.ingress(node.local_addr().unwrap().port());
+    let ingress = cluster.ingress(node.local_addr().unwrap().port()).await;
     let node = tokio::spawn(async move {
         let (tcp, _) = node.accept().await.unwrap();
         let mut connection = TlsAcceptor::from(Arc::new(tls)).accept(tcp).await.unwrap();
@@ -100,7 +104,7 @@ async fn the_edge_splices_end_to_end_tls_and_refuses_a_database_hostname() {
 #[tokio::test]
 async fn a_client_that_opens_with_ssl_request_is_closed_unrouted() {
     let cluster = Cluster::new().await;
-    let ingress = cluster.ingress(NODE_CLIENT_PORT);
+    let ingress = cluster.ingress(NODE_CLIENT_PORT).await;
     let edge = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let edge_address = edge.local_addr().unwrap();
     let cancellation = CancellationToken::new();

@@ -1,15 +1,13 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use rtdb_identity::Clock as _;
-use rtdb_identity::Clock as _;
-use rtdb_identity::Clock as _;
 use rtdb_store::directory::{Cell, Db, Pool, Registers, registers::{member::MemberKey, due::{DueKind, DueMarker}}};
 use rtdb_tx::external_source::{SourceFactories, SourceWatch, unknown_source_kind};
 use rtdb_types::{Anomaly, HostClock, Result, source::{SourceBinding, SourceCursor}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::rank::{K, Neighbourhood};
+use crate::membership::Membership;
 
 const SAMPLE_EVERY: Duration = Duration::from_secs(5);
 const WAKE_BATCH: usize = 64;
@@ -35,15 +33,15 @@ fn hex_digest(bytes: &[u8]) -> String { bytes.iter().take(20).map(|byte| format!
 
 pub async fn run(
     registers: Registers, cell: Cell, pool: Pool, member: MemberKey, kinds: SourceFactories, clock: &dyn HostClock,
-    cancellation: CancellationToken,
+    membership: &Membership, cancellation: CancellationToken,
 ) {
     let mut owned = BTreeMap::<String, tokio_util::sync::DropGuard>::new();
     loop {
         let ownership = async {
-            let around = Neighbourhood::of(&registers, &pool, &member, K).await?;
+            let Some(snapshot) = membership.pool(&pool) else { return Ok(std::collections::BTreeSet::new()); };
             let streams = registers.source_watches().streams(&pool).await?;
             Ok::<_, Anomaly>(streams.into_iter().filter(|stream| {
-                around.ranks_first(&member, &format!("source-watch/{pool}/{stream}"), K, clock.unix_millis())
+                snapshot.ranks_first(&member.node, &format!("source-watch/{pool}/{stream}"), clock.unix_millis())
             }).collect::<std::collections::BTreeSet<_>>())
         };
         let visible = tokio::select! {

@@ -17,7 +17,7 @@
 //! fold then says it owes nothing.
 //!
 //! **The runner.** Each pool node runs [`Runner::pass`]: for each of the 256 hashed prefixes it is `rank(hh)[0]` of,
-//! decided from its own ring neighbourhood ([`Neighbourhood`]), it lists the markers due and fires each one by re-reading the head and sending the act into the pool
+//! decided from its published membership snapshot, it lists the markers due and fires each one by re-reading the head and sending the act into the pool
 //! ([`Requests`]). A marker is deleted only after its act ran, or its subject showed nothing is owed.
 
 use std::sync::Arc;
@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, checked, millis};
-use super::rank::{K, Neighbourhood};
+use super::membership::Membership;
 use super::seam::{Fut, Owed};
 use rtdb_identity::Clock as _;
 
@@ -226,9 +226,9 @@ pub struct Runner {
 
 impl Runner {
     /// Runs passes every `every` until cancelled.
-    pub async fn run(self: Arc<Self>, every: Duration, clock: &dyn rtdb_types::HostClock, cancellation: CancellationToken) {
+    pub async fn run(self: Arc<Self>, every: Duration, clock: &dyn rtdb_types::HostClock, membership: &Membership, cancellation: CancellationToken) {
         loop {
-            if let Err(error) = self.pass(clock.unix_millis()).await {
+            if let Err(error) = self.pass(membership, clock.unix_millis()).await {
                 tracing::warn!(target: "rtdb_multi::timers", code = %error.code, "A timer pass failed; the next pass retries");
             }
             tokio::select! {
@@ -238,15 +238,15 @@ impl Runner {
         }
     }
 
-    pub async fn pass(&self, now: Millis) -> Result<usize> {
-        let around = Neighbourhood::of(&self.registers, &self.pool, &self.me, K).await?;
+    pub async fn pass(&self, membership: &Membership, now: Millis) -> Result<usize> {
+        let Some(snapshot) = membership.pool(&self.pool) else { return Ok(0); };
         let timers = self.registers.timers();
         if !timers.migration_complete(&self.pool).await? {
-            if !around.ranks_first(&self.me, &format!("due/{}/migration", self.pool), K, now) { return Ok(0); }
+            if !snapshot.ranks_first(&self.me.node, &format!("due/{}/migration", self.pool), now) { return Ok(0); }
             timers.migrate(&self.pool).await?;
         }
         let owned: Vec<_> = timers.shards(&self.pool).await?.into_iter()
-            .filter(|(shard, _)| around.ranks_first(&self.me, &format!("due/{}/queue/{}", self.pool, shard.as_str()), K, now))
+            .filter(|(shard, _)| snapshot.ranks_first(&self.me.node, &format!("due/{}/queue/{}", self.pool, shard.as_str()), now))
             .collect();
         let (a, b, c, d) = tokio::join!(
             self.shard_lane(&owned, 0, now), self.shard_lane(&owned, 1, now),

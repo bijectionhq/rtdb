@@ -248,3 +248,15 @@ The local attachment catalog updates one name per attach or detach in a persiste
 Readers keep the membership version they captured, and versions share unchanged branches.
 A placement allocates its writer queues and starts its worker when the first ordered write is submitted.
 Head confirmation and Store read leases operate under the database lock until the worker is running.
+
+## Pool routing
+
+Ingress ranks TLS targets by pool SNI using its published membership snapshots.
+Each edge keeps one version per pool, and each node shares its pool's single version across routing, timer ownership, worker dispatch and the format gate.
+An elected pool node publishes by CAS on its heartbeat, with takeover available when publication is overdue.
+Readers poll the register by tag, and database operations rank candidates in memory.
+Redirects can resolve a writer through its exact member alias while a new version is being published.
+
+Name and route keys use `name/<pool>/v2/<hh>/<name>` and `route/<cell>/v2/<hh>/<name>`, with the first SHA-256 byte of the name as `hh`.
+A name page resumes in hashed-key order from the last name's exact key.
+The cutover requires old rows to be rewritten with the new key and envelope before an existing cell starts serving under the new format.

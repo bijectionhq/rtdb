@@ -12,7 +12,7 @@ use aws_sdk_s3::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_s3::primitives::ByteStream;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result};
 
-use crate::directory::store::{ConditionalStore, Expect, Put, Tag, check_key};
+use crate::directory::store::{ConditionalStore, Expect, Put, ReadVersion, Tag, check_key};
 
 pub struct S3Store {
     client: Client,
@@ -51,10 +51,21 @@ fn failed<E: ProvideErrorMetadata + std::fmt::Debug>(what: &str, error: SdkError
 #[async_trait]
 impl ConditionalStore for S3Store {
     async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, Tag)>> {
+        Ok(match self.get_version(key, None).await? {
+            ReadVersion::Missing => None,
+            ReadVersion::Changed(bytes, tag) => Some((bytes, tag)),
+            ReadVersion::Unchanged => unreachable!("an unconditional read cannot be unchanged"),
+        })
+    }
+
+    async fn get_version(&self, key: &str, known: Option<&Tag>) -> Result<ReadVersion> {
         check_key(key)?;
-        let reply = match self.client.get_object().bucket(&self.bucket).key(self.path(key)).send().await {
+        let mut request = self.client.get_object().bucket(&self.bucket).key(self.path(key));
+        if let Some(tag) = known { request = request.if_none_match(&tag.0); }
+        let reply = match request.send().await {
             Ok(reply) => reply,
-            Err(error) if status(&error) == Some(404) => return Ok(None),
+            Err(error) if status(&error) == Some(304) => return Ok(ReadVersion::Unchanged),
+            Err(error) if status(&error) == Some(404) => return Ok(ReadVersion::Missing),
             Err(error) => return Err(failed("GetObject", error, false)),
         };
         let tag = reply.e_tag().map(|tag| Tag(tag.to_owned()))
@@ -63,7 +74,7 @@ impl ConditionalStore for S3Store {
             .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.directory/s3", error.to_string()))?
             .into_bytes()
             .to_vec();
-        Ok(Some((bytes, tag)))
+        Ok(ReadVersion::Changed(bytes, tag))
     }
 
     async fn put(&self, key: &str, bytes: Vec<u8>, expect: Expect) -> Result<Put> {

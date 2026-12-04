@@ -257,6 +257,7 @@ pub struct Agent {
     node_id: String,
     pool: Pool,
     member: MemberNode,
+    membership: Arc<rtdb_cell::membership::Membership>,
     registers: Registers,
     /// Dials the node a planned move hands a database to, so that it seals the head to itself.
     dialer: Dialer,
@@ -308,9 +309,11 @@ impl Agent {
         let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
         let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(node_id.clone());
+        let workers = databases.workers().unwrap_or_else(|| MemberWorkers::new(Arc::default(), pool.clone(), clock));
+        let membership = Arc::clone(workers.membership());
         let jobs = Arc::new(JobDispatcher::new(
             databases.storage().clone(),
-            databases.workers().unwrap_or_else(|| MemberWorkers::new(registers.clone(), pool.clone(), clock)),
+            workers,
             worker_client_tls(&identity)?,
         ));
         let storage = Arc::new(NodeStorage { agent: OnceLock::new() });
@@ -325,7 +328,7 @@ impl Agent {
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN, Arc::new(clock))?;
         let admission = Admission::new(options.admission, clock);
         let agent = Arc::new_cyclic(|me| Self {
-            me: me.clone(), node_id, pool, member, registers, dialer, databases, jobs, sources, node,
+            me: me.clone(), node_id, pool, member, membership, registers, dialer, databases, jobs, sources, node,
             fresh: FreshProbes::new(log.clone()), log, cell,
             clock, writer_key, addr, options, standing, holdings: Default::default(), rescheduled: Notify::new(), admission,
             draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
@@ -372,10 +375,10 @@ impl Agent {
 
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
-            self.timer_runner().run(self.options.timers_every, self.clock, cancellation.clone()),
+            self.timer_runner().run(self.options.timers_every, self.clock, &self.membership, cancellation.clone()),
             self.restore_drop_timers(cancellation.clone()),
             rtdb_cell::source_watch::run(self.registers.clone(), self.cell.cell().clone(), self.pool.clone(), self.timer_runner().me.clone(),
-                self.sources.clone(), self.clock, cancellation),
+                self.sources.clone(), self.clock, &self.membership, cancellation),
         );
     }
 
@@ -864,6 +867,9 @@ impl Agent {
                 None
             }
         };
+        if let Err(error) = self.refresh_membership().await {
+            tracing::warn!(code = %error.code, "Could not publish changed pool membership");
+        }
         self.move_all().await;
         if let Some(key) = key
             && let Err(error) = self.registers.members().withdraw_member(&self.pool, &key).await
@@ -874,13 +880,19 @@ impl Agent {
         Ok(())
     }
 
+    fn ranked_successors(&self, db: Db, now: Millis) -> Vec<rank::Candidate> {
+        self.membership.pool(&self.pool).into_iter()
+            .flat_map(|snapshot| snapshot.rank(&db.to_string(), now, None))
+            .filter(|candidate| candidate.key.node != self.member).collect()
+    }
+
     /// Moves every written database to its `rank` successor, most unflushed bytes first (§9 Q7), paced by the drain
     /// rate; one with no successor parks.
     async fn move_all(&self) {
         let pace = Duration::from_secs(1) / self.options.drain_per_second.max(1);
         for db in self.cell.storm_order() {
             let now = self.clock.unix_millis();
-            let ranked = rank::successors(&self.registers, &self.pool, &db.to_string(), &self.member, now).await.unwrap_or_default();
+            let ranked = self.ranked_successors(db, now);
             let successor = ranked.iter()
                 .find_map(|candidate| Some((parse_writer(&candidate.record.key_digest)?, candidate.record.addr.clone())));
             let moved = match successor {

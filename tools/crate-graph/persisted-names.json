@@ -1,5 +1,5 @@
 {
- "format_version": 122,
+ "format_version": 123,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1268,6 +1268,7 @@
    "loss-released/",
    "masking-mark/",
    "member/",
+   "membership/",
    "memory/",
    "meta/",
    "name/",

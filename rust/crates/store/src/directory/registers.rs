@@ -5,8 +5,9 @@
 //! | --- | --- | --- | --- |
 //! | `headfeed/<pool>/<range>/<seq>` | Evidence of one public head transition | that pool's nodes | create-only, then delete below the retained floor |
 //! | `headfeed-state/<pool>/<range>` | The feed tail and an unfinished head transition | that pool's nodes | create-only, then CAS |
-//! | `route/<cell>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | the control plane | CAS (`If-None-Match` / `If-Match`) |
-//! | `name/<pool>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
+//! | `route/<cell>/v2/<hh>/<name>` | [`RouteRecord`](route::RouteRecord): the name's pool and [`Tier`](route::Tier) | the control plane | CAS (`If-None-Match` / `If-Match`) |
+//! | `name/<pool>/v2/<hh>/<name>` | [`NameRecord`](name::NameRecord): `Bound{db}`, `Dropped{db}` or `Moved{pool}` | a node of that pool | create-only to bind, CAS to change |
+//! | `membership/<pool>/snapshot` | One versioned view of pool members | a node of that pool | CAS |
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | overwrite its own key and delete on drain |
 //! | `alias/<pool>/<kind>/<id>` | `MemberAlias`, a pointer to a node's member key | that node | CAS and delete on drain |
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`](pool_domain::PoolDomainRecord): the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
@@ -66,6 +67,7 @@ pub mod parked_seal;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
+const ROUTING_FORMAT: u32 = 2;
 const PROVISIONING_FORMAT: u32 = 2;
 const SEAL_REGISTER_FORMAT: u32 = 2;
 
@@ -84,6 +86,8 @@ pub struct Tagged<T> {
     pub value: T,
     pub tag: Tag,
 }
+
+fn routing_hash(name: &str) -> u8 { Sha256::digest(name.as_bytes())[0] }
 
 /// The ring position of any key: the first eight bytes of its SHA-256, as sixteen hex digits. Members sit at the
 /// position of their rank id, a database at the position of its id, a timer prefix at its own.

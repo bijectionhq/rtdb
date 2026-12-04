@@ -3,9 +3,9 @@
 use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
-use super::{cas, component, list_all, read, ring_position};
+use super::{Tagged, cas, cas_at, component, decode_at, list_all, read, ring_position};
 use crate::directory::{FormatVersion, Millis, NodeId, Pool};
-use crate::directory::store::ConditionalStore;
+use crate::directory::store::{ConditionalStore, Put, ReadVersion, Tag};
 
 /// What a member of a pool is. Both write `member/<pool>/`; only nodes are routing, waking and timer candidates.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -109,10 +109,26 @@ impl MemberAlias {
 }
 
 /// One member's place on its pool's ring, from a listing alone.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MemberKey {
     pub ring: String,
     pub node: NodeId,
+}
+
+const SNAPSHOT_FORMAT: u32 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MembershipSnapshot {
+    pub refresh_by: Millis,
+    pub members: Vec<(MemberKey, MemberRecord)>,
+}
+
+pub enum SnapshotRead {
+    Missing,
+    Unchanged,
+    Changed(Tagged<MembershipSnapshot>),
 }
 
 pub struct MemberRegisters<'a> {
@@ -120,6 +136,32 @@ pub struct MemberRegisters<'a> {
 }
 
 impl MemberRegisters<'_> {
+    fn snapshot_key(pool: &Pool) -> Result<String> {
+        component("pool", pool.as_str())?;
+        Ok(format!("membership/{pool}/snapshot"))
+    }
+
+    /// The published pool snapshots discoverable by a cell-wide reader.
+    pub async fn snapshot_pools(&self) -> Result<Vec<Pool>> {
+        Ok(list_all(self.store, "membership/").await?.iter()
+            .filter_map(|key| key.strip_prefix("membership/")?.strip_suffix("/snapshot"))
+            .map(Pool::new).collect())
+    }
+
+    pub async fn snapshot(&self, pool: &Pool, known: Option<&Tag>) -> Result<SnapshotRead> {
+        Ok(match self.store.get_version(&Self::snapshot_key(pool)?, known).await? {
+            ReadVersion::Missing => SnapshotRead::Missing,
+            ReadVersion::Unchanged => SnapshotRead::Unchanged,
+            ReadVersion::Changed(bytes, tag) => {
+                SnapshotRead::Changed(Tagged { value: decode_at(SNAPSHOT_FORMAT, &bytes)?, tag })
+            }
+        })
+    }
+
+    pub async fn put_snapshot(&self, pool: &Pool, observed: Option<&Tag>, snapshot: &MembershipSnapshot) -> Result<Put> {
+        cas_at(self.store, &Self::snapshot_key(pool)?, observed, snapshot, SNAPSHOT_FORMAT).await
+    }
+
     pub fn member_key(pool: &Pool, ring: &str, node: &NodeId) -> Result<String> {
         component("pool", pool.as_str())?;
         component("ring", ring)?;
@@ -156,14 +198,13 @@ impl MemberRegisters<'_> {
         Ok(found)
     }
 
-    /// Every member key of `pool`. For a drain's successor and tests; routing uses [`MemberRegisters::ring_from`].
+    /// Every member key of `pool`.
     pub async fn member_keys(&self, pool: &Pool) -> Result<Vec<MemberKey>> {
         component("pool", pool.as_str())?;
         Ok(list_all(self.store, &format!("member/{pool}/")).await?.iter().filter_map(|key| Self::member_from_key(pool, key)).collect())
     }
 
-    /// Every member record of `pool`: the pool format gate's input ([`records_format_gate`]), and a drain's. Routing
-    /// never reads this; it uses [`MemberRegisters::ring_from`].
+    /// Reads the advertisements used to publish a pool's membership snapshot.
     pub async fn members(&self, pool: &Pool) -> Result<Vec<(MemberKey, MemberRecord)>> {
         let mut members = Vec::new();
         for key in self.member_keys(pool).await? {

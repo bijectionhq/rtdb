@@ -4,13 +4,13 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_store::directory::{Db, NodeId as MemberNode, Pool, Registers};
+use rtdb_store::directory::{Db, NodeId as MemberNode, Pool};
 use rtdb_identity::Clock as _;
 use rtdb_adapter_server::{AdapterHandoffHook, HandedOff};
 use rtdb_identity::NodeIdentity;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use rtdb_cell::rank;
+use rtdb_cell::membership::Membership;
 use rtdb_cell::peer::{Answer, Dialer, Request, Verdict};
 use rtdb_types::lineage::LineageDbId;
 
@@ -20,16 +20,16 @@ const SEAL_WITHIN: Duration = Duration::from_secs(30);
 /// leaves the database to the `awake` timer, as a planned move's target that does not take over does.
 pub struct HandToSuccessor {
     clock: &'static dyn rtdb_types::HostClock,
-    registers: Registers,
+    membership: Arc<Membership>,
     pool: Pool,
     member: MemberNode,
     dialer: Dialer,
 }
 
 impl HandToSuccessor {
-    pub fn new(identity: &NodeIdentity, registers: Registers, clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
+    pub fn new(identity: &NodeIdentity, membership: Arc<Membership>, clock: &'static dyn rtdb_types::HostClock) -> Result<Self> {
         Ok(Self {
-            registers,
+            membership,
             pool: rtdb_cell::peer::own_pool(&identity.scope())?,
             member: MemberNode::new(identity.node().to_string()),
             dialer: Dialer::new(identity.clone(), SEAL_WITHIN, Arc::new(clock))?,
@@ -39,8 +39,9 @@ impl HandToSuccessor {
 
     async fn ask_seal(&self, handed: HandedOff) -> Result<()> {
         let db_id = LineageDbId(uuid::Uuid::from_bytes(handed.database.0));
-        let ranked = rank::successors(&self.registers, &self.pool, &Db(db_id.0).to_string(), &self.member, self.clock.unix_millis()).await?;
-        let successor = ranked.into_iter().next().ok_or_else(|| {
+        let successor = self.membership.pool(&self.pool).into_iter()
+            .flat_map(|snapshot| snapshot.rank(&Db(db_id.0).to_string(), self.clock.unix_millis(), None))
+            .find(|candidate| candidate.key.node != self.member).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/handoff-successor", "No other node of the pool ranks for the database")
         })?;
         let request = Request::SealHandoff { db_id, handed: handed.version, last_writer: handed.last_writer };
@@ -73,7 +74,7 @@ mod tests {
 
     use parking_lot::Mutex;
     use rtdb_adapter_server::protocol::DatabaseId;
-    use rtdb_store::directory::FileStore;
+    use rtdb_store::directory::{FileStore, Registers};
     use rtdb_store::directory::registers::member::MemberRecord;
     use rtdb_identity::Certified;
     use tokio_util::sync::CancellationToken;
@@ -129,7 +130,10 @@ mod tests {
         tokio::spawn(rtdb_cell::peer::serve(listener, successor.clone(), Arc::new(rtdb_identity::SystemClock), Arc::clone(&recorded) as Arc<dyn Handler>, cancellation.clone()));
 
         let database = uuid::Uuid::from_u128(0x77);
-        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, registers, crate::process_runtime::process_clock()).unwrap());
+        let clock = crate::process_runtime::process_clock();
+        let membership = Arc::new(Membership::default());
+        membership.publish(&registers, &Pool::new("pool"), &MemberNode::new(old.node().to_string()), clock, Duration::from_secs(10)).await.unwrap();
+        let hook: Arc<dyn AdapterHandoffHook> = Arc::new(HandToSuccessor::new(&old, membership, clock).unwrap());
         hook.handed_off(HandedOff { database: DatabaseId(*database.as_bytes()), version: 7, last_writer: [1; 32] }).await;
         cancellation.cancel();
 

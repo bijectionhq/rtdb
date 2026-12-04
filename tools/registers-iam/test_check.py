@@ -10,21 +10,21 @@ check = runpy.run_path(str(Path(__file__).with_name("check.py")))["check"]
 TABLE = """\
 //! | Key | Value | Only writer | Write |
 //! | --- | --- | --- | --- |
-//! | `name/<pool>/<name>` | a name | its pool | CAS |
+//! | `name/<pool>/v2/<hh>/<name>` | a name | its pool | CAS |
 //! | `member/<pool>/<ring>/<node>` | a member | that member | overwrite and delete |
 //! | `due/<pool>/<hh>/<id>` | a timer | its pool | create only and delete |
 //! | `due/<cell>/retry/<hh>/<id>` | a retry timer | control | create-only and delete |
-//! | `route/<cell>/<name>` | a route | control | CAS |
+//! | `route/<cell>/v2/<hh>/<name>` | a route | control | CAS |
 //! | `masking-mark/<domain>/<db>` | a ledger position | its node | CAS |
 """
 BUILDERS = {"keys.rs": '''
-    format!("name/{pool}/{name}");
+    format!("name/{pool}/v2/{hh}/{name}");
     format!(
         r#"member/{pool}/{ring}/{node}"#,
     );
     format!("due/{pool}/{hh}/{id}");
     format!("due/{cell}/retry/{hh}/{id}");
-    format!("route/{cell}/{name}");
+    format!("route/{cell}/v2/{hh}/{name}");
     format!("masking-mark/{domain}/{db}");
     // format!("comment/{pool}/{id}");
     /* format!("old-key/{pool}/{id}"); */
@@ -37,8 +37,8 @@ due/<cell>/retry/ # Control shares this kind with pool timers.
 POLICY = '''
 locals {
   multi_pool_registers = ["name"]
-  unused_prefix = "name/${unit.pool}/"
-  route_prefix = "route/${local.multi_config.cell}/"
+  unused_prefix = "name/${unit.pool}/v2/"
+  route_prefix = "route/${local.multi_config.cell}/v2/"
   retry_prefix = "due/${local.multi_config.cell}/retry/"
 
   multi_register_grants = { for key, unit in local.multi_units : key => {
@@ -47,7 +47,7 @@ locals {
       [for kind in ["member", "due"] : "${kind}/${unit.pool}/"],
       ["hint/${local.multi_config.cell}/", "masking-mark/${local.multi_domain}/"],
     )
-    swap = [for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"]
+    swap = [for kind in local.multi_pool_registers : "${kind}/${unit.pool}/v2/"]
   } }
   multi_control_grants = {
     read = [local.route_prefix, local.retry_prefix]
@@ -76,11 +76,11 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(check(TABLE, BUILDERS, POLICY, ALLOWLIST), [])
 
     def test_unused_or_commented_prefix_and_deny_do_not_count_as_grants(self):
-        policy = POLICY.replace('["name"]', '[] # "name/${unit.pool}/"')
-        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["name/<pool>/ has no IAM grant"])
+        policy = POLICY.replace('["name"]', '[] # "name/${unit.pool}/v2/"')
+        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["name/<pool>/v2/ has no IAM grant"])
 
     def test_a_grant_without_a_register(self):
-        policy = POLICY.replace('["name"]', '["name", "extra"]')
+        policy = POLICY.replace('"masking-mark/${local.multi_domain}/"', '"masking-mark/${local.multi_domain}/", "extra/${unit.pool}/"')
         self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["extra/ has an IAM grant but no registers.rs table row"])
 
     def test_a_cas_kind_requires_deny_in_the_named_statement(self):
@@ -92,13 +92,13 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["due/ is missing from DenyUnconditionalWrites"])
 
     def test_a_scope_mismatch(self):
-        policy = POLICY.replace('local.multi_pool_registers : "${kind}/${unit.pool}/"',
-                                'local.multi_pool_registers : "${kind}/${local.multi_config.cell}/"')
-        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["name/<cell>/ has an IAM grant but is declared pool-scoped"])
+        policy = POLICY.replace('local.multi_pool_registers : "${kind}/${unit.pool}/v2/"',
+                                'local.multi_pool_registers : "${kind}/${local.multi_config.cell}/v2/"')
+        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["name/<cell>/v2/ has an IAM grant but is declared pool-scoped"])
 
     def test_a_correct_grant_does_not_hide_an_extra_grant_in_the_wrong_scope(self):
-        policy = POLICY.replace('"hint/${local.multi_config.cell}/"', '"name/${local.multi_config.cell}/"')
-        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["name/<cell>/ has an IAM grant but is declared pool-scoped"])
+        policy = POLICY.replace('"hint/${local.multi_config.cell}/"', '"name/${local.multi_config.cell}/v2/"')
+        self.assertEqual(check(TABLE, BUILDERS, policy, ALLOWLIST), ["name/<cell>/v2/ has an IAM grant but is declared pool-scoped"])
 
     def test_a_cell_retry_subprefix_does_not_grant_pool_timers(self):
         policy = POLICY.replace('["member", "due"]', '["member"]')

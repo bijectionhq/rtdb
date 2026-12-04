@@ -267,7 +267,7 @@ impl ControlPlane {
 
     /// Sends an act to a pool candidate and follows a writer redirect by its member alias.
     async fn act(&self, pool: &Pool, _db: Option<Db>, act: &Act) -> Result<Acted> {
-        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str()).await?.into_iter().take(CANDIDATES).collect();
+        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str()).into_iter().take(CANDIDATES).collect();
         targets.reverse();
         let request = peer::Request::Act(act.clone());
         let mut failure = None;
@@ -450,9 +450,16 @@ pub async fn run_control(
     let dialer = Dialer::new(identity.clone(), ACT_TIMEOUT, peer_clock.clone())?;
     let plane = ControlPlane::new(registers.clone(), cell.clone(), dialer, clock);
     lifecycle.armed_by = identity.node().to_string();
+    let membership = Arc::clone(plane.edge.membership());
+    let membership_registers = registers.clone();
+    let membership_cancel = cancellation.child_token();
+    let refresh = tokio::spawn(async move { membership.run_cell(&membership_registers, membership_cancel).await; });
     let api = LifecycleApi::new(registers, cell, Arc::clone(&plane) as Arc<dyn Acts>, lifecycle, clock);
     tokio::spawn(Arc::clone(&api).run_expiry(lifecycle_api::EXPIRE_EVERY, cancellation.clone()));
-    peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await
+    let served = peer::serve(listener, identity, peer_clock, Arc::new(ControlHandler { plane, lifecycle: api }), cancellation).await;
+    refresh.abort();
+    let _ = refresh.await;
+    served
 }
 
 /// A pool move stays inside one storage domain: the destination's nodes open the database's objects and keys in the

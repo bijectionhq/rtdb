@@ -3,11 +3,11 @@
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
-use super::{Db, Tagged, cas, component, read};
+use super::{Db, Tagged, cas_at, component, read_at, routing_hash, ROUTING_FORMAT};
 use crate::directory::Pool;
 use crate::directory::store::{ConditionalStore, Put};
 
-/// `name/<pool>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
+/// `name/<pool>/v2/<hh>/<name>`: what a name is in that pool. Three states, none an intent (SPEC r4 §5.1): every lifecycle step
 /// is a seal on the database's head, and the name changes only around it (create-only bind after the head exists,
 /// `Dropped` after `seal(End)`, `Moved` after a pool move's successor is bound). A crash between leaves an unnamed head,
 /// which its `unbound` or `fork` timer ends, or a name whose head is `End`, which answers `Gone`.
@@ -47,20 +47,20 @@ impl NameRegisters<'_> {
     pub fn name_key(pool: &Pool, name: &str) -> Result<String> {
         component("pool", pool.as_str())?;
         component("name", name)?;
-        Ok(format!("name/{pool}/{name}"))
+        Ok(format!("name/{pool}/v2/{:02x}/{name}", routing_hash(name)))
     }
 
     pub async fn name(&self, pool: &Pool, name: &str) -> Result<Option<Tagged<NameRecord>>> {
-        read(self.store, &Self::name_key(pool, name)?).await
+        read_at(self.store, &Self::name_key(pool, name)?, ROUTING_FORMAT).await
     }
 
-    /// Names in lexical order, including dropped names and names that moved.
+    /// Names in hashed-key order, including dropped names and names that moved.
     pub async fn page(&self, pool: &Pool, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         component("pool", pool.as_str())?;
-        let prefix = format!("name/{pool}/");
+        let prefix = format!("name/{pool}/v2/");
         let after = after.map(|name| Self::name_key(pool, name)).transpose()?;
         let keys = self.store.list(&prefix, after.as_deref(), limit).await?;
-        Ok(keys.into_iter().filter_map(|key| key.strip_prefix(&prefix).map(str::to_owned)).collect())
+        Ok(keys.into_iter().filter_map(|key| key.strip_prefix(&prefix).and_then(|suffix| suffix.split_once('/')).map(|(_, name)| name.to_owned())).collect())
     }
 
     /// A CAS on a name by a node of `pool`, from `observed` (absent: create-only). The legal moves:
@@ -85,7 +85,7 @@ impl NameRegisters<'_> {
                 format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value)),
             ));
         }
-        cas(self.store, &Self::name_key(pool, name)?, observed.map(|observed| &observed.tag), record).await
+        cas_at(self.store, &Self::name_key(pool, name)?, observed.map(|observed| &observed.tag), record, ROUTING_FORMAT).await
     }
 }
 
@@ -93,6 +93,25 @@ impl NameRegisters<'_> {
 mod tests {
     use super::*;
     use super::super::tests::{db, registers};
+
+    #[tokio::test]
+    async fn hashed_name_paging_resumes_from_the_exact_key_and_refuses_the_old_envelope() {
+        let registers = registers();
+        let names = registers.names();
+        let pool = Pool::new("p");
+        for name in ["alpha", "beta", "gamma"] {
+            names.put_name(&pool, name, None, &NameRecord::bound(db(1))).await.unwrap();
+        }
+        let mut expected = ["alpha", "beta", "gamma"];
+        expected.sort_by_key(|name| NameRegisters::name_key(&pool, name).unwrap());
+        let first = names.page(&pool, None, 1).await.unwrap();
+        assert_eq!(first, vec![expected[0]]);
+        assert_eq!(names.page(&pool, first.first().map(String::as_str), 2).await.unwrap(), expected[1..]);
+        let old_key = NameRegisters::name_key(&pool, "old").unwrap();
+        names.store.put(&old_key, super::super::encode(&NameRecord::bound(db(2))).unwrap(),
+            crate::directory::store::Expect::Absent).await.unwrap();
+        assert_eq!(names.name(&pool, "old").await.unwrap_err().code, "rtdb.directory/format-unsupported");
+    }
 
     #[tokio::test]
     async fn names_bind_create_only_and_move_only_along_their_three_states() {

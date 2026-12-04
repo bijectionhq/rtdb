@@ -22,6 +22,7 @@ SCOPES = {
 }
 GRANT = re.compile(rf"({KIND})/\$\{{([^}}]+)\}}/(.*)")
 DENIED_RESOURCE = re.compile(rf"\$\{{local\.multi_registers_arn\}}/({KIND})/\*")
+LAYOUT_PREFIXES = {"name": "v2/", "route": "v2/"}
 CONDITIONAL = re.compile(r"\b(?:CAS|create[- ]only|If-Match|If-None-Match)\b", re.I)
 OVERWRITE_OR_DELETE = re.compile(r"\b(?:overwrite|delete[- ]only)\b", re.I)
 
@@ -53,6 +54,10 @@ def read_declarations(source, allowed):
         kind, scope = match.groups()
         prefix = f"{kind}/<{scope}>/"
         subprefix = next((entry[len(prefix):] for entry in subprefixes if key.startswith(entry)), "")
+        layout_prefix = LAYOUT_PREFIXES.get(kind, "")
+        if layout_prefix and not key.startswith(prefix + layout_prefix + "<hh>/"):
+            raise ValueError(f"{kind}/ must declare its version and hash shard")
+        subprefix = layout_prefix or subprefix
         previous_scope, previous_conditional = declared.get((kind, subprefix), (scope, False))
         if scope != previous_scope:
             raise ValueError(f"register {kind!r} has multiple table scopes without a scoped sub-prefix in allow.txt")
@@ -171,6 +176,8 @@ def check(table, builders, policy, allowlist):
     } - kinds - allowed))
     for (kind, subprefix), scopes in sorted(granted_scopes.items()):
         declaration = declared.get((kind, subprefix), declared.get((kind, "")))
+        if kind in LAYOUT_PREFIXES and subprefix != LAYOUT_PREFIXES[kind]:
+            problems.append(f"{kind}/ must grant only its versioned hash layout")
         if declaration is None:
             continue
         expected, _ = declaration
