@@ -60,7 +60,7 @@ The summary retains cumulative count and total, p50/p95/p99 rolling percentiles 
 Assignment guards reset connection and last-event gauges on demotion while preserving those accumulators.
 Live samples query upstream WAL lag only while assigned, returning NaN for unavailable slots or failed queries.
 An in-flight sample retains charged source configuration and ends when either its caller or source assignment is cancelled.
-Collection failures are also logged, at ERROR.
+`rtdb_maintenance::CollectionMetrics` is the collector's provider: it counts `rtdb.gc.error`, logging each failure at ERROR, along with the erase-ledger list requests and the erasure incident counters, and sends trie deletes to the registry's timer.
 Disk-cache registrations observe pinned, evictable, free and maximum bytes without extending the cache's lifetime.
 Free bytes retain a negative result while pinned files exceed configured capacity.
 CloudWatch and Azure Monitor publishers run under the server's exporter owner.

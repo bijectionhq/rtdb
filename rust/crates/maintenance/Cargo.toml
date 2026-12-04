@@ -8,6 +8,9 @@ publish.workspace = true
 
 [dependencies]
 rtdb-types.workspace = true
+rtdb-metrics.workspace = true
+rtdb-observe.workspace = true
+parking_lot.workspace = true
 rtdb-columnar.workspace = true
 rtdb-temporal.workspace = true
 rtdb-trie.workspace = true

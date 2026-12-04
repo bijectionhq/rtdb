@@ -213,8 +213,10 @@ impl ServerDriver {
         if resources.log_native_sql() && let rtdb_node::Membership::Fixed(initial) = &mut options.membership {
             options.membership = rtdb_node::Membership::Managed(std::mem::take(initial));
         }
+        let (collection, publication) = rtdb_maintenance::CollectionMetrics::publish(&metrics)?;
+        registrations.push(publication);
         let mut services = NodeServices { resources, external_sources, execution_observer: Some(metrics.clone()), tracer, decision_clock,
-            ..NodeServices::local_with_search_format(authority, metrics.clone(), auth.clone(), metrics.clone(), config.search.write_format) };
+            ..NodeServices::local_with_search_format(authority, collection, auth.clone(), metrics.clone(), config.search.write_format) };
         if !config.search.enabled { services.scan_accelerators.clear(); }
         let (node, driver) = Node::open_with_memory(options, services, memory).await?;
         let cancellation = CancellationToken::new();

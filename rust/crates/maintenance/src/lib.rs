@@ -1,4 +1,5 @@
 mod artefact;
+mod collection_metrics;
 mod driver;
 mod entity_history;
 mod erase_mask;
@@ -18,6 +19,7 @@ pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDr
 pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use gc::CollectionObserver;
+pub use collection_metrics::CollectionMetrics;
 pub use erase_mask::{EraseMask, Erased, ErasedSource, MaskCursor, NoErasures, ScopedErase};
 pub use job::{
     CapRewrite, CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, FORK_CAP_REWRITES_PER_PLAN, JobRank, RecencyMode,

@@ -18,19 +18,16 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_maintenance::{CollectionObserver, gc::erasure_incidents, storage_requests};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows, ConnectionEvent, ExecutionError, ExecutionObserver, ExecutionTimer, ReplicaRecordKind};
-use rtdb_types::{Anomaly, Result, TableRef};
+use rtdb_types::{Anomaly, Result};
 
 const TIMERS: [ExecutionTimer; 18] = [ExecutionTimer::Query, ExecutionTimer::TxAwait, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute, ExecutionTimer::PgwireTransaction, ExecutionTimer::TxOp, ExecutionTimer::CompactorJob, ExecutionTimer::DurableCommitLag, ExecutionTimer::StagedCommitLag, ExecutionTimer::BlockUpload, ExecutionTimer::TrieDelete, ExecutionTimer::BlockFileDelete, ExecutionTimer::TableBlockFileDelete, ExecutionTimer::OffloadedPayloadDelete,
     ExecutionTimer::SourceAppend, ExecutionTimer::ResolveSource, ExecutionTimer::ReplicaAppend, ExecutionTimer::ReadBackApply];
-struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, collection_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3], secondary_repair_stuck: step::ObservedCounter, ledger_lists: step::ObservedCounter, erasure_incidents: [step::ObservedCounter; erasure_incidents::COUNTERS.len()] }
+struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, connections: [step::Counter; 3], secondary_repair_stuck: step::ObservedCounter }
 impl Counters {
     fn roll(&mut self, now: i64, closing: bool) {
-        for counter in [&mut self.query_errors, &mut self.query_warnings, &mut self.transaction_errors, &mut self.collection_errors, &mut self.durable_commit_clock_invalid, &mut self.staged_commit_clock_invalid].into_iter().chain(self.connections.iter_mut()) { counter.poll(now, closing); }
+        for counter in [&mut self.query_errors, &mut self.query_warnings, &mut self.transaction_errors, &mut self.durable_commit_clock_invalid, &mut self.staged_commit_clock_invalid].into_iter().chain(self.connections.iter_mut()) { counter.poll(now, closing); }
         self.secondary_repair_stuck.poll(now, closing);
-        self.ledger_lists.poll(now, closing);
-        for counter in &mut self.erasure_incidents { counter.poll(now, closing); }
     }
 }
 const SAMPLE_SHARDS: usize = 16;
@@ -89,7 +86,7 @@ impl Registry {
         let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(TIMERS.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
         let now = wall_time_millis();
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory,
-            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), collection_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3], secondary_repair_stuck: step::ObservedCounter::new(now), ledger_lists: step::ObservedCounter::new(now), erasure_incidents: [step::ObservedCounter::new(now); erasure_incidents::COUNTERS.len()] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
+            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), connections: [step::Counter::new(now); 3], secondary_repair_stuck: step::ObservedCounter::new(now) }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
             shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), replica: Mutex::new(BTreeMap::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
         }))
     }
@@ -165,16 +162,6 @@ impl ExecutionObserver for Registry {
         self.replica_meters(database, |meters, now| { meters.buffer.record(elapsed, now); meters.buffered.record(records as f64, now); });
     }
 }
-impl CollectionObserver for Registry {
-    fn table_failed(&self, table: Option<&TableRef>, error: &Anomaly) {
-        let mut state = self.state.lock(); state.counters.collection_errors.add(1); drop(state);
-        match table {
-            Some(table) => tracing::error!(target: "rtdb_maintenance::gc", table = %table.schema_and_table(), "Garbage collection failed: {error}"),
-            None => tracing::error!(target: "rtdb_maintenance::gc", "Garbage collection failed: {error}"),
-        }
-    }
-    fn trie_deleted(&self, elapsed: Duration) { self.record_duration(ExecutionTimer::TrieDelete, elapsed); }
-}
 impl Registry {
     fn provider_snapshot(&self) -> Result<(Vec<Arc<dyn CatalogMetrics>>, Arc<MemoryReservation>)> {
         let providers = self.providers.lock();
@@ -184,9 +171,8 @@ impl Registry {
     fn metric_rows(&self, provided: &[CatalogRows<CatalogMetric>], step: bool) -> Result<CatalogRows<CatalogMetric>> {
         let provided_count = provided.iter().try_fold(0usize, |count, rows| count.checked_add(rows.rows().len()).ok_or_else(overflow))?;
         let provided_bytes = provided.iter().flat_map(|rows| rows.rows()).try_fold(0usize, |bytes, row| bytes.checked_add(metric_bytes(row)?).ok_or_else(overflow))?;
-        // Six execution counters, three connections, one key-home counter, one storage request counter, the erasure
-        // incident counters and six gauges.
-        let mut count = (TIMERS.len() + 17 + erasure_incidents::COUNTERS.len()).checked_add(provided_count).ok_or_else(overflow)?;
+        // Five execution counters, three connections, one key-home counter and six gauges.
+        let mut count = (TIMERS.len() + 15).checked_add(provided_count).ok_or_else(overflow)?;
         let mut replica = self.replica.lock();
         let labels = replica.keys().try_fold(0usize, |bytes, database| bytes.checked_add(database.len().checked_mul(7)?)).ok_or_else(overflow)?;
         count = count.checked_add(replica.len().checked_mul(7).ok_or_else(overflow)?).ok_or_else(overflow)?;
@@ -207,17 +193,10 @@ impl Registry {
         rows.push(self.counter("query.error", state.counters.query_errors.value(now, step)));
         rows.push(self.counter("query.warning", state.counters.query_warnings.value(now, step)));
         rows.push(self.counter("tx.error", state.counters.transaction_errors.value(now, step)));
-        rows.push(self.counter("rtdb.gc.error", state.counters.collection_errors.value(now, step)));
         rows.push(self.counter("rtdb.replica.commit.clock_invalid", state.counters.durable_commit_clock_invalid.value(now, step)));
         rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", state.counters.staged_commit_clock_invalid.value(now, step)));
         state.counters.secondary_repair_stuck.observe(keyhome::metrics::secondary_repair_stuck());
         rows.push(self.counter(keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL, state.counters.secondary_repair_stuck.value(now, step)));
-        state.counters.ledger_lists.observe(storage_requests::ledger_lists());
-        rows.push(self.counter(storage_requests::LEDGER_LISTS_TOTAL, state.counters.ledger_lists.value(now, step)));
-        for ((name, total), counter) in erasure_incidents::COUNTERS.into_iter().zip(&mut state.counters.erasure_incidents) {
-            counter.observe(total());
-            rows.push(self.counter(name, counter.value(now, step)));
-        }
         for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut state.counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
         drop(state);
         for (database, meters) in replica.iter_mut() {
@@ -359,23 +338,6 @@ mod tests {
         assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL)));
     }
     #[test]
-    fn erase_ledger_lists_are_a_counter() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
-        assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == storage_requests::LEDGER_LISTS_TOTAL)));
-    }
-    #[test]
-    fn erasure_incidents_are_counters() {
-        let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
-        erasure_incidents::record_puncture_late();
-        let rows = registry.metrics().unwrap();
-        for incident in [
-            erasure_incidents::PUNCTURE_LATE_TOTAL, erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, erasure_incidents::REACHED_PAST_DEADLINE_TOTAL,
-            erasure_incidents::LOST_PAGE_TOTAL, erasure_incidents::UNSEALED_TOTAL, erasure_incidents::ISSUER_UNRESOLVED_TOTAL,
-        ] {
-            assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == incident)), "{incident}");
-        }
-    }
-    #[test]
     fn processor_gauges_are_listed_with_micrometer_names() {
         let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
         let rows = registry.metrics().unwrap();
@@ -395,14 +357,11 @@ mod tests {
         assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 1, .. } if name == "compactor.job.timer")));
     }
     #[test]
-    fn the_collector_reports_trie_deletes_under_the_upstream_timer() {
+    fn the_collector_timers_are_listed_before_their_first_observation() {
         let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
         for expected in ["xtdb.gc.tries.delete.timer", "xtdb.gc.block_files.delete.timer", "xtdb.gc.table_block_files.delete.timer", "xtdb.gc.offloaded_payloads.delete.timer"] {
             assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 0, .. } if name == expected)), "{expected}");
         }
-        CollectionObserver::trie_deleted(registry.as_ref(), Duration::from_nanos(10));
-        let rows = registry.metrics().unwrap();
-        assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Timer { name, count: 1, .. } if name == "xtdb.gc.tries.delete.timer")));
     }
     #[tokio::test]
     async fn closing_step_preserves_cumulative_catalog_totals_and_timer_percentiles() {

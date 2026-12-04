@@ -7,7 +7,7 @@ pub trait CollectionObserver: Send + Sync {
     fn trie_deleted(&self, _elapsed: Duration) {}
 }
 
-/// Process-wide counts of the erasure incidents storage raises, which `rtdb-metrics` exports.
+/// Process-wide counts of the erasure incidents storage raises, which `CollectionMetrics` exports.
 pub mod erasure_incidents {
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -34,7 +34,7 @@ pub mod erasure_incidents {
     static UNSEALED: AtomicU64 = AtomicU64::new(0);
     static ISSUER_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
 
-    /// Every incident counter by the name it is exported under, which `rtdb-metrics` exports each of.
+    /// Every incident counter by the name `CollectionMetrics` exports it under.
     pub const COUNTERS: [(&str, fn() -> u64); 6] = [
         (PUNCTURE_LATE_TOTAL, puncture_late),
         (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),
