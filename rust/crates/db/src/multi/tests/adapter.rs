@@ -355,9 +355,10 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
     let (mut writer, epoch) = writer_with_history(&cell).await;
     for retry in 1..=3 {
         let write = submission(&cell, &writer, retry, vec![], vec![put_value(b"k", b"v")]);
+        let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
         let receipt = submit(&mut writer, epoch, write).await;
-        seals_exactly(writer.write_view().adapter_seal(&receipt, true).await.unwrap(), receipt.basis.position());
-        assert!(writer.write_view().adapter_seal(&receipt, false).await.unwrap().is_none(), "no exact seal unasked");
+        seals_exactly(writer.write_view().adapter_seal(&receipt, &key, true).await.unwrap(), receipt.basis.position());
+        assert!(writer.write_view().adapter_seal(&receipt, &key, false).await.unwrap().is_none(), "no exact seal unasked");
     }
 }
 
@@ -387,4 +388,48 @@ async fn a_submit_and_a_read_at_its_cut_get_the_exact_seal_of_its_batch_while_th
     let covering = writer.write_view().tip_seal().await.unwrap().unwrap().seal.unwrap();
     assert!(covering.last.0 >= second && covering.last.0 > first, "the tip seal covers the earlier cut without being its batch's");
     assert!(writer.write_view().exact_seal(second + 1).await.unwrap().is_none(), "no seal of a batch not yet written");
+}
+
+#[tokio::test]
+async fn a_resend_after_its_batch_left_the_writers_segment_answers_the_same_exact_seal() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let applied = submit(&mut writer, epoch, write.clone()).await;
+    let first = writer.write_view().adapter_seal(&applied, &key, true).await.unwrap().expect("a fresh submit is sealed");
+
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    assert!(writer.write_view().exact_seal(applied.basis.position()).await.unwrap().is_none(),
+        "the reopened writer seals a fresh segment, and no longer holds the batch");
+    let resent = submit(&mut writer, epoch, write).await;
+    assert!(resent.replayed && resent.basis == applied.basis, "{resent:?}");
+    assert_eq!(writer.write_view().adapter_seal(&resent, &key, true).await.unwrap(), Some(first), "the kept seal answers");
+}
+
+#[tokio::test]
+async fn a_kept_seal_is_swept_once_its_receipt_has_expired() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
+    let applied = submit(&mut writer, epoch, write).await;
+    writer.write_view().adapter_seal(&applied, &key, true).await.unwrap().expect("a fresh submit is sealed");
+    let kept = || crate::domain::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, applied.system_time, &key);
+    assert!(kept().await.unwrap().is_some());
+    assert_eq!(writer.write_view().sweep_kept_seals().await.unwrap(), 0, "a live receipt keeps its seal");
+
+    let retention = rtdb_tx::transact::adapter_receipt_retention(writer.options.adapter_receipt_retention, writer.head().meta.retention().readable_window());
+    let hour = 3_600_000_000;
+    cell.at(applied.system_time.0 + i64::try_from(retention.as_micros()).unwrap() + 2 * hour);
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.writes().transact(&put(2, 2, "witnessed")).await.unwrap();
+    writer.writes().transact(&put(3, 3, "folds the witness")).await.unwrap();
+    assert_eq!(writer.write_view().sweep_kept_seals().await.unwrap(), 1, "the receipt's hour has expired");
+    assert!(kept().await.unwrap().is_none());
 }

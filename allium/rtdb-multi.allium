@@ -1156,7 +1156,7 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed; it is what a custody consequence anchors to.
     -- A request chooses covering by default or exact, and an erase is always exact.
     -- A custody receipt takes its exact seal before it is sent and keeps it for every retry, and inlines its segment genesis, so it verifies with nothing else after the segment is dropped.
-    -- A write that may need an exact seal ends its own batch, so only a read or a change page at a cut inside a batch, or a resend whose batch the writer no longer holds, is refused for want of one, never answered with weaker evidence.
+    -- A write that may need an exact seal ends its own batch and keeps its seal beside its receipt for the receipt's retention, so no such write is refused for want of one, fresh or resent; only a read or a change page at a cut inside a batch is, never answered with weaker evidence.
     -- No seal holds a segment, and the keepers' fence certificate of a segment's end is never sent as seal evidence.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)

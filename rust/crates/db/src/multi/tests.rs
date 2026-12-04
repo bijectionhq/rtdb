@@ -2349,6 +2349,21 @@ async fn a_disposed_database_ids_files_go_in_the_next_pass() {
     assert!(database_id_objects(&cell, DATABASE).await.is_empty(), "the same pass sweeps the database id's prefixes");
 }
 
+#[tokio::test]
+async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (_writer, _, _) = flushed(&cell).await;
+    let time = rtdb_types::Timestamp(1_000);
+    crate::domain::receipt_seals::record_seal(cell.units().as_ref(), "test", DATABASE, time, b"key", bytes::Bytes::from_static(b"seal"))
+        .await.unwrap();
+    collect_all(&cell).await;
+    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
+    collect_all(&cell).await;
+    assert!(crate::domain::receipt_seals::seal(cell.store.as_ref(), "test", DATABASE, time, b"key").await.unwrap().is_none(),
+        "disposal sweeps the kept seals with the database's other prefixes");
+}
+
 /// What is left under `db_id`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
 async fn database_id_objects(cell: &Cell, db_id: Uuid) -> Vec<rtdb_storage::ObjectKey> {

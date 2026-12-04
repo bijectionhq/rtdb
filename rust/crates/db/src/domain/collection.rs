@@ -872,6 +872,7 @@ impl Reclamation<'_> {
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             super::unrooted::manifest_prefix(db_id),
             super::tags::prefix(db_id), retirements::records_prefix(db_id), retirement_seals::seals_prefix(db_id),
+            super::receipt_seals::prefix(self.storage.domain.as_str(), db_id),
         ];
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
         // descendant hangs under a fork child that the lineage manifest still lists.

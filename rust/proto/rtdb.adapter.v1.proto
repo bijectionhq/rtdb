@@ -164,9 +164,10 @@ message Applied {
   bytes batch_digest = 3;
   // The writer's seal of the kind the request's seal_evidence asked for. A
   // covering seal is absent when the writer could not seal its tip. An exact
-  // one is always present for a submission applied now, which ends its own
-  // batch and is sealed before any later write; a resend whose batch the
-  // writer no longer holds is refused SealUnavailable, naming this cut. A
+  // one is always present: a submission applied now ends its own batch and is
+  // sealed, and the seal kept beside its receipt, before any later write, and
+  // a resend under the same retry key answers the kept seal for as long as
+  // the receipt is retained, whatever happened to the segment since. A
   // submit exchange carries a segment's genesis once among covering seals;
   // an exact seal always inlines it.
   SealEvidence sealed = 4;
@@ -186,19 +187,20 @@ message Applied {
 // client checks seal.last = cut.position.
 //
 // Seal receipts, SEALREC-v1:
-//   - A custody consequence's reply obtains its exact seal before it is
-//     sent, and keeps it, so every retry answers the same seal. The erase
-//     reply is the one such reply today; a seal_terminal, a fork and a
+//   - A custody consequence's reply, and a submit asking EXACT, obtains its
+//     exact seal before it is sent and keeps it beside the receipt for the
+//     receipt's retention, so every retry answers the same seal. The erase
+//     reply is the one custody reply today; a seal_terminal, a fork and a
 //     revocation reply carry none yet.
 //   - An exact seal is self-contained: its SealEvidence always inlines the
 //     segment genesis, which names the writer key and, by its id, the chain
 //     base, so the receipt verifies forever with nothing else, after the
 //     segment is dropped and its key destroyed.
 //   - A write that may need one ends its own batch, so the seal is there to
-//     take: an erase and a submit asking for EXACT each commit alone. Only a
-//     read or a change page asking EXACT at a cut inside a batch, which it
-//     cannot end, and a resend whose batch the writer no longer holds, are
-//     refused SealUnavailable. An exact seal never falls back to weaker
+//     take: an erase and a submit asking for EXACT each commit alone, and
+//     neither answers SealUnavailable, fresh or resent. Only a read or a
+//     change page asking EXACT at a cut inside a batch, which it cannot end,
+//     is refused SealUnavailable. An exact seal never falls back to weaker
 //     evidence.
 //   - No seal holds a segment: a segment is dropped on its own schedule,
 //     whatever a client still holds.
@@ -1184,10 +1186,8 @@ message Refusal {
     bytes successor_database_id = 1;
     Cut final = 2;
   }
-  // An exact seal was asked for and the writer cannot sign the seal of the
-  // batch at cut: a read or a page whose cut lies inside a batch, or a
-  // resent write whose batch the writer no longer holds, never a write
-  // applied now. A write's effect stands at cut.
+  // A read or a change page asked for an exact seal at a cut inside a batch,
+  // which only the writer's own batches end. A write never answers it.
   message SealUnavailable { Cut cut = 1; }
 
   oneof reason {

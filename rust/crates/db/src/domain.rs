@@ -35,6 +35,7 @@ mod retirements;
 mod root_registry;
 mod source_credentials;
 mod unrooted;
+pub(crate) mod receipt_seals;
 pub(crate) mod tags;
 pub(crate) use tags::WriterUploadTag;
 mod versioned;

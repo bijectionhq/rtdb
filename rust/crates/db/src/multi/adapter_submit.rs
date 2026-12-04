@@ -176,17 +176,49 @@ impl WriteView<'_> {
         }
     }
 
-    /// With `exact`, the seal of the batch an applied adapter receipt committed: a submission the writer applies now ends
-    /// its own batch, so it always has one, and a replayed receipt has one while the writer still holds its batch end.
-    pub async fn adapter_seal(&self, receipt: &Receipt, exact: bool) -> Result<Option<WriterSeal>> {
+    /// With `exact`, the seal of the batch an applied adapter receipt under `key` committed, kept beside the receipt
+    /// (SEALREC-v1). The first answer signs it, since a submission applied now ends its own batch, and keeps it before
+    /// replying; a resend answers the kept seal whatever happened to the segment since. `None` only for a resend whose
+    /// first answer kept none and whose batch the writer no longer holds.
+    pub async fn adapter_seal(&self, receipt: &Receipt, key: &[u8], exact: bool) -> Result<Option<WriterSeal>> {
+        use crate::domain::receipt_seals;
+
         if !exact || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
-        let seal = self.exact_seal(receipt.basis.position()).await?;
-        if seal.is_none() && !receipt.replayed {
-            return Err(Anomaly::fault("rtdb.adapter/submit-unsealed", "An adapter submit did not end its own batch, so its writer cannot seal it"));
+        let site = self.database.erasure().erase_site();
+        let (store, domain, database) = (site.store.as_ref(), site.domain.as_str(), site.database);
+        let kept = |bytes: bytes::Bytes| WriterSeal::decode(&bytes)
+            .ok_or_else(|| Anomaly::fault("rtdb.adapter/kept-seal", "An adapter receipt's kept seal does not decode"));
+        if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {
+            return kept(bytes).map(Some);
         }
-        Ok(seal)
+        let Some(seal) = self.exact_seal(receipt.basis.position()).await? else {
+            if !receipt.replayed {
+                return Err(Anomaly::fault("rtdb.adapter/submit-unsealed", "An adapter submit did not end its own batch, so its writer cannot seal it"));
+            }
+            return Ok(None);
+        };
+        let bytes = seal.bytes().ok_or_else(|| Anomaly::fault("rtdb.adapter/kept-seal", "An exact seal carries no seal"))?;
+        let publication = self.database.erasure().erase_publication();
+        receipt_seals::record_seal(publication.store.as_ref(), domain, database, receipt.system_time, key, bytes::Bytes::from(bytes)).await?;
+        publication.keys.publish().await?;
+        let bytes = receipt_seals::seal(store, domain, database, receipt.system_time, key).await?
+            .ok_or_else(|| Anomaly::fault("rtdb.adapter/kept-seal", "An adapter receipt's kept seal does not read back"))?;
+        kept(bytes).map(Some)
+    }
+
+    /// Deletes the kept seals of every hour whose receipts have all expired, by the keeper-witnessed lower bound on now
+    /// and the receipts' retention, as a retry of them would be refused `KeyExpired`. Returns how many it deleted.
+    pub async fn sweep_kept_seals(&self) -> Result<usize> {
+        let head = self.database.head();
+        let Some(lo) = head.meta.witnessed_lo() else { return Ok(0) };
+        let retention = rtdb_tx::transact::adapter_receipt_retention(
+            self.database.options.adapter_receipt_retention, head.meta.retention().readable_window(),
+        );
+        let expired_before = rtdb_types::Timestamp(lo.0.saturating_sub(i64::try_from(retention.as_micros()).unwrap_or(i64::MAX)));
+        let site = self.database.erasure().erase_site();
+        crate::domain::receipt_seals::sweep_expired(site.store.as_ref(), &site.domain, site.database, expired_before).await
     }
 
     fn require_adapter_epoch(&self, epoch: u64) -> Result<()> {

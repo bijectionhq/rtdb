@@ -7,6 +7,7 @@
    "rtdb.adapter/fenced",
    "rtdb.adapter/frame-unavailable",
    "rtdb.adapter/invalid-submit-frame",
+   "rtdb.adapter/kept-seal",
    "rtdb.adapter/not-a-byte-table",
    "rtdb.adapter/replay",
    "rtdb.adapter/submit-shape",

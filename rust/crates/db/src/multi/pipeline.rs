@@ -771,9 +771,10 @@ async fn run(
             }
             Command::AdapterSubmit { epoch, principal, submit, exact, reply } => {
                 let result = Box::pin(async {
+                    let key = rtdb_tx::adapter::receipt_key(&principal, &submit.retry_key);
                     let mut database = database.lock().await;
                     let receipt = database.writes().adapter_submit(epoch, principal, *submit).await?;
-                    let seal = database.write_view().adapter_seal(&receipt, exact).await?;
+                    let seal = database.write_view().adapter_seal(&receipt, &key, exact).await?;
                     Ok((receipt, seal))
                 }).await;
                 let appended = result.as_ref().is_ok_and(|(receipt, _)| {
