@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
 
-use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
+use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Head, Map, StoreFence, custody::Custody, lineage::Lineage, retention::Retention};
 
 impl FoldMeta {
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
@@ -23,7 +23,10 @@ impl FoldMeta {
         limits: FoldMetaLimits,
     ) -> Result<Self> {
         let FoldMeta {
-            head, // (2), but its system time is the child's cut's
+            head: Head {
+                cut: head, // (2), but its system time is the child's cut's
+                witnessed_lo: _, // (2): the child's own log witnesses its own now
+            },
             lineage: Lineage {
                 id: lineage, // (1)
                 edge: _, // (2)
@@ -56,7 +59,6 @@ impl FoldMeta {
             attached: _, // (2)
             format_floor, // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
-            witnessed_lo: _, // (2): the child's own log witnesses its own now
             source, // (1): its owner stays the parent, so the child runs none of it
             source_cursor, // (1)
             source_replay_below, // (1)

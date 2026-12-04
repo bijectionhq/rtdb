@@ -489,12 +489,20 @@ impl NamedMeta {
     }
 }
 
+/// How far the fold has read: the cut it stands at, and the keeper-witnessed lower bound on now it has folded.
+#[derive(Clone, Copy, Debug)]
+struct Head {
+    cut: Cut,
+    /// What a pin's expiry is judged against, rather than any node's clock. Absent until a witness folds.
+    witnessed_lo: Option<Timestamp>,
+}
+
 /// The bounded non-row state a writer folds alongside its rows: table definitions, custody, store-writer epoch,
 /// scoped holds, fork edge and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(from = "FoldMetaWire", into = "FoldMetaWire")]
 pub struct FoldMeta {
-    head: Cut,
+    head: Head,
     lineage: Lineage,
     pub(crate) store: StoreFence,
     #[serde(skip)]
@@ -509,10 +517,6 @@ pub struct FoldMeta {
     #[serde(default, skip_serializing_if = "is_first_format")]
     format_floor: u32,
     erasure: Erasure,
-    /// The newest keeper-witnessed lower bound on now the log has folded: what a pin's expiry is judged against,
-    /// rather than any node's clock. Absent until a witness folds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    witnessed_lo: Option<Timestamp>,
     /// The external source this database declared, or inherited from a fork parent, which then owns it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source: Option<SourceBinding>,
@@ -594,7 +598,7 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, .. } = meta;
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, .. } = meta;
         Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog }
     }
 }
@@ -602,18 +606,18 @@ impl From<FoldMeta> for FoldMetaWire {
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
         let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
-        Self { head, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, definitions: Default::default(), attached: Default::default(), limits: Default::default(), read_masks: Default::default() }
+        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor, erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source, source_cursor, source_replay_below, source_reinstated, changed_catalog, definitions: Default::default(), attached: Default::default(), limits: Default::default(), read_masks: Default::default() }
     }
 }
 
 impl FoldMeta {
     pub fn new(database_id: [u8; 16]) -> Self {
         Self {
-            head: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN },
+            head: Head { cut: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN }, witnessed_lo: None },
             lineage: Lineage::genesis(database_id), store: StoreFence::default(),
             definitions: Map::new(), custody: Custody::default(),
             retention: Retention::default(),
-            attached: Map::new(), format_floor: 0, erasure: Erasure::default(), witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, source_reinstated: Map::new(), changed_catalog: None,
+            attached: Map::new(), format_floor: 0, erasure: Erasure::default(), source: None, source_cursor: None, source_replay_below: None, source_reinstated: Map::new(), changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
     }
@@ -643,10 +647,10 @@ impl FoldMeta {
         self.lineage.kept_names = kept_names;
         self
     }
-    pub fn head(&self) -> Cut { self.head }
+    pub fn head(&self) -> Cut { self.head.cut }
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
-    pub fn witnessed_lo(&self) -> Option<Timestamp> { self.witnessed_lo }
+    pub fn witnessed_lo(&self) -> Option<Timestamp> { self.head.witnessed_lo }
     pub fn lineage(&self) -> LineageId { self.lineage.id }
     pub fn edge(&self) -> Option<KernelEdge> { self.lineage.edge.map(Into::into) }
     pub fn changed_catalog(&self) -> Option<Basis> { self.changed_catalog }
@@ -713,11 +717,11 @@ impl FoldMeta {
 
     pub fn advance(&self, cut: Cut) -> Result<Self> {
         self.require_database_id(cut.basis)?;
-        if cut.basis <= self.head.basis || cut.system_time < self.head.system_time {
+        if cut.basis <= self.head.cut.basis || cut.system_time < self.head.cut.system_time {
             return Err(Anomaly::fault("rtdb/transaction-order", "The applied transaction cut must advance position and system time"));
         }
         let mut next = self.clone();
-        next.head = cut;
+        next.head.cut = cut;
         Ok(next)
     }
 
@@ -757,9 +761,9 @@ impl FoldMeta {
                         .with_context("table", table.to_string().into()));
                 }
                 history.push(Defined {
-                    basis: self.head.basis, system_time: Some(self.head.system_time), definition, carried: Carried::default(),
+                    basis: self.head.cut.basis, system_time: Some(self.head.cut.system_time), definition, carried: Carried::default(),
                 });
-                self.changed_catalog = Some(self.head.basis);
+                self.changed_catalog = Some(self.head.cut.basis);
             }
             FoldMetaEffect::CreateCustodyGroup { group } => self.create_custody_group(group)?,
             FoldMetaEffect::RevokeCustodyGroup { group } => self.revoke_custody_group(group)?,
@@ -806,7 +810,7 @@ impl FoldMeta {
             FoldMetaEffect::Pin { name, time, expires, at, after } => self.apply_pin(name, HeldPin { time, expires, at, after })?,
             FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
             FoldMetaEffect::Witnessed { lo } => {
-                self.witnessed_lo = Some(self.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
+                self.head.witnessed_lo = Some(self.head.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
                 self.expire_pins();
             }
             FoldMetaEffect::BindSource { binding, cursor } => self.bind_source(binding, cursor)?,
@@ -838,7 +842,7 @@ impl FoldMeta {
     }
 
     pub(crate) fn require_database_id(&self, basis: Basis) -> Result<()> {
-        if basis.database_id() != self.head.basis.database_id() {
+        if basis.database_id() != self.head.cut.basis.database_id() {
             return Err(Anomaly::incorrect("rtdb/foreign-basis", "The basis belongs to another database id"));
         }
         Ok(())
@@ -847,7 +851,7 @@ impl FoldMeta {
     /// Checks that `basis` names an applied position of this database id; batch times live in `rtdb$batches`.
     pub fn require_applied(&self, basis: Basis) -> Result<()> {
         self.require_database_id(basis)?;
-        if basis > self.head.basis {
+        if basis > self.head.cut.basis {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/unknown-basis", "The database has no transaction at this basis")
                 .with_kind(AnomalyKind::UnknownBasis));
         }
@@ -891,7 +895,7 @@ impl FoldMeta {
 
     /// The live definition of `table` at the head.
     pub fn table(&self, table: &TableRef) -> Option<&BranchTable> {
-        self.definition(table, self.head.basis).filter(|definition| !definition.dropped)
+        self.definition(table, self.head.cut.basis).filter(|definition| !definition.dropped)
     }
 
     /// Whether the live definition of `table` at the head declares an index an accelerator answers from: an ordered

@@ -142,7 +142,7 @@ pub struct SourceBinding {
 impl FoldMeta {
     /// The source this database runs, if it is bound, is its owner and has not been rewound.
     pub fn running_source(&self) -> Option<&SourceBinding> {
-        self.source.as_ref().filter(|binding| binding.owner == self.head.basis.database_id() && !binding.rewound)
+        self.source.as_ref().filter(|binding| binding.owner == self.head.cut.basis.database_id() && !binding.rewound)
     }
 
     pub fn source_binding(&self) -> Option<&SourceBinding> { self.source.as_ref() }
@@ -171,11 +171,11 @@ impl FoldMeta {
     pub fn source_replay_below(&self) -> Option<&SourceCursor> { self.source_replay_below.as_ref() }
 
     pub(super) fn bind_source(&mut self, binding: SourceBinding, cursor: Option<SourceCursor>) -> Result<()> {
-        if binding.owner != self.head.basis.database_id() {
+        if binding.owner != self.head.cut.basis.database_id() {
             return Err(not_owner());
         }
         self.retire_cursor()?;
-        self.source = Some(SourceBinding { rewound: false, bound_at: self.head.basis.position(), ..binding });
+        self.source = Some(SourceBinding { rewound: false, bound_at: self.head.cut.basis.position(), ..binding });
         self.source_cursor = cursor;
         Ok(())
     }
@@ -183,7 +183,7 @@ impl FoldMeta {
     /// Stops the database's source: its cursor joins what earlier bindings read, so a later binding replays below it
     /// through the erase filter.
     pub(super) fn unbind_source(&mut self) -> Result<()> {
-        if self.source.as_ref().is_none_or(|binding| binding.owner != self.head.basis.database_id()) {
+        if self.source.as_ref().is_none_or(|binding| binding.owner != self.head.cut.basis.database_id()) {
             return Err(not_owner());
         }
         self.retire_cursor()?;

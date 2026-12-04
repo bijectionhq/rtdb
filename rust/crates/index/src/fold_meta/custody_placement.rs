@@ -241,7 +241,7 @@ impl FoldMeta {
                 if pending.occurrence.is_some()
                     || placed_by(occurrence.written, pending.at)
                     || pending.commitment(group) != commitment
-                    || reservation.target.with_valid(reservation.target.valid.resolve(self.head.system_time)?) != occurrence.target
+                    || reservation.target.with_valid(reservation.target.valid.resolve(self.head.cut.system_time)?) != occurrence.target
                     || reservation.carrier_sha256 != occurrence.carrier_sha256
                     || Some(reservation.link_sha256) != occurrence.link_sha256
                 {
@@ -326,7 +326,7 @@ impl FoldMeta {
         self.custody.used_placements.insert(reservation.destination);
         self.custody.used_placements.insert(reservation.link);
         let record = Arc::make_mut(self.custody.groups.get_mut(&group).expect("checked custody group"));
-        record.reservations.insert(reservation.destination, ReservedPlacement { at: self.head.basis, reservation, occurrence });
+        record.reservations.insert(reservation.destination, ReservedPlacement { at: self.head.cut.basis, reservation, occurrence });
     }
 
     fn derived_custody_reservation(
@@ -366,7 +366,7 @@ impl FoldMeta {
     pub(super) fn activate_custody_occurrence(
         &mut self, group: CustodyGroupId, mut occurrence: CustodyOccurrence, derived: Option<DerivedCustodyReservation>,
     ) -> Result<()> {
-        if occurrence.written != self.head.basis
+        if occurrence.written != self.head.cut.basis
             || occurrence.placement_id == [0; 16]
             || occurrence.carrier_sha256 == [0; 32]
             || occurrence.envelope_sha256 == [0; 32]
@@ -376,7 +376,7 @@ impl FoldMeta {
         }
         if let Some(derived) = derived {
             let reservation = self.derived_custody_reservation(group, &occurrence, derived)?;
-            occurrence.reservation = Some(reservation.commitment(self.head.basis.database_id(), group));
+            occurrence.reservation = Some(reservation.commitment(self.head.cut.basis.database_id(), group));
             self.record_custody_reservation(group, reservation, Some(occurrence));
             return Ok(());
         }

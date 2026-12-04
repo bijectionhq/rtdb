@@ -270,7 +270,7 @@ impl FoldMeta {
     /// The groups an ancestor created that this fold has revoked: its own copies of their rows are dropped, while the
     /// ancestor's key, which it does not own, stays.
     pub fn revoked_inherited_custody(&self) -> impl Iterator<Item = CustodyGroupId> + '_ {
-        let own = self.head.basis.database_id();
+        let own = self.head.cut.basis.database_id();
         self.custody.groups.iter().filter(move |(_, group)| group.revoked.is_some() && group.origin != own).map(|(id, _)| *id)
     }
 
@@ -287,7 +287,7 @@ impl FoldMeta {
     /// Each group this database id created and has revoked, with the legal deadline by which its rows are unreadable
     /// everywhere: the revocation's system time plus [`super::LEGAL_ERASURE_BOUND`].
     pub fn custody_erase_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
-        let own = self.head.basis.database_id();
+        let own = self.head.cut.basis.database_id();
         let bound = i64::try_from(super::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
         self.custody.groups.iter().filter(move |(_, group)| group.origin == own)
             .filter_map(move |(id, group)| Some((*id, Timestamp(group.revoked_at?.0.saturating_add(bound)))))
@@ -298,7 +298,7 @@ impl FoldMeta {
     }
 
     pub fn custody_inventory(&self, group: CustodyGroupId) -> Option<CustodyInventory> {
-        self.custody.groups.get(&group)?.inventory(group, self.head.basis)
+        self.custody.groups.get(&group)?.inventory(group, self.head.cut.basis)
     }
 
     pub fn custody_inventories(&self, at: Basis) -> impl Iterator<Item = CustodyInventory> + '_ {
@@ -310,7 +310,7 @@ impl FoldMeta {
             return Err(Anomaly::fault("rtdb/custody-fold", "Invalid resolved custody group creation"));
         }
         self.custody.groups.insert(id, Arc::new(CustodyGroup {
-            origin: self.head.basis.database_id(), created: Some(self.head.basis), created_at: Some(self.head.system_time),
+            origin: self.head.cut.basis.database_id(), created: Some(self.head.cut.basis), created_at: Some(self.head.cut.system_time),
             ..CustodyGroup::default()
         }));
         Ok(())
@@ -325,9 +325,9 @@ impl FoldMeta {
         if group.revoked.is_some() {
             return Ok(());
         }
-        group.revoked = Some(self.head.basis);
-        group.revoked_at = Some(self.head.system_time);
-        self.custody.latest_revocation = Some(self.head.basis);
+        group.revoked = Some(self.head.cut.basis);
+        group.revoked_at = Some(self.head.cut.system_time);
+        self.custody.latest_revocation = Some(self.head.cut.basis);
         Ok(())
     }
 }

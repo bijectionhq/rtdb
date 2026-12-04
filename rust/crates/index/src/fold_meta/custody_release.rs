@@ -140,7 +140,7 @@ impl FoldMeta {
         if admission.registrations.len() > 512 || admission.frame_sha256 == [0; 32]
             || admission.read_proofs_sha256 == Some([0; 32])
             || admission.selected_basis.database_id() != first.authority.database_id
-            || admission.selected_basis >= self.head.basis
+            || admission.selected_basis >= self.head.cut.basis
             || admission.registrations.windows(2).any(|pair| {
                 (pair[0].group, pair[0].occurrence) >= (pair[1].group, pair[1].occurrence)
             })
@@ -148,7 +148,7 @@ impl FoldMeta {
             return Err(release_conflict());
         }
         self.require_applied(admission.selected_basis)?;
-        first.require_live_time(self.head.system_time)?;
+        first.require_live_time(self.head.cut.system_time)?;
         for &registration in &admission.registrations {
             if registration.authority != first.authority || registration.part != first.part
                 || registration.expires_at != first.expires_at
@@ -172,7 +172,7 @@ impl FoldMeta {
             .ok_or_else(release_conflict)?;
         let authority = registration.authority;
         let part = registration.part;
-        if authority.database_id != self.head.basis.database_id()
+        if authority.database_id != self.head.cut.basis.database_id()
             || authority.source_history == [0; 32]
             || authority.installation == [0; 16]
             || authority.registry == [0; 32]
@@ -258,7 +258,7 @@ impl FoldMeta {
     }
 
     pub(super) fn apply_custody_release(&mut self, release: CustodyRelease) -> Result<()> {
-        if !self.check_custody_release(release, self.head.system_time)? {
+        if !self.check_custody_release(release, self.head.cut.system_time)? {
             return Err(Anomaly::fault(
                 "rtdb/custody-fold",
                 "Resolved release must change its durable phase",

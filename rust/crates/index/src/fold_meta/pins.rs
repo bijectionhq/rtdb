@@ -37,24 +37,24 @@ impl HeldPin {
 impl FoldMeta {
     /// The pin `name`, while it holds.
     pub fn pin(&self, name: &str) -> Option<HeldPin> {
-        self.retention.pins.get(name).copied().filter(|pin| pin.holds(self.witnessed_lo))
+        self.retention.pins.get(name).copied().filter(|pin| pin.holds(self.head.witnessed_lo))
     }
 
     /// The lowest time any pin still holds, which the history floor and the compaction horizon stay at or below.
     pub fn oldest_pin(&self) -> Option<Timestamp> {
-        self.retention.pins.values().filter(|pin| pin.holds(self.witnessed_lo)).map(|pin| pin.time).min()
+        self.retention.pins.values().filter(|pin| pin.holds(self.head.witnessed_lo)).map(|pin| pin.time).min()
     }
 
     /// The pins that still hold, by name.
     pub fn pins(&self) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        self.retention.pins.iter().filter(|(_, pin)| pin.holds(self.witnessed_lo)).map(|(name, pin)| (name, *pin))
+        self.retention.pins.iter().filter(|(_, pin)| pin.holds(self.head.witnessed_lo)).map(|(name, pin)| (name, *pin))
     }
 
     /// The pins that still hold by name, judged against the greater of the folded witnessed lower bound and `witnessed`,
     /// a keeper-witnessed lower bound on now the caller fetched itself (never a node's clock), though nothing folded it.
     /// Every decision on retention reads these.
     pub fn live_pins(&self, witnessed: Option<Timestamp>) -> impl Iterator<Item = (&String, HeldPin)> + '_ {
-        let lo = self.witnessed_lo.max(witnessed);
+        let lo = self.head.witnessed_lo.max(witnessed);
         self.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
 
@@ -85,7 +85,7 @@ impl FoldMeta {
     }
 
     pub(super) fn expire_pins(&mut self) {
-        let witnessed_lo = self.witnessed_lo;
+        let witnessed_lo = self.head.witnessed_lo;
         let expired: Vec<_> = self.retention.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
             .map(|(name, _)| name.clone()).collect();
         for name in expired {

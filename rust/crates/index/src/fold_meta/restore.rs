@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, ForkCap, Map, SourceBinding, custody::Custody, lineage::Lineage};
+use super::{FoldMeta, ForkCap, Head, Map, SourceBinding, custody::Custody, lineage::Lineage};
 
 /// The newest restores a fold keeps for the change feeds to report; an older one has left every feed's window.
 pub const MAX_RESTORES: usize = 64;
@@ -90,7 +90,7 @@ impl FoldMeta {
     /// a transfer or a condemned key after it stays in force.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         let Restore { position, cap, at, through, root, kept } = restore;
-        if at <= self.head.basis.position() || position > self.head.basis.position() || cap >= self.head.system_time {
+        if at <= self.head.cut.basis.position() || position > self.head.cut.basis.position() || cap >= self.head.cut.system_time {
             return Err(Anomaly::incorrect("rtdb/restore-past-head", "A restore goes back to a batch below the head it restores"));
         }
         let mut pinned = self.clone();
@@ -98,7 +98,7 @@ impl FoldMeta {
             pinned.pin_fork(kept.child, super::PinnedRoot { at: through, root })?;
         }
         let FoldMeta {
-            head,
+            head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: mut fork_caps, restores: mut restores, evicted_restore: mut evicted_restore, kept_names: mut kept_names },
             store,
             definitions,
@@ -107,7 +107,6 @@ impl FoldMeta {
             attached,
             format_floor,
             erasure,
-            witnessed_lo,
             source,
             source_cursor,
             source_replay_below,
@@ -138,7 +137,7 @@ impl FoldMeta {
         }
         fork_caps.push(ForkCap { at, position, system_time: cap });
         Ok(Self {
-            head,
+            head: Head { cut: head, witnessed_lo },
             lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names },
             store,
             definitions,
@@ -147,7 +146,6 @@ impl FoldMeta {
             attached,
             format_floor,
             erasure,
-            witnessed_lo,
             source,
             source_cursor,
             source_replay_below,

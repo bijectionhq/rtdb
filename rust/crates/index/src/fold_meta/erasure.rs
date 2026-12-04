@@ -38,7 +38,7 @@ impl FoldMeta {
     /// Erases whose deadline the head has passed are dropped first, oldest first.
     pub fn record_erase(&self) -> Result<Self> {
         let mut next = self.clone();
-        let (position, now) = (self.head.basis.position(), self.head.system_time);
+        let (position, now) = (self.head.cut.basis.position(), self.head.cut.system_time);
         if next.erasure.deadlines.contains_key(&position) { return Ok(next); }
         while let Some((oldest, deadline)) = next.erasure.deadlines.get_min().map(|(at, deadline)| (*at, *deadline)) {
             if deadline >= now { break; }
