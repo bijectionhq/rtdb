@@ -5,7 +5,7 @@ use rtdb_plan::ControlStatement;
 use rtdb_sql::{self as sql, ExecutableSyntax};
 use rtdb_types::{Anomaly, Result};
 
-use crate::{PreparedSql, SharedPlans, StatementOptions, StatementRead};
+use crate::{PreparedSql, SessionControl, SharedPlans, StatementOptions, StatementRead};
 
 /// A grammar-checked batch whose individual statements bind when reached.
 pub struct StatementBatch<'sql>(sql::StatementBatch<'sql>);
@@ -72,7 +72,7 @@ impl<'sql> BatchCommand<'sql> {
         let Self { syntax, _allocation } = self;
         let statement = match syntax {
             ExecutableSyntax::FrontendResponse(_) => BatchStatement::FrontendResponse,
-            ExecutableSyntax::Control(syntax) => BatchStatement::Control(syntax.bind(&options.0)?),
+            ExecutableSyntax::Control(syntax) => BatchStatement::Control(BatchControl(syntax.bind(&options.0)?)),
             ExecutableSyntax::Sql(syntax) => BatchStatement::Sql(StatementSyntax(syntax)),
         };
         Ok((statement, _allocation))
@@ -81,8 +81,16 @@ impl<'sql> BatchCommand<'sql> {
 
 pub enum BatchStatement<'sql> {
     FrontendResponse,
-    Control(ControlStatement),
+    Control(BatchControl),
     Sql(StatementSyntax<'sql>),
+}
+
+pub struct BatchControl(ControlStatement);
+
+impl BatchControl {
+    pub fn statement(&self) -> SessionControl<'_> {
+        SessionControl(&self.0)
+    }
 }
 
 pub struct StatementSyntax<'sql>(sql::DeferredStatementSyntax<'sql>);

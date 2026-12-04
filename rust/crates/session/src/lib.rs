@@ -68,7 +68,7 @@ mod write_retry;
 pub use write_retry::{FirstAttempt, ResolveAttempt, ResolvedWrite, RetryKey, Writer, complete_write, interactive_conflicts};
 
 mod control;
-pub use control::{ControlArguments, ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
+pub use control::{ControlArguments, ControlExecutionOptions, ControlFrontend, ControlKind, ControlResult, SessionControl, control_schema, transaction_settings};
 
 mod placed_connection;
 pub use placed_connection::{NativeSessionService, PlacedSessionHost};

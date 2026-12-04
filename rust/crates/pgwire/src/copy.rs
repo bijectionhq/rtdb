@@ -11,7 +11,7 @@ use rtdb_session::NativeSessionHost;
 use rtdb_session::NativeSession;
 use rtdb_session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
 use rtdb_pg_codec::Format;
-use rtdb_plan::{CopyFormat, CopyOutFormat, Identifier};
+use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_types::{Anomaly, Result, TableRef};
 use rtdb_types::AnomalyKind;
@@ -288,9 +288,7 @@ pub(crate) struct CopyInput {
 }
 
 impl CopyInput {
-    pub fn new(table: Vec<Identifier>, format: Option<CopyFormat>, memory: &Arc<MemoryBudget>, limit: u64, autocommit: bool) -> Result<Self> {
-        let format = format.ok_or_else(|| Anomaly::incorrect("xtdb.pgwire/invalid-copy-format", "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'").with_context("format", serde_json::Value::Null))?;
-        let table = match table.as_slice() { [table] => TableRef::new("public", table.normalized()), [schema, table] => TableRef::new(schema.normalized(), table.normalized()), _ => return Err(protocol("COPY table requires a table or schema.table")) };
+    pub fn new(table: TableRef, format: CopyFormat, memory: &Arc<MemoryBudget>, limit: u64, autocommit: bool) -> Result<Self> {
         let reservation = memory.reserve(table.schema.len() + table.table.len() + COPY_INPUT_SCRATCH_BYTES)?;
         let retention_limit = match format {
             CopyFormat::ArrowStream if autocommit => COPY_RETAINED_STREAM_BYTES,
@@ -583,7 +581,7 @@ fn io_error(error: impl std::fmt::Display) -> Anomaly { Anomaly::incorrect("xtdb
 mod tests {
     use super::{
         COPY_ARROW_END, COPY_CHUNK_BYTES, COPY_INPUT_SCRATCH_BYTES, COPY_RETAINED_STREAM_BYTES,
-        CopyArrowEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, Identifier, MemoryBudget,
+        CopyArrowEncoder, CopyFormat, CopyInput, CopyStorage, Cursor, Frame, MemoryBudget,
         OwnedBatch, Read, RecordBatch, Seek, SeekFrom, StreamHeaders, Write, Writer,
         arrow_file_allocation, arrow_stream_allocation, send_copy_arrow,
     };
@@ -606,25 +604,10 @@ mod tests {
     }
 
     #[test]
-    fn missing_and_unrecognized_copy_formats_fail_before_table_or_file_admission() {
-        for options in ["", "FORMAT 'unknown'", "FORMAT 'ARROW-STREAM'", "FORMAT 'unknown', FORMAT 'arrow-stream'"] {
-            let source = format!("COPY docs FROM STDIN WITH ({options})");
-            let Some(rtdb_plan::ControlStatement::CopyIn { format, .. }) = rtdb_sql::parse_control(&source, &rtdb_sql::PrepareOptions::default()).unwrap() else { panic!() };
-            let memory = MemoryBudget::new(0);
-            let error = match CopyInput::new(Vec::new(), format, &memory, 0, true) { Err(error) => error, Ok(_) => panic!() };
-            assert_eq!(error.category, rtdb_types::AnomalyCategory::Incorrect);
-            assert_eq!(error.code, "xtdb.pgwire/invalid-copy-format");
-            assert_eq!(error.context.get("format"), Some(&serde_json::Value::Null));
-            assert_eq!(serde_json::to_value(&error).unwrap()["message"], "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'");
-            assert_eq!(memory.used_bytes(), 0);
-        }
-    }
-
-    #[test]
     fn copy_checks_disk_limit_before_spooling_and_releases_memory_on_drop() {
         for format in [CopyFormat::TransitJson, CopyFormat::ArrowStream] {
             let memory = MemoryBudget::new(1 << 20);
-            let mut copy = CopyInput::new(vec![Identifier { text: "docs".into(), quoted: false }], Some(format), &memory, 3, true).unwrap();
+            let mut copy = CopyInput::new(rtdb_types::TableRef::new("public", "docs"), format, &memory, 3, true).unwrap();
             assert!(spool_bytes(&mut copy).is_none());
             assert_eq!(append(&mut copy, b"abcd").unwrap_err().code, "xtdb.pgwire/copy-limit");
             assert!(spool_bytes(&mut copy).is_none());
@@ -687,8 +670,8 @@ mod tests {
         for (format, bytes) in [(CopyFormat::ArrowStream, stream), (CopyFormat::ArrowFile, file)] {
             for autocommit in [true, false] {
                 let memory = MemoryBudget::new(4 << 20);
-                let table = vec![Identifier { text: "docs".into(), quoted: false }];
-                let mut copy = CopyInput::new(table, Some(format), &memory, bytes.len() as u64, autocommit).unwrap();
+                let table = rtdb_types::TableRef::new("public", "docs");
+                let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, autocommit).unwrap();
                 append(&mut copy, &bytes).unwrap();
                 let mut input = copy.arrow_reader(&memory, autocommit).unwrap();
 
@@ -727,8 +710,8 @@ mod tests {
             let mut input = stream[..end].to_vec();
             input.extend_from_slice(marker);
             input.resize(length, 255);
-            let table = vec![Identifier { text: "docs".into(), quoted: false }];
-            let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, length as u64, autocommit).unwrap();
+            let table = rtdb_types::TableRef::new("public", "docs");
+            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, length as u64, autocommit).unwrap();
             let scratch = memory.used_bytes();
             for chunk in input.chunks(11) { append(&mut copy, chunk).unwrap(); }
             assert_eq!(matches!(&copy.storage, CopyStorage::Retained(stream) if stream.as_ref() == input.as_slice()), retains_bytes);
@@ -749,8 +732,8 @@ mod tests {
             let memory = MemoryBudget::new(1 << 20);
             let prefix = vec![7; cap];
             let limit = (prefix.len() + 2) as u64;
-            let table = vec![Identifier { text: "docs".into(), quoted: false }];
-            let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, limit, autocommit).unwrap();
+            let table = rtdb_types::TableRef::new("public", "docs");
+            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, limit, autocommit).unwrap();
             let baseline = memory.used_bytes();
             append(&mut copy, &prefix).unwrap();
             assert_eq!(append(&mut copy, b"abc").unwrap_err().code, "xtdb.pgwire/copy-limit");
@@ -776,8 +759,8 @@ mod tests {
         let bound = arrow_stream_allocation(&mut Cursor::new(&bytes), bytes.len() as u64, &memory, None).unwrap();
 
         for pressure in [None, Some("append"), Some("preflight")] {
-            let table = vec![Identifier { text: "docs".into(), quoted: false }];
-            let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, u64::MAX, true).unwrap();
+            let table = rtdb_types::TableRef::new("public", "docs");
+            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, u64::MAX, true).unwrap();
             let baseline = memory.used_bytes();
             let append_charge = (pressure == Some("append"))
                 .then(|| memory.reserve(memory.available_bytes() - COPY_RETAINED_STREAM_BYTES + 1).unwrap());
@@ -833,8 +816,8 @@ mod tests {
                 let bytes = bytes.into_boxed_slice().into_vec();
                 let start = bytes.as_ptr() as usize;
                 let len = bytes.len();
-                let table = vec![Identifier { text: "docs".into(), quoted: false }];
-                let mut copy = CopyInput::new(table, Some(format), &memory, len as u64, true).unwrap();
+                let table = rtdb_types::TableRef::new("public", "docs");
+                let mut copy = CopyInput::new(table, format, &memory, len as u64, true).unwrap();
                 let scratch = memory.used_bytes();
                 copy.append(copy_data(&memory, bytes)).unwrap();
                 assert!(matches!(&copy.storage, CopyStorage::Retained(input) if input.bytes.as_ptr() as usize == start));
@@ -859,8 +842,8 @@ mod tests {
         for format in [CopyFormat::ArrowFile, CopyFormat::ArrowStream] {
             let memory = MemoryBudget::new(1 << 23);
             let (bytes, expected) = arrow_input(format, COPY_RETAINED_STREAM_BYTES / 2 + 64, 2);
-            let table = vec![Identifier { text: "docs".into(), quoted: false }];
-            let mut copy = CopyInput::new(table, Some(format), &memory, bytes.len() as u64, true).unwrap();
+            let table = rtdb_types::TableRef::new("public", "docs");
+            let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, true).unwrap();
             append(&mut copy, &bytes).unwrap();
             assert!(matches!(&copy.storage, CopyStorage::Spool(_)));
             let mut reader = copy.arrow_reader(&memory, true).unwrap();
@@ -883,8 +866,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 24);
         let (mut bytes, _) = arrow_input(CopyFormat::ArrowStream, COPY_RETAINED_STREAM_BYTES / 2 + 64, 2);
         bytes.truncate(bytes.len() - 9);
-        let table = vec![Identifier { text: "docs".into(), quoted: false }];
-        let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, bytes.len() as u64, true).unwrap();
+        let table = rtdb_types::TableRef::new("public", "docs");
+        let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, bytes.len() as u64, true).unwrap();
         append(&mut copy, &bytes).unwrap();
         let error = copy.arrow_reader(&memory, true).err().unwrap();
         assert_eq!(error, super::protocol("IPC body exceeds file"));
@@ -909,8 +892,8 @@ mod tests {
         let frames = wire.into_inner();
         drop(page);
 
-        let table = vec![Identifier { text: "docs".into(), quoted: false }];
-        let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, frames.len() as u64, true).unwrap();
+        let table = rtdb_types::TableRef::new("public", "docs");
+        let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
         let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
         while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }
         let mut input = copy.arrow_reader(&memory, true).unwrap();
@@ -949,8 +932,8 @@ mod tests {
             let frames = wire.into_inner();
             drop(page);
 
-            let table = vec![Identifier { text: "docs".into(), quoted: false }];
-            let mut copy = CopyInput::new(table, Some(CopyFormat::ArrowStream), &memory, frames.len() as u64, true).unwrap();
+            let table = rtdb_types::TableRef::new("public", "docs");
+            let mut copy = CopyInput::new(table, CopyFormat::ArrowStream, &memory, frames.len() as u64, true).unwrap();
             let mut wire = crate::wire::Reader::new(frames.as_slice(), Arc::clone(&memory));
             while let Some(frame) = wire.read(1 << 20).await.unwrap() { copy.append(frame).unwrap(); }
             let mut input = copy.arrow_reader(&memory, true).unwrap();

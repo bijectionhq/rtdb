@@ -176,7 +176,8 @@ Database lifecycle, placement and kernel access go through the cell's contracts.
 Route data operations through the session and lifecycle operations through the cell.
 
 **Allowed dependencies.** Foundation for all protocol crates.
-The servers may use `rtdb-session` and `rtdb-cell` for requests, `rtdb-native-api` and `rtdb-store-api` for framing, and `rtdb-plan` for plan and result-schema values crossing the port.
+The servers may use `rtdb-session` and `rtdb-cell` for requests and `rtdb-native-api` and `rtdb-store-api` for framing.
+Flight SQL and pgwire obtain SQL control classifications, result schemas and cursors through session ports.
 `rtdb-pgwire` uses `rtdb-pg-codec` for PostgreSQL values.
 `rtdb-native-api` and `rtdb-store-api` may use `rtdb-plan` for schema values, and `rtdb-store-api -> rtdb-native-api` shares native framing.
 

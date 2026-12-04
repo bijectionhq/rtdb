@@ -3,11 +3,12 @@ use std::time::Duration;
 
 use rtdb_columnar::{BatchBuilder, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_expr::{EvalContext, EvaluationScope, Parameters, evaluate_async};
-use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, CopyFormat, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
+use rtdb_plan::{Binder, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Expr, Identifier, Schema, TransactionOptions};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_tx::UserMetadata;
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
+use rtdb_types::{TableRef, copy_format::{CopyFormat, CopyOutFormat}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{NativeSession, NativeSessionBackend, QueryBasis};
@@ -44,7 +45,85 @@ pub enum ControlResult {
     Prepare { name: String, source: String, allocation: Arc<EvaluationScope> },
     Execute { name: String, arguments: Vec<Value>, reservation: Arc<MemoryReservation>, allocation: Arc<EvaluationScope> },
     ExecuteArrow { name: String, arguments: OwnedBatch, allocation: Arc<EvaluationScope> },
-    CopyIn { table: Vec<Identifier>, format: Option<CopyFormat>, allocation: Arc<EvaluationScope> },
+    CopyIn { target: CopyTarget, format: Option<CopyFormat>, allocation: Arc<EvaluationScope> },
+}
+
+pub struct CopyTarget(Vec<Identifier>);
+
+impl CopyTarget {
+    pub fn resolve(self, format: Option<CopyFormat>) -> Result<(TableRef, CopyFormat)> {
+        let format = format.ok_or_else(|| Anomaly::incorrect(
+            "xtdb.pgwire/invalid-copy-format",
+            "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'",
+        ).with_context("format", serde_json::Value::Null))?;
+        let table = match self.0.as_slice() {
+            [table] => TableRef::new("public", table.normalized()),
+            [schema, table] => TableRef::new(schema.normalized(), table.normalized()),
+            _ => return Err(crate::statement_read::postgres_protocol("COPY table requires a table or schema.table")),
+        };
+        Ok((table, format))
+    }
+}
+
+/// A control's connection effects and wire-visible result, without its expressions.
+#[derive(Clone, Copy)]
+pub struct SessionControl<'a>(pub(crate) &'a ControlStatement);
+
+#[derive(Clone, Copy)]
+pub enum ControlKind<'a> {
+    Begin,
+    SetTransaction,
+    Commit,
+    Rollback,
+    SetTimeZone,
+    SetAwaitToken,
+    SetRole,
+    DiscardAll,
+    Show(&'a str),
+    ShowTransactionIsolationLevel,
+    ShowSessionParameter,
+    Execute(&'a str),
+    CopyIn,
+    CopyOut { query: &'a str, format: CopyOutFormat },
+    Other,
+}
+
+impl<'a> SessionControl<'a> {
+    pub fn kind(self) -> ControlKind<'a> {
+        match self.0 {
+            ControlStatement::Begin(_) => ControlKind::Begin,
+            ControlStatement::SetTransaction(_) => ControlKind::SetTransaction,
+            ControlStatement::Commit(_) => ControlKind::Commit,
+            ControlStatement::Rollback => ControlKind::Rollback,
+            ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
+            ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
+            ControlStatement::SetRole => ControlKind::SetRole,
+            ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
+            ControlStatement::Show { name } => ControlKind::Show(name),
+            ControlStatement::ShowTransactionIsolationLevel => ControlKind::ShowTransactionIsolationLevel,
+            ControlStatement::ShowSessionParameter { .. } => ControlKind::ShowSessionParameter,
+            ControlStatement::Execute { name, .. } => ControlKind::Execute(name),
+            ControlStatement::CopyIn { .. } => ControlKind::CopyIn,
+            ControlStatement::CopyOut { query, format } => ControlKind::CopyOut { query, format: *format },
+            _ => ControlKind::Other,
+        }
+    }
+
+    pub fn is_show(self) -> bool {
+        self.0.is_show()
+    }
+
+    pub fn requires_read_transaction(self) -> bool {
+        self.0.requires_read_transaction()
+    }
+
+    pub fn parameter_count(self) -> usize {
+        self.0.parameter_count()
+    }
+
+    pub fn schema(self) -> Result<Option<Schema>> {
+        control_schema(self.0)
+    }
 }
 
 pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
@@ -165,6 +244,26 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             let parameters = arguments.and_then(|arguments| arguments.rows().next()).transpose()?;
             Box::pin(self.execute_control_with(statement, parameters.as_deref().unwrap_or_default(), cancellation, options)).await
         }
+    }
+
+    pub async fn execute_session_control(
+        &mut self, control: SessionControl<'_>, arguments: Option<&ControlArguments>,
+        cancellation: &CancellationToken, options: ControlExecutionOptions,
+    ) -> Result<ControlResult> {
+        self.execute_control_arrow_with(control.0, arguments, cancellation, options).await
+    }
+
+    pub async fn execute_session_control_upload(
+        &mut self, control: SessionControl<'_>, arguments: Option<&crate::UploadedSqlArguments>,
+        memory: &Arc<MemoryBudget>, cancellation: &CancellationToken, options: ControlExecutionOptions,
+    ) -> Result<ControlResult> {
+        self.execute_control_upload(control.0, arguments, memory, cancellation, options).await
+    }
+
+    pub async fn inspect_session_control(
+        &mut self, control: SessionControl<'_>, cancellation: &CancellationToken, options: ControlExecutionOptions,
+    ) -> Result<ControlResult> {
+        self.execute_control_with(control.0, &[], cancellation, options).await
     }
 
     /// Revalidates the session and admits the arguments for a frontend-owned SQL PREPARE.
@@ -323,7 +422,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             )),
             ControlStatement::CopyIn { table, format } => {
                 allocation.reserve(table.iter().try_fold(256usize, |bytes, identifier| size(bytes, size(identifier.text.len(), 128)?))?)?;
-                Ok(ControlResult::CopyIn { table: table.clone(), format: *format, allocation })
+                Ok(ControlResult::CopyIn { target: CopyTarget(table.clone()), format: *format, allocation })
             }
         }
     }
@@ -1002,5 +1101,33 @@ mod tests {
             assert_eq!(control_requires_catalog(&expression, parameters.evaluator()), row == 0);
             assert!(parameters.evaluator().known(0).is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod copy_target_tests {
+    use super::*;
+
+    #[test]
+    fn missing_and_unrecognized_copy_formats_fail_before_target_resolution() {
+        for options in ["", "FORMAT 'unknown'", "FORMAT 'ARROW-STREAM'", "FORMAT 'unknown', FORMAT 'arrow-stream'"] {
+            let source = format!("COPY docs FROM STDIN WITH ({options})");
+            let Some(ControlStatement::CopyIn { format, .. }) = rtdb_sql::parse_control(&source, &Default::default()).unwrap() else {
+                panic!("COPY FROM STDIN");
+            };
+            let error = CopyTarget(Vec::new()).resolve(format).unwrap_err();
+            assert_eq!(error.category, AnomalyCategory::Incorrect);
+            assert_eq!(error.code, "xtdb.pgwire/invalid-copy-format");
+            assert_eq!(error.context.get("format"), Some(&serde_json::Value::Null));
+        }
+    }
+
+    #[test]
+    fn copy_target_keeps_quoted_names_and_normalizes_unquoted_names() {
+        let quoted = Identifier { text: "MixedCase".into(), quoted: true };
+        let unquoted = Identifier { text: "DOCS".into(), quoted: false };
+        let (table, format) = CopyTarget(vec![quoted, unquoted]).resolve(Some(CopyFormat::ArrowStream)).unwrap();
+        assert_eq!(table, TableRef::new("MixedCase", "docs"));
+        assert_eq!(format, CopyFormat::ArrowStream);
     }
 }

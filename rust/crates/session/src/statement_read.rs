@@ -146,9 +146,10 @@ impl StatementRead {
     }
 
     pub fn table_binding(
-        &self, name: &QualifiedTable, memory: &Arc<MemoryBudget>,
+        &self, database: &str, table: TableRef, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<(TableBinding, Arc<rtdb_columnar::MemoryReservation>)>> {
-        self.0.catalog.table_binding_reserved(name, memory)
+        let name = QualifiedTable { database: database.into(), table };
+        self.0.catalog.table_binding_reserved(&name, memory)
     }
 
     pub fn visible_time(&self, name: &str) -> Result<Option<rtdb_types::Instant>> {
@@ -254,7 +255,7 @@ impl StatementRead {
     }
 }
 
-fn postgres_protocol(message: &str) -> Anomaly {
+pub(crate) fn postgres_protocol(message: &str) -> Anomaly {
     Anomaly::incorrect("xtdb.pgwire/protocol-violation", message).with_context("sql-state", "08P01".into())
 }
 

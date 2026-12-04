@@ -130,7 +130,7 @@ def permits(src_crate, dst_crate, kind):
     if src == 'session':
         return target == 'Foundation' or target == 'Query engine' and dst not in PLUGINS
     if src in PROTOCOL_SERVERS:
-        return dst in PROTOCOL_CONTRACTS | {'cell', 'plan', 'session'} or target == 'Foundation'
+        return dst in PROTOCOL_CONTRACTS | {'cell', 'session'} or target == 'Foundation'
     return target in LOWER_LAYERS[source]
 
 

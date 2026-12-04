@@ -5312,7 +5312,6 @@ dependencies = [
  "rtdb-log",
  "rtdb-native-api",
  "rtdb-observe",
- "rtdb-plan",
  "rtdb-reclaim",
  "rtdb-session",
  "rtdb-simulation",

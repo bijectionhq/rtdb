@@ -1,4 +1,5 @@
-use rtdb_plan::{ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, CopyFormat, Expr};
+use rtdb_types::copy_format::CopyFormat;
+use rtdb_plan::{ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, Expr};
 use rtdb_sql::{ExecutableSyntax, ExtendedStatement, PrepareOptions, SqlPrepareChild, parse_admitted_control_in, parse_control, parse_extended_statement, parse_statement_batch};
 use rtdb_types::{LogicalType, MemoryBudget, ScalarType, Value};
 

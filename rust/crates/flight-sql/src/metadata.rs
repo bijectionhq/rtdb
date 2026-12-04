@@ -8,7 +8,6 @@ use arrow_flight::{
 use arrow_schema::{Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_plan::QualifiedTable;
 use rtdb_session::StatementRead;
 use rtdb_types::TableRef;
 use tonic::{Response, Status};
@@ -164,11 +163,8 @@ fn with_table_schemas(
     let tables = selected.column(2).as_string::<i32>();
     let mut ipc = BinaryBuilder::new();
     for row in 0..selected.num_rows() {
-        let name = QualifiedTable {
-            database: databases.value(row).into(),
-            table: TableRef::new(schemas.value(row), tables.value(row)),
-        };
-        let (table, _binding) = catalog.table_binding(&name, memory).map_err(status)?
+        let name = TableRef::new(schemas.value(row), tables.value(row));
+        let (table, _binding) = catalog.table_binding(databases.value(row), name, memory).map_err(status)?
             .ok_or_else(|| Status::internal("Selected table is missing from its captured catalog"))?;
         let bytes = table.columns.iter().try_fold(512, |bytes, (name, ty)| {
             let field = wire::add(name.len(), wire::add(ty.retained_bytes().map_err(status)?, 512)?)?;

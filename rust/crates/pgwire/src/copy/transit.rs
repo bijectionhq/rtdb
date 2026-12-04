@@ -7,7 +7,7 @@ use arrow_array::RecordBatch;
 use arrow_schema::Schema;
 use rtdb_columnar::{BatchBuilder, MemoryBudget};
 use rtdb_pg_codec::Format;
-use rtdb_plan::CopyFormat;
+use rtdb_types::copy_format::CopyFormat;
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_types::{ListKind, LogicalType, Result, StructFields, TableRef, Value};
 

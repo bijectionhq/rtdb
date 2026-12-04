@@ -1,6 +1,7 @@
 use crate::{AccessMode, Expr, Identifier};
 use serde::{Deserialize, Serialize};
 use rtdb_types::Result;
+use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlValue<E = Expr> {
@@ -53,12 +54,6 @@ pub enum ControlCommitMode { Sync, Async }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum DiscardTarget { All, Plans, Temporary, Sequences }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CopyFormat { TransitJson, TransitMsgpack, ArrowFile, ArrowStream }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum CopyOutFormat { ArrowStream, HistoryLabelDictionaryV1 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ControlStatement<E = Expr> {

@@ -6,8 +6,7 @@ use bytes::Bytes;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_session::node_runtime::Node;
 use rtdb_session::NativeSessionService;
-use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, control_schema};
-use rtdb_plan::ControlStatement;
+use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlKind, ControlResult, NativeSession, PreparedSql, SessionControl};
 use rtdb_session::{ResultCursor, StatementRead};
 use rtdb_session::UploadedSqlArguments;
 use rtdb_types::{Anomaly, LogicalType};
@@ -71,14 +70,14 @@ impl Service {
         let token = native.state().cancellation().child_token(); let _cancel = token.clone().drop_guard();
         let options = options(&native);
         if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
-            if matches!(control.statement(), ControlStatement::Begin(_) | ControlStatement::Commit(_) | ControlStatement::Rollback) {
+            if matches!(control.statement().kind(), ControlKind::Begin | ControlKind::Commit | ControlKind::Rollback) {
                 return Err(status(Anomaly::incorrect(
                     "xtdb.adbc/tx-control-as-sql",
                     "BEGIN, START TRANSACTION, COMMIT and ROLLBACK aren't available as SQL here: use the transaction API (ADBC's autocommit, commit and rollback; Flight SQL's BeginTransaction and EndTransaction; Xtdb.Connection's begin, commitSync, commitAsync and rollbackTx), and SET TRANSACTION for a transaction's characteristics",
                 )));
             }
             native.state().revalidate().await.map_err(status)?;
-            return Ok(Shape { schema: control_schema(control.statement()).map_err(status)?.as_ref().map(|schema| wire::plan_schema(schema, self.memory())).transpose()?, parameters: 0, plan: None });
+            return Ok(Shape { schema: control.statement().schema().map_err(status)?.as_ref().map(|schema| wire::plan_schema(schema, self.memory())).transpose()?, parameters: 0, plan: None });
         }
         let context = native.prepare_statement_read(None, &token).await.map_err(status)?;
         let prepared = context.prepare(options, source, native.shared_plans())
@@ -150,7 +149,7 @@ impl Service {
         let database = native.state().database().to_owned();
         let mut cut_charge = None;
         let (schema, ticket) = if let Some(control) = options.parse_control(source, self.memory()).map_err(status)? {
-            let Some(schema) = control_schema(control.statement()).map_err(status)? else {
+            let Some(schema) = control.statement().schema().map_err(status)? else {
                 let arguments = params.as_ref().map(|params| params.admit_arguments(self.memory(), UploadedSqlArguments::from_arrow, UploadedSqlArguments::types)).transpose()?;
                 execute_control_update(&mut native, control.statement(), arguments.as_ref(), &token, self.memory()).await?;
                 drop(control);
@@ -225,18 +224,18 @@ impl Service {
             }
             (Ticket::Run(run), Some(statement))
                 if run.params.is_none() && statement.is_show() && !statement.requires_read_transaction()
-                    && !matches!(statement, ControlStatement::Show { name } if name.starts_with("rtdb_")) => {
+                    && !matches!(statement.kind(), ControlKind::Show(name) if name.starts_with("rtdb_")) => {
                 let cursor = execute_inspection(&mut native, statement, &token).await?;
                 drop(native);
                 cursor
             }
             (Ticket::Run(run), statement) => {
-                let source = match statement {
+                let source = match statement.map(SessionControl::kind) {
                     None => Some(sql.as_str()),
-                    Some(ControlStatement::Show { name }) if name == "clock_time" && run.params.is_none() => None,
-                    Some(ControlStatement::Show { name }) if name == "snapshot_token" && run.params.is_none() => Some("SELECT SNAPSHOT_TOKEN AS snapshot_token"),
-                    Some(ControlStatement::Show { name }) if name == "timezone" && run.params.is_none() => Some("SELECT current_timezone() AS timezone"),
-                    Some(ControlStatement::ShowTransactionIsolationLevel) if run.params.is_none() => Some("SELECT 'read committed' AS transaction_isolation"),
+                    Some(ControlKind::Show(name)) if name == "clock_time" && run.params.is_none() => None,
+                    Some(ControlKind::Show(name)) if name == "snapshot_token" && run.params.is_none() => Some("SELECT SNAPSHOT_TOKEN AS snapshot_token"),
+                    Some(ControlKind::Show(name)) if name == "timezone" && run.params.is_none() => Some("SELECT current_timezone() AS timezone"),
+                    Some(ControlKind::ShowTransactionIsolationLevel) if run.params.is_none() => Some("SELECT 'read committed' AS transaction_isolation"),
                     _ => return Err(invalid_ticket()),
                 };
                 let databases = self.0.node.catalog().database_names();
@@ -311,17 +310,17 @@ impl Service {
     }
 }
 
-async fn execute_inspection(native: &mut NativeSession<NativeSessionService<Node>>, statement: &ControlStatement, token: &CancellationToken) -> Result<ResultCursor, Status> {
-    let output = Box::pin(native.execute_control_with(statement, &[], token, ControlExecutionOptions {
+async fn execute_inspection(native: &mut NativeSession<NativeSessionService<Node>>, statement: SessionControl<'_>, token: &CancellationToken) -> Result<ResultCursor, Status> {
+    let output = Box::pin(native.inspect_session_control(statement, token, ControlExecutionOptions {
         frontend: ControlFrontend::FlightSql, implicit_transaction: false,
     })).await.map_err(status)?;
     let ControlResult::Rows(cursor) = output else { return Err(invalid_ticket()); };
     Ok(ResultCursor::from(cursor))
 }
 
-async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: &ControlStatement, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
+async fn execute_control_update(native: &mut NativeSession<NativeSessionService<Node>>, control: SessionControl<'_>, arguments: Option<&UploadedSqlArguments>, token: &CancellationToken, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<(), Status> {
     let options = ControlExecutionOptions { frontend: ControlFrontend::FlightSql, implicit_transaction: false };
-    let result = native.execute_control_upload(control, arguments, memory, token, options).await;
+    let result = native.execute_session_control_upload(control, arguments, memory, token, options).await;
     match result.map_err(status)? {
         ControlResult::Command { .. } => Ok(()),
         _ => Err(invalid("Statement is not supported by Flight SQL executeUpdate")),

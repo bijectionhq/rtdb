@@ -1,6 +1,7 @@
+use rtdb_types::copy_format::{CopyFormat, CopyOutFormat};
 use std::{collections::BTreeMap, mem::size_of, ops::ControlFlow, sync::Arc};
 
-use rtdb_plan::{AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, CopyFormat, CopyOutFormat, DiscardTarget, Identifier, ReadOnlyOptions, ReadWriteOptions, TransactionOptions};
+use rtdb_plan::{AccessMode, ControlAccessOptions, ControlCommitMode, ControlStatement, ControlValue, DiscardTarget, Identifier, ReadOnlyOptions, ReadWriteOptions, TransactionOptions};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
 use sqlparser::{ast, parser::Parser, tokenizer::{Span, Token, TokenWithSpan}};
 use sqlparser::ast::VisitMut;

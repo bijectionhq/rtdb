@@ -3,15 +3,16 @@ use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_session::NativeSessionHost;
-use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultCursor, StatementRead, control_schema};
+use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultCursor, StatementRead};
 use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
-use rtdb_plan::{ControlStatement, DiscardTarget};
+use rtdb_session::{ControlKind, SessionControl};
+use rtdb_types::copy_format::CopyOutFormat;
 use rtdb_session::ControlArguments;
 use rtdb_session::BoundSqlArguments;
 use rtdb_session::{AdmittedSqlControl, StatementOptions};
-use rtdb_session::statement_batch::{BatchCommand, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
+use rtdb_session::statement_batch::{BatchCommand, BatchControl, BatchExecution, BatchStatement, ExtendedParse, ExtendedStatement, PrepareChild, StatementBatch, StatementDiagnostic, StatementToPrepare};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, PgType, Result, Value};
 #[cfg(feature = "checkpoint-bench")]
 use rtdb_observe::storage_trace;
@@ -30,16 +31,16 @@ fn replay_requires_autocommit() -> Anomaly {
     Anomaly::unsupported("rtdb.pgwire/replay-command", "Automatic replay requires a single autocommit statement without transaction controls")
 }
 
-enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, rtdb_plan::CopyOutFormat), Dml(PreparedSql), Control(PreparedControl), Keywords }
+enum PreparedKind { Empty, Query(PreparedSql), CopyOut(PreparedSql, CopyOutFormat), Dml(PreparedSql), Control(PreparedControl), Keywords }
 
 /// How a portal's query cursor is opened: rows for the extended and simple protocols, Arrow columns for COPY TO.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Opened { Rows, CopyOut }
-enum PreparedControl { Batch(ControlStatement), Extended(AdmittedSqlControl) }
+enum PreparedControl { Batch(BatchControl), Extended(AdmittedSqlControl) }
 impl PreparedControl {
-    fn statement(&self) -> &ControlStatement {
+    fn statement(&self) -> SessionControl<'_> {
         match self {
-            Self::Batch(statement) => statement,
+            Self::Batch(statement) => statement.statement(),
             Self::Extended(control) => control.statement(),
         }
     }
@@ -62,7 +63,7 @@ impl Prepared {
             PreparedBody::SqlPrepare(_) => None,
         }
     }
-    fn control(&self) -> Option<&ControlStatement> {
+    fn control(&self) -> Option<SessionControl<'_>> {
         match self.ordinary_kind() {
             Some(PreparedKind::Control(control)) => Some(control.statement()),
             _ => None,
@@ -73,9 +74,8 @@ impl Prepared {
         match self.ordinary_kind() {
             Some(PreparedKind::Query(_) | PreparedKind::Dml(_) | PreparedKind::CopyOut(..)) => true,
             Some(PreparedKind::Control(control)) => matches!(
-                control.statement(),
-                ControlStatement::Begin(_) | ControlStatement::SetTransaction(_) | ControlStatement::Execute { .. }
-                    | ControlStatement::CopyIn { .. }
+                control.statement().kind(),
+                ControlKind::Begin | ControlKind::SetTransaction | ControlKind::Execute(_) | ControlKind::CopyIn
             ) || control.statement().is_show(),
             _ => false,
         }
@@ -438,9 +438,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     }
                     let bytes = input.take(usize::try_from(length).map_err(|_| protocol("Negative argument length"))?)?;
                     let oid = *prepared.oids.get(index).ok_or_else(|| {
-                        if matches!(prepared.control(), Some(
-                            ControlStatement::Begin(_) | ControlStatement::SetTransaction(_)
-                            | ControlStatement::SetTimeZone(_) | ControlStatement::SetAwaitToken(_)
+                        if matches!(prepared.control().map(SessionControl::kind), Some(
+                            ControlKind::Begin | ControlKind::SetTransaction | ControlKind::SetTimeZone | ControlKind::SetAwaitToken
                         )) {
                             Anomaly::new_nullable(rtdb_types::AnomalyCategory::Fault, "xtdb.error/unknown", None)
                         } else {
@@ -457,7 +456,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     charges.push(charge);
                 }
                 let requires_exact_arity = matches!(prepared.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::CopyOut(..)))
-                    || matches!(prepared.control(), Some(ControlStatement::Execute { .. }));
+                    || matches!(prepared.control().map(SessionControl::kind), Some(ControlKind::Execute(_)));
                 if requires_exact_arity && count != prepared.oids.len() { return Err(protocol("Argument count differs from prepared statement")); }
                 let count = usize::from(input.short()?); let result_formats = (0..count).map(|_| Format::from_code(input.short()? as i16)).collect::<Result<Vec<_>>>()?; input.end()?;
                 if name.is_empty() { self.portals.remove(name); } else if self.portals.contains_key(name) { return Err(protocol("Named portals must be explicit closed before they can be redefined")); }
@@ -483,8 +482,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                             if statement.describes_parameters() {
                                 writer.parameters(&statement.oids).await?;
                             }
-                            let columns = match statement.control() {
-                                Some(ControlStatement::Execute { name, .. }) => self.statements.get(name).and_then(|inner| inner.prepared.columns.as_deref()),
+                            let columns = match statement.control().map(SessionControl::kind) {
+                                Some(ControlKind::Execute(name)) => self.statements.get(name).and_then(|inner| inner.prepared.columns.as_deref()),
                                 _ => statement.columns.as_deref(),
                             };
                             Self::description(columns, self.fallback(), writer).await?;
@@ -617,8 +616,8 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             keyword_shape()
         } else if let Some(control) = options.parse_control(source, self.node.memory())
             .map_err(|error| extended_syntax_error(source, original, error, self.node.memory()))? {
-            match control.statement() {
-                ControlStatement::CopyOut { query, format } => self.prepare_copy_out(query, *format, options, &oids, settings).await?,
+            match control.statement().kind() {
+                ControlKind::CopyOut { query, format } => self.prepare_copy_out(query, format, options, &oids, settings).await?,
                 _ => control_shape(PreparedControl::Extended(control), oids.len())?,
             }
         } else {
@@ -643,18 +642,18 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let (statement, allocation) = command.bind(&options)?;
         let shape = match statement {
             BatchStatement::FrontendResponse => keyword_shape(),
-            BatchStatement::Control(control) => match control {
-                ControlStatement::CopyOut { query, format } if executing => {
+            BatchStatement::Control(control) => match control.statement().kind() {
+                ControlKind::CopyOut { query, format } if executing => {
                     if self.session.state().is_read_write() { return Err(protocol("COPY TO requires a read transaction")); }
                     let token = self.token();
                     let _active = self.cancellations.enter(&token);
                     let context = self.session.open_statement_read(&token, true).await?;
-                    let shape = Self::copy_out_shape(&query, format, options, &[], &context, self.session.shared_plans())?;
+                    let shape = Self::copy_out_shape(query, format, options, &[], &context, self.session.shared_plans())?;
                     read = Some((context, token));
                     shape
                 }
-                ControlStatement::CopyOut { query, format } => self.prepare_copy_out(&query, format, options, &[], settings).await?,
-                control => control_shape(PreparedControl::Batch(control), 0)?,
+                ControlKind::CopyOut { query, format } => self.prepare_copy_out(query, format, options, &[], settings).await?,
+                _ => control_shape(PreparedControl::Batch(control), 0)?,
             },
             BatchStatement::Sql(syntax) => {
                 let token = self.token();
@@ -675,14 +674,14 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
     }
 
     async fn prepare_copy_out(
-        &mut self, query: &str, format: rtdb_plan::CopyOutFormat, options: StatementOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
+        &mut self, query: &str, format: CopyOutFormat, options: StatementOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
     ) -> Result<PreparedShape> {
         let context = self.session.prepare_statement_read(settings.map(|settings| settings.timezone), &self.token()).await?;
         Self::copy_out_shape(query, format, options, oids, &context, self.session.shared_plans())
     }
 
     fn copy_out_shape(
-        query: &str, format: rtdb_plan::CopyOutFormat, options: StatementOptions, oids: &[i32],
+        query: &str, format: CopyOutFormat, options: StatementOptions, oids: &[i32],
         context: &StatementRead, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
         let query = context.prepare_postgres_copy(query, options, oids, plans)?;
@@ -769,15 +768,15 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             },
             (_, Some(statement)) if statement.is_show() => {
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
-                match Box::pin(self.session.execute_control_arrow_with(statement, args.as_ref(), &token, control_options)).await? {
+                match Box::pin(self.session.execute_session_control(statement, args.as_ref(), &token, control_options)).await? {
                     ControlResult::Rows(cursor) => Some(ResultCursor::from(cursor)),
                     _ => return Err(protocol("SHOW did not produce rows")),
                 }
             },
-            (_, Some(statement @ ControlStatement::Execute { .. })) => {
+            (_, Some(statement)) if matches!(statement.kind(), ControlKind::Execute(_)) => {
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
                 let ControlResult::ExecuteArrow { name, arguments, allocation: _allocation } =
-                    Box::pin(self.session.execute_control_arrow_with(statement, args.as_ref(), &token, control_options)).await?
+                    Box::pin(self.session.execute_session_control(statement, args.as_ref(), &token, control_options)).await?
                 else { return Err(protocol("EXECUTE did not produce arguments")); };
                 let inner = Arc::clone(&self.statements.get(&name).ok_or_else(|| protocol("no prepared statement"))?.prepared);
                 if !matches!(inner.ordinary_kind(), Some(PreparedKind::Query(_) | PreparedKind::Dml(_))) { return Err(Anomaly::unsupported("xtdb.pgwire/unsupported-execute", "EXECUTE only supports a prepared query or DML statement")); }
@@ -848,19 +847,20 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         let prepared = Arc::clone(&portal.prepared);
         let failed = self.session.state().status() == TransactionStatus::Failed;
         let control = prepared.control();
-        if failed && !matches!(control, Some(ControlStatement::Rollback)) { return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received")); }
+        if failed && !matches!(control.map(SessionControl::kind), Some(ControlKind::Rollback)) { return Err(protocol("current transaction is aborted, commands ignored until ROLLBACK is received")); }
         let (kind, source, command) = match &prepared.body {
             PreparedBody::Ordinary { kind, source, command } => (kind, source.as_str(), command.as_str()),
             PreparedBody::SqlPrepare(syntax) => return Box::pin(self.execute_sql_prepare(syntax, portal, writer)).await,
         };
-        match (kind, control) {
+        match (kind, control.map(SessionControl::kind)) {
             (PreparedKind::Empty, _) => writer.empty(b'I').await,
             (PreparedKind::Keywords, _) => { let env = self.environment()?; let value = rtdb_pg_codec::encode(PgType::VarChar, Format::Text, &Value::Utf8("xtdb".into()), &env, self.node.memory())?; writer.row(&[value]).await?; writer.string(b'C', "SELECT 1").await },
-            (PreparedKind::Query(_), _) | (PreparedKind::Control(_), Some(ControlStatement::Show { .. }
-                | ControlStatement::ShowTransactionIsolationLevel | ControlStatement::ShowSessionParameter { .. })) => {
+            (PreparedKind::Query(_), _) | (PreparedKind::Control(_), Some(
+                ControlKind::Show(_) | ControlKind::ShowTransactionIsolationLevel | ControlKind::ShowSessionParameter,
+            )) => {
                 if let PreparedKind::Query(_) = kind {
                     self.begin_implicit(Some(true))?;
-                } else if control.is_some_and(ControlStatement::requires_read_transaction) {
+                } else if control.is_some_and(SessionControl::requires_read_transaction) {
                     self.begin_implicit(Some(true))?;
                 }
                 let token = portal.cancellation.clone(); let _active = self.cancellations.enter(&token);
@@ -892,22 +892,23 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
             }
             (PreparedKind::Control(control), _) => {
                 let statement = control.statement();
-                let _sample = matches!(statement, ControlStatement::Commit(_)).then(|| rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction));
+                let _sample = matches!(statement.kind(), ControlKind::Commit).then(|| rtdb_observe::ExecutionSample::new(self.node.execution_observer(), rtdb_observe::ExecutionTimer::PgwireTransaction));
                 let options = self.control_options();
                 let args = bind_control_arguments(portal.arguments.as_ref(), self.node.memory())?;
-                let result = Box::pin(self.session.execute_control_arrow_with(statement, args.as_ref(), &portal.cancellation, options)).await;
-                if matches!(statement, ControlStatement::Commit(_) | ControlStatement::Rollback) && self.session.state().status() == TransactionStatus::Idle { self.end_transaction(); }
+                let result = Box::pin(self.session.execute_session_control(statement, args.as_ref(), &portal.cancellation, options)).await;
+                if matches!(statement.kind(), ControlKind::Commit | ControlKind::Rollback) && self.session.state().status() == TransactionStatus::Idle { self.end_transaction(); }
                 match result? {
                     ControlResult::Command { tag, parameter_status, allocation: _allocation, .. } => {
-                        if matches!(statement, ControlStatement::Begin(_)) { self.implicit = false; }
+                        if matches!(statement.kind(), ControlKind::Begin) { self.implicit = false; }
                         if let Some((name, value)) = parameter_status { writer.parameter(display_parameter(&name), if name == "standard_conforming_strings" { "on" } else { &value }).await?; }
-                        if matches!(statement, ControlStatement::Discard(DiscardTarget::All)) { self.end_transaction(); self.statements.clear(); apply_startup(&mut self.session, &self.startup.parameters, writer).await?; }
-                        if matches!(statement, ControlStatement::SetRole) { return Ok(()); }
+                        if matches!(statement.kind(), ControlKind::DiscardAll) { self.end_transaction(); self.statements.clear(); apply_startup(&mut self.session, &self.startup.parameters, writer).await?; }
+                        if matches!(statement.kind(), ControlKind::SetRole) { return Ok(()); }
                         writer.string(b'C', &tag).await
                     }
-                    ControlResult::CopyIn { table, format, allocation: _allocation } => {
+                    ControlResult::CopyIn { target, format, allocation: _allocation } => {
                         if self.config.read_only { return Err(Anomaly::incorrect("xtdb/dml-in-read-only-server", "COPY is not allowed on the READ ONLY server")); }
                         let autocommit = self.session.state().status() == TransactionStatus::Idle;
+                        let (table, format) = target.resolve(format)?;
                         let copy = crate::copy::CopyInput::new(
                             table, format, self.node.memory(), self.config.maximum_copy_bytes, autocommit,
                         )?;
@@ -1155,13 +1156,13 @@ fn keyword_shape() -> PreparedShape {
 
 fn control_shape(control: PreparedControl, declared_parameters: usize) -> Result<PreparedShape> {
     let statement = control.statement();
-    let parameter_count = match statement {
-        ControlStatement::Execute { .. } => statement.parameter_count(),
-        ControlStatement::CopyIn { .. } => 0,
-        statement if statement.is_show() => 0,
+    let parameter_count = match statement.kind() {
+        ControlKind::Execute(_) => statement.parameter_count(),
+        ControlKind::CopyIn => 0,
+        _ if statement.is_show() => 0,
         _ => declared_parameters,
     };
-    let columns = control_schema(statement)?.map(|schema| schema.fields().iter().map(|field| {
+    let columns = statement.schema()?.map(|schema| schema.fields().iter().map(|field| {
         Ok(Column { name: field.name.clone(), ty: PgType::from_logical(&field.data_type)?, format: Format::Text })
     }).collect::<Result<_>>()).transpose()?;
     Ok(PreparedShape { kind: PreparedKind::Control(control), columns, parameter_count })
@@ -2399,7 +2400,7 @@ mod tests {
         let batch_bytes = syntax_bytes - allocation.bytes();
         let ExecutableSyntax::Control(syntax) = command else { panic!("control syntax"); };
         let control = syntax.bind(&Default::default()).unwrap();
-        assert!(matches!(control, ControlStatement::SetTimeZone(_)));
+        assert!(matches!(control, rtdb_plan::ControlStatement::SetTimeZone(_)));
         assert_eq!(control.parameter_count(), 1);
         let control_bytes = parse_probe.used_bytes() - syntax_bytes;
         assert!(control_bytes > 0);
