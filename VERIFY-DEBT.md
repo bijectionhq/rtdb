@@ -1467,3 +1467,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): guard pgwire sockets at the delivery port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib the_relay_observes_the_active_answer_cutoff` and `cargo check --locked -p rtdb-pgwire --tests`.
 
 - `refactor(session): order scoped holds through row visibility` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-fold --lib a_hold_view_finds_its_publication` and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
+
+- `refactor(cell): own custody release and retirement commands` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --lib managed_original_control_classifies_only_scoped_release_and_exact_disposition` and `cargo test --locked -p rtdb-flight-sql --lib custody_admit_has_a_distinct_operation_and_reply`.

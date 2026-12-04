@@ -1,6 +1,7 @@
 mod derivative_retirement;
 mod epoch_retirement;
 mod original;
+pub mod request;
 mod survivor_readiness;
 
 use rtdb_types::custody_release::CustodyCarrierAuthority;

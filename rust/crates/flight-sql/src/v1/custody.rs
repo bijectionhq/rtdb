@@ -14,13 +14,12 @@ use rtdb_session::serving::custody_release::{
     CustodyProviderInstallation, CustodyProviderMount, CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement,
 };
 use rtdb_cell::custody_retirement::{
-    ClosureSurvivorAttestation, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
-    OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
+    ClosureSurvivorAttestation, EpochRetirementFrame, FactRetirementFrame, OriginalReceipt,
+    request::{Request, ResponseRequest, ScopedResponseRequest},
 };
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
-use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalClosureRequest};
 use rtdb_types::{Timestamp, rtdb_v1::Basis};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio::{sync::Mutex, time::Instant};
 use tonic::{Response, Status};
@@ -183,95 +182,19 @@ impl CustodyProviderRoute {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
-enum Request {
-    Prepare {
-        registration: CustodyReleaseRegistration,
-    },
-    Stage {
-        registration: CustodyReleaseRegistration,
-    },
-    Promote {
-        registration: CustodyReleaseRegistration,
-    },
-    Check(ResponseRequest),
-    Admit(ResponseRequest),
-    ResolveScoped { read_proofs: Vec<Vec<u8>> },
-    ResolveScopedOccurrences { read_proofs: Vec<Vec<u8>> },
-    CheckScoped(ScopedResponseRequest),
-    AdmitScoped(ScopedResponseRequest),
-    Cancel {
-        registration: CustodyReleaseRegistration,
-    },
-    Dispose {
-        registration: CustodyReleaseRegistration,
-    },
-    Drained {
-        authority: CustodyCarrierAuthority,
-        group: [u8; 16],
-        revoked_at: Vec<u8>,
-        inventory_sha256: [u8; 32],
-    },
-    ClosureSurvivorsReady {
-        close: OriginalClosureRequest,
-        partition: [u8; 16],
-        local_enrollment: DerivativeEnrollmentSeal,
-        predecessor_enrollment: Option<PredecessorEnrollmentSeal>,
-    },
-    FactCloseDerivativesRetired {
-        close: FactCloseRetirementRequest,
-    },
-    RetiredFactCloseDerivativesRetired(RetiredFactCloseRequest),
-    EpochCloseDerivativesRetired {
-        close: EpochCloseRetirementRequest,
-    },
-    RetiredEpochCloseDerivativesRetired {
-        retired: RetiredEpochSource,
-        close: EpochCloseRetirementRequest,
-        routes: Vec<ClosureRoute>,
-    },
-    PredecessorEpochDerivativesRetired {
-        predecessor: RetiredEpochSource,
-        close: EpochCloseRetirementRequest,
-    },
-    RetiredPredecessorEpochDerivativesRetired {
-        closing: RetiredEpochSource,
-        predecessor: RetiredEpochSource,
-        close: EpochCloseRetirementRequest,
-        routes: Vec<ClosureRoute>,
-    },
-}
+fn control_operation(request: &Request) -> Option<OriginalCustodyOperation> {
+    use Request::*;
 
-impl Request {
-    fn control_operation(&self) -> Option<OriginalCustodyOperation> {
-        match self {
-            Self::ResolveScoped { .. } | Self::ResolveScopedOccurrences { .. }
-            | Self::CheckScoped(_) | Self::AdmitScoped(_) => Some(OriginalCustodyOperation::Release),
-            Self::Dispose { .. } | Self::Drained { .. } | Self::ClosureSurvivorsReady { .. } | Self::FactCloseDerivativesRetired { .. }
-            | Self::RetiredFactCloseDerivativesRetired(_)
-            | Self::EpochCloseDerivativesRetired { .. } | Self::RetiredEpochCloseDerivativesRetired { .. }
-            | Self::PredecessorEpochDerivativesRetired { .. } | Self::RetiredPredecessorEpochDerivativesRetired { .. } =>
-                Some(OriginalCustodyOperation::Dispose),
-            _ => None,
-        }
+    match request {
+        ResolveScoped { .. } | ResolveScopedOccurrences { .. }
+        | CheckScoped(_) | AdmitScoped(_) => Some(OriginalCustodyOperation::Release),
+        Dispose { .. } | Drained { .. } | ClosureSurvivorsReady { .. } | FactCloseDerivativesRetired { .. }
+        | RetiredFactCloseDerivativesRetired(_)
+        | EpochCloseDerivativesRetired { .. } | RetiredEpochCloseDerivativesRetired { .. }
+        | PredecessorEpochDerivativesRetired { .. } | RetiredPredecessorEpochDerivativesRetired { .. } =>
+            Some(OriginalCustodyOperation::Dispose),
+        _ => None,
     }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ResponseRequest {
-    registrations: Vec<CustodyReleaseRegistration>,
-    frame_sha256: [u8; 32],
-    read_proofs: Vec<Vec<u8>>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScopedResponseRequest {
-    part: CustodyResponsePart,
-    frame_sha256: [u8; 32],
-    read_proofs: Vec<Vec<u8>>,
 }
 
 #[derive(Serialize)]
@@ -549,7 +472,7 @@ impl Service {
         &self, call: &Call, request: &Request, grant: &VerifiedWorkloadGrant,
     ) -> Result<(&CustodyProviderRoute, Arc<Database>, Timestamp), Status> {
         let denied = || Status::permission_denied("The action requires its exact Original custody control credential");
-        let operation = request.control_operation().ok_or_else(denied)?;
+        let operation = control_operation(request).ok_or_else(denied)?;
         let route = self.0.config.custody_providers.get(&call.database).map(Arc::as_ref).ok_or_else(denied)?;
         let caller = &call.session.caller;
         if !caller.verified_credential || route.owner().is_none() || caller.principal.user_id() != route.owner()
@@ -976,7 +899,7 @@ mod tests {
             carrier_receipt_sha256: [14; 32], expires_at: Timestamp(30),
         };
         let frame_sha256 = [15; 32];
-        let source = rtdb_tx::transact::ClosureRoute { partition: [2; 16], world: [0; 16], relation: [3; 16] };
+        let source = serde_json::json!({"partition": vec![2; 16], "world": vec![0; 16], "relation": vec![3; 16]});
         for operation in ["resolve_scoped", "resolve_scoped_occurrences", "check_scoped", "admit_scoped",
             "prepare", "stage", "promote", "cancel", "check", "admit", "dispose", "drained",
             "fact_close_derivatives_retired", "retired_fact_close_derivatives_retired",
@@ -1080,7 +1003,7 @@ mod tests {
                 ),
                 _ => (serde_json::json!({ "operation": operation, "registration": registration }), None),
             };
-            assert_eq!(serde_json::from_value::<Request>(body).unwrap().control_operation(), expected);
+            assert_eq!(control_operation(&serde_json::from_value::<Request>(body).unwrap()), expected);
         }
     }
 
