@@ -316,6 +316,39 @@ class ShellTests(unittest.TestCase):
             source_root=self.logkeeper_root, manifest=LOGKEEPER_PAGE_SUCCESSORS,
         )
 
+    def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
+        scoped = "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;"
+        rooted = "let rooted = SuccessorRooted::read(store, lost).await?;"
+        destroy = f"{rooted}\n            self.discharge_before_disposal(db_id).await?;"
+        self.check_rejected_replacements(
+            "lost-roots", "the release refuses an unrooted successor before any release edit",
+            destroy, (destroy.replace(rooted, "let rooted = SuccessorRooted { lost: db_id };"), rooted),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "the release refuses an unrooted successor before any release edit",
+            scoped, ("",),
+        )
+
+    def test_loss_release_cannot_sweep_a_databases_prefix(self):
+        manifest = RULES / "lost-roots.json"
+        check = next(check for check in json.loads(manifest.read_text())["checks"] if "forbid" in check)
+        relative, = check["paths"]
+        source = (ROOT / relative).read_text()
+        opening = "async fn release(&self, rooted: SuccessorRooted) -> Result<()> {"
+        self.assertEqual(source.count(opening), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            file = root / relative
+            file.parent.mkdir(parents=True)
+            trial = root / manifest.name
+            trial.write_text(json.dumps({"checks": [{"paths": [relative], "forbid": check["forbid"]}]}))
+            file.write_text(source)
+            self.assertEqual(check_shell(root, trial), [])
+            file.write_text(source.replace(opening, opening + "\n        let _ = store.list(Some(&prefix)).await?;"))
+            failures = check_shell(root, trial)
+            self.assertEqual(len(failures), 1)
+            self.assertIn("forbidden a direct prefix sweep in the release function", failures[0])
+
     def test_feed_rejects_a_page_from_another_head(self):
         read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
         self.check_rejected_replacements(

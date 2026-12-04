@@ -31,6 +31,7 @@
 | P24 in-writer roll | `log/src/{seat_writer,db_log}.rs`, `db/src/multi/{seat,fork,fresh,park,adapter_submit}.rs`, and the Logkeeper revision pinned by `rust/Cargo.lock` | `RTDB.Writer.SeatRoll`, `shells/seat-roll.json`, and `dependencies/logkeeper-seat-roll.json` |
 | P25 replay, recovered writer admission and receipt identity after classic removal | `db/src/{head,replay}.rs`, `db/src/multi/{seat,flush,pipeline}.rs`, `index/src/catalog/pages/{root,read}.rs`, and `log/src/db_log/replay_order.rs` | `RTDB.Recovery.MultiBindings`, `shells/multi-replay.json`, and the restored `fold` area |
 | P26 ordinary Store order, exact replay and held effects | `tx/src/transact/{store_resolve,candidate,state,db_writer}.rs`, `index/src/{store,visibility}.rs`, `db/src/replay.rs`, and `node/src/serving.rs` | The ordinary Store selection, bound, stamp and held Lean source projections and `verification/lean/ordered_effect_composition.py` |
+| P27 loss witnesses and final-retirement reachability | `db/src/{log_ended,domain/collection,domain/root_registry}.rs` and `multi/src/agent.rs` | `RTDB.Erase.LostRoots` and `shells/lost-roots.json` |
 | P30 recorded drop deadline and disposal judgement when the record can be read | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `db/src/domain/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
 | P31 funded clocks and durable range progression | `tx/src/{resolver,system_time,decision_clock,funded_control}.rs`, `node/src/node/{funded_mutation_clock,durable_range}.rs`, `query/src/{owned_range,owned_range_order}.rs`, and `temporal/src/event_step.rs` | `system_time`, `temporal_admission`, and `shells/funded-clock-range.json` |
 
@@ -210,3 +211,7 @@ P21 projects the selected page, its terminal successor, the same-length overlay 
 The audit binding distinguishes outside reach from subtree views, and follows both metadata replacements and the artefacts each patch dropped.
 The derived coverage model connects the final ledger check, writer-stamped mark and stale-artefact audit after a concurrent erase.
 The incident checks cover the owed set the pass returns. Whether that set contains every outstanding erase after an early error remains open.
+
+P27 binds the checked `LostEnd` and the successor's own live registration before any release edit.
+The final retirement waits for the lost database's current roots and protects objects other lineage members still reach, using the same refreshed root inventory for orphan collection.
+The origin filter for owed custody destroys and resumption after a marker-before-deregistration failure remain open.

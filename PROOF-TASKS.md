@@ -287,7 +287,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: rebind the existing controls for put and delete order, staged counter reads, stamp offsets, and exact replay cuts to the current owners.
 
 ## P27 The release of a declared loss's roots
-- status: todo
+- status: claimed: codex-rtdb 2026-12-04T16:31:51+01:00
 - question: Clause (3) and `dev/doc/gc.allium` quantify over the family, but `rust/crates/db/src/domain/collection.rs:194–201` waits only for destroys originated by the lost database when a family member remains live.
   A rooted successor can leave its own destroy owed while `release_lost` releases the predecessor; the existing deferral fixture sets the lost database as origin.
   Should lost-root release wait for every family destroy or use disposal's origin filter?
