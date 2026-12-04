@@ -579,3 +579,10 @@ Its `MODULES` table starts from §7 and is the one to edit as modules move; a mo
 | store | 7 | 16.7k | `storage` 8.6k, `azure` 2.7k, `s3` 2.6k, `directory` 1.5k, `format` 0.6k, `store` 0.3k, `gcs` 0.3k |
 | cell | 2 | 4.0k | `multi` 3.9k, `db` 0.1k |
 | edge | 1 | 0.6k | `multi` |
+
+### 9.7 Trend
+
+`run.sh` ends by appending one JSON line to `trend.jsonl` for the measured commit (rerunning on the same commit replaces its line).
+A line holds the maximum crate depth, the band inversions against §13, the unused normal edges, the dead top-level modules, the concept spread per concept, the stale references, the effects in pure crates and the node-clock reads in kernel crates.
+`trend.py` prints the curve as a table, oldest first; `--last N` keeps the newest N lines.
+The seed line is `14b03e9a62`: depth 17, 32 band inversions, 8 unused edges, 23 dead modules, 771 stale references, 122 effects in pure crates and 56 kernel clock reads.

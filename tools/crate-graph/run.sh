@@ -2,7 +2,7 @@
 # Measures RTDB's crate and module boundaries from source; builds nothing.
 # usage: tools/crate-graph/run.sh [OUT_DIR] [--self-test]
 # Writes OUT_DIR (default rust/target/crate-graph) with meta.json, crates.json, edges.json and one .txt report per
-# script; dev/doc/crate-graph.md is written from these.
+# script; dev/doc/crate-graph.md is written from these. Appends the headline numbers for HEAD to trend.jsonl.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -26,6 +26,7 @@ if ((self_test)); then
   py "$here/tools/test_purity.py"
   py "$here/tools/test_features.py"
   py "$here/tools/test_concepts.py"
+  py "$here/tools/test_trend.py"
 fi
 
 (cd "$repo/rust" && cargo metadata --no-deps --offline --format-version 1) > "$out/meta.json"
@@ -54,4 +55,5 @@ step features "$here/features.py" "$out/meta.json" "$out"
 step concepts "$here/concepts.py" "$out/meta.json" "$out"
 step deadmods "$here/tools/deadmods.py" "$out/meta.json" --json "$out/deadmods.json"
 step deaditems "$here/tools/deaditems.py" "$out/meta.json" --json "$out/deaditems.json"
+py "$here/trend.py" --append "$out"
 echo "reports in $out"

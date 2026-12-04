@@ -20,6 +20,6 @@ got = {k: dict(v) for k, v in s.items()}
 # fold: lib 6, a 3, b 3, d 3 (the glob takes d's children, not d); erasure: c 3, d::e 2 (its test module skipped).
 want = {'fold': {'rtdb-one': 6 + 3 + 3 + 3}, 'erasure': {'rtdb-one': 3 + 2, 'rtdb-two': 3}}
 ok = got == want
-print('' if ok else f'FAIL: {got} != {want}')
+if not ok: print(f'FAIL: {got} != {want}')
 print('PASS' if ok else 'FAIL')
 sys.exit(0 if ok else 1)

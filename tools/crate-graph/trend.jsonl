@@ -1,0 +1,1 @@
+{"band_inversions": 32, "clock_violations": 56, "concept_spread": {"base": 10, "cell": 2, "edge": 1, "erasure": 7, "fold": 12, "keys": 4, "log": 4, "multi": 8, "process": 6, "serve": 8, "store": 7, "test": 7, "writer": 4}, "date": "2026-12-04", "dead_modules": 23, "max_depth": 17, "purity_violations": 122, "sha": "14b03e9a62", "stale_refs": 771, "unused_edges": 8}
