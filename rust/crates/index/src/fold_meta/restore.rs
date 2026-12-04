@@ -274,7 +274,7 @@ mod tests {
         let bound = at(9, 900).apply(super::super::FoldMetaEffect::BindSource { binding: binding.clone(), cursor: Some(cursor.clone()) })?;
         let restored = bound.restored(restore(300))?;
         assert!(restored.running_source().is_none(), "the cursor is the head's, above the cap");
-        assert_eq!(restored.source_cursor(), Some(&cursor));
+        assert_eq!(restored.source().cursor(), Some(&cursor));
         let rebound = restored.apply(super::super::FoldMetaEffect::BindSource {
             binding, cursor: Some(super::super::SourceCursor::Pg(super::super::PgPosition::Stream { lsn: 12 })) })?;
         assert!(rebound.running_source().is_some());

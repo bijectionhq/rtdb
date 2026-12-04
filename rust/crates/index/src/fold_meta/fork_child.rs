@@ -172,8 +172,8 @@ mod tests {
         let parent = parent()?.apply(FoldMetaEffect::BindSource { binding, cursor: Some(cursor.clone()) })?;
         assert!(parent.running_source().is_some());
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
-        assert_eq!(child.source_cursor(), Some(&cursor));
-        assert_eq!(child.source_binding(), parent.source_binding());
+        assert_eq!(child.source().cursor(), Some(&cursor));
+        assert_eq!(child.source().binding(), parent.source().binding());
         assert!(child.running_source().is_none(), "the parent owns the binding");
         assert_eq!(child.apply(FoldMetaEffect::AdvanceSource { bound_at: 0, end: cursor, reinstated: Vec::new() }).unwrap_err().code, "rtdb/source-not-owner");
         Ok(())

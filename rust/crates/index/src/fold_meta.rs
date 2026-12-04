@@ -51,7 +51,7 @@ pub use lineage::Lineage;
 pub use attachments::Attachments;
 pub use definitions::Definitions;
 use format_floor::FormatFloor;
-use source::Source;
+pub use source::Source;
 pub use retention::Retention;
 pub use custody_placement::{
     CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
@@ -654,6 +654,7 @@ impl FoldMeta {
     pub fn retention(&self) -> &Retention { &self.retention }
     pub fn store(&self) -> &StoreFence { &self.store }
     pub fn custody(&self) -> &Custody { &self.custody }
+    pub fn source(&self) -> &Source { &self.source }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
 

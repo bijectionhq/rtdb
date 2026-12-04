@@ -54,7 +54,7 @@ async fn an_ingested_batch_commits_its_rows_and_its_cursor_in_one_record() {
     let Ingested::Committed { receipt, cursor } = writer.ingest(batch).await.unwrap() else { panic!("the batch is new") };
     assert_eq!(cursor, at(0, 2));
     assert_eq!(writer.head().cut().basis, receipt.basis, "the rows and the cursor are the one record");
-    assert_eq!(writer.head().meta.source_cursor(), Some(&at(0, 2)));
+    assert_eq!(writer.head().meta.source().cursor(), Some(&at(0, 2)));
     assert_eq!(visible_docs(&writer).await, 2);
 }
 

@@ -142,7 +142,7 @@ pub struct SourceBinding {
 /// The external source this database declared, or inherited from a fork parent, which then owns it, and what its
 /// bindings have read.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Source {
+pub struct Source {
     pub(super) binding: Option<SourceBinding>,
     pub(super) cursor: Option<SourceCursor>,
     /// The furthest any binding of the source read: a rebind starts below it, and its rows below it replay through the
@@ -155,31 +155,33 @@ pub(super) struct Source {
 impl FoldMeta {
     /// The source this database runs, if it is bound, is its owner and has not been rewound.
     pub fn running_source(&self) -> Option<&SourceBinding> { self.source.running(self.head.cut.basis.database_id()) }
+}
 
-    pub fn source_binding(&self) -> Option<&SourceBinding> { self.source.binding.as_ref() }
+impl Source {
+    pub fn binding(&self) -> Option<&SourceBinding> { self.binding.as_ref() }
 
-    pub fn source_cursor(&self) -> Option<&SourceCursor> { self.source.cursor.as_ref() }
+    pub fn cursor(&self) -> Option<&SourceCursor> { self.cursor.as_ref() }
 
     /// Which read of upstream the row at `position` belongs to: a Postgres snapshot batch, or a partitioned log's row
     /// below the binding's `snapshot_until`, is a snapshot; every other row is the stream.
-    pub fn source_phase(&self, position: SourcePosition) -> SourcePhase {
+    pub fn phase(&self, position: SourcePosition) -> SourcePhase {
         let snapshot = match position {
             SourcePosition::Pg(PgPosition::Snapshot { .. }) => true,
             SourcePosition::Pg(PgPosition::Stream { .. }) => false,
-            SourcePosition::Offset { .. } => self.source.binding.as_ref().and_then(|binding| binding.snapshot_until.as_ref())
+            SourcePosition::Offset { .. } => self.binding.as_ref().and_then(|binding| binding.snapshot_until.as_ref())
                 .is_some_and(|until| !until.admits(position).unwrap_or(true)),
         };
         if snapshot { SourcePhase::Snapshot } else { SourcePhase::Stream }
     }
 
     /// The erases a stream-phase put of `iid` in `table` was ingested after, which no longer filter a snapshot's read of it.
-    pub fn source_reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
-        self.source.reinstated.get(&(table.clone(), iid))
+    pub fn reinstated(&self, table: &TableRef, iid: Iid) -> Option<&BTreeSet<EraseRef>> {
+        self.reinstated.get(&(table.clone(), iid))
     }
 
     /// The furthest any binding of the source read. A row below it was read before, so it replays through the erase
     /// filter however the binding that reads it again started, whether from an explicit cursor or from upstream's start.
-    pub fn source_replay_below(&self) -> Option<&SourceCursor> { self.source.replay_below.as_ref() }
+    pub fn replay_below(&self) -> Option<&SourceCursor> { self.replay_below.as_ref() }
 }
 
 /// Only the database `own` that bound the source changes it, at its head `head`.
@@ -310,43 +312,43 @@ mod tests {
     fn the_owner_binds_once_and_advances_its_cursor() -> Result<()> {
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
         assert!(bound.running_source().is_some());
-        let bound_at = bound.source_binding().unwrap().bound_at;
+        let bound_at = bound.source().binding().unwrap().bound_at;
         assert_eq!(bound_at, 1, "the fold stamps the binding with the record that bound it");
         let advanced = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]), reinstated: Vec::new() })?
             .apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 2)]), reinstated: Vec::new() })?;
-        assert_eq!(advanced.source_cursor(), Some(&partitions(&[(0, 5)])));
+        assert_eq!(advanced.source().cursor(), Some(&partitions(&[(0, 5)])));
         Ok(())
     }
 
     #[test]
     fn a_rebind_below_what_was_read_replays_below_the_furthest_cursor_any_binding_reached() -> Result<()> {
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        assert_eq!(bound.source_replay_below(), None, "a first binding replays nothing");
-        let bound_at = bound.source_binding().unwrap().bound_at;
+        assert_eq!(bound.source().replay_below(), None, "a first binding replays nothing");
+        let bound_at = bound.source().binding().unwrap().bound_at;
         let read = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 9), (1, 4)]), reinstated: Vec::new() })?;
         let mut stopped = read.clone();
         stopped.source.binding.as_mut().unwrap().rewound = true;
         let rebound = stopped.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: Some(partitions(&[(0, 2)])) })?;
-        assert_eq!(rebound.source_cursor(), Some(&partitions(&[(0, 2)])));
-        assert_eq!(rebound.source_replay_below(), Some(&partitions(&[(0, 9), (1, 4)])), "the explicit cursor does not lower it");
+        assert_eq!(rebound.source().cursor(), Some(&partitions(&[(0, 2)])));
+        assert_eq!(rebound.source().replay_below(), Some(&partitions(&[(0, 9), (1, 4)])), "the explicit cursor does not lower it");
         Ok(())
     }
 
     #[test]
     fn a_rebind_of_a_running_source_replaces_it_and_an_unbind_stops_it() -> Result<()> {
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        let bound_at = bound.source_binding().unwrap().bound_at;
+        let bound_at = bound.source().binding().unwrap().bound_at;
         let read = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 4)]), reinstated: Vec::new() })?
             .advance(Cut { basis: Basis::new(ID, 2), system_time: Timestamp(2) })?;
         let rebound = read.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        assert_eq!(rebound.source_binding().unwrap().bound_at, 2, "the rebind takes a new bound_at");
-        assert_eq!((rebound.source_cursor(), rebound.source_replay_below()), (None, Some(&partitions(&[(0, 4)]))));
+        assert_eq!(rebound.source().binding().unwrap().bound_at, 2, "the rebind takes a new bound_at");
+        assert_eq!((rebound.source().cursor(), rebound.source().replay_below()), (None, Some(&partitions(&[(0, 4)]))));
         assert_eq!(rebound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]), reinstated: Vec::new() })
             .unwrap_err().code, "rtdb/source-rebound", "a batch read under the replaced binding is refused");
 
         let unbound = rebound.apply(FoldMetaEffect::UnbindSource)?;
         assert!(unbound.running_source().is_none());
-        assert_eq!(unbound.source_replay_below(), Some(&partitions(&[(0, 4)])));
+        assert_eq!(unbound.source().replay_below(), Some(&partitions(&[(0, 4)])));
         assert_eq!(unbound.apply(FoldMetaEffect::UnbindSource).unwrap_err().code, "rtdb/source-not-owner");
         Ok(())
     }
@@ -354,7 +356,7 @@ mod tests {
     #[test]
     fn a_batch_read_under_a_replaced_binding_is_refused() -> Result<()> {
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        let stale = bound.source_binding().unwrap().bound_at + 1;
+        let stale = bound.source().binding().unwrap().bound_at + 1;
         assert_eq!(bound.apply(FoldMetaEffect::AdvanceSource { bound_at: stale, end: partitions(&[(0, 1)]), reinstated: Vec::new() }).unwrap_err().code,
             "rtdb/source-rebound");
         Ok(())
@@ -372,9 +374,9 @@ mod tests {
     fn a_partitioned_log_read_from_its_start_is_a_snapshot_until_the_binds_high_water_mark() -> Result<()> {
         let from_start = SourceBinding { snapshot_until: Some(partitions(&[(0, 10)])), ..binding(ID) };
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: from_start, cursor: None })?;
-        assert_eq!(bound.source_phase(SourcePosition::Offset { partition: 0, offset: 9 }), SourcePhase::Snapshot);
-        assert_eq!(bound.source_phase(SourcePosition::Offset { partition: 0, offset: 10 }), SourcePhase::Stream);
-        assert_eq!(bound.source_phase(SourcePosition::Offset { partition: 1, offset: 0 }), SourcePhase::Stream,
+        assert_eq!(bound.source().phase(SourcePosition::Offset { partition: 0, offset: 9 }), SourcePhase::Snapshot);
+        assert_eq!(bound.source().phase(SourcePosition::Offset { partition: 0, offset: 10 }), SourcePhase::Stream);
+        assert_eq!(bound.source().phase(SourcePosition::Offset { partition: 1, offset: 0 }), SourcePhase::Stream,
             "a partition empty at bind time holds only new rows");
         Ok(())
     }
@@ -382,12 +384,12 @@ mod tests {
     #[test]
     fn a_stream_put_after_an_erase_reinstates_its_entity_against_that_erase_only() -> Result<()> {
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
-        let bound_at = bound.source_binding().unwrap().bound_at;
+        let bound_at = bound.source().binding().unwrap().bound_at;
         let (table, erase) = (TableRef::new("public", "docs"), EraseRef { issuer: ID, position: 1 });
         let reinstated = vec![Reinstated { table: table.clone(), iid: Iid([3; 16]), erases: vec![erase] }];
         let advanced = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 1)]), reinstated })?;
-        assert!(advanced.source_reinstated(&table, Iid([3; 16])).is_some_and(|erases| erases.contains(&erase)));
-        assert!(advanced.source_reinstated(&table, Iid([4; 16])).is_none());
+        assert!(advanced.source().reinstated(&table, Iid([3; 16])).is_some_and(|erases| erases.contains(&erase)));
+        assert!(advanced.source().reinstated(&table, Iid([4; 16])).is_none());
         Ok(())
     }
 

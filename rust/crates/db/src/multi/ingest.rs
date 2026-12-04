@@ -159,7 +159,7 @@ impl MultiDatabase {
     pub fn source_start(&self) -> Option<(SourceBinding, SourceStart)> {
         let meta = self.head().meta;
         let binding = meta.running_source()?.clone();
-        let start = SourceStart { bound_at: binding.bound_at, cursor: meta.source_cursor().cloned() };
+        let start = SourceStart { bound_at: binding.bound_at, cursor: meta.source().cursor().cloned() };
         Some((binding, start))
     }
 
@@ -214,7 +214,7 @@ impl MultiDatabase {
             return Err(source_rebound());
         }
         let IngestBatch { bound_at, rows, end } = batch;
-        let current = meta.source_cursor().cloned();
+        let current = meta.source().cursor().cloned();
         let advanced = match &current {
             Some(cursor) => cursor.advanced_by(&end)?,
             None => end.clone(),
@@ -225,8 +225,8 @@ impl MultiDatabase {
         let mut admitted = Vec::with_capacity(rows.len());
         for row in rows {
             if current.as_ref().map_or(Ok(true), |cursor| cursor.admits(row.position))? {
-                let replayed = meta.source_replay_below().map_or(Ok(false), |below| below.admits(row.position).map(|above| !above))?;
-                admitted.push((meta.source_phase(row.position), row, replayed));
+                let replayed = meta.source().replay_below().map_or(Ok(false), |below| below.admits(row.position).map(|above| !above))?;
+                admitted.push((meta.source().phase(row.position), row, replayed));
             }
         }
         let head = self.head();
@@ -247,7 +247,7 @@ impl MultiDatabase {
                     let key = (table.clone(), iid);
                     let skip = match phase {
                         SourcePhase::Snapshot => removed_by.iter().any(|erase| {
-                            !meta.source_reinstated(&table, iid).is_some_and(|held| held.contains(&erase.at))
+                            !meta.source().reinstated(&table, iid).is_some_and(|held| held.contains(&erase.at))
                                 && !reinstated.get(&key).is_some_and(|held| held.contains(&erase.at))
                         }),
                         SourcePhase::Stream => replayed && removed_by.iter().any(|erase| erase.precedes(position)),
@@ -256,7 +256,7 @@ impl MultiDatabase {
                         continue;
                     }
                     if phase == SourcePhase::Stream {
-                        let held = meta.source_reinstated(&table, iid);
+                        let held = meta.source().reinstated(&table, iid);
                         let fresh: BTreeSet<EraseRef> = removed_by.iter().map(|erase| erase.at)
                             .filter(|at| !held.is_some_and(|held| held.contains(at))).collect();
                         if !fresh.is_empty() {

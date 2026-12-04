@@ -44,7 +44,7 @@ impl MultiDatabase {
         };
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(crate::domain::lineage::descendants(store, database).await?).collect();
-        let source_cursor = self.state().transactions.head().meta.source_cursor().cloned();
+        let source_cursor = self.state().transactions.head().meta.source().cursor().cloned();
         let publication = self.publications().publication();
         crate::domain::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,
