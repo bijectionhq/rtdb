@@ -539,3 +539,26 @@ At this commit the pure crates hold 122 effects (53 runtime, 40 file system, 23 
 The backend leaves (`s3`, `gcs`, `azure`, `kafka`, `pg-source`) are not checked, because they may read the node's clock for retries and backoff.
 `purity.allow` holds those counts per file and kind; `purity.py --check` fails when a file gains one, and reports the counts that fell.
 After a move, `purity.py --write-moves` re-records the counts only if no crate's total of any kind rose, so a move cannot launder a new effect.
+
+### 9.5 Feature-aware closure
+
+`features.py` asks `cargo tree --offline -e normal` for the crates each real build resolves, with Cargo's own feature unification, and reads the source for production code that only a test-support feature compiles.
+
+| Build | Workspace crates | Production lines | `rtdb-db` |
+|---|---|---|---|
+| `rtdb-node` default | 28 | 394k | out |
+| `rtdb-node --features multi` (or `testing`) | 31 | 411k | in |
+| `rtdb-flight-sql` default | 30 | 412k | out |
+| `rtdb-flight-sql --features dst` | 34 | 431k | in |
+| `rtdb-server` default | 35 | 431k | out |
+| `rtdb-server --features multi` | 39 | 451k | in |
+| `rtdb-multi`, the multi binary (with or without `dst`) | 41 | 462k | in |
+| The workspace, default features | 52 | 505k | in |
+
+All of `rtdb-db` (15.3k lines) sits behind `multi`: `node`, `server` and `flight-sql` depend on it optionally, and only `rtdb-multi` and the `rtdb-e2e` harness depend on it outright.
+`multi` on `rtdb-node` adds `db`, `directory` and `lineage`; on `rtdb-server` it adds `adapter` as well.
+`testing` on `rtdb-node` adds the same three crates as `multi`, because it turns `multi` on, and `dst` on `rtdb-flight-sql` adds the same four as the server's `multi`.
+Every workspace crate is reached by the default workspace build, because the test harnesses depend on everything.
+The workspace's all-features closure is resolved crate by crate, because `cloudwatch`, `all-backends` and `dhat-heap` need crates the offline cache does not hold; the report names them.
+
+2,455 lines of production code compile only under `dst`, `testing`, `test-util` or `test-key`: `logkeeper` 1,279 (`log` 924, `testing` 353), `flight-sql` 685 (`dst` 656), `db` 231 (`multi`), `simulation` 187, `types` 43, `node` 19 and `index` 11.
