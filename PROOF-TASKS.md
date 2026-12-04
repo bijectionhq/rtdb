@@ -324,7 +324,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## SEALREC-v1 Terminal receipt replay and fence verification
 
-- status: claimed
+- status: written cf8f855a63
 - claimed: codex-rtdb 2026-12-05T00:48:36+01:00
 - proof: The dropped terminal register keeps its original pool and name.
   Replay authorizes that pool, reads the decision and evidence by database id, and answers the original bytes for either verified evidence arm.
