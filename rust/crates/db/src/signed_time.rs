@@ -1,4 +1,4 @@
-use rtdb_stream_log::{Lsn, log::{DbId, Log, TimeWitness}};
+use rtdb_logkeeper::{Lsn, log::{DbId, Log, TimeWitness}};
 use rtdb_types::{Anomaly, Result, Timestamp};
 
 /// The time interval a timed or funded write is decided on; the decision clock and timed admission share the one
@@ -145,7 +145,7 @@ pub(crate) async fn fresh(time_witnesses: &dyn WitnessSource) -> Result<SignedTi
 
 #[cfg(test)]
 mod tests {
-    use rtdb_stream_log::log::KeeperId;
+    use rtdb_logkeeper::log::KeeperId;
 
     use super::*;
 

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
-use rtdb_stream_log::{
+use rtdb_logkeeper::{
     Epoch, Lsn,
     log::{
         CellId, DbId, Feed, Head, Log, Next, PoolId, Record, RootBasis, Versioned, WriterKey, db_ref,
@@ -100,7 +100,7 @@ impl LogCell {
     }
 
     /// Where `db` lives in this cell, as Logkeeper names it.
-    pub fn parent_ref(&self, db: Uuid) -> rtdb_stream_log::log::DbRef {
+    pub fn parent_ref(&self, db: Uuid) -> rtdb_logkeeper::log::DbRef {
         db_ref(CellId::new("cell").expect("a valid cell name"), PoolId::new("pool").expect("a valid pool name"), DbId(db))
     }
 

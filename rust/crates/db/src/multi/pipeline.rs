@@ -6,7 +6,7 @@ use std::{
 
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use rtdb_stream_log::{Epoch, DbLogError, Lsn};
+use rtdb_logkeeper::{Epoch, DbLogError, Lsn};
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
 use rtdb_tx::transact::{
@@ -23,7 +23,7 @@ use rtdb_index::{
 use rtdb_maintenance::CapRewrite;
 use rtdb_query::{ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
-use rtdb_stream_log::Lsn as LogPosition;
+use rtdb_logkeeper::Lsn as LogPosition;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, dst_trace, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},

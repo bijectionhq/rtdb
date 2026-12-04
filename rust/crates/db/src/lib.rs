@@ -15,7 +15,7 @@ pub use domain::{
 pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Parked, QuorumHead, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
-pub use rtdb_stream_log::LogId;
+pub use rtdb_logkeeper::LogId;
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkBasis, ForkFrom, ForkPoint, RestorableRange, adopt_child, close_fork_edge};
 pub use multi::parent_roots::{ParentLogs, ParentRoots};
 pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, durable_point, newest_checkpoint, newest_cold, newest_root, object_at, put_birth_root, put_unflushed_loss_successor};

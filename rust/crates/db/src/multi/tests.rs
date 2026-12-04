@@ -384,7 +384,7 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     assert!(first.stream.head().await.is_err());
     assert!(first.last_masking().await.is_err());
     let log = std::sync::Arc::clone(&first.stream.seat().unwrap().log);
-    let probe = ExactQuorumHeadProbe { fresh: super::fresh::FreshProbe::new(log, rtdb_stream_log::log::DbId(DATABASE)) };
+    let probe = ExactQuorumHeadProbe { fresh: super::fresh::FreshProbe::new(log, rtdb_logkeeper::log::DbId(DATABASE)) };
     let head = probe.head().await.unwrap();
     assert!(head.head >= after.basis.position() && head.head > fenced_at.0, "the successor's head, never {fenced_at:?}");
 }
@@ -3318,8 +3318,8 @@ async fn a_pin_release_retires_the_root_that_pin_protected() {
     assert!(cell.store.get(&pinned).await.is_err(), "the release retires the root the pin protected");
 }
 
-const LIMITS: rtdb_stream_log::log::LogLimits = rtdb_stream_log::log::LogLimits {
-    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_stream_log::LogId(1),
+const LIMITS: rtdb_logkeeper::log::LogLimits = rtdb_logkeeper::log::LogLimits {
+    quiet_ms: 100, quota_bytes: 64 << 20, max_record_bytes: 1 << 20, db_log: rtdb_logkeeper::LogId(1),
 };
 
 /// A cell whose head register names no cell limits.

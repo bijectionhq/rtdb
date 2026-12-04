@@ -1,6 +1,6 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
-use rtdb_stream_log::log::{
+use rtdb_logkeeper::log::{
     Appended, BoxFuture, CellId, Checkpoint, CheckpointEvidence, DbId, DbRef, Digest32, FenceCertificate, Fresh, Head, HeadVersion, IdentityVerifier, Log, LogLimits,
     LogResult, Member, Next, Page, PoolId, Predecessor, Query, Record as DbLogRecord, RootBasis, SegmentId, SegmentRef, Versioned,
     RootFetch as _, WriterKey, chain_fold_leaves, db_ref, memory::{MemoryLog, MemoryLogHandle}, root_digest,
@@ -947,14 +947,14 @@ impl Log for Forged {
         self.inner.adopt(db, root, through, chain, basis, last_masking, after)
     }
     fn verifier(&self) -> &dyn IdentityVerifier { self.inner.verifier() }
-    fn db_ref(&self, db: DbId) -> rtdb_stream_log::log::DbRef { self.inner.db_ref(db) }
-    fn set_root_fetch(&self, roots: Arc<dyn rtdb_stream_log::log::RootFetch>) { self.inner.set_root_fetch(roots) }
-    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<rtdb_stream_log::log::Witnessed>> { self.inner.witness(nonce) }
-    fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<rtdb_stream_log::log::Checkpoint> {
+    fn db_ref(&self, db: DbId) -> rtdb_logkeeper::log::DbRef { self.inner.db_ref(db) }
+    fn set_root_fetch(&self, roots: Arc<dyn rtdb_logkeeper::log::RootFetch>) { self.inner.set_root_fetch(roots) }
+    fn witness(&self, nonce: [u8; 32]) -> BoxFuture<'_, LogResult<rtdb_logkeeper::log::Witnessed>> { self.inner.witness(nonce) }
+    fn checkpoint(&self, segment: &SegmentRef, through: Lsn, root: Digest32, last_masking: Lsn) -> LogResult<rtdb_logkeeper::log::Checkpoint> {
         self.inner.checkpoint(segment, through, root, last_masking)
     }
     fn seal(&self, db: DbId, expected: HeadVersion, next: Next) -> BoxFuture<'_, LogResult<Versioned>> { self.inner.seal(db, expected, next) }
-    fn reseal(&self, db: DbId, checkpoint: Option<rtdb_stream_log::log::Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>> {
+    fn reseal(&self, db: DbId, checkpoint: Option<rtdb_logkeeper::log::Checkpoint>) -> BoxFuture<'_, LogResult<Versioned>> {
         self.inner.reseal(db, checkpoint)
     }
     fn limits(&self) -> Option<LogLimits> { self.inner.limits() }
@@ -973,7 +973,7 @@ impl Log for Forged {
         self.inner.read(segment, from, max)
     }
     fn fence<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, LogResult<FenceCertificate>> { self.inner.fence(segment) }
-    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a rtdb_stream_log::log::Checkpoint) -> BoxFuture<'a, LogResult<()>> {
+    fn drop_segment<'a>(&'a self, segment: &'a SegmentRef, coverage: &'a rtdb_logkeeper::log::Checkpoint) -> BoxFuture<'a, LogResult<()>> {
         self.inner.drop_segment(segment, coverage)
     }
 }
@@ -1053,7 +1053,7 @@ async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root
     writer.flush().await.unwrap().expect("live rows are due");
 
     let (point, root) = crate::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
-    let rtdb_stream_log::log::DurablePoint::Checkpoint(checkpoint) = point else { panic!("a flushed database's point is a checkpoint") };
+    let rtdb_logkeeper::log::DurablePoint::Checkpoint(checkpoint) = point else { panic!("a flushed database's point is a checkpoint") };
     assert_eq!(checkpoint.root, root_digest(&root), "the root bytes are the ones its checkpoint names");
     assert_eq!(Some(*checkpoint), crate::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap());
 }
@@ -1072,7 +1072,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_basis_and_is
     let Head::Cold { basis: child_basis, .. } = child.head.clone() else { panic!("a fork child is born parked") };
 
     let (point, _) = crate::durable_point(cell.store.as_ref(), CHILD).await.unwrap().expect("a birth root was written");
-    let rtdb_stream_log::log::DurablePoint::Fork { parent, cap } = point else { panic!("an unflushed fork child's point is its birth") };
+    let rtdb_logkeeper::log::DurablePoint::Fork { parent, cap } = point else { panic!("an unflushed fork child's point is its birth") };
     assert_eq!(RootBasis::Fork { parent, cap }, child_basis);
 
     let successor = Uuid::from_u128(0x3002);
@@ -1093,7 +1093,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     let (handle, _) = born(&cell, &log).await;
 
     let (point, root) = crate::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
-    assert_eq!(point, rtdb_stream_log::log::DurablePoint::Empty);
+    assert_eq!(point, rtdb_logkeeper::log::DurablePoint::Empty);
     assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: crate::DEFAULT_HISTORY_WINDOW });
 
     let successor = Uuid::from_u128(0x3003);

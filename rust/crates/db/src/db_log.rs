@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::FoldMetaEffect;
-use rtdb_stream_log::{
+use rtdb_logkeeper::{
     Epoch, DbLogError, Lsn, Page, Record as DbLogRecord, Result as DbLogResult, StreamId,
 };
 use rtdb_tx::transact::{Effect, TransactionRecord};
@@ -39,9 +39,9 @@ pub(crate) struct Stream {
 /// the root it opened from, oldest first.
 #[derive(Clone)]
 pub(crate) struct Seat {
-    pub(crate) log: Arc<dyn rtdb_stream_log::log::Log>,
-    pub(crate) segment: rtdb_stream_log::log::SegmentRef,
-    pub(crate) tail: Vec<rtdb_stream_log::log::SegmentRef>,
+    pub(crate) log: Arc<dyn rtdb_logkeeper::log::Log>,
+    pub(crate) segment: rtdb_logkeeper::log::SegmentRef,
+    pub(crate) tail: Vec<rtdb_logkeeper::log::SegmentRef>,
     /// The writer's entries carry it; a fenced segment reads as a successor's promise above it.
     pub(crate) epoch: Epoch,
     /// Takes each append's witnessed interval, and gives it to the next entry this writer seals.
@@ -118,7 +118,7 @@ impl Stream {
     }
 
     /// The cell's limits the seat's log names: none without a seat, or on a log given none.
-    fn log_limits(&self) -> Option<rtdb_stream_log::log::LogLimits> {
+    fn log_limits(&self) -> Option<rtdb_logkeeper::log::LogLimits> {
         self.seat.as_ref().and_then(|seat| seat.log.limits())
     }
 
@@ -139,7 +139,7 @@ impl Stream {
     }
 
     /// The application log a timed Store append is checked against.
-    pub(crate) fn db_log(&self) -> Option<rtdb_stream_log::LogId> {
+    pub(crate) fn db_log(&self) -> Option<rtdb_logkeeper::LogId> {
         self.log_limits().map(|limits| limits.db_log)
     }
 
@@ -159,14 +159,14 @@ impl Stream {
         let seat = self.seated_on()?;
         match self.fresh_head().await? {
             FreshHead::Held { head, .. } => Ok(head),
-            FreshHead::Fenced => Err(log_error(rtdb_stream_log::log::LogError::Fenced, seat.epoch)),
+            FreshHead::Fenced => Err(log_error(rtdb_logkeeper::log::LogError::Fenced, seat.epoch)),
         }
     }
 
     /// The head by the one reader rule: a `Log::fresh` round sent after this call began, answered by an all-unfenced
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
     pub(crate) async fn fresh_head(&self) -> DbLogResult<FreshHead> {
-        use rtdb_stream_log::log::{DbId, Fresh, LogError};
+        use rtdb_logkeeper::log::{DbId, Fresh, LogError};
         let seat = self.seated_on()?;
         match seat.log.fresh(DbId(self.database)).await {
             Ok(Fresh::Hot { segment, query, .. }) if segment.id == seat.segment.id => {
@@ -207,15 +207,15 @@ impl Stream {
             let page = match seat.log.read(segment, from, limit).await {
                 Ok(page) => page,
                 // Dropped under a checkpoint through its end.
-                Err(rtdb_stream_log::log::LogError::NotFound) if newer > 0 => {
+                Err(rtdb_logkeeper::log::LogError::NotFound) if newer > 0 => {
                     return Err(DbLogError::Trimmed { base: segments[newer - 1].genesis.base });
                 }
                 // Its segment key went with a drop, so it is below a checkpoint's root: a reader falls back to that root.
-                Err(rtdb_stream_log::log::LogError::Punctured) => {
+                Err(rtdb_logkeeper::log::LogError::Punctured) => {
                     return Err(DbLogError::Trimmed { base: Lsn(from.0.saturating_add(1)) });
                 }
                 // Trimmed under a covering checkpoint: the keepers retain the segment from `base`.
-                Err(rtdb_stream_log::log::LogError::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
+                Err(rtdb_logkeeper::log::LogError::Trimmed { base }) => return Err(DbLogError::Trimmed { base }),
                 Err(error) => return Err(log_error(error, seat.epoch)),
             };
             let records = page.records.into_iter().map(|(at, record)| (at, record.bytes)).collect();
@@ -266,7 +266,7 @@ impl Stream {
 
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first, under the tenure at `epoch`.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
-    pub(crate) async fn drop_covered(&self, epoch: Epoch, coverage: &rtdb_stream_log::log::Checkpoint) -> DbLogResult<()> {
+    pub(crate) async fn drop_covered(&self, epoch: Epoch, coverage: &rtdb_logkeeper::log::Checkpoint) -> DbLogResult<()> {
         let seat = self.seated_on()?;
         let bases = seat.tail.iter().skip(1).chain(std::iter::once(&seat.segment)).map(|segment| segment.genesis.base);
         for (segment, next) in seat.tail.iter().zip(bases) {
@@ -274,7 +274,7 @@ impl Stream {
                 break;
             }
             match seat.log.drop_segment(segment, coverage).await {
-                Err(rtdb_stream_log::log::LogError::Needed { .. }) => break,
+                Err(rtdb_logkeeper::log::LogError::Needed { .. }) => break,
                 dropped => dropped.map_err(|error| log_error(error, epoch))?,
             }
         }
@@ -316,8 +316,8 @@ impl Stream {
     /// `hi`, so `hi` bounds the instant the last of them was acknowledged.
     pub(crate) async fn append_witnessed(
         &self, epoch: Epoch, records: Vec<(Lsn, DbLogRecord)>,
-    ) -> DbLogResult<(Lsn, Option<rtdb_stream_log::log::TimeWitness>)> {
-        let mut witnessed: Option<rtdb_stream_log::log::TimeWitness> = None;
+    ) -> DbLogResult<(Lsn, Option<rtdb_logkeeper::log::TimeWitness>)> {
+        let mut witnessed: Option<rtdb_logkeeper::log::TimeWitness> = None;
         let seat = self.seated_on()?;
         let first = records.first().ok_or(DbLogError::Unavailable)?.0;
         for (index, (lsn, record)) in records.iter().enumerate() {
@@ -364,10 +364,10 @@ impl Stream {
 
 /// A seated append's refusal as the log reports it: a fenced segment is a successor's promise above `epoch`, and an
 /// expired one, which accepted nothing, reads the same, since its writer self-seals either way.
-pub(crate) fn log_error(error: rtdb_stream_log::log::LogError, epoch: Epoch) -> DbLogError {
-    use rtdb_stream_log::log::LogError;
+pub(crate) fn log_error(error: rtdb_logkeeper::log::LogError, epoch: Epoch) -> DbLogError {
+    use rtdb_logkeeper::log::LogError;
     match error {
-        LogError::Fenced | LogError::Expired => DbLogError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_stream_log::Tenure::Writer },
+        LogError::Fenced | LogError::Expired => DbLogError::Fenced { current: Epoch(epoch.0.saturating_add(1)), tenure: rtdb_logkeeper::Tenure::Writer },
         LogError::Gap { accepted } => DbLogError::Conflict { head: accepted },
         LogError::NotWriter | LogError::NotInScope => DbLogError::Unauthorized,
         LogError::Ended => DbLogError::Ended { size: Lsn(0) },
@@ -423,7 +423,7 @@ fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -
 }
 
 fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])> {
-    use rtdb_stream_log::log::{KeeperId, TimeWitness};
+    use rtdb_logkeeper::log::{KeeperId, TimeWitness};
     let malformed = || Anomaly::fault("rtdb/log-entry", "A log entry's header is malformed");
     let (epoch, rest) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::fault("rtdb/log-entry", "A log entry has no writer epoch"))?;
@@ -574,7 +574,7 @@ pub(crate) struct CellLimits {
     pub(crate) max_record_bytes: usize,
     pub(crate) quota_bytes: u64,
     pub(crate) quiet_micros: u64,
-    pub(crate) db_log: rtdb_stream_log::LogId,
+    pub(crate) db_log: rtdb_logkeeper::LogId,
 }
 
 pub(crate) const CELL_LIMITS_UNSET: &str = "rtdb/cell-limits-unset";
@@ -718,7 +718,7 @@ mod tests {
 
     #[test]
     fn an_entry_folds_each_witnessed_interval_with_its_position_and_acks_into_its_header() {
-        use rtdb_stream_log::log::{KeeperId, TimeWitness};
+        use rtdb_logkeeper::log::{KeeperId, TimeWitness};
         let witnessed = vec![
             crate::FoldedWitness { through: Lsn(3), witness: TimeWitness { lo: 700, hi: 1_000, acks: vec![(KeeperId(1), 1_000), (KeeperId(2), 700)] } },
             crate::FoldedWitness { through: Lsn(5), witness: TimeWitness { lo: 1_100, hi: 1_100, acks: vec![(KeeperId(3), 1_100)] } },

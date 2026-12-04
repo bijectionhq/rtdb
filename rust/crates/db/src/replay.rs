@@ -11,7 +11,7 @@ use rtdb_index::{
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_store::ObjectStore;
-use rtdb_stream_log::{Epoch, DbLogError, Lsn};
+use rtdb_logkeeper::{Epoch, DbLogError, Lsn};
 use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublish, Cut, ForkEdge, ObjectRef, Pos}, rtdb_v1::Basis};
 use sha2::{Digest, Sha256};
@@ -136,10 +136,10 @@ pub(crate) struct Committed {
     opened_before_publish: bool,
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
-    pub(crate) witnessed: Option<rtdb_stream_log::log::TimeWitness>,
+    pub(crate) witnessed: Option<rtdb_logkeeper::log::TimeWitness>,
     /// The folded witnesses by the last position of the append each witnessed, kept while a before-T write is pending
     /// so its terminal is judged by its own append's witness; otherwise only the newest.
-    witnesses: std::collections::BTreeMap<Lsn, rtdb_stream_log::log::TimeWitness>,
+    witnesses: std::collections::BTreeMap<Lsn, rtdb_logkeeper::log::TimeWitness>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
 }
@@ -727,7 +727,7 @@ impl Committed {
         for crate::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
-            self.witnessed = Some(rtdb_stream_log::log::TimeWitness { lo, ..witness.clone() });
+            self.witnessed = Some(rtdb_logkeeper::log::TimeWitness { lo, ..witness.clone() });
             self.witnesses.insert(*through, witness.clone());
             self.transactions.fold_control(FoldMetaEffect::Witnessed { lo: Timestamp(witness.lo) })?;
         }

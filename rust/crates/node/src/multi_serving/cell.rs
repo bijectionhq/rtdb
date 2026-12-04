@@ -7,7 +7,7 @@ use rtdb_db::{DomainOptions, DomainStorage, LogCell, MultiDatabase};
 use rtdb_index::catalog::Limits;
 use rtdb_storage::{cache::BufferPool, sealing::keyrings::UnitKeyrings};
 use rtdb_store::{MemoryStore, ObjectStore};
-use rtdb_stream_log::{LogId, log::LogLimits};
+use rtdb_logkeeper::{LogId, log::LogLimits};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 

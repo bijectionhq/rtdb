@@ -23,7 +23,7 @@ use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_stream_log::{
+use rtdb_logkeeper::{
     Lsn,
     log::{Checkpoint, DurablePoint, Digest32, EMPTY_CHAIN, Next, RootBasis, chain_fold_leaves, fork_child, root_digest},
 };
@@ -228,9 +228,9 @@ impl ColdImage {
     }
 
     /// The image of the `Cold` head a seal installed, which carries the basis the log gave it; `None` for any other head.
-    pub fn of_cold_head(head: &rtdb_stream_log::log::Head) -> Option<Self> {
+    pub fn of_cold_head(head: &rtdb_logkeeper::log::Head) -> Option<Self> {
         match head {
-            rtdb_stream_log::log::Head::Cold { root, through, basis, last_masking, .. } => {
+            rtdb_logkeeper::log::Head::Cold { root, through, basis, last_masking, .. } => {
                 Some(Self::of_head(root.clone(), basis.clone(), *through, *last_masking))
             }
             _ => None,
@@ -533,7 +533,7 @@ pub async fn newest_root(store: &dyn ObjectStore, db: Uuid) -> Result<Option<Roo
 
 /// The newest checkpoint `db`'s root objects carry in `segment`, the coverage a drop of an older segment or the handover
 /// checkpoint a seal from `segment` names; `None` when no root was flushed in it.
-pub async fn newest_checkpoint_in(store: &dyn ObjectStore, db: Uuid, segment: rtdb_stream_log::log::SegmentId) -> Result<Option<Checkpoint>> {
+pub async fn newest_checkpoint_in(store: &dyn ObjectStore, db: Uuid, segment: rtdb_logkeeper::log::SegmentId) -> Result<Option<Checkpoint>> {
     let mut objects = root_images(store, db).await?;
     objects.reverse();
     Ok(objects.into_iter().find_map(|(_, image)| match image.basis {

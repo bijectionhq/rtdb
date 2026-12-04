@@ -193,7 +193,7 @@ impl DomainStorage {
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = MultiOptions {
             database: db_id,
-            stream: rtdb_stream_log::StreamId(rtdb_lineage::LineageDbId(db_id).stream()),
+            stream: rtdb_logkeeper::StreamId(rtdb_lineage::LineageDbId(db_id).stream()),
             drift_micros: self.options.drift_micros,
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,

@@ -16,7 +16,7 @@ use rtdb_index::{
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
-use rtdb_stream_log::Lsn;
+use rtdb_logkeeper::Lsn;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, StatsSeed, Timestamp, TxId,
     TableRef,
@@ -497,7 +497,7 @@ impl MultiDatabase {
         let through = self.state().coordinates.lsn(root_publish.through.0)?;
         let last_masking = self.last_masking().await?.min(through);
         let root = super::roots::RootRef { root_publish, through, last_masking, depth };
-        let digest = rtdb_stream_log::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
+        let digest = rtdb_logkeeper::log::root_digest(&super::roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.stream.seat().ok_or_else(no_writer)?;
         let checkpoint = seat.log.checkpoint(&seat.segment, through, digest, last_masking)
             .map_err(|error| crate::db_log::db_log_error(crate::db_log::log_error(error, tenure.epoch)))?;

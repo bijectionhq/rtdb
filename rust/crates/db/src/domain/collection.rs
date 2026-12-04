@@ -26,7 +26,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, root_name};
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_stream_log::Epoch;
+use rtdb_logkeeper::Epoch;
 use rtdb_storage::Error as StorageError;
 use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{KeyringId, ObjectRef, Pos, UnitSeal}};
 use uuid::Uuid;

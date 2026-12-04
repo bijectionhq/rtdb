@@ -17,7 +17,7 @@ use bytes::Bytes;
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::{FoldMetaEffect, PinnedRoot};
 use rtdb_lineage::{Digest, LineageDbId};
-use rtdb_stream_log::log::{Checkpoint, DbId, HeadVersion, Log, LogResult, RootBasis, Versioned, fork_child, root_digest};
+use rtdb_logkeeper::log::{Checkpoint, DbId, HeadVersion, Log, LogResult, RootBasis, Versioned, fork_child, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
 use uuid::Uuid;
 
@@ -60,7 +60,7 @@ impl ForkBasis {
 /// Creates `child`'s head, `Cold` with root bytes `root` on `basis`, a fork's ([`ForkBasis::basis`]) or a declared-loss
 /// successor's: at the cap, on the chain `fork_chain` seeds there, at version one, since the child is a new database id.
 pub async fn adopt_child(log: &dyn Log, child: DbId, root: Bytes, basis: RootBasis) -> LogResult<Versioned> {
-    let RootBasis::Fork { parent, cap } = &basis else { return Err(rtdb_stream_log::log::LogError::InvalidBasis) };
+    let RootBasis::Fork { parent, cap } = &basis else { return Err(rtdb_logkeeper::log::LogError::InvalidBasis) };
     let (through, chain, last_masking) = fork_child(parent, *cap);
     log.adopt(child, root, through, chain, basis.clone(), last_masking, HeadVersion(0)).await
 }

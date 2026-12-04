@@ -1,5 +1,5 @@
 //! Root objects, served to Logkeeper's `Checkpoint::verify` as its `RootFetch` (IDEAL §0.2), and installed on the log at
-//! connect ([`rtdb_stream_log::log::Log::set_root_fetch`]).
+//! connect ([`rtdb_logkeeper::log::Log::set_root_fetch`]).
 //!
 //! Logkeeper's verifier calls `fetch_root` synchronously, from inside a checkpoint check.
 //! Roots are immutable, so each is cached under its database and digest: the cache is filled with the root object a fork
@@ -17,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-use rtdb_stream_log::log::{DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, root_digest};
+use rtdb_logkeeper::log::{DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, root_digest};
 
 use super::roots::ColdImage;
 use tokio::runtime::RuntimeFlavor;
@@ -109,7 +109,7 @@ fn fetched(parent: &DbRef, head: &Head, verifier: &dyn IdentityVerifier) -> Opti
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
-    use rtdb_stream_log::log::{RootBasis, WriterKey, memory::{MemoryLog, scoped}};
+    use rtdb_logkeeper::log::{RootBasis, WriterKey, memory::{MemoryLog, scoped}};
 
     use super::*;
 

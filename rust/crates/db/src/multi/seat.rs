@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use rtdb_store::ObjectStore;
-use rtdb_stream_log::{
+use rtdb_logkeeper::{
     Epoch, Lsn,
     log::{
         DbId, Head, HeadVersion, IdentityVerifier, Log, LogError, Predecessor, RootBasis, SegmentRef, Versioned, root_digest,

@@ -9,7 +9,7 @@ use rtdb_index::{
     store::{KeyRange, StoreWriterHandoff},
 };
 use rtdb_storage::{IoClass, IoRegion};
-use rtdb_stream_log::{Epoch, DbLogError, Lsn, StreamId};
+use rtdb_logkeeper::{Epoch, DbLogError, Lsn, StreamId};
 use rtdb_store::{DatabaseKeys, ObjectStore, StoredTokenKeys};
 use rtdb_tx::transact::{
     Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
@@ -1169,7 +1169,7 @@ impl MultiDatabase {
     /// `upper < T`.
     async fn keeper_time(&self) -> Result<crate::SignedTime> {
         let seat = self.stream.seat().ok_or_else(no_writer)?;
-        let keepers = crate::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_stream_log::log::DbId(self.stream.database));
+        let keepers = crate::signed_time::KeeperWitness::new(Arc::clone(&seat.log), rtdb_logkeeper::log::DbId(self.stream.database));
         crate::signed_time::fresh(&keepers).await
     }
 }

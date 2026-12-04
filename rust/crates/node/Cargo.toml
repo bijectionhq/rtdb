@@ -74,7 +74,7 @@ tokio.workspace = true
 tokio-util.workspace = true
 uuid.workspace = true
 tracing.workspace = true
-rtdb-stream-log = { package = "rtdb-logkeeper", path = "../logkeeper" }
+rtdb-logkeeper = { path = "../logkeeper" }
 
 [dev-dependencies]
 rtdb-index = { workspace = true, features = ["test-support"] }
@@ -82,7 +82,7 @@ rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-db = { workspace = true, features = ["test-util"] }
 rtdb-identity.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rtdb-stream-log = { package = "rtdb-logkeeper", path = "../logkeeper", features = ["testing"] }
+rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
 
 [[example]]
 name = "fts_architecture_bench"
