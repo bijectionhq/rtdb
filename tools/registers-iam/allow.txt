@@ -1,0 +1,3 @@
+hint # Logkeeper owns keeper hints and grants keeper access in multi_keeper.tf.
+head # Logkeeper owns the pool's head registers outside rtdb-directory.
+due/<cell>/retry/ # The control role's retry timers share due/ with pool timers and use this specific cell sub-prefix.

@@ -208,6 +208,9 @@ fi
 # rtdb-db into new band crates closes no crate cycle.
 python3 -I -B tools/crate-graph/check.py || failed=1
 
+# Register key declarations and the IAM policies that grant access to them live in separate files.
+python3 -I -B tools/registers-iam/check.py || failed=1
+
 # A Verus area whose required function, mutation `find` or `#[path]` source no longer resolves (static; no Verus run).
 python3 -I -B verification/rtdb/check_verus_bindings.py || failed=1
 
