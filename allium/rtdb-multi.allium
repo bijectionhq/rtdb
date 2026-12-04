@@ -1378,7 +1378,7 @@ rule WriterTickVisitsOnlyTheDatabasesDue {
 }
 
 rule RankReadsBoundedRecords {
-    -- Each pool node holds one published membership version for its pool, shared by ranking, the format gate, worker dispatch and timer ownership.
+    -- Each pool node holds one published membership version for its pool, shared by ranking, the format gate, worker dispatch, zone peer discovery and timer ownership.
     -- The edge holds one published version per pool.
     -- Membership discovery and version refresh run independently of database operations.
     -- Ranking filters live candidates in memory.

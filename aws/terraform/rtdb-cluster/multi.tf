@@ -10,7 +10,7 @@
 #                 certificate.
 # There is no reconciler (IDEAL §1 "What the laws remove"). The control-plane state is object-store registers in the
 # cell's registers bucket (multi_registers.tf), not a DynamoDB table: `head/`, `name/`, `member/` and `due/` per pool,
-# and `route/<cell>/`, written by the `control` role.
+# and versioned `route/<cell>/` rows, written by pool nodes and operators.
 # Every pool shares the cell's one storage domain (storage.tf; O3's default, one domain per cell).
 # Every node and worker obtains its node certificate from the cell's issuance function (P6) and trusts the cell CA, by
 # default the ones multi_identity.tf creates. Ingress obtains none.

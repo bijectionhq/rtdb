@@ -1,9 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::RwLock;
 use rtdb_identity::Clock as _;
+use rtdb_keys::storage::peer_cache::NodeId as CacheId;
 use rtdb_store::directory::{FormatVersion, Millis, NodeId, Pool, Registers};
 use rtdb_store::directory::registers::member::{MemberKey, MemberRecord, MembershipSnapshot, SnapshotRead, records_format_gate};
 use rtdb_store::directory::registers::ring_position;
@@ -28,16 +30,30 @@ pub struct PoolSnapshot {
     node_positions: BTreeMap<NodeId, usize>,
     worker_floor: Option<FormatVersion>,
     pub(crate) workers: Vec<(MemberKey, MemberRecord)>,
+    cache_zones: BTreeMap<String, CachePeers>,
 }
+
+type CachePeers = BTreeMap<CacheId, (SocketAddr, Millis)>;
 
 impl PoolSnapshot {
     fn new(version: Tag, snapshot: MembershipSnapshot) -> Self {
+        let mut cache_zones = BTreeMap::<String, CachePeers>::new();
+        for (key, record) in &snapshot.members {
+            if record.draining { continue; }
+            let Some(addr) = record.peer_cache.as_deref().and_then(|addr| addr.parse().ok()) else { continue; };
+            let Ok(id) = uuid::Uuid::try_parse(record.rank_id(&key.node)) else { continue; };
+            let expires_at = record.expires_at;
+            let peers = cache_zones.entry(record.zone.clone()).or_default();
+            peers.entry(CacheId(id.as_u128())).and_modify(|entry| {
+                if entry.1 < expires_at { *entry = (addr, expires_at); }
+            }).or_insert((addr, expires_at));
+        }
         let (nodes, workers): (Vec<_>, Vec<_>) = snapshot.members.into_iter().partition(|(_, record)| record.role.is_node());
         let mut nodes: Vec<_> = nodes.into_iter().map(|(key, record)| Candidate { key, record }).collect();
         nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
         let worker_floor = workers.iter().map(|(_, record)| record.reads_up_to).min();
-        Self { version, refresh_by: snapshot.refresh_by, nodes, node_positions, worker_floor, workers }
+        Self { version, refresh_by: snapshot.refresh_by, nodes, node_positions, worker_floor, workers, cache_zones }
     }
 
     pub fn live_nodes(&self, now: Millis) -> impl Iterator<Item = &Candidate> {
@@ -49,6 +65,11 @@ impl PoolSnapshot {
         let start = self.nodes.partition_point(|candidate| candidate.key.ring < from);
         let candidates = self.nodes[start..].iter().chain(&self.nodes[..start]).take(K).cloned().collect();
         order(key, candidates, now, format)
+    }
+
+    pub(crate) fn cache_peers(&self, zone: &str, now: Millis) -> Vec<(CacheId, SocketAddr)> {
+        self.cache_zones.get(zone).into_iter().flatten()
+            .filter(|(_, (_, expires_at))| *expires_at > now).map(|(id, (addr, _))| (*id, *addr)).collect()
     }
 
     pub(crate) fn read_format(&self, node: &NodeId, now: Millis) -> Option<FormatVersion> {
@@ -87,13 +108,26 @@ impl Membership {
     }
 
     pub async fn refresh_all(&self, registers: &Registers) -> Result<()> {
-        let pools = registers.members().snapshot_pools().await?;
+        let pools: BTreeSet<_> = registers.members().snapshot_pools().await?.into_iter().collect();
         self.pools.write().retain(|pool, _| pools.contains(pool));
         let mut failure = None;
         for pool in pools {
             if let Err(error) = self.refresh(registers, &pool).await { failure.get_or_insert(error); }
         }
         failure.map_or(Ok(()), Err)
+    }
+
+    pub async fn run_pool(&self, registers: &Registers, pool: &Pool, cancellation: CancellationToken) {
+        let mut ticks = tokio::time::interval(POLL_EVERY);
+        loop {
+            let refreshed = tokio::select! {
+                _ = cancellation.cancelled() => return,
+                _ = ticks.tick() => self.refresh(registers, pool).await,
+            };
+            if let Err(error) = refreshed {
+                tracing::warn!(code = %error.code, "Could not refresh pool membership");
+            }
+        }
     }
 
     pub async fn run_cell(&self, registers: &Registers, cancellation: CancellationToken) {
@@ -156,6 +190,22 @@ mod tests {
     use rtdb_store::directory::registers::member::MemberRole;
 
     use super::*;
+
+    #[test]
+    fn membership_cache_peers_filter_by_zone_drain_and_expiry() {
+        let id = uuid::Uuid::from_u128(5);
+        let node = NodeId::new(id.to_string());
+        let key = MemberKey { ring: ring_position(node.as_str()), node };
+        let record = MemberRecord { role: MemberRole::Worker, zone: "a".into(), addr: "localhost:1".into(), key_digest: "aa".into(),
+            peer_cache: Some("127.0.0.1:3003".into()), cache: None, reads_up_to: 2, draining: false, utilization: 0.0, expires_at: 20 };
+        let drained = MembershipSnapshot { refresh_by: 10, members: vec![(key.clone(), MemberRecord { draining: true, ..record.clone() })] };
+        let draining = PoolSnapshot::new(Tag("draining".into()), drained);
+        assert!(draining.cache_peers("a", 5).is_empty());
+        let active = PoolSnapshot::new(Tag("active".into()), MembershipSnapshot { refresh_by: 10, members: vec![(key, record)] });
+        assert_eq!(active.cache_peers("a", 5), vec![(CacheId(id.as_u128()), "127.0.0.1:3003".parse().unwrap())]);
+        assert!(active.cache_peers("b", 5).is_empty());
+        assert!(active.cache_peers("a", 20).is_empty());
+    }
 
     #[test]
     fn workers_hold_the_format_gate_without_taking_ring_slots() {

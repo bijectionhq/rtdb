@@ -186,7 +186,7 @@ async fn worker(arguments: &Arguments, clock: &'static dyn rtdb_types::HostClock
         cache = Some(lifetime.hyphenated().to_string());
         let peer = process::PeerCache {
             clock: clock,
-            identity: &identity, registers: registers.clone(), zone: zone.clone(),
+            identity: &identity, registers: registers.clone(), membership: None, zone: zone.clone(),
             settings: &configuration.peer_cache, cache: Arc::clone(opened), lifetime, memory: &memory,
             bind: SocketAddr::new(listening.ip(), peer_cache_port(arguments)?), advertise_host: arguments.optional("advertise-host"),
         };

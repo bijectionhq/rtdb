@@ -36,7 +36,7 @@
 # An S3 ARN's `*` spans `/`, so `head/<pool>/*` matches the sharded `head/<pool>/<hh>/<db>` (r4 Q8).
 # Readers (r4 §5.2): nodes read every pool's heads and names, plus the cell's named records, for authorized adapter lookups.
 # Nodes read their own pool's members, aliases, timers and domain, the cell's routes and keeper hints.
-# The control role reads every pool's membership, aliases and domain. Workers read their pool's members.
+# The control role reads every pool's membership, aliases and domain. Workers read their pool's membership snapshot.
 # Ingress maps pool SNI to a node using the pool's published membership snapshot.
 #
 # Which bucket: a separate registers bucket, not prefixes in the domain data bucket. Three reasons.
@@ -98,7 +98,7 @@ locals {
       swap   = concat([for kind in ["head", "member", "membership", "alias", "headfeed-state"] : "${kind}/${unit.pool}/"], [local.multi_route_prefix, local.multi_named_prefix, "retry/${unit.pool}/v3/", "name/${unit.pool}/v2/", "due/${unit.pool}/by-db/", "deadline/${unit.pool}/slots/", "source-watch/${unit.pool}/observed/", "deadline/${unit.pool}/slots/"], local.multi_node_cas_prefixes)
       delete = ["member/${unit.pool}/", "alias/${unit.pool}/", "due/${unit.pool}/", "dropped/${unit.pool}/", "source-watch/${unit.pool}/waiting/", "headfeed/${unit.pool}/"]
       } : unit.role == "worker" ? {
-      read   = ["member/${unit.pool}/"]
+      read   = ["member/${unit.pool}/", "membership/${unit.pool}/"]
       create = ["member/${unit.pool}/"]
       swap   = ["member/${unit.pool}/"]
       delete = ["member/${unit.pool}/"]

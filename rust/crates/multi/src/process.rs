@@ -243,7 +243,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         if let Some(bind) = settings.peer_cache {
             let peer = PeerCache {
                 clock: settings.runtime_clock,
-                identity: &settings.identity, registers: settings.registers.clone(),
+                identity: &settings.identity, registers: settings.registers.clone(), membership: Some(Arc::clone(&membership)),
                 zone: agent_options.zone.clone(), settings: &peer_cache_settings, cache, lifetime, memory: &settings.memory,
                 bind, advertise_host: settings.advertise_host.as_deref(),
             };
@@ -341,6 +341,7 @@ pub struct PeerCache<'a> {
     pub clock: &'static dyn rtdb_types::HostClock,
     pub identity: &'a NodeIdentity,
     pub registers: Registers,
+    pub membership: Option<Arc<rtdb_cell::membership::Membership>>,
     pub zone: String,
     pub settings: &'a PeerCacheSettings,
     pub cache: Arc<DiskCache>,
@@ -360,8 +361,19 @@ pub async fn join(peer: PeerCache<'_>, cancellation: CancellationToken, tasks: &
     if !peer.settings.enabled { return Ok(None); }
     let pool = rtdb_cell::peer::own_pool(&peer.identity.scope())?;
     let admitted = || admit_pool(peer.identity.scope());
-    let peers = zone_peers::RosterPeers::new(peer.registers, pool, peer.zone, peer.clock);
-    peers.refresh().await;
+    let membership = peer.membership.unwrap_or_else(|| {
+        let membership = Arc::new(rtdb_cell::membership::Membership::default());
+        let reader = Arc::clone(&membership);
+        let registers = peer.registers;
+        let pool = pool.clone();
+        let cancellation = cancellation.clone();
+        tasks.spawn(async move {
+            reader.run_pool(&registers, &pool, cancellation).await;
+            Ok(())
+        });
+        membership
+    });
+    let peers = zone_peers::RosterPeers::new(membership, pool, peer.zone, peer.clock);
     let client = peer.identity.client_config(admitted())?;
     crate::peer_cache::attach_peer_cache(peer.settings, &peer.cache, zone_peers::peer_node(peer.lifetime), peers, client, peer.memory)?;
     let server = peer.identity.server_config(admitted())?;

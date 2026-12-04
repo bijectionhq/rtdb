@@ -584,17 +584,12 @@ past the tier's cap) to `Unsupported{feature: <code>}`, and the rest to `Unavail
 **`Verdict::WriterActive` is retired.** `Gone` no longer means "restored", since a restore is in place and keeps the
 database's id, so ingress's writer backoff (`IngressOptions::{writer_retries, backoff}`) went with it.
 
-**IAM delta for the control role** (registers bucket; the Terraform is separate):
-- `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `retry/<cell>/*` and `due/<cell>/retry/*`;
-- `s3:GetObject` and `s3:PutObject` on `named/<cell>/*`;
-- `s3:ListBucket` with `s3:prefix` `due/<cell>/retry/*`.
-
-The control role already reads `name/` and `member/` and writes `route/`. Nodes need nothing new.
+Pool nodes create or compare-and-set routes and birth records under the cell's versioned register grants.
+Retry reads, writes and conditional deletes are scoped to the node's pool.
+The operator role retains route and loss administration.
+Ingress has membership snapshot discovery and exact snapshot reads.
 
 **Open.**
-- The Flight router hook: `rtdb_flight_sql`'s adapter routes have no lifecycle entry yet. The node needs one that calls
-  `lifecycle_exchange` over `LifecycleRelay::new(dialer, control_addr).bind(principal)`, and `rtdb-multi node` needs
-  the pool's lifecycle route. Both are the storage session's (`flight-sql`, `server/src/runtime.rs`).
 - `ChangesRestored.cap_time_micros` is absent until storage's restore result exposes the cap's system time
   (`TODO(restore cap time)` in `agent.rs`).
 - A taken name answers `Forbidden` until `Refusal.name_taken = 38` is on main (`TODO(name_taken)`). A window past the

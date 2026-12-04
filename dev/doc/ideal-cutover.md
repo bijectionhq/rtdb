@@ -266,7 +266,7 @@ The pool lineage KEK is coalesced in the key service, so activation no longer re
 ## Pool routing
 
 Ingress ranks TLS targets by pool SNI using its published membership snapshots.
-Each edge keeps one version per pool, and each node shares its pool's single version across routing, timer ownership, worker dispatch and the format gate.
+Each edge keeps one version per pool, and each node shares its pool's single version across routing, timer ownership, worker dispatch, zone peer discovery and the format gate.
 An elected pool node publishes by CAS on its heartbeat, with takeover available when publication is overdue.
 Readers poll the register by tag, and database operations rank candidates in memory.
 Redirects can resolve a writer through its exact member alias while a new version is being published.
