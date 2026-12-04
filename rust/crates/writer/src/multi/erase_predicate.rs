@@ -11,7 +11,8 @@ use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef};
 use uuid::Uuid;
 
 use super::{erasure::ErasureView, flush::Publications};
-use crate::domain::{erase_ledger, erase_predicate::{Resolver, key_id, request_digest}};
+use crate::domain::erase_ledger;
+use rtdb_index_mask::erase_predicate::{Resolver, key_id, request_digest};
 
 /// The most bytes a predicate's resolve reads at the latest cut; a predicate over more is refused
 /// `Overloaded{UnpublishedBytes}`, and its caller erases the rows by keys in smaller ranges.

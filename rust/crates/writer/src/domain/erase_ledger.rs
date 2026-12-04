@@ -23,7 +23,7 @@ use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kern
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::erase_predicate::{PredicateErase, ReadResolve, Resolutions, Resolver};
+use rtdb_index_mask::erase_predicate::{PredicateErase, ReadResolve, Resolutions, Resolver};
 
 /// The subjects one ledger page holds, which bounds what a merge holds of each erase it masks.
 pub(crate) const LEDGER_PAGE_SUBJECTS: usize = 4096;

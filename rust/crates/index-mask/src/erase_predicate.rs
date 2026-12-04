@@ -8,7 +8,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 /// The digest an erase request's key is recorded under, so that no record name holds the key.
-pub(crate) fn request_digest(key: &[u8]) -> [u8; 32] {
+pub fn request_digest(key: &[u8]) -> [u8; 32] {
     Sha256::digest(key).into()
 }
 
@@ -33,7 +33,7 @@ pub enum Resolver {
 
 impl Resolver {
     /// Whether this resolution holds every version at or below `t_e` the database will ever hold.
-    pub(crate) fn complete(self, t_e: Timestamp) -> bool {
+    pub fn complete(self, t_e: Timestamp) -> bool {
         match self {
             Self::Writer => true,
             Self::Root { cut, .. } => cut >= t_e,
@@ -46,12 +46,12 @@ impl Resolver {
 pub struct Resolutions(BTreeMap<Uuid, BTreeMap<Resolver, BTreeSet<Iid>>>);
 
 impl Resolutions {
-    pub(crate) fn insert(&mut self, database: Uuid, resolver: Resolver, iids: BTreeSet<Iid>) {
+    pub fn insert(&mut self, database: Uuid, resolver: Resolver, iids: BTreeSet<Iid>) {
         self.0.entry(database).or_default().insert(resolver, iids);
     }
 
     #[cfg(test)]
-    pub(crate) fn has_writer(&self, database: Uuid) -> bool {
+    pub fn has_writer(&self, database: Uuid) -> bool {
         self.0.get(&database).is_some_and(|by| by.contains_key(&Resolver::Writer))
     }
 
@@ -61,7 +61,7 @@ impl Resolutions {
 
     /// Every iid any resolution names: each names an entity the predicate holds, so the union masks nothing the
     /// predicate does not name, whichever database's resolution brought it.
-    pub(crate) fn all(&self) -> BTreeSet<Iid> {
+    pub fn all(&self) -> BTreeSet<Iid> {
         self.0.values().flat_map(|by| by.values().flatten().copied()).collect()
     }
 }
@@ -78,7 +78,7 @@ pub struct PredicateErase<'a> {
 
 /// What a read of one database does about a predicate entry of its chain before it masks with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ReadResolve {
+pub enum ReadResolve {
     /// The recorded resolutions name every version it reads at or below `t_e`.
     Recorded,
     /// It resolves the predicate at its own head, and records what it finds where `record`.
@@ -90,7 +90,7 @@ impl PredicateErase<'_> {
     /// The issuer's resolution is the entry itself. A database of the scope resolves until it has a complete
     /// resolution, and only its writer records. A database outside the scope, forked after the entry, holds at or below
     /// `t_e` only what it inherited, so it resolves only while a database of its chain has no complete resolution.
-    pub(crate) fn read_resolve(&self, reader: Uuid, chain: &[Uuid], writer: bool) -> ReadResolve {
+    pub fn read_resolve(&self, reader: Uuid, chain: &[Uuid], writer: bool) -> ReadResolve {
         if reader == self.issuer || self.resolutions.complete(reader, self.t_e) {
             return ReadResolve::Recorded;
         }

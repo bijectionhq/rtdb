@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/domain/erase_predicate.rs"
+        "rust/crates/index-mask/src/erase_predicate.rs"
       ],
       "require": {
         "a root resolves completely only at or after admission": "Self::Writer\\s+=>\\s+true,\\s+Self::Root\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+cut\\s+>=\\s+t_e,",

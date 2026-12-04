@@ -1727,8 +1727,8 @@ async fn a_family_with_rows_in_range() -> (Cell, MultiDatabase, MultiDatabase) {
 
 /// Whether the predicate key of the erase under the request key `[key; 16]` is destroyed.
 async fn predicate_key_destroyed(cell: &Cell, key: u8) -> bool {
-    let request = crate::domain::erase_predicate::request_digest(&[key; 16]);
-    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroyed(crate::domain::erase_predicate::key_id(DATABASE, request)).await.unwrap()
+    let request = rtdb_index_mask::erase_predicate::request_digest(&[key; 16]);
+    ErasePlan::over(&cell.storage).predicate_vault(DATABASE).destroyed(rtdb_index_mask::erase_predicate::key_id(DATABASE, request)).await.unwrap()
 }
 
 #[tokio::test]
@@ -1851,7 +1851,7 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the child ended before the erase and never refreshed its ledgers");
 
     let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
-    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_index_mask::erase_predicate::key_id(DATABASE, rtdb_index_mask::erase_predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Collector::over(&cell.storage).dispose(ended).await.unwrap_err();
@@ -1868,7 +1868,7 @@ async fn a_release_that_cannot_resolve_a_predicate_erase_scoped_to_the_lost_data
     assert!(!resolved(&cell, erased.basis.position(), CHILD, erased.system_time).await);
 
     let vault = ErasePlan::over(&cell.storage).predicate_vault(DATABASE);
-    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_index_mask::erase_predicate::key_id(DATABASE, rtdb_index_mask::erase_predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
     let refused = Reclamation::over(&cell.storage).release_lost(lost_to(CHILD, DATABASE)).await.unwrap_err();
@@ -1899,7 +1899,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     drop(child);
     let ended = cell.end(CHILD).await;
     let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
-    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_index_mask::erase_predicate::key_id(DATABASE, rtdb_index_mask::erase_predicate::request_digest(&[9; 16]));
     ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
     let margin = i64::try_from(crate::erasure_test::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
@@ -1918,7 +1918,7 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
     use rtdb_maintenance::gc::erasure_incidents;
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
-    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    let key = rtdb_index_mask::erase_predicate::key_id(DATABASE, rtdb_index_mask::erase_predicate::request_digest(&[9; 16]));
     ErasePlan::over(&cell.storage).predicate_vault(DATABASE).revoke(key).await.unwrap();
 
     let before = erasure_incidents::predicate_spent();

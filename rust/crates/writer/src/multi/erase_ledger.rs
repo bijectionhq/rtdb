@@ -37,7 +37,7 @@ impl ErasureView<'_> {
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         let predicate = match self.database.state().transactions.pending_erasure_key() {
             Some(key) => {
-                let request = crate::domain::erase_predicate::request_digest(key);
+                let request = rtdb_index_mask::erase_predicate::request_digest(key);
                 crate::domain::erase_ledger::sealed_predicate(store, domain, database, request).await?.map(|_| request)
             }
             None => None,

@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
 use rtdb_index::{CatalogTrie, catalog::BoundedCatalog, footprint::{ObjectReach, PageIndex, PageKind, Site, footprint}};
-use rtdb_index_mask::ErasedSubjects;
+use rtdb_index_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool, sealing::{keyrings::PublicationKeys, unit_store::UnitStore}};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::Pos};
 use tokio_util::sync::CancellationToken;
@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key, within_margin};
 use crate::erasure_writer::{
-    domain::{self, DomainStorage, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}},
+    domain::{self, DomainStorage, erase_ledger},
 };
 use super::super::{collection, erase_progress};
 

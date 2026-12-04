@@ -42,7 +42,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/custody_due.rs` | `rtdb-writer` | Passive custody destroy obligation and origin evidence. |
 | `domain/dispatch.rs` | `rtdb-writer` | Active job dispatcher choosing demand, backstop and cancellation. Passive job pacing and worker lookup port. |
 | `domain/erase_ledger.rs` | `rtdb-writer` | Passive erase ledger, masking marks, revocations and ancestor remask. |
-| `domain/erase_predicate.rs` | `rtdb-writer` | Passive predicate resolution records and read decisions. |
+| `domain/erase_predicate.rs` | `rtdb-index-mask::erase_predicate` | Passive predicate resolution records and read decisions. |
 | `domain/erase_progress.rs` | `rtdb-erasure` | Passive erase coverage, adapter attempts, selections, frames and seals. |
 | `domain/erasure.rs` | `rtdb-erasure` | Passive erase job, lineage scope, successors and deadline incidents. |
 | `domain/erasure/audit.rs` | `rtdb-erasure` | Passive audit of the files an erase reached. |
