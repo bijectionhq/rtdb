@@ -45,6 +45,8 @@ If the transaction ran a query, its client saw the old snapshot, so `COMMIT` fai
 The isolation level is 'serializable', and a transaction never silently overwrites a concurrent one.
 A query inside a DML transaction is held to the same erasure deadline as any other query: a result delivered too long after a concurrent `ERASE` fails with `rtdb/erased-since-basis`.
 A transaction carrying an `idempotency_key` in its metadata applies at most once: resending the same statements under the same key returns the original outcome, and different statements under it fail with `rtdb/idempotency-conflict`.
+This holds across a lost connection or a node restart: where the writer left a transaction's outcome unknown, the node sends it again under the same key, and a resend resumes from the attempts the writer already decided.
+A transaction without an `idempotency_key` gets a fresh key of its own on every request, so a client that resends it after an unknown outcome may apply it twice; set an `idempotency_key` on any transaction you might resend.
 There, a DML transaction cannot set `SYSTEM_TIME`, write owned relations or partition a vector index.
 
 On the read-side, within a connection, queries are guaranteed to at least see the results of every transaction submitted through that connection.
