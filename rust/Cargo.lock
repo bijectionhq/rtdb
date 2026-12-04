@@ -5944,7 +5944,9 @@ dependencies = [
 name = "rtdb-index-reader"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
  "arrow-buffer",
+ "arrow-ipc",
  "bytes",
  "rtdb-cache",
  "rtdb-columnar",

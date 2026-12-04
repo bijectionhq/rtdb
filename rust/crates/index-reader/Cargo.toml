@@ -19,7 +19,9 @@ rtdb-storage.workspace = true
 rtdb-store.workspace = true
 rtdb-temporal.workspace = true
 rtdb-types.workspace = true
+arrow-array.workspace = true
 arrow-buffer.workspace = true
+arrow-ipc.workspace = true
 bytes.workspace = true
 tokio-util.workspace = true
 
