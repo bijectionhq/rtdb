@@ -950,7 +950,7 @@ pub(crate) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Opt
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }
 
-fn owed(owing: &rtdb_writer::Owing) -> Vec<Owed> {
+fn owed(owing: &rtdb_directory::obligations::Owing) -> Vec<Owed> {
     rtdb_cell::due::due(owing).into_iter().map(|due| Owed { kind: due.kind, at: micros_to_millis(due.at) }).collect()
 }
 

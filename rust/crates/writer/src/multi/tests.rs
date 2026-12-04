@@ -1595,12 +1595,12 @@ async fn drain(cell: &Cell, db_id: Uuid, writer: &mut MultiDatabase, key: u8) {
 /// A durable stub of the control plane's due items: the last set armed for each database, which outlives any writer.
 #[derive(Default)]
 struct DueItems {
-    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, crate::ObligationSet>>,
+    armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, rtdb_directory::obligations::ObligationSet>>,
     failing: std::sync::atomic::AtomicBool,
 }
 
-impl crate::ObligationSink for DueItems {
-    fn arm(&self, database: Uuid, set: &crate::ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
+impl rtdb_directory::obligations::ObligationSink for DueItems {
+    fn arm(&self, database: Uuid, set: &rtdb_directory::obligations::ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
         let armed = if self.failing.load(Ordering::SeqCst) {
             Err(Anomaly::new(AnomalyCategory::Unavailable, "test/due-items", "The due items are unavailable"))
         } else {
@@ -1612,22 +1612,22 @@ impl crate::ObligationSink for DueItems {
 }
 
 impl DueItems {
-    fn set(&self, database: Uuid) -> Option<crate::ObligationSet> {
+    fn set(&self, database: Uuid) -> Option<rtdb_directory::obligations::ObligationSet> {
         self.armed.lock().unwrap().get(&database).cloned()
     }
 
-    fn armed(&self, database: Uuid) -> Vec<crate::Obligation> {
+    fn armed(&self, database: Uuid) -> Vec<rtdb_directory::obligations::Obligation> {
         self.set(database).map(|set| set.obligations).unwrap_or_default()
     }
 
-    fn at(&self, database: Uuid, reason: crate::ObligationReason) -> Option<i64> {
+    fn at(&self, database: Uuid, reason: rtdb_directory::obligations::ObligationReason) -> Option<i64> {
         self.armed(database).into_iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
     }
 }
 
 #[tokio::test]
 async fn an_erase_is_acknowledged_only_after_the_control_plane_holds_its_erase_job() {
-    use crate::ObligationReason;
+    use rtdb_directory::obligations::ObligationReason;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1648,12 +1648,12 @@ async fn a_failed_custody_key_destroy_arms_a_revoke_due_item_now() {
     let due = Arc::new(DueItems::default());
     writer.options.obligation_sink = Some(due.clone());
     writer.erasure().arm_revocation().await;
-    assert!(due.at(DATABASE, crate::ObligationReason::Revoke).is_some(), "the retry is armed as a due item");
+    assert!(due.at(DATABASE, rtdb_directory::obligations::ObligationReason::Revoke).is_some(), "the retry is armed as a due item");
 }
 
 #[tokio::test]
 async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_next_reclaim_pass_arms_them() {
-    use crate::ObligationReason;
+    use rtdb_directory::obligations::ObligationReason;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -1699,7 +1699,7 @@ async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_
 
 #[tokio::test]
 async fn a_park_right_after_an_erase_hands_over_its_erase_job() {
-    use crate::ObligationReason;
+    use rtdb_directory::obligations::ObligationReason;
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
@@ -2743,10 +2743,10 @@ impl keyhome::KeyBucket for CustodyReadOutage {
 
 /// Every obligation set armed for a database, in order, as the control plane's due items keep each one armed.
 #[derive(Default)]
-struct ArmedSets(std::sync::Mutex<Vec<crate::ObligationSet>>);
+struct ArmedSets(std::sync::Mutex<Vec<rtdb_directory::obligations::ObligationSet>>);
 
-impl crate::ObligationSink for ArmedSets {
-    fn arm(&self, _database: Uuid, set: &crate::ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
+impl rtdb_directory::obligations::ObligationSink for ArmedSets {
+    fn arm(&self, _database: Uuid, set: &rtdb_directory::obligations::ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
         self.0.lock().unwrap().push(set.clone());
         Box::pin(async { Ok(()) })
     }
@@ -2755,7 +2755,7 @@ impl crate::ObligationSink for ArmedSets {
 impl ArmedSets {
     /// Whether the newest set armed owes a revoked key's destroy.
     fn revoke_armed(&self) -> bool {
-        self.0.lock().unwrap().last().is_some_and(|set| owed(&set.obligations, crate::ObligationReason::Revoke).is_some())
+        self.0.lock().unwrap().last().is_some_and(|set| owed(&set.obligations, rtdb_directory::obligations::ObligationReason::Revoke).is_some())
     }
 }
 
@@ -2799,7 +2799,7 @@ async fn a_revocation_the_key_home_cannot_read_arms_its_retry_and_a_later_pass_d
 
 #[tokio::test]
 async fn a_revocation_still_owed_when_its_writer_parks_is_handed_over_and_the_next_open_destroys_the_key() {
-    use crate::ObligationReason;
+    use rtdb_directory::obligations::ObligationReason;
     let (cell, failing) = custody_outage().await;
     let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
     let group = [5; 16];
@@ -3430,7 +3430,7 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
 
 #[tokio::test]
 async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_childs_pass_drops_the_clear_column() {
-    use crate::ObligationReason;
+    use rtdb_directory::obligations::ObligationReason;
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
 
     const CLEAR: &str = "x-parked-revoked-clear-51c8e0a3";
@@ -3476,7 +3476,7 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
 
 #[tokio::test]
 async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_due_item_refreshes_its_ledgers() {
-    use crate::ObligationReason;
+    use rtdb_directory::obligations::ObligationReason;
     let group = [5; 16];
     let (cell, mut parent, mut child, _) = custody_after_a_fork().await;
     let lists = || cell.ledger_lists();
@@ -3818,7 +3818,7 @@ fn put_subject(key: u8, flush: usize) -> Transact {
 
 
 
-fn owed(obligations: &[crate::Obligation], reason: crate::ObligationReason) -> Option<i64> {
+fn owed(obligations: &[rtdb_directory::obligations::Obligation], reason: rtdb_directory::obligations::ObligationReason) -> Option<i64> {
     obligations.iter().find(|obligation| obligation.reason == reason).map(|obligation| obligation.at.0)
 }
 

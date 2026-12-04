@@ -3,7 +3,8 @@ use std::sync::Arc;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{HeadState, MultiDatabase, Obligation, ObligationReason, ObligationSet};
+use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet};
+use super::{HeadState, MultiDatabase};
 
 pub struct ErasureView<'a> {
     pub(super) database: &'a MultiDatabase,

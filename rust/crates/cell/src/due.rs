@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use rtdb_writer::{ObligationReason, Owing};
+use rtdb_directory::obligations::{ObligationReason, Owing};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_types::Timestamp;
 
@@ -54,7 +54,7 @@ pub fn due(owing: &Owing) -> Vec<Due> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_writer::{Obligation, ObligationSet};
+    use rtdb_directory::obligations::{Obligation, ObligationSet};
 
     use super::*;
 

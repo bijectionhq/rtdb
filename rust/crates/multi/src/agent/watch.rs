@@ -301,7 +301,7 @@ mod tests {
     use rtdb_cell::seam::{Fut, SourcePoll};
     use rtdb_cell::timers::{Requests, Runner, TimerSink};
     use rtdb_directory::log_ended::LogEnded;
-    use rtdb_writer::{Obligation, ObligationReason, ObligationSet, ObligationSink};
+    use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
     use rtdb_directory::registers::due::{DueKind, DueMarker};
     use rtdb_directory::{FileStore, Millis, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};

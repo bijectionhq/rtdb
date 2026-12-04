@@ -6266,6 +6266,7 @@ dependencies = [
  "rtdb-cache",
  "rtdb-columnar",
  "rtdb-crypt",
+ "rtdb-directory",
  "rtdb-expr",
  "rtdb-fold",
  "rtdb-format",

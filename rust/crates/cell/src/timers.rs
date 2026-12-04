@@ -3,7 +3,7 @@
 //! **The deadline property.** An obligation that has a deadline (an erasure's puncture by `erase_by − L_key`, and the
 //! rest of `DueKind`) reaches a marker by one of three routes, so no crash loses it:
 //! 1. **At commit, before the acknowledgement.** Storage hands a commit's full obligation set to the
-//!    [`TimerSink`] (`rtdb_writer::ObligationSink`) once the commit is durable and before it replies; the sink creates the
+//!    [`TimerSink`] (`rtdb_directory::obligations::ObligationSink`) once the commit is durable and before it replies; the sink creates the
 //!    markers and returns only once they are durable. An erase is therefore never acknowledged without its marker.
 //! 2. **On every open and before every park**, the writer's folded obligations are re-armed ([`arm_owed`] from
 //!    `CellLifecycle::install` and `CellLifecycle::park`). This is the crash cover: a crash between the durable commit
@@ -118,16 +118,16 @@ impl TimerSink {
     }
 
     /// The timers an obligation set needs, in milliseconds.
-    pub fn owed(set: &rtdb_writer::ObligationSet) -> Vec<Owed> {
+    pub fn owed(set: &rtdb_directory::obligations::ObligationSet) -> Vec<Owed> {
         let mut owed: Vec<Owed> = set.obligations.iter().map(|obligation| {
             let at = obligation.at.0.div_euclid(1_000);
             match obligation.reason {
-                rtdb_writer::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
+                rtdb_directory::obligations::ObligationReason::Collect => Owed { kind: DueKind::Collect, at },
                 // A sweep runs a reclaim pass on the writer, which destroys every revoked key still readable.
-                rtdb_writer::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
+                rtdb_directory::obligations::ObligationReason::Revoke => Owed { kind: DueKind::Sweep, at },
                 // A sweep wakes the database, whose writer tick advances the scan.
-                rtdb_writer::ObligationReason::Closure => Owed { kind: DueKind::Sweep, at },
-                rtdb_writer::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
+                rtdb_directory::obligations::ObligationReason::Closure => Owed { kind: DueKind::Sweep, at },
+                rtdb_directory::obligations::ObligationReason::Erase => Owed { kind: DueKind::Erasure, at },
             }
         }).collect();
         owed.sort();
@@ -140,8 +140,8 @@ impl std::fmt::Debug for TimerSink {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("TimerSink") }
 }
 
-impl rtdb_writer::ObligationSink for TimerSink {
-    fn arm(&self, database: Uuid, set: &rtdb_writer::ObligationSet) -> Fut<'_, ()> {
+impl rtdb_directory::obligations::ObligationSink for TimerSink {
+    fn arm(&self, database: Uuid, set: &rtdb_directory::obligations::ObligationSet) -> Fut<'_, ()> {
         let owed = Self::owed(set);
         Box::pin(async move { arm_owed(&self.registers, &self.pool, Db(database), &owed, &self.armed_by).await })
     }

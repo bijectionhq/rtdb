@@ -1732,7 +1732,7 @@ mod tests {
 
     async fn owes_closure(writer: &MultiServing) -> bool {
         writer.database.lock().await.erasure().obligations().await.unwrap().obligations.iter()
-            .any(|obligation| obligation.reason == rtdb_writer::ObligationReason::Closure)
+            .any(|obligation| obligation.reason == rtdb_directory::obligations::ObligationReason::Closure)
     }
 
     /// Runs the writer tick's scan until it answers that no step progressed.
@@ -1771,7 +1771,7 @@ mod tests {
 
         let parked = writer.park().await.unwrap();
         let due: Vec<_> = parked.obligations.obligations.iter().map(|obligation| obligation.reason).collect();
-        assert!(due.contains(&rtdb_writer::ObligationReason::Closure), "{due:?}");
+        assert!(due.contains(&rtdb_directory::obligations::ObligationReason::Closure), "{due:?}");
 
         let woken = MultiServing::new(cell.writer(id, 2).await, Arc::clone(&cell.memory));
         assert!(owes_closure(&woken).await);

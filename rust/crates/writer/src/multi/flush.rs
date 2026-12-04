@@ -30,7 +30,8 @@ use rtdb_types::{
     kernel::{RootPublish, ObjectName, ObjectRef, Pos},
 };
 
-use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase};
+use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet};
+use super::{WriterEpoch, MultiDatabase};
 use rtdb_index::root_registry::RegisteredPin;
 use rtdb_storage::retirements::{self, Retirement};
 use rtdb_index::placed_roots::RootRef;
@@ -78,7 +79,7 @@ pub struct Parked {
     pub root: ObjectRef,
     pub publish_at: Pos,
     /// What the control plane must wake the database for while it is parked.
-    pub obligations: super::ObligationSet,
+    pub obligations: ObligationSet,
 }
 
 impl FlushCut {

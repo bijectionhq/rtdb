@@ -94,7 +94,7 @@ pub struct DomainStorage {
     families: KeyHomeLineageSecrets,
     units: UnitStore,
     buffers: Arc<BufferPool>,
-    obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
+    obligation_sink: Option<Arc<dyn rtdb_directory::obligations::ObligationSink>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
@@ -198,7 +198,7 @@ impl DomainStorage {
 
 
     /// The same domain, whose writers arm `sink` with their obligations before acknowledging a commit that changes them.
-    pub fn with_obligation_sink(self, sink: Arc<dyn crate::ObligationSink>) -> Self {
+    pub fn with_obligation_sink(self, sink: Arc<dyn rtdb_directory::obligations::ObligationSink>) -> Self {
         Self { obligation_sink: Some(sink), ..self }
     }
 

@@ -37,8 +37,6 @@ pub use erase_port::EraseSite;
 mod erase_predicate;
 mod obligations;
 mod obligation_sink;
-pub use obligation_sink::ObligationSink;
-pub use obligations::{Obligation, ObligationReason, ObligationSet, Owing};
 pub(crate) mod fork;
 pub mod adapter_submit;
 pub mod ingest;
@@ -268,7 +266,7 @@ pub struct MultiOptions {
     /// The storage domain, whose objects the database's erase ledger is named under.
     pub domain: String,
     /// The control plane's due items, armed before each commit that changes the database's obligations is acknowledged.
-    pub obligation_sink: Option<Arc<dyn ObligationSink>>,
+    pub obligation_sink: Option<Arc<dyn rtdb_directory::obligations::ObligationSink>>,
     /// The pool's format gate, which a writer's format may not run past.
     pub format_gate: Option<Arc<dyn FormatGate>>,
     /// The storage domain the database lives in, whose collection erases the ancestor copies its erases supersede.

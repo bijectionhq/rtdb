@@ -61,7 +61,7 @@ pub trait JobService: Send + Sync {
 /// roots go without waking it.
 pub fn writer_databases(
     storage: DomainStorage, identity: &NodeIdentity, registers: &Registers, pool: &Pool,
-    obligation_sink: Arc<dyn rtdb_writer::ObligationSink>,
+    obligation_sink: Arc<dyn rtdb_directory::obligations::ObligationSink>,
     parent_roots: Option<Arc<ParentRoots>>,
     own_log: rtdb_log::PoolLog,
 ) -> Arc<dyn WriterDatabases> {

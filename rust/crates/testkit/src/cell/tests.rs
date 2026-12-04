@@ -175,14 +175,14 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
 /// The commit-time sink creates the marker before it returns, so the acknowledgement that follows it is covered.
 #[tokio::test]
 async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
-    use rtdb_writer::ObligationSink;
+    use rtdb_directory::obligations::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_writer::ObligationSet {
+    let set = rtdb_directory::obligations::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_writer::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_writer::ObligationReason::Erase }],
+        obligations: vec![rtdb_directory::obligations::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_directory::obligations::ObligationReason::Erase }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     let armed = markers(&registers, &p, db, DueKind::Erasure).await;
@@ -194,14 +194,14 @@ async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
 
 #[tokio::test]
 async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
-    use rtdb_writer::ObligationSink;
+    use rtdb_directory::obligations::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_writer::ObligationSet {
+    let set = rtdb_directory::obligations::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_writer::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_writer::ObligationReason::Collect }],
+        obligations: vec![rtdb_directory::obligations::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_directory::obligations::ObligationReason::Collect }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     assert_eq!(markers(&registers, &p, db, DueKind::Collect).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![60_000]);
@@ -210,14 +210,14 @@ async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
 
 #[tokio::test]
 async fn the_commit_sink_arms_a_failed_custody_group_revocation_as_a_sweep_that_reaches_the_writer() {
-    use rtdb_writer::ObligationSink;
+    use rtdb_directory::obligations::ObligationSink;
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
     let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
-    let set = rtdb_writer::ObligationSet {
+    let set = rtdb_directory::obligations::ObligationSet {
         through: Default::default(),
-        obligations: vec![rtdb_writer::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_writer::ObligationReason::Revoke }],
+        obligations: vec![rtdb_directory::obligations::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_directory::obligations::ObligationReason::Revoke }],
     };
     sink.arm(db.0, &set).await.expect("arm");
     assert_eq!(markers(&registers, &p, db, DueKind::Sweep).await.iter().map(|marker| marker.at).collect::<Vec<_>>(), vec![7_000]);

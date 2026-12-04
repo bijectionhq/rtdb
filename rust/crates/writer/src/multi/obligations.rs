@@ -1,58 +1,9 @@
-//! The timed work a database owes while it may be parked, which RTDB cannot schedule for itself: the control plane arms
-//! a durable due item for each obligation before it ends the writer epoch, and each due item runs the work on the
-//! database's pool nodes without waking it.
+//! The obligations computed from the current folded head.
 
-use rtdb_types::{Result, Timestamp};
+use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet, Owing};
+use rtdb_types::Result;
 
 use super::erasure::ErasureView;
-
-/// A time by which the database's pool must act for it, and why.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Obligation {
-    pub at: Timestamp,
-    pub reason: ObligationReason,
-}
-
-/// What a database owes, folded at the head whose log position is `through`.
-///
-/// Positions grow across epochs, so a successor writer's folds order after its predecessor's, and the newest fold is
-/// the one with the highest `through`, so a conditional put that admits `through` at or above the stored one is correct.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ObligationSet {
-    pub through: u64,
-    pub obligations: Vec<Obligation>,
-}
-
-/// What a database owes while no writer may be running, as its writer read it from its folded head: the control plane
-/// arms its timers from it (`rtdb_cell::due`).
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Owing {
-    /// The writer's clock when it read them, which orders the timers due at once.
-    pub now: Timestamp,
-    pub obligations: ObligationSet,
-    /// Whether this writer cut a root past the one it opened from, so that files may have retired since.
-    pub root_moved: bool,
-    /// Whether the database runs an external source, which a parked database polls upstream for.
-    pub runs_source: bool,
-    /// When each live history pin expires, and stops holding collection back.
-    pub pin_expiries: Vec<Timestamp>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ObligationReason {
-    /// An erase is open: its erase job, run by the database's pool nodes without waking it or any descendant, replaces
-    /// what the erase reached in it and in every descendant, and punctures by `erase_by - L_KEY`.
-    Erase,
-    /// A root the database cut retired files, which a collection pass of the database deletes (IDEAL §5). Armed on its
-    /// own by the writer that cut the root, never folded: the pending retirement records are what the pass reads.
-    Collect,
-    /// The fold has revoked a custody group this database created whose key is not yet destroyed. The due item reaches
-    /// the database's writer, whose start destroys it.
-    Revoke,
-    /// The fold owes a Store closure scan step that can progress without another write. The due item wakes the
-    /// database, whose writer tick scans it.
-    Closure,
-}
 
 impl ErasureView<'_> {
     /// What the database owes from its folded head: its open erases' job, the destroy of a revoked custody group's

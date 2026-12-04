@@ -1,24 +1,6 @@
 //! The control plane's port for the durable due items that wake a parked database when an obligation falls due.
 
-use futures::future::BoxFuture;
-use rtdb_types::Result;
-use uuid::Uuid;
-
-use super::{erasure::ErasureView, ObligationSet};
-
-/// Arms the control plane's due items for a database. A writer calls it after each durable commit that changes what
-/// the database owes (an erase, or the `EraseRecorded` that arms it) and before that commit is acknowledged to its caller.
-pub trait ObligationSink: Send + Sync {
-    /// `set` is the database's full current set from `ErasureView::obligations`, never a delta: the planner sets each
-    /// `(database, reason)` item to the minimum over the sets it receives, so a delta holding only a later deadline
-    /// would skip an earlier one.
-    /// The exceptions: a set holding only `ObligationReason::Collect`, which a root cut arms by itself, since no fold
-    /// carries it, so no full set ever would, and which a revocation arms beside the key destroy it owes; a set holding only `ObligationReason::Revoke`, which a writer whose
-    /// destroy of a revoked custody key failed arms at once, before any full set is folded, and which a writer arms on
-    /// each descendant of a database whose revocation it records; and a set holding only `ObligationReason::Erase`, at `through` 0, which a
-    /// descendant's writer arms for an ancestor whose erase job failed for the descendant's new root.
-    fn arm(&self, database: Uuid, set: &ObligationSet) -> BoxFuture<'_, Result<()>>;
-}
+use super::erasure::ErasureView;
 
 impl ErasureView<'_> {
     /// Hands the sink what the database owes now. A failure is an incident rather than the caller's error: the commit

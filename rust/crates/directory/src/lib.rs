@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod registers;
 pub mod log_ended;
+pub mod obligations;
 pub mod store;
 #[cfg(feature = "s3")]
 pub mod s3;

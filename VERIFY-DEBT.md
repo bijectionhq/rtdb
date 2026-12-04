@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(directory): own the durable obligation port` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-cell --lib due; cargo test --locked -p rtdb-writer --lib reclaim; cargo test --locked -p rtdb-node --lib multi_serving; cargo check --locked -p rtdb-host --features hosted.
+
 - `refactor(erasure): collect after closing a settled fork edge` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-erasure --test differential; cargo check --locked -p rtdb-host --features hosted.
 
 - `refactor(tx): validate retained Store deliveries on the read side` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib store; cargo test --locked -p rtdb-tx --lib log_entry.

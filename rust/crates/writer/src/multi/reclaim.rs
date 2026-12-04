@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use rtdb_directory::obligations::{Obligation, ObligationReason, ObligationSet};
 use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::EraseBy;
@@ -132,7 +133,7 @@ impl ErasureView<'_> {
         let state = self.database.state();
         let armed = match state.coordinates.position(state.head) {
             Ok(through) => {
-                let set = super::ObligationSet { through, obligations: vec![super::Obligation { at: (self.database.clock)(), reason: super::ObligationReason::Revoke }] };
+                let set = ObligationSet { through, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Revoke }] };
                 sink.arm(self.database.options.database, &set).await
             }
             Err(error) => Err(error),
@@ -188,7 +189,7 @@ impl ErasureView<'_> {
             marks.advance(self.database.options.database, MaskingMark { erase: None, revocation: newest }).await?;
         }
         let Some(sink) = self.database.options.obligation_sink.clone() else { return Ok(()) };
-        let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: meta.head().system_time, reason: super::ObligationReason::Revoke }] };
+        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: meta.head().system_time, reason: ObligationReason::Revoke }] };
         for descendant in rtdb_crypt::lineage::descendants(self.database.store.as_ref(), self.database.options.database).await? {
             sink.arm(descendant, &set).await?;
         }
@@ -206,7 +207,7 @@ impl ErasureView<'_> {
         self.owe_custody_destroys(&meta, &groups).await?;
         self.record_revocations(&meta).await?;
         let Some(sink) = self.database.options.obligation_sink.clone() else { return Ok(()) };
-        let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: meta.head().system_time, reason: super::ObligationReason::Collect }] };
+        let set = ObligationSet { through: 0, obligations: vec![Obligation { at: meta.head().system_time, reason: ObligationReason::Collect }] };
         sink.arm(self.database.options.database, &set).await
     }
 
