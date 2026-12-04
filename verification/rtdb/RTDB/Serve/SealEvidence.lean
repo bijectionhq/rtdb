@@ -9,14 +9,14 @@ inductive Kind where
 structure Evidence where
   kind : Kind
   hasGenesis : Bool
-  last : Option Nat
+  span : Option (Nat × Nat)
   genesisEnd : Nat
 
 def bindsCut (evidence : Evidence) (cut : Nat) : Prop :=
-  match evidence.kind, evidence.last with
-  | .exact, some last => last = cut
+  match evidence.kind, evidence.span with
+  | .exact, some (previousLast, last) => previousLast < cut ∧ cut ≤ last
   | .exact, none => False
-  | .covering, some last => cut ≤ last
+  | .covering, some (_, last) => cut ≤ last
   | .covering, none => cut ≤ evidence.genesisEnd
 
 def answersKind (asked : Kind) (evidence : Option Evidence) : Prop :=
@@ -29,26 +29,29 @@ def answersKind (asked : Kind) (evidence : Option Evidence) : Prop :=
 theorem an_exact_reply_inlines_genesis_and_binds_the_cut
     {evidence : Evidence} {cut : Nat}
     (kind : answersKind .exact (some evidence)) (bound : bindsCut evidence cut) :
-    evidence.hasGenesis = true ∧ evidence.last = some cut := by
+    evidence.hasGenesis = true ∧ ∃ previousLast last,
+      evidence.span = some (previousLast, last) ∧ previousLast < cut ∧ cut ≤ last := by
   obtain ⟨exactKind, genesis⟩ := kind
-  cases last : evidence.last with
-  | none => simp [bindsCut, exactKind, last] at bound
-  | some position =>
-      have matches : position = cut := by simpa [bindsCut, exactKind, last] using bound
-      exact ⟨genesis, last.trans (congrArg some matches)⟩
+  cases span : evidence.span with
+  | none => simp [bindsCut, exactKind, span] at bound
+  | some ends =>
+      obtain ⟨previousLast, last⟩ := ends
+      refine ⟨genesis, previousLast, last, ?_, ?_⟩
+      · simp [span]
+      · simpa [bindsCut, exactKind, span] using bound
 
 theorem exact_rejects_an_absent_or_covering_seal (covering : Evidence)
     (kind : covering.kind = .covering) :
     ¬ answersKind .exact none ∧ ¬ answersKind .exact (some covering) := by
   simp [answersKind, kind]
 
-theorem a_covering_batch_seal_is_at_or_above_its_cut {evidence : Evidence} {cut last : Nat}
-    (kind : evidence.kind = .covering) (batch : evidence.last = some last)
+theorem a_covering_batch_seal_is_at_or_above_its_cut {evidence : Evidence} {cut previousLast last : Nat}
+    (kind : evidence.kind = .covering) (batch : evidence.span = some (previousLast, last))
     (covered : bindsCut evidence cut) : cut ≤ last := by
   simpa [bindsCut, kind, batch] using covered
 
 theorem an_empty_covering_segment_uses_its_genesis_end {evidence : Evidence} {cut : Nat}
-    (kind : evidence.kind = .covering) (empty : evidence.last = none)
+    (kind : evidence.kind = .covering) (empty : evidence.span = none)
     (covered : bindsCut evidence cut) : cut ≤ evidence.genesisEnd := by
   simpa [bindsCut, kind, empty] using covered
 
@@ -57,6 +60,146 @@ structure BatchEnd (Digest : Type) where
   last : Nat
   chain : Digest
   deriving DecidableEq
+
+structure SignedSpan (Digest : Type) where
+  before : BatchEnd Digest
+  after : BatchEnd Digest
+  deriving DecidableEq
+
+def genesisEnd (chainBase : Nat → Digest) (segment predecessorEnd : Nat) : BatchEnd Digest :=
+  ⟨segment, predecessorEnd, chainBase segment⟩
+
+inductive Traversal (link : Digest → Leaf → Digest) : BatchEnd Digest → BatchEnd Digest → Prop where
+  | nil (start : BatchEnd Digest) : Traversal link start start
+  | extend {from current : BatchEnd Digest} {seal : SignedSpan Digest}
+      (path : Traversal link from current) (startsAt : seal.before = current)
+      (sameSegment : seal.after.segment = current.segment) (advances : current.last < seal.after.last)
+      (honest : ∃ leaves : List Leaf, seal.after.chain = leaves.foldl link current.chain) :
+      Traversal link from seal.after
+
+theorem a_linked_path_extends_the_starting_history {link : Digest → Leaf → Digest}
+    {from target : BatchEnd Digest} (path : Traversal link from target) :
+    target.segment = from.segment ∧ from.last ≤ target.last ∧
+      ∃ leaves : List Leaf, leaves.foldl link from.chain = target.chain := by
+  induction path with
+  | nil start => exact ⟨rfl, Nat.le_refl _, [], rfl⟩
+  | extend _ _ sameSegment advances honest ih =>
+      obtain ⟨same, monotone, prefix, digest⟩ := ih
+      obtain ⟨batch, extension⟩ := honest
+      exact ⟨sameSegment.trans same, Nat.le_trans monotone (Nat.le_of_lt advances), prefix ++ batch,
+        by rw [List.foldl_append, digest, ← extension]⟩
+
+theorem a_linked_path_extends_a_genesis_history {link : Digest → Leaf → Digest}
+    {from target : BatchEnd Digest} (path : Traversal link from target)
+    (chainBase : Nat → Digest) (history : List Leaf)
+    (known : history.foldl link (chainBase from.segment) = from.chain) :
+    ∃ suffix : List Leaf,
+      (history ++ suffix).foldl link (chainBase target.segment) = target.chain := by
+  obtain ⟨segment, _, suffix, finalDigest⟩ := a_linked_path_extends_the_starting_history path
+  exact ⟨suffix, by rw [segment, List.foldl_append, known, finalDigest]⟩
+
+def equivocation [DecidableEq Digest] (a b : SignedSpan Digest) : Prop :=
+  a.after.segment = b.after.segment ∧
+    (if a.after.last = b.after.last then a ≠ b
+     else if b.before.last = a.after.last then b.before.chain ≠ a.after.chain
+     else if a.before.last = b.after.last then a.before.chain ≠ b.after.chain
+     else max a.before.last b.before.last < min a.after.last b.after.last)
+
+theorem different_spans_starting_at_one_end_equivocate [DecidableEq Digest]
+    {a b : SignedSpan Digest} (sameStart : a.before = b.before)
+    (segment : a.after.segment = b.after.segment) (different : a ≠ b)
+    (aAdvances : a.before.last < a.after.last) (bAdvances : b.before.last < b.after.last) :
+    equivocation a b := by
+  have starts : a.before.last = b.before.last := congrArg BatchEnd.last sameStart
+  have afterA : b.before.last ≠ a.after.last := by omega
+  have afterB : a.before.last ≠ b.after.last := by omega
+  by_cases sameEnd : a.after.last = b.after.last
+  · simp [equivocation, segment, sameEnd, different]
+  · simp [equivocation, segment, sameEnd, afterA, afterB, starts] <;> omega
+
+theorem a_reseal_that_changes_its_signed_span_equivocates [DecidableEq Digest]
+    {a b : SignedSpan Digest} (segment : a.after.segment = b.after.segment)
+    (endPosition : a.after.last = b.after.last) (different : a ≠ b) : equivocation a b := by
+  simp [equivocation, segment, endPosition, different]
+
+inductive Linked : BatchEnd Digest → List (SignedSpan Digest) → Prop where
+  | nil (start : BatchEnd Digest) : Linked start []
+  | cons {start : BatchEnd Digest} {seal : SignedSpan Digest} {tail : List (SignedSpan Digest)}
+      (begins : seal.before = start) (segment : seal.after.segment = start.segment)
+      (advances : start.last < seal.after.last) (rest : Linked seal.after tail) :
+      Linked start (seal :: tail)
+
+def sharePath : List (SignedSpan Digest) → List (SignedSpan Digest) → Prop
+  | [], _ => True
+  | _, [] => True
+  | a :: left, b :: right => a = b ∧ sharePath left right
+
+theorem divergent_paths_exhibit_equivocation [DecidableEq Digest]
+    {start : BatchEnd Digest} {left right : List (SignedSpan Digest)}
+    (leftPath : Linked start left) (rightPath : Linked start right)
+    (diverges : ¬ sharePath left right) :
+    ∃ a ∈ left, ∃ b ∈ right, equivocation a b := by
+  induction left generalizing start right with
+  | nil => exact False.elim (diverges trivial)
+  | cons a leftTail ih =>
+    cases right with
+    | nil => exact False.elim (diverges trivial)
+    | cons b rightTail =>
+      cases leftPath with
+      | cons aStarts aSegment aAdvances aRest =>
+        cases rightPath with
+        | cons bStarts bSegment bAdvances bRest =>
+          by_cases same : a = b
+          · subst b
+            have later : ¬ sharePath leftTail rightTail := fun both => diverges ⟨rfl, both⟩
+            obtain ⟨first, leftIn, second, rightIn, conflicts⟩ := ih aRest bRest later
+            exact ⟨first, List.mem_cons_of_mem _ leftIn, second, List.mem_cons_of_mem _ rightIn, conflicts⟩
+          · exact ⟨a, by simp, b, by simp, different_spans_starting_at_one_end_equivocate
+              (aStarts.trans bStarts.symm) (aSegment.trans bSegment.symm) same
+              (by simpa [aStarts] using aAdvances) (by simpa [bStarts] using bAdvances)⟩
+
+private theorem a_span_starts_at_or_after_its_path_origin
+    {start : BatchEnd Digest} {spans : List (SignedSpan Digest)} (path : Linked start spans)
+    {seal : SignedSpan Digest} (member : seal ∈ spans) :
+    start.last ≤ seal.before.last ∧ (seal.before.last = start.last → seal.before = start) := by
+  induction path with
+  | nil => simp at member
+  | cons begins _ advances _ ih =>
+    rcases List.mem_cons.mp member with rfl | later
+    · rw [begins]
+      exact ⟨Nat.le_refl _, fun _ => rfl⟩
+    · have following := (ih later).1
+      exact ⟨by omega, fun same => by omega⟩
+
+private theorem a_span_in_a_path_advances {start : BatchEnd Digest} {spans : List (SignedSpan Digest)}
+    (path : Linked start spans) {seal : SignedSpan Digest} (member : seal ∈ spans) :
+    seal.before.last < seal.after.last := by
+  induction path with
+  | nil => simp at member
+  | cons begins _ advances _ ih =>
+    rcases List.mem_cons.mp member with rfl | later
+    · simpa [begins] using advances
+    · exact ih later
+
+theorem spans_on_one_path_do_not_equivocate [DecidableEq Digest]
+    {start : BatchEnd Digest} {spans : List (SignedSpan Digest)} (path : Linked start spans) :
+    spans.Pairwise (fun a b => ¬ equivocation a b) := by
+  induction path with
+  | nil => exact List.Pairwise.nil
+  | @cons start first rest begins _ advances tail ih =>
+    apply List.pairwise_cons.mpr
+    refine ⟨?_, ih⟩
+    intro later member conflicts
+    have ⟨ordered, adjacent⟩ := a_span_starts_at_or_after_its_path_origin tail member
+    have firstAdvances : first.before.last < first.after.last := by simpa [begins] using advances
+    have laterAdvances := a_span_in_a_path_advances tail member
+    have differentEnds : first.after.last ≠ later.after.last := by omega
+    have startsBefore : first.before.last ≠ later.after.last := by omega
+    by_cases next : later.before.last = first.after.last
+    · have digest := congrArg BatchEnd.chain (adjacent next)
+      simp [equivocation, differentEnds, next, digest] at conflicts
+    · have disjoint : ¬ max first.before.last later.before.last < min first.after.last later.after.last := by omega
+      simp [equivocation, differentEnds, next, startsBefore, disjoint] at conflicts
 
 def continues [DecidableEq Digest] (base : Nat) (claimed genesis : BatchEnd Digest)
     (verifiedFinal : Option (BatchEnd Digest)) : Option (BatchEnd Digest) :=

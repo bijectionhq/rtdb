@@ -412,6 +412,22 @@ class ShellTests(unittest.TestCase):
             matches, ("match reached.last == *end {",),
         )
 
+    def test_signed_paths_require_the_prior_chain_and_full_reseal_identity(self):
+        law = "the starting seal links to the exact prior end and later reseals preserve the span"
+        reseal = "Some(before) if next.seal.last == before.last => next.seal.reseals(before),"
+        self.check_rejected_replacements(
+            "seal-evidence", law, reseal, (reseal.replace("next.seal.reseals(before)", "true"),),
+        )
+        link = "next.seal.previous_last == at.last && next.seal.previous == at.chain && next.seal.last > at.last"
+        self.check_rejected_replacements(
+            "seal-evidence", law, link, (link.replace(" && next.seal.previous == at.chain", ""),),
+        )
+        keeper = "pair[1].links_onto(&pair[0]) || pair[1].reseals(&pair[0])"
+        self.check_rejected_replacements(
+            "seal-evidence", "the keeper path accepts only links and genuine reseals", keeper,
+            (keeper.replace("pair[1].reseals(&pair[0])", "pair[1].last == pair[0].last"),),
+        )
+
     def test_terminal_successor_and_expected_time_keep_their_full_coordinates(self):
         for law, original, changes in (
             ("the terminal successor must match the position and optional time floor",
