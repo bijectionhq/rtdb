@@ -82,8 +82,10 @@ impl MultiDatabase {
     /// Whether the fold has revoked a custody group this database created whose key was not yet found destroyed.
     /// Reads no key home: a destroyed key stays destroyed, so only a revocation folded after the last pass that found
     /// every key destroyed can owe another.
+    /// A residence with no recovered prefix (not yet opened, or withdrawn) owes nothing it could act on yet.
     pub fn revocation_owed(&self) -> bool {
-        let latest = self.state().transactions.head().meta.latest_custody_revocation();
+        let Some(committed) = self.committed.as_ref() else { return false };
+        let latest = committed.transactions.head().meta.latest_custody_revocation();
         latest.is_some() && *self.custody_settled.lock().unwrap_or_else(std::sync::PoisonError::into_inner) != latest
     }
 
