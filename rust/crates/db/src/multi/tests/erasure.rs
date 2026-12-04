@@ -1639,3 +1639,28 @@ async fn an_adapter_erase_of_one_key_leaves_every_other_key_of_its_table_readabl
     let reader = cell.reader(DATABASE).await;
     assert_eq!((visible_docs(&reader).await, visible_adapter_rows(&reader).await), (3, 3), "and so they read once published");
 }
+
+#[tokio::test]
+async fn a_second_erase_reaching_a_file_an_earlier_erase_replaced_rewrites_the_replacement() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased first")).await.unwrap();
+    writer.transact(&put(2, 2, "erased second")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    cell.at(2_000);
+    writer.transact(&erase(3, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 1, "the first erase's replacement holds the second row");
+
+    cell.at(3_000);
+    writer.transact(&erase(4, 2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let outcomes = cell.storage.run_erasures(DATABASE).await.unwrap();
+    let outcome = outcomes.values().last().unwrap();
+    assert!(outcome.replaced > 0, "{outcome:?}");
+    assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
+    assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 0);
+}

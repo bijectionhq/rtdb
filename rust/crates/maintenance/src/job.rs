@@ -18,6 +18,9 @@ pub struct CompactionInput {
     admitted: Pos,
     trie: CatalogTrie,
     edges: [Edge; 2],
+    /// The digest of the data object `trie` names: a replacement's where an erase replaced the catalog's file, whose
+    /// own digest is in `edges`.
+    data_digest: [u8; 32],
     /// For a file of a fork ancestor's, read under the fork's cap: the system time above which its events are dropped
     /// as they are read, before any other merge rule.
     cap: Option<Timestamp>,
@@ -32,6 +35,8 @@ impl CompactionInput {
             .try_into()?;
         let digest = metadata.sha256.as_deref().and_then(|bytes| bytes.try_into().ok())
             .ok_or_else(|| crate::invalid("A compaction input's metadata has no complete digest"))?;
+        let data_digest = descriptor.data.as_ref().and_then(|data| data.sha256.as_deref()).and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| crate::invalid("A compaction input's data object has no complete digest"))?;
         if meta.object.name == metadata_name {
             return Err(crate::invalid("A compaction input shares its data and metadata object"));
         }
@@ -44,6 +49,7 @@ impl CompactionInput {
                 Edge { name: Name::Obj(metadata_name), digest },
             ],
             cap: fold.and_then(|fold| fold.inherited_cap(capped_at)),
+            data_digest,
         })
     }
 
@@ -51,9 +57,9 @@ impl CompactionInput {
         &self.trie
     }
 
-    /// What the catalog records of the data file's stored bytes: its digest and length.
+    /// What the descriptor the input is read through records of the data file's stored bytes: its digest and length.
     pub fn data_object(&self) -> ExpectedObject {
-        ExpectedObject { sha256: self.edges[0].digest, length: u64::try_from(self.trie.data_file_size).ok() }
+        ExpectedObject { sha256: self.data_digest, length: u64::try_from(self.trie.data_file_size).ok() }
     }
 
     /// What the catalog records of the metadata file's stored bytes: its digest and length.
@@ -418,6 +424,7 @@ pub(crate) mod tests {
             trie: CatalogTrie::notification(TrieKey::l0(Pos(seq)).unwrap(), 0, None).unwrap(),
             edges: [Edge { name: Name::Obj(name), digest: [0; 32] }, Edge { name: Name::Obj(metadata), digest: [0; 32] }],
             cap,
+            data_digest: [0; 32],
         }
     }
 
