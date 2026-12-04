@@ -26,7 +26,8 @@ pub struct IndexBatch {
     /// The exact logical type of each put struct child, in field order, for reading cells without re-deriving it.
     put_field_types: Vec<LogicalType>,
     system_times: Option<(Timestamp, Timestamp)>,
-    canonical_iids: OnceLock<bool>,
+    /// The first canonical-iid proof made, with the iids it was made under.
+    canonical_iids: OnceLock<(TableIids, bool)>,
     packing_level: u8,
     /// Every row's header, decoded once with the batch: a scan reads each row's several times, and a batch is shared by every query.
     headers: (Box<[EventHeader]>, Arc<MemoryReservation>),
@@ -160,15 +161,14 @@ impl IndexBatch {
     fn has_system_time(&self, system_time: Timestamp) -> bool {
         self.system_times.is_none_or(|times| times == (system_time, system_time))
     }
-    /// Whether every put's iid is the one `iids` derives from its document ID; a batch belongs to one database, so its
-    /// answer is kept.
+    /// Whether every put's iid is the one `iids` derives from its document ID; the answer is kept for those `iids`.
     fn has_canonical_iids(&self, iids: &TableIids) -> Option<bool> {
         self.verify_canonical_iids(iids, self.arrow_reservation().budget(), &mut None)
     }
     fn verify_canonical_iids(
         &self, iids: &TableIids, budget: &Arc<MemoryBudget>, scratch: &mut Option<Arc<MemoryReservation>>,
     ) -> Option<bool> {
-        if let Some(proof) = self.canonical_iids.get() { return Some(*proof); }
+        if let Some((proven, proof)) = self.canonical_iids.get() && proven == iids { return Some(*proof); }
         let mut puts = self.headers.0.iter().enumerate().filter(|(_, header)| header.op == EventOp::Put);
         if let Some(first) = puts.next() {
             let operations = self.arrow().column_by_name("op")?.as_any().downcast_ref::<UnionArray>()?;
@@ -196,12 +196,12 @@ impl IndexBatch {
                     iids.of(&read_execution_value(field, array, offset).ok()?.entity_id().ok()?)
                 };
                 if iid != header.iid {
-                    let _ = self.canonical_iids.set(false);
+                    let _ = self.canonical_iids.set((iids.clone(), false));
                     return Some(false);
                 }
             }
         }
-        let _ = self.canonical_iids.set(true);
+        let _ = self.canonical_iids.set((iids.clone(), true));
         Some(true)
     }
     pub fn view(&self) -> &EventBatch { &self.events }
