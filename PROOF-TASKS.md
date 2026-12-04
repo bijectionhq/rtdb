@@ -319,7 +319,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `validate::sealed` admitting an exact seal with `last > c` (must fail `a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_default_stays_covering`); `seal_kind` admitting a covering seal for an exact ask (must fail `a_submit_asking_for_an_exact_seal_gets_the_seal_of_its_own_batch`); `reaches` accepting a seal whose `previous` is not the chain before it (must fail `an_equivocating_seal_is_detectable`'s forked-path assertion); `equivocates_with` dropping its equal-`previous` arm (must fail the rewritten-history assertion of the same test); `continues` skipping the final seal's verification or its `(end, chain)` match (must fail `a_roll_that_names_another_end_than_its_predecessors_final_seal_is_refused`) — each must fail.
 
 ## P30 A dropped database's unfinished disposal pages before its deadline
-- status: claimed: codex-rtdb 2026-12-04T16:15:06+01:00
+- status: todo (deadline proof 44082f811e; failed register reads open)
 - question: `rust/crates/multi/src/agent.rs:748–756` cannot judge an unfinished disposal when reading its `dropped/` register returns an error.
   Storage can return an error even for a recorded deadline. The pass then warns and keeps its result, while clause (3) says every unfinished pass judges that deadline.
   Should the law require the recorded deadline to be readable, or should this branch page conservatively as the no-witness branch does?
