@@ -410,9 +410,7 @@ impl OriginalCarrierObservations for Provider {
         request: &RetiredEpochDerivativePageRequest,
         cancellation: &CancellationToken,
     ) -> Result<Option<EpochDerivativePage>> {
-        if !request.page.matches_presenter(self.authority)
-            || !request.retired.describes(self.authority.database_id, &request.page.close)
-        {
+        if !request.matches_presenter(self.authority) {
             return Err(unavailable());
         }
         self.observe(
