@@ -135,11 +135,15 @@ pub fn check_page_order(batch: &IndexBatch, lower: Iid, upper: Iid) -> Result<()
     let mut previous: Option<EventHeader> = None;
     for index in 0..batch.len() {
         let header = batch.header(index)?;
-        if header.iid < lower || header.iid > upper { return Err(rtdb_types::Anomaly::incorrect("rtdb.query/page-path", "Data page contains an IID outside its metadata path")); }
+        if header.iid < lower || header.iid > upper { return Err(invalid("page-path", "Data page contains an IID outside its metadata path")); }
         if previous.is_some_and(|previous| previous.iid > header.iid || (previous.iid == header.iid && previous.precedence() < header.precedence())) {
-            return Err(rtdb_types::Anomaly::incorrect("rtdb.query/page-order", "Data page is not in IID and descending system-position order"));
+            return Err(invalid("page-order", "Data page is not in IID and descending system-position order"));
         }
         previous = Some(header);
     }
     Ok(())
+}
+
+fn invalid(code: &str, message: &str) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message)
 }
