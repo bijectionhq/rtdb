@@ -529,6 +529,7 @@ impl PreparedRegion {
     }
 }
 
+#[derive(Clone, Copy)]
 pub struct PreparedPath<'a> {
     pub relation: &'a OwnedRelation,
     pub path: &'a OwnedRelation,
@@ -559,13 +560,11 @@ async fn read_page(
     context: Arc<QueryContext>, owner: &str, prepared: PreparedPath<'_>, request: Request<'_>,
     projection: Projection<'_>, probe: Option<crate::Probe<'_>>,
 ) -> Result<Page> {
-    let PreparedPath { relation, path, region } = prepared;
-    let result = read_page_capturing(
-        Arc::clone(&context), owner, relation, path, region, &request, projection, probe, true, &mut None,
-    ).await;
+    let output = PageProjection { projection, probe, defer: true };
+    let result = read_page_capturing(Arc::clone(&context), owner, prepared, &request, output, &mut None).await;
     let result = match result {
         Err(error) if probe.is_some_and(|probe| !probe.fields.is_empty()) && error.is(AnomalyKind::ResourceExhausted) =>
-            read_page_capturing(context, owner, relation, path, region, &request, projection, probe, false, &mut None).await,
+            read_page_capturing(context, owner, prepared, &request, PageProjection { defer: false, ..output }, &mut None).await,
         result => result,
     };
     result.map(|(page, _)| page)
@@ -575,20 +574,17 @@ pub async fn open_probe(
     context: Arc<QueryContext>, owner: &str, prepared: PreparedPath<'_>, request: Request<'_>,
     columns: &[&str], probe: crate::Probe<'_>,
 ) -> Result<(Page, Option<PreparedProbe>)> {
-    let PreparedPath { relation, path, region } = prepared;
     let mut retained = if matches!(request.page, PageOrder::Identity { after: None }) {
         MatchBuilder::new(&context.memory, Retention::Probe).ok()
     } else {
         None
     };
-    let projection = Projection::SelectedDocuments(columns);
-    let (page, columns) = match read_page_capturing(
-        Arc::clone(&context), owner, relation, path, region, &request, projection, Some(probe), true, &mut retained,
-    ).await {
+    let output = PageProjection { projection: Projection::SelectedDocuments(columns), probe: Some(probe), defer: true };
+    let (page, columns) = match read_page_capturing(Arc::clone(&context), owner, prepared, &request, output, &mut retained).await {
         Err(error) if error.is(AnomalyKind::ResourceExhausted)
             && (retained.take().is_some() || !probe.fields.is_empty()) =>
         {
-            return read_page_capturing(context, owner, relation, path, region, &request, projection, Some(probe), false, &mut None)
+            return read_page_capturing(context, owner, prepared, &request, PageProjection { defer: false, ..output }, &mut None)
                 .await.map(|(page, _)| (page, None));
         }
         result => result?,
@@ -597,7 +593,7 @@ pub async fn open_probe(
         let matches = retained.finish(|| context.check_cancelled())?;
         (!matches.has_ties()).then(|| PreparedProbe {
             range: PreparedRange {
-                matches, relation: relation.clone(), valid_at: request.valid_at, columns,
+                matches, relation: prepared.relation.clone(), valid_at: request.valid_at, columns,
             },
             certified_point_column: probe.point_column
                 .filter(|_| page.certifies_point_intersects()).map(str::to_owned),
@@ -609,11 +605,19 @@ pub async fn open_probe(
     Ok((page, matches))
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PageProjection<'a> {
+    pub(super) projection: Projection<'a>,
+    pub(super) probe: Option<crate::Probe<'a>>,
+    pub(super) defer: bool,
+}
+
 async fn read_page_capturing(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation,
-    region: &PreparedRegion, request: &Request<'_>, projection: Projection<'_>, probe: Option<crate::Probe<'_>>, defer: bool,
-    retained: &mut Option<MatchBuilder>,
+    context: Arc<QueryContext>, owner: &str, prepared: PreparedPath<'_>, request: &Request<'_>,
+    output: PageProjection<'_>, retained: &mut Option<MatchBuilder>,
 ) -> Result<(Page, DocumentColumns)> {
+    let PreparedPath { relation, path, region } = prepared;
+    let PageProjection { projection, probe, defer } = output;
     let nearest = matches!(region.predicate, Predicate::Nearest { .. });
     let valid_order = match request.page {
         PageOrder::Identity { .. } => !nearest,
