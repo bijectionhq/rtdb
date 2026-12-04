@@ -342,7 +342,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
 // 6. D still reads every row (from c's root plus S2).
 // Must NOT happen: a head CAS for the drop (v stays 3); S1's bytes dropped while its K_S still exists.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3), but on main at cd60464612 the reopened writer then fails: db panics `operation requires a recovered prefix` (rtdb-db multi.rs Committed state) and writes refuse rtdb/write-pipeline-closed or rtdb.format/invalid-log-envelope; at 3791d26095 the roll served, but no root past the birth root was ever published (WP3/db flush cut), so no checkpoint covered E(S1) and its K_S was never deleted"]
+#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3) and serves the next write, but S1's K_S is never deleted: within 10s of that write no covering checkpoint retires `keys/e2e/seg/<S1>` (db cover_rolled / drop_covered_segments)"]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
@@ -566,7 +566,7 @@ async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_t
 // 5. Repeat once: a roll to S3 at v=4; S2 dropped only after its own covering checkpoint.
 // Must NOT happen: any K_S used past D_SEG or past 2^30 encryptions; a drop of S1 before c exists; a reused K_S.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3), but on main at cd60464612 the reopened writer then fails: db panics `operation requires a recovered prefix` (rtdb-db multi.rs Committed state) and writes refuse rtdb/write-pipeline-closed or rtdb.format/invalid-log-envelope; at 3791d26095 the roll served, but no root past the birth root was ever published (WP3/db flush cut), so no checkpoint covered E(S1) and its K_S was never deleted"]
+#[ignore = "the writer rolls at D_SEG with a fresh K_S (S1 -> S2 at v=3) and serves the next write, but S1's K_S is never deleted: within 10s of that write no covering checkpoint retires `keys/e2e/seg/<S1>` (db cover_rolled / drop_covered_segments)"]
 async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_one_only_under_a_covering_checkpoint() {
     const D_SEG: Duration = Duration::from_secs(2);
     let cell = Cell::new();
