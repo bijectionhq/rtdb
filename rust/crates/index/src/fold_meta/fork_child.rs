@@ -195,8 +195,8 @@ mod tests {
         assert_eq!(child.custody_group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Revoked(Basis::new(CHILD, 2))));
         assert_eq!(child.custody_group_at([6; 16], Timestamp(150)), Some(CustodyGroupAt::Live));
         assert_eq!(child.custody_revocations().collect::<Vec<_>>(), [([6; 16], Basis::new(CHILD, 2))]);
-        assert_eq!(child.store_history_floor(), parent.store_history_floor());
-        assert_eq!(child.last_store_reading(), parent.last_store_reading());
+        assert_eq!(child.store().history_floor(), parent.store().history_floor());
+        assert_eq!(child.store().last_reading(), parent.store().last_reading());
         assert_eq!(child.format_floor(), 3);
         assert_eq!(child.retention().history_window(), std::time::Duration::from_micros(5));
         assert_eq!(child.lineage().edge(), Some(lineage(3)));
@@ -210,7 +210,7 @@ mod tests {
 
         assert_eq!(child.retention().fork_pins().count(), 0);
         assert_eq!(child.latest_custody_revocation(), None);
-        assert!(!child.has_store_writer_fence());
+        assert!(!child.store().has_writer_fence());
         assert_eq!(child.attachments().attached_databases().count(), 0);
         assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())

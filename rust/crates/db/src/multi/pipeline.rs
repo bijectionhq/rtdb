@@ -1361,7 +1361,7 @@ impl MultiDatabase {
     pub(super) async fn store_closure_owed(&self) -> Result<bool> {
         let Some(writer) = self.writer.as_ref() else { return Ok(false); };
         let head = writer.pipeline.durable().head().clone();
-        if head.meta.store_writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
+        if head.meta.store().writer_claim_at(head.cut().basis.position()).is_none() { return Ok(false); }
         let pipeline = &writer.pipeline;
         let (mut after, mut first) = (None, None);
         loop {
@@ -1382,7 +1382,7 @@ impl MultiDatabase {
     async fn scan_store_closure(&mut self, after: &mut Option<ClosureRoute>) -> Result<ScanStep> {
         let Some(writer) = self.writer.as_ref() else { return Ok(ScanStep::Idle); };
         let head = writer.pipeline.durable().head().clone();
-        let Some(claim) = head.meta.store_writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
+        let Some(claim) = head.meta.store().writer_claim_at(head.cut().basis.position()) else { return Ok(ScanStep::Idle); };
         let buffers = Arc::clone(&self.buffers);
         let mut admission = Admission::read(&self.options.memory)?;
         let previous = *after;

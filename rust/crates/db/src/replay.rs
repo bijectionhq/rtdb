@@ -158,7 +158,7 @@ impl Committed {
             if head.meta.has_custody_groups() || head.meta.definitions().has_visibility_history() {
                 return Err(invalid("The ordered-bytes store serves only an unlabelled database"));
             }
-            if hold.basis.position() < self.store_purge_floor.max(head.meta.store_history_floor()) {
+            if hold.basis.position() < self.store_purge_floor.max(head.meta.store().history_floor()) {
                 return Err(store_delivery_expired());
             }
         }
@@ -176,7 +176,7 @@ impl Committed {
     /// lower than the current one, and a released hold only raises the minimum.
     pub(crate) fn compaction_horizon(&self) -> Timestamp {
         let head = self.transactions.head();
-        [Some(head.catalog.fold().read_floor()), head.meta.retention().oldest_scoped_hold_floor(), head.meta.oldest_store_hold_floor(), head.meta.oldest_pin()]
+        [Some(head.catalog.fold().read_floor()), head.meta.retention().oldest_scoped_hold_floor(), head.meta.store().oldest_hold_floor(), head.meta.oldest_pin()]
             .into_iter().flatten().min().unwrap_or(Timestamp::MIN)
     }
 
@@ -543,7 +543,7 @@ impl Committed {
 
     /// The position after which a watch reads Store changes: from the roots and the fold, whatever the log retains.
     pub(crate) fn retained_changes_after(&self) -> Result<u64> {
-        Ok(self.store_purge_floor.max(self.transactions.head().meta.store_history_floor()))
+        Ok(self.store_purge_floor.max(self.transactions.head().meta.store().history_floor()))
     }
 
     /// Validate a materialized Store reply against the current log, without applying its suffix.
@@ -551,7 +551,7 @@ impl Committed {
         &self, db_log: &DbLog, buffers: &Arc<BufferPool>, oldest: Basis, served: Basis, ranges: &[KeyRange],
     ) -> Result<()> {
         let head = self.transactions.head();
-        let floor = self.store_purge_floor.max(head.meta.store_history_floor());
+        let floor = self.store_purge_floor.max(head.meta.store().history_floor());
         if oldest.position() < floor {
             return Err(store_delivery_expired());
         }
@@ -906,7 +906,7 @@ impl Committed {
                 }
                 let reclaim = matches!(&entry.record, Record::StorePurgeReclaim { .. });
                 let meta = &self.transactions.head().meta;
-                let advances = *keep_from > self.store_purge_floor || reclaim && *keep_from > meta.store_history_floor();
+                let advances = *keep_from > self.store_purge_floor || reclaim && *keep_from > meta.store().history_floor();
                 if !advances
                     || self.transactions.recover_pending().is_some()
                     || self.transactions.pending_erasure().is_some()

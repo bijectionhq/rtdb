@@ -177,11 +177,11 @@ impl<'a> StoreHolds<'a> {
     pub(crate) fn of(meta: &'a FoldMeta) -> Self { Self(meta) }
 
     fn holds(&self) -> impl Iterator<Item = &'a OrderedStoreHold> + 'a {
-        self.0.store_holds().map(|held| &held.hold)
+        self.0.store().holds().map(|held| &held.hold)
     }
 
     fn held(&self, id: &[u8; 16]) -> Option<&'a OrderedStoreHold> {
-        self.0.store_hold(id).map(|held| &held.hold)
+        self.0.store().hold(id).map(|held| &held.hold)
     }
 
     pub(crate) fn check_floor(&self, keep_from: u64, lower: i64) -> Result<()> {
@@ -323,7 +323,7 @@ impl MultiDatabase {
     /// Refuses `rtdb/cursor-expired` for a Store read of this database at `basis` below the admitted Store floor.
     pub fn require_store_basis_retained(&self, basis: Basis) -> Result<()> {
         let state = self.state();
-        let floor = state.store_purge_floor.max(state.transactions.head().meta.store_history_floor());
+        let floor = state.store_purge_floor.max(state.transactions.head().meta.store().history_floor());
         if basis.database_id() == self.database_id() && basis.position() < floor {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The requested basis precedes the admitted Store floor"));
         }
@@ -412,7 +412,7 @@ impl MultiDatabase {
         let state = self.state();
         let head = self.durable_transactions().head();
         require_plain_store(&head.meta)?;
-        let floor = state.store_purge_floor.max(head.meta.store_history_floor());
+        let floor = state.store_purge_floor.max(head.meta.store().history_floor());
         let expired = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
             "The requested basis precedes the admitted Store floor");
         let basis = match point {
@@ -471,7 +471,7 @@ impl MultiDatabase {
             retained_from,
             deadline,
             epoch: writer.epoch.0,
-            writer_fence_position: head.meta.store_writer_fence_position(),
+            writer_fence_position: head.meta.store().writer_fence_position(),
             owner: Arc::new(()),
             watch: None,
             drain: None,
@@ -578,7 +578,7 @@ impl MultiDatabase {
             .is_some_and(|hold| hold.watch_turn == Some(admission)));
         let registered = self.store_reads.0.iter().any(|read| read.retained_from == turn.retained_from && read.owner.ptr_eq(&owner));
         if !admission::admits_delivery(basis == turn.basis, writer.epoch.0, turn.epoch,
-            meta.store_writer_fence_position(),
+            meta.store().writer_fence_position(),
             turn.writer_fence_position, ordered, registered)
         {
             return Err(stale_read_turn());
@@ -610,7 +610,7 @@ impl MultiDatabase {
             let state = self.state();
             let head = state.transactions.head();
             require_plain_store(&head.meta)?;
-            if basis.position() < state.store_purge_floor.max(head.meta.store_history_floor()) {
+            if basis.position() < state.store_purge_floor.max(head.meta.store().history_floor()) {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                     "The requested basis precedes the admitted Store floor"));
             }

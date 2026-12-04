@@ -40,7 +40,7 @@ pub(crate) async fn retire_root_objects(
     let floor = [
         Some(unpinned_floor(catalog.fold().read_floor(), newest.root_publish.t_through, meta.as_ref())),
         meta.as_ref().and_then(|meta| meta.retention().oldest_scoped_hold_floor()),
-        meta.as_ref().and_then(|meta| meta.oldest_store_hold_floor()),
+        meta.as_ref().and_then(|meta| meta.store().oldest_hold_floor()),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
     let tagged: BTreeSet<ObjectKey> = super::super::tags::of(store.as_ref(), db).await?.into_keys().collect();

@@ -421,7 +421,7 @@ impl NativeServing {
     pub(crate) fn last_store_reading(&self) -> Option<Timestamp> {
         match &self.pipeline {
             Some(pipeline) => pipeline.last_store_reading(),
-            None => self.fold.head().meta.last_store_reading(),
+            None => self.fold.head().meta.store().last_reading(),
         }
     }
 

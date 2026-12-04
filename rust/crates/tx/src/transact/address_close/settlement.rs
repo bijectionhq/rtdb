@@ -119,8 +119,8 @@ impl Settlement {
         let original = self.close.original();
         let (stamp, ordinal) = self.close.position();
         if let Some(presenter) = &self.presenter {
-            let observed = index.meta().store_writer_claim_at(self.close.checked_at()).map(|writer| writer.generation);
-            let deciding = index.meta().store_writer_claim_at(head.basis.position()).map(|writer| writer.generation);
+            let observed = index.meta().store().writer_claim_at(self.close.checked_at()).map(|writer| writer.generation);
+            let deciding = index.meta().store().writer_claim_at(head.basis.position()).map(|writer| writer.generation);
             if !admission::retains_observed_writer(presenter.store_generation, observed, deciding) {
                 return Err(unready());
             }

@@ -385,7 +385,7 @@ impl MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 require_unlabelled_store(&head.meta)?;
-                let floor = Basis::new(self.database_id, head.meta.store_history_floor());
+                let floor = Basis::new(self.database_id, head.meta.store().history_floor());
                 let page = crate::serving::changed_store_keys(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), changes, floor).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
@@ -400,7 +400,7 @@ impl MultiServing {
                     applied.mark_seen();
                     let head = self.current_head().await?;
                     require_unlabelled_store(&head.meta)?;
-                    let floor = Basis::new(self.database_id, head.meta.store_history_floor());
+                    let floor = Basis::new(self.database_id, head.meta.store().history_floor());
                     let through = head.cut().basis;
                     crate::serving::require_store_closure_ready(&head, &self.storage, &watch.ranges, watch.after).await?;
                     let touches = crate::serving::store_touches(&head, &self.storage, &self.memory, crate::serving::batches::Recent::none(), watch.after, through).await?;

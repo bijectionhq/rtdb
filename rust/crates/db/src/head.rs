@@ -216,7 +216,7 @@ async fn capped_cut(
         catalogs.lineage_keys.clone())?;
     let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES));
     let position = batch_at(&head, &storage, time).await?;
-    if position < parent_meta.store_history_floor() {
+    if position < parent_meta.store().history_floor() {
         return Err(Anomaly::incorrect("rtdb/basis-retired", "The fork's cap is below the parent's store history floor"));
     }
     Ok(Cut { basis: Basis::new(parent, position), system_time: time })
@@ -360,7 +360,7 @@ mod tests {
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
         assert_eq!(meta.custody_group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
-        assert_eq!(meta.store_history_floor(), parent.store_history_floor());
+        assert_eq!(meta.store().history_floor(), parent.store().history_floor());
         assert_eq!(meta.format_floor(), parent.format_floor());
     }
 

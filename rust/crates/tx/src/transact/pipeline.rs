@@ -184,7 +184,7 @@ impl TransactPipeline {
         Ok(())
     }
 
-    pub fn last_store_reading(&self) -> Option<Timestamp> { self.meta.last_store_reading() }
+    pub fn last_store_reading(&self) -> Option<Timestamp> { self.meta.store().last_reading() }
 
     /// The highest position the pipeline has decided or holds for a terminal record; a caller's
     /// next reservation lies above it.
@@ -721,8 +721,8 @@ mod reclaim_tests {
         let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
         pipeline.reclaim_store_history(5).unwrap();
         pipeline.reclaim_store_history(3).unwrap();
-        assert_eq!(pipeline.durable().head().meta.store_history_floor(), 5);
-        assert_eq!(pipeline.meta.store_history_floor(), 5, "the speculative metadata sees the floor without a rebase");
+        assert_eq!(pipeline.durable().head().meta.store().history_floor(), 5);
+        assert_eq!(pipeline.meta.store().history_floor(), 5, "the speculative metadata sees the floor without a rebase");
         assert_eq!(pipeline.cut, pipeline.durable().cut());
     }
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {

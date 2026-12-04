@@ -293,7 +293,7 @@ pub(super) fn authenticate_native_coverage(
     }
     let (_, expected_fence) = custody_fence_point(original, custody.position(), custody.input, custody.policy, custody.roster, predecessors)?;
     let written = fence.written.position();
-    let writer_at_fence = index.meta().store_writer_claim_at(written).is_some_and(|writer| writer.generation < written);
+    let writer_at_fence = index.meta().store().writer_claim_at(written).is_some_and(|writer| writer.generation < written);
     if !admits_native_completion_observation(
         fence.key == fence_key, fence.written.database_id() == original && writer_at_fence,
         custody.stamp.version, written, observed_at, fence.value.as_deref() == Some(expected_fence.as_slice()),

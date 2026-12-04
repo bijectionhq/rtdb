@@ -56,7 +56,7 @@ impl MultiDatabase {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/purge-clock",
                 "The writer's lower clock bound has not certified the retention census"));
         }
-        if keep_from <= state.store_purge_floor && keep_from <= meta.store_history_floor() {
+        if keep_from <= state.store_purge_floor && keep_from <= meta.store().history_floor() {
             self.require_store_writer_prefix(writer_epoch, head).await?;
             return Ok(None);
         }

@@ -200,7 +200,7 @@ impl FoldMeta {
     pub fn require_classic_write(&self, table: &TableRef, addresses: &Addresses<'_>) -> Result<()> {
         if self.table(table).is_some_and(|definition| definition.visibility.is_some())
             || self.has_custody_relation(table, addresses)
-            || (*table == store_table() && self.store_writer_fence_position().is_some())
+            || (*table == store_table() && self.store.writer_fence_position().is_some())
         {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/protected-relation", "A protected relation requires canonical writer admission"));
         }

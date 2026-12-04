@@ -5,7 +5,7 @@ use rtdb_format::db_log::OrderedStoreHold;
 use rtdb_types::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, StoreFence};
+use super::StoreFence;
 
 /// An admitted Store hold, with the history floor where it was applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,18 +22,16 @@ impl StoreHeld {
     }
 }
 
-impl FoldMeta {
-    pub fn store_holds(&self) -> impl Iterator<Item = &StoreHeld> + '_ { self.store.holds.values() }
+impl StoreFence {
+    pub fn holds(&self) -> impl Iterator<Item = &StoreHeld> + '_ { self.holds.values() }
 
-    pub fn store_hold(&self, id: &[u8; 16]) -> Option<&StoreHeld> { self.store.holds.get(id) }
+    pub fn hold(&self, id: &[u8; 16]) -> Option<&StoreHeld> { self.holds.get(id) }
 
     /// The lowest history floor any folded Store hold was applied under: the compaction horizon stays at or below it.
-    pub fn oldest_store_hold_floor(&self) -> Option<Timestamp> {
-        self.store.holds.values().map(|held| held.floor).min()
+    pub fn oldest_hold_floor(&self) -> Option<Timestamp> {
+        self.holds.values().map(|held| held.floor).min()
     }
-}
 
-impl StoreFence {
     pub(super) fn retain_hold(&mut self, held: StoreHeld, lower: i64) {
         self.holds.insert(held.hold.id, held);
         self.expire_holds(lower);
@@ -59,6 +57,8 @@ mod tests {
     use rtdb_format::db_log::{OrderedStoreWatchTurn, StoreWatchReceiver};
     use rtdb_types::rtdb_v1::Basis;
 
+    use crate::fold_meta::FoldMeta;
+
     use super::*;
 
     #[test]
@@ -77,13 +77,13 @@ mod tests {
         };
         meta.store.retain_hold(StoreHeld { hold: ordinary, floor: Timestamp(1) }, 9);
         meta.store.retain_hold(StoreHeld { hold: watch, floor: Timestamp(2) }, 9);
-        assert_eq!(meta.oldest_store_hold_floor(), Some(Timestamp(1)));
+        assert_eq!(meta.store().oldest_hold_floor(), Some(Timestamp(1)));
 
         meta.store.expire_holds(10);
-        assert_eq!(meta.store_holds().map(|held| held.hold.id).collect::<Vec<_>>(), [watch.id]);
-        assert_eq!(meta.oldest_store_hold_floor(), Some(Timestamp(2)));
+        assert_eq!(meta.store().holds().map(|held| held.hold.id).collect::<Vec<_>>(), [watch.id]);
+        assert_eq!(meta.store().oldest_hold_floor(), Some(Timestamp(2)));
 
         meta.store.release_hold(&watch.id, 10);
-        assert_eq!(meta.oldest_store_hold_floor(), None);
+        assert_eq!(meta.store().oldest_hold_floor(), None);
     }
 }

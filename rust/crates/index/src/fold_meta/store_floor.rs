@@ -3,14 +3,10 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 use super::{FoldMeta, StoreFence};
 
 impl FoldMeta {
-    pub fn store_history_floor(&self) -> u64 {
-        self.store.history_floor.unwrap_or(0)
-    }
-
     pub fn require_store_history(&self, basis: Basis) -> Result<()> {
         if self.store.history_floor.is_some() {
             self.require_database_id(basis)?;
-            if basis.position() < self.store_history_floor() {
+            if basis.position() < self.store.history_floor() {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
                     "The requested basis precedes the retained store history"));
             }

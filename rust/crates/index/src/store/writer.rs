@@ -45,25 +45,35 @@ fn stale_writer() -> Anomaly {
     Anomaly::new(AnomalyCategory::Conflict, STALE_WRITER, "The store writer fence has changed")
 }
 
-impl FoldMeta {
+impl StoreFence {
     /// The ordered position of the current byte-store writer claim or fence.
-    pub fn store_writer_fence_position(&self) -> Option<u64> {
-        self.store.writer_fences.keys().next_back().copied()
+    pub fn writer_fence_position(&self) -> Option<u64> {
+        self.writer_fences.keys().next_back().copied()
     }
 
     /// The last admitted claim at a retained transaction cut.
-    pub fn store_writer_claim_at(&self, position: u64) -> Option<StoreWriterClaim> {
-        let (&generation, state) = self.store.writer_fences.range(..=position).next_back()?;
+    pub fn writer_claim_at(&self, position: u64) -> Option<StoreWriterClaim> {
+        let (&generation, state) = self.writer_fences.range(..=position).next_back()?;
         let claim = state.claim?;
         state.writer?;
         Some(StoreWriterClaim { fence: state.fence(), generation, claim })
     }
 
-    pub fn store_writer_closed_at(&self, position: u64, epoch: u64) -> bool {
-        self.store.writer_fences.get(&position).is_some_and(|state|
+    pub fn writer_closed_at(&self, position: u64, epoch: u64) -> bool {
+        self.writer_fences.get(&position).is_some_and(|state|
             state.epoch == epoch && state.writer.is_none() && state.claim.is_none())
     }
 
+    pub fn current_writer_handoff(&self) -> Option<StoreWriterHandoff> {
+        self.writer_fences.values().next_back()?.handoff
+    }
+
+    pub fn writer_handoff_at(&self, position: u64) -> Option<StoreWriterHandoff> {
+        self.writer_fences.get(&position)?.handoff
+    }
+}
+
+impl FoldMeta {
     pub fn require_store_writer(&self, writer: Option<([u8; 16], StoreWriterFence, u64, [u8; 16])>) -> Result<()> {
         let current = self.store.writer_fences.iter().next_back().map(|(&generation, state)| {
             super::writer_fence::CurrentWriter {
@@ -88,14 +98,6 @@ impl FoldMeta {
         } else {
             Err(stale_writer())
         }
-    }
-
-    pub fn current_store_writer_handoff(&self) -> Option<StoreWriterHandoff> {
-        self.store.writer_fences.values().next_back()?.handoff
-    }
-
-    pub fn store_writer_handoff_at(&self, position: u64) -> Option<StoreWriterHandoff> {
-        self.store.writer_fences.get(&position)?.handoff
     }
 
     pub fn prepare_store_writer_handoff(

@@ -141,7 +141,7 @@ impl MultiDatabase {
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
         let head = self.state().transactions.head().clone();
         let through = head.meta.head().system_time;
-        let floor = self.state().store_purge_floor.max(head.meta.store_history_floor());
+        let floor = self.state().store_purge_floor.max(head.meta.store().history_floor());
         let store_from = crate::head::first_batch_time_from(&head, &self.buffers, floor).await?.unwrap_or(through);
         Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
     }

@@ -498,7 +498,7 @@ pub(super) fn has_owned_effects(effects: &[Effect]) -> bool {
 }
 
 pub(super) fn changes_owned_store_table(meta: &FoldMeta, effects: &[Effect]) -> bool {
-    meta.store_writer_fence_position().is_some() && effects.iter().any(|effect| {
+    meta.store().writer_fence_position().is_some() && effects.iter().any(|effect| {
         matches!(effect, Effect::Meta(FoldMetaEffect::Define { table, .. }) if *table == store_table())
     })
 }

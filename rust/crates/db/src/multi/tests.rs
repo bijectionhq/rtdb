@@ -1415,7 +1415,7 @@ async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
     parent.flush().await.unwrap();
     parent.transact(&put(2, 2, "second")).await.unwrap();
     let range = parent.restorable_range().await.unwrap();
-    let floor = parent.state().store_purge_floor.max(parent.head().meta.store_history_floor());
+    let floor = parent.state().store_purge_floor.max(parent.head().meta.store().history_floor());
     assert!(floor == 0 || range.from > Timestamp::MIN, "a store floor bounds the range from below");
     let cut = range.from.max(first.system_time);
     assert!(parent.fork_point(Timestamp(range.from.0.saturating_sub(1))).await.is_err() || range.from == Timestamp::MIN,

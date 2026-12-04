@@ -208,7 +208,7 @@ impl StoreSurface for DefaultServing {
             let view = self.store_snapshot(At::Latest, cancellation).await?;
             let head = view.head.cut().basis;
             let floor = Basis::new(view.floor.database_id(), super::store_watch_window::retained_floor(
-                view.floor.position(), view.head.meta.store_history_floor(),
+                view.floor.position(), view.head.meta.store().history_floor(),
             ));
             super::require_store_closure_ready(&view.head, &self.storage, &watch.ranges, watch.after).await?;
             let touches = super::store_touches(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), watch.after, head).await?;
@@ -227,7 +227,7 @@ impl StoreSurface for DefaultServing {
     async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys> {
         let view = self.store_snapshot(At::Latest, cancellation).await?;
         let head = view.head.cut().basis;
-        let floor = view.floor.max(Basis::new(head.database_id(), view.head.meta.store_history_floor()));
+        let floor = view.floor.max(Basis::new(head.database_id(), view.head.meta.store().history_floor()));
         super::changed_store_keys(&view.head, &self.storage, &self.memory, super::batches::Recent(&view.batches), changes, floor).await
     }
 }

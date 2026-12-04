@@ -64,7 +64,7 @@ pub use source::{
 };
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
-pub(crate) use store_fence::StoreFence;
+pub use store_fence::StoreFence;
 pub use crate::head::Cut;
 pub use crate::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use crate::store::StoreWriterState;
@@ -652,6 +652,7 @@ impl FoldMeta {
     pub fn erasure(&self) -> &Erasure { &self.erasure }
     pub fn definitions(&self) -> &Definitions { &self.definitions }
     pub fn retention(&self) -> &Retention { &self.retention }
+    pub fn store(&self) -> &StoreFence { &self.store }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
 
@@ -809,8 +810,6 @@ impl FoldMeta {
         Ok(())
     }
 
-    pub fn last_store_reading(&self) -> Option<Timestamp> { self.store.last_reading }
-
     pub fn record_store_reading(&self, reading: Timestamp) -> Result<Self> {
         if self.store.last_reading.is_some_and(|last| reading < last) {
             return Err(Anomaly::fault("rtdb.tx/system-time", "An ordered Store reading regressed"));
@@ -818,12 +817,6 @@ impl FoldMeta {
         let mut next = self.clone();
         next.store.last_reading = Some(reading);
         Ok(next)
-    }
-
-    pub fn has_store_writer_fence(&self) -> bool { !self.store.writer_fences.is_empty() }
-
-    pub fn has_store_writer_generations(&self) -> bool {
-        self.store.writer_fences.values().any(|state| state.claim.is_some())
     }
 
     /// The live definition of `table` at the head.
