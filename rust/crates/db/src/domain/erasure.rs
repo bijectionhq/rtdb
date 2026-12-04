@@ -415,9 +415,22 @@ pub enum ErasureIncident {
     /// `issuer`, disposed, has no root to scope the erases at `positions` by, while a fork child or an open fork edge
     /// still reads its files. The job refuses rather than report them done.
     IssuerUnresolved { issuer: Uuid, positions: Vec<u64> },
+    /// The disposal of `database` is still deferred within [`DISPOSAL_RESOLUTION_MARGIN`] of `erase_by`, the deadline of
+    /// `issuer`'s predicate erase at `position`, which it has not resolved.
+    DisposalUnresolved { database: Uuid, issuer: Uuid, position: u64, erase_by: Timestamp },
+    /// A read of `reader` had to resolve `issuer`'s predicate erase at `position` after its key was destroyed, and was
+    /// refused rather than read unmasked.
+    PredicateSpent { reader: Uuid, issuer: Uuid, position: u64 },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
+
+/// Retryable: a disposal waits for the disposed database's resolution of a predicate erase whose scope names it.
+pub const DISPOSAL_AWAITS_RESOLUTION: &str = "rtdb.multi/disposal-awaits-resolution";
+
+/// How long before a predicate erase's deadline a disposal still waiting for its resolution raises
+/// [`ErasureIncident::DisposalUnresolved`].
+pub const DISPOSAL_RESOLUTION_MARGIN: std::time::Duration = std::time::Duration::from_secs(7 * 24 * 60 * 60);
 
 impl ErasureIncident {
     /// Counts the incident and logs it, once, where it is found.
@@ -448,6 +461,16 @@ impl ErasureIncident {
                 erasure_incidents::record_issuer_unresolved();
                 tracing::error!(metric = erasure_incidents::ISSUER_UNRESOLVED_TOTAL, %issuer, ?positions,
                     "An erase job cannot scope a disposed issuer's erases while a descendant still reads its files");
+            }
+            Self::DisposalUnresolved { database, issuer, position, erase_by } => {
+                erasure_incidents::record_disposal_unresolved();
+                tracing::error!(metric = erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, %database, %issuer, position, erase_by = erase_by.0,
+                    "A disposal deferred for want of a predicate erase's resolution is within the margin of the erase's deadline");
+            }
+            Self::PredicateSpent { reader, issuer, position } => {
+                erasure_incidents::record_predicate_spent();
+                tracing::error!(metric = erasure_incidents::PREDICATE_SPENT_TOTAL, %reader, %issuer, position,
+                    "A read had to resolve a predicate whose key was destroyed before its chain resolved it, and was refused");
             }
         }
     }
@@ -817,29 +840,97 @@ impl Collector {
         if due.is_empty() { return Ok(false); }
         let predicate = self.open_predicate(issuer, position, request).await?;
         let table = erase_ledger::predicate_table(entry)?;
-        let buffers = self.storage.unshared_buffers(self.storage.options.buffer_bytes);
-        let cancellation = CancellationToken::new();
         for member in due {
             let cut = member.catalog.fold_meta()?.map(|meta| meta.head().system_time)
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
-            let mut iids = BTreeSet::new();
-            for catalog in self.retained_catalogs(member).await? {
-                let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
-                for descriptor in catalog.tries(table).await?.descriptors() {
-                    if descriptor.data.is_none() { continue; }
-                    let trie = CatalogTrie::published(descriptor)?;
-                    match rtdb_query::predicate_iids_of(&buffers, &self.storage.options.memory, &cancellation, &slug, &trie, &predicate, entry.t_e).await {
-                        Ok(found) => iids.extend(found),
-                        // A punctured page holds only what an erase already names.
-                        Err(error) if error.code == "rtdb/unit-unreadable" => {}
-                        Err(error) => return Err(error),
-                    }
-                }
-            }
+            let iids = self.predicate_iids(member, table, &predicate, entry.t_e).await?;
             let resolver = Resolver::Root { through: member.through, cut };
             erase_ledger::record_resolution(sealing, domain, issuer, position, member.database, resolver, &iids).await?;
         }
         Ok(true)
+    }
+
+    /// The keyed iids of every entity of `table` a put at or below `t_e` holds under `predicate`, in `member`'s newest
+    /// root and every named root of it.
+    async fn predicate_iids(
+        &self, member: &Member, table: &rtdb_types::TableRef, predicate: &rtdb_types::ErasePredicate, t_e: Timestamp,
+    ) -> Result<BTreeSet<rtdb_types::Iid>> {
+        let buffers = self.storage.unshared_buffers(self.storage.options.buffer_bytes);
+        let cancellation = CancellationToken::new();
+        let mut iids = BTreeSet::new();
+        for catalog in self.retained_catalogs(member).await? {
+            let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
+            for descriptor in catalog.tries(table).await?.descriptors() {
+                if descriptor.data.is_none() { continue; }
+                let trie = CatalogTrie::published(descriptor)?;
+                match rtdb_query::predicate_iids_of(&buffers, &self.storage.options.memory, &cancellation, &slug, &trie, predicate, t_e).await {
+                    Ok(found) => iids.extend(found),
+                    // A punctured page holds only what an erase already names.
+                    Err(error) if error.code == "rtdb/unit-unreadable" => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        Ok(iids)
+    }
+
+    /// Records, before `database` is disposed, its resolution of every predicate erase of its chain whose scope names it
+    /// and that it has not completely resolved, so that the predicate key is never destroyed past a database no
+    /// resolution covers. Its log has ended, so the root its head is held at holds every version it will ever hold, and
+    /// a resolution from it is complete; with no root it holds nothing. Refuses [`DISPOSAL_AWAITS_RESOLUTION`] while one
+    /// cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
+    /// [`DISPOSAL_RESOLUTION_MARGIN`].
+    pub(crate) async fn resolve_before_disposal(&self, database: Uuid) -> Result<()> {
+        let store = self.storage.store.as_ref();
+        let domain = self.storage.domain.as_str();
+        let mut issuer = database;
+        while let Some(parent) = super::lineage::lineage(store, issuer).await?.born_of {
+            issuer = parent.database;
+            for position in erase_ledger::listed(store, domain, issuer).await? {
+                let entry = erase_ledger::entry(store, domain, issuer, position).await?;
+                let Some(request) = entry.predicate else { continue };
+                if !entry.scope().contains(&database)
+                    || erase_ledger::resolutions(store, domain, issuer, position).await?.complete(database, entry.t_e)
+                {
+                    continue;
+                }
+                if let Err(error) = self.resolve_ended(issuer, position, &entry, request, database).await {
+                    let margin = i64::try_from(DISPOSAL_RESOLUTION_MARGIN.as_micros()).unwrap_or(i64::MAX);
+                    let paging_from = Timestamp(entry.erase_by.0.saturating_sub(margin));
+                    // Unwitnessed, it cannot tell it is clear of the margin, so it pages rather than wait silently.
+                    let within = match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
+                        Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await.map_or(true, |now| now.upper >= paging_from),
+                        None => true,
+                    };
+                    if within {
+                        ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise();
+                    }
+                    return Err(Anomaly::new(AnomalyCategory::Busy, DISPOSAL_AWAITS_RESOLUTION, format!(
+                        "{database} is not disposed until it resolves the predicate erase at {position} of {issuer} ({})", error.code)));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Records the ended `database`'s resolution of `issuer`'s predicate erase at `position`, at its head.
+    async fn resolve_ended(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], database: Uuid) -> Result<()> {
+        let members = self.members(issuer).await?;
+        let own_meta = members.iter().find(|member| member.database == issuer)
+            .and_then(|own| own.catalog.fold_meta().transpose())
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage()));
+        let sealing = self.storage.units.sealing(Arc::clone(&marks),
+            super::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+        let predicate = self.open_predicate(issuer, position, request).await?;
+        let iids = match members.iter().find(|member| member.database == database) {
+            Some(member) => self.predicate_iids(member, erase_ledger::predicate_table(entry)?, &predicate, entry.t_e).await?,
+            None => BTreeSet::new(),
+        };
+        let domain = self.storage.domain.as_str();
+        erase_ledger::record_resolution(sealing.as_ref(), domain, issuer, position, database, Resolver::Writer, &iids).await?;
+        marks.publish().await?;
+        Ok(())
     }
 
     /// `issuer`'s predicate of its erase under `request`, opened under its predicate key; a fault once the key is gone,
@@ -860,9 +951,9 @@ impl Collector {
     }
 
     /// Destroys the predicate key of `issuer`'s erase at `position` once it is spent: every rooted member of its scope
-    /// covered by the job at its newest root, and every database of its scope not disposed but the issuer completely
-    /// resolved. A complete resolution reads every root a fork can still be cut from, so after it the keyed iids it
-    /// recorded stand in for the predicate. Repeatable.
+    /// covered by the job at its newest root, and every database of its scope but the issuer, disposed ones included,
+    /// with a complete resolution recorded. A complete resolution reads every root a fork can still be cut from, so after
+    /// it the keyed iids it recorded stand in for the predicate. Repeatable.
     async fn spend_predicate_key(&self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, request: [u8; 32], members: &[Member]) -> Result<()> {
         let domain = self.storage.domain.as_str();
         let recorded = erase_progress::covered(self.storage.store.as_ref(), domain, issuer, position).await?;
@@ -872,14 +963,8 @@ impl Collector {
         let rooted: BTreeSet<Uuid> = members.iter().map(|member| member.database).collect();
         let resolutions = erase_ledger::resolutions(self.storage.store.as_ref(), domain, issuer, position).await?;
         let scope = entry.scope();
-        let mut disposed = BTreeSet::new();
-        for database in scope.iter().filter(|database| !rooted.contains(database)) {
-            if super::disposed(self.storage.store.as_ref(), *database).await? {
-                disposed.insert(*database);
-            }
-        }
         let erase = PredicateErase { issuer, t_e: entry.t_e, scope: &scope, resolutions: &resolutions };
-        if !erase.key_spent(&disposed, &rooted, &covered) { return Ok(()); }
+        if !erase.key_spent(&rooted, &covered) { return Ok(()); }
         self.predicate_vault(issuer).revoke(key_id(issuer, request)).await
     }
 

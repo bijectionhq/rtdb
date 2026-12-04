@@ -1691,6 +1691,78 @@ async fn a_fork_cut_below_a_predicate_erase_after_its_key_is_destroyed_reads_wit
     assert_eq!(visible_docs(&fork).await, 2, "the fork at the child's root cut before the erase reads z and y, and no sb");
 }
 
+/// Whether the predicate erase at `position` of `DATABASE` has a complete resolution of `database` recorded.
+async fn resolved(cell: &Cell, position: u64, database: Uuid, t_e: Timestamp) -> bool {
+    crate::domain::erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().complete(database, t_e)
+}
+
+#[tokio::test]
+async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_leaves_it_undisposed() {
+    let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    drop(child);
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let position = erased.basis.position();
+    assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the ended child never refreshed its ledgers");
+
+    let vault = cell.storage.collector().predicate_vault(DATABASE);
+    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    vault.revoke(key).await.unwrap();
+    cell.time_witnesses.sign(&[(3_000, 3_001)]);
+    let refused = Collector::over(&cell.storage).dispose(CHILD).await.unwrap_err();
+    assert_eq!((refused.code.as_str(), refused.category), (crate::DISPOSAL_AWAITS_RESOLUTION, rtdb_types::AnomalyCategory::Busy));
+    assert!(!cell.storage.disposed(CHILD).await.unwrap(), "a disposal that cannot resolve leaves the child undisposed");
+}
+
+#[tokio::test]
+async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_key_is_destroyed() {
+    let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    drop(child);
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let position = erased.basis.position();
+    assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
+
+    Collector::over(&cell.storage).dispose(CHILD).await.unwrap();
+    assert!(resolved(&cell, position, CHILD, erased.system_time).await, "the disposal resolved the child from the root its ended log is held at");
+    parent.retained_root(None).await.unwrap();
+    cell.storage.collector().run_erasures(DATABASE).await.unwrap();
+    assert!(predicate_key_destroyed(&cell, 9).await, "the disposed child counts through its recorded resolution");
+}
+
+#[tokio::test]
+async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_margin_of_the_erase_deadline() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    drop(child);
+    let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    cell.storage.collector().predicate_vault(DATABASE).revoke(key).await.unwrap();
+
+    let margin = i64::try_from(crate::domain::erasure::DISPOSAL_RESOLUTION_MARGIN.as_micros()).unwrap();
+    let paging_from = erased.erase_by.0 - margin;
+    cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
+    let before = erasure_incidents::disposal_unresolved();
+    assert_eq!(Collector::over(&cell.storage).dispose(CHILD).await.unwrap_err().code, crate::DISPOSAL_AWAITS_RESOLUTION);
+    assert_eq!(erasure_incidents::disposal_unresolved(), before, "a deferral clear of the margin waits without paging");
+    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    assert_eq!(Collector::over(&cell.storage).dispose(CHILD).await.unwrap_err().code, crate::DISPOSAL_AWAITS_RESOLUTION);
+    assert!(erasure_incidents::disposal_unresolved() > before, "a deferral within the margin of the deadline pages");
+}
+
+#[tokio::test]
+async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_with_an_incident() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
+    parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
+    let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
+    cell.storage.collector().predicate_vault(DATABASE).revoke(key).await.unwrap();
+
+    let before = erasure_incidents::predicate_spent();
+    cell.past_lease();
+    let refused = child.refresh_ledgers().await.unwrap_err();
+    assert_eq!(refused.code, crate::domain::erase_ledger::PREDICATE_SPENT, "the read fails closed rather than unmasked");
+    assert!(erasure_incidents::predicate_spent() > before);
+}
+
 #[tokio::test]
 async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_its_row() {
     use rtdb_index::store::{store_keys_table, store_table};

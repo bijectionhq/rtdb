@@ -22,6 +22,11 @@ pub mod erasure_incidents {
     /// Erase job passes refused because the erase's issuer, disposed, has no root to scope its replacements by while a
     /// descendant or an unborn fork still reads its files.
     pub const ISSUER_UNRESOLVED_TOTAL: &str = "rtdb_erasure_issuer_unresolved_total";
+    /// Disposals still deferred, within the margin of a predicate erase's deadline, for want of the disposed database's
+    /// resolution of the predicate.
+    pub const DISPOSAL_UNRESOLVED_TOTAL: &str = "rtdb_erasure_disposal_unresolved_total";
+    /// Reads refused because they had to resolve a predicate whose key was destroyed before their chain resolved it.
+    pub const PREDICATE_SPENT_TOTAL: &str = "rtdb_erasure_predicate_spent_total";
 
     /// Landings of an erase job's punctures that no keeper witness could judge against `erase_by − L_KEY` when they
     /// landed; a later pass that gets a witness judges them.
@@ -33,15 +38,19 @@ pub mod erasure_incidents {
     static LOST_PAGE: AtomicU64 = AtomicU64::new(0);
     static UNSEALED: AtomicU64 = AtomicU64::new(0);
     static ISSUER_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
+    static DISPOSAL_UNRESOLVED: AtomicU64 = AtomicU64::new(0);
+    static PREDICATE_SPENT: AtomicU64 = AtomicU64::new(0);
 
     /// Every incident counter by the name `CollectionMetrics` exports it under.
-    pub const COUNTERS: [(&str, fn() -> u64); 6] = [
+    pub const COUNTERS: [(&str, fn() -> u64); 8] = [
         (PUNCTURE_LATE_TOTAL, puncture_late),
         (PUNCTURE_UNJUDGED_TOTAL, puncture_unjudged),
         (REACHED_PAST_DEADLINE_TOTAL, reached_past_deadline),
         (LOST_PAGE_TOTAL, lost_page),
         (UNSEALED_TOTAL, unsealed),
         (ISSUER_UNRESOLVED_TOTAL, issuer_unresolved),
+        (DISPOSAL_UNRESOLVED_TOTAL, disposal_unresolved),
+        (PREDICATE_SPENT_TOTAL, predicate_spent),
     ];
 
     pub fn puncture_late() -> u64 { PUNCTURE_LATE.load(Ordering::Relaxed) }
@@ -56,4 +65,8 @@ pub mod erasure_incidents {
     pub fn record_unsealed() { UNSEALED.fetch_add(1, Ordering::Relaxed); }
     pub fn issuer_unresolved() -> u64 { ISSUER_UNRESOLVED.load(Ordering::Relaxed) }
     pub fn record_issuer_unresolved() { ISSUER_UNRESOLVED.fetch_add(1, Ordering::Relaxed); }
+    pub fn disposal_unresolved() -> u64 { DISPOSAL_UNRESOLVED.load(Ordering::Relaxed) }
+    pub fn record_disposal_unresolved() { DISPOSAL_UNRESOLVED.fetch_add(1, Ordering::Relaxed); }
+    pub fn predicate_spent() -> u64 { PREDICATE_SPENT.load(Ordering::Relaxed) }
+    pub fn record_predicate_spent() { PREDICATE_SPENT.fetch_add(1, Ordering::Relaxed); }
 }

@@ -9,6 +9,7 @@ pub use domain::{
     Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, WorkerDirectory, lineage_of,
 };
 pub use domain::collection::{Audit, ByReachability, Collected, Collector, DisposalProgress};
+pub use domain::erasure::DISPOSAL_AWAITS_RESOLUTION;
 pub use multi::{
     AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Owing, Parked, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };

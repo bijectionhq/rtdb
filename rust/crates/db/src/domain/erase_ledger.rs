@@ -683,8 +683,11 @@ async fn resolve_predicate(
     };
     let sealed = sealed_predicate(store, domain, issuer, request).await?
         .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
-    let predicate = resolver.open(issuer, request, &sealed).await?.ok_or_else(|| Anomaly::fault(PREDICATE_SPENT,
-        format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")))?;
+    let Some(predicate) = resolver.open(issuer, request, &sealed).await? else {
+        super::erasure::ErasureIncident::PredicateSpent { reader: own, issuer, position }.raise();
+        return Err(Anomaly::fault(PREDICATE_SPENT,
+            format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")));
+    };
     let table = predicate_table(entry)?;
     let iids = resolver.resolve(table, &predicate).await?;
     if record {

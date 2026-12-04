@@ -647,7 +647,12 @@ impl Agent {
     /// Disposal of an ended database by reachability, as its `dispose` timer asks. `Some(at)`: files remain, fire again
     /// at `at` (milliseconds).
     pub async fn dispose_until(&self, db_id: LineageDbId) -> Result<Option<Millis>> {
-        self.databases.dispose(db_id).await?;
+        match self.databases.dispose(db_id).await {
+            Ok(()) => {}
+            // Only the disposal waits; the erase's other obligations run on their own timers.
+            Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION => return Ok(Some(now_ms() + 30_000)),
+            Err(error) => return Err(error),
+        }
         match Collector::over(&self.databases.storage()).collect_disposed(db_id.0).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
