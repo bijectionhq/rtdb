@@ -38,6 +38,24 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+// M4 plan: harness hooks the planned scenarios in `tests/scenarios.rs` need (none exists yet).
+// - Head with version: `Node::head_version(db) -> (Head, HeadVersion)`, from `log.head(db)`, so steps assert "v=N".
+// - Key home: `Cell::segment_key(segment) -> Option<Bytes>`, a raw read of `keys/e2e/seg/<segment>`, to assert K_S
+//   exists or is deleted; and `Cell::segment_keys()` listing every `keys/e2e/seg/` entry.
+// - Keeper bytes: `Cell::keepers().stored(keeper, segment)` returning the sealed records a keeper still holds, so a
+//   test shows they are ciphertext (no plaintext row appears) and open under no key after a drop.
+// - Witnessed time: `Cell::advance_witness(by)`, moving the time keepers witness (`LogApi::witness`) independently of
+//   the nodes' wall clocks, and a run-once `Node::pin_expiry()` that reports what it collected.
+// - Segment roll: `LogConfig` overrides for D_SEG and the per-K_S encryption bound, and `Node::checkpoint(db)` forcing
+//   a flush that publishes a checkpoint; `Node::drop_segment(db, segment, checkpoint)` surfacing the drop's refusal.
+// - Pools: `Cell::start_node_in(pool)` for a second pool, `Node::move_to(db, pool)` and `Node::handoff(db, to)`, and a
+//   redirect probe on the old node.
+// - Identity: `FakeAuthority` issuing a certificate for {cell, pool, node} with a chosen pool, and a raw keeper request
+//   signed with a given writer key under it, to observe `NotInScope`; issue refusals for the reserved names `keepers`
+//   and `control`.
+// - Admission: an admission budget knob and a probe of which wakes were admitted or deferred per founder lineage.
+// - Fresh reads: `Session::fresh_commit()` returning the commit a fresh read answered at.
+
 pub const CELL: &str = "cell";
 pub const POOL: &str = "pool";
 pub const DOMAIN: &str = "e2e";

@@ -22,6 +22,41 @@ async fn head(node: &Node, db: Db) -> Head {
 
 const CHILD_WINDOW: ChildWindow = ChildWindow { asked: None, cap: rtdb_db::MAX_HISTORY_WINDOW };
 
+// ---------------------------------------------------------------------------------------------------------------------
+// M4 joint end-to-end plan (RTDB + Logkeeper, IDEAL §0).
+//
+// Every scenario below carries a step comment: setup, actions, then the exact assertions. The shared terms:
+// - Setup is always `Cell::new()`: six MemoryKeepers over three zones, the head and directory registers, a memory S3,
+//   file KMS, one pool `POOL` in cell `CELL`, storage domain `DOMAIN` ("e2e"). Nodes are `cell.start_node()`.
+// - Head version: the head register's `HeadVersion`. A create writes version 1 (`Cold { basis: Empty }` or the fork's
+//   birth basis); every successful CAS adds exactly 1. "v=N" in a step means `log.head(db).version == HeadVersion(N)`.
+//   A refused CAS leaves the version where it was.
+// - Head kind: `Hot { segment, writer, genesis }`, `Cold { root, through, chain, basis, last_masking }` or
+//   `End { end, root, chain, basis, successor, lost, last_masking }`.
+// - Root basis (IDEAL §0.2), only: `Empty`, `Checkpoint(c)`, `Fork { parent: Checkpoint, cap }`,
+//   `Reroot { prev: Checkpoint, leaves }`, `Lost { durable, evidence }`. Each checkpoint must pass `Checkpoint::verify`.
+// - K_S: the segment key at `keys/e2e/seg/<segment>` in the key home (IDEAL §0.1). It exists before its segment
+//   becomes head (the head CAS waits for it) and is deleted only by a drop covered by a checkpoint with
+//   `through >= E(S)`. After deletion the keepers' stored bytes for S are ciphertext no reader can open.
+// - Witnessed time: keeper-witnessed time from `LogApi::witness`, never the node's wall clock.
+// - Writer: the node a `Hot` head names (`writer == genesis.writer`). Identity is {cell, pool, node}; no role SAN.
+//   The names `keepers` and `control` are reserved and no node may take them.
+// - "Must NOT happen" lists are assertions too: no wake (the head stays `Cold`/`End` and no segment is created), no
+//   write (the version does not move), no rebind (the database id's route and name entries are unchanged).
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Create, write, fresh read.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. `node.create("orders")` -> database id D. Head: `Cold { through: 0, basis: Empty, chain: EMPTY_CHAIN }`, v=1.
+//    No K_S exists yet under `keys/e2e/seg/` for D: a parked database has no segment.
+// 2. `node.put(D, [(1,"one"),(2,"two")])`. The first session wakes D: head `Hot { segment: S1, writer: node }`, v=2.
+//    `keys/e2e/seg/<S1>` exists and was written before the v=2 CAS (the CAS waits for it). The genesis of S1 names
+//    the `Cold` head's root as its predecessor (a `Checkpoint`, here the birth root at `through` 0).
+// 3. The keepers hold only sealed records for S1: no stored payload equals the plaintext rows.
+// 4. A fresh session reads `{1:"one", 2:"two"}`. The fresh read answers only from a quorum response received after it
+//    was invoked, all unfenced, with `commit >= target`.
+// Must NOT happen: a second CAS between steps 2 and 4 (v stays 2); a K_S for any segment other than S1.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session() {
     let cell = Cell::new();
@@ -37,6 +72,18 @@ async fn a_created_database_reads_back_its_acknowledged_write_on_a_fresh_session
     node.kill().await;
 }
 
+// Failover.
+// Setup: one cell, nodes A and B.
+// Actions and assertions:
+// 1. A creates D (v=1, `Cold { basis: Empty }`), writes (1,"acknowledged"): `Hot { segment: S1, writer: A }`, v=2.
+// 2. Kill A. While A's member record is live, `B.activate(D)` is not `Accept` and the head is unchanged (v=2).
+// 3. After MEMBER_TTL + 2q, a session on B fails D over: B fences S1 with a quorum certificate whose E is S1's end,
+//    starts S2 and CASes `Hot { segment: S2, writer: B }` at v=3. S2's genesis predecessor is a `Checkpoint` with
+//    `evidence = Sealed { fence_certificate }` and `through == E(S1)`.
+// 4. `keys/e2e/seg/<S2>` exists before the v=3 CAS; `keys/e2e/seg/<S1>` still exists (no checkpoint covers E(S1) yet,
+//    so S1 may not be dropped).
+// 5. B reads `{1:"acknowledged"}`; B writes (2,"after failover") and reads both rows; v stays 3 (writes do not CAS).
+// Must NOT happen: A's write lost; B taking D while A's member record is live; a version jump of more than 1.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it_over() {
     let cell = Cell::new();
@@ -62,6 +109,20 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
     second.kill().await;
 }
 
+// Park and wake.
+// Setup: one cell, nodes A and B.
+// Actions and assertions:
+// 1. A creates D (v=1) and writes (1,"parked"): `Hot { segment: S1, writer: A }`, v=2.
+// 2. `A.park(D)`: A flushes a root R at `through = E(S1)`, fences S1, and CASes `Cold { root: R, through: E(S1),
+//    basis: Checkpoint(c) }` at v=3, where `c.evidence` is `Sealed { fence_certificate }` (or `Committed` at exactly
+//    `through`) and `c` passes `Checkpoint::verify`.
+// 3. Ordering (RTDB ce95709a1e): A withdraws as writer only after the Cold CAS succeeds. Until then
+//    `A.agent().held()` still names D; after it, `held()` is empty. A failed Cold CAS leaves A the writer.
+// 4. The parker drops S1 under `c` (`c.through >= E(S1)`): `keys/e2e/seg/<S1>` is deleted, then the keepers drop S1's
+//    bytes; any S1 bytes a keeper kept are unreadable without the key.
+// 5. A session on B wakes D: `Hot { segment: S2, writer: B }` at v=4, S2's genesis predecessor is `c`,
+//    `keys/e2e/seg/<S2>` exists. B reads `{1:"parked"}`, writes (2,"woken") and reads both rows.
+// Must NOT happen: A withdrawn before the Cold CAS; the Cold head's basis anything but `Checkpoint`; a wake on A.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waits on db park (rtdb-db multi/park.rs): park_cold fences its own segment, then root_at still writes under the fenced tenure and refuses rtdb/writer-fenced (Fenced { current: Epoch(3), tenure: Writer })"]
 async fn a_parked_database_wakes_on_another_node_with_every_write() {
@@ -84,6 +145,21 @@ async fn a_parked_database_wakes_on_another_node_with_every_write() {
     second.kill().await;
 }
 
+// Fork at a past cut.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create P (v=1), write (1,"before"): `Hot { S1 }`, v=2. Take cut `at`. Write (2,"after the cut").
+// 2. The policy flush publishes a checkpoint c_P with `c_P.through` at or before `at` (and >= the write of row 1).
+// 3. `fork("parent","child", Some(at))` -> child C. C's head is created at v=1 as `Cold` with
+//    `basis: Fork { parent: c_P, cap }`, `cap` the requested window bounded by MAX_HISTORY_WINDOW; C's
+//    `masking_base = min(c_P.last_masking, cap)`, C's chain starts fresh, seeded by `H(c_P, cap)`.
+// 4. P's head is untouched by the fork: kind and version as before step 3.
+// 5. Write (3,"after the fork") to P. A session on C wakes it (`Hot { segment: C1 }`, v=2, `keys/e2e/seg/<C1>` exists,
+//    distinct from P's K_S): C reads `{1:"before"}`, equal to P read at `at`; P reads all three rows.
+// 6. Admission paces per family founder lineage: with the admission budget set to one wake per interval, waking P and
+//    C together admits one and defers the other (they share P's lineage); a database of another lineage is admitted
+//    in the same interval.
+// Must NOT happen: C sees row 2 or 3; C shares a K_S with P; the fork CASes P's head; C paced on its own lineage.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waits on the writer's policy flush (WP3/db): a served database cuts no root after acknowledged writes (the domain store holds only its birth root however long it waits, with flush_max_age zero), so no retained root at or before a past cut exists and the act refuses rtdb/basis-retired"]
 async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_writes() {
@@ -109,6 +185,18 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
     node.kill().await;
 }
 
+// Restore in place.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D (v=1), write (1,"kept"): `Hot { S1 }`, v=2. The policy flush publishes checkpoint c at or before cut
+//    `at`. Write (1,"undone"),(2,"undone").
+// 2. `restore("orders", at)` -> `(Done, None)` with a mark. The restore fences S1 and CASes D's head to
+//    `Cold { through: c.through, basis: Reroot { prev: c, leaves } }` (or `Checkpoint(c)` when no leaves fold) at
+//    v=3; the database id D and its name are unchanged.
+// 3. S1 is dropped only under a checkpoint covering E(S1); until then `keys/e2e/seg/<S1>` survives.
+// 4. A session wakes D (`Hot { S2 }`, v=4, `keys/e2e/seg/<S2>` exists): it reads `{1:"kept"}`; a write (3,...) reads
+//    back with it.
+// Must NOT happen: a new database id; a rebind of the name "orders"; the undone rows visible after step 2.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waits on the writer's policy flush (WP3/db): a served database cuts no root after acknowledged writes (the domain store holds only its birth root however long it waits, with flush_max_age zero), so no retained root at or before a past cut exists and the act refuses rtdb/basis-retired"]
 async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_name() {
@@ -130,6 +218,19 @@ async fn a_restore_in_place_returns_the_database_to_a_past_cut_under_the_same_na
     node.kill().await;
 }
 
+// Declared loss.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D (v=1), write one row: `Hot { S1 }`, v=2. Read the newest durable checkpoint `durable` (for a database
+//    that never flushed, its birth basis `Empty`).
+// 2. Stop two of S1's keepers so no quorum can fence S1.
+// 3. `declare_lost("orders", evidence)` with the keeper ids, terminated instances, statement and `confirmed: true`.
+//    D's head becomes `End { lost: true, successor: Some((POOL, D2)), basis: Lost { durable, evidence }, end }` at
+//    v=3, `end > durable.through`: the history between them is reported lost.
+// 4. D2 is created at v=1 as `Cold` at `durable` (`Checkpoint(durable)`, or `Empty` for the birth root).
+// 5. A session wakes D2 (v=2, new K_S `keys/e2e/seg/<D2's segment>`) and reads the durable state only (here empty).
+// 6. `keys/e2e/seg/<S1>` survives: no checkpoint covers E(S1), so S1 is not dropped.
+// Must NOT happen: D written after step 3; D2 serving any write above `durable`; the End CAS skipping a version.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waits on the writer's flush cut (WP3/db): no flush ever publishes a root for a served database, so a declaration's successor refuses rtdb/fork-unrooted (A database forks once it has a root of its own)"]
 async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_reports_the_writes_above_it_lost() {
@@ -163,6 +264,19 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
     node.kill().await;
 }
 
+// Erase.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create P, write (1,"personal"),(2,"kept"); take cut `written`; fork child C at the head (`Fork { parent: c_P,
+//    cap }`). Copy every sealed unit from S3 to a backup store.
+// 2. `erase(P, [1])`; take cut `erased`; run the erasure job: its ledger reaches P and C, punctures > 0 leaves, and
+//    its audit finds no erased version.
+// 3. P and C read `{2:"kept"}` at `written`, at `erased` and at the head.
+// 4. Every backup copy whose leaf was punctured refuses `rtdb/unit-erased`; at least one does.
+// 5. Log copies: the writer rolls P's segment within D_SEG, a checkpoint covers it, and the drop deletes its K_S
+//    (`keys/e2e/seg/<S>` absent); the keepers' bytes of that segment then open under no key. That bounds the log copy
+//    of the erased entity at D_SEG + flush + drop.
+// Must NOT happen: row 1 readable at any cut in P or C; a K_S of the erased history surviving a covered drop.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waits on the writer's flush cut (WP3/db): even the fork's own flush (retained_root at the head) publishes no root for a served database, so the fork child refuses rtdb/basis-retired and the erase job has no files to puncture"]
 async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_child_and_its_key_bytes_are_gone() {
@@ -214,6 +328,19 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     node.kill().await;
 }
 
+// Segment-key drop.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D (v=1), write rows: `Hot { S1 }`, v=2, `keys/e2e/seg/<S1>` exists.
+// 2. The writer self-seals S1 and rolls to S2: `Hot { S2 }`, v=3, `keys/e2e/seg/<S2>` exists before the v=3 CAS.
+// 3. The flush publishes checkpoint c with `c.through >= E(S1)` (`Committed { batch_seal }` at exactly `through`, or
+//    `Sealed { fence_certificate }` with E = through); `c` passes `Checkpoint::verify`.
+// 4. Drop S1 under c: the dropper deletes `keys/e2e/seg/<S1>` first, then asks the keepers to drop S1's bytes.
+//    `keys/e2e/seg/<S1>` is absent; `keys/e2e/seg/<S2>` is present.
+// 5. A reader of S1's records (`read`, `feed`, recovery) is refused: the key is gone. Bytes a keeper still holds for
+//    S1 (stop one keeper before step 4 so it misses the byte drop) open under no key: AES-256-GCM fails on all of them.
+// 6. D still reads every row (from c's root plus S2).
+// Must NOT happen: a head CAS for the drop (v stays 3); S1's bytes dropped while its K_S still exists.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "waits on IDEAL §0.1 (logkeeper-04): no per-segment key `keys/<domain>/seg/<segment>` exists to forget or drop yet"]
 async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
@@ -221,4 +348,130 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     // covers it, then assert the key home no longer holds `keys/<domain>/seg/<segment>`, a reader of the dropped
     // segment's records is refused, and a drop whose checkpoint is below the segment's end is refused.
     unimplemented!("the segment-key surface of IDEAL §0.1")
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// M4 plan: scenarios not yet written. Each body is `todo!()` until the hooks in `rtdb_e2e`'s M4 plan exist.
+// ---------------------------------------------------------------------------------------------------------------------
+
+// Pool move.
+// Setup: one cell with two pools, P1 (`POOL`) and P2; node A in P1, node B in P2.
+// Actions and assertions:
+// 1. A creates D in P1 (v=1), writes (1,"moved"): `Hot { S1, writer: A }`, v=2. Note `last_masking` and the chain.
+// 2. Move D to P2. A fences S1, flushes a root R exact at E(S1), and CASes D's P1 head to
+//    `End { end: E(S1), root: Some(R), basis: Checkpoint(c), successor: Some((P2, D')), lost: false }` at v=3.
+// 3. B adopts: D' is created in P2 create-only as `Cold { root: R, through: E(S1), chain, basis: Checkpoint(c),
+//    last_masking }` at version 3 + 1 = 4, so the versions run on across the move (no reset to 1).
+// 4. A session on B wakes D' (`Hot { segment: S2, writer: B }`, v=5, `keys/e2e/seg/<S2>` exists, S2 a P2 segment) and
+//    reads `{1:"moved"}`; a new write reads back.
+// 5. S1 is dropped under c by the move's successor writer: `keys/e2e/seg/<S1>` absent.
+// Must NOT happen: D written in P1 after the End; D' adopted at any version but End's + 1; a second adoption of D's End
+//    (the create-only CAS refuses it); A serving D after step 2.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "M4 plan: not yet written"]
+async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_it_with_continuous_versions() {
+    todo!()
+}
+
+// Planned handoff.
+// Setup: one cell, nodes A and B, both live.
+// Actions and assertions:
+// 1. A creates D (v=1), writes (1,"handed off"): `Hot { S1, writer: A }`, v=2.
+// 2. Hand D from A to B. Fence first: A's S1 is fenced by a quorum (E = S1's end) before anything else changes, and A
+//    acknowledges no write after the fence.
+// 3. B claims at version + 1: `Hot { segment: S2, writer: B }` at v=3, S2's genesis predecessor a `Checkpoint` at
+//    E(S1) (`Sealed { fence_certificate }`), `keys/e2e/seg/<S2>` written before the v=3 CAS.
+// 4. A redirects: a session or write sent to A for D is redirected to B (not served, not refused as unavailable).
+// 5. B reads `{1:"handed off"}`; a write through the redirected client lands on B.
+// Must NOT happen: two `Hot` writers acknowledging writes at once; B's claim at any version but 3; A writing after
+//    the fence; a member-record timeout being needed (no MEMBER_TTL wait).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "M4 plan: not yet written"]
+async fn a_planned_handoff_fences_first_and_the_successor_claims_at_the_next_version_while_the_old_node_redirects() {
+    todo!()
+}
+
+// PinExpiry on a parked database.
+// Setup: one cell, one node A. A founder F and a fork family {F, C1, C2} pinned until expiry T.
+// Actions and assertions:
+// 1. Create F, write, fork C1 and C2 from F's checkpoint, park all three: each head `Cold`, versions noted.
+// 2. Advance keeper-witnessed time: `LogApi::witness` returns a time below T. The PinExpiry timer runs: nothing is
+//    collected; every head is unchanged.
+// 3. Advance witnessed time past T (the node's wall clock stays below T, and a node clock ahead of T with witnessed
+//    time below T collects nothing: only witnessed time judges expiry).
+// 4. PinExpiry runs: it collects the family exactly once (F, C1, C2 together), and running it again collects nothing.
+// 5. During and after collection: every head's kind and version are unchanged by the timer itself; no segment is
+//    created; no `keys/e2e/seg/` entry is created.
+// Must NOT happen: a wake (no `Hot` head, no new K_S); a write (no version moves on a timer step); a collection judged
+//    by the node clock; a second collection of the same family.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "M4 plan: not yet written"]
+async fn pin_expiry_on_a_parked_database_collects_its_family_once_by_witnessed_time_without_waking_or_writing() {
+    todo!()
+}
+
+// D_SEG roll.
+// Setup: one cell, one node, D_SEG and the 2^30 encryption bound shortened through the harness.
+// Actions and assertions:
+// 1. Create D (v=1), write: `Hot { S1 }`, v=2, `keys/e2e/seg/<S1>` exists.
+// 2. Let D_SEG pass (or reach the encryption bound, counting retries) while writing: the writer self-seals S1 and
+//    rolls to S2 with a fresh K_S: `Hot { S2 }`, v=3, `keys/e2e/seg/<S2>` exists and differs from S1's key.
+// 3. Before a checkpoint covers E(S1): S1 is not dropped, `keys/e2e/seg/<S1>` exists, S1 still reads.
+// 4. The flush publishes checkpoint c with `c.through >= E(S1)`; the drop deletes `keys/e2e/seg/<S1>`, then the
+//    keepers' S1 bytes. Every row still reads.
+// 5. Repeat once: a roll to S3 at v=4; S2 dropped only after its own covering checkpoint.
+// Must NOT happen: any K_S used past D_SEG or past 2^30 encryptions; a drop of S1 before c exists; a reused K_S.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "M4 plan: not yet written"]
+async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_one_only_under_a_covering_checkpoint() {
+    todo!()
+}
+
+// Drop refused without coverage.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create D, write, roll S1 -> S2 (v=3). The newest checkpoint c has `c.through < E(S1)`.
+// 2. Ask the log to drop S1 under c: refused (no checkpoint covers E(S1)).
+// 3. Ask with no checkpoint at all: refused.
+// 4. After both refusals `keys/e2e/seg/<S1>` exists, the keepers still hold S1's bytes, S1's records read, and the
+//    head is unchanged (v=3).
+// Must NOT happen: K_S deleted; keeper bytes dropped; a partial drop (bytes gone, key kept or the reverse).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "M4 plan: not yet written"]
+async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_its_key_survives() {
+    todo!()
+}
+
+// Writer scope.
+// Setup: one cell with pools P1 and P2; node A in P1 writes D; a certificate issued for {cell, P2, node X}.
+// Actions and assertions:
+// 1. A creates D in P1 and writes: `Hot { S1, writer: A }`, v=2.
+// 2. Present S1's writer key under the P2 certificate to S1's keepers (append, fence, repair): each keeper refuses
+//    `NotInScope`.
+// 3. Identity checks: certificates carry {cell, pool, node} and no role SAN; a certificate naming the node `keepers`
+//    or `control` is refused at issue and at admission.
+// 4. D's head is unchanged (v=2); S1's commit did not move; D reads its own rows only.
+// Must NOT happen: any keeper accepting the foreign-pool request; a role SAN granting access.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "M4 plan: not yet written"]
+async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() {
+    todo!()
+}
+
+// Fresh-read monotonicity across a failover.
+// Setup: one cell, nodes A and B; a client C holding a session on each.
+// Actions and assertions:
+// 1. A creates D, writes rows 1..n: `Hot { S1, writer: A }`, v=2. C's fresh read on A returns commit k_1 and rows
+//    through k_1.
+// 2. Kill A after one more acknowledged write (commit k_2 > k_1), before any read observes it.
+// 3. After MEMBER_TTL + 2q, B fails D over (`Hot { S2, writer: B }`, v=3).
+// 4. C's fresh read on B returns commit >= k_2 and every acknowledged row; each later fresh read returns a commit
+//    no lower than the previous one.
+// 5. A fresh read invoked during the failover answers only from a quorum response received after it was invoked, all
+//    unfenced, with `commit >= target`; otherwise it waits or refuses, it never answers stale.
+// Must NOT happen: a fresh read on B lower than one already returned on A; an answer from a fenced keeper.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "M4 plan: not yet written"]
+async fn fresh_reads_never_go_backwards_across_a_failover() {
+    todo!()
 }
