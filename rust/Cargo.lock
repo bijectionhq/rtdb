@@ -5954,7 +5954,9 @@ name = "rtdb-native-api"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-flight",
  "async-trait",
+ "bytes",
  "prost",
  "prost-build",
  "protoc-bin-vendored",

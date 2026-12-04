@@ -11,8 +11,8 @@ use rtdb_tx::transact::workload::{
 use sha2::{Digest, Sha256};
 use tonic::Status;
 
-use super::{Call, Service, decode, proto};
-use rtdb_native_api::{error, transact::{self, check_key}};
+use super::{Call, Service, proto};
+use rtdb_native_api::{action::decode_action_body, error, transact::{self, check_key}};
 
 impl Service {
     pub(super) async fn require_workload_root_read(
@@ -94,7 +94,7 @@ impl Service {
             .assignment(&call.database, driver.database_id(), self.0.node.now())
             .map_err(error::anomaly)?;
         let digest = attempt_digest(&body);
-        let request: proto::ManagedWorkloadRequest = decode(body)?;
+        let request: proto::ManagedWorkloadRequest = decode_action_body(body)?;
         let (operation, namespace) =
             request_operation(call, request, authority, grant.receipt_namespace(), digest)?;
         let request = workload::Request { point: point.clone(), namespace, expires_at, operation };

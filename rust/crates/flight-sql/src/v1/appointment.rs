@@ -9,8 +9,6 @@ use tonic::Status;
 use super::{Call, Service, funding_owner, proto};
 use rtdb_native_api::{error, transact};
 
-pub(crate) const PREPARE: &str = "rtdb.v1.PrepareFundedAppointment";
-pub(crate) const ACTIVATE: &str = "rtdb.v1.ActivateFundedAppointment";
 
 pub(super) fn is_managed(call: &Call) -> bool {
     call.session.caller.principal.workload_grant().is_some_and(rtdb_auth::VerifiedWorkloadGrant::is_funded_appointment)

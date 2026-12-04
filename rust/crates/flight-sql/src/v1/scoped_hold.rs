@@ -14,7 +14,6 @@ use crate::service::{Call, Service};
 
 use rtdb_native_api::error;
 
-pub(super) const ACTION: &str = "rtdb.v1.ScopedHold";
 pub(super) const FEATURE: &str = "row-visibility.exact-hold";
 
 #[derive(Deserialize)]

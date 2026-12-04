@@ -1,4 +1,4 @@
-use rtdb_native_api::{DeploymentLifecycle, admin::v1 as proto, error};
+use rtdb_native_api::{DeploymentLifecycle, action::MANAGED_CREATE, admin::v1 as proto, error};
 use bytes::Bytes;
 use prost::Message;
 use rtdb_auth::{Principal, WorkloadOperation};
@@ -8,10 +8,9 @@ use crate::{
     service::{Call, Service},
 };
 
-pub(crate) use crate::v1::MANAGED_CREATE as CREATE;
 pub(crate) const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
 pub(crate) const RECLAIM_KEYS: &str = "rtdb.admin.v1.ReclaimKeys";
-pub(crate) const ACTIONS: [&str; 3] = [CREATE, DELETE, RECLAIM_KEYS];
+pub(crate) const ACTIONS: [&str; 3] = [MANAGED_CREATE, DELETE, RECLAIM_KEYS];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentAdminAction<'a> {
@@ -77,7 +76,7 @@ impl Service {
             ));
         }
         match name {
-            CREATE => {
+            MANAGED_CREATE => {
                 let request: proto::CreateDeploymentRequest = decode(body)?;
                 authority
                     .authorize(principal, DeploymentAdminAction::Create { deployment: &request.deployment })
@@ -128,7 +127,7 @@ impl Service {
 
 /// A workload grant may create the deployment it names, and nothing else: a delete or a drop needs the host's
 /// `DeploymentAdminAuthority`, even of a deployment the grant created.
-fn workload_may(action: &str) -> bool { action == CREATE }
+fn workload_may(action: &str) -> bool { action == MANAGED_CREATE }
 
 fn reclaimed_keys(deployment: String, reclaimed: rtdb_node::ReclaimedKeys) -> proto::ReclaimedKeys {
     proto::ReclaimedKeys {
@@ -162,7 +161,7 @@ mod tests {
 
     #[test]
     fn a_workload_grant_may_create_but_never_delete_a_deployment_even_one_it_created() {
-        assert!(workload_may(CREATE));
+        assert!(workload_may(MANAGED_CREATE));
         assert!(!workload_may(DELETE));
         assert!(!workload_may(RECLAIM_KEYS));
     }

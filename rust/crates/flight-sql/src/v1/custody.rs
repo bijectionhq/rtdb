@@ -28,7 +28,6 @@ use super::proto;
 use rtdb_native_api::error;
 use crate::service::{Call, Output, Service, result_stream};
 
-pub(crate) const RELEASE: &str = "rtdb.custody.v1.Release";
 const MAX_RELEASE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_SCOPED_OCCURRENCE_INVENTORY_BYTES: usize = 1024 * 1024;
 const MAX_READ_PROOFS: usize = 8;

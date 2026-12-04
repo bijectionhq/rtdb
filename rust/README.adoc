@@ -88,7 +88,7 @@ The historical results recorded in the design are reference results, not a Rust 
 
 The link:bench/budget-benchmark.adoc[matched 512 MiB pgwire probes] use the original differential fixtures and report per-engine allocation, plan, result and timing evidence.
 
-`rtdb-native-api` owns the native database and deployment administration protobuf messages.
-`rtdb-store-api` owns the Store protobuf messages and release negotiation.
+`rtdb-native-api` owns native database and administration messages, action names, transaction lowering and wire replies.
+`rtdb-store-api` owns Store messages, action decoding, append lowering and release negotiation.
 `rtdb-flight-wire` owns the shared Arrow IPC framing, buffer ownership and transport status encoding.
 `rtdb-adapter-server` serves adapter v1 Flight exchanges through the node’s database routes.

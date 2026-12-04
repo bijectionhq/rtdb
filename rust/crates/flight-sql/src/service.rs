@@ -1,3 +1,4 @@
+use rtdb_native_api::action as native_action;
 use rtdb_session::{ClientSession, Leased, Lookup, Registry, SessionPlacement, StoreReadLease, lease_duration};
 use std::{pin::Pin, sync::Arc};
 use arrow_flight::{self as flight, flight_service_server::FlightService, sql::{Any, Command, ProstMessageExt, TicketStatementQuery}};
@@ -915,8 +916,8 @@ impl FlightService for Service {
         let hold_enabled = store_enabled && self.supports_store_version_holds(&call).await;
         #[cfg(not(feature = "multi"))]
         let hold_enabled = false;
-        result_stream(call, actions.into_iter().chain(crate::v1::ACTIONS.into_iter()
-            .filter(|name| !matches!(*name, crate::v1::MANAGED_WORKLOAD | crate::v1::exact_read::OPEN | crate::v1::exact_read::CLOSE)))
+        result_stream(call, actions.into_iter().chain(native_action::ACTIONS.into_iter()
+            .filter(|name| !matches!(*name, native_action::MANAGED_WORKLOAD | native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ)))
             .chain(rtdb_store_api::action::actions(cfg!(feature = "multi")).filter(|name| store_enabled
                 && (*name != rtdb_store_api::action::PURGE_FLOOR || purge_enabled)
                 && (*name != rtdb_store_api::action::HOLD_VERSION || hold_enabled)))
@@ -952,13 +953,13 @@ impl FlightService for Service {
     }
     async fn do_get(&self, request: Request<flight::Ticket>) -> Result<Response<Self::DoGetStream>, Status> {
         let ticket = &request.get_ref().ticket;
-        if let Some(command) = crate::v1::ticket(ticket) {
+        if let Some(command) = native_action::decode_ticket(ticket) {
             if self.0.config.store_only {
                 return Err(Status::unimplemented("This listener serves rtdb.store.v1, not rtdb.v1 queries"));
             }
             let kind = match &command {
-                crate::v1::Ticket::Query(_) => CallKind::V1Query,
-                crate::v1::Ticket::Changes(_) => CallKind::V1Changes,
+                native_action::Ticket::Query(_) => CallKind::V1Query,
+                native_action::Ticket::Changes(_) => CallKind::V1Changes,
             };
             let call = self.call_with_kind(&request, request.get_ref().encoded_len(), kind)
                 .await.map_err(rtdb_native_api::error::map_read_status)?;
@@ -978,21 +979,21 @@ impl FlightService for Service {
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();
         let drain_proof = self.store_drain_proof(&request)?;
-        if crate::v1::requests_funded_offer(name) {
+        if native_action::requests_funded_offer(name) {
             return Err(rtdb_native_api::error::funding_kernel_unavailable());
         }
-        if crate::v1::is_action(name) {
-            if self.0.config.store_only && name != crate::v1::TRANSACT && !crate::v1::store_only_admits(name) {
+        if native_action::is_action(name) || rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) {
+            if self.0.config.store_only && name != native_action::TRANSACT && !crate::v1::store_only_admits(name) {
                 return Err(Status::unimplemented(format!("This listener serves rtdb.store.v1, not {name}")));
             }
             let kind = match name {
-                crate::v1::CAPABILITIES => CallKind::V1Capabilities,
-                crate::v1::exact_read::OPEN | crate::v1::exact_read::CLOSE => CallKind::V1ExactRead,
-                crate::v1::MANAGED_CREATE => CallKind::ManagedCreate,
-                crate::v1::MANAGED_WORKLOAD => CallKind::ManagedWorkload,
-                crate::v1::TX_STATUS => CallKind::TxStatus,
-                crate::v1::custody::RELEASE => CallKind::V1CustodyRelease,
-                crate::v1::TRANSACT => CallKind::V1Appointment,
+                native_action::CAPABILITIES => CallKind::V1Capabilities,
+                native_action::OPEN_EXACT_READ | native_action::CLOSE_EXACT_READ => CallKind::V1ExactRead,
+                native_action::MANAGED_CREATE => CallKind::ManagedCreate,
+                native_action::MANAGED_WORKLOAD => CallKind::ManagedWorkload,
+                native_action::TX_STATUS => CallKind::TxStatus,
+                native_action::CUSTODY_RELEASE => CallKind::V1CustodyRelease,
+                native_action::TRANSACT => CallKind::V1Appointment,
                 name if rtdb_store_api::action::is_reader_action(name) => CallKind::StoreRead,
                 name if rtdb_store_api::action::is_writer_action(name) => CallKind::StoreWriter,
                 name if rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) => CallKind::Store,

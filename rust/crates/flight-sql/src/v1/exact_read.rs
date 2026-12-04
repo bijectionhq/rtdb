@@ -16,8 +16,6 @@ use rtdb_session::{Leased, Lookup};
 use crate::service::{Call, Service};
 
 pub(super) const FEATURE: &str = "query.exact-scope";
-pub(crate) const OPEN: &str = "rtdb.v1.OpenExactRead";
-pub(crate) const CLOSE: &str = "rtdb.v1.CloseExactRead";
 #[cfg(feature = "multi")]
 const MAX_TTL_MILLIS: u32 = 2_000;
 

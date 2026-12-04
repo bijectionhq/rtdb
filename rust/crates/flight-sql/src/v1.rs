@@ -1,9 +1,9 @@
-use rtdb_native_api::{error, transact::{self, check_key, require_main_source}, v1 as proto};
+use rtdb_native_api::{action::{CAPABILITIES, CLOSE_EXACT_READ, CUSTODY_RELEASE, OPEN_EXACT_READ, MANAGED_WORKLOAD, RETIRED_BRANCH_ACTIONS, SCOPED_HOLD, TRANSACT, TX_STATUS, Ticket, decode_action_body, is_admin_action}, error, transact::{self, check_key, require_main_source}, v1 as proto};
 use std::{sync::Arc, time::Duration};
 
-use arrow_flight::{self as flight, FlightData, sql::Any};
+use arrow_flight::{self as flight, FlightData};
 use bytes::Bytes;
-use prost::{Message, Name};
+use prost::Message;
 use rtdb_node::serving::{Feed, ROW_VISIBILITY, RowVisibility, ServingDriver, ServingScope, TransactionWriter, Workload, Writer};
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
@@ -31,59 +31,17 @@ const FOLLOWER_PROGRESS: &str = "query.follower-progress";
 const MAX_PAGE_ROWS: u32 = 4096;
 const MAX_CHANGE_GROUPS: u32 = 256;
 const MAX_WAIT: Duration = Duration::from_secs(30);
-pub(crate) const CAPABILITIES: &str = "rtdb.v1.Capabilities";
-pub(crate) const MANAGED_WORKLOAD: &str = "rtdb.v1.ManagedWorkload";
-pub(crate) const MANAGED_CREATE: &str = "rtdb.admin.v1.CreateDeployment";
-pub(crate) const TRANSACT: &str = "rtdb.v1.Transact";
-pub(crate) const TX_STATUS: &str = "rtdb.v1.TxStatus";
-pub(crate) const OFFER_DECISION_CLOCK: &str = "rtdb.v1.OfferDecisionClock";
 pub(crate) use store::access as store_access;
-const RETIRED_BRANCH_ACTIONS: [&str; 3] = [
-    "rtdb.v1.OriginalFamilyLanding",
-    "rtdb.v1.ManagedOriginalFamilyReadback",
-    "rtdb.v1.OriginalPrivateReplay",
-];
-pub(crate) const ACTIONS: [&str; 6] = [
-    CAPABILITIES,
-    exact_read::OPEN,
-    exact_read::CLOSE,
-    TRANSACT,
-    TX_STATUS,
-    MANAGED_WORKLOAD,
-];
-
 #[derive(Default)]
 pub(crate) struct State {
     plans: query::PlanCache,
     scoped_reads: custody::ScopedReads,
 }
 
-pub(crate) enum Ticket {
-    Query(Bytes),
-    Changes(Bytes),
-}
-
-pub(crate) fn ticket(bytes: &Bytes) -> Option<Ticket> {
-    let envelope = Any::decode(bytes.clone()).ok()?;
-    match envelope.type_url.rsplit_once('/')?.1 {
-        "rtdb.v1.QueryRequest" => Some(Ticket::Query(envelope.value)),
-        "rtdb.v1.ChangesRequest" => Some(Ticket::Changes(envelope.value)),
-        _ => None,
-    }
-}
-
 /// The v1 actions a store-only listener serves: the ordered-bytes store and
 /// deployment administration.
 pub(crate) fn store_only_admits(name: &str) -> bool {
-    rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || name.starts_with("rtdb.admin.v1.")
-}
-
-pub(crate) fn is_action(name: &str) -> bool {
-    ACTIONS.contains(&name) || rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || name == custody::RELEASE || name == scoped_hold::ACTION || RETIRED_BRANCH_ACTIONS.contains(&name) || name.starts_with("rtdb.admin.v1.")
-}
-
-pub(crate) fn requests_funded_offer(name: &str) -> bool {
-    matches!(name, OFFER_DECISION_CLOCK | appointment::PREPARE | appointment::ACTIVATE)
+    rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) || is_admin_action(name)
 }
 
 fn requires_live_funding(request: &proto::TransactRequest) -> bool {
@@ -92,10 +50,6 @@ fn requires_live_funding(request: &proto::TransactRequest) -> bool {
 
 fn requests_funding(request: &proto::TransactRequest) -> bool {
     request.decision_clock_offer.is_some() || request.funded_appointment.is_some() || requires_live_funding(request)
-}
-
-fn decode<M: Message + Default + Name>(bytes: Bytes) -> Result<M, Status> {
-    M::decode(bytes).map_err(|_| error::incorrect("Invalid protobuf request"))
 }
 
 fn funding_owner(call: &Call) -> Option<[u8; 32]> {
@@ -118,18 +72,18 @@ impl Service {
         call: Call,
         action: flight::Action,
     ) -> Result<Response<Output<flight::Result>>, Status> {
-        if action.r#type == custody::RELEASE {
+        if action.r#type == CUSTODY_RELEASE {
             return rtdb_types::boxed(|| self.custody_release_action(call, &action.body)).await;
         }
         // Each arm boxes its own future, so a call allocates its arm's state rather than the
         // largest arm's.
         let outcome = match action.r#type.as_str() {
             CAPABILITIES if appointment::is_managed(&call) => Box::pin(async {
-                decode::<proto::CapabilitiesRequest>(action.body)?;
+                decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
                 self.managed_appointment_capabilities(&call).await
             }).await,
             CAPABILITIES if call.session.caller.principal.workload_grant().is_some() => Box::pin(async {
-                decode::<proto::CapabilitiesRequest>(action.body)?;
+                decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
                 let database = self.require_workload_root_read(&call).await?;
                 let driver = database.serving_driver();
                 let custody_reader = call.session.caller.principal.workload_grant()
@@ -159,7 +113,7 @@ impl Service {
                 }.encode_to_vec())
             }).await,
             CAPABILITIES => Box::pin(async {
-                decode::<proto::CapabilitiesRequest>(action.body)?;
+                decode_action_body::<proto::CapabilitiesRequest>(action.body)?;
                 let mut features = Vec::new();
                 if self.follower_only() {
                     features.extend(["query", "query.track", "query.page", APPLIED_POSITION, FOLLOWER_PROGRESS].map(str::to_owned));
@@ -262,18 +216,18 @@ impl Service {
                 }
                 .encode_to_vec())
             }).await,
-            exact_read::OPEN => match decode(action.body) {
+            OPEN_EXACT_READ => match decode_action_body(action.body) {
                 Ok(request) => rtdb_types::boxed(|| self.open_exact_read(&call, request)).await.map(|reply| reply.encode_to_vec()),
                 Err(status) => Err(status),
             },
-            exact_read::CLOSE => decode::<proto::CloseExactReadRequest>(action.body)
+            CLOSE_EXACT_READ => decode_action_body::<proto::CloseExactReadRequest>(action.body)
                 .and_then(|request| self.close_exact_read(&call, &request.scope)),
-            scoped_hold::ACTION => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
+            SCOPED_HOLD => rtdb_types::boxed(|| self.scoped_hold_action(&call, &action.body)).await,
             name if RETIRED_BRANCH_ACTIONS.contains(&name) => Err(error::anomaly(rtdb_tx::transact::branches_retired())),
             name if rtdb_store_api::action::actions(cfg!(feature = "multi")).any(|action| action == name) => rtdb_types::boxed(|| self.store_action(&call, name, action.body)).await,
             TRANSACT => rtdb_types::boxed(|| self.v1_transact(&call, action.body)).await,
             MANAGED_WORKLOAD => rtdb_types::boxed(|| self.managed_workload_action(&call, action.body)).await,
-            TX_STATUS => match decode(action.body) {
+            TX_STATUS => match decode_action_body(action.body) {
                 Ok(request) => rtdb_types::boxed(|| self.v1_tx_status(&call, request)).await,
                 Err(status) => Err(status),
             },
@@ -294,7 +248,7 @@ impl Service {
     }
 
     async fn v1_transact(&self, call: &Call, source: Bytes) -> Result<Vec<u8>, Status> {
-        let request: proto::TransactRequest = decode(source)?;
+        let request: proto::TransactRequest = decode_action_body(source)?;
         if self.0.config.store_only {
             return Err(if requests_funding(&request) {
                 error::funding_kernel_unavailable()
@@ -375,11 +329,11 @@ impl Service {
         ticket: Ticket,
     ) -> Result<Response<Output<FlightData>>, Status> {
         match ticket {
-            Ticket::Query(body) => match decode(body) {
+            Ticket::Query(body) => match decode_action_body(body) {
                 Ok(request) => self.v1_query(call, request).await,
                 Err(status) => Err(call.error(status)),
             },
-            Ticket::Changes(body) => match decode(body) {
+            Ticket::Changes(body) => match decode_action_body(body) {
                 Ok(request) => self.v1_changes(call, request).await,
                 Err(status) => Err(call.error(status)),
             },
@@ -506,6 +460,7 @@ fn trailer(message: impl Message) -> FlightData {
 #[cfg(test)]
 mod store_only_tests {
     use super::*;
+    use rtdb_native_api::action::MANAGED_CREATE;
 
     #[test]
     fn release_checked_readers_admit_only_the_store_read_actions() {
@@ -520,7 +475,7 @@ mod store_only_tests {
         for action in [rtdb_store_api::action::READ, rtdb_store_api::action::APPEND, rtdb_store_api::action::WATCH, rtdb_store_api::action::STORAGE_SIZES, MANAGED_CREATE, crate::admin::DELETE, crate::admin::RECLAIM_KEYS] {
             assert!(store_only_admits(action), "{action}");
         }
-        for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", custody::RELEASE] {
+        for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", CUSTODY_RELEASE] {
             assert!(!store_only_admits(action), "{action}");
         }
     }
