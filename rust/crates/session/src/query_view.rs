@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::{CustodyGroupId};
+use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_fold::{HeadState, read::Read};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_query::{DatabaseSnapshot, QueryContext};

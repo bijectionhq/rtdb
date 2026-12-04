@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, future::Future, sync::{Arc, Weak}};
 
-use rtdb_fold::meta::{CustodyGroupId, erase_inflight::InflightBasis};
+use rtdb_types::custody_release::CustodyGroupId;
+use rtdb_fold::meta::{erase_inflight::InflightBasis};
 use rtdb_fold::read::Read;
 use rtdb_query::{QueryContext, QueryDeliveryGuard};
 use rtdb_types::{Anomaly, Instant, Result, Timestamp, rtdb_v1::At};

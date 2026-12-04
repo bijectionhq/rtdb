@@ -19,7 +19,7 @@ use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_fold::store::{sizes::StorageSizes};
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_tx::transact::{CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload};
-use rtdb_fold::meta::CustodyGroupId;
+use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
     rtdb_v1::{At, Basis, ClaimEvidence},

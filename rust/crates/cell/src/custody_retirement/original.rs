@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
-use rtdb_fold::meta::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
+use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleaseRegistration, CustodyResponsePart};
 use rtdb_types::{
     EntityId, Interval, Result, TableRef, Timestamp,
     rtdb_v1::{Basis, DependentCustodyReceipt, NativeDependentRead, NativeDependentSourceGeneration},

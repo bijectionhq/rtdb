@@ -2,7 +2,8 @@ use crate::CustodyContributors;
 use async_trait::async_trait;
 use rtdb_fold::head::HeadState;
 use rtdb_fold::table_catalog::Admission;
-use rtdb_fold::meta::{CustodyGroupId, CustodyRelease, FoldMeta};
+use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
+use rtdb_fold::meta::{FoldMeta};
 use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease, read_until};
 use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
@@ -24,7 +25,7 @@ pub use mounted::{
 use original::AttachedCustodyCarrierLog;
 
 use rtdb_cell::custody_retirement::{CarrierObservation, release_unavailable};
-pub(crate) use rtdb_fold::meta::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
+use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 
 /// The installed adapter binds the original source to the exact database attachment and verifies
 /// the original writer, response registration and admitted carrier at a current source barrier.

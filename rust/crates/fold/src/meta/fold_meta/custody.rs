@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 
-use super::{Addresses, Cut, FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, custody_release::CustodyRelease, entries};
+use super::{Addresses, Cut, FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, entries};
 
-pub type CustodyGroupId = [u8; 16];
+use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 
 /// The database's custody groups, the newest revocation among them and every placement an occurrence or reservation
 /// has used.

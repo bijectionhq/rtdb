@@ -42,7 +42,7 @@ pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
 pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord, RestoreScopeChange, RestoredCutSeal};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
-pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory};
+pub use custody::{CustodyGroupAt, CustodyInventory};
 pub use custody::Custody;
 pub use lineage::Lineage;
 pub use definitions::Definitions;
@@ -53,7 +53,6 @@ pub use custody_placement::{
     CustodyAddress, CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, CustodyReservation, CustodyTarget, DerivedCustodyReservation,
     PlacedOccurrence, ReservationRequest,
 };
-pub use custody_release::{CustodyCarrierAuthority, CustodyRelease, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use source::{
     EraseRef, PgPosition, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, rebound as source_rebound,
@@ -62,6 +61,7 @@ pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHol
 use scoped_hold::HeldScope;
 pub use store_fence::StoreFence;
 use rtdb_types::applied_cut::{Cut, RestoreMark};
+use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 use crate::store_writer::WriterHistory;
 use rtdb_types::store::writer::{StoreWriterFence, StoreWriterHandoff};
 

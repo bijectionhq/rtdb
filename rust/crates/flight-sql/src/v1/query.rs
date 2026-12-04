@@ -33,7 +33,7 @@ use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_session::QueryFiles;
 #[cfg(test)]
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_fold::meta::CustodyGroupId;
+use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, ClaimEvidence, ClaimFootprint, LabelScope}};
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};

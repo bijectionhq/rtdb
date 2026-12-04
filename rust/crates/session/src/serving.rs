@@ -13,7 +13,7 @@ use crate::{Adapter, Feed, StoreWatch, StoreWatchResult, Workload, Writer};
 use crate::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
-use rtdb_fold::meta::CustodyGroupId;
+use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::history::StoreReadTurn;
 use rtdb_types::{
     Anomaly, MemoryReservation, Result, Timestamp,

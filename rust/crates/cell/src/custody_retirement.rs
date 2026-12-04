@@ -3,7 +3,7 @@ mod epoch_retirement;
 mod original;
 mod survivor_readiness;
 
-use rtdb_fold::meta::CustodyCarrierAuthority;
+use rtdb_types::custody_release::CustodyCarrierAuthority;
 use rtdb_types::{Anomaly, AnomalyCategory};
 
 pub use derivative_retirement::{

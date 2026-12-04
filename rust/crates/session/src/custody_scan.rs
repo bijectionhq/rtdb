@@ -7,7 +7,8 @@ use rtdb_format::protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN,
 use rtdb_format::CUSTODY_GROUP_COLUMN;
 use rtdb_fold::snapshot::Snapshot;
 use rtdb_fold::HeadState;
-use rtdb_fold::meta::{CustodyGroupId, FoldMeta};
+use rtdb_types::custody_release::CustodyGroupId;
+use rtdb_fold::meta::{FoldMeta};
 use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};

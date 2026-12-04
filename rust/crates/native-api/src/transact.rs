@@ -2,7 +2,8 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget};
 use rtdb_tx::transact::{self as tx, Cell, Declaration, Guard, Op, Row, Transact, Version, CustodyPlacement, ValidTime, ValidTimeBound, When, Window};
-use rtdb_fold::meta::{CountRange, GroupedCount, IndexDefinition, CustodyGroupId, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
+use rtdb_types::custody_release::CustodyGroupId;
+use rtdb_fold::meta::{CountRange, GroupedCount, IndexDefinition, CustodyReservation, CustodyTarget, DerivedCustodyReservation, ReservationRequest, RankedIndexDefinition, RankedIndexKind};
 use rtdb_types::{
     EntityId, TableRef, Timestamp, Value,
     rtdb_v1::{Basis, Claim},
