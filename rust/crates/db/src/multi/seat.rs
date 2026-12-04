@@ -178,6 +178,19 @@ fn continues(older: &SegmentRef, predecessor: &Predecessor, verifier: &dyn Ident
         && fence.check_for(older.id, older.genesis.predecessor_end(), &older.genesis.members, verifier).is_ok_and(|(recovered, at, _)| recovered == *end && at == *chain)
 }
 
+/// What [`MultiDatabase::roll`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Roll {
+    /// The writer needs no roll.
+    NotDue,
+    /// It rolled in place off a segment whose end the roll's fence recovered.
+    InPlace(Lsn),
+    /// Its segment may be fenced: it rolled nothing, and seals onward by teardown.
+    Fenced,
+    /// The roll failed after its fence went out: the seat holds no capability.
+    Lost,
+}
+
 /// The head this database opened its writer under.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WriterSeat {
@@ -352,20 +365,29 @@ impl MultiDatabase {
         self.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
     }
 
-    /// The writer's roll in place, when it must roll ([`MultiDatabase::needs_reseal`]): its seat's capability seals the
-    /// head onto a fresh segment and `K_S` ([`SeatWriter::roll`]), handing over the newest checkpoint a root object
+    /// The writer's roll in place, when it must roll ([`MultiDatabase::needs_reseal`]) and its segment is unfenced
+    /// ([`SeatWriter::unfenced`]): the segment's lifetime or record count, or a lost member. Its seat's capability seals
+    /// the head onto a fresh segment and `K_S` ([`SeatWriter::roll`]), handing over the newest checkpoint a root object
     /// carries in the old segment, while the database, its seat and its epoch stay and the appends in flight on the old
-    /// segment return first. Answers the old segment's end the roll recovered, `None` when nothing needed a roll.
-    /// A refusal decided before any fence leaves the writer on its old segment; after any other, the seat holds no
-    /// capability and appends nothing more, and the next wake seals onward.
-    pub async fn roll(&mut self) -> Result<Option<Lsn>> {
+    /// segment return first.
+    /// A fenced reseal never rolls in place: it answers [`Roll::Fenced`], and the writer seals onward by teardown.
+    /// A refusal decided before any fence leaves the writer on its old segment and fails; after any other, the seat holds
+    /// no capability and appends nothing more ([`Roll::Lost`]).
+    pub async fn roll(&mut self) -> Result<Roll> {
         if !self.needs_reseal() {
-            return Ok(None);
+            return Ok(Roll::NotDue);
         }
         let seat = self.db_log.seat().cloned().ok_or_else(super::no_writer)?;
+        if !seat.writer.unfenced(seat.log.reads.as_ref()).await {
+            return Ok(Roll::Fenced);
+        }
         let from = seat.segment().id;
         let checkpoint = super::roots::newest_checkpoint_in(self.store.as_ref(), self.options.database, from).await?;
-        seat.writer.roll(from, checkpoint).await.map(Some).map_err(write_anomaly)
+        match seat.writer.roll(from, checkpoint).await {
+            Ok(end) => Ok(Roll::InPlace(end)),
+            Err(_) if !seat.writer.holds().await => Ok(Roll::Lost),
+            Err(error) => Err(write_anomaly(error)),
+        }
     }
 
     /// Withdraws the writer, as a fence of its segment does, and takes the capability to write the segment out of its

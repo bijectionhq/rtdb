@@ -1,3 +1,4 @@
+use rtdb_db::Roll;
 use rtdb_directory::{Db, now_ms};
 use rtdb_log::log_error;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -49,40 +50,47 @@ impl CellLifecycle {
         Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/wake-contended", format!("{db}'s head kept moving; retry")))
     }
 
-    /// Self-seal (SPEC r4 §3.3, keeper loss; storage's `MultiDatabase::needs_reseal`): when a member fenced this node's
-    /// segment of `db` (a failed fencer's partial fence, an append refused `Fenced`) or was lost, the writer seals onto
-    /// fresh members with itself as writer and keeps serving:
+    /// The writer's roll (SPEC r4 §3.3; storage's `MultiDatabase::needs_reseal`), checked on every writer tick and after
+    /// an append error. Returns whether it rolled.
+    ///
+    /// A writer whose segment is unfenced, due by its lifetime or record count or degraded by a lost member, is still
+    /// the writer: it rolls in place (`seam::Writer::roll`), keeping its seat and every append in flight.
+    ///
+    /// A fenced reseal never rolls in place, since another writer may hold authority. When a member fenced this node's
+    /// segment of `db` (a failed fencer's partial fence, an append refused `Fenced`), or an append's outcome was unknown,
+    /// the writer seals onward by teardown:
     /// 1. withdraw the writer of the old segment, taking its capability to write the segment out of its database
     ///    (`seam::Writer::withdraw`), once every append in flight returned;
     /// 2. `Withdrawn::reseal(store)`: the capability fences its own segment, recovers its end, and CASes
     ///    `Hot{S, me} → Hot{S′, me}`, consuming itself and returning the new segment's;
     /// 3. open a fresh writer on the returned `Won` (`open_writer`), and re-arm what its fold owes.
     ///
-    /// An append whose outcome was unknown (`Unknown(Append)`, a post-send `Fenced` among them) is settled here: the
+    /// An append whose outcome was unknown (`Unknown(Append)`, a post-send `Fenced` among them) is settled there: the
     /// recovered end decides whether it landed, and the client's retry under its key answers from the receipt or
     /// appends it on the new segment, never "not applied".
     ///
-    /// Checked on every writer tick and after an append error. Returns whether it resealed. A failure after step 1
-    /// leaves the head `Hot{me}` with no writer here, which the next request self-seals through a wake, or the `awake`
-    /// timer fails over.
+    /// A failure after step 1, or a roll in place whose fence went out and failed, leaves the head `Hot{me}` with no
+    /// writer here, which the next request self-seals through a wake, or the `awake` timer fails over.
     pub async fn reseal(&self, db: Db) -> Result<bool> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         self.reseal_locked(db).await
     }
 
-    /// [`Self::reseal`], calling `reopening` under the turn once it will reseal a writer it keeps here, and holding what
-    /// that returns until the reseal ends: the agent's reopen of the database's serving attachment.
+    /// [`Self::reseal`], calling `reopening` under the turn once it will seal onward by teardown a writer it keeps here,
+    /// and holding what that returns until the reseal ends: the agent's reopen of the database's serving attachment.
+    /// A roll in place reopens nothing.
     pub async fn reseal_reopening<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
-        let _reopen = self.writer(db)
-            .is_some_and(|writer| decide::reseal(writer.needs_reseal(), writer.withdrawn()) == Reseal::Reseal)
-            .then(reopening);
-        self.reseal_locked(db).await
+        self.resealing(db, reopening).await
     }
 
     pub(super) async fn reseal_locked(&self, db: Db) -> Result<bool> {
+        self.resealing(db, || ()).await
+    }
+
+    async fn resealing<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
         let Some(writer) = self.writer(db) else { return Ok(false) };
         match decide::reseal(writer.needs_reseal(), writer.withdrawn()) {
             Reseal::Keep => return Ok(false),
@@ -92,9 +100,19 @@ impl CellLifecycle {
             }
             Reseal::Reseal => {}
         }
-        // Timer before decision: the reseal's CAS installs a segment of this node.
+        // Timer before decision: a roll's CAS, in place or by teardown, installs a segment of this node.
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
+        match writer.roll().await? {
+            Roll::InPlace(_) => return Ok(true),
+            Roll::NotDue => return Ok(false),
+            Roll::Lost => {
+                self.drop_writer(db).await;
+                return Ok(false);
+            }
+            Roll::Fenced => {}
+        }
+        let _reopen = reopening();
         let withdrawn = writer.withdraw().await;
         self.drop_writer(db).await;
         // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays `Hot{me}`

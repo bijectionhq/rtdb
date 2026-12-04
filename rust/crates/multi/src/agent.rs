@@ -25,7 +25,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
     ChildBirth, ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, Reclamation, ResealRefused,
-    SourceBinding, SourceCursor, SourceFactories, SourceStart, Withdrawn, Won, unknown_source_kind,
+    Roll, SourceBinding, SourceCursor, SourceFactories, SourceStart, Withdrawn, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
@@ -405,26 +405,32 @@ impl Agent {
         }
     }
 
-    /// Self-seals `db` if its writer must (`CellLifecycle::reseal`), logging a failure: the writer tick's and an
-    /// append error's check.
+    /// Rolls `db` if its writer must (`CellLifecycle::reseal`), in place unless its segment may be fenced, logging a
+    /// failure: the writer tick's and an append error's check. A roll covers the segment it left at once, as an open does.
     pub(crate) async fn reseal(&self, db: Db) {
         // A roll is not a move: a session on the database reads on across the reopen of its serving attachment.
         let name = catalog_name(LineageDbId(db.0));
         match self.cell.reseal_reopening(db, || self.node.reopen(&name)).await {
-            Ok(true) => tracing::info!(%db, "The writer resealed onto fresh members"),
+            Ok(true) => {
+                tracing::info!(%db, "The writer rolled onto a fresh segment");
+                let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+                if let Some(serving) = serving {
+                    self.cover_rolled(db, serving).await;
+                }
+            }
             Ok(false) => {}
             Err(error) => tracing::warn!(%db, code = %error.code, "A self-seal failed; the next request or the awake timer seals onward"),
         }
     }
 
-    /// After a writer opens above a fenced segment (a roll, by a reseal or a self-seal through a wake, or a failover or
-    /// a move above another writer's), runs its flush at once (IDEAL §0.1): it cuts a root over that segment if none
-    /// covers it yet, and drops it, so an idle awake database keeps no rolled segment's `K_S` until its next write or
-    /// its park. The writer is installed and serving by then: a failure is logged and counted, never withdraws it, and
+    /// After a writer rolls in place, or opens above a fenced segment (a self-seal, directly or through a wake, or a
+    /// failover or a move above another writer's), runs its flush at once (IDEAL §0.1): it cuts a root over that
+    /// segment if none covers it yet, and drops it, so an idle awake database keeps no rolled segment's `K_S` until its
+    /// next write or its park. The writer is installed and serving by then: a failure is logged and counted, never withdraws it, and
     /// leaves the drop to the next flush, park or roll.
     async fn cover_rolled(&self, db: Db, serving: Arc<MultiServing>) {
         // Under the turn, so a park never fences the segment under this flush; a writer parked or resealed meanwhile
-        // is no longer the one this open installed, and its successor covers on its own.
+        // is no longer the one this open or roll left, and its successor covers on its own.
         let _turn = self.cell.hold_turn(db).await;
         let current = self.holdings.lock().get(&LineageDbId(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if !current { return }
@@ -959,6 +965,10 @@ impl Writer for NodeWriter {
     /// A database busy under its lock reads as not needing it; the next tick looks again.
     fn needs_reseal(&self) -> bool {
         self.serving.database().try_lock().is_ok_and(|database| database.needs_reseal())
+    }
+
+    fn roll(&self) -> Fut<'_, Roll> {
+        Box::pin(async move { self.serving.database().lock().await.roll().await })
     }
 
     /// Storage's adapter handoff fenced and withdrew this writer (`MultiDatabase::handed_off`).

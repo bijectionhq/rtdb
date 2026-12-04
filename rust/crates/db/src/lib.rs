@@ -23,7 +23,7 @@ pub use head::{FormatFloor, InstallRefusal};
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkFrom, ForkPoint, RestorableRange, adopt_child, close_fork_edge};
 pub use multi::parent_roots::{ParentLogs, ParentRoots};
 pub use multi::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, durable_point, newest_checkpoint, newest_cold, newest_root, object_at, put_birth_root, put_unflushed_loss_successor};
-pub use multi::{ColdParked, FreshCut, FreshProbe, ResealRefused, WeakFreshProbe, Withdrawn, Won, checked_head};
+pub use multi::{ColdParked, FreshCut, FreshProbe, ResealRefused, Roll, WeakFreshProbe, Withdrawn, Won, checked_head};
 #[cfg(feature = "test-util")]
 pub use multi::test_support;
 pub use multi::adapter_erase::{EraseKey, EraseReach, EraseRows, EraseSelector, ErasedRows, erase_rows};

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use rtdb_db::{ChildBirth, CredentialRef, SourceCursor, Withdrawn};
+use rtdb_db::{ChildBirth, CredentialRef, Roll, SourceCursor, Withdrawn};
 use rtdb_directory::{Db, Millis};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::named::SurvivingCut;
@@ -149,8 +149,13 @@ pub trait Writer: Send + Sync {
     /// writer's own segment, recover its end, and withdraw. The head still names the fenced segment; the new writer
     /// seals `Hot{itself}` over it and takes the segment as the tail above its root (`Won::failover`).
     fn fence_for_move(&self) -> Fut<'_, Lsn>;
-    /// The writer must self-seal (storage's `MultiDatabase::needs_reseal`): a member fenced its segment, or was lost.
+    /// The writer must roll (storage's `MultiDatabase::needs_reseal`): its segment's lifetime or record count is near,
+    /// a member was lost, or a member fenced it.
     fn needs_reseal(&self) -> bool;
+    /// The roll in place (storage's `MultiDatabase::roll`): when the segment is unfenced, the writer's own capability
+    /// seals the head onto a fresh segment and stays this node's writer. A fenced reseal never rolls in place: it
+    /// answers `Roll::Fenced`, and the lifecycle seals onward by teardown ([`Writer::withdraw`]).
+    fn roll(&self) -> Fut<'_, Roll>;
     /// Storage withdrew this writer without the lifecycle asking: an adapter handoff (storage's
     /// `MultiDatabase::adapter_handoff`) stopped it, and the head names its segment until the successor seals
     /// over it ([`CellLifecycle::seal_handoff`](super::lifecycle::CellLifecycle::seal_handoff)). It appends nothing

@@ -251,7 +251,11 @@ impl MultiDatabase {
     /// a cold re-root's, which no checkpoint names.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ForkOrigin> {
         Box::pin(async move {
-            let rolled = self.roll().await?;
+            let rolled = match self.roll().await? {
+                super::seat::Roll::InPlace(end) => Some(end),
+                super::seat::Roll::NotDue | super::seat::Roll::Fenced => None,
+                super::seat::Roll::Lost => return Err(super::no_writer()),
+            };
             self.refresh().await?;
             self.authority()?;
             let from = match (from, rolled) {

@@ -50,7 +50,7 @@ pub mod backup;
 pub mod restore;
 pub mod roots;
 mod seat;
-pub use seat::{ResealRefused, Withdrawn, Won, checked_head};
+pub use seat::{ResealRefused, Roll, Withdrawn, Won, checked_head};
 pub mod parent_roots;
 mod park;
 pub use park::ColdParked;

@@ -246,7 +246,8 @@ pub enum Reseal {
     /// back from under the successor's seal. Drop it; if the successor never seals, the `awake` timer seals the head
     /// onward.
     Drop,
-    /// A member fenced its segment or was lost: seal onto fresh members with this node as writer.
+    /// Its segment must roll: in place when it is unfenced, else by a teardown onto fresh members with this node as
+    /// writer.
     Reseal,
 }
 

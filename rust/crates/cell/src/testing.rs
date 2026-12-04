@@ -22,7 +22,7 @@ use logkeeper_contract::{
 };
 pub use logkeeper_testkit::LogCall;
 use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
-use rtdb_db::{ChildBirth, Withdrawn};
+use rtdb_db::{ChildBirth, Roll, Withdrawn};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -55,8 +55,8 @@ struct FakeWriter {
     /// The capability the seal returned, until the self-seal withdraws it.
     capability: tokio::sync::Mutex<Option<Box<dyn LogWriter>>>,
     db: Db,
-    version: HeadVersion,
-    segment: SegmentRef,
+    /// The segment the capability writes and the head version naming it, which a roll in place replaces together.
+    seated: Mutex<(SegmentRef, HeadVersion)>,
     owed: Arc<Mutex<Vec<Owed>>>,
     end: Mutex<(Lsn, Digest32)>,
     /// The history window, shared with the storage double (storage keeps it in the database's fold).
@@ -212,10 +212,13 @@ struct Witness {
 }
 
 impl FakeWriter {
+    fn segment(&self) -> SegmentRef { self.seated.lock().0.clone() }
+
     /// Fences the writer's segment and takes the end and chain digest a quorum of its keepers signed.
     async fn fenced(&self) -> Result<(Lsn, Digest32)> {
-        let certificate = self.log.maintenance.fence(&self.segment).await.map_err(write_error)?;
-        match certificate.check(&self.segment, self.log.verifier.as_ref()) {
+        let segment = self.segment();
+        let certificate = self.log.maintenance.fence(&segment).await.map_err(write_error)?;
+        match certificate.check(&segment, self.log.verifier.as_ref()) {
             Ok((end, chain, true)) => Ok((end, chain)),
             _ => Err(Anomaly::fault("rtdb/fence-certificate", "The fence's certificate does not hold a quorum")),
         }
@@ -226,10 +229,11 @@ impl FakeWriter {
     async fn flush(&self) -> Result<Checkpoint> {
         let held = self.capability.lock().await;
         let writer = held.as_ref().ok_or_else(|| log_error(Refusal::Fenced))?;
-        let query = self.log.reads.query(&self.segment).await.map_err(log_error)?;
-        let at = Lsn(query.commit.0.saturating_add(1).max(self.segment.genesis.base.0));
+        let segment = self.segment();
+        let query = self.log.reads.query(&segment).await.map_err(log_error)?;
+        let at = Lsn(query.commit.0.saturating_add(1).max(segment.genesis.base.0));
         let appended = writer.append(at, vec![Record::plain(Bytes::from_static(b"flush"))]).await.map_err(write_error)?;
-        let last_masking = self.log.reads.query(&self.segment).await.map_err(log_error)?.last_masking;
+        let last_masking = self.log.reads.query(&segment).await.map_err(log_error)?.last_masking;
         let root = root_at(appended.end);
         let checkpoint = writer.checkpoint(appended.end, root_digest(&root), last_masking).map_err(log_error)?;
         self.roots.put(FetchedRoot {
@@ -252,7 +256,39 @@ impl Writer for FakeWriter {
         self.capability.try_lock().is_ok_and(|held| held.as_ref().is_some_and(|writer| writer.needs_reseal()))
     }
 
-    fn withdrawn(&self) -> bool { self.withdrawn.lock().contains(&self.segment.id) }
+    /// Rolls in place as storage does: only an unfenced segment, through the capability's own reseal.
+    fn roll(&self) -> Fut<'_, Roll> {
+        Box::pin(async move {
+            let mut held = self.capability.lock().await;
+            let Some(writer) = held.take() else { return Ok(Roll::NotDue) };
+            if !writer.needs_reseal() {
+                *held = Some(writer);
+                return Ok(Roll::NotDue);
+            }
+            let segment = writer.segment().clone();
+            if !self.log.reads.query(&segment).await.is_ok_and(|query| !query.fenced) {
+                *held = Some(writer);
+                return Ok(Roll::Fenced);
+            }
+            match writer.reseal(None).await {
+                Ok(fresh) => {
+                    let fresh_segment = fresh.segment().clone();
+                    *held = Some(fresh);
+                    let head = self.log.head().await.map_err(log_error)?;
+                    let end = Lsn(fresh_segment.genesis.base.0.saturating_sub(1));
+                    *self.seated.lock() = (fresh_segment, head.version);
+                    Ok(Roll::InPlace(end))
+                }
+                Err(failed) => {
+                    let lost = failed.writer.is_none();
+                    *held = failed.writer;
+                    if lost { Ok(Roll::Lost) } else { Err(write_error(failed.error)) }
+                }
+            }
+        })
+    }
+
+    fn withdrawn(&self) -> bool { self.withdrawn.lock().contains(&self.segment().id) }
 
     fn withdraw(&self) -> Fut<'_, Option<Withdrawn>> {
         Box::pin(async move {
@@ -279,7 +315,8 @@ impl Writer for FakeWriter {
         Box::pin(async move {
             let (through, chain) = *self.end.lock();
             let root = root_at(through);
-            self.log.heads.seal(&self.log.db, self.version, Next::Park { root, through, chain, last_masking: Lsn(0) }).await
+            let version = self.seated.lock().1;
+            self.log.heads.seal(&self.log.db, version, Next::Park { root, through, chain, last_masking: Lsn(0) }).await
                 .map(Sealed::into_head).map_err(write_error)
         })
     }
@@ -401,7 +438,7 @@ impl FakeStorage {
     fn writer(&self, db: Db, log: DatabaseLog, won: &Versioned<Head>, capability: Box<dyn LogWriter>) -> Arc<dyn Writer> {
         let segment = won.value.segment().expect("opened on a head that is not Hot");
         Arc::new(FakeWriter {
-            log, capability: tokio::sync::Mutex::new(Some(capability)), db, version: won.version, segment, owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
+            log, capability: tokio::sync::Mutex::new(Some(capability)), db, seated: Mutex::new((segment, won.version)), owed: Arc::clone(&self.owed), end: Mutex::new((Lsn(0), EMPTY_CHAIN)),
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims), closure_pages: Arc::clone(&self.closure_pages),

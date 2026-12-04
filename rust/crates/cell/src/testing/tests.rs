@@ -1299,9 +1299,9 @@ async fn a_writer_that_sees_fenced_reseals_and_keeps_serving() {
 }
 
 /// IDEAL §0.1's roll: once its segment is within `ROLL_LEAD` of `D_SEG` by the keepers' clocks (`roll_due`), the writer
-/// self-seals onto a fresh segment, a fresh `K_S` and fresh members, from the writer tick's `reseal`, and keeps
-/// serving. Logkeeper never rolls on its own: it only turns `needs_reseal`. The roll drops nothing, so the old
-/// segment's key stays.
+/// rolls in place onto a fresh segment, a fresh `K_S` and fresh members, from the writer tick's `reseal`, and keeps
+/// serving as the same writer. Logkeeper never rolls on its own: it only turns `needs_reseal`. The roll drops nothing,
+/// so the old segment's key stays.
 #[tokio::test]
 async fn a_writer_whose_segment_nears_d_seg_rolls_onto_a_fresh_segment() {
     let registers = registers();
@@ -1319,8 +1319,11 @@ async fn a_writer_whose_segment_nears_d_seg_rolls_onto_a_fresh_segment() {
     shared.set_time(rolls_at - 1);
     assert!(!x.lifecycle.reseal(db).await.expect("not yet"), "a segment short of the roll lead does not roll");
     shared.set_time(rolls_at);
-    assert!(x.lifecycle.writer(db).expect("writer").needs_reseal(), "within the roll lead of D_SEG: the writer must roll");
+    let writer = x.lifecycle.writer(db).expect("writer");
+    assert!(writer.needs_reseal(), "within the roll lead of D_SEG: the writer must roll");
     assert!(x.lifecycle.reseal(db).await.expect("roll"));
+    assert!(Arc::ptr_eq(&writer, &x.lifecycle.writer(db).expect("still writing")), "the roll kept the writer: no teardown");
+    assert_eq!(x.lifecycle.version(db), Some(before.version), "no wake installed another writer");
     let after = head(&x.log, db).await;
     let new = after.value.segment().expect("still awake");
     assert!(matches!(after.value, Head::Hot { writer, .. } if writer == key(1)), "x is still the writer");

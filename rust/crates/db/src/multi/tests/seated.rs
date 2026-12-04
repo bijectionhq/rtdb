@@ -679,6 +679,42 @@ async fn a_writer_whose_member_is_lost_reseals_onto_fresh_members_with_every_wri
 }
 
 #[tokio::test]
+async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_every_write() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before the roll")).await.unwrap();
+    let degraded = segment(&handle).await;
+    let seat = Arc::clone(&writer.db_log.seat().unwrap().writer);
+    log.lose_member(degraded.id);
+    assert!(writer.needs_reseal());
+
+    assert!(matches!(writer.roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
+    assert!(Arc::ptr_eq(&seat, &writer.db_log.seat().unwrap().writer), "the same seat writes on");
+    assert_ne!(segment(&handle).await.id, degraded.id, "onto a fresh segment");
+    assert_eq!(writer.db_log.seat().unwrap().stand().tail.last(), Some(&degraded), "the degraded segment joins the tail");
+    assert!(!writer.needs_reseal());
+    writer.transact(&put(2, 2, "after the roll")).await.unwrap();
+    assert_eq!(super::visible_docs(&writer).await, 2);
+}
+
+#[tokio::test]
+async fn a_fenced_writer_never_rolls_in_place() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "before the fence")).await.unwrap();
+    let fenced = segment(&handle).await;
+    handle.maintenance.fence(&fenced).await.expect("a fence of the writer's segment");
+    assert!(writer.needs_reseal());
+
+    assert_eq!(writer.roll().await.unwrap(), crate::multi::Roll::Fenced, "it seals onward by teardown");
+    assert_eq!(segment(&handle).await.id, fenced.id, "the head is unchanged");
+}
+
+#[tokio::test]
 async fn a_flush_over_a_resealed_segment_drops_it_under_its_root_fetched_from_the_store_and_forgets_it() {
     let cell = Cell::new();
     let log = Mem::new();
