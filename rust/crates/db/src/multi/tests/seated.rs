@@ -1349,6 +1349,76 @@ async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_ver
     assert_eq!(turn.basis(), held, "the hold reads its version from the root");
 }
 
+/// A watch turn nobody drains retains its change history only until its hold expires: the covered segment drops then,
+/// and the watch is refused.
+#[tokio::test]
+async fn an_undrained_watch_retains_its_segment_only_until_its_hold_expires() {
+    use crate::multi::{StoreVersionHoldReply, StoreVersionHoldRequest, store_hold::StoreReadPoint};
+    use rtdb_format::db_log::StoreWatchReceiver;
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    log.set_time(1_000_000);
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let watched = first.transact(&put(1, 1, "watched")).await.unwrap().basis;
+    let expires_at = 1_000_000 + 600_000_000;
+    let reply = first.store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+        basis: watched, expires_at: Timestamp(expires_at), change_history: true,
+    }).await.unwrap();
+    let StoreVersionHoldReply::Held(hold) = reply else { panic!("the watch hold is taken: {reply:?}") };
+    let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
+    let _undrained = first.enter_held_store_turn(StoreReadPoint::Watch(watched), [7; 32], hold.key, [5; 16], receiver)
+        .await.ok().expect("the watch turn opens");
+    let s1 = segment(&handle).await;
+    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
+    second.transact(&put(2, 2, "on S2")).await.unwrap();
+    second.flush().await.unwrap();
+    assert!(log.holds_key(s1.id), "the watch retains S1 before its hold expires");
+
+    log.set_time(expires_at);
+    second.transact(&put(3, 3, "on S2")).await.unwrap();
+    second.flush().await.unwrap();
+    assert!(!log.holds_key(s1.id), "the undrained watch keeps no segment past its hold's expiry");
+    let refused = second.enter_held_store_turn(StoreReadPoint::Watch(watched), [7; 32], hold.key, [6; 16], receiver).await;
+    assert_eq!(refused.err().map(|refused| refused.code), Some("rtdb/cursor-expired".into()));
+}
+
+/// An open erase's `erase_by − L_KEY` ends a watch's change-history retention before the watch's own expiry: the
+/// covered segment drops, and the watch is refused as lapsed.
+#[tokio::test]
+async fn an_open_erases_deadline_ends_a_watchs_retention_drops_its_segment_and_refuses_the_watch() {
+    use crate::multi::{StoreVersionHoldReply, StoreVersionHoldRequest, store_hold::StoreReadPoint};
+    use rtdb_format::db_log::StoreWatchReceiver;
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    log.set_time(1_000_000);
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    first.transact(&put(1, 1, "erased")).await.unwrap();
+    first.transact(&request(2, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
+    let erase_by = first.state().transactions.head().meta.earliest_erase_by(u64::MAX).expect("the erase is open").0;
+    let deadline = erase_by - i64::try_from(rtdb_storage::sealing::keyrings::L_KEY.as_micros()).unwrap();
+    log.set_time(deadline - 600_000_000);
+    let watched = first.transact(&put(3, 3, "watched")).await.unwrap().basis;
+    let reply = first.store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+        basis: watched, expires_at: Timestamp(deadline + 600_000_000), change_history: true,
+    }).await.unwrap();
+    let StoreVersionHoldReply::Held(hold) = reply else { panic!("the watch hold is taken: {reply:?}") };
+    let s1 = segment(&handle).await;
+    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
+    second.transact(&put(4, 4, "on S2")).await.unwrap();
+    second.flush().await.unwrap();
+    assert!(log.holds_key(s1.id), "the watch retains S1 while the erase has time");
+
+    log.set_time(deadline);
+    second.transact(&put(5, 5, "on S2")).await.unwrap();
+    second.flush().await.unwrap();
+    assert!(!log.holds_key(s1.id), "at erase_by - L_KEY the watch's retention ends and S1 drops");
+    let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
+    let refused = second.enter_held_store_turn(StoreReadPoint::Watch(watched), [7; 32], hold.key, [5; 16], receiver).await;
+    assert_eq!(refused.err().map(|refused| refused.code), Some("rtdb.store/watch-lapsed".into()));
+}
+
 #[tokio::test]
 async fn a_cut_its_writer_left_below_a_rolled_segments_end_publishes_from_its_seal_after_failover() {
     let cell = Cell::new();
