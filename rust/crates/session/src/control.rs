@@ -241,8 +241,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             let parameters = ControlArguments::from_arrow(page, arguments.execution_types(), memory)?;
             Box::pin(self.execute_control_arrow_with(statement, Some(&parameters), cancellation, options)).await
         } else {
-            let parameters = arguments.and_then(|arguments| arguments.rows().next()).transpose()?;
-            Box::pin(self.execute_control_with(statement, parameters.as_deref().unwrap_or_default(), cancellation, options)).await
+            Box::pin(self.execute_control_with(statement, &[], cancellation, options)).await
         }
     }
 
