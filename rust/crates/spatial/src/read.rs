@@ -676,9 +676,8 @@ pub async fn gather_document(
 ) -> Result<Page> {
     let projection = Projection::SelectedDocuments(columns);
     let iid = id.iid_in(&context.catalog.database(context.catalog.default_database())?.iids(&relation.table(owner))?);
-    let scan = rtdb_query::open_owned_spatial_scan(
-        Arc::clone(&context), owner, relation, None, &[], valid_at, [iid].into(), projection, false,
-    ).await?;
+    let read = rtdb_query::OwnedSpatialRead { owner, relation, geometry: None, partition: &[], valid_at, projection, include_iid: false };
+    let scan = rtdb_query::open_owned_spatial_scan(Arc::clone(&context), read, [iid].into()).await?;
     let missing = || Anomaly::fault("rtdb.spatial/gather", "The held spatial document changed identity or revision");
     let rtdb_query::OwnedSpatialScan { mut cursor, document_columns } = scan.ok_or_else(missing)?;
     let mut selected = None;
@@ -920,18 +919,8 @@ pub(super) async fn visit_matches(
         .then_some(definition.geometry.as_str());
     let partition = &definition.partition[..request.partition.len()];
     let iids = candidates.finish()?;
-    let cursor = rtdb_query::open_owned_spatial_refinement(
-        Arc::clone(&context),
-        owner,
-        relation,
-        geometry,
-        partition,
-        request.valid_at,
-        iids,
-        projection,
-        include_iid,
-    )
-    .await?;
+    let read = rtdb_query::OwnedSpatialRead { owner, relation, geometry, partition, valid_at: request.valid_at, projection, include_iid };
+    let cursor = rtdb_query::open_owned_spatial_refinement(Arc::clone(&context), read, iids).await?;
     let partition_start = 1 + usize::from(geometry.is_some());
     let refined_geometry = geometry.is_some();
     let mut partition = definition.partition;

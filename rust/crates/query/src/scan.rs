@@ -4384,7 +4384,7 @@ mod tests {
 
     #[tokio::test]
     async fn owned_spatial_refinement_scans_only_retained_iids_and_preserves_empty_projection() -> Result<()> {
-        use crate::{CandidateIids, OwnedSpatialProjection, open_owned_spatial_refinement};
+        use crate::{CandidateIids, OwnedSpatialProjection, OwnedSpatialRead, open_owned_spatial_refinement};
         use rtdb_types::OwnedRelation;
 
         let state = PartitionState::empty(TrieConfig::default(), rtdb_types::LineageKeys::for_tests())?;
@@ -4418,9 +4418,9 @@ mod tests {
         let context = QueryContext::new(catalog, Arc::clone(&memory), key.system_time, "UTC",
             QueryOptions::default(), &CancellationToken::new())?;
         let projection = OwnedSpatialProjection::SelectedDocuments(&["location"]);
-        let open = |iids, projection| open_owned_spatial_refinement(
-            Arc::clone(&context), "alice", &relation, None, &[], key.system_time, iids, projection, true,
-        );
+        let open = |iids, projection| open_owned_spatial_refinement(Arc::clone(&context), OwnedSpatialRead {
+            owner: "alice", relation: &relation, geometry: None, partition: &[], valid_at: key.system_time, projection, include_iid: true,
+        }, iids);
         let empty = CandidateIids::from_sorted(&[], &memory)?;
         assert!(open(empty.clone(), OwnedSpatialProjection::Identities).await?.is_none());
         let empty = open(empty, projection).await?.unwrap();

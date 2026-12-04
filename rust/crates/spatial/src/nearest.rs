@@ -8,7 +8,7 @@ use arrow_schema::{DataType, Field, Schema};
 use rtdb_columnar::{
     EntityIdRef, IidView, MemoryBudget, MemoryReservation, OwnedBatch, read_owned_entity_id, retain_buffer,
 };
-use rtdb_query::{OwnedSpatialScan, QueryContext, open_owned_spatial_scan};
+use rtdb_query::{OwnedSpatialRead, OwnedSpatialScan, QueryContext, open_owned_spatial_scan};
 use rtdb_types::{Anomaly, Iid, OwnedRelation, Result, Timestamp};
 use rtdb_types::AnomalyKind;
 
@@ -111,18 +111,16 @@ impl PreparedNearest {
         let iids = (start..end)
             .map(|rank| stored_iids.get(row_at(rank)))
             .collect::<Result<_>>()?;
-        let cursor = open_owned_spatial_scan(
-            Arc::clone(&context),
+        let read = OwnedSpatialRead {
             owner,
-            &self.relation,
-            None,
-            &[],
-            self.valid_at,
-            iids,
+            relation: &self.relation,
+            geometry: None,
+            partition: &[],
+            valid_at: self.valid_at,
             projection,
-            false,
-        )
-        .await?;
+            include_iid: false,
+        };
+        let cursor = open_owned_spatial_scan(Arc::clone(&context), read, iids).await?;
         let mut selected = (start..end).map(|_| None).collect::<Vec<_>>();
         let mut layout = None;
         if let Some(OwnedSpatialScan {
@@ -228,9 +226,8 @@ pub(super) async fn gather_range(
     let geometry = (full || probe.is_some() && document_columns.refined_geometry)
         .then_some(document_columns.geometry.as_str());
     let partition = if full || probe.is_some() { document_columns.partition.as_slice() } else { &[] };
-    let cursor = open_owned_spatial_scan(
-        Arc::clone(&context), owner, relation, geometry, partition, valid_at, iids, projection, false,
-    ).await?;
+    let read = OwnedSpatialRead { owner, relation, geometry, partition, valid_at, projection, include_iid: false };
+    let cursor = open_owned_spatial_scan(Arc::clone(&context), read, iids).await?;
     let mut selected = (0..selection.len()).map(|_| None).collect::<Vec<_>>();
     let mut layout = None;
     if let Some(OwnedSpatialScan { mut cursor, document_columns }) = cursor {

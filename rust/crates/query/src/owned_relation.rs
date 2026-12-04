@@ -1303,31 +1303,30 @@ enum SpatialScanIids {
     Refine(CandidateIids),
 }
 
+/// What a spatial scan of `owner`'s rows of `relation` at `valid_at` reads: the geometry and partition columns, the projected documents, and the `_iid` where `include_iid` asks for it.
+#[derive(Clone, Copy)]
+pub struct OwnedSpatialRead<'a> {
+    pub owner: &'a str,
+    pub relation: &'a OwnedRelation,
+    pub geometry: Option<&'a str>,
+    pub partition: &'a [String],
+    pub valid_at: Timestamp,
+    pub projection: OwnedSpatialProjection<'a>,
+    pub include_iid: bool,
+}
+
 /// Scans resolved rows of a held owned relation for spatial document gather.
-pub async fn open_owned_spatial_scan(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation,
-    geometry: Option<&str>, partition: &[String], valid_at: Timestamp,
-    iids: BTreeSet<Iid>, projection: OwnedSpatialProjection<'_>, include_iid: bool,
-) -> Result<Option<OwnedSpatialScan>> {
-    open_spatial_scan(context, owner, relation, geometry, partition, valid_at,
-        SpatialScanIids::Gather(iids), projection, include_iid).await
+pub async fn open_owned_spatial_scan(context: Arc<QueryContext>, read: OwnedSpatialRead<'_>, iids: BTreeSet<Iid>) -> Result<Option<OwnedSpatialScan>> {
+    open_spatial_scan(context, read, SpatialScanIids::Gather(iids)).await
 }
 
 /// Refines a retained physical IID selection against the held owned relation.
-pub async fn open_owned_spatial_refinement(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation,
-    geometry: Option<&str>, partition: &[String], valid_at: Timestamp,
-    iids: CandidateIids, projection: OwnedSpatialProjection<'_>, include_iid: bool,
-) -> Result<Option<OwnedSpatialScan>> {
-    open_spatial_scan(context, owner, relation, geometry, partition, valid_at,
-        SpatialScanIids::Refine(iids), projection, include_iid).await
+pub async fn open_owned_spatial_refinement(context: Arc<QueryContext>, read: OwnedSpatialRead<'_>, iids: CandidateIids) -> Result<Option<OwnedSpatialScan>> {
+    open_spatial_scan(context, read, SpatialScanIids::Refine(iids)).await
 }
 
-async fn open_spatial_scan(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation,
-    geometry: Option<&str>, partition: &[String], valid_at: Timestamp,
-    iids: SpatialScanIids, projection: OwnedSpatialProjection<'_>, include_iid: bool,
-) -> Result<Option<OwnedSpatialScan>> {
+async fn open_spatial_scan(context: Arc<QueryContext>, read: OwnedSpatialRead<'_>, iids: SpatialScanIids) -> Result<Option<OwnedSpatialScan>> {
+    let OwnedSpatialRead { owner, relation, geometry, partition, valid_at, projection, include_iid } = read;
     if owner.is_empty() || relation.world().is_some() || relation.is_world_catalog() {
         return Err(address_unavailable());
     }
