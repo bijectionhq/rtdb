@@ -1597,3 +1597,26 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
     assert_eq!(visible_docs(&cell.reader(DATABASE).await).await, 2, "the parent keeps its version above the child's cap");
     assert_eq!(visible_docs(&cell.reader(CHILD).await).await, 1, "the child reads only its row below the cap");
 }
+
+#[tokio::test]
+async fn an_adapter_erase_of_one_key_leaves_every_other_key_of_its_table_readable() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let strings = ["erased", "kept", "erasedx", "erase"].map(|id| EntityId::String(id.into()));
+    writer.transact(&put_ids(1, &strings)).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    cell.at(1_000);
+    for (retry, key) in [(3, &b"erased"[..]), (4, b"kept"), (5, b"erasedx"), (6, b"erase")] {
+        put_adapter_key(&mut writer, retry, key).await;
+    }
+    assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (4, 4));
+
+    let erased = writer.erase_rows(keys_erase(9, vec![crate::EraseKey::Bytes(b"erased".to_vec())])).await.unwrap();
+    assert_eq!((erased.resolved, erased.unmatched.len()), (2, 0), "{erased:?}");
+    assert_eq!((visible_docs(&writer).await, visible_adapter_rows(&writer).await), (3, 3),
+        "only the String and Binary rows the erased bytes spell are erased");
+    writer.retained_root(None).await.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!((visible_docs(&reader).await, visible_adapter_rows(&reader).await), (3, 3), "and so they read once published");
+}
