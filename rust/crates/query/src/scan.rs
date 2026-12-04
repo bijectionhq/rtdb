@@ -792,7 +792,7 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
             {
                 let scan = &point_scan;
                 let bounds = match &self.source {
-                    Some(source) => source.read.bounds,
+                    Some(source) => source.bounds(),
                     None => bounds(scan, snapshot, &self.execution).await?,
                 };
                 if bounds.valid_time.is_point() && bounds.system_time.is_point() {
@@ -846,7 +846,7 @@ impl rtdb_query_columnar::BatchCursor for OrderedPayload {
                 }
                 batches.push(batch);
             }
-            if let Some(source) = source { source.candidate_iids = None; }
+            if let Some(source) = source { source.clear_candidates(); }
             let mut order = Vec::with_capacity(ids.len().min(self.remaining));
             for iid in ids.iter() {
                 match self.found.remove(&iid) {

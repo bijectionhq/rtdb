@@ -442,6 +442,12 @@ impl<W: PartitionWork> PartitionScan<W> {
             && !self.read.execution.admits_range_event_positions(&self.read.scan.table.name)
     }
 
+    pub fn bounds(&self) -> TemporalBounds { self.read.bounds }
+
+    pub fn clear_candidates(&mut self) {
+        self.candidate_iids = None;
+    }
+
     pub fn reset_candidates(&mut self, candidates: CandidateIids) {
         debug_assert!(self.loaded.is_empty() && self.output.is_empty());
         self.candidate_iids = Some(candidates);
