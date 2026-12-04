@@ -2,6 +2,7 @@
 
 The owner ordered the full end-to-end implementation first, with build, test and proof deferred to one final pass (2026-12-04).
 Each commit that lands behaviour with unrun tests or proofs appends a line here, naming the commit and what the final pass must run.
+Until then nothing is built: no `cargo check`, build, test or clippy, and no proof runs; the only per-commit gate is `dev/lint-vocabulary.sh`.
 The final pass works through this list at one RTDB and Logkeeper SHA pair and deletes the file when it is empty.
 
 ## Standing items
