@@ -1,35 +1,55 @@
 use std::fs::{File, OpenOptions};
-use std::{io, path::Path};
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 
 use async_trait::async_trait;
 use rtdb_index_artefact::{ArtefactStager, StagingDirectory, StagingFile};
 
 pub struct LocalArtefactStager;
 
-impl StagingDirectory for tempfile::TempDir {
-    fn path(&self) -> &Path { self.path() }
+struct LocalStagingDirectory(tempfile::TempDir);
+
+impl StagingDirectory for LocalStagingDirectory {
+    fn path(&self) -> &Path { self.0.path() }
 }
 
-impl StagingFile for File {
-    fn length(&self) -> io::Result<u64> { Ok(self.metadata()?.len()) }
+struct LocalStagingFile(File);
+
+impl Read for LocalStagingFile {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> { self.0.read(buffer) }
+}
+
+impl Write for LocalStagingFile {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> { self.0.write(buffer) }
+    fn flush(&mut self) -> io::Result<()> { self.0.flush() }
+}
+
+impl Seek for LocalStagingFile {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> { self.0.seek(position) }
+}
+
+impl StagingFile for LocalStagingFile {
+    fn length(&self) -> io::Result<u64> { Ok(self.0.metadata()?.len()) }
 }
 
 #[async_trait]
 impl ArtefactStager for LocalArtefactStager {
     fn directory(&self, prefix: &str) -> io::Result<Box<dyn StagingDirectory>> {
-        Ok(Box::new(tempfile::Builder::new().prefix(prefix).tempdir()?))
+        let directory = tempfile::Builder::new().prefix(prefix).tempdir()?;
+        Ok(Box::new(LocalStagingDirectory(directory)))
     }
 
     fn create(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
-        Ok(Box::new(OpenOptions::new().read(true).write(true).create_new(true).open(path)?))
+        let file = OpenOptions::new().read(true).write(true).create_new(true).open(path)?;
+        Ok(Box::new(LocalStagingFile(file)))
     }
 
     fn replace(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
-        Ok(Box::new(File::create(path)?))
+        Ok(Box::new(LocalStagingFile(File::create(path)?)))
     }
 
     fn open(&self, path: &Path) -> io::Result<Box<dyn StagingFile>> {
-        Ok(Box::new(File::open(path)?))
+        Ok(Box::new(LocalStagingFile(File::open(path)?)))
     }
 
     fn allocation_id(&self) -> [u8; 16] {
@@ -44,7 +64,6 @@ impl ArtefactStager for LocalArtefactStager {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
 
     #[tokio::test]
     async fn staging_keeps_its_file_until_the_work_directory_is_dropped() {
