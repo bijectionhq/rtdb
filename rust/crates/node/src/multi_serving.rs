@@ -28,7 +28,8 @@ use rtdb_session::serving::{AttachmentHealth, Custody, Health, Lifecycle, Servin
 use rtdb_writer::{StoreReadTurn, TimedStoreAppend, TimedStoreReceipt};
 use rtdb_session::{Adapter, AdapterLifecycle, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
-use crate::{Database, DatabaseCatalog};
+use rtdb_cell::LocalCatalog;
+use crate::Database;
 
 use rtdb_writer::{IngestActivity, run_source_ingest};
 use rtdb_session::FreshViewCoalescer;
@@ -36,7 +37,7 @@ use rtdb_writer::WriterWorkGate;
 
 pub(crate) struct MultiSqlDelivery {
     pub(crate) clock: &'static dyn rtdb_types::HostClock,
-    pub(crate) catalog: Arc<DatabaseCatalog>,
+    pub(crate) catalog: Arc<LocalCatalog<Database>>,
     pub(crate) name: String,
     pub(crate) attachment: Weak<Database>,
     /// The placement the producing attachment continued.

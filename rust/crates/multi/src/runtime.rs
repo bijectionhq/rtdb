@@ -40,7 +40,9 @@ impl ServerHandle {
     pub async fn mount_original_custody_provider(
         &self, database: &str, installation: rtdb_node::serving::custody_release::CustodyProviderInstallation,
     ) -> Result<rtdb_node::serving::custody_release::CustodyProviderMount> {
-        self.node.catalog().mount_original_custody_provider(database, installation, self.node.clock().as_ref(), &self.cancellation).await
+        rtdb_node::serving::custody_release::CustodyProviderMount::install(
+            self.node.catalog(), database, installation, self.node.clock().as_ref(), &self.cancellation,
+        ).await
     }
 
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }

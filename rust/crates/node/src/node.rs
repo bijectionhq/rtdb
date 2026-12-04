@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_cell::{LocalCatalogCommand, LocalCatalogDriver};
+use rtdb_cell::{LocalCatalog, LocalCatalogCommand, LocalCatalogDriver, Reopen};
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_plan::CatalogUsers;
@@ -21,7 +21,7 @@ use rtdb_session::{CatalogReadCut, PlacedSession, REOPEN_WAIT, LogQueryCapture, 
 
 use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
-use crate::{Database, DatabaseCatalog, NodeOptions, database::{DatabaseFactory, PlacedServingAttachment}};
+use crate::{Database, NodeOptions, database::{DatabaseFactory, PlacedServingAttachment}};
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 
 
@@ -137,7 +137,7 @@ impl NodeRun {
 #[derive(Clone)]
 pub struct Node {
     runtime_clock: &'static dyn rtdb_types::HostClock,
-    catalog: Arc<DatabaseCatalog>,
+    catalog: Arc<LocalCatalog<Database>>,
     factory: Arc<DatabaseFactory>,
     commands: mpsc::Sender<LocalCatalogCommand<Database, PlacedServingAttachment>>,
     run: Arc<NodeRun>,
@@ -182,7 +182,7 @@ impl Node {
         crate::date_platform::install(services.runtime_clock);
         rtdb_session::install_expression_effects();
         crate::arrow_flow::install(services.runtime_clock);
-        let catalog = DatabaseCatalog::new();
+        let catalog = Arc::new(LocalCatalog::new());
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(rtdb_session::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
         services.scan_accelerators.insert(0, Arc::new(rtdb_ordered_index::OrderedIndexAccelerator));
@@ -191,7 +191,7 @@ impl Node {
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
             accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), options });
-        let (commands, catalog_driver) = LocalCatalogDriver::channel(Arc::clone(&catalog.local), factory.options.command_capacity);
+        let (commands, catalog_driver) = LocalCatalogDriver::channel(Arc::clone(&catalog), factory.options.command_capacity);
         let placement_slots = Arc::new(Semaphore::new(MAXIMUM_PLACED_OPENS));
         let shared_plans = Arc::new(rtdb_query::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
@@ -200,7 +200,7 @@ impl Node {
         let node = Self { runtime_clock: services.runtime_clock, catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots, shared_plans };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
-    pub fn catalog(&self) -> &Arc<DatabaseCatalog> { &self.catalog }
+    pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { &self.catalog }
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.factory.memory }
     /// The budget a query or a result stream reserves from, as the node's query options shape it.
     pub fn query_memory(&self) -> Arc<MemoryBudget> { Arc::clone(&self.factory.query_memory) }
@@ -480,10 +480,7 @@ impl Node {
     /// continues the current one's placement, and a command that finds no attachment, or whose attachment the reopen
     /// is tearing down, waits up to [`REOPEN_WAIT`] for the replacement rather than being told the node no longer
     /// holds the database.
-    pub fn reopen(&self, name: &str) -> Reopen {
-        let reopening = self.catalog.begin_reopen(name).then(|| name.to_owned());
-        Reopen { catalog: Arc::clone(&self.catalog), name: reopening }
-    }
+    pub fn reopen(&self, name: &str) -> Reopen<Database> { self.catalog.reopen(name) }
 
     /// Waits up to [`REOPEN_WAIT`] for a reopen of `name` ([`Node::reopen`]) to attach the replacement: a connection
     /// that arrives while the reopen has no attachment at the name opens on the replacement.
@@ -747,18 +744,6 @@ impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite<Dat
 
 
 
-
-/// A reopen of a placed database ([`Node::reopen`]), ended when dropped.
-pub struct Reopen {
-    catalog: Arc<DatabaseCatalog>,
-    name: Option<String>,
-}
-
-impl Drop for Reopen {
-    fn drop(&mut self) {
-        if let Some(name) = &self.name { self.catalog.end_reopen(name); }
-    }
-}
 
 fn lost_placement(database: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())

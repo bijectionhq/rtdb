@@ -4,21 +4,22 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::SharedPlans;
 use rtdb_types::{Anomaly, Result};
-use crate::{DatabaseCatalog, database::DatabaseFactory};
+use rtdb_cell::LocalCatalog;
+use crate::{Database, database::DatabaseFactory};
 
 /// Transactions refused `rtdb/serialization-failure` at commit after their client read inside them; Prometheus shows it
 /// as `rtdb_sql_interactive_conflict_total`.
 pub(crate) const INTERACTIVE_CONFLICTS: &str = "rtdb.sql.interactive.conflict";
 
 pub(crate) struct NodeMetrics {
-    catalog: Weak<DatabaseCatalog>,
+    catalog: Weak<LocalCatalog<Database>>,
     factory: Weak<DatabaseFactory>,
     shared_plans: Weak<SharedPlans>,
     memory: Arc<MemoryBudget>,
     _reservation: Arc<MemoryReservation>,
 }
 impl NodeMetrics {
-    pub fn new(catalog: Weak<DatabaseCatalog>, factory: Weak<DatabaseFactory>, shared_plans: Weak<SharedPlans>, memory: Arc<MemoryBudget>) -> Result<Self> {
+    pub fn new(catalog: Weak<LocalCatalog<Database>>, factory: Weak<DatabaseFactory>, shared_plans: Weak<SharedPlans>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let reservation = memory.reserve(512)?;
         Ok(Self { catalog, factory, shared_plans, memory, _reservation: reservation })
     }

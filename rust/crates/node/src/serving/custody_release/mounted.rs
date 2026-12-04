@@ -23,9 +23,8 @@ use rtdb_erasure::custody_retirement::{
     PredecessorClosingStore, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
     confirms_mounted_epoch_terminal, confirms_survivor_readiness, custody_frame_commitment, same_original_installation,
 };
-use crate::{
-    Database, DatabaseCatalog,
-};
+use rtdb_cell::LocalCatalog;
+use crate::Database;
 
 mod inherited;
 
@@ -87,20 +86,20 @@ impl Drop for CustodyProviderMount {
 }
 
 pub struct CustodyResponseOwner {
-    catalog: Arc<DatabaseCatalog>,
+    catalog: Arc<LocalCatalog<Database>>,
     database: Arc<Database>,
     provider: Arc<InstalledProvider>,
 }
 
-impl DatabaseCatalog {
-    pub async fn mount_original_custody_provider(
-        self: &Arc<Self>,
+impl CustodyProviderMount {
+    pub async fn install(
+        catalog: &Arc<LocalCatalog<Database>>,
         database: &str,
         installation: CustodyProviderInstallation,
         clock: &dyn Clock,
         cancellation: &CancellationToken,
     ) -> Result<CustodyProviderMount> {
-        let attachment = self.database(database)?;
+        let attachment = catalog.database(database)?;
         let lifetime = attachment.custody_provider_lifetime();
         let db_log = attachment.original_custody_carrier_log(
             installation.authority,
@@ -122,7 +121,7 @@ impl DatabaseCatalog {
             })
             .await
             .ok_or_else(release_unavailable)??;
-        self.with_current_attachment(&attachment, || {
+        catalog.with_current_attachment(&attachment, || {
             let mut state = attachment.custody_provider.0.lock();
             if state.is_some() || lifetime.is_cancelled() || cancellation.is_cancelled() {
                 return Err(release_unavailable());
@@ -139,20 +138,19 @@ impl DatabaseCatalog {
             })
         })
     }
+}
 
-    pub fn original_custody_response_owner(
-        self: &Arc<Self>,
-        database: &str,
-    ) -> Result<CustodyResponseOwner> {
-        let attachment = self.database(database)?;
-        self.with_current_attachment(&attachment, || {
+impl CustodyResponseOwner {
+    pub fn acquire(catalog: &Arc<LocalCatalog<Database>>, database: &str) -> Result<Self> {
+        let attachment = catalog.database(database)?;
+        catalog.with_current_attachment(&attachment, || {
             let state = attachment.custody_provider.0.lock();
             let provider = state
                 .as_ref()
                 .filter(|provider| !provider.lifetime.is_cancelled())
                 .ok_or_else(release_unavailable)?;
             Ok(CustodyResponseOwner {
-                catalog: Arc::clone(self),
+                catalog: Arc::clone(catalog),
                 database: Arc::clone(&attachment),
                 provider: Arc::clone(provider),
             })

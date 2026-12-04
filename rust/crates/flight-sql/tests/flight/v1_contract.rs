@@ -3012,7 +3012,7 @@ impl rtdb_erasure::custody_retirement::OriginalCarrierObservations for CustodyMo
 #[tokio::test]
 async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     use rtdb_fold::meta::CustodyCarrierAuthority;
-    use rtdb_node::serving::custody_release::CustodyProviderInstallation;
+    use rtdb_node::serving::custody_release::{CustodyProviderInstallation, CustodyResponseOwner};
     use rtdb_erasure::custody_retirement::{OriginalReceipt, OriginalWriterPoint, original_writer_commitment};
     use rtdb_types::rtdb_v1::Basis;
 
@@ -3038,7 +3038,7 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     let mut client = Client::connect(&trusted.server, Some("xtdb:secret")).await;
     let denied = get::<_, v1::QueryTrailer>(&mut client, evidence_query.clone()).await.unwrap_err();
     assert_eq!(denied.code(), tonic::Code::PermissionDenied);
-    assert!(trusted.node.catalog().original_custody_response_owner("xtdb").is_err());
+    assert!(CustodyResponseOwner::acquire(trusted.node.catalog(), "xtdb").is_err());
     trusted.stop().await;
 
     let running = Running::start(Some("secret"), config()).await;
@@ -3063,10 +3063,10 @@ async fn configured_custody_query_mounts_only_for_the_credentialed_owner() {
     }).is_ok());
     let (_, ordinary) = query(&mut client, input("SELECT 42 AS n")).await;
     assert!(ordinary.custody_release_proof.is_none());
-    assert!(catalog.original_custody_response_owner("xtdb").is_err());
+    assert!(CustodyResponseOwner::acquire(catalog, "xtdb").is_err());
     let (_, protected) = query(&mut client, evidence_query).await;
     assert!(protected.custody_release_proof.is_some_and(|proof| !proof.is_empty()));
-    assert!(catalog.original_custody_response_owner("xtdb").is_ok());
+    assert!(CustodyResponseOwner::acquire(catalog, "xtdb").is_ok());
     let capabilities = client.action("rtdb.v1.Capabilities", Bytes::new()).await.unwrap();
     let capabilities = v1::CapabilitiesResponse::decode(capabilities[0].body.clone()).unwrap();
     assert!(!capabilities.features.iter().any(|feature| feature == rtdb_tx::transact::ROW_CUSTODY));

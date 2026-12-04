@@ -79,6 +79,18 @@ pub struct LocalCatalog<A: LocalAttachment> {
     reopened: Notify,
 }
 
+/// Holds a placed database's reopen until the replacement finishes.
+pub struct Reopen<A: LocalAttachment> {
+    catalog: Arc<LocalCatalog<A>>,
+    name: Option<String>,
+}
+
+impl<A: LocalAttachment> Drop for Reopen<A> {
+    fn drop(&mut self) {
+        if let Some(name) = &self.name { self.catalog.end_reopen(name); }
+    }
+}
+
 impl<A: LocalAttachment> Default for LocalCatalog<A> {
     fn default() -> Self { Self::new() }
 }
@@ -105,14 +117,18 @@ impl<A: LocalAttachment> LocalCatalog<A> {
         let reservation = memory.reserve(bound)?;
         Ok(rtdb_observe::CatalogRows::new(value.values().cloned().collect(), reservation))
     }
-    /// Starts a reopen of `name`: the attachment that replaces its current one continues the current one's placement.
-    /// Answers whether one began: `name` is attached here.
-    pub fn begin_reopen(&self, name: &str) -> bool {
+    /// Starts a reopen of an attached name so its replacement continues the current placement.
+    pub fn reopen(self: &Arc<Self>, name: &str) -> Reopen<A> {
+        let reopening = self.begin_reopen(name).then(|| name.to_owned());
+        Reopen { catalog: Arc::clone(self), name: reopening }
+    }
+
+    fn begin_reopen(&self, name: &str) -> bool {
         let Ok(database) = self.database(name) else { return false };
         self.reopening.lock().insert(name.to_owned(), Arc::clone(database.placement_token()));
         true
     }
-    pub fn end_reopen(&self, name: &str) {
+    fn end_reopen(&self, name: &str) {
         self.reopening.lock().remove(name);
         self.reopened.notify_waiters();
     }

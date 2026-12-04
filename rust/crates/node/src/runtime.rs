@@ -8,13 +8,14 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_session::{MembershipRead, role_memberships};
 
-use crate::{DatabaseCatalog, database::DatabaseFactory};
+use rtdb_cell::LocalCatalog;
+use crate::{Database, database::DatabaseFactory};
 
 /// What a query's catalog runtime reads from its node, shared by every query on the node.
 pub(crate) struct RuntimeProviders {
     pub users: Arc<dyn CatalogUsers>,
     pub metrics: Arc<dyn CatalogMetrics>,
-    pub catalog: Arc<DatabaseCatalog>,
+    pub catalog: Arc<LocalCatalog<Database>>,
     pub factory: Arc<DatabaseFactory>,
     /// The node's own cancellation.
     pub owner: CancellationToken,

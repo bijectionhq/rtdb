@@ -148,24 +148,22 @@ impl CustodyProviderRoute {
         let catalog = service.0.node.catalog();
         if active.as_ref().is_none_or(|mount| !mount.is_for(database)) {
             active.take();
-            let mount = catalog
-                .mount_original_custody_provider(
-                    &call.database,
-                    self.installation.clone(),
-                    service.0.node.clock().as_ref(),
-                    &call.cancellation,
-                )
-                .await
-                .map_err(error::anomaly)?;
+            let mount = CustodyProviderMount::install(
+                catalog,
+                &call.database,
+                self.installation.clone(),
+                service.0.node.clock().as_ref(),
+                &call.cancellation,
+            )
+            .await
+            .map_err(error::anomaly)?;
             service.check_attachment(call, database)?;
             if !mount.is_for(database) {
                 return Err(unavailable());
             }
             *active = Some(mount);
         }
-        let owner = catalog
-            .original_custody_response_owner(&call.database)
-            .map_err(error::anomaly)?;
+        let owner = CustodyResponseOwner::acquire(catalog, &call.database).map_err(error::anomaly)?;
         service.check_attachment(call, database)?;
         if !owner.is_for(database, self.installation.authority) {
             return Err(unavailable());
