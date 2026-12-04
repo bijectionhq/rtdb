@@ -53,6 +53,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `test(node): remove the production scheduler feature forward` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --features rtdb-flight-sql/multi --tests` and `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`.
 
 - `fix(spatial): require readable Arrow posting sinks` (codex-purity-low). Built: no. Run `cargo check --locked -p rtdb-spatial --tests` and `cargo test --locked -p rtdb-spatial --lib postings::tests`.
+- `fix(gc): retain the disposal retry through loss cleanup` (codex-gc-leftovers): run `cargo test --locked -p rtdb-db a_disposal_retries_the_released_predecessor`, `cargo test --locked -p rtdb-db dropping_an_unrooted_loss_successor` and `cargo test --locked -p rtdb-db a_released_loss_is_collected`.
+
 - `test(simulation): enable the cell scenarios in the test crate` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-simulation --tests` and `cargo test --locked -p rtdb-simulation --test cell`.
 
 - `fix(testkit): declare the moved source port dependency` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit --tests` and `cargo test --locked -p rtdb-testkit --lib cell::tests`.

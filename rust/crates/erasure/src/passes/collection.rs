@@ -31,7 +31,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, Successors, pages::read::reachable_pages};
 use rtdb_storage::{ObjectKey, ObjectStore};
-use rtdb_storage::{Error as StorageError, sealing::unit_store::UnitStore};
+use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UnitStore}};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use rtdb_log::{DatabaseLog, WitnessSource as _};
 use uuid::Uuid;
@@ -807,7 +807,8 @@ impl Reclamation<'_> {
             return Ok((collected, DisposalProgress::Remaining { until }));
         }
         let parent = DisposalTombstone::read(store, db_id).await?.first().and_then(DisposalTombstone::parent);
-        collected.deleted += self.forget_ended(db_id).await?;
+        let (deleted, progress) = self.forget_ended(db_id).await?;
+        collected.deleted += deleted;
         let mut ancestor = parent;
         while let Some(live) = ancestor {
             if disposal(store, live).await? == Disposal::Undisposed && !released(store, live).await? {
@@ -815,7 +816,7 @@ impl Reclamation<'_> {
             }
             ancestor = crate::erasure_writer::domain::lineage::lineage(store, live).await?.parent();
         }
-        Ok((collected, DisposalProgress::Gone))
+        Ok((collected, progress))
     }
 
     /// Writes the last retirement record of `db_id`, about to be disposed, at [`retirements::DISPOSED_AT`]: everything its
@@ -885,10 +886,30 @@ impl Reclamation<'_> {
         self.collect_after_head(db_id, true).await
     }
 
-    /// A release that stops before its marker finds its final record intact on retry.
-    async fn release(&self, rooted: SuccessorRooted) -> Result<()> {
+    /// Releases the predecessor before disposing of the successor named by its loss decision.
+    /// A checked drop suffices here because the successor can no longer publish a root.
+    pub async fn release_lost_to_dropped(
+        &self, lost: crate::erasure_writer::LostEnd, dropped: crate::erasure_writer::LogEnded,
+    ) -> Result<()> {
         let store = self.storage.store().as_ref();
-        let db_id = rooted.lost;
+        let db_id = lost.db();
+        if lost.successor() != dropped.db() || released(store, db_id).await? || disposal(store, db_id).await? != Disposal::Undisposed {
+            return Ok(());
+        }
+        self.discharge_before_disposal(db_id).await?;
+        super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;
+        self.record_loss_release(db_id).await
+    }
+
+    async fn release(&self, rooted: SuccessorRooted) -> Result<()> {
+        self.record_loss_release(rooted.lost).await
+    }
+
+    /// The final record cannot settle before the marker is written, since until then the lost database's newest root is
+    /// current, so a release that stops before the marker is repeated whole and finds its record already written; one
+    /// that stops after it resumes at [`Self::finish_disposal`].
+    async fn record_loss_release(&self, db_id: Uuid) -> Result<()> {
+        let store = self.storage.store().as_ref();
         if !retirements::pending(store, db_id).await?.iter().any(|(_, record)| record.at == retirements::DISPOSED_AT) {
             let mut retired = self.ended_reach(db_id).await?;
             retired.extend(crate::erasure_writer::roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
@@ -1007,12 +1028,14 @@ impl Reclamation<'_> {
     }
 
     /// Unlinks a swept leaf. The tombstone retains its parent for a retry of the predecessor's collection.
-    pub(crate) async fn forget_ended(&self, db_id: Uuid) -> Result<usize> {
+    pub(crate) async fn forget_ended(&self, db_id: Uuid) -> Result<(usize, DisposalProgress)> {
         let store = self.storage.store().as_ref();
         let tombstones = DisposalTombstone::read(store, db_id).await?;
-        let Some(tombstone) = tombstones.first() else { return Ok(0) };
+        let Some(tombstone) = tombstones.first() else { return Ok((0, DisposalProgress::Gone)) };
         let lineage = lineage::lineage(store, db_id).await?;
-        if !lineage.children.is_empty() || !lineage.edges.is_empty() { return Ok(0); }
+        if !lineage.children.is_empty() || !lineage.edges.is_empty() {
+            return Ok((0, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+        }
         let parent = tombstone.parent();
         if parent.is_none() {
             self.discharge_family_destroys(db_id).await?;
@@ -1030,6 +1053,11 @@ impl Reclamation<'_> {
         let mut deleted = 0;
         if let Some(parent) = parent && (released(store, parent).await? || disposed(store, parent).await?) {
             deleted += Box::pin(self.collect_after_head(parent, true)).await?.deleted;
+            if lineage::lineage(store, parent).await?.children.is_empty()
+                && (released(store, parent).await? || disposed(store, parent).await?)
+            {
+                return Ok((deleted, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+            }
         }
         lineage::remove(store, db_id).await?;
         if let Some(parent) = parent {
@@ -1037,7 +1065,7 @@ impl Reclamation<'_> {
         } else {
             forget_tombstones(store, db_id, tombstones).await?;
         }
-        Ok(deleted)
+        Ok((deleted, DisposalProgress::Gone))
     }
 
     /// Deregisters the disposed or released `db_id`'s roots, keeping only the pins a fork child still needs, then deletes

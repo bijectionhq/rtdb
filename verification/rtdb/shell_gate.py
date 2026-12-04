@@ -193,14 +193,14 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_drop_reply_cannot_recompute_its_deadline(self):
-        deadline = "unreadable_by_micros: record.unreadable_by_micros }))"
+        deadline = "unreadable_by_micros: record.unreadable_by_micros"
         self.check_rejected_replacements(
             "drop-deadline", "the drop reply and the encoded erasure proof return the recorded deadline",
             deadline, (deadline.replace("record.unreadable_by_micros", "retry_deadline"),),
         )
 
     def test_drop_paging_covers_every_unfinished_disposal_outcome(self):
-        condition = "if !matches!(step, Ok(None)) { self.page_unfinished_drop(ended.db()).await; }"
+        condition = "if !matches!(step, Ok(None)) {\n            self.page_unfinished_drop(ended.db()).await;\n            return step;\n        }"
         self.check_rejected_replacements(
             "drop-deadline", "the disposal pass judges every unfinished result and returns the same result",
             condition, (condition.replace("!matches!(step, Ok(None))", "matches!(step, Ok(Some(_)))"),
@@ -226,7 +226,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_disposal_cannot_write_its_tombstone_before_its_record(self):
-        steps = "reclamation.record_disposal(db_id).await?;\n                crate::erasure_writer::domain::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;"
+        steps = "reclamation.record_disposal(db_id).await?;\n                crate::erasure_writer::domain::DisposalTombstone::write(store, db_id, parent).await?;"
         self.check_rejected_replacements(
             "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
             steps, ("\n                ".join(reversed(steps.splitlines())),),
@@ -412,7 +412,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_loss_release_cannot_bypass_a_witness_or_disposal_guard(self):
-        scoped = "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;"
+        scoped = "super::erasure::plan::ErasePlan::over(self.storage).resolve_before_disposal(lost.into()).await?;\n            self.release(rooted).await?;"
         rooted = "let rooted = SuccessorRooted::read(store, lost).await?;"
         destroy = f"{rooted}\n            self.discharge_before_disposal(db_id).await?;"
         self.check_rejected_replacements(
@@ -421,11 +421,11 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "lost-roots", "the release refuses an unrooted successor before any release edit",
-            scoped, ("",),
+            scoped, ("self.release(rooted).await?;",),
         )
 
     def test_loss_release_retry_cannot_collect_before_deregistration(self):
-        resume = "self.finish_disposal(db_id).await?;\n        }\n        self.collect_db(db_id).await"
+        resume = "self.finish_disposal(db_id).await?;\n        }\n        self.collect_after_head(db_id, true).await"
         self.check_rejected_replacements(
             "lost-roots", "an interrupted marked release finishes deregistration before collecting",
             resume, (resume.replace("self.finish_disposal(db_id).await?;", ""),),
@@ -433,14 +433,14 @@ class ShellTests(unittest.TestCase):
 
     def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
         safety = "if lineage.children.is_empty() && lineage.edges.is_empty() {"
-        absent = "if disposal(store, db_id).await? == Disposal::Absent { return Ok(Collected::default()); }"
+        absent = "Disposal::Absent => return Ok(Collected::default()),\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),"
         self.check_rejected_replacements(
             "lost-roots", "a released loss enters disposal only after its children and edges leave",
             safety, (safety.replace("&&", "||"),),
         )
         self.check_rejected_replacements(
             "lost-roots", "a collected loss cannot restart the release",
-            absent, ("",),
+            absent, ("Disposal::Absent => {},\n            Disposal::Disposing => return Ok(self.dispose_pass(db_id).await?.0),",),
         )
 
     def test_loss_release_must_wait_on_its_origin_when_a_lineage_member_lives(self):
@@ -937,10 +937,10 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_family_birth_cannot_be_forgotten_before_owed_destroys(self):
-        guard = "self.refuse_while_owed(db_id, ended, None).await?;"
+        guard = "self.refuse_while_owed(db_id, db_id, None).await?;"
         self.check_rejected_replacements(
             "custody-destroy", "the founder and each forgotten origin are checked before manifest and birth deletion",
-            guard, (f"crate::erasure_writer::domain::lineage_secrets::forget_birth(store, ended).await?;\n                {guard}",),
+            guard, (f"crate::erasure_writer::domain::lineage_secrets::forget_birth(store, db_id).await?;\n            {guard}",),
         )
 
     def test_uncovered_custody_key_cannot_be_destroyed(self):

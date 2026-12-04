@@ -8,7 +8,7 @@ use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::erasure_test::{collection::Reclamation, collector::Collector};
+use crate::erasure_test::{collection::{Collected, DisposalProgress, Reclamation}, collector::Collector};
 use crate::{ForkCut, test_support::{Cell, CHILD, DATABASE, LogCell, OTHER, SIBLING, collect_all}};
 
 const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
@@ -3222,14 +3222,56 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_some());
 
     Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
-    assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), crate::DisposalProgress::Gone);
+    assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
     assert!(database_id_objects(&cell, DATABASE).await.is_empty());
     assert!(listed(&cell, &format!("lineage/{}", DATABASE.simple())).await.is_empty());
     assert!(crate::domain::receipt_seals::seal(store, "test", DATABASE, at, b"key").await.unwrap().is_none());
     assert_eq!(crate::lineage_of(store, DATABASE).await.unwrap_err().code, "rtdb/lineage-unresolved");
     assert!(!crate::domain::released(store, DATABASE).await.unwrap());
     assert!(!cell.storage.disposed(DATABASE).await.unwrap());
-    assert_eq!(reclamation.release_lost(witness).await.unwrap(), crate::Collected::default());
+    assert_eq!(reclamation.release_lost(witness).await.unwrap(), Collected::default());
+}
+
+#[tokio::test]
+async fn a_disposal_retries_the_released_predecessor_while_a_fork_edge_keeps_it() {
+    let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
+    lost.park().await.unwrap();
+    root_the_successor(&cell).await;
+    let store = cell.store.as_ref();
+    let reclamation = Reclamation::over(&cell.storage);
+    reclamation.release_lost(lost_to(DATABASE, CHILD)).await.unwrap();
+    let pending = Uuid::from_u128(42);
+    crate::domain::lineage::open_edge(store, DATABASE, pending, 0, None).await.unwrap();
+
+    Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
+    assert!(matches!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Remaining { .. }));
+    assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), Some(DATABASE));
+    assert!(crate::domain::released(store, DATABASE).await.unwrap());
+
+    crate::domain::lineage::close_edge(store, DATABASE, pending).await.unwrap();
+    assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
+    assert!(!crate::domain::released(store, DATABASE).await.unwrap());
+    assert_eq!(reclamation.lost_predecessor(CHILD).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn dropping_an_unrooted_loss_successor_releases_and_collects_its_predecessor() {
+    let (cell, mut lost, _) = a_lost_database_and_its_successor().await;
+    lost.park().await.unwrap();
+    crate::close_fork_edge(&cell.storage, DATABASE, CHILD).await.unwrap();
+    let store = cell.store.as_ref();
+    assert!(!crate::domain::has_registered_root(store, CHILD).await.unwrap());
+    let dropped = cell.end(CHILD).await;
+    let reclamation = Reclamation::over(&cell.storage);
+    reclamation.release_lost_to_dropped(lost_to(DATABASE, OTHER), dropped).await.unwrap();
+    assert!(!crate::domain::released(store, DATABASE).await.unwrap());
+
+    reclamation.release_lost_to_dropped(lost_to(DATABASE, CHILD), dropped).await.unwrap();
+    assert!(crate::domain::released(store, DATABASE).await.unwrap());
+    Collector::over(&cell.storage).dispose(dropped).await.unwrap();
+    assert_eq!(reclamation.collect_disposed(CHILD).await.unwrap(), DisposalProgress::Gone);
+    assert!(database_id_objects(&cell, DATABASE).await.is_empty());
+    assert!(!crate::domain::released(store, DATABASE).await.unwrap());
 }
 
 #[tokio::test]

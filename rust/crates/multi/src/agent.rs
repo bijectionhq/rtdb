@@ -790,12 +790,20 @@ impl Agent {
     }
 
     async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        let disposed = self.databases.dispose(ended).await;
+        let reclamation = Reclamation::over(self.databases.storage());
+        let disposed = async {
+            if let Some(predecessor) = reclamation.lost_predecessor(ended.db()).await?
+                && let Some(lost) = self.lost_end(predecessor).await?
+            {
+                reclamation.release_lost_to_dropped(lost, ended).await?;
+            }
+            self.databases.dispose(ended).await
+        }.await;
         let now = SystemClock.unix_millis();
         if let Some(retry) = disposal_deferred(disposed, now)? {
             return Ok(Some(retry));
         }
-        match Reclamation::over(&self.databases.storage()).collect_disposed(ended.db()).await {
+        match reclamation.collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now + 1_000))),
             Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_erasure::DISPOSAL_AWAITS_DESTROY => Ok(Some(now + DISPOSAL_RETRY_MS)),

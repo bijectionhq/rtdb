@@ -364,7 +364,7 @@ rule TombstoneCollection {
     -- The `End` head stays in the log, whose contract deletes no head, so a create that claims the id still answers `Gone` from it (rtdb-multi.allium: DeploymentAdministrationIsTheLifecycleApi).
     -- A finished disposal leaves the `End` head and, for a founder, the key home's `lineage/<l>/destroyed` marker.
     -- A drop's `dropped/` record stays through its legal deadline plus the lifecycle retry window (rtdb-multi.allium: CollectDropDeadline).
-    -- See: db/src/domain.rs (forget_left_child, forget_tombstone), erasure/src/passes/collection.rs (Disposal, forget_ended, finish_disposal), db/src/multi/fork.rs (release_forks)
+    -- See: db/src/domain.rs (forget_left_child, forget_tombstones), erasure/src/passes/collection.rs (Disposal, forget_ended, finish_disposal), db/src/multi/fork.rs (release_forks)
     when: DatabaseLeftLineage(database)
 
     requires: disposed(database)
@@ -377,11 +377,12 @@ rule TombstoneCollection {
 
 rule ReleaseLostRoots {
     -- `Reclamation::release_lost`, run by each collection pass of a declared-loss successor, the database its lineage manifest records it born of as `DeclaredLoss`, and repeatable.
-    -- A lost database releases its roots after its successor registers its own, so the successor and existing forks can still read inherited files.
-    -- The release takes two witnesses, both read from the log and the domain store, never from a node's belief: the lost database's checked `End` with cause `Lost` naming its successor (`LostEnd`), and a registered root of that successor's own (`SuccessorRooted`).
-    -- Without the second it is refused with the retryable `rtdb.multi/loss-successor-unrooted`, and the successor's first root cut arms the pass that retries it.
+    -- A lost database releases its roots after its successor registers its own or ends in a drop.
+    -- The release takes the lost database's checked `End` naming its successor (`LostEnd`) and either the successor's registered root (`SuccessorRooted`) or its checked drop (`LogEnded`).
+    -- A collection pass refuses `rtdb.multi/loss-successor-unrooted` before the successor's first root, and that root cut arms a retry.
+    -- A successor's disposal releases its predecessor before collecting its own files, so an unrooted successor can still trigger the predecessor's cleanup.
     -- Before it releases anything it settles what the lost database owes exactly as a disposal does: every OwedCustodyDestroy of its family it can execute, then `rtdb.multi/disposal-awaits-destroy` while one it waits on is still owed, and a recorded resolution of every predicate erase whose scope names it, else `rtdb.multi/disposal-awaits-resolution`.
-    -- It waits on the destroys by disposal's origin rule: while a member of the family stays live, and its successor always does, only on those the lost database originated, since a destroy the successor owes keeps its evidence in the successor; the lineage's final disposal still waits on every destroy of the family.
+    -- It waits on the destroys by disposal's origin rule: while a member of the family stays live, only on those the lost database originated, since a destroy the successor owes keeps its evidence in the successor; the lineage's final disposal still waits on every destroy of the family.
     -- Each deferral within `DEADLINE_MARGIN` of the deadline it waits on raises the incident a disposal would.
     -- The release writes one final `RetirementRecord` at the disposal position: everything the lost database's current roots reach, what its log names beyond them, and its root objects.
     -- It then records `collection/loss-released/<database>`, from which point its newest root object is no longer one of its current roots, and deregisters its roots, keeping each pin whose child is neither disposed nor registered.
@@ -393,11 +394,13 @@ rule ReleaseLostRoots {
     -- Its segment keys follow the ordinary drop and orphan rules.
     -- Its lineage manifest, BirthRecord and erase ledger stay while a child or an open fork edge links to it.
     -- Once the last child and edge are gone, collection writes the disposal tombstone over the release's final retirement and runs the same reachability sweep as a dropped database.
-    -- The sweep collects its prefixes, then its manifest and BirthRecord, and the release marker goes before the tombstone.
+    -- The sweep collects its prefixes, manifest and BirthRecord, then the release marker and the observed tombstones.
+    -- If a late pass still has work for the released predecessor after the last child leaves, that child's disposal timer keeps retrying it.
     -- See: erasure/src/passes/collection.rs (release_lost), db/src/log_ended.rs (LostEnd), multi/src/agent.rs (NodeStorage::collect)
     when: ReleaseLostRoots(database)
 
-    requires: lost_to(database) = successor and registered_roots(successor) != {}
+    requires: lost_to(database) = successor
+    requires: registered_roots(successor) != {} or log_ended_in_drop(successor)
     requires: owed_custody_destroys(family(database), origin: database) = {} and unresolved_predicate_erases(database) = {}
 
     ensures:
