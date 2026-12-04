@@ -86,7 +86,7 @@ struct Scripted(Answered);
 
 impl Acts for Scripted {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, _act: &'a Act) -> Fut<'a, Acted> {
-        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None };
+        let acted = Acted { outcome: self.0.clone(), kept: None, points: None, restored: None, cut_time_micros: None, surviving: None, bound_at: None, terminal: None };
         Box::pin(async move { Ok(acted) })
     }
 
@@ -840,4 +840,80 @@ async fn an_admin_drop_deletes_the_kept_decision_even_after_a_drop_that_stopped_
     local.node.lifecycle.drop_name("copy").await.expect("a drop that stopped before deleting the decision");
     lifecycle_api::drop_named(&registers, &cell, local.as_ref(), &pool("p"), "copy").await.expect("retried");
     assert!(registers.retry(&cell, &id).await.unwrap().is_none(), "a name already Dropped{{db}} still names the decision");
+}
+
+/// A pool whose node answers every act with one terminal answer, recording the acts it was sent.
+struct TerminalScripted {
+    answer: Option<wire::TerminalAnswer>,
+    acts: std::sync::Mutex<Vec<Act>>,
+}
+
+impl Acts for TerminalScripted {
+    fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, act: &'a Act) -> Fut<'a, Acted> {
+        self.acts.lock().unwrap().push(act.clone());
+        let acted = Acted {
+            outcome: Answered::Done, kept: None, points: None, restored: None, cut_time_micros: None, surviving: None,
+            bound_at: None, terminal: self.answer,
+        };
+        Box::pin(async move { Ok(acted) })
+    }
+
+    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: KeyDigest) -> Fut<'a, Option<NodeRef>> { Box::pin(async { Ok(None) }) }
+}
+
+fn seal_terminal_request(db: Db, successor: Db, mode: proto::LifecycleMode) -> proto::SealTerminalRequest {
+    proto::SealTerminalRequest {
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+        successor_database_id: Bytes::copy_from_slice(successor.0.as_bytes()),
+        expected_head: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 7, time_micros: Some(700) }),
+        capture_digest: Bytes::from(vec![9; 32]),
+        retry_key: retry_key(1),
+        mode: mode.into(),
+    }
+}
+
+/// TERM-v1 through the control process: the request's decision reaches the database's node as one act (with the
+/// replay flag for `REPLAY_ONLY`), and each terminal answer maps to the adapter's reply, a moved head carrying the
+/// recorded time the node read. Nothing is kept under the retry key: the terminal register holds the decision.
+#[tokio::test]
+async fn a_terminal_seal_reaches_the_node_as_its_decision_and_each_answer_maps_to_the_adapters_reply() {
+    use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
+    let registers = registers();
+    let (db, successor) = (Db(uuid::Uuid::from_u128(1)), Db(uuid::Uuid::from_u128(2)));
+    bound(&registers, db).await;
+    let decision = TerminalDecision { successor, expected: TerminalCut { position: 7, time_micros: 700 }, capture_digest: [9; 32] };
+    let api_answering = |answer: Option<wire::TerminalAnswer>| {
+        let acts = Arc::new(TerminalScripted { answer, acts: Default::default() });
+        (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&acts) as Arc<dyn Acts>, options()), acts)
+    };
+    let order = seal_terminal_request(db, successor, proto::LifecycleMode::Order);
+
+    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed(decision)));
+    let sealed = api.bind("a").seal_terminal(order.clone()).await.expect("sealed");
+    assert_eq!((sealed.r#final, sealed.capture_digest.as_ref()), (order.expected_head.clone(), &[9; 32][..]), "the final cut is the expected head");
+    assert_eq!(db_of(&sealed.successor_database_id), successor);
+    assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, replay: false, .. }] if *asked == decision));
+    assert!(registers.retry(&Cell::new("c"), &RetryId::new(&Caller::Control.principal("a"), &retry_key(1))).await.unwrap().is_none(),
+        "the terminal register keeps the decision, not a retry record");
+
+    let (api, acts) = api_answering(Some(wire::TerminalAnswer::NoDecision));
+    let replay = seal_terminal_request(db, successor, proto::LifecycleMode::ReplayOnly);
+    assert_eq!(api.bind("a").seal_terminal(replay).await, Err(Reason::NoDecision(Empty {})));
+    assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { replay: true, .. }]));
+
+    let (api, _) = api_answering(Some(wire::TerminalAnswer::HeadMoved { position: 9, time_micros: Some(900) }));
+    let moved = proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: 9, time_micros: Some(900) };
+    assert_eq!(api.bind("a").seal_terminal(order.clone()).await,
+        Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(moved) })), "a moved head carries its recorded time");
+
+    let other = TerminalDecision { successor: Db(uuid::Uuid::from_u128(3)), ..decision };
+    let (api, _) = api_answering(Some(wire::TerminalAnswer::Terminal(other)));
+    assert_eq!(api.bind("a").seal_terminal(order.clone()).await, Err(Reason::Terminal(proto::refusal::Terminal {
+        successor_database_id: Bytes::copy_from_slice(other.successor.0.as_bytes()), r#final: order.expected_head.clone(),
+    })), "the decision that stands");
+
+    let (api, acts) = api_answering(Some(wire::TerminalAnswer::Sealed(decision)));
+    let short = proto::SealTerminalRequest { capture_digest: Bytes::from(vec![9; 31]), ..order };
+    assert!(matches!(api.bind("a").seal_terminal(short).await, Err(Reason::Unsupported(_))), "a malformed decision is refused");
+    assert!(acts.acts.lock().unwrap().is_empty(), "and reaches no node");
 }

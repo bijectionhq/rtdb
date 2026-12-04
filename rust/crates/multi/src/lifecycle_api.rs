@@ -1,4 +1,5 @@
-//! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source`) on
+//! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `restore`, `seal_terminal`, `bind_source`,
+//! `unbind_source`) on
 //! the control process, as `rtdb_adapter::LifecycleBackend`.
 //!
 //! **Where it runs.** The control process ([`LifecycleApi`], answering `peer::Request::Lifecycle`). It alone may write
@@ -18,6 +19,7 @@
 //! | restore | resolve the id; with `keep_undone`, route it | `Restore{keep_as, kept}` | `RestoreDone{marker?, kept}`, after `named/<kept>` |
 //! | bind_source | resolve the id | `BindSource{retry_key, source, cursor?}` on the writer | `SourceBound{bound_at}` |
 //! | unbind_source | resolve the id | `UnbindSource{retry_key}` on the writer | `SourceUnbound` |
+//! | seal_terminal | resolve the id; the decision from the request | `SealTerminal{decision, replay}` on a node of the pool | `TerminalSealed`, or `HeadMoved`, `NotForkedAt`, `Terminal`, `NoDecision` |
 //!
 //! A create's `SourceSpec` rides its `Create` act: the new database's writer binds it before the name binds, so the
 //! create exists bound or not at all ([`CellLifecycle::create_as`](rtdb_cell::lifecycle::CellLifecycle::create_as)).
@@ -76,7 +78,8 @@ use rtdb_cell::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, 
 use rtdb_cell::lifecycle::millis;
 use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::wire::{Act, Acted, LossStep};
+use rtdb_cell::wire::{Act, Acted, LossStep, TerminalAnswer};
+use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
 use rtdb_cell::peer::{self, Answer, Dialer, LifecycleCall, NodeRef, Verb};
 
 /// A retry key reused for another request by the same principal. `KeyConflict` on the wire.
@@ -171,6 +174,7 @@ pub enum Request {
     Restore(proto::RestoreRequest),
     BindSource(proto::BindSourceRequest),
     UnbindSource(proto::UnbindSourceRequest),
+    SealTerminal(proto::SealTerminalRequest),
 }
 
 /// What a lifecycle request did.
@@ -182,6 +186,7 @@ pub enum Done {
     Restored(proto::RestoreDone),
     SourceBound(proto::SourceBound),
     SourceUnbound(proto::SourceUnbound),
+    TerminalSealed(proto::TerminalSealed),
 }
 
 impl Request {
@@ -193,6 +198,7 @@ impl Request {
             Self::Restore(_) => Verb::Restore,
             Self::BindSource(_) => Verb::BindSource,
             Self::UnbindSource(_) => Verb::UnbindSource,
+            Self::SealTerminal(_) => Verb::SealTerminal,
         }
     }
 
@@ -203,7 +209,8 @@ impl Request {
                 Ok(mode) => Ok(mode == proto::LifecycleMode::ReplayOnly),
                 Err(_) => Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
             },
-            Self::Create(_) | Self::Drop(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) => Ok(false),
+            // A seal_terminal's mode is the terminal register's to answer ([`LifecycleApi::seal_terminal`]).
+            Self::Create(_) | Self::Drop(_) | Self::Restore(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) => Ok(false),
         }
     }
 
@@ -215,6 +222,7 @@ impl Request {
             Self::Restore(request) => &request.retry_key,
             Self::BindSource(request) => &request.retry_key,
             Self::UnbindSource(request) => &request.retry_key,
+            Self::SealTerminal(request) => &request.retry_key,
         }
     }
 
@@ -226,6 +234,7 @@ impl Request {
             Self::Restore(request) => request.encode_to_vec(),
             Self::BindSource(request) => request.encode_to_vec(),
             Self::UnbindSource(request) => request.encode_to_vec(),
+            Self::SealTerminal(request) => request.encode_to_vec(),
         }
     }
 
@@ -238,6 +247,7 @@ impl Request {
             Verb::Restore => Self::Restore(proto::RestoreRequest::decode(bytes).map_err(invalid)?),
             Verb::BindSource => Self::BindSource(proto::BindSourceRequest::decode(bytes).map_err(invalid)?),
             Verb::UnbindSource => Self::UnbindSource(proto::UnbindSourceRequest::decode(bytes).map_err(invalid)?),
+            Verb::SealTerminal => Self::SealTerminal(proto::SealTerminalRequest::decode(bytes).map_err(invalid)?),
         })
     }
 
@@ -254,6 +264,10 @@ impl Request {
             Self::Restore(request) => request.retry_key = Bytes::new(),
             Self::BindSource(request) => request.retry_key = Bytes::new(),
             Self::UnbindSource(request) => request.retry_key = Bytes::new(),
+            Self::SealTerminal(request) => {
+                request.retry_key = Bytes::new();
+                request.mode = proto::LifecycleMode::Order.into();
+            }
         }
         let mut hash = Sha256::new();
         hash.update(b"rtdb.multi.lifecycle-request.v1");
@@ -266,7 +280,7 @@ impl Request {
     fn plans(&self) -> bool {
         match self {
             Self::Create(_) | Self::Fork(_) => true,
-            Self::Drop(_) | Self::BindSource(_) | Self::UnbindSource(_) => false,
+            Self::Drop(_) | Self::BindSource(_) | Self::UnbindSource(_) | Self::SealTerminal(_) => false,
             Self::Restore(request) => request.keep_undone.is_some(),
         }
     }
@@ -318,6 +332,13 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
                 Err(reason) => proto::unbind_source_reply::Outcome::Refusal(refusal(reason)),
             }),
         }.encode_to_vec(),
+        Verb::SealTerminal => proto::SealTerminalReply {
+            outcome: Some(match reply {
+                Ok(Done::TerminalSealed(sealed)) => proto::seal_terminal_reply::Outcome::Sealed(sealed.clone()),
+                Ok(_) => proto::seal_terminal_reply::Outcome::Refusal(refusal(&unavailable())),
+                Err(reason) => proto::seal_terminal_reply::Outcome::Refusal(refusal(reason)),
+            }),
+        }.encode_to_vec(),
     }
 }
 
@@ -348,6 +369,10 @@ pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
         Verb::UnbindSource => match proto::UnbindSourceReply::decode(bytes).ok()?.outcome? {
             proto::unbind_source_reply::Outcome::Unbound(unbound) => Ok(Done::SourceUnbound(unbound)),
             proto::unbind_source_reply::Outcome::Refusal(refusal) => reason(refusal),
+        },
+        Verb::SealTerminal => match proto::SealTerminalReply::decode(bytes).ok()?.outcome? {
+            proto::seal_terminal_reply::Outcome::Sealed(sealed) => Ok(Done::TerminalSealed(sealed)),
+            proto::seal_terminal_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
     })
 }
@@ -396,6 +421,10 @@ impl LifecycleApi {
     /// One lifecycle request under its retry key, for `principal` as `caller` sent it.
     pub async fn serve(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
         let verb = request.verb();
+        // A terminal seal's decision is the terminal register's, keyed by the decision itself: it keeps no retry record.
+        if let Request::SealTerminal(request) = &request {
+            return self.seal_terminal(caller, request).await.map(Done::TerminalSealed);
+        }
         let id = RetryId::new(&caller.principal(principal), request.retry_key());
         if request.replays()? { return self.replay(&id, &request).await; }
         let planned = request.plans().then(fresh);
@@ -509,6 +538,7 @@ impl LifecycleApi {
             Request::Restore(request) => self.restore(caller, request, planned).await,
             Request::BindSource(request) => self.bind_source(caller, id, request).await,
             Request::UnbindSource(request) => self.unbind_source(caller, id, request).await,
+            Request::SealTerminal(request) => Ok(self.seal_terminal(caller, request).await.map(Done::TerminalSealed)),
         }
     }
 
@@ -653,6 +683,56 @@ impl LifecycleApi {
         })
     }
 
+    /// `rtdb.adapter.v1.seal_terminal` (TERM-v1): the database's node decides on the terminal register
+    /// `terminal/<cell>/<db>` and carries the decision out as Logkeeper's `Ending::Terminal` with the decision's memo
+    /// (`rtdb_db::seal_terminal`), after checking what only it knows: the expected cut's recorded time and that the
+    /// successor is a direct fork of the database there. The decision is its own key: an identical request answers it
+    /// again, `REPLAY_ONLY` changes nothing and answers `NoDecision` unless a decision is sealed, and no retry record is
+    /// kept. A seal whose outcome Logkeeper could not settle is re-read before it answers, never reported refused.
+    async fn seal_terminal(&self, caller: &Caller, request: &proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
+        let replay = match proto::LifecycleMode::try_from(request.mode) {
+            Ok(mode) => mode == proto::LifecycleMode::ReplayOnly,
+            Err(_) => return Err(Reason::Unsupported(Unsupported { feature: "mode".into() })),
+        };
+        let decision = terminal_decision(request).map_err(|error| refusal(&error))?;
+        let resolved = match self.resolve(caller, &request.database_id).await {
+            Ok(Ok(resolved)) => resolved,
+            Ok(Err(reason)) => return Err(reason),
+            Err(error) => return Err(refusal(&error)),
+        };
+        let act = Act::SealTerminal { name: resolved.name.clone(), decision, replay };
+        let acted = self.acts.act(&resolved.pool, Some(resolved.db), &act).await.map_err(|error| refusal(&error))?;
+        let cut = |position: u64, time_micros: Option<i64>| proto::Cut { database_id: request.database_id.clone(), position, time_micros };
+        let decided = |decision: &TerminalDecision| (Bytes::copy_from_slice(decision.successor.0.as_bytes()), cut(decision.expected.position, Some(decision.expected.time_micros)));
+        match acted.terminal {
+            Some(TerminalAnswer::Sealed(sealed)) => {
+                let (successor_database_id, final_cut) = decided(&sealed);
+                Ok(proto::TerminalSealed {
+                    database_id: request.database_id.clone(), successor_database_id, r#final: Some(final_cut),
+                    capture_digest: Bytes::copy_from_slice(&sealed.capture_digest),
+                })
+            }
+            Some(TerminalAnswer::Terminal(stands)) => {
+                let (successor_database_id, final_cut) = decided(&stands);
+                Err(Reason::Terminal(proto::refusal::Terminal { successor_database_id, r#final: Some(final_cut) }))
+            }
+            Some(TerminalAnswer::HeadMoved { position, time_micros }) => {
+                Err(Reason::HeadMoved(proto::refusal::HeadMoved { head: Some(cut(position, time_micros)) }))
+            }
+            Some(TerminalAnswer::NotForkedAt { fork_cut }) => Err(Reason::NotForkedAt(proto::refusal::NotForkedAt {
+                fork_cut: fork_cut.map(|at| cut(at.position, Some(at.time_micros))),
+            })),
+            Some(TerminalAnswer::Gone) => Err(gone(GoneCause::Unspecified)),
+            Some(TerminalAnswer::NoDecision) => Err(Reason::NoDecision(Empty {})),
+            // The act did not reach the decision: a redirect, a move, a drop, as any act answers them.
+            None => match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await {
+                Ok(Err(reason)) => Err(reason),
+                Ok(Ok(_)) => Err(unavailable()),
+                Err(error) => Err(refusal(&error)),
+            },
+        }
+    }
+
     /// The name, pool and tier an adapter database id names, if the name still binds it; else the `Gone` to answer.
     /// A database of a pool `caller` may not act for is `Forbidden`, whether or not the name still binds it.
     async fn resolve(&self, caller: &Caller, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
@@ -763,6 +843,13 @@ impl LifecycleBackend for ControlLifecycle {
             _ => Err(unavailable()),
         }
     }
+
+    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
+        match self.api.serve(&self.caller, &self.principal, Request::SealTerminal(request)).await? {
+            Done::TerminalSealed(sealed) => Ok(sealed),
+            _ => Err(unavailable()),
+        }
+    }
 }
 
 /// The node's end: a `LifecycleBackend` for one authenticated principal that forwards each request to the control
@@ -841,6 +928,10 @@ impl LifecycleBackend for BoundRelay {
 
     async fn unbind_source(&self, request: proto::UnbindSourceRequest) -> Reply<proto::SourceUnbound> {
         match self.call(Request::UnbindSource(request)).await? { Done::SourceUnbound(unbound) => Ok(unbound), _ => Err(unavailable()) }
+    }
+
+    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Reply<proto::TerminalSealed> {
+        match self.call(Request::SealTerminal(request)).await? { Done::TerminalSealed(sealed) => Ok(sealed), _ => Err(unavailable()) }
     }
 }
 
@@ -1021,6 +1112,20 @@ fn decided(reply: &Reply<Done>) -> bool {
 }
 
 fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }
+
+/// The decision a `seal_terminal` asks for: its successor, the expected cut with its recorded time, and the caller's
+/// 32-byte digest. Refused `Incorrect` when any is missing or malformed.
+fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDecision> {
+    let incorrect = |message: &str| Anomaly::incorrect("rtdb.multi/seal-terminal", message.to_owned());
+    let successor = uuid::Uuid::from_slice(&request.successor_database_id).map_err(|_| incorrect("A successor id is 16 bytes"))?;
+    let expected = request.expected_head.as_ref().ok_or_else(|| incorrect("A terminal seal names the head it expects"))?;
+    if expected.database_id != request.database_id {
+        return Err(incorrect("The expected head is a cut of another database"));
+    }
+    let time_micros = expected.time_micros.ok_or_else(|| incorrect("The expected head carries its recorded time"))?;
+    let capture_digest = <[u8; 32]>::try_from(request.capture_digest.as_ref()).map_err(|_| incorrect("A capture digest is 32 bytes"))?;
+    Ok(TerminalDecision { successor: Db(successor), expected: TerminalCut { position: expected.position, time_micros }, capture_digest })
+}
 
 fn unplanned() -> Anomaly { Anomaly::fault("rtdb.multi/unplanned", "A create or fork reached its act with no planned database") }
 
