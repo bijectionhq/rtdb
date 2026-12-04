@@ -383,7 +383,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | Compaction on every non-read-only node; trie and block GC on the leader | `node/src/database.rs` (`MaintenanceSupervisor::start_term`), `maintenance/src/` | Compaction becomes a worker pool; deletion moves to the reaper |
 | `flush_timeout` 4 h, `rows_per_block` 100k | `replication/src/driver.rs` (`ReplicationConfig::default`) | Replaced in multi mode by size, replay-budget, age, idle and degradation triggers |
 | Classic Kafka log | Retired | Kafka Connect source ingestion uses the native client in `kafka/src/client.rs` |
-| Health and driver status per database | `node/src/health.rs`, `replication/src/driver.rs` (`DriverStatus`) | Feeds the controller's load vectors |
+| Health and driver status per database | `multi/src/health/checks.rs`, `replication/src/driver.rs` (`DriverStatus`) | Feeds the controller's load vectors |
 
 ## 3. Concept map: spec to code
 

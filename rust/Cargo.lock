@@ -5908,6 +5908,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-fold",
  "rtdb-format",
+ "rtdb-host",
  "rtdb-identity",
  "rtdb-index",
  "rtdb-index-reader",

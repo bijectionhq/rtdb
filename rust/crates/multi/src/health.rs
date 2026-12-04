@@ -6,11 +6,14 @@ use http_body_util::Full;
 use hyper::{body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_node::{HealthChecks, HealthResponse, Node};
+use rtdb_node::Node;
 use rtdb_observe::CatalogMetrics;
 use rtdb_types::{Anomaly, Result};
 use tokio::{net::TcpListener, task::JoinSet};
 use tokio_util::sync::CancellationToken;
+
+mod checks;
+pub use checks::{HealthChecks, HealthResponse};
 
 #[derive(Clone, Debug)]
 pub struct HealthConfig {

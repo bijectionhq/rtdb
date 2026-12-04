@@ -3,8 +3,7 @@ use std::sync::Arc;
 
 use rtdb_types::Result;
 
-use crate::serving::{AttachmentHealth, Health};
-use crate::{Database, Node};
+use rtdb_node::{Database, Node, serving::{AttachmentHealth, Health}};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HealthResponse { pub status: u16, pub headers: BTreeMap<String, String>, pub body: String }

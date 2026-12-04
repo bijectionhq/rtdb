@@ -10,8 +10,6 @@ mod database;
 mod node;
 mod runtime;
 mod metrics;
-mod health;
-pub use health::{HealthChecks, HealthResponse};
 
 pub use session::PlacedQueryCapture;
 pub use sql_write::PlacedWrite;
