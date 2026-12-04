@@ -19,6 +19,7 @@ pub(super) enum Winner<T> {
     Visible(T),
 }
 
+#[cfg(verus_keep_ghost)]
 #[cfg_attr(verus_keep_ghost, verus_spec(candidate => ensures
     candidate.generation == generation && candidate.basis_applies == basis_applies
         && candidate.lower == lower && candidate.upper == upper

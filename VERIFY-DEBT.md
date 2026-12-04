@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(index): compile the proof candidate in its Verus configuration` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib visibility::rows::tests`.
 - `tidy(index): remove the unused aligned-source accessor` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib block_pages`.
 - `tidy(index): scope fold and head imports to their callers` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests`, `cargo test --locked -p rtdb-index --lib fold_meta::tests` and `cargo test --locked -p rtdb-index --lib head::tests`.
 - `tidy(format): drop the unused prost trait from envelope imports` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --test term_sequence`.
