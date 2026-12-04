@@ -116,7 +116,6 @@ pub fn purge_floor(native: Anomaly) -> Status {
     as_status(error)
 }
 
-#[cfg(feature = "multi")]
 pub fn timed_append(native: Anomaly) -> Status {
     let stable = (native.code == "rtdb/no-writer").then(|| native.code.clone());
     let mut error = detail(native);
@@ -124,7 +123,6 @@ pub fn timed_append(native: Anomaly) -> Status {
     as_status(error)
 }
 
-#[cfg(feature = "multi")]
 pub fn follower(native: Anomaly) -> Status {
     let stable = matches!(native.code.as_str(), "rtdb/basis-ahead" | "rtdb/foreign-basis" | "rtdb/unknown-basis"
         | "rtdb/cursor-expired" | "rtdb/follower-assignment" | "rtdb/follower-unavailable" | "rtdb/follower-progress-unavailable")

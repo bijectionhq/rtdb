@@ -1,4 +1,4 @@
-use std::future::Future;
+use std::{fmt, future::Future};
 
 use bytes::Bytes;
 use prost::Message;
@@ -14,6 +14,12 @@ pub trait DeploymentLifecycle: Send + Sync {
     async fn create_deployment(&self, request: proto::CreateDeploymentRequest) -> rtdb_types::Result<proto::Deployment>;
 
     async fn delete_deployment(&self, request: proto::DeleteDeploymentRequest) -> rtdb_types::Result<proto::ErasureProof>;
+}
+
+impl fmt::Debug for dyn DeploymentLifecycle {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("DeploymentLifecycle")
+    }
 }
 
 pub const DELETE: &str = "rtdb.admin.v1.DeleteDeployment";
