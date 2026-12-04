@@ -11,8 +11,11 @@ use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_db::CredentialRef;
 use rtdb_directory::{Cell, Db, LossRecord, LossStage, NameRecord, NamedRecord, Pool, Registers, RetryId, SurvivingCut, Tier, now_ms};
-use rtdb_logkeeper::log::memory::MemoryLog;
-use rtdb_logkeeper::log::{Head, Log, WriterKey};
+use std::sync::Mutex;
+
+use logkeeper_contract::{CellId, EndCause, Head, KeyDigest, NodeId, PoolId, Scope};
+use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
+use rtdb_log::PoolLog;
 
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::testing::{self, BoundSource, FakeStorage, Node, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
@@ -75,7 +78,7 @@ impl Acts for Local {
         })
     }
 
-    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: WriterKey) -> Fut<'a, Option<NodeRef>> { Box::pin(async { Ok(None) }) }
+    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: KeyDigest) -> Fut<'a, Option<NodeRef>> { Box::pin(async { Ok(None) }) }
 }
 
 /// A pool whose nodes answer one fixed outcome to every act.
@@ -87,9 +90,22 @@ impl Acts for Scripted {
         Box::pin(async move { Ok(acted) })
     }
 
-    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: WriterKey) -> Fut<'a, Option<NodeRef>> {
+    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: KeyDigest) -> Fut<'a, Option<NodeRef>> {
         Box::pin(async { Ok(Some(NodeRef { node: "w".into(), addr: Some("w:7000".into()) })) })
     }
+}
+
+/// One cell's log for pool `p` of cell `c`: Logkeeper's reference log, whose keepers' clocks and faults the tests drive.
+fn log_world() -> Arc<Mutex<MemoryLogWorld>> { MemoryLog::world(std::time::Duration::from_millis(100)) }
+
+/// Pool `p`'s log as the node writing under `me` holds it, fetching the roots its checkpoints name from the roots a
+/// node's lifecycle remembers before it seals over a parked head.
+fn pool_log(world: &Arc<Mutex<MemoryLogWorld>>, me: KeyDigest) -> PoolLog {
+    let scope = Scope { cell: CellId::new("c").expect("a cell name"), pool: PoolId::new("p").expect("a pool name") };
+    let verifier = world.lock().unwrap().identities();
+    let roots = Arc::new(rtdb_db::ParentRoots::cached());
+    let handle = MemoryLog::handle(world, me, NodeId(u128::from(me[0])), scope.cell.clone(), scope.pool.clone(), roots);
+    PoolLog::new(Arc::new(handle), verifier, None, scope)
 }
 
 fn options() -> LifecycleOptions { LifecycleOptions { pool: Some(pool("p")), tier: Tier::Standard, ..Default::default() } }
@@ -102,7 +118,7 @@ fn local(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>) {
 /// [`local`], with the storage double its node writes through.
 fn local_with_storage(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Local>, Arc<FakeStorage>) {
     let storage = Arc::new(FakeStorage::default());
-    let log: Arc<dyn Log> = Arc::new(MemoryLog::default().as_writer(key(1)));
+    let log = pool_log(&log_world(), key(1));
     let local = Arc::new(Local { node: node(registers, &storage, vec![(pool("p"), log)], "x", key(1)), fail_after_acting: AtomicUsize::new(0), seal_fault: AtomicU8::new(SealFault::None as u8) });
     (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options()), local, storage)
 }
@@ -485,10 +501,10 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
 }
 
 /// Two nodes of pool `p` over one log: `x` writes, `o` answers the control process's acts through the lifecycle API.
-fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault) -> (MemoryLog, Node, Arc<Local>, Arc<LifecycleApi>) {
-    let shared = MemoryLog::default();
-    let x = node(registers, storage, vec![(pool("p"), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
-    let o = node(registers, storage, vec![(pool("p"), Arc::new(shared.as_writer(key(3))) as Arc<dyn Log>)], "o", key(3));
+fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault) -> (Arc<Mutex<MemoryLogWorld>>, Node, Arc<Local>, Arc<LifecycleApi>) {
+    let shared = log_world();
+    let x = node(registers, storage, vec![(pool("p"), pool_log(&shared, key(1)))], "x", key(1));
+    let o = node(registers, storage, vec![(pool("p"), pool_log(&shared, key(3)))], "o", key(3));
     let local = Local::on(o, fault);
     let api = LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&local) as Arc<dyn Acts>, options());
     (shared, x, local, api)
@@ -496,12 +512,12 @@ fn loss_cell(registers: &Registers, storage: &Arc<FakeStorage>, fault: SealFault
 
 /// `db`, flushed and then awake on `x`, whose writer died; with `keepers_lost`, so did two of its keepers, which the
 /// claim names either way.
-async fn awake_then_silenced(shared: &MemoryLog, x: &Node, db: Db, keepers_lost: bool) -> LossClaim {
+async fn awake_then_silenced(shared: &Arc<Mutex<MemoryLogWorld>>, x: &Node, db: Db, keepers_lost: bool) -> LossClaim {
     parked_checkpoint(x, db).await;
     assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), rtdb_cell::decide::Outcome::Writing { db });
-    let Head::Hot { genesis, .. } = head(&x.log, db).await.head else { panic!("awake") };
-    shared.silence(key(1));
-    if keepers_lost { shared.lose_quorum(genesis.id()); }
+    let Head::Hot { genesis, .. } = head(&x.log, db).await.value else { panic!("awake") };
+    shared.lock().unwrap().silence(key(1));
+    if keepers_lost { shared.lock().unwrap().lose_quorum(genesis.id()); }
     LossClaim {
         keepers: genesis.members[..2].iter().map(|member| format!("{:x}", member.keeper.0)).collect(),
         terminated: evidence().terminated, statement: evidence().statement, confirmed: true,
@@ -539,7 +555,7 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
     assert_eq!(crashed.code, "rtdb.multi/peer-io", "the seal ran, and its answer was lost");
     let pending = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded before the seal");
     assert_eq!((pending.stage, pending.surviving), (LossStage::Pending, ROOT_CUT));
-    assert!(matches!(head(&local.node.log, db).await.head, Head::End { lost: true, .. }), "sealed");
+    assert!(matches!(head(&local.node.log, db).await.value, Head::End { cause: EndCause::Lost { .. }, .. }), "sealed");
     assert_eq!(api.bind("a").drop_database(drop_request(db, 11)).await, lost_to(db, pending.successor), "a pending loss the name reached is LOST");
 
     local.fault(SealFault::None);
@@ -560,7 +576,7 @@ async fn a_loss_retried_after_a_crash_before_its_seal_resumes_the_same_successor
 
     lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     let pending = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded");
-    assert!(matches!(head(&local.node.log, db).await.head, Head::Hot { .. }), "nothing sealed");
+    assert!(matches!(head(&local.node.log, db).await.value, Head::Hot { .. }), "nothing sealed");
 
     local.fault(SealFault::None);
     let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
@@ -578,7 +594,7 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
     let [successor] = successors.as_slice() else { panic!("one D′ was made: {successors:?}") };
     assert_eq!(registers.named(&cell, db).await.unwrap().unwrap().value.loss, None, "the pending loss is forgotten");
     assert!(registers.named(&cell, *successor).await.unwrap().is_none(), "D′'s named/ record is gone");
-    assert!(matches!(head(&local.node.log, *successor).await.head, Head::End { successor: None, lost: false, .. }), "D′ ended");
+    assert!(matches!(head(&local.node.log, *successor).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()), "D′ ended by a drop");
     let mut kinds: Vec<String> = registers.markers_of(&pool("p"), &successor.to_string()).await.unwrap()
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
     kinds.sort();
@@ -607,7 +623,7 @@ async fn a_loss_whose_successor_ended_first_disposes_of_it() {
     let claim = awake_then_silenced(&shared, &x, db, true).await;
     let refused = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     assert_eq!(refused.code, rtdb_cell::decide::LOSS_SUCCESSOR_ENDED);
-    assert!(matches!(head(&local.node.log, db).await.head, Head::Hot { .. }), "nothing sealed");
+    assert!(matches!(head(&local.node.log, db).await.value, Head::Hot { .. }), "nothing sealed");
     assert_successor_disposed(&registers, &storage, &local, db).await;
 }
 
