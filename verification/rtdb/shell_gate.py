@@ -92,6 +92,28 @@ class ShellTests(unittest.TestCase):
             read, (read.replace("&head", "&other_head"),),
         )
 
+    def test_adapter_erase_cannot_bypass_lifecycle_admission(self):
+        require_role = 'call.lifecycle("rtdb/erase", "This attachment has no erase entry point")?'
+        self.check_rejected_replacements(
+            "view-cache", "adapter erase requires the lifecycle role before calling it",
+            require_role, ("call.database",),
+        )
+
+    def test_workload_feed_marks_progress_before_admitting_its_cut(self):
+        mark = "if let Some(applied) = &mut applied { applied.mark_seen(); }"
+        ordered = f"{mark}\n            let cut = admit().await?;"
+        self.check_rejected_replacements(
+            "change-feed", "the workload poll marks progress then re-admits on each read at the admitted cut",
+            ordered, (f"let cut = admit().await?;\n            {mark}",),
+        )
+
+    def test_change_feed_delivery_cannot_switch_plaintext_contexts(self):
+        used = "let page = context.reading(self.changes(request, cancellation)).await?;"
+        self.check_rejected_replacements(
+            "change-feed", "feed reading and delivery share the same plaintext context",
+            used, (used.replace("context.reading", "other_context.reading"),),
+        )
+
     def test_writable_attachment_cannot_omit_its_writer_role(self):
         accessor = "fn writer(&self) -> Option<&dyn Writer> { Some(self) }"
         self.check_rejected_replacements(

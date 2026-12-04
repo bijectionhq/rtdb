@@ -49,8 +49,18 @@
         "rust/crates/flight-sql/src/v1/changes.rs"
       ],
       "require": {
-        "Flight reads unscoped changes through its feed role": "let page = context\\.reading\\(super::feed\\(driver\\)\\?\\.changes\\(change, &call\\.cancellation\\)\\)\\.await\\.map_err\\(error::anomaly\\)\\?;",
-        "Flight watches and reads managed workload changes through its workload role": "(?s)let mut applied = match driver\\.workload\\(\\) \\{\\s*Some\\(workload\\) => Some\\(workload\\.watch_applied\\(\\)\\.await\\),\\s*None => None,\\s*\\};.*?super::workload_root\\(driver\\)\\?\\.changes_workload_root\\(change\\.clone\\(\\), cut\\.basis, &call\\.cancellation\\)"
+        "Flight delegates unscoped feed reading and delivery together": "let context = self\\.wire_context\\(&call, &database, false\\)\\.await\\?;\\s*super::feed\\(driver\\)\\?\\.changes_with_delivery\\(change, context, &call\\.cancellation\\)\\s*\\.await\\.map_err\\(error::anomaly\\)\\?",
+        "Flight's workload poll re-admits the current attachment and returns its cut": "let \\(page, cut\\) = change\\.poll_workload\\(\\s*driver\\.workload\\(\\), &call\\.cancellation,\\s*\\|\\| async \\{\\s*let \\(admitted, cut\\) = self\\.workload_root_cut\\(&call\\)\\.await\\?;\\s*if !Arc::ptr_eq\\(&admitted, &database\\) \\|\\| cut\\.custody_groups\\.is_some\\(\\) \\{\\s*return Err\\(error::unavailable\\(\"The Original Changes attachment is unavailable\"\\)\\);\\s*\\}\\s*Ok\\(cut\\)",
+        "Flight's workload delivery view uses the cut returned by the poll": "let source = rtdb_node::serving::QuerySource::new\\(rtdb_types::rtdb_v1::At::Exactly\\(cut\\.basis\\), change\\.reads\\(\\)\\);\\s*let view = super::workload_root\\(driver\\)\\?\\.query_workload_root\\(source, cut, now, &call\\.cancellation\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/serving.rs"
+      ],
+      "require": {
+        "the workload poll marks progress then re-admits on each read at the admitted cut": "let mut applied = match workload \\{\\s*Some\\(workload\\) => Some\\(workload\\.watch_applied\\(\\)\\.await\\),\\s*None => None,\\s*\\};\\s*loop \\{\\s*if let Some\\(applied\\) = &mut applied \\{ applied\\.mark_seen\\(\\); \\}\\s*let cut = admit\\(\\)\\.await\\?;\\s*let workload = workload\\.ok_or_else\\(\\|\\| map_anomaly\\(workload::denied\\(\\)\\)\\)\\?;\\s*let page = workload\\.changes_workload_root\\(self\\.clone\\(\\), cut\\.basis, cancellation\\)\\.await\\.map_err\\(&map_anomaly\\)\\?;",
+        "feed reading and delivery share the same plaintext context": "(?s)async fn changes_with_delivery\\([^}]*?let context = context\\.with_plaintext\\(\\);\\s*let page = context\\.reading\\(self\\.changes\\(request, cancellation\\)\\)\\.await\\?;\\s*Ok\\(\\(page, context\\)\\)\\s*\\}"
       }
     }
   ]

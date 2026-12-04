@@ -61,6 +61,10 @@ The structural controls substitute another head and remove the check.
 
 P12 binds the role accessors, their refusal paths, and the head passed from the Multi and native feed implementations.
 The structural controls substitute another feed head, remove a writable attachment's writer role, and allow protected delivery without authority.
+Flight selects `Lifecycle` before adapter erase and refuses an absent capability.
+On each pass `Changes::poll_workload` marks the applied watcher before re-admitting the root and reading through the returned cut, which also supplies Flight's delivery view.
+The unscoped feed reads inside the plaintext context it returns for delivery.
+Additional controls bypass Lifecycle admission, move the applied mark after admission, and switch context for the read.
 
 P14 binds the retained-frame upper bound and position check before decoding, both mirror fallback conditions, and the path from the discovered family to the confined store and its buffer pool.
 It reuses the P10 controls for the same-head masking check.

@@ -129,10 +129,11 @@
     },
     {
       "paths": [
-        "rust/crates/node/src/database.rs"
+        "rust/crates/flight-sql/src/adapter.rs"
       ],
       "require": {
-        "adapter erase requires the lifecycle role before calling it": "pub async fn erase_rows[^\\n]*\\{\\s*let lifecycle = self\\.serving_driver\\(\\)\\.and_then\\(\\|driver\\| driver\\.lifecycle\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| Anomaly::unsupported\\(\"rtdb/erase\", [^\\n]*\\)\\)\\?;\\s*lifecycle\\.erase_rows\\(request, cancellation\\)\\.await"
+        "adapter erase requires the lifecycle role before calling it": "let erased = call\\.lifecycle\\(\"rtdb/erase\", \"This attachment has no erase entry point\"\\)\\?\\s*\\.erase_rows\\(erase, &call\\.cancellation\\)\\.await",
+        "an adapter call refuses an absent lifecycle capability": "fn lifecycle\\(&self, feature: &'static str, message: &'static str\\) -> Outcome<&dyn Lifecycle> \\{\\s*self\\.database\\.serving_driver\\(\\)\\.and_then\\(\\|driver\\| driver\\.lifecycle\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| refusal_of\\(&Anomaly::unsupported\\(feature, message\\)\\)\\)"
       }
     }
   ]
