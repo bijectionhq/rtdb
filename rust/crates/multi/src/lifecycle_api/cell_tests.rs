@@ -1024,18 +1024,15 @@ async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
 }
 
 #[tokio::test]
-async fn an_admin_delete_answers_the_legal_deadline_from_its_admission_on_every_retry() {
+async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry() {
     let registers = registers();
     let (api, _) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
         panic!("expected the deployment dropped");
     };
-    let id = RetryId::new(lifecycle_api::ADMIN_PRINCIPAL, &lifecycle_api::admin_key(b"delete/id", &LEDGER));
-    let record = registers.retries().retry(&Cell::new("c"), &id).await.unwrap().expect("the delete's retry record").value;
-    let admitted = record.expires_at - rtdb_cell::lifecycle::millis(RETRY_FOR);
-    let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    assert_eq!(dropped.unreadable_by_micros, admitted * 1_000 + bound);
+    let recorded = registers.drops().dropped(&pool("p"), db_of(&LEDGER)).await.unwrap().expect("the drop's record");
+    assert_eq!(dropped.unreadable_by_micros, recorded.unreadable_by_micros);
     assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Ok(Done::Dropped(dropped.clone())));
 
     let proof = lifecycle_api::erasure_proof("ledger".into(), &dropped);
@@ -1116,13 +1113,39 @@ async fn a_drop_by_id_from_another_pool_is_refused_even_when_the_hint_points_int
 }
 
 #[tokio::test]
-async fn a_drop_records_its_deadline_on_the_databases_named_record_before_it_acts() {
+async fn an_admin_drops_proof_deadline_is_the_one_its_drop_act_recorded() {
     let registers = registers();
     let (api, _) = local(&registers);
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
         panic!("expected the deployment dropped");
     };
-    let named = registers.named_records().named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap().expect("named/").value;
-    assert_eq!(named.unreadable_by_micros, Some(dropped.unreadable_by_micros), "what the disposal pages against");
+    let recorded = registers.drops().dropped(&pool("p"), db_of(&LEDGER)).await.unwrap().expect("the drop's record");
+    let proof = lifecycle_api::erasure_proof("ledger".into(), &dropped);
+    assert_eq!(proof.unreadable_by_micros, recorded.unreadable_by_micros);
+    assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap().unreadable_by_micros, recorded.unreadable_by_micros);
+}
+
+#[tokio::test]
+async fn an_operators_drop_records_the_deadline_its_disposal_pages_against() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let orders = db_of(&api.bind("alice").create(create("orders", 1)).await.expect("create").database_id);
+    assert_eq!(lifecycle_api::drop_named(&registers, &Cell::new("c"), local.as_ref(), &pool("p"), "orders").await.expect("drop"),
+        rtdb_cell::decide::Outcome::Done);
+    let recorded = registers.drops().dropped(&pool("p"), orders).await.unwrap().expect("an operator's drop records its deadline");
+    local.node.lifecycle.end(orders).await.expect("a second drop of the ended database");
+    assert_eq!(registers.drops().dropped(&pool("p"), orders).await.unwrap(), Some(recorded), "the first drop's deadline stands");
+}
+
+#[tokio::test]
+async fn a_timers_end_of_an_unbound_database_records_the_deadline_its_disposal_pages_against() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let request = proto::CreateRequest { source: Some(spec(UNREGISTERED_SOURCE_KIND)), ..create("orders", 1) };
+    api.bind("alice").create(request).await.expect_err("a refused source leaves an unbound head");
+    let id = RetryId::new("alice", &retry_key(1));
+    let unbound = registers.retries().retry(&Cell::new("c"), &id).await.unwrap().unwrap().value.planned.expect("the planned head");
+    local.node.lifecycle.end_unbound(unbound, Some("orders")).await.expect("the unbound timer ends it");
+    assert!(registers.drops().dropped(&pool("p"), unbound).await.unwrap().is_some(), "a timer's drop records its deadline");
 }

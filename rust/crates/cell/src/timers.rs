@@ -46,7 +46,7 @@ pub const SOURCE_POLL_EVERY: Duration = Duration::from_secs(60);
 const PIN_EXPIRES: &str = "expires:";
 
 /// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
-fn fresh_nonce() -> [u8; 32] {
+pub(crate) fn fresh_nonce() -> [u8; 32] {
     let mut nonce = [0u8; 32];
     nonce[..16].copy_from_slice(Uuid::new_v4().as_bytes());
     nonce[16..].copy_from_slice(Uuid::new_v4().as_bytes());

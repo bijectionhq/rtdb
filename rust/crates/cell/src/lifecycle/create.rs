@@ -147,6 +147,7 @@ impl CellLifecycle {
         let _turn = turn.lock().await;
         match decide::unbound(self.head(db).await?.as_ref()) {
             Unbound::End { version, through } => {
+                self.record_drop(db).await?;
                 match self.seal(db, version, decide::end(through)).await? {
                     Ok(_) => self.arm(&disposal_marker(&self.options.pool, db), None).await?,
                     Err(Refusal::Ended { .. } | Refusal::HeadMoved { .. }) => {}
@@ -155,6 +156,7 @@ impl CellLifecycle {
                 Ok(Outcome::Gone)
             }
             Unbound::Disposal => {
+                self.record_drop(db).await?;
                 self.arm(&disposal_marker(&self.options.pool, db), None).await?;
                 Ok(Outcome::Done)
             }

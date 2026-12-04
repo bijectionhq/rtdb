@@ -40,6 +40,7 @@ pub mod named;
 pub mod due;
 pub mod retry;
 pub mod terminal;
+pub mod dropped;
 
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
@@ -167,6 +168,10 @@ impl Registers {
 
     pub fn terminals(&self) -> terminal::TerminalRegisters<'_> {
         terminal::TerminalRegisters { store: self.store.as_ref() }
+    }
+
+    pub fn drops(&self) -> dropped::DropRegisters<'_> {
+        dropped::DropRegisters { store: self.store.as_ref() }
     }
 }
 

@@ -3,10 +3,12 @@ use std::time::Duration;
 use logkeeper_contract::Head;
 use rtdb_directory::{Db, now_ms};
 use rtdb_directory::registers::due::DueKind;
-use rtdb_types::{Anomaly, Result};
+use rtdb_directory::registers::dropped::DropRecord;
+use rtdb_log::log_error;
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};
-use crate::timers::{awake_marker, disposal_marker};
+use crate::timers::{awake_marker, disposal_marker, fresh_nonce};
 
 use super::{CellLifecycle, ended};
 
@@ -47,8 +49,10 @@ impl CellLifecycle {
             // A `seal_terminal` decision's `End` is disposed of only after its drop: its terminal register moves
             // `Sealed → Dropped` here, which `LogEnded::read` then admits. A drop's own `End` needs nothing more.
             Place::Ended { moved: None } if matches!(&current.value, Head::End { cause: logkeeper_contract::EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()) => {
+                self.record_drop(db).await?;
                 self.registers.terminals().drop_terminal(&self.options.cell, db).await?;
             }
+            Place::Ended { moved: None } => { self.record_drop(db).await?; }
             Place::Ended { .. } => {}
             Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
             Place::Here => {
@@ -58,6 +62,7 @@ impl CellLifecycle {
                 // Every `End`'s basis is a checkpoint (IDEAL §0.2), so a `Hot` head ends from a root exact at its
                 // recovered end: park first (storage's `park_cold` and `seal_parked`), then end the parked head
                 // terminally at that root's `through`, as a pool move does.
+                self.record_drop(db).await?;
                 let parked = self.park_locked(db).await?;
                 let Head::Cold { through, .. } = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/drop", "A park installed a head that is not Cold"));
@@ -71,6 +76,7 @@ impl CellLifecycle {
                 // `End` runs the disposal backstop (`Runner::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
                 self.arm(&awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake), None).await?;
+                self.record_drop(db).await?;
                 ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;
             }
         }
@@ -79,5 +85,20 @@ impl CellLifecycle {
         self.arm(&disposal_marker(&self.options.pool, db), None).await?;
         self.clear(&before).await;
         Ok(Outcome::Done)
+    }
+
+    /// Records `db`'s drop before its seal, whatever asked for it: by when its data is unreadable, the lower bound of the
+    /// keepers' witnessed time now plus the legal erasure bound. An earlier drop's record stands.
+    pub(crate) async fn record_drop(&self, db: Db) -> Result<DropRecord> {
+        if let Some(recorded) = self.registers.drops().dropped(&self.options.pool, db).await? { return Ok(recorded); }
+        let nonce = fresh_nonce();
+        let witnessed = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
+        let time = witnessed.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
+                format!("The keepers' time witness for {db}'s drop does not check ({error}); retry"))
+        })?;
+        let bound = i64::try_from(rtdb_db::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let record = DropRecord { unreadable_by_micros: time.lo.saturating_add(bound) };
+        self.registers.drops().record_drop(&self.options.pool, db, &record).await
     }
 }

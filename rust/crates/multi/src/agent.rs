@@ -743,13 +743,13 @@ impl Agent {
         step
     }
 
-    /// Pages `db`'s unfinished disposal against the deadline its `named/` record keeps, which only a drop through the
-    /// lifecycle API records.
+    /// Pages `db`'s unfinished disposal against the deadline its drop act recorded in this pool.
     async fn page_unfinished_drop(&self, db: uuid::Uuid) {
-        match self.registers.named_records().named(self.cell.cell(), Db(db)).await {
-            Ok(named) => if let Some(at) = named.and_then(|named| named.value.unreadable_by_micros) {
-                Collector::over(&self.databases.storage()).page_unfinished_drop(db, Timestamp(at)).await;
-            },
+        match self.registers.drops().dropped(&self.pool, Db(db)).await {
+            Ok(Some(record)) => {
+                Collector::over(&self.databases.storage()).page_unfinished_drop(db, Timestamp(record.unreadable_by_micros)).await;
+            }
+            Ok(None) => tracing::warn!(%db, "A disposal runs for a database whose drop records no deadline in this pool"),
             Err(error) => tracing::warn!(%db, code = %error.code, "A drop's deadline is unread; the next disposal pass judges it"),
         }
     }

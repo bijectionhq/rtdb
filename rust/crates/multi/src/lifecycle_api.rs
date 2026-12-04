@@ -82,7 +82,6 @@ use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;
 use rtdb_flight_sql::rtdb::admin::v1 as admin;
-use rtdb_index::fold_meta::LEGAL_ERASURE_BOUND;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -515,12 +514,11 @@ impl LifecycleApi {
             Ok(Begun::Drive { record, again }) => (record, again),
             Err(error) => return Err(refusal(&error)),
         };
-        let admitted = record.value.expires_at.saturating_sub(millis(self.options.retry_for));
         let planned = record.value.planned.map(|db| match planning {
             Some(Planning::Chosen(_)) if !again => Planned::Claimed(db),
             _ => Planned::Recorded(db),
         });
-        let mut driven = self.drive(caller, id, request, planned, again, admitted).await;
+        let mut driven = self.drive(caller, id, request, planned, again).await;
         // The earlier attempt's planned head was ended by its timer before its name bound: it made nothing, so plan
         // another database and drive once more. A chosen id is the caller's, and its database ended.
         if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
@@ -529,7 +527,7 @@ impl LifecycleApi {
                 _ => match self.replan(id, &record).await {
                     Ok(replanned) => {
                         record = replanned;
-                        self.drive(caller, id, request, record.value.planned.map(Planned::Recorded), false, admitted).await
+                        self.drive(caller, id, request, record.value.planned.map(Planned::Recorded), false).await
                     }
                     Err(error) => Err(error),
                 },
@@ -617,12 +615,11 @@ impl LifecycleApi {
         }
     }
 
-    /// Drives one request with its planned database. `again` when an earlier attempt may have acted; `admitted` when
-    /// its retry record was first stored.
-    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Planned>, again: bool, admitted: Millis) -> Result<Reply<Done>> {
+    /// Drives one request with its planned database. `again` when an earlier attempt may have acted.
+    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Planned>, again: bool) -> Result<Reply<Done>> {
         match request {
             Request::Create(request) => self.create(caller, request, planned).await,
-            Request::Drop(request) => self.drop_database(caller, request, again, admitted).await,
+            Request::Drop(request) => self.drop_database(caller, request, again).await,
             Request::Fork(request) => self.fork(caller, request, planned).await,
             Request::Restore(request) => self.restore(caller, request, planned).await,
             Request::BindSource(request) => self.bind_source(caller, id, request).await,
@@ -656,8 +653,7 @@ impl LifecycleApi {
         })
     }
 
-    async fn drop_database(&self, caller: &Caller, request: &proto::DropRequest, again: bool, admitted: Millis) -> Result<Reply<Done>> {
-        let dropped = || Done::Dropped(proto::Dropped { database_id: request.database_id.clone(), unreadable_by_micros: unreadable_by(admitted) });
+    async fn drop_database(&self, caller: &Caller, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
         let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
             // Dropped, by an earlier attempt that may have stopped before deleting the kept fork decision or recording
@@ -665,24 +661,36 @@ impl LifecycleApi {
             Err(Reason::Gone(Gone { cause, rescope })) if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 => {
                 let db = Db(uuid::Uuid::from_slice(&request.database_id).map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
                 forget_fork_decision(self.registers(), self.cell(), db).await?;
-                if again && cause == GoneCause::Dropped as i32 { return Ok(Ok(dropped())); }
+                if again && cause == GoneCause::Dropped as i32 {
+                    let Some(pool) = self.routed_pool(db).await? else { return Ok(Err(unavailable())) };
+                    return Ok(Ok(self.dropped(&pool, db).await?));
+                }
                 return Ok(Err(Reason::Gone(Gone { cause, rescope })));
             }
             Err(reason) => return Ok(Err(reason)),
         };
-        // Before the act: a disposal that outlives the drop's deadline pages against what `named/` records.
-        let deadline = unreadable_by(admitted);
-        update_named(self.registers(), self.cell(), resolved.db, &resolved.name, |record| {
-            record.unreadable_by_micros = Some(record.unreadable_by_micros.map_or(deadline, |recorded| recorded.min(deadline)));
-        }).await?;
         let acted = self.acts.act(&resolved.pool, Some(resolved.db), &Act::Drop { name: resolved.name.clone() }).await?;
         Ok(match self.answer(&resolved.pool, &resolved.name, Some((resolved.db, &resolved.named)), &acted).await? {
             Ok(_) => {
                 forget_fork_decision(self.registers(), self.cell(), resolved.db).await?;
-                Ok(dropped())
+                Ok(self.dropped(&resolved.pool, resolved.db).await?)
             }
             Err(reason) => Err(reason),
         })
+    }
+
+    /// The `Dropped` for `db`'s drop in `pool`, with the deadline its drop act recorded there.
+    async fn dropped(&self, pool: &Pool, db: Db) -> Result<Done> {
+        let record = self.registers().drops().dropped(pool, db).await?.ok_or_else(|| {
+            Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/drop-unrecorded", format!("{db}'s drop records no deadline yet; retry"))
+        })?;
+        Ok(Done::Dropped(proto::Dropped { database_id: wire(db), unreadable_by_micros: record.unreadable_by_micros }))
+    }
+
+    /// The pool the name `db`'s `named/` record names routes to.
+    async fn routed_pool(&self, db: Db) -> Result<Option<Pool>> {
+        let Some(named) = self.registers().named_records().named(self.cell(), db).await? else { return Ok(None) };
+        Ok(self.registers().routes().route(self.cell(), &named.value.name).await?.map(|route| route.value.pool))
     }
 
     async fn fork(&self, caller: &Caller, request: &proto::ForkRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
@@ -1316,12 +1324,6 @@ fn admin_key(kind: &[u8], from: &[u8]) -> Bytes {
     hash.update(b"\0");
     hash.update(from);
     Bytes::copy_from_slice(&hash.finalize())
-}
-
-/// The legal deadline of a drop whose retry record was first stored at `admitted`, which every retry under it reads
-/// back: [`LEGAL_ERASURE_BOUND`] past it, as an erase's `erase_by`.
-fn unreadable_by(admitted: Millis) -> i64 {
-    admitted.saturating_mul(1_000).saturating_add(i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX))
 }
 
 fn wire(db: Db) -> Bytes { Bytes::copy_from_slice(db.0.as_bytes()) }

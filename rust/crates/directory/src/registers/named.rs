@@ -26,16 +26,10 @@ pub struct NamedRecord {
     /// database finds the loss to complete through it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub succeeds: Option<Db>,
-    /// The legal deadline of this database's drop, in microseconds, written before the drop acts and kept at the
-    /// earliest of its drops' deadlines: what its disposal is paged against.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unreadable_by_micros: Option<i64>,
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), loss: None, fork_decision: None, succeeds: None, unreadable_by_micros: None }
-    }
+    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, fork_decision: None, succeeds: None } }
 }
 
 /// A declared loss: the successor that continues the history, and the prefix the lost database and the successor

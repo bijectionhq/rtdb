@@ -277,9 +277,10 @@ The control process keeps its decision under a retry key derived from the databa
 A name that binds another database refuses `rtdb/name-taken`, an id something already holds (a head or a birth root) refuses `rtdb.multi/deployment-forbidden`, an id whose database ended or was disposed refuses `rtdb.multi/deployment-gone`, and an id first asked for under another name refuses `rtdb.multi/retry-key-reused`.
 Whether an id may be born is judged only from its head, birth root and tombstone, read fresh by the node that creates it, so of two creates racing for one id exactly one is born.
 DeleteDeployment drops the database the name binds; afterwards the name serves nothing, and disposal deletes what no live root reaches.
-It replies with an `ErasureProof` whose `proof` is the encoded `rtdb.adapter.v1.Dropped` the control process recorded under the drop's retry key, and whose `unreadable_by_micros` is the drop's legal deadline: its admission time plus 30 days.
+It replies with an `ErasureProof` whose `proof` is the encoded `rtdb.adapter.v1.Dropped`, and whose `unreadable_by_micros` is the drop's legal deadline: the keepers' witnessed time the drop was admitted plus 30 days, as the database's first drop recorded it.
 A resent delete answers the same proof for 24 hours, and refuses `rtdb.multi/deployment-gone` after that.
-The drop records that deadline on the database's `named/` record before it acts, and every disposal pass left unfinished within seven days of it raises `rtdb_erasure_drop_unreadable_late_total`.
+Every drop records that deadline before its seal, whether the lifecycle API, an operator or a timer asked for it, and every disposal pass left unfinished within seven days of it raises `rtdb_erasure_drop_unreadable_late_total`.
+A workload grant may only create: DeleteDeployment needs the deployment administration grant, even for a deployment the workload created.
 
 `rtdb.admin.v1.ReclaimKeys` runs one key reclamation pass on the named deployment's Multi writer, and replies with the revoked custody groups whose keys it destroyed in the key home.
 It needs the same verified, unscoped credential and deployment administration grant as the other `rtdb.admin.v1` actions.

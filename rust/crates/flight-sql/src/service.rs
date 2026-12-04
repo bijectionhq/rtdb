@@ -1068,6 +1068,17 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "multi")]
+    #[test]
+    fn no_workload_grant_reaches_the_adapters_lifecycle_drop() {
+        let adapter = CallKind::Adapter;
+        assert!(!adapter.allows_workload_grant());
+        assert!(!adapter.allows_store_grant());
+        assert!(!adapter.allows_funded_appointment());
+        assert!(!adapter.allows_original_custody_control());
+        assert!(!adapter.allows_workload_root_read());
+    }
+
     #[test]
     fn funded_appointment_calls_have_a_separate_positive_allowlist() {
         for kind in [CallKind::Handshake, CallKind::V1Capabilities, CallKind::V1Appointment, CallKind::TxStatus] {

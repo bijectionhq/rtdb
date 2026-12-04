@@ -842,12 +842,12 @@ message DropRequest {
 
 message Dropped {
   bytes database_id = 1;
-  // The legal deadline by which the dropped database's data is unreadable:
-  // the time the control plane admitted the drop, which the drop's retry
-  // record keeps, plus the legal erasure bound of 30 days, as an erase's
-  // erase_by. A retry under the same key answers the same deadline. A fork
-  // child's own reads of what it inherited are the child's, and its drop
-  // bounds them.
+  // The legal deadline by which the dropped database's data is unreadable,
+  // as the database's first drop recorded it: the keepers' witnessed time
+  // its drop act was admitted, plus the legal erasure bound of 30 days, as
+  // an erase's erase_by. Every answer for the drop reads the same record. A
+  // fork child's own reads of what it inherited are the child's, and its
+  // drop bounds them.
   sint64 unreadable_by_micros = 2;
 }
 

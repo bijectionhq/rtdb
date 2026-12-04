@@ -13,7 +13,9 @@ service Admin {
   // deployment's database or one that ended.
   rpc CreateDeployment(CreateDeploymentRequest) returns (Deployment);
   // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
-  // ErasureProof for 24 hours; after that, a deleted deployment is refused NOT_FOUND.
+  // ErasureProof for 24 hours; after that, a deleted deployment is refused NOT_FOUND. Only a principal the host's
+  // deployment administration grant admits may delete: a workload grant may create, never delete or drop, even a
+  // deployment it created.
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
   // Runs one key reclamation pass on the deployment's Multi writer. Every flush already runs one.
   rpc ReclaimKeys(ReclaimKeysRequest) returns (ReclaimedKeys);
@@ -35,12 +37,11 @@ message Deployment {
 message DeleteDeploymentRequest { string deployment = 1; }
 message ErasureProof {
   string deployment = 1;
-  // The encoded rtdb.adapter.v1.Dropped the control process recorded under the drop's retry key: the dropped database
-  // id and unreadable_by_micros. A retry answers the same bytes while the record lasts. It is the control process's
-  // record, not a signature.
+  // The encoded rtdb.adapter.v1.Dropped: the dropped database id and unreadable_by_micros, read from the record the
+  // database's drop wrote. A retry answers the same bytes. It is RTDB's record, not a signature.
   bytes proof = 2;
-  // The legal deadline by which the deployment's data is unreadable: the drop's admission time plus the legal erasure
-  // bound of 30 days, as Dropped.unreadable_by_micros.
+  // The legal deadline by which the deployment's data is unreadable: the keepers' witnessed time the drop was admitted
+  // plus the legal erasure bound of 30 days, as Dropped.unreadable_by_micros.
   sint64 unreadable_by_micros = 3;
 }
 message ReclaimKeysRequest { string deployment = 1; }

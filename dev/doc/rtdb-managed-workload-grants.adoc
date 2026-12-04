@@ -161,6 +161,7 @@ Matching client IDs require a valid grant on every login.
 RTDB rejects a grant outside that enrollment and rejects any UserInfo response combining it with `rtdb_label_scope`.
 
 Send the existing `rtdb.admin.v1.CreateDeployment` action with an explicit `deployment` and 16-byte `database id`.
+A create-deployment grant admits that create and nothing else: `rtdb.admin.v1.DeleteDeployment`, and every other drop, needs the host's deployment administration grant, even for the deployment the workload created.
 If the call supplies `x-xtdb-database`, it must equal the granted name.
 The request body must independently match both grant coordinates.
 The node relays the create to the cell's control process, which keeps the decision under a retry record keyed by the database id and replies with both values once the name binds that id.

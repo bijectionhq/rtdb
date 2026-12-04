@@ -9,6 +9,7 @@
 #                                                                       role deletes it only by break-glass
 #                                                                       (`allow_domain_rebind`)
 #   due/<pool>/<hh>/<due_at>/...    create-only timer markers           that pool's nodes; create-only, then delete
+#   dropped/<pool>/<db>             a drop's legal deadline             that pool's nodes; create-only
 #   route/<cell>/<name>             name → pool                         the `control` role only; create-only or if-match
 #   named/<cell>/<db>               db → {name, lost_successor}         the `control` role only; create-only or if-match
 #   retry/<cell>/<hh>/<p>/<key>     lifecycle retry-key record          the `control` role only; create, if-match, delete
@@ -35,7 +36,7 @@
 # CompleteMultipartUpload) in both identity and bucket policies ("Enforce conditional writes on Amazon S3 buckets",
 # S3 user guide, since November 2024; available in every commercial region). Every register write grant below
 # requires one of them (create: `if-none-match = "*"`; swap: `if-match` present), and the bucket policy denies any
-# PutObject under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/` and `retry/` that carries
+# PutObject under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/`, `retry/` and `dropped/` that carries
 # neither, for every principal (r4 Q18). Aliases and the pool's domain binding go through the register module's
 # compare-and-set (rust/crates/directory registers.rs `cas`, s3.rs: `If-None-Match: *` or `If-Match`), never a
 # blind put. The code gate stays too: only the register module issues puts there. A `due/` marker is create-only by
@@ -56,14 +57,14 @@ locals {
   multi_registers_arn  = one(aws_s3_bucket.multi_registers[*].arn)
   multi_route_prefix   = local.multi_services ? "route/${local.multi_config.cell}/" : null
   multi_keeper_prefix  = local.multi_services ? "hint/${local.multi_config.cell}/" : null
-  multi_pool_registers = ["head", "name", "member", "alias", "due", "domain"]
+  multi_pool_registers = ["head", "name", "member", "alias", "due", "domain", "dropped"]
 
   # Per unit: the register prefixes it reads, creates (if-none-match), swaps (if-match) and deletes.
   multi_register_grants = { for key, unit in local.multi_units : key => (
     unit.role == "node" ? {
       read = concat(
         [for pool in local.multi_pools : "head/${pool}/"],
-        [for kind in ["name", "member", "alias", "due", "domain"] : "${kind}/${unit.pool}/"],
+        [for kind in ["name", "member", "alias", "due", "domain", "dropped"] : "${kind}/${unit.pool}/"],
         [local.multi_route_prefix, local.multi_keeper_prefix],
       )
       create = [for kind in local.multi_pool_registers : "${kind}/${unit.pool}/"]
@@ -90,7 +91,7 @@ locals {
   multi_control_grants = {
     read = concat(
       [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix],
-      flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain"] : "${kind}/${pool}/"]]),
+      flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
     )
     create = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
     swap   = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix]
@@ -152,7 +153,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain", "dropped"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]

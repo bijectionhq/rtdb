@@ -32,7 +32,6 @@ rtdb-db.workspace = true
 rtdb-directory.workspace = true
 rtdb-edge.workspace = true
 rtdb-identity.workspace = true
-rtdb-index.workspace = true
 rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 logkeeper-contract.workspace = true

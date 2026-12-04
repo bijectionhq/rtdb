@@ -103,7 +103,7 @@ The bucket uses SSE-S3: registers hold no user data and no keys, and KMS stays o
 | `hint/<cell>/` | the keeper role | the cell's nodes
 |===
 
-IAM grants each write only with an `s3:if-none-match = "*"` or `s3:if-match` condition, and the bucket policy denies any `PutObject` under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/` and `retry/` that carries neither.
+IAM grants each write only with an `s3:if-none-match = "*"` or `s3:if-match` condition, and the bucket policy denies any `PutObject` under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/`, `retry/` and `dropped/` that carries neither.
 No role may delete a `head/` or `name/` register.
 
 Break-glass: a pool's first node binds it to its storage domain (`domain/<pool>/domain`, create-only), and nodes of any other domain are then refused.

@@ -5788,7 +5788,6 @@ dependencies = [
  "rtdb-edge",
  "rtdb-flight-sql",
  "rtdb-identity",
- "rtdb-index",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-node",

@@ -64,7 +64,7 @@ impl Service {
     ) -> Result<Vec<u8>, Status> {
         let principal = &call.session.caller.principal;
         if let Some(grant) = principal.workload_grant() {
-            if name != CREATE || !call.session.caller.verified_credential || call.session.fresh_replica {
+            if !workload_may(name) || !call.session.caller.verified_credential || call.session.fresh_replica {
                 return Err(Status::permission_denied("The session cannot create a managed deployment"));
             }
             let request: proto::CreateDeploymentRequest = decode(body)?;
@@ -142,6 +142,10 @@ impl Service {
     }
 }
 
+/// A workload grant may create the deployment it names, and nothing else: a delete or a drop needs the host's
+/// `DeploymentAdminAuthority`, even of a deployment the grant created.
+fn workload_may(action: &str) -> bool { action == CREATE }
+
 fn reclaimed_keys(deployment: String, reclaimed: rtdb_node::ReclaimedKeys) -> proto::ReclaimedKeys {
     proto::ReclaimedKeys {
         deployment,
@@ -170,6 +174,13 @@ mod tests {
         let reclaimed = rtdb_node::ReclaimedKeys { custody_groups: vec![[7; 16], [8; 16]] };
         let reply = proto::ReclaimedKeys::decode(reclaimed_keys("xtdb".into(), reclaimed).encode_to_vec().as_slice()).unwrap();
         assert_eq!(reply, proto::ReclaimedKeys { deployment: "xtdb".into(), custody_groups: vec![vec![7; 16], vec![8; 16]] });
+    }
+
+    #[test]
+    fn a_workload_grant_may_create_but_never_delete_a_deployment_even_one_it_created() {
+        assert!(workload_may(CREATE));
+        assert!(!workload_may(DELETE));
+        assert!(!workload_may(RECLAIM_KEYS));
     }
 
     #[test]

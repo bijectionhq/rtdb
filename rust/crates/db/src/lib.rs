@@ -39,7 +39,7 @@ pub use multi::ingest::{
     SourceWrite,
     unknown_source_kind,
 };
-pub use rtdb_index::fold_meta::{CredentialRef, PgPosition, SourceBinding, SourceCursor, SourcePosition};
+pub use rtdb_index::fold_meta::{CredentialRef, LEGAL_ERASURE_BOUND, PgPosition, SourceBinding, SourceCursor, SourcePosition};
 pub use multi::restore::Restored;
 pub use rtdb_format::db_log::KeptFork;
 pub use multi::store_hold::StoreRetention;
