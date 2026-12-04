@@ -16,6 +16,8 @@ pub enum KeyFamily {
     /// `data/<domain>/patches/`: an erase's patch objects, each holding the descriptors successors replace files by,
     /// create-only.
     ErasurePatch,
+    /// `data/<domain>/adapter-seals/`: exact submit receipts and archived cut evidence, create-only.
+    AdapterEvidence,
     /// `~rtdb-v1/<db>/`: token keys wrapped by the key service.
     WrappedTokenKey,
     /// `roots/`: the root registry, object names and positions.
@@ -50,6 +52,7 @@ impl KeyFamily {
             ("data", rest) => match rest.split_once('/') {
                 Some((_, path)) if path.starts_with("erase-ledger/") => Some(Self::EraseLedger),
                 Some((_, path)) if path.starts_with("patches/") => Some(Self::ErasurePatch),
+                Some((_, path)) if path.starts_with("adapter-seals/") => Some(Self::AdapterEvidence),
                 _ => None,
             },
             _ => None,
@@ -60,7 +63,7 @@ impl KeyFamily {
     /// Whether the family's objects are units, sealed under a publication keyring.
     pub fn sealed(self) -> bool {
         match self {
-            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch => true,
+            Self::Object | Self::CatalogPage | Self::EraseLedger | Self::ErasurePatch | Self::AdapterEvidence => true,
             Self::WrappedTokenKey | Self::RegistryOfNames
             | Self::RootOfPositions | Self::ManifestOfIds | Self::DisposalTombstone
             | Self::CollectionOfNames | Self::UploadTag => false,

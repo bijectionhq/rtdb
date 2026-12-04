@@ -44,19 +44,26 @@ A seal is covering or exact (`SealKind`).
 A covering seal is the writer's seal of its committed tip, at or above the cut: it shows the cut is committed, and an auditor reaches the cut from it only through a seal path that may not survive the segment's drop.
 An exact seal is the seal of the batch that holds the cut, `previous_last < cut <= last`, which verifies on its own with its genesis: it is what a consequence a third party audits later anchors to.
 Two seals of one segment equivocate when they end at one position under another span, previous chain or chain, when one starts where the other ends under another chain, or when their batches overlap; a re-signature keeps its batch's span, `previous` and chain.
-Submit, read and changes ask for either with `seal_evidence`, covering by default; an erase is always exact.
-Seal receipts follow SEALREC-v1:
-- A custody consequence's reply (an erase, a `seal_terminal`, a fork) and a submit asking EXACT take their exact seal before it is sent and keep it beside the receipt for its retention, so every retry answers the same seal whatever happened to the segment since.
-- The writer signs the seal afresh while it holds the batch end; otherwise RTDB takes the seal the keepers stored with the batch, whose `commit` may be below its `last`.
-- An exact seal always inlines its segment genesis, which names the writer key and, by its id, the chain base, so the receipt verifies forever with nothing else.
-- A write that may need one ends its own batch: an erase and a submit asking for EXACT each commit alone, and are sealed before any later write.
-- Neither answers `SealUnavailable` fresh; a resend whose first attempt stopped before keeping its seal takes it then, and is refused only once its batch's segment was dropped.
-- A read or a change page asking EXACT is refused `SealUnavailable`, naming the cut, only at a cut in a dropped segment, and an exact seal never falls back to weaker evidence.
+An explicit read position always carries Exact evidence, and an erase is always Exact.
+Submit, head lookup and changes can request a seal kind with `seal_evidence`.
+An applied submit keeps the original seal stored with its batch before replying.
+An Exact retry with the same key returns that seal, the inline segment genesis and the original frame digest for the receipt's retention.
+A read at a retained position returns its rows and the same Exact frame evidence after a roll or park drops the log segment.
+A position below the published history floor receives a definite `CutRetired` refusal, without rows.
+A pin can hold that floor at its protected cut.
+A synthetic position with no batch frame, such as a cold restore marker, can receive `SealUnavailable`.
+The original stored seal's signed commit watermark may be lower than its batch end.
+The response's cut records the committed position.
+
 - A parked database's committed checkpoint carries the writer's seal at its end, with the genesis its parker kept, so a `seal_terminal`, and a fork at that end, carry an exact seal after the segment is dropped.
 - A fork reply omits its seal only at position zero, at a cut inside an older batch of a dropped segment, or where the parked checkpoint is the keepers' fence certificate; a `seal_terminal` only in the last two of those cases at its final cut; a custody consumer refuses to anchor on a reply without one.
 - No seal holds a segment: segments drop on their own schedule.
 - The keepers' fence certificate in a genesis predecessor shows only "committed at or before its end": RTDB never sends it as seal evidence, and a custody receipt must refuse it.
 `heads` serves no database route: it answers each named database from its head register, authorized as a read of it, and never wakes one.
+
+A bound drop accepts an opaque caller label of at most 256 bytes.
+Its first receipt fixes that label and the witnessed unreadability deadline.
+The same authenticated retry key returns that receipt after a lost reply.
 
 Read, changes, hold, and handoff each send one request and half-close their input.
 A streamed read uses one cut for all chunks, and its final successful chunk marks complete coverage.

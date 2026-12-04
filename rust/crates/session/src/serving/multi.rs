@@ -981,7 +981,7 @@ impl WorkloadFeed for MultiServing {
 #[async_trait]
 impl AdapterReader for MultiServing {
     async fn adapter_read(
-        &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
+        &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: crate::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)> {
         use rtdb_keys::storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
 
@@ -999,8 +999,18 @@ impl AdapterReader for MultiServing {
                 IoRegion::reading(held, IoRegion::leased(Some(lease), async {
                     let mut rows = crate::read_adapter_ranges(&head, &self.storage, &ranges, at).await?;
                     let position = rows.cut.basis.position();
-                    if evidence && position > 0 {
-                        rows.frame_digest = Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?);
+                    if position > 0 {
+                        use crate::AdapterReadEvidence::{self, Digest, Exact};
+                        match evidence {
+                            AdapterReadEvidence::None => {}
+                            Digest => rows.frame_digest = Some(self.database.lock().await.write_view().adapter_frame_digest(position).await?),
+                            Exact => {
+                                if let Some((digest, seal)) = self.database.lock().await.write_view().adapter_cut_evidence(position).await? {
+                                    rows.frame_digest = Some(digest);
+                                    rows.exact_seal = Some(seal);
+                                }
+                            }
+                        }
                     }
                     Ok::<_, Anomaly>(rows)
                 })).await
@@ -3121,7 +3131,7 @@ mod tests {
         let ranges = vec![crate::AdapterRange {
             table: TableRef::new("public", "bytes"), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         }];
-        let (read, view) = driver.adapter_read(ranges, None, true, &CancellationToken::new()).await.unwrap();
+        let (read, view) = driver.adapter_read(ranges, None, crate::AdapterReadEvidence::Digest, &CancellationToken::new()).await.unwrap();
         assert_eq!(read.ranges, vec![crate::AdapterPage { rows: vec![], resume: None }]);
         let grant = view.grant().await.unwrap();
         assert!(grant.is_bounded());
@@ -3185,9 +3195,9 @@ mod tests {
         let (_cell, driver) = byte_table(&keys.map(|key| (key, Some(&b"v"[..])))).await;
         let cancel = CancellationToken::new();
         let table = TableRef::new("public", "bytes");
-        let (narrow, _) = driver.adapter_read(vec![byte_range(b"b", Some(b"c"), None, false, 0)], None, false, &cancel).await.unwrap();
+        let (narrow, _) = driver.adapter_read(vec![byte_range(b"b", Some(b"c"), None, false, 0)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!(page_keys(&narrow.ranges[0]), vec![b"b".to_vec()]);
-        let (wide, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, false, &cancel).await.unwrap();
+        let (wide, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert_eq!(page_keys(&wide.ranges[0]).len(), keys.len());
         let (narrow, wide) = (narrow.work[&table], wide.work[&table]);
         assert_eq!(wide.scan.map(|scan| scan.files), Some(keys.len() as u64 - 1), "each flushed write is a file of its own");
@@ -3196,7 +3206,7 @@ mod tests {
         assert!(narrow.ordered.pages < wide.ordered.pages, "{narrow:?} {wide:?}");
         assert!(narrow.ordered.versions < wide.ordered.versions, "{narrow:?} {wide:?}");
 
-        let (limited, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 2)], None, false, &cancel).await.unwrap();
+        let (limited, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 2)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
         assert!(limited.work[&table].ordered.pages < wide.ordered.pages, "a limited page stops seeking once it is full");
     }
 
@@ -3214,7 +3224,7 @@ mod tests {
         writes.push((b"e", Some(b"live")));
         let (_cell, driver) = byte_table(&writes).await;
         let cancel = CancellationToken::new();
-        let (whole, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, false, &cancel).await.unwrap();
+        let (whole, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
         let scanned = whole.ranges[0].rows.clone();
         assert_eq!(scanned.len(), 7, "eight keys and a live one, two of them deleted");
 
@@ -3240,7 +3250,7 @@ mod tests {
             if reverse { expected.reverse(); }
             let resume = (limit > 0 && expected.len() > limit).then(|| expected[limit - 1].0.clone());
             if limit > 0 { expected.truncate(limit); }
-            let (read, _) = driver.adapter_read(vec![range.clone()], None, false, &cancel).await.unwrap();
+            let (read, _) = driver.adapter_read(vec![range.clone()], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
             assert_eq!(read.ranges[0], crate::AdapterPage { rows: expected, resume }, "{range:?}");
         }
     }
@@ -3255,7 +3265,7 @@ mod tests {
             let mut seen = Vec::new();
             loop {
                 let range = byte_range(b"", None, after.as_deref(), reverse, 2);
-                let (read, _) = driver.adapter_read(vec![range], None, false, &cancel).await.unwrap();
+                let (read, _) = driver.adapter_read(vec![range], None, crate::AdapterReadEvidence::None, &cancel).await.unwrap();
                 let page = &read.ranges[0];
                 assert!(page.rows.len() <= 2);
                 seen.extend(page_keys(page));
@@ -3271,6 +3281,85 @@ mod tests {
             if reverse { expected.reverse(); }
             assert_eq!(seen, expected, "the pages partition the range in order, reverse: {reverse}");
         }
+    }
+
+    #[tokio::test]
+    async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
+        use bytes::Bytes;
+        use crate::AdapterReadEvidence::Exact;
+        use rtdb_tx::adapter::{self, Evidence, Key, Op, Value as AdapterValue};
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
+        writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+        let table = TableRef::new("public", "bytes");
+        let principal = [4; 32];
+        let request = |retry, micros, value: &'static [u8]| adapter::Submit {
+            database_id: adapter::log_database_id(*id.as_bytes()).0,
+            retry_key: vec![retry; 16],
+            requested: Timestamp(micros),
+            guards: vec![],
+            ops: vec![Op::Put {
+                key: Key { table: table.clone(), bytes: Bytes::from_static(b"k") },
+                value: Bytes::from_static(value),
+            }],
+            alternative: None,
+        };
+        let initial = request(1, 100, b"one");
+        let (first, original) = driver.adapter_submit(epoch, principal, initial.clone(), true, None, &cancel).await.unwrap();
+        let Some(Evidence::Applied { batch_digest, .. }) = &first.adapter else { panic!("the batch applied") };
+        let position = first.basis.position();
+        let range = byte_range(b"k", Some(b"k\0"), None, false, 1);
+        let (live, _) = driver.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
+        assert_eq!(live.frame_digest, Some(*batch_digest));
+        assert_eq!(live.exact_seal, original);
+        {
+            let mut writer = driver.database.lock().await;
+            writer.flush_writer().flush().await.unwrap();
+            writer.forks().pin_time("original", first.system_time, Timestamp(10_000)).await.unwrap();
+        }
+
+        clock.store(1_000, Ordering::SeqCst);
+        driver.adapter_submit(epoch, principal, request(2, 1_000, b"two"), true, None, &cancel).await.unwrap();
+        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), id);
+        let segment = log.head().await.unwrap().value.segment().unwrap();
+        let cold = {
+            let mut writer = driver.database.lock().await;
+            let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+            writer.seat_lifecycle().seal_parked(parked).await.unwrap()
+        };
+        assert!(log.reads.read(&segment, segment.genesis.base, 1).await.is_ok());
+        log.maintenance.drop_segment(&segment, cold.value.checkpoint().unwrap()).await.unwrap();
+        assert!(log.reads.read(&segment, segment.genesis.base, 1).await.is_err());
+
+        let mut writer = cell.writer(id, 2).await;
+        let next_epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let reopened = MultiServing::new(writer, Arc::clone(&cell.memory));
+        let (replay, seal) = reopened.adapter_submit(next_epoch, principal, initial, true, None, &cancel).await.unwrap();
+        assert!(replay.replayed);
+        assert_eq!((replay.basis, replay.adapter), (first.basis, first.adapter.clone()));
+        assert_eq!(seal, original);
+
+        let (read, _) = reopened.adapter_read(vec![range.clone()], Some(position), Exact, &cancel).await.unwrap();
+        assert_eq!(read.frame_digest, Some(*batch_digest));
+        assert_eq!(read.exact_seal, original);
+        assert_eq!(read.ranges[0].rows[0].1, AdapterValue::Bytes(Bytes::from_static(b"one")));
+
+        reopened.database.lock().await.forks().release_pin("original").await.unwrap();
+        clock.store(2_000, Ordering::SeqCst);
+        reopened.adapter_submit(next_epoch, principal, request(3, 2_000, b"three"), true, None, &cancel).await.unwrap();
+        reopened.database.lock().await.flush_writer().flush().await.unwrap();
+        let refused = reopened.adapter_read(vec![range], Some(position), Exact, &cancel).await.err().unwrap();
+        assert_eq!(refused.code, rtdb_types::CUT_RETIRED);
     }
 
     #[tokio::test]
@@ -3333,7 +3422,7 @@ mod tests {
         let range = crate::AdapterRange {
             table: table.clone(), start: Vec::new(), end: None, after: None, reverse: false, limit: None,
         };
-        let (read, _) = driver.adapter_read(vec![range], None, true, &cancel).await.unwrap();
+        let (read, _) = driver.adapter_read(vec![range], None, crate::AdapterReadEvidence::Digest, &cancel).await.unwrap();
         assert!(read.frame_digest.is_some(), "the cut's frame digest is delivered as its evidence");
         let origins = read.ranges[0].rows.iter().map(|(key, _, origin)| (key.clone(), *origin)).collect::<Vec<_>>();
         assert_eq!(origins, vec![(b"k".to_vec(), crate::AdapterOrigin { database: None, position: second.basis.position() })],

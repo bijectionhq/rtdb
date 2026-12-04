@@ -174,16 +174,14 @@ message Applied {
   bool took_alternative = 2;
   // SHA-256 of the committed frame bytes at cut.position.
   bytes batch_digest = 3;
-  // The writer's seal of the kind the request's seal_evidence asked for. A
-  // covering seal is absent when the writer could not seal its tip. An exact
-  // one is present: a submission applied now ends its own batch and is
-  // sealed, and the seal kept beside its receipt, before any later write, and
-  // a resend under the same retry key answers the kept seal for as long as
-  // the receipt is retained, whatever happened to the segment since. A resend
-  // whose first attempt stopped before keeping it takes the batch's seal then,
-  // and is refused SealUnavailable only once that batch's segment was dropped.
-  // A submit exchange carries a segment's genesis once among covering seals;
-  // an exact seal always inlines it.
+  // The seal of the kind requested. An applied submit ends its own batch.
+  // RTDB keeps its original Exact seal before sending a reply, and an Exact
+  // retry under the same key returns that seal and the original frame digest
+  // while the receipt is retained, including after the segment is dropped.
+  // A read at cut.position returns the rows there with the same frame
+  // digest and Exact seal for as long as that cut is retained.
+  // A covering reply may omit its seal when the writer cannot seal its tip.
+  // An Exact seal always inlines the segment genesis.
   SealEvidence sealed = 4;
 }
 
@@ -200,24 +198,18 @@ message Applied {
 // which a client checks from the seal alone.
 //
 // Seal receipts, SEALREC-v1:
-//   - A custody consequence's reply, and a submit asking EXACT, obtains its
-//     exact seal before it is sent and keeps it beside the receipt for the
-//     receipt's retention, so every retry answers the same seal: an erase, a
-//     seal_terminal and a fork. A revocation reply carries none yet.
-//   - An exact seal is self-contained: its SealEvidence always inlines the
-//     segment genesis, which names the writer key and, by its id, the chain
-//     base, so the receipt verifies forever with nothing else, after the
-//     segment is dropped and its key destroyed.
-//   - The writer signs the seal afresh while it holds the batch end, and
-//     otherwise RTDB takes the seal the keepers stored with the batch, whose
-//     commit may be below its last: the reply, not that field, says the cut
-//     is committed. An erase and a submit asking for EXACT each commit alone
-//     and never answer SealUnavailable fresh; a resend whose first attempt
-//     stopped before keeping its seal takes it then, and is refused
-//     SealUnavailable only once the segment holding its batch was dropped.
-//     A read or a change page asking EXACT is refused SealUnavailable only
-//     at a cut in a dropped segment. An exact seal never falls back to
-//     weaker evidence.
+//   - An applied submit keeps the original seal stored with its batch.
+//     A custody consequence keeps its seal before replying, so every retry
+//     can answer it for the receipt's retention.
+//   - An Exact seal inlines the segment genesis, which names the writer key
+//     and commits to the chain base. The seal verifies after the segment is
+//     dropped and its key destroyed.
+//   - The stored seal's commit watermark may be below its last position.
+//     The reply and the requested cut identify the committed position.
+//   - A read of a named, retained cut carries the committed frame's digest
+//     and Exact seal even after its segment is dropped. It returns CutRetired
+//     below the published history floor. A change page may return
+//     SealUnavailable if the requested frame has no available seal.
 //   - No seal holds a segment: a segment is dropped on its own schedule,
 //     whatever a client still holds.
 //   - The keepers' fence certificate in a genesis predecessor shows only
@@ -328,22 +320,25 @@ message ReadRange {
 }
 
 message ReadRequest {
-  // Omit both fields to bootstrap at the current cut. Exact reads require
-  // a database id. Position zero is the empty prefix.
+  // Omit both fields to bootstrap at the current cut. Naming a position
+  // requires a database id and returns Exact cut evidence while the cut
+  // is within the published history window or retained by a pin.
+  // Position zero is the empty prefix and uses the genesis anchor.
   optional bytes database_id = 1;
   optional uint64 at = 2;
   repeated ReadRange ranges = 3;
   bool keys_only = 4;
   // Continue all requested ranges in this exchange using one admitted cut.
   bool stream_all = 5;
-  // Require exact-position evidence with the successful read.
+  // For a head lookup, include the frame identity and requested seal kind.
+  // A named position always includes cut evidence.
   bool require_cut_evidence = 6;
   // Require an original write position for each returned row.
   bool require_row_origins = 7;
   // Require the physical work of the read, on its first chunk.
   bool preparation_estimate = 8;
-  // The kind of seal the cut evidence carries (SealKind). EXACT requires
-  // require_cut_evidence.
+  // The kind of seal a head lookup's cut evidence carries. EXACT requires
+  // require_cut_evidence. A read of a named position always uses EXACT.
   SealKind seal_evidence = 9;
 }
 
@@ -361,11 +356,10 @@ message ReadCutEvidence {
     Record record = 1;
     Empty genesis = 2;
   }
-  // The writer's seal of the kind the request asked for, with its segment's
-  // genesis. A covering seal is present when the serving node writes the
-  // database and has sealed its tip; an exact one is present, or the read is
-  // refused SealUnavailable. An erase's evidence is always EXACT, except at
-  // position zero, which no batch holds.
+  // The writer's seal, with its segment's genesis. A covering seal is
+  // present when the serving node has sealed its tip. A retained frame
+  // carries its Exact seal on a named-position read or an erase receipt.
+  // Position zero uses the genesis anchor without a batch seal.
   SealEvidence sealed = 3;
 }
 
@@ -1375,10 +1369,13 @@ message Refusal {
     bytes successor_database_id = 1;
     Cut final = 2;
   }
-  // A read or a change page asked for an exact seal at a cut whose segment
-  // was dropped, or a resend asked for one its first attempt did not keep
-  // before that segment was dropped. A fresh write never answers it.
+  // The cut has no available Exact batch seal, for example a synthetic
+  // position created by a cold restore. A fresh write never answers it.
   message SealUnavailable { Cut cut = 1; }
+  // DEFINITE: the named cut is below the published history floor, after both
+  // its history window and any protecting pin. No rows or evidence are
+  // returned. Resolve a newer cut before reading again.
+  message CutRetired { Cut cut = 1; }
   // The database is suspended under scope.
   // Only erasure and database obligations may commit, and writer-scoped
   // operations are refused.
@@ -1455,6 +1452,7 @@ message Refusal {
     // This refusal is TEMPORARY pending that support (lane lk-empty-seal).
     Empty terminal_unsealed_fence_only = 46;
     WriterEpochStale writer_epoch_stale = 47;
+    CutRetired cut_retired = 48;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

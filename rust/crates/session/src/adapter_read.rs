@@ -80,6 +80,7 @@ pub struct AdapterRows {
     pub cut: Cut,
     pub ranges: Vec<AdapterPage>,
     pub frame_digest: Option<[u8; 32]>,
+    pub exact_seal: Option<rtdb_log::WriterSeal>,
     pub work: BTreeMap<TableRef, AdapterWork>,
 }
 
@@ -98,10 +99,11 @@ pub async fn read_adapter_ranges(
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
         Some(position) => {
-            let system_time = if position == 0 { Timestamp::MIN } else { rtdb_fold::persisted::batch_time(head, storage, position).await? };
-            let cut = Cut { basis: Basis::new(current.basis.database_id(), position), system_time };
-            rtdb_fold::read::within_floor(cut, head.catalog.fold().read_floor())?;
-            cut
+            let system_time = rtdb_fold::persisted::recorded_time(head, storage, position).await?.unwrap_or(Timestamp::MIN);
+            if system_time < head.catalog.fold().read_floor() {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The requested cut is below the published history floor"));
+            }
+            Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
         }
     };
     let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
@@ -148,7 +150,7 @@ pub async fn read_adapter_ranges(
         }
         read.push(page(rows, range.limit));
     }
-    Ok(AdapterRows { cut, ranges: read, frame_digest: None, work })
+    Ok(AdapterRows { cut, ranges: read, frame_digest: None, exact_seal: None, work })
 }
 
 /// The page of `rows`, which hold at most one row past `limit`: that row says the range continues past the page.
@@ -265,12 +267,20 @@ mod tests {
     }
 }
 
+/// Evidence requested with a byte-table read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdapterReadEvidence {
+    None,
+    Digest,
+    Exact,
+}
+
 #[async_trait]
 pub trait AdapterReader: Send + Sync {
     /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
     /// fences its delivery.
     async fn adapter_read(
-        &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
+        &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(AdapterRows, Arc<rtdb_keys::storage::sealing::PlaintextView>)>;
 
     /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.

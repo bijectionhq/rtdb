@@ -703,7 +703,10 @@ impl Reclamation<'_> {
             return Ok(0);
         }
         let kept = self.unrooted(db).await?;
-        let ended: Vec<_> = ended.into_iter().filter(|(key, _)| !kept.contains(*key)).collect();
+        let ended: Vec<_> = ended.into_iter().filter(|(key, _)| {
+            !kept.contains(*key)
+                && (family.disposed.contains(&db) || !rtdb_keys::storage::receipt_seals::owns(self.storage.domain_name(), db, key))
+        }).collect();
         let candidates: Vec<ObjectKey> = ended.iter().map(|(key, _)| (*key).clone()).collect();
         let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&candidates).await?.into_iter().collect();
         let (mut deleted, mut rings) = (Vec::new(), BTreeSet::new());

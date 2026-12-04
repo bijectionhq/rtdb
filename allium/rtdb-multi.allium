@@ -1177,13 +1177,17 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- An applied submit, a read with cut evidence, an erase and a change page that asks for it carry a writer's seal, and a submit exchange carries each segment's genesis once.
     -- A covering seal is the writer's seal of its committed tip, taken after the reply's cut was decided, so its batch end is at or above that cut: it shows the cut committed, and reaches the cut only through a seal path.
     -- An exact seal is the seal of the batch that holds the cut, which verifies on its own after the segment is dropped and its key destroyed; it is what a custody consequence anchors to.
-    -- A request chooses covering by default or exact, and an erase is always exact.
-    -- A custody receipt, an erase, a terminal seal or a fork, takes its exact seal before it is sent and keeps it for every retry, and inlines its segment genesis, so it verifies with nothing else after the segment is dropped.
-    -- The adapter verifies the inline seal under that genesis before sending the receipt.
-    -- The writer signs an exact seal while it holds the batch end, and otherwise it is the seal the keepers stored with the batch.
+    -- A named adapter read position carries Exact evidence, and a head lookup can request either seal kind.
+    -- A custody receipt takes its Exact seal before it is sent and keeps it for every retry.
+    -- An applied submit ends its own batch and keeps the seal stored with the append before replying.
+    -- An Exact replay under its original retry key returns that seal with the original frame digest and inline segment genesis for the receipt's retention.
+    -- Before parking or dropping a covered segment, the writer keeps each committed frame's digest and original batch seal in a sealed object tied to the database and position.
+    -- A named read of a retained frame returns its rows and this Exact evidence while the published history window or a pin protects the cut.
+    -- A read below the published floor receives the definite CutRetired refusal.
+    -- A cut without a committed frame, such as a cold restore marker, has no Exact batch seal.
+    -- The adapter verifies the inline seal under its genesis before sending a custody receipt.
     -- A park can keep the writer's seal at its end with the genesis of the segment it drops, giving a terminal seal or a fork Exact evidence at the parked cut.
     -- A fork at an older cut inside a dropped segment or over a fence-certificate checkpoint can lack the Exact seal a custody anchor requires.
-    -- A write that may need an exact seal ends its own batch and keeps its seal beside its receipt for the receipt's retention, so no fresh write is refused for want of one; a resend whose first attempt kept none takes it then, and only a cut in a dropped segment is refused one, never answered with weaker evidence.
     -- No seal holds a segment, and the keepers' fence certificate of a segment's end is never sent as seal evidence.
     -- An append a keeper answers as equivocation, whether every member refused it or one may hold it, is a paged incident, `rtdb/writer-equivocated`, counted in `rtdb_writer_equivocated_total` and carrying the writer's seal and the keeper's where it verified: a writer bug or a second process signing with the segment's key.
     -- The writer is withdrawn, its seat never rolls in place, and the append is never sent again.

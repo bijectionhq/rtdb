@@ -140,9 +140,21 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
                 limit: page_limit(read.limit, request.stream_all),
             })
         }).collect::<Outcome<Vec<_>>>()?;
+        use rtdb_session::AdapterReadEvidence;
+
+        let read_evidence = match crate::protocol::read_seal_kind(&request) {
+            Some(proto::SealKind::Exact) => AdapterReadEvidence::Exact,
+            Some(proto::SealKind::Covering) => AdapterReadEvidence::Digest,
+            None => AdapterReadEvidence::None,
+        };
         let (read, view) = call.adapter("rtdb/adapter-read", "This attachment has no adapter read")?
-            .adapter_read(ranges, request.at, request.require_cut_evidence, &call.cancellation).await
-            .map_err(|error| refusal_of(&error))?;
+            .adapter_read(ranges, request.at, read_evidence, &call.cancellation).await
+            .map_err(|error| match request.at {
+                Some(position) if error.code == rtdb_types::CUT_RETIRED => Reason::CutRetired(proto::refusal::CutRetired {
+                    cut: Some(proto::Cut { database_id: database.to_wire(), position, time_micros: None }),
+                }),
+                _ => refusal_of(&error),
+            })?;
         let position = read.cut.basis.position();
         let cut = proto::Cut {
             database_id: database.to_wire(),
@@ -159,9 +171,13 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
             selected.extend(page.rows);
         }
         let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        let evidence = match request.require_cut_evidence {
-            true => Some(cut_evidence(read.frame_digest, asked_evidence(call, request.seal_evidence(), &cut).await?)),
-            false => None,
+        let evidence = match read_evidence {
+            AdapterReadEvidence::Exact => {
+                let seal = if position == 0 { None } else { Some(sealed_exactly(read.exact_seal, &cut)?) };
+                Some(cut_evidence(read.frame_digest, seal))
+            }
+            AdapterReadEvidence::Digest => Some(cut_evidence(read.frame_digest, tip_evidence(call).await)),
+            AdapterReadEvidence::None => None,
         };
         let origins = match request.require_row_origins {
             true => selected.iter().map(|(_, _, origin)| proto::RowOrigin {
@@ -279,16 +295,6 @@ fn sealed_exactly(exact: Option<rtdb_log::WriterSeal>, cut: &proto::Cut) -> Outc
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
     Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
-}
-
-/// The seal of the kind a request asked for at `cut`: a covering one when there is one, an exact one or a refusal. No
-/// batch holds position zero, so nothing seals it.
-async fn asked_evidence<D: AdapterAttachment>(call: &AdapterCall<D>, kind: proto::SealKind, cut: &proto::Cut) -> Outcome<Option<proto::SealEvidence>> {
-    match kind {
-        proto::SealKind::Covering => Ok(tip_evidence(call).await),
-        proto::SealKind::Exact if cut.position == 0 => Ok(None),
-        proto::SealKind::Exact => exact_evidence(call, cut).await.map(Some),
-    }
 }
 
 /// The adapter's erase action on an admitted database route.

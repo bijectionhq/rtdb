@@ -640,9 +640,9 @@ where
         let stream_all = request.stream_all;
         let expected_database = request.database_id.clone();
         let expected_at = request.at;
-        let require_cut_evidence = request.require_cut_evidence;
+        let seal_kind = super::read_seal_kind(&request);
+        let require_cut_evidence = seal_kind.is_some();
         let require_row_origins = request.require_row_origins;
-        let seal_kind = request.seal_evidence();
         let preparation_estimate = request.preparation_estimate;
         let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
         let admitted = match expected_database.as_deref() {
@@ -679,7 +679,7 @@ where
                 .ok_or_else(|| Status::internal("adapter read is missing its cut"))?;
             let evidence = page.evidence.as_ref();
             validate::read_provenance(cut, evidence, &page.origins, rows.len(), require_cut_evidence, require_row_origins)?;
-            if require_cut_evidence && cut.position > 0 {
+            if let Some(seal_kind) = seal_kind.filter(|_| cut.position > 0) {
                 validate::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             validate::read_preparation(page.preparation.as_ref(), preparation.as_ref(), preparation_estimate)?;

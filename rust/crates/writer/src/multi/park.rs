@@ -70,6 +70,7 @@ impl SeatLifecycle<'_> {
             let last_masking = self.database.flush_read().last_masking().await?.min(end);
             let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking).await?;
             let owing = self.database.erasure().owing(root.through != opened).await?;
+            self.database.write_view().keep_segment_evidence(&seat.log, &seat.segment(), end).await?;
             seat.stand().mark_fenced();
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;

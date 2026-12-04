@@ -2,7 +2,7 @@ use rtdb_types::{Anomaly, Result};
 
 /// The writer format this build writes, and the highest one it reads.
 /// Every change to an on-disk encoding raises it; `dev/doc/bounded-writer-cutover.md` §11.4 registers what each brought.
-pub const FORMAT_VERSION: u32 = 105;
+pub const FORMAT_VERSION: u32 = 106;
 
 /// The lowest format this build reads: with no backward compatibility, the one it writes.
 const MIN_READ_FORMAT_VERSION: u32 = FORMAT_VERSION;
@@ -87,6 +87,11 @@ mod tests {
     #[test]
     fn format_104_predates_scope_references_in_lifecycle_receipts() {
         assert_eq!(require_format(104).unwrap_err().code, FORMAT_BELOW_FLOOR);
+    }
+
+    #[test]
+    fn format_105_predates_the_exact_cut_archive() {
+        assert_eq!(require_format(105).unwrap_err().code, FORMAT_BELOW_FLOOR);
     }
 
     #[test]

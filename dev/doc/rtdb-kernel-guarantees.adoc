@@ -276,7 +276,8 @@ Its focused test rejected a valid frame from another log at the same position. l
 The live adapter must bind the proof's ciphertext to its authenticated opening at the same admitted cut before returning the original RTDB frame digest.
 The release cases need both an inherited frame after a parent advance and a valid frame below the caller's floor that refuses `HistoryWindow`. link:../../rust/crates/flight-sql/src/adapter.rs[Flight read evidence]
 A confirmed park can drop the old segment under its covering checkpoint.
-The joined release case must cover a live hold across that drop and a wake, including exact-frame evidence on a retained cut and the explicit refusal for an unavailable frame. link:https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255[Park and segment drop]
+The writer keeps committed frame digests and their Exact batch seals before that drop.
+The joined release case covers Exact readback and retry across a park and wake, with a pin keeping the cut until the published floor advances and the adapter returns `CutRetired`. link:https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255[Park and segment drop]
 
 G19.4 Label-scoped noninterference::
 Queries and Changes evaluate the label projection associated with the authenticated capability before they select results.

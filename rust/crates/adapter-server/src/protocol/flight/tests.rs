@@ -1624,9 +1624,17 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
         require_cut_evidence: true,
         ..Default::default()
     };
-    let reader = |request: proto::ReadRequest| async move {
+    let segments = SealedSubmits::new(1);
+    let (writer, genesis) = &segments.segments[0];
+    let chain = logkeeper_contract::chain_base(genesis.id());
+    let seal = crate::protocol::seal_evidence::tests::seal(writer, genesis, 7, 8, chain, chain, 8);
+    let sealed = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
+    let evidence = |byte| proto::ReadCutEvidence { sealed: Some(sealed.clone()), ..held_evidence(byte) };
+    let (first, second) = (evidence(7), evidence(8));
+    let expected = first.clone();
+    let reader = move |request: proto::ReadRequest| async move {
         assert!(request.require_cut_evidence);
-        let chunks = [(false, held_evidence(7)), (true, held_evidence(8))]
+        let chunks = [(false, first), (true, second)]
             .into_iter()
             .map(|(complete, evidence)| {
                 Ok((
@@ -1653,7 +1661,7 @@ async fn adapter_held_read_cannot_change_frame_identity_between_chunks() {
     assert!(matches!(
         reply.outcome,
         Some(proto::read_reply::Outcome::Page(page))
-            if page.evidence == Some(held_evidence(7)) && !page.complete
+            if page.evidence == Some(expected) && !page.complete
     ));
     let error = output.next().await.unwrap().unwrap_err();
     assert_eq!(error.code(), tonic::Code::Internal);
@@ -1968,6 +1976,24 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     assert!(validate::seal_kind(covering.sealed.as_ref(), proto::ReadRequest::default().seal_evidence()).is_ok());
     let exact_without_evidence = proto::ReadRequest { seal_evidence: proto::SealKind::Exact.into(), ..Default::default() };
     assert!(validate::read(&exact_without_evidence).is_err(), "an exact seal rides the cut evidence");
+}
+
+#[tokio::test]
+async fn adapter_read_returns_cut_retired_with_the_requested_position() {
+    let request = proto::ReadRequest { database_id: Some(Bytes::from_static(&DATABASE)), at: Some(5), ..Default::default() };
+    assert_eq!(crate::protocol::read_seal_kind(&request), Some(proto::SealKind::Exact));
+    let retired = proto::refusal::Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut(5)) });
+    let expected = retired.clone();
+    let mut output = read_exchange(
+        BOUND,
+        move |_| async move { Err(retired) },
+        schema("rtdb.adapter.v1.read"),
+        stream::iter([frame(request, Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ReadReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal { reason: Some(expected) })));
+    assert!(output.next().await.is_none());
 }
 
 #[test]

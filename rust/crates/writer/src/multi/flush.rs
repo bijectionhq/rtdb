@@ -666,7 +666,21 @@ impl FlushWriter<'_> {
         };
         self.database.require_authority(writer_epoch)?;
         // An unreachable log fails only the drop, which the next flush retries: it fences nothing, so the writer stays.
-        self.database.db_log.drop_covered(&coverage, self.database.drop_limit()).await.map_err(|error| if matches!(error, rtdb_log::DbLogError::Unavailable) { rtdb_log::db_log::db_log_error(error) } else { self.database.writes().mutation_failed(error) })?;
+        use rtdb_log::db_log::DropCoveredError;
+
+        let database = &*self.database;
+        let seat = database.db_log.seat().ok_or_else(no_writer)?;
+        let result = database.db_log.drop_covered(&coverage, database.drop_limit(), async |segment, end| {
+            database.write_view().keep_segment_evidence(&seat.log, segment, end).await
+        }).await;
+        match result {
+            Ok(()) => {}
+            Err(DropCoveredError::Evidence(error)) => return Err(error),
+            Err(DropCoveredError::Log(rtdb_log::DbLogError::Unavailable)) => {
+                return Err(rtdb_log::db_log::db_log_error(rtdb_log::DbLogError::Unavailable));
+            }
+            Err(DropCoveredError::Log(error)) => return Err(self.database.writes().mutation_failed(error)),
+        }
         self.database.refresh().await
     }
 

@@ -131,7 +131,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "dropping covered segments honours suspension retention": "self\\.database\\.db_log\\.drop_covered\\(\\&coverage,\\s+self\\.database\\.drop_limit\\(\\)\\)\\.await"
+        "dropping covered segments honours suspension retention": "database\\.db_log\\.drop_covered\\(\\&coverage,\\s*database\\.drop_limit\\(\\),\\s*async\\s*\\|segment,\\s*end\\|\\s*\\{\\s*database\\.write_view\\(\\)\\.keep_segment_evidence\\(\\&seat\\.log,\\s*segment,\\s*end\\)\\.await\\s*\\}\\)\\.await"
       }
     },
     {
@@ -155,7 +155,7 @@
         "rust/crates/log/src/db_log.rs"
       ],
       "require": {
-        "dropping segments checks both root coverage and the release limit": "if\\s+next\\.0\\.saturating_sub\\(1\\)\\s+>\\s+coverage\\.through\\.0\\.min\\(through\\.0\\)\\s+\\{\\s+break;\\s+\\}[\\s\\S]*?seat\\.log\\.maintenance\\.drop_segment\\(segment,\\s+coverage\\)\\.await"
+        "dropping segments checks both root coverage and the release limit": "if\\s+end\\s+>\\s+coverage\\.through\\.min\\(through\\)\\s+\\{\\s+break;\\s+\\}[\\s\\S]*?seat\\.log\\.maintenance\\.drop_segment\\(segment,\\s+coverage\\)\\.await"
       }
     },
     {

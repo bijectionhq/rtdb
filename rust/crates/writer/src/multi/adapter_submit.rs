@@ -116,8 +116,9 @@ impl Writes<'_> {
 
 impl WriteView<'_> {
     /// The digest named by the applied adapter receipt at `position`, or the stored frame for other cuts.
-    /// Refuses `rtdb.adapter/frame-unavailable` once the log is trimmed below it.
+    /// Reads the archived digest when the segment has been dropped.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
+        if let Some((digest, _)) = self.kept_cut(position).await? { return Ok(digest); }
         let state = self.database.state();
         let lsn = state.coordinates.lsn(position)?;
         if lsn < state.log_floor || lsn > state.head {
@@ -125,13 +126,17 @@ impl WriteView<'_> {
         }
         let page = self.database.db_log.read(lsn).await.map_err(rtdb_log::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
-        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.database.db_log.decode(lsn, &bytes)?.record
+        self.frame_digest(lsn, &bytes)
+    }
+
+    pub(super) fn frame_digest(&self, at: Lsn, bytes: &[u8]) -> Result<[u8; 32]> {
+        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.database.db_log.decode(at, bytes)?.record
             && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
             && let Some(adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
         {
             return Ok(batch_digest);
         }
-        Ok(rtdb_fold::digest::stored_frame_digest(&bytes))
+        Ok(rtdb_fold::digest::stored_frame_digest(bytes))
     }
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
@@ -153,6 +158,7 @@ impl WriteView<'_> {
     /// keepers stored with the batch. `None` where neither has it: this node holds no writer, the position is above the
     /// committed head, or its segment was dropped or trimmed below it.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
+        if let Some((_, seal)) = self.kept_cut(position).await? { return Ok(Some(seal)); }
         let Some(seat) = self.database.db_log.seat() else { return Ok(None) };
         let at = Lsn(position);
         if at > self.database.state().head {
@@ -175,10 +181,8 @@ impl WriteView<'_> {
     }
 
     /// With `exact`, the seal of the batch an applied adapter receipt under `key` committed, kept beside the receipt
-    /// (SEALREC-v1). The first answer signs it, since a submission applied now ends its own batch, and keeps it before
-    /// replying; a resend answers the kept seal whatever happened to the segment since. A resend whose first answer
-    /// stopped before keeping one takes the batch's seal from the writer or the keepers and keeps it then; `None` only
-    /// once its segment was dropped as well.
+    /// (SEALREC-v1). A submission ends its own batch. The first answer keeps that batch's original seal before replying.
+    /// A retry reads back the winner, including after the segment was dropped.
     pub async fn adapter_seal(&self, receipt: &Receipt, key: &[u8], exact: bool) -> Result<Option<WriterSeal>> {
         use rtdb_keys::storage::receipt_seals;
 
@@ -192,7 +196,12 @@ impl WriteView<'_> {
         if let Some(bytes) = receipt_seals::seal(store, domain, database, receipt.system_time, key).await? {
             return kept(bytes).map(Some);
         }
-        let Some(seal) = self.exact_seal(receipt.basis.position()).await? else {
+        let position = receipt.basis.position();
+        let seal = match self.kept_cut(position).await? {
+            Some((_, seal)) => Some(seal),
+            None => self.original_cut_seal(position).await?,
+        };
+        let Some(seal) = seal else {
             if !receipt.replayed {
                 return Err(Anomaly::fault("rtdb.adapter/submit-unsealed", "An adapter submit did not end its own batch, so its writer cannot seal it"));
             }

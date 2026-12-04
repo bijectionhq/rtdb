@@ -84,10 +84,11 @@ async fn an_enqueued_adapter_submit_finishes_after_its_reply_is_dropped() {
     let pipeline = crate::WritePipeline::start(Arc::clone(&database));
     {
         let _writer = database.lock().await;
-        assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone()).now_or_never().is_none());
+        assert!(pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), true, None).now_or_never().is_none());
     }
 
-    let retried = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone()).await.unwrap();
+    let (retried, seal) = pipeline.adapter_submit(epoch, PRINCIPAL, first.clone(), true, None).await.unwrap();
+    seals_exactly(seal, retried.basis.position());
     assert!(retried.replayed, "the dropped reply did not stop the original append");
     assert_eq!(retried.system_time, first.requested);
     assert!(matches!(retried.adapter, Some(Evidence::Applied { branch: Branch::Primary, .. })));
@@ -105,7 +106,7 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
     let database = Arc::new(tokio::sync::Mutex::new(writer));
     let pipeline = crate::WritePipeline::start(Arc::clone(&database));
-    let receipt = pipeline.adapter_submit(epoch, PRINCIPAL, write).await.unwrap();
+    let (receipt, _) = pipeline.adapter_submit(epoch, PRINCIPAL, write, true, None).await.unwrap();
     assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
 
     let status = pipeline.tx_status(&key).await.unwrap();
@@ -416,7 +417,7 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
         let key = rtdb_tx::adapter::receipt_key(&PRINCIPAL, &write.retry_key);
         let receipt = submit(&mut writer, epoch, write).await;
         let seal = seals_exactly(writer.write_view().adapter_seal(&receipt, &key, true).await.unwrap(), receipt.basis.position());
-        assert!(seal.last.0 == receipt.basis.position() && seal.commit >= seal.last, "the writer's committed seal of the batch it ends");
+        assert_eq!(seal.last.0, receipt.basis.position(), "the original seal of the batch it ends");
         assert!(writer.write_view().adapter_seal(&receipt, &key, false).await.unwrap().is_none(), "no exact seal unasked");
     }
 }

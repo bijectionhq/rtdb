@@ -255,8 +255,8 @@ impl WritePipeline {
     }
 
     /// Resolves an adapter submission on the writer even if the caller drops the reply.
-    /// The adapter's submit, applied in its own batch; with `exact`, an applied one's seal of that batch, signed before
-    /// any later write.
+    /// An applied submit ends its own batch and keeps its original seal before replying.
+    /// With `exact`, the reply carries the kept seal.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, grant_expiry: Option<Timestamp>,
     ) -> Result<(Receipt, Option<rtdb_log::WriterSeal>)> {
@@ -809,8 +809,8 @@ async fn run(
                         Some(expiry) => database.writes().transact_at_epoch(&Transact::adapter(principal, *submit), epoch, expiry).await?,
                         None => database.writes().adapter_submit(epoch, principal, *submit).await?,
                     };
-                    let seal = database.write_view().adapter_seal(&receipt, &key, exact).await?;
-                    Ok((receipt, seal))
+                    let seal = database.write_view().adapter_seal(&receipt, &key, true).await?;
+                    Ok((receipt, seal.filter(|_| exact)))
                 }).await;
                 let appended = result.as_ref().is_ok_and(|(receipt, _)| {
                     !receipt.replayed && matches!(receipt.adapter, Some(rtdb_tx::adapter::Evidence::Applied { .. }))

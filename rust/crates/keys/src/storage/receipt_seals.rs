@@ -1,5 +1,6 @@
 //! The exact seals of adapter submits that asked for one, kept beside their receipts (SEALREC-v1): a resend under the
-//! same retry key answers the kept seal, whatever happened to the segment since. Each is filed under the hour its
+//! same retry key answers the kept seal, whatever happened to the segment since. Archived cuts share the database's
+//! prefix. Each receipt seal is filed under the hour its
 //! receipt was stamped, so the writer drops a whole hour once every receipt in it has expired, and disposal sweeps the
 //! database's prefix.
 
@@ -17,6 +18,25 @@ pub fn prefix(domain: &str, database: Uuid) -> String {
     format!("data/{domain}/adapter-seals/{}", database.simple())
 }
 
+/// Whether the database keeps this object's evidence independently of its current root.
+pub fn owns(domain: &str, database: Uuid, key: &ObjectKey) -> bool {
+    key.as_str().strip_prefix(&prefix(domain, database)).is_some_and(|tail| tail.starts_with('/'))
+}
+
+fn cut_key(domain: &str, database: Uuid, position: u64) -> Result<ObjectKey> {
+    Ok(ObjectKey::new(format!("{}/cuts/{position:016x}", prefix(domain, database)))?)
+}
+
+/// The evidence kept for a committed frame before its segment is dropped.
+pub async fn cut(store: &dyn ObjectStore, domain: &str, database: Uuid, position: u64) -> Result<Option<Bytes>> {
+    read(store, &cut_key(domain, database, position)?).await
+}
+
+/// Keeps a committed frame's evidence at its position, create-only.
+pub async fn record_cut(sealing: &dyn ObjectStore, domain: &str, database: Uuid, position: u64, evidence: Bytes) -> Result<()> {
+    keep(sealing, cut_key(domain, database, position)?, evidence).await
+}
+
 fn hour(time: Timestamp) -> u64 {
     u64::try_from(time.0.div_euclid(HOUR_MICROS)).unwrap_or(0)
 }
@@ -28,8 +48,12 @@ fn seal_key(domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result
 
 /// Keeps `seal` through `sealing`, create-only: a racing attempt's record stands.
 pub async fn record_seal(sealing: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8], seal: Bytes) -> Result<()> {
-    let name = crate::UnitName::new(seal_key(domain, database, time, key)?)?;
-    match sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, seal).await {
+    keep(sealing, seal_key(domain, database, time, key)?, seal).await
+}
+
+async fn keep(sealing: &dyn ObjectStore, key: ObjectKey, bytes: Bytes) -> Result<()> {
+    let name = crate::UnitName::new(key)?;
+    match sealing.put_unit(&name, rtdb_columnar::page_layout::ObjectForm::Opaque, bytes).await {
         Ok(_) | Err(rtdb_types::store::Error::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
@@ -37,7 +61,11 @@ pub async fn record_seal(sealing: &dyn ObjectStore, domain: &str, database: Uuid
 
 /// The seal [`record_seal`] kept for the receipt stamped `time` under `key`.
 pub async fn seal(store: &dyn ObjectStore, domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result<Option<Bytes>> {
-    match store.read_object(&seal_key(domain, database, time, key)?, ObjectRead::Whole).await {
+    read(store, &seal_key(domain, database, time, key)?).await
+}
+
+async fn read(store: &dyn ObjectStore, key: &ObjectKey) -> Result<Option<Bytes>> {
+    match store.read_object(key, ObjectRead::Whole).await {
         Ok(bytes) => Ok(Some(bytes)),
         Err(rtdb_types::store::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),

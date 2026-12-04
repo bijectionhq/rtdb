@@ -246,7 +246,7 @@ pub(super) fn read(request: &proto::ReadRequest) -> Result<(), Status> {
         range(read.range.as_ref())?;
     }
     require(
-        request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
+        request.at.is_some() || request.seal_evidence() == proto::SealKind::Covering || request.require_cut_evidence,
         "an exact adapter seal is asked for with the cut evidence",
     )
 }
@@ -404,6 +404,7 @@ pub(super) fn read_refusal(
     let cut = match reason {
         Reason::LogRegressed(event) => event.head.as_ref().ok_or_else(invalid)?,
         Reason::HistoryTruncated(cut) => cut,
+        Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
         _ => return Ok(()),
     };
     if !valid_read_cut(cut)

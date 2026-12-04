@@ -101,6 +101,12 @@ pub enum DbLogError {
     Equivocated { held: Option<BatchSeal>, sent: BatchSeal },
 }
 
+/// The log drop or the publication that must precede it failed.
+pub enum DropCoveredError {
+    Log(DbLogError),
+    Evidence(Anomaly),
+}
+
 impl fmt::Display for DbLogError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self, formatter)
@@ -422,18 +428,23 @@ impl DbLog {
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
     /// Drops no segment that ends above `through` either: a suspended writer's segment whose records it has not read.
-    pub async fn drop_covered(&self, coverage: &logkeeper_contract::Checkpoint, through: Lsn) -> DbLogResult<()> {
-        let seat = self.seated_on()?;
+    pub async fn drop_covered(
+        &self, coverage: &logkeeper_contract::Checkpoint, through: Lsn,
+        keep_evidence: impl AsyncFn(&SegmentRef, Lsn) -> Result<()>,
+    ) -> std::result::Result<(), DropCoveredError> {
+        let seat = self.seated_on().map_err(DropCoveredError::Log)?;
         let stand = seat.stand();
         let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
         let mut dropped = Vec::new();
         for (segment, next) in stand.tail.iter().zip(bases) {
-            if next.0.saturating_sub(1) > coverage.through.0.min(through.0) {
+            let end = Lsn(next.0.saturating_sub(1));
+            if end > coverage.through.min(through) {
                 break;
             }
+            keep_evidence(segment, end).await.map_err(DropCoveredError::Evidence)?;
             match seat.log.maintenance.drop_segment(segment, coverage).await {
                 Err(WriteError::Definite(Refusal::Needed { .. })) => break,
-                result => result.map_err(write_error)?,
+                result => result.map_err(|error| DropCoveredError::Log(write_error(error)))?,
             }
             dropped.push(segment.id);
         }

@@ -901,6 +901,7 @@ mod tests {
             ("data/d/erase-ledger/ab/0000000000000001", KeyFamily::EraseLedger),
             ("data/d/erase-ledger/pages/ab/0000000000000001/00000001.00000001", KeyFamily::EraseLedger),
             ("data/d/patches/ab/0123", KeyFamily::ErasurePatch),
+            ("data/d/adapter-seals/ab/cuts/0000000000000001", KeyFamily::AdapterEvidence),
             ("~rtdb-v1/ab/keys/0000000000000001", KeyFamily::WrappedTokenKey),
             ("roots/ab/0000000000000001", KeyFamily::RegistryOfNames),
             ("db/ab/roots/00000000000000000001", KeyFamily::RootOfPositions),

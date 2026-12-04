@@ -22,6 +22,15 @@ pub mod seal_evidence;
 mod validate;
 
 
+/// A named position always carries Exact evidence. A head lookup can opt into either kind.
+pub(crate) fn read_seal_kind(request: &proto::ReadRequest) -> Option<proto::SealKind> {
+    if request.at.is_some() {
+        Some(proto::SealKind::Exact)
+    } else {
+        request.require_cut_evidence.then(|| request.seal_evidence())
+    }
+}
+
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
 pub(crate) use flight::read_refusal_frame;
