@@ -181,9 +181,10 @@ impl SeatWriter {
     /// wake seals onward.
     /// A caller rolls only an [`unfenced`](Self::unfenced) seat in place; the append path's `Expired` is that evidence
     /// itself, since a batch any member answered `Fenced` is refused `Fenced`.
-    /// A fence can still land between that check and this roll, and then both seals CAS the head from the same version
-    /// over the same fence certificate of `from`. A roll that loses (`HeadMoved`) is never tried again: it marks the
-    /// segment fenced, and the writer tears down. A `Fenced` or `Unknown` answer to a call that drained after the check
+    /// A fence can still land between that check and this roll, and then both seals CAS the head from the same version,
+    /// each with its own certificate of `from` whose recovered end may differ only by unacknowledged positions: one
+    /// installs, and its end holds every acknowledged append. A roll that loses (`HeadMoved`) is never tried again: it
+    /// marks the segment fenced, and the writer tears down. A `Fenced` or `Unknown` answer to a call that drained after the check
     /// refuses the roll `Fenced`, with the capability kept, before anything is sent.
     pub async fn roll(&self, from: SegmentId, checkpoint: Option<Checkpoint>) -> WriteResult<Lsn> {
         let mut held = self.held.write().await;

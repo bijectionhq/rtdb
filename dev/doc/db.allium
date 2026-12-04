@@ -3589,6 +3589,7 @@ rule WriterCoversRolledSegments {
     -- That retry is the only one the seat makes: an `Unknown` outcome goes to the caller's keyed retry, settled by the recovered end, and is never sent again by the seat.
     -- A roll in place (`SeatWriter::roll`) is the head CAS of a self-seal, `Writer::reseal`, with the fresh `K_S` written before the CAS, taken once every call in flight on the old segment returned; the database, its seat and its epoch stay, and the old segment joins the seat's tail.
     -- A roll refused before any fence leaves the capability writing the old segment; any other failure leaves the seat with none, and the next wake seals onward.
+    -- A fence landing after the unfenced check races the roll's own seal: each certificate authenticates its own recovered end of the old segment, and the two may differ by unacknowledged positions; the same-version CAS installs exactly one, and quorum intersection puts every acknowledged append in its end.
     -- A roll in place, like an open above a fenced segment, flushes at once to cover the segment it left.
     -- On its periodic flush, a writer whose oldest rolled segment no checkpoint covers yet cuts a root at its head, then drops every rolled segment the newest checkpoint covers, so an idle awake database keeps no segment, or its key, past a roll.
     -- Nothing holds a covered segment back: a Store watch reads its changes from the roots and the fold, never from the log below them.
