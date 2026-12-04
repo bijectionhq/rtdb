@@ -162,3 +162,7 @@ The source correspondence checks the remaining sub-fold rules against their curr
 Forks take their head and lineage origin from the pinned root and their read visibility from the selected cap under that root.
 The child starts database-local holds, fences, erases and restore history fresh while inheriting the lineage, floors, history window, used placement ids and the source binding under its original owner.
 A restore clips definitions and custody placements, holds the existing fences and erasure state, adds a cap, and rewinds the source binding without rewinding its cursor.
+
+The P4 receipt-routing checks bind both request branches, every batch ingress and the transition through the serial writer to the reply.
+The serial gate propagates a failure to owe the latest revocation.
+A retry returning a stored receipt for an older revocation remains open while its own due record can be absent, as logged under P4.

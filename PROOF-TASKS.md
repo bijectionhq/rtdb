@@ -27,10 +27,12 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: accept an equal segment at another version; accept a roll to another database; accept a roll to an earlier version.
 
 ## P4 OwedDestroysOutliveNoLineage and destroy ordering
-- status: todo (disposal and masking proof 625d26e509; batched receipts open)
-- question: The disposal fix landed, but `db/src/multi/pipeline.rs:168-169` still treats a plain custody revocation as batchable because `tx/src/transact.rs:225-226` recognizes only erase operations.
-  The batch route arms obligations at `:1065-1066` and replies at `:1107` without `owe_committed_revocations`, which the serial route awaits.
-  What ensures that a custody revocation acknowledged through this route has a durable owed-destroy record?
+- status: claimed: codex-rtdb 2026-12-04T15:43:31+01:00
+- question: Can a retry acknowledge an older committed revocation before its own destroy is durable?
+  A revocation A can commit while the due store rejects the record for A and the key home is unavailable, so its serial reply fails.
+  A later revocation B can commit and owe B successfully once the due store recovers, while the key-home outage still prevents the all-groups retry in `rust/crates/db/src/multi/reclaim.rs:75–84` from recording A.
+  Retrying A can take `Planned::Answer` in `rust/crates/db/src/multi/pipeline.rs:2043`, while `owe_committed_revocations` in `reclaim.rs:202–207` checks only the latest revocation B and `transact_in` logs and ignores the failed all-groups retry.
+  That path can acknowledge A without A's due record, even though no revocation can enter a batch now.
 - answered: bug, fixed in bdf77ea91a: `Work::batchable` refuses a request that `revokes_custody`, as it refuses an erase, so every revocation goes through `transact_in`, which awaits `owe_committed_revocations` before it replies.
 - answered: disposal ordering. The remaining-due check runs before any deletion; a disposal with any unexecuted custody-due record deletes nothing and defers (as DisposalUnresolved), raising an incident within DEADLINE_MARGIN; `:183`'s skipped uncovered destroy makes `:648` defer, not proceed. Prove against the fixed ordering once it lands.
 - files: `collection/custody-due` record writer and executor, `erase_ledger::MaskedThrough`, the key-home destroy (`538d2899b2`, `adee66a136`, `2dab06fb12`)

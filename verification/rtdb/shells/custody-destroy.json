@@ -49,10 +49,15 @@
     },
     {
       "paths": [
-        "rust/crates/db/src/multi.rs"
+        "rust/crates/db/src/multi/pipeline.rs"
       ],
       "require": {
-        "the serial receipt waits on durable revocation debt": "(?s)else if obligation_sink::revokes_custody\\(request\\) \\{.*?let owed = self\\.erasure\\(\\)\\.owe_committed_revocations\\(\\)\\.await;.*?owed\\?;\\s*\\}\\s*self\\.project_receipt\\(result\\?, scope\\)\\.await"
+        "the serial receipt waits on durable revocation debt": "(?s)else\\s+if\\s+obligation_sink::revokes_custody\\(request\\)\\s+\\{.*?let\\s+owed\\s+=\\s+self\\.database\\.erasure\\(\\)\\.owe_committed_revocations\\(\\)\\.await;.*?owed\\?;\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.project_receipt\\(result\\?,\\s+scope\\)\\.await",
+        "the batch predicate rejects every custody revocation": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+!obligation_sink::revokes_custody\\(\\&self\\.request\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
+        "the writer routes only batchable commands to a burst": "Command::Transact\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s*Box::pin\\(burst\\(\\&database,\\s+\\&append_settlement,",
+        "a nonbatchable command waits for the serial method before it replies": "Command::Transact\\(work\\)\\s+=>\\s+\\{\\s+let\\s+result\\s+=\\s+Box::pin\\(async\\s+\\{\\s+database\\s+\\.lock\\(\\)\\s+\\.await\\s+\\.writes\\(\\)\\s+\\.transact_in\\(\\&work\\.request,\\s+work\\.scope\\.as_ref\\(\\)\\.map\\(Scope::authority\\)\\)\\s+\\.await\\s+\\}\\)\\s+\\.await;\\s+let\\s+_\\s+=\\s+work\\.reply\\.send\\(result\\);",
+        "a command arriving during an append joins only if it is batchable": "Some\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+group\\s+=\\s+vec!\\[work\\];\\s+fill\\(input,\\s+barrier,\\s+\\&mut\\s+group,\\s+CAPACITY\\s+\\-\\s+occupied\\);\\s+stage_batch\\(\\&mut\\s+\\*database\\.lock\\(\\)\\.await,\\s+\\&mut\\s+staged,\\s+group\\)\\.await;\\s+\\}\\s+Some\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),",
+        "filling a burst stops at a nonbatchable command": "Ok\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+queued\\.push\\(work\\),\\s+Ok\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),"
       }
     },
     {
@@ -61,6 +66,14 @@
       ],
       "require": {
         "an unexplained missing key is a fault": "if erased \\{ return Ok\\(Absence::Erased\\); \\}\\s*if group\\.is_some_and\\(\\|group\\| self\\.revocation\\(group\\)\\.is_some\\(\\)\\) \\{ return Ok\\(Absence::Revoked\\); \\}\\s*Err\\(unit_unreadable\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/obligation_sink.rs"
+      ],
+      "require": {
+        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revokes_custody\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.any\\(\\|op\\|\\s+matches!\\(op,\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\}"
       }
     }
   ]

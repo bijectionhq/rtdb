@@ -79,6 +79,35 @@ theorem a_receipt_without_recorded_debt_breaks_the_order (state : Revocation)
     (missing : ¬ state.dueWritten) : ¬ Safety { state with answered := True } :=
   fun broken => missing (broken.1 trivial)
 
+structure Request where
+  erases : Bool
+  revokesOnMain : Bool
+  revokesOnOtherwise : Bool
+  validatesOnly : Bool
+
+def Request.revokes (request : Request) : Bool := request.revokesOnMain || request.revokesOnOtherwise
+
+def Request.batchable (request : Request) : Bool :=
+  !request.erases && !request.revokes && !request.validatesOnly
+
+inductive Lane where
+  | serial | batch
+  deriving DecidableEq
+
+def route (request : Request) : Lane := if request.batchable then .batch else .serial
+
+theorem revocation_in_either_branch_always_routes_to_serial (request : Request)
+    (revokes : request.revokesOnMain = true ∨ request.revokesOnOtherwise = true) :
+    route request = .serial := by
+  rcases revokes with main | otherwise <;> simp [route, Request.batchable, Request.revokes, *]
+
+def canReply (request : Request) (transactionSucceeded latestDebtWritten : Bool) : Bool :=
+  transactionSucceeded && (!request.revokes || latestDebtWritten)
+
+theorem a_serial_revocation_cannot_reply_if_recording_latest_debt_failed (request : Request)
+    (revokes : request.revokes = true) : canReply request true false = false := by
+  simp [canReply, revokes]
+
 def withinMargin (pagingFrom : Int) (upper : Option Int) : Bool :=
   upper.isNone || upper.any (fun witness => decide (pagingFrom ≤ witness))
 
@@ -108,6 +137,8 @@ theorem an_unexplained_missing_key_faults (erased revoked : Bool) :
 #print axioms durable_revocations_explain_destroyed_keys
 #print axioms a_receipt_without_recorded_debt_breaks_the_order
 #print axioms a_wait_raises_only_in_the_margin_or_without_a_witness
+#print axioms revocation_in_either_branch_always_routes_to_serial
+#print axioms a_serial_revocation_cannot_reply_if_recording_latest_debt_failed
 #print axioms an_unexplained_missing_key_faults
 
 end RTDB.Erase.CustodyDestroy

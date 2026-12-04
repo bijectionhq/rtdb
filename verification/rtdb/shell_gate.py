@@ -446,10 +446,27 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_serial_custody_receipt_cannot_ignore_an_owed_record_failure(self):
-        before_receipt = "owed?;\n        }\n        self.project_receipt(result?, scope).await"
+        before_receipt = "owed?;\n        }\n        self.database.write_view().project_receipt(result?, scope).await"
         self.check_rejected_replacements(
             "custody-destroy", "the serial receipt waits on durable revocation debt",
             before_receipt, (before_receipt.replace("owed?;", "let _ = owed;"),),
+        )
+
+    def test_custody_revocation_cannot_enter_a_burst(self):
+        shell = "custody-destroy"
+        gate = "!self.request.uses_erasure() && !obligation_sink::revokes_custody(&self.request) && !self.request.validates_only()"
+        self.check_rejected_replacements(
+            shell, "the batch predicate rejects every custody revocation", gate,
+            (gate.replace(" && !obligation_sink::revokes_custody(&self.request)", ""),),
+        )
+        queued = "Ok(Command::Transact(work)) if work.batchable() => queued.push(work),"
+        self.check_rejected_replacements(
+            shell, "filling a burst stops at a nonbatchable command", queued,
+            (queued.replace(" if work.batchable()", ""),),
+        )
+        self.check_rejected_replacements(
+            shell, "custody revocation detection covers the ordinary and alternate branches",
+            "request.ops.iter().chain(&request.otherwise)", ("request.ops.iter()",),
         )
 
     def test_predicate_resolution_and_disposal_controls(self):
