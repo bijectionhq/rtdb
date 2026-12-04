@@ -10,6 +10,8 @@ mod subquery;
 mod parse;
 mod types;
 mod mutation;
+mod prepared_dml;
+pub use prepared_dml::{CachedStaticMutation, PreparedDml, StaticSubmission};
 mod control;
 mod split;
 mod settings;

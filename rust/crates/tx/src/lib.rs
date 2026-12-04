@@ -1,6 +1,8 @@
 #![recursion_limit = "256"]
 
 mod decision_clock;
+mod scheduled_operation;
+pub use scheduled_operation::ScheduledOperation;
 pub mod transact;
 pub mod log_entry;
 pub mod replay;

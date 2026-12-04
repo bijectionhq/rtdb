@@ -19,7 +19,8 @@ use rtdb_format::basis::decode_tx_basis;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
-use rtdb_resolve::ScheduledOperation;
+use rtdb_sql::PreparedDml;
+use rtdb_tx::ScheduledOperation;
 use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Interval, LogicalType, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value, rtdb_v1::At};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
@@ -457,7 +458,7 @@ impl Node {
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
     /// ([`crate::sql_write`]).
     #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, open: Option<crate::OpenWrite>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<crate::OpenWrite>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = identity.user().map(str::to_owned);
@@ -939,17 +940,17 @@ impl SessionService<PlacedQueryCapture, OpenWrite> for NativeSessionService {
         self.submit_scheduled_async(database, operations.into_iter().map(ScheduledOperation::from).collect(), options, cancellation).await
     }
 
-    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, permit: Option<rtdb_session::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, permit: Option<rtdb_session::ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         if permit.is_some() { return Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay")); }
         self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
-    async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<Option<crate::OpenWrite>> {
         self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await.map(Some)
     }
-    async fn commit_transaction(&self, database: &str, open: crate::OpenWrite, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn commit_transaction(&self, database: &str, open: crate::OpenWrite, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn await_transaction(&self, _database: &str, _tx_id: TxId, _cancellation: &CancellationToken) -> Result<TransactionResult> {

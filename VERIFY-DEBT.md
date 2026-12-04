@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(metrics): own runtime trace recording` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-metrics --lib; cargo check --locked -p rtdb-writer -p rtdb-query -p rtdb-storage -p rtdb-flight-sql --all-features --tests.
 - `refactor(fold): consolidate the table registry` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-fold --lib table_catalog && cargo check --locked -p rtdb-index-live -p rtdb-index-pages -p rtdb-node -p rtdb-host -p rtdb-query -p rtdb-writer --all-features --tests`.
+- `refactor(sql): sql owns the static submission cache` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-resolve --lib prepared_tests`, `cargo test --locked -p rtdb-resolve --lib static_patch_records_selects`, and `cargo check --locked -p rtdb-sql -p rtdb-tx -p rtdb-node --tests`.
 
 - `refactor(session): session owns placed receipt authority` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib sql_snapshots` and `cargo check --locked -p rtdb-node -p rtdb-session --all-features --tests`.
 - `refactor(native-api): own shared Flight framing` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-native-api --lib flight; cargo check --locked -p rtdb-flight-sql -p rtdb-adapter-server --all-features --tests.

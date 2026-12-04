@@ -6906,6 +6906,7 @@ dependencies = [
  "regex",
  "rtdb-cache",
  "rtdb-columnar",
+ "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-live",

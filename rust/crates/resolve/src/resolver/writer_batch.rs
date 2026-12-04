@@ -8,8 +8,8 @@ use rtdb_query::ClaimReads;
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, TxId};
 
 use super::{OpenTransaction, SqlResolve};
-use crate::ScheduledOperation;
-use rtdb_tx::ScheduledWrite;
+use rtdb_sql::PreparedDml;
+use rtdb_tx::{ScheduledOperation, ScheduledWrite};
 use rtdb_tx::source::Operation;
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
 use rtdb_tx::{SubmitOptions, TxOp};
@@ -54,7 +54,7 @@ impl WriterBatch {
         self.buffer.as_ref().map(|buffer| buffer.tx_key().system_time).ok_or_else(failed)
     }
 
-    pub async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> {
+    pub async fn apply(&mut self, operation: ScheduledOperation<PreparedDml>) -> Result<()> {
         let operation = operation.into_operation();
         if !matches!(operation, TxOp::Sql { .. } | TxOp::SqlBytes { .. } | TxOp::InsertDocs { .. } | TxOp::PutDocs { .. }
             | TxOp::PutArrowDocs { .. } | TxOp::WriteArrowDocs { .. } | TxOp::PatchDocs { .. } | TxOp::DeleteDocs { .. }

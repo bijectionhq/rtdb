@@ -10,7 +10,9 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_fold::table_catalog::Admission;
 use rtdb_tx::transact::{Guard, Op, Outcome, Receipt, Transact, Window, session_ops, unnamed_entities};
 use rtdb_index_meta::CustodyGroupId;
-use rtdb_resolve::{ScheduledOperation, SqlResolve, WriterBatch};
+use rtdb_resolve::{SqlResolve, WriterBatch};
+use rtdb_sql::PreparedDml;
+use rtdb_tx::ScheduledOperation;
 use rtdb_tx::ScheduledWrite;
 use rtdb_tx::{BOUNDED_RETRY_METADATA_KEY, RetainedAnomaly, SubmitOptions, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timestamp, TransactionKey, TxId, Value, rtdb_v1::{At, Claim, ClaimEvidence}};
@@ -54,7 +56,7 @@ impl OpenWrite {
         Ok(Self { attachment: Arc::downgrade(database), groups, batch, read: false })
     }
 
-    pub(crate) async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> { self.batch.apply(operation).await }
+    pub(crate) async fn apply(&mut self, operation: ScheduledOperation<PreparedDml>) -> Result<()> { self.batch.apply(operation).await }
 
     /// The snapshot with the transaction's writes so far, for a read inside it; from then on a conflict at commit is
     /// the client's to retry.
@@ -89,9 +91,9 @@ impl OpenWrite {
 
 #[async_trait]
 impl TransactionWrite<PlacedQueryCapture> for OpenWrite {
-    type Operation = ScheduledOperation;
+    type Operation = ScheduledOperation<PreparedDml>;
 
-    async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> {
+    async fn apply(&mut self, operation: ScheduledOperation<PreparedDml>) -> Result<()> {
         OpenWrite::apply(self, operation).await
     }
 
@@ -133,7 +135,7 @@ enum First {
 /// resending them under the same idempotency key is answered the outcome of the attempt the writer decided rather
 /// than applying them twice, and different operations under that key are refused.
 pub(crate) async fn submit(
-    database: &Arc<Database>, operations: Vec<ScheduledOperation>, options: SubmitOptions, open: Option<OpenWrite>,
+    database: &Arc<Database>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, open: Option<OpenWrite>,
     now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let driver = database.serving_driver();

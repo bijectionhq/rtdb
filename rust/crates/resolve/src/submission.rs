@@ -1,131 +1,21 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_schema::DataType;
-use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
+use rtdb_columnar::{ArrowCell, MemoryBudget};
 use rtdb_expr::{EvalContext, evaluate};
-use rtdb_plan::{Catalog, Expr, QualifiedTable, Relation, RelationNode, Schema, TableBinding, TemporalFilter};
+use rtdb_plan::{Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
 #[cfg(test)]
 use rtdb_types::StructFields;
-use rtdb_sql::{PrepareOptions, StaticMutation, StaticMutationKind};
+use rtdb_sql::{PrepareOptions, PreparedDml, StaticMutation, StaticMutationKind, StaticSubmission};
 
-use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, ScheduledWrite, SqlArguments, SubmitOptions, TxOp};
+use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, ScheduledOperation, SqlArguments, SubmitOptions, TxOp};
 use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
 use rtdb_tx::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
 use rtdb_tx::values::arguments::{canonical_float_field, compatible_float_cell};
-
-// Static planning sees the database name and a fixed empty catalog, even for PATCH.
-// The resolver uses the ordered transaction snapshot when it applies the patch.
-struct SubmissionCatalog<'a>(&'a str);
-impl Catalog for SubmissionCatalog<'_> {
-    fn default_database(&self) -> &str { self.0 }
-    fn databases(&self) -> BTreeSet<String> { BTreeSet::from([self.0.to_owned()]) }
-    fn table(&self, _: &QualifiedTable) -> Result<Option<TableBinding>> { Ok(None) }
-    fn tables(&self, _: &str) -> Result<Vec<TableBinding>> { Ok(Vec::new()) }
-    fn transaction_scoped(&self) -> bool { true }
-}
-
-/// One prepared statement's source and most recently used static submission plan.
-#[derive(Clone)]
-pub struct PreparedDml(Arc<PreparedDmlData>);
-
-struct PreparedDmlData {
-    source: String,
-    plan: Mutex<Option<Arc<CachedStaticMutation>>>,
-    reservation: Arc<MemoryReservation>,
-}
-
-struct CachedStaticMutation {
-    options: PrepareOptions,
-    mutation: StaticMutation,
-    _reservation: Arc<MemoryReservation>,
-}
-
-impl PreparedDml {
-    pub fn new(source: &str, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let reservation = memory.try_reserve(source.len().checked_add(512)?)?;
-        Some(Self(Arc::new(PreparedDmlData {
-            source: source.to_owned(),
-            plan: Mutex::new(None),
-            reservation,
-        })))
-    }
-
-    pub fn schedule(&self, args: Option<SqlArguments>) -> ScheduledOperation {
-        ScheduledOperation {
-            operation: TxOp::Sql { sql: self.0.source.clone(), args },
-            prepared: Some(self.clone()),
-        }
-    }
-
-    fn cached(
-        &self, sql_options: &PrepareOptions, timezone: &str, args: Option<&SqlArguments>, database: &str,
-    ) -> Option<Arc<CachedStaticMutation>> {
-        let cached = self.0.plan.lock().expect("prepared DML plan lock poisoned").clone()?;
-        let PrepareOptions { search_path, parameter_types, default_timezone, generate_series_end_exclusive } = &cached.options;
-        let matches = cached.mutation.table.database == database
-            && search_path == &sql_options.search_path
-            && default_timezone == timezone
-            && *generate_series_end_exclusive == sql_options.generate_series_end_exclusive
-            && parameter_types.len() == args.map_or(0, |args| args.types().len())
-            && parameter_types.iter().zip(args.into_iter().flat_map(|args| args.execution_types()).enumerate())
-                .all(|((&index, ty), (position, actual))| index == position && *ty == actual);
-        matches.then_some(cached)
-    }
-
-    fn remember(&self, options: PrepareOptions, mutation: StaticMutation) {
-        let Ok(bytes) = static_plan_bytes(&options, &mutation) else { return; };
-        let Some(reservation) = self.0.reservation.budget().try_reserve(bytes) else { return; };
-        let entry = Arc::new(CachedStaticMutation { options, mutation, _reservation: reservation });
-        *self.0.plan.lock().expect("prepared DML plan lock poisoned") = Some(entry);
-    }
-}
-
-fn static_plan_bytes(options: &PrepareOptions, mutation: &StaticMutation) -> Result<usize> {
-    let mut bytes = rtdb_plan::relation_allocation_bound(&mutation.input)?
-        .checked_add(options.default_timezone.capacity()).and_then(|bytes| bytes.checked_add(1024))
-        .ok_or_else(overflow)?;
-    let table = &mutation.table;
-    for name in options.search_path.iter().chain([&table.database, &table.table.schema, &table.table.table]) {
-        bytes = bytes.checked_add(name.capacity()).and_then(|bytes| bytes.checked_add(64)).ok_or_else(overflow)?;
-    }
-    for ty in options.parameter_types.values() {
-        bytes = bytes.checked_add(ty.retained_bytes()?).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
-    }
-    for expr in mutation.valid_time().expressions() {
-        bytes = bytes.checked_add(rtdb_plan::expression_allocation_bound(expr)?).ok_or_else(overflow)?;
-    }
-    Ok(bytes)
-}
-
-/// A pending operation and its optional in-process submission plan owner.
-pub struct ScheduledOperation {
-    operation: TxOp,
-    prepared: Option<PreparedDml>,
-}
-
-impl From<TxOp> for ScheduledOperation {
-    fn from(operation: TxOp) -> Self { Self { operation, prepared: None } }
-}
-
-impl ScheduledWrite for ScheduledOperation {
-    fn operation(&self) -> &TxOp { &self.operation }
-    fn into_operation(self) -> TxOp { self.operation }
-
-    fn append_sql(&mut self, next: Self) -> Result<Option<Self>> {
-        match (&mut self.operation, next.operation) {
-            (TxOp::Sql { sql, args: Some(target) }, TxOp::Sql { sql: next_sql, args: Some(args) }) if *sql == next_sql => {
-                target.append(args)?;
-                if self.prepared.is_none() { self.prepared = next.prepared; }
-                Ok(None)
-            }
-            (_, operation) => Ok(Some(Self { operation, prepared: next.prepared })),
-        }
-    }
-}
 
 #[cfg(test)]
 #[test]
@@ -144,10 +34,15 @@ fn hosted_capacity_sql_remains_an_ordered_operation() -> Result<()> {
 
 #[cfg(test)]
 mod prepared_tests {
-    use super::{ArrowDocumentWrite, MemoryBudget, Operation, PrepareOptions, PreparedDml, ScheduledWrite, SqlArguments, SubmitOptions, TxOp,
+    use super::{ArrowDocumentWrite, MemoryBudget, Operation, PrepareOptions, PreparedDml, ScheduledOperation, SqlArguments, SubmitOptions, TxOp,
         prepare_scheduled_submission, prepare_submission, prepare_submission_with_sql_options};
+    use rtdb_tx::ScheduledWrite;
     use rtdb_types::{Anomaly, AnomalyKind, Result, Timestamp, Value};
     use std::sync::Arc;
+
+    fn schedule(statement: &PreparedDml, args: Option<SqlArguments>) -> ScheduledOperation<PreparedDml> {
+        ScheduledOperation::prepared_sql(statement.clone(), args)
+    }
 
     #[test]
     fn repeated_insert_keeps_source_bytes_and_the_retry_digest_for_each_argument_batch() -> Result<()> {
@@ -157,7 +52,7 @@ mod prepared_tests {
         let options = PrepareOptions::default();
         let submit = |args: SqlArguments| {
             let expected = prepare_submission(vec![TxOp::Sql { sql: sql.into(), args: Some(args.clone()) }], SubmitOptions::default(), "xtdb", &memory)?;
-            let actual = prepare_scheduled_submission([statement.schedule(Some(args))], SubmitOptions::default(), "xtdb", &memory, &options)?;
+            let actual = prepare_scheduled_submission([schedule(&statement, Some(args))], SubmitOptions::default(), "xtdb", &memory, &options)?;
             assert_eq!(actual.encode()?.as_slice(), expected.encode()?.as_slice());
             assert_eq!(actual.body_digest()?, expected.body_digest()?);
             Ok::<_, Anomaly>(actual)
@@ -167,12 +62,12 @@ mod prepared_tests {
         }).collect(), &memory);
         let first_args = args(&[("first", 1)])?;
         let first = submit(first_args.clone())?;
-        let kept = statement.cached(&options, "UTC", Some(&first_args), "xtdb").unwrap();
+        let kept = statement.cached(&options, "UTC", first_args.types(), "xtdb").unwrap();
 
         let second_args = args(&[("second", 2), ("third", 3)])?;
         let second = submit(second_args.clone())?;
         assert_ne!(first.body_digest()?, second.body_digest()?);
-        assert!(Arc::ptr_eq(&kept, &statement.cached(&options, "UTC", Some(&second_args), "xtdb").unwrap()));
+        assert!(Arc::ptr_eq(&kept, &statement.cached(&options, "UTC", second_args.types(), "xtdb").unwrap()));
 
         let empty = SqlArguments::new(second_args.types().to_vec(), vec![], &memory)?;
         let empty = submit(empty)?;
@@ -187,7 +82,7 @@ mod prepared_tests {
         let constrained = MemoryBudget::new(1 << 20);
         let sql = format!("INSERT /*{}*/ INTO docs (_id) VALUES (1)", " ".repeat(8192));
         let statement = PreparedDml::new(&sql, &owner).unwrap();
-        let submit = |memory| prepare_scheduled_submission([statement.schedule(None)], SubmitOptions::default(), "xtdb", memory, &PrepareOptions::default());
+        let submit = |memory| prepare_scheduled_submission([schedule(&statement, None)], SubmitOptions::default(), "xtdb", memory, &PrepareOptions::default());
 
         assert!(submit(&constrained).err().unwrap().is(AnomalyKind::ResourceExhausted));
         let expected = submit(&owner)?;
@@ -210,8 +105,8 @@ mod prepared_tests {
         let mut joined = first.clone();
         joined.append(second.clone())?;
         let after_coalescing = || {
-            let mut operation = statement.schedule(Some(first.clone()));
-            assert!(operation.append_sql(statement.schedule(Some(second.clone())))?.is_none());
+            let mut operation = schedule(&statement, Some(first.clone()));
+            assert!(operation.append_sql(schedule(&statement, Some(second.clone())))?.is_none());
             Ok::<_, Anomaly>(operation)
         };
         let submit = |operation, args, database: &str, timezone: &str, sql_options: &PrepareOptions| {
@@ -223,23 +118,23 @@ mod prepared_tests {
             Ok::<_, Anomaly>(actual)
         };
         let options = PrepareOptions::default();
-        submit(statement.schedule(Some(first.clone())), first.clone(), "xtdb", "UTC", &options)?;
-        let initial = statement.cached(&options, "UTC", Some(&first), "xtdb").unwrap();
-        assert!(statement.cached(&options, "UTC", Some(&joined), "xtdb").is_none());
+        submit(schedule(&statement, Some(first.clone())), first.clone(), "xtdb", "UTC", &options)?;
+        let initial = statement.cached(&options, "UTC", first.types(), "xtdb").unwrap();
+        assert!(statement.cached(&options, "UTC", joined.types(), "xtdb").is_none());
         let result = submit(after_coalescing()?, joined.clone(), "xtdb", "UTC", &options)?;
-        let rebound = statement.cached(&options, "UTC", Some(&joined), "xtdb").unwrap();
+        let rebound = statement.cached(&options, "UTC", joined.types(), "xtdb").unwrap();
         assert!(!Arc::ptr_eq(&initial, &rebound));
         assert!(matches!(result.operations.as_slice(),
             [Operation::Public(TxOp::WriteArrowDocs { write: ArrowDocumentWrite::Patch, valid_from: Some(Timestamp(0)), .. })]));
 
-        assert!(statement.cached(&options, "+02:00", Some(&joined), "xtdb").is_none());
-        assert!(statement.cached(&options, "UTC", Some(&joined), "other").is_none());
+        assert!(statement.cached(&options, "+02:00", joined.types(), "xtdb").is_none());
+        assert!(statement.cached(&options, "UTC", joined.types(), "other").is_none());
         let other = PrepareOptions { search_path: vec!["app".into()], generate_series_end_exclusive: true, ..options };
-        assert!(statement.cached(&other, "UTC", Some(&joined), "xtdb").is_none());
+        assert!(statement.cached(&other, "UTC", joined.types(), "xtdb").is_none());
         let result = submit(after_coalescing()?, joined.clone(), "other", "+02:00", &other)?;
         assert!(matches!(result.operations.as_slice(),
             [Operation::Public(TxOp::WriteArrowDocs { table, write: ArrowDocumentWrite::Patch, valid_from: Some(Timestamp(-7_200_000_000)), .. })] if table.schema == "app"));
-        assert!(statement.cached(&other, "+02:00", Some(&joined), "other").is_some());
+        assert!(statement.cached(&other, "+02:00", joined.types(), "other").is_some());
         Ok(())
     }
 
@@ -255,10 +150,10 @@ mod prepared_tests {
         ] {
             let statement = PreparedDml::new(sql, &memory).unwrap();
             for _ in 0..2 {
-                let actual = prepare_scheduled_submission([statement.schedule(None)], SubmitOptions::default(), "xtdb", &memory, &options)?;
+                let actual = prepare_scheduled_submission([schedule(&statement, None)], SubmitOptions::default(), "xtdb", &memory, &options)?;
                 assert!(matches!(actual.operations.as_slice(), [Operation::Public(TxOp::Sql { sql: retained, args: None })] if retained == sql));
             }
-            assert!(statement.cached(&options, "UTC", None, "xtdb").is_none());
+            assert!(statement.cached(&options, "UTC", &[], "xtdb").is_none());
         }
 
         let sql = "PATCH INTO docs FOR VALID_TIME FROM $1 RECORDS {_id: $2}";
@@ -267,10 +162,10 @@ mod prepared_tests {
             vec![Value::Utf8("1970-01-02".into()), Value::I64(1)],
             vec![Value::Utf8(bound.into()), Value::I64(2)],
         ], &memory);
-        prepare_scheduled_submission([statement.schedule(Some(args("1970-01-01")?))], SubmitOptions::default(), "xtdb", &memory, &options)?;
+        prepare_scheduled_submission([schedule(&statement, Some(args("1970-01-01")?))], SubmitOptions::default(), "xtdb", &memory, &options)?;
         let invalid = args("not a date")?;
-        assert!(statement.cached(&options, "UTC", Some(&invalid), "xtdb").is_some());
-        let actual = prepare_scheduled_submission([statement.schedule(Some(invalid.clone()))], SubmitOptions::default(), "xtdb", &memory, &options).err().unwrap();
+        assert!(statement.cached(&options, "UTC", invalid.types(), "xtdb").is_some());
+        let actual = prepare_scheduled_submission([schedule(&statement, Some(invalid.clone()))], SubmitOptions::default(), "xtdb", &memory, &options).err().unwrap();
         let expected = prepare_submission(vec![TxOp::Sql { sql: sql.into(), args: Some(invalid) }], SubmitOptions::default(), "xtdb", &memory).err().unwrap();
         assert_eq!(actual, expected);
         Ok(())
@@ -289,11 +184,12 @@ pub fn prepare_submission_with_sql_options(operations: Vec<TxOp>, options: Submi
 
 /// Prepares the original source operations, reusing matching plans from the submitting statements.
 pub fn prepare_scheduled_submission(
-    operations: impl IntoIterator<Item = ScheduledOperation>, options: SubmitOptions,
+    operations: impl IntoIterator<Item = ScheduledOperation<PreparedDml>>, options: SubmitOptions,
     database: &str, memory: &Arc<MemoryBudget>, sql_options: &PrepareOptions,
 ) -> Result<SourceTransaction> {
     let mut output = Vec::new();
-    for ScheduledOperation { operation, prepared } in operations {
+    for scheduled in operations {
+        let (operation, prepared) = scheduled.into_parts();
         let expanded = match &operation {
             TxOp::Sql { sql, args } => expand(sql, args.as_ref(), &options, database, memory, sql_options, prepared.as_ref())?,
             TxOp::SqlBytes { sql, arg_bytes } => {
@@ -312,27 +208,15 @@ fn expand(
     memory: &Arc<MemoryBudget>, sql_options: &PrepareOptions, prepared: Option<&PreparedDml>,
 ) -> Result<Option<Vec<Operation>>> {
     let scope = rtdb_expr::EvaluationScope::new(memory)?;
-    if let Some(cached) = prepared.and_then(|prepared| prepared.cached(sql_options, &options.default_tz, args, database)) {
-        return expand_plan(&cached.mutation, args, options, memory, &scope);
-    }
-    let syntax = memory.reserve(rtdb_sql::statement_syntax_estimate(sql.len()).ok_or_else(overflow)?)?;
-    let prepare = PrepareOptions {
-        parameter_types: args.map(|args| args.execution_types().enumerate().collect()).unwrap_or_default(),
-        default_timezone: options.default_tz.clone(),
-        ..sql_options.clone()
+    let submission = StaticSubmission {
+        database, timezone: &options.default_tz, sql_options,
+        physical_types: args.map_or(&[][..], SqlArguments::types),
     };
-    let Some(plan) = rtdb_sql::prepare_static_in(sql, &SubmissionCatalog(database), &prepare, scope.memory_budget())? else { return Ok(None); };
-    fn resolve_only(expr: &rtdb_plan::Expr) -> bool {
-        expr.requires_current_time() || expr.is_volatile() || rtdb_expr::requires_pg_catalog(expr)
+    let expand = |plan: &StaticMutation| expand_plan(plan, args, options, memory, &scope);
+    match prepared {
+        Some(prepared) => prepared.expand(&submission, memory, scope.memory_budget(), expand),
+        None => submission.expand(sql, memory, scope.memory_budget(), expand),
     }
-    fn needs_resolver(input: &Relation) -> bool { input.expressions().iter().any(|expr| resolve_only(expr)) || input.children().iter().any(|input| needs_resolver(input)) }
-    if needs_resolver(&plan.input) || plan.valid_time().expressions().iter().any(|expr| resolve_only(expr)) { return Ok(None); }
-    let expanded = expand_plan(&plan, args, options, memory, &scope)?;
-    if expanded.is_some() && let Some(prepared) = prepared {
-        drop(syntax);
-        prepared.remember(prepare, plan);
-    }
-    Ok(expanded)
 }
 
 fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &SubmitOptions, memory: &Arc<MemoryBudget>, scope: &rtdb_expr::EvaluationScope) -> Result<Option<Vec<Operation>>> {
@@ -1218,8 +1102,10 @@ fn static_patch_and_timed_put_encode_mixed_float_and_temporal_bindings_as_rows_w
         assert_eq!(documents.column_type("amount"), Some(&LogicalType::Scalar(ScalarType::Decimal {
             precision: 32, scale: 2, bit_width: 128,
         })));
-        let plan = rtdb_sql::prepare_static(sql, &SubmissionCatalog("xtdb"),
-            &rtdb_sql::PrepareOptions { parameter_types: mixed.execution_types().enumerate().collect(), ..Default::default() }).unwrap().unwrap();
+        let submission = StaticSubmission {
+            database: "xtdb", timezone: "UTC", sql_options: &PrepareOptions::default(), physical_types: mixed.types(),
+        };
+        let plan = submission.expand(sql, &memory, &memory, |plan| Ok(Some(plan.clone()))).unwrap().unwrap();
         let (_, binding, source_types) = mixed.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
         let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Arrow arguments"); };
         let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();
@@ -1249,8 +1135,10 @@ fn static_patch_records_selects_temporal_and_vector_children_of_a_bound_arrow_re
     let batch = RecordBatch::try_new(Arc::new(arrow_schema::Schema::new(vec![field])), vec![array.clone()]).unwrap();
     let arguments = SqlArguments::from_arrow(rtdb_columnar::OwnedBatch::new(batch, &memory).unwrap(), &memory).unwrap();
     let sql = "PATCH INTO docs RECORDS $1";
-    let plan = rtdb_sql::prepare_static(sql, &SubmissionCatalog("xtdb"),
-        &rtdb_sql::PrepareOptions { parameter_types: arguments.execution_types().enumerate().collect(), ..Default::default() }).unwrap().unwrap();
+    let submission = StaticSubmission {
+        database: "xtdb", timezone: "UTC", sql_options: &PrepareOptions::default(), physical_types: arguments.types(),
+    };
+    let plan = submission.expand(sql, &memory, &memory, |plan| Ok(Some(plan.clone()))).unwrap().unwrap();
     let (_, binding, source_types) = arguments.indexed_bound_rows_with_source_types().next().unwrap().unwrap();
     let BoundArgumentRow::Arrow { batch, row, types } = binding else { panic!("Expected Arrow"); };
     let args = rtdb_query_functions::parameters::BoundParameters::from_arrow(batch.clone(), row, types.to_vec(), &memory).unwrap();

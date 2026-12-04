@@ -7,7 +7,8 @@ use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor, SharedPlan, SharedPlanKey};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
-use rtdb_resolve::{PreparedDml, ScheduledOperation};
+use rtdb_sql::PreparedDml;
+use rtdb_tx::ScheduledOperation;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, LogicalType, MemoryBudget, PgType, Result, Value};
 
@@ -438,14 +439,16 @@ impl PreparedSql {
     }
 
     /// Schedules a write with access to the statement-local static plan.
-    pub fn schedule_dml(&self, arguments: Option<SqlArguments>) -> Result<ScheduledOperation> {
+    pub fn schedule_dml(&self, arguments: Option<SqlArguments>) -> Result<ScheduledOperation<PreparedDml>> {
         let PreparedResult::Dml { static_source } = &self.0.result else { return Err(kind_error()); };
         if let Some(slot) = static_source {
             let prepared = slot.get().or_else(|| {
                 let prepared = PreparedDml::new(self.source(), self.0._reservation.budget())?;
                 Some(slot.get_or_init(|| prepared))
             });
-            if let Some(prepared) = prepared { return Ok(prepared.schedule(arguments)); }
+            if let Some(prepared) = prepared {
+                return Ok(ScheduledOperation::prepared_sql(prepared.clone(), arguments));
+            }
         }
         Ok(self.dml_operation(arguments)?.into())
     }
