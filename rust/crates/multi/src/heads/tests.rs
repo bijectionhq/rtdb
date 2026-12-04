@@ -157,7 +157,7 @@ impl Fixture {
     }
 
     async fn read(&self, principal: Arc<Principal>, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
-        HeadsRoute(Arc::clone(&self.heads)).bind(principal).heads(queries.to_vec()).await.unwrap()
+        HeadsRoute(Arc::clone(&self.heads)).bind(principal, None).heads(queries.to_vec()).await.unwrap()
     }
 }
 
@@ -174,11 +174,11 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
     fixture.take();
 
     let route = HeadsRoute(Arc::clone(&fixture.heads));
-    let denied = route.bind(reader(&["other"]).await).serving_scope(id.clone()).await;
+    let denied = route.bind(reader(&["other"]).await, None).serving_scope(id.clone()).await;
     assert_eq!(denied, Err(Reason::Unauthorized(Empty {})));
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::new()));
 
-    let scope = route.bind(reader(&["parked"]).await).serving_scope(id.clone()).await.unwrap();
+    let scope = route.bind(reader(&["parked"]).await, None).serving_scope(id.clone()).await.unwrap();
     assert_eq!(scope, proto::ServingScope {
         database_id: id, writer_epoch: before.version.0, pool: "pool".into(), cell: "cell".into(),
     });
@@ -249,12 +249,17 @@ async fn heads_over_awake_parked_and_ended_databases_return_their_kinds() {
 }
 
 /// The writer this node holds of one database.
-struct HeldTip(Db, WriterSeal);
+struct HeldTip(Db, WriterSeal, u64);
 
 impl LocalTips for HeldTip {
     fn tip(&self, db: Db) -> Fut<'_, Option<WriterSeal>> {
         let tip = (db == self.0).then(|| self.1.clone());
         Box::pin(async move { Ok(tip) })
+    }
+
+    fn writer_epoch(&self, db: Db, segment: SegmentId) -> Fut<'_, Option<u64>> {
+        let epoch = (db == self.0 && segment == self.1.genesis.id()).then_some(self.2);
+        Box::pin(async move { Ok(epoch) })
     }
 }
 
@@ -267,7 +272,7 @@ async fn an_awake_head_this_node_writes_is_sealed_here_with_no_keeper_round() {
     let writer = writer.expect("a hot seal");
     writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"one"))]).await.unwrap();
     let tip = WriterSeal { genesis: hot.value.segment().unwrap().genesis, seal: Some(writer.committed_seal(Lsn(1)).unwrap()) };
-    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(awake, tip.clone()));
+    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(awake, tip.clone(), hot.version.0));
     fixture.heads.attach(Arc::downgrade(&held));
     fixture.take();
 
@@ -276,6 +281,35 @@ async fn an_awake_head_this_node_writes_is_sealed_here_with_no_keeper_round() {
     let Some(Kind::Awake(head)) = &heads[0].head else { panic!("an awake head") };
     assert_eq!(decode(head.sealed.as_ref().unwrap(), None).unwrap(), (tip.genesis, tip.seal));
     assert!(keepers.is_empty(), "the local writer's own seal: {keepers:?}");
+}
+
+#[tokio::test]
+async fn scoped_head_confirmation_checks_the_writer_epoch() {
+    let fixture = Fixture::new();
+    let db = fixture.create("awake", 1).await;
+    let cold = fixture.log.head(&address(db)).await.unwrap().unwrap();
+    let (hot, _) = fixture.log.seal(&address(db), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let tip = WriterSeal { genesis: hot.value.segment().unwrap().genesis, seal: None };
+    let epoch = hot.version.0;
+    let held: Arc<dyn LocalTips> = Arc::new(HeldTip(db, tip, epoch));
+    fixture.heads.attach(Arc::downgrade(&held));
+    let principal = reader(&["awake"]).await;
+    let route = HeadsRoute(Arc::clone(&fixture.heads));
+    let refused = route.bind(Arc::clone(&principal), Some(epoch + 1)).heads(vec![query(db, None)]).await.unwrap();
+    assert_eq!(refused[0].head, Some(refused_scope(db, epoch)));
+    let matching = route.bind(principal, Some(epoch)).heads(vec![query(db, None)]).await.unwrap();
+    assert!(matches!(matching[0].head, Some(Kind::Awake(_))));
+}
+
+fn refused_scope(db: Db, epoch: u64) -> Kind {
+    refused(Reason::WriterEpochStale(proto::refusal::WriterEpochStale {
+        current_scope: Some(proto::ServingScope {
+            database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+            writer_epoch: epoch,
+            pool: "pool".into(),
+            cell: "cell".into(),
+        }),
+    }))
 }
 
 #[tokio::test]

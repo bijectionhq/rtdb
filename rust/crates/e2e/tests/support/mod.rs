@@ -263,7 +263,7 @@ impl Cell {
         let storage = storage
             .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))
             .with_masking_marks(self.registers.clone())
-            .with_quarantine_registers(self.registers.clone())
+            .with_directory_registers(self.registers.clone())
             .with_format_gate(gate)
             .with_parent_roots(parent_roots);
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();

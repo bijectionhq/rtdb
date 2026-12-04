@@ -877,6 +877,14 @@ impl crate::heads::LocalTips for Agent {
             serving.database().lock().await.write_view().tip_seal().await
         })
     }
+
+    fn writer_epoch(&self, db: Db, segment: logkeeper_contract::SegmentId) -> Fut<'_, Option<u64>> {
+        Box::pin(async move {
+            let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+            let Some(serving) = serving else { return Ok(None) };
+            Ok(serving.database().lock().await.seat_status().writer_epoch_on(segment))
+        })
+    }
 }
 
 #[async_trait::async_trait]

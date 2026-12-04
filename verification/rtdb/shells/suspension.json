@@ -13,7 +13,8 @@
         "the resumed epoch must exceed every retired epoch": "Self::Resuming\\s+\\{\\s+resume,\\s+retired_through\\s+\\}\\s+if\\s+successor_epoch\\s+>\\s+\\*retired_through\\s+=>[\\s\\S]*?Some\\(Self::Resumed\\s+\\{\\s+resume:\\s+resume\\.clone\\(\\),\\s+successor_epoch,\\s+retired_through:\\s+\\*retired_through\\s+\\}\\)",
         "a matching suspend retry reuses its suspended receipt": "if\\s+suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+suspension\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{[\\s\\S]*?SuspendStep::Answer\\(suspension\\.clone\\(\\)\\)",
         "a matching resume retry reuses its register decision": "if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{\\s+ResumeStep::Install\\(resume\\.clone\\(\\)\\)\\s+\\}[\\s\\S]*?if\\s+resume\\.suspension\\.scope\\s+==\\s+scope\\s+\\&\\&\\s+resume\\.retry_key\\s+==\\s+retry_key\\s+=>\\s+\\{[\\s\\S]*?ResumeStep::Answer\\s+\\{\\s+resume:\\s+resume\\.clone\\(\\),\\s+successor_epoch:\\s+\\*successor_epoch\\s+\\}",
-        "a non erasure keeps the earliest recorded position and freezes the verified head": "if\\s+position\\s+>\\s+suspension\\.fence\\.position\\s+=>[\\s\\S]*?verified_through:\\s+\\*verified_through,[\\s\\S]*?non_erase_at:\\s+Some\\(non_erase_at\\.map_or\\(position,\\s+\\|at\\|\\s+at\\.min\\(position\\)\\)\\),"
+        "a non erasure keeps the earliest recorded position and freezes the verified head": "if\\s+position\\s+>\\s+suspension\\.fence\\.position\\s+=>[\\s\\S]*?verified_through:\\s+\\*verified_through,[\\s\\S]*?non_erase_at:\\s+Some\\(non_erase_at\\.map_or\\(position,\\s+\\|at\\|\\s+at\\.min\\(position\\)\\)\\),",
+        "the retired floor and exact epoch are checked before suspended admission": "if\\s+self\\.retired_through\\(\\)\\s*!=\\s*0\\s*&&\\s*writer_epoch\\s*<=\\s*self\\.retired_through\\(\\)\\s*\\{\\s*Anomaly::gone[\\s\\S]*?else\\s+if\\s+writer_epoch\\s*!=\\s*current_epoch\\s*\\|\\|\\s*current_epoch\\s*==\\s*0\\s*\\{\\s*Anomaly::new\\(AnomalyCategory::Conflict,\\s*WRITER_EPOCH_STALE[\\s\\S]*?else\\s*\\{\\s*return\\s+self\\.require_unsuspended\\(\\);"
       }
     },
     {
@@ -70,14 +71,14 @@
         "rust/crates/writer/src/multi/suspension.rs"
       ],
       "require": {
-        "the retired floor is checked before suspended scope": "if\\s+writer_epoch\\s+<=\\s+admission\\.retired_through\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::gone[\\s\\S]*?match\\s+admission\\s+\\{\\s+WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
         "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!erasure_only\\s+=>\\s+Err\\(suspended\\(\\&self\\.seat_state\\.admission\\)\\),",
         "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits_beyond_erasure\\(record\\)\\?\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
         "a non erasure increments the incident metric and names its position": "Scan::Match\\(lsn\\) => \\{\\s*rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record\\(\\);[\\s\\S]*?Anomaly::fault\\(SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
         "a decided suspension limits drop to the read head or the existing floor": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Lsn\\(self\\.seat_state\\.segments_read\\.max\\(self\\.state\\(\\)\\.log_floor\\.0\\.saturating_sub\\(1\\)\\)\\)\\s+\\}",
         "a writer extends the release cut without regression": "self\\.database\\.seat_state\\.segments_read\\s+=\\s+self\\.database\\.seat_state\\.segments_read\\.max\\(through\\);",
         "a rolled scan succeeds only through its requested end": "self\\.erasures_only_between\\(from,\\s+end\\)\\.await\\s+\\{\\s+Ok\\(Some\\(through\\)\\)\\s+if\\s+through\\s+>=\\s+end\\s+=>\\s+SegmentReading::Erasure\\s+\\{\\s+from,\\s+end\\s+\\},",
-        "a suspended scan supplies the transaction classifier and treats a gap as unread": "self\\.database\\.db_log\\.scan\\(after, floor, head, \\|lsn, bytes\\|\\s*commits_beyond_erasure\\(&self\\.database\\.db_log\\.decode\\(lsn, bytes\\)\\?\\.record\\)\\s*\\)\\.await\\? \\{\\s*Scan::Complete => Ok\\(Some\\(read\\.max\\(after\\)\\)\\),\\s*Scan::Gap => Ok\\(None\\),"
+        "a suspended scan supplies the transaction classifier and treats a gap as unread": "self\\.database\\.db_log\\.scan\\(after, floor, head, \\|lsn, bytes\\|\\s*commits_beyond_erasure\\(&self\\.database\\.db_log\\.decode\\(lsn, bytes\\)\\?\\.record\\)\\s*\\)\\.await\\? \\{\\s*Scan::Complete => Ok\\(Some\\(read\\.max\\(after\\)\\)\\),\\s*Scan::Gap => Ok\\(None\\),",
+        "writer scope is checked against the live register and the writer seat": "pub\\s+async\\s+fn\\s+require_scope\\([\\s\\S]*?registers\\.suspensions\\(\\)\\.suspension\\([\\s\\S]*?let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await[\\s\\S]*?let\\s+current_epoch\\s+=\\s+if\\s+owns_head\\s+\\{\\s+seat\\.epoch\\.0\\s+\\}\\s+else\\s+\\{\\s+head\\.version\\.0\\s+\\};\\s*admission\\.require_scope\\(&log\\.db,\\s*current_epoch,\\s*writer_epoch\\)\\?;[\\s\\S]*?self\\.authority\\(\\)"
       }
     },
     {
@@ -119,9 +120,9 @@
         "rust/crates/adapter-server/src/adapter.rs"
       ],
       "require": {
-        "Heads goes directly to its evidence route": "if\\s+matches!\\(verb,\\s*Some\\(Verb::Heads\\s*\\|\\s*Verb::ServingScope\\)\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
-        "reads check the writer scope before delivery": "admitted\\.bound_scope\\(\\)\\.await\\?;\\s+let\\s+read\\s+=\\s+route\\.read\\(admitted,\\s+request\\)\\.await\\?;",
-        "changes check the writer scope before polling": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.changes\\(\\&self\\.call,\\s+request,\\s+wait\\)\\.await",
+        "Heads goes directly to its evidence route": "if\\s+matches!\\(verb,\\s*Some\\(Verb::Heads\\s*\\|\\s*Verb::ServingScope\\)\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*writer_epoch,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
+        "reads check the writer scope before delivery": "reading\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+read\\s*=\\s*match\\s+route\\.read\\(&reading,\\s*request\\)\\.await[\\s\\S]*?if\\s+delivery\\.is_some\\(\\)\\s*&&\\s*let\\s+Err\\(reason\\)\\s*=\\s*admitted\\.bound_scope\\(\\)\\.await\\s*\\{\\s*yield\\s+retain_frame\\(read_refusal_frame\\(reason\\)\\?[\\s\\S]*?return;[\\s\\S]*?yield\\s+retain_frame\\(first,",
+        "changes check the writer scope before polling": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+page\\s*=\\s*self\\.route\\.changes\\(&self\\.call,\\s*request,\\s*wait\\)\\.await;\\s*self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*page",
         "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase\\(\\&self\\.call,\\s+request\\)\\.await"
       }
     },

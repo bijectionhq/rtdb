@@ -1486,8 +1486,10 @@ rule NoCommitAfterASuspensionReceipt {
     -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head as the fence cut, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
-    -- Calls acting under a writer epoch refuse `Suspended`, including reads and changes served under that epoch's authority, which can become its output.
-    -- Read-only `Heads` may proceed with a writer epoch header, and the database continues to serve its own reads, changes, holds and suspension reads.
+    -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.
+    -- Scoped reads check the epoch before dispatch and again before each batch is served, including retained reads and range batches.
+    -- Scoped changes pages and head confirmations check the epoch before selection and again before returning the result.
+    -- The database continues to serve its own reads, changes, holds, head confirmations and suspension reads.
     -- Writer handoff, the successor's handoff seal and a terminal seal order refuse `Suspended`.
     -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and with a custody group's revocation it is the only commit that moves the head past the fence cut.
     -- A suspension never blocks the database's obligations: erase deadlines and passes, owed custody revocations and destroys, pin, hold and Store-hold expiry, retention, disposal and collection run on a suspended database through its erase-only writer, or with no writer at all.
@@ -1505,10 +1507,12 @@ rule NoCommitAfterASuspensionReceipt {
     -- A recorded record that is not erasure refuses the resume with `rtdb.multi/suspension-non-erase-record` naming its position, and a tail its park could not read refuses it with the retryable `rtdb.multi/suspension-unread`; either way the suspension stands.
     -- The transition to `Resuming` retires every writer epoch through the head version observed after the resume's park, including a wake visible in that head.
     -- It opens a serving writer above the retired epochs, whose receipt names the resumed cut and its own exact seal, so a verifier holding both seals checks that only erases lie between them.
-    -- A call naming a retired epoch is `Gone`.
+    -- A scoped call naming a retired epoch is `Gone`.
+    -- Any other writer epoch mismatch is a definite `WriterEpochStale` refusal.
+    -- Both refusals carry the current database id, writer epoch, pool and cell so the caller can re-resolve its scope.
     -- A matching suspend retry answers the same receipt while `Suspended`, and answers `Gone` once `Resuming` retires the scope.
     -- A matching resume retry answers its decided receipt while the decision is retained.
-    -- See: directory/src/registers/suspension.rs, cell/src/lifecycle/suspend.rs, cell/src/lifecycle.rs (park_settled), writer/src/multi/suspension.rs, flight-sql/src/adapter.rs (bound_scope), PROOF-TASKS.md P35
+    -- See: store/src/directory/registers/suspension.rs, cell/src/lifecycle/suspend.rs, cell/src/lifecycle.rs (park_settled), writer/src/multi/suspension.rs, adapter-server/src/adapter.rs (bound_scope), PROOF-TASKS.md P35
     when: CommitAdmitted(database, record)
 
     requires: not SuspendedSinceReceipt(database) or ErasesOnlyUnderTheEraseAuthority(record)

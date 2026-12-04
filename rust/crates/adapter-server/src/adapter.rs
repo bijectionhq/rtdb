@@ -11,7 +11,7 @@ use crate::protocol::{
     lifecycle_exchange, lower_data_submit, WRITER_EPOCH_HEADER,
     feed_history::{Effect, GroupAdmission, KeyRange, Poll, Retained},
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
-    read_exchange, receipt_submit, select_changes, submit_exchange,
+    read_exchange, read_refusal_frame, receipt_submit, select_changes, submit_exchange,
 };
 use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
@@ -109,7 +109,7 @@ pub trait AdapterRoute<D: AdapterAttachment>: Debug + Send + Sync {
         attached_database(call)
     }
 
-    async fn read(&self, call: AdapterCall<D>, request: ReadRequest) -> Outcome<AdapterRead>;
+    async fn read(&self, call: &AdapterCall<D>, request: ReadRequest) -> Outcome<AdapterRead>;
 }
 
 /// The rows a bounded adapter read returns per range when the request names no limit.
@@ -132,8 +132,8 @@ pub struct NodeRead;
 
 #[async_trait::async_trait]
 impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
-    async fn read(&self, call: AdapterCall<D>, request: ReadRequest) -> Outcome<AdapterRead> {
-        let database = attached_database(&call).ok_or(Reason::Unavailable(proto::Empty {}))?;
+    async fn read(&self, call: &AdapterCall<D>, request: ReadRequest) -> Outcome<AdapterRead> {
+        let database = attached_database(call).ok_or(Reason::Unavailable(proto::Empty {}))?;
         let ranges = request.ranges.iter().map(|read| {
             let range = read.range.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))?;
             let table = range.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
@@ -166,7 +166,7 @@ impl<D: AdapterAttachment> AdapterRoute<D> for NodeRead {
         }
         let rows = read_rows(&selected, request.keys_only).map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         let evidence = match request.require_cut_evidence {
-            true => Some(cut_evidence(read.frame_digest, asked_evidence(&call, request.seal_evidence(), &cut).await?)),
+            true => Some(cut_evidence(read.frame_digest, asked_evidence(call, request.seal_evidence(), &cut).await?)),
             false => None,
         };
         let origins = match request.require_row_origins {
@@ -416,7 +416,7 @@ pub trait AdapterLifecycleRoute: DeploymentLifecycle + Debug {
 /// The adapter's batched head read, which names its databases itself: the route hands each authenticated principal a
 /// backend that authorizes every database it answers as a read of that database.
 pub trait AdapterHeadsRoute: Debug + Send + Sync {
-    fn bind(&self, principal: Arc<Principal>) -> Box<dyn HeadsBackend>;
+    fn bind(&self, principal: Arc<Principal>, writer_epoch: Option<u64>) -> Box<dyn HeadsBackend>;
 }
 
 /// The adapter's feed hold on an admitted database route.
@@ -736,11 +736,15 @@ impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
 
     async fn changes(&self, request: &ChangesRequest, wait: ChangeWait) -> Outcome<ChangePoll> {
         self.call.bound_scope().await?;
-        self.route.changes(&self.call, request, wait).await
+        let page = self.route.changes(&self.call, request, wait).await;
+        self.call.bound_scope().await?;
+        page
     }
 
     async fn wait_for_changes(&self, request: &ChangesRequest, observed: u64) -> Outcome<()> {
-        self.route.wait_for_changes(&self.call, request, observed).await
+        let waited = self.route.wait_for_changes(&self.call, request, observed).await;
+        self.call.bound_scope().await?;
+        waited
     }
 }
 
@@ -775,6 +779,7 @@ impl<D: AdapterAttachment> SubmitBackend for AdmittedSubmit<D> {
         request: SubmitRequest,
         rows: Rows,
     ) -> Outcome<SubmitResult> {
+        self.call.bound_scope().await?;
         self.route.submit(&self.call, writer, request, rows).await
     }
 }
@@ -808,8 +813,7 @@ pub struct AdapterCall<D: AdapterAttachment> {
 }
 
 impl<D: AdapterAttachment> AdapterCall<D> {
-    /// Admits the call's writer epoch, when it names one: `Gone` for an epoch a resume retired, `Suspended` for any while
-    /// the database is suspended.
+    /// Checks the current scope for a call that names a writer epoch.
     async fn bound_scope(&self) -> Outcome<()> {
         let Some(epoch) = self.writer_epoch else { return Ok(()) };
         self.adapter("rtdb/adapter-scope", "This attachment has no adapter writer")?
@@ -873,7 +877,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
         if matches!(verb, Some(Verb::Heads | Verb::ServingScope)) {
-            return self.adapter_heads_exchange(call, first, requests).await;
+            return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }
         let route = match verb {
             Some(Verb::Read) => self.read
@@ -956,11 +960,19 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         })?;
         let delivery = Arc::new(OnceLock::new());
         let published_delivery = delivery.clone();
+        let admitted = Arc::new(admitted);
+        let reading = Arc::clone(&admitted);
         let mut frames = read_exchange(
             bound,
             move |request| async move {
-                admitted.bound_scope().await?;
-                let read = route.read(admitted, request).await?;
+                reading.bound_scope().await?;
+                let read = match route.read(&reading, request).await {
+                    Ok(read) => read,
+                    Err(reason) => {
+                        reading.bound_scope().await?;
+                        return Err(reason);
+                    }
+                };
                 let _ = published_delivery.set(read.delivery);
                 Ok(read.chunks)
             },
@@ -978,26 +990,41 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let delivery = delivery.get().cloned();
         let (headers, cutoff, first_grant) = match &delivery {
             Some(view) => {
-                let grant = read_grant(call.as_ref(), view.as_ref()).await?;
-                let (headers, cutoff) = call
-                    .delivery_headers(&grant, true)
-                    .map_err(|error| call.error(error))?;
-                (headers, cutoff, Some(grant))
+                match read_grant(call.as_ref(), view.as_ref()).await {
+                    Ok(grant) => {
+                        let (headers, cutoff) = call
+                            .delivery_headers(&grant, true)
+                            .map_err(|error| call.error(error))?;
+                        (headers, cutoff, Ok(Some(grant)))
+                    }
+                    Err(error) if admitted.writer_epoch.is_some() => (call.response_metadata()?, None, Err(error)),
+                    Err(error) => return Err(error),
+                }
             }
-            None => (call.response_metadata()?, None, None),
+            None => (call.response_metadata()?, None, Ok(None)),
         };
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             yield retain_frame(schema, call.memory(), 1)?;
-            call.check_attachment(&database)?;
-            if let Some(grant) = first_grant {
+            if delivery.is_some() && let Err(reason) = admitted.bound_scope().await {
+                yield retain_frame(read_refusal_frame(reason)?, call.memory(), 1)?;
+                return;
+            }
+            if delivery.is_some() || admitted.writer_epoch.is_none() {
+                call.check_attachment(&database)?;
+            }
+            if let Some(grant) = first_grant? {
                 call.handoff(grant, cutoff)?;
             }
             yield retain_frame(first, call.memory(), 1)?;
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
                 let view = delivery.as_ref().ok_or_else(|| Status::internal("Adapter read continued after a refusal"))?;
-                let grant = read_grant(call.as_ref(), view.as_ref()).await?;
+                let grant = read_grant(call.as_ref(), view.as_ref()).await;
+                if let Err(reason) = admitted.bound_scope().await {
+                    yield retain_frame(read_refusal_frame(reason)?, call.memory(), 1)?;
+                    return;
+                }
                 call.check_attachment(&database)?;
-                call.handoff(grant, cutoff)?;
+                call.handoff(grant?, cutoff)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1019,7 +1046,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let binding = call.cancellation()
             .run_until_cancelled(async {
                 admitted.bound_scope().await?;
-                let binding = route.bind_writer(&admitted).await?;
+                let binding = route.bind_writer(&admitted).await;
+                admitted.bound_scope().await?;
+                let binding = binding?;
                 match admitted.writer_epoch {
                     Some(epoch) if epoch != binding.epoch.0 => {
                         Err(proto::refusal::Reason::Fenced(proto::refusal::Fenced { epoch: Some(binding.epoch.0) }))
@@ -1109,11 +1138,12 @@ impl<D: AdapterAttachment> AdapterServer<D> {
     async fn adapter_heads_exchange(
         &self,
         call: Call<D>,
+        writer_epoch: Option<u64>,
         first: FlightData,
         requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let route = self.heads.clone().ok_or_else(|| call.error(unsupported()))?;
-        let backend = route.bind(call.principal().clone());
+        let backend = route.bind(call.principal().clone(), writer_epoch);
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
         let memory = call.memory().clone();
         let requests: Output<FlightData> =

@@ -168,7 +168,7 @@ impl Cell {
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::erasure_test::collection::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))
-            .with_quarantine_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::directory::FileStore::in_memory())));
+            .with_directory_registers(rtdb_store::directory::Registers::new(Arc::new(rtdb_store::directory::FileStore::in_memory())));
         let logs = LogCell::new(storage.clone(), store.clone()).with_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().lock().unwrap().set_time(time.load(Ordering::SeqCst));

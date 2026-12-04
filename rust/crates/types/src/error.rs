@@ -83,6 +83,9 @@ pub const GONE: &str = "rtdb/gone";
 /// writer epoch, when this database holds one.
 pub const ADAPTER_FENCED: &str = "rtdb.adapter/fenced";
 
+/// A call named a different writer epoch from the current scope.
+pub const WRITER_EPOCH_STALE: &str = "rtdb/writer-epoch-stale";
+
 /// The database is suspended: it admits no commit, and no call bound to a writer epoch, until a resume. The context
 /// names the suspended scope (`database` in hex, `writer-epoch`) and, once the suspension is decided, its fence cut
 /// (`fence-position`, `fence-time`).

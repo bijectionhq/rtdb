@@ -20,6 +20,7 @@ pub const WRITER_EPOCH_HEADER: &str = "x-rtdb-writer-epoch";
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};
+pub(crate) use flight::read_refusal_frame;
 pub use feed::{FeedPage, FeedValue, select_changes};
 pub use flight::{
     Backend, ChangePoll, ChangeResponse, ChangesBackend, EraseBackend, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome,

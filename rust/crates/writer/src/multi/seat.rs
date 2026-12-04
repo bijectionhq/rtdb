@@ -113,6 +113,13 @@ impl MultiDatabase {
     }
 }
 
+impl SeatStatus<'_> {
+    pub fn writer_epoch_on(&self, segment: logkeeper_contract::SegmentId) -> Option<u64> {
+        let epoch = self.database.authority().ok()?.epoch;
+        (self.database.db_log.seat()?.segment().id == segment).then_some(epoch.0)
+    }
+}
+
 impl SeatLifecycle<'_> {
     /// Opens a read-only seat from a checked head and its committed tail, optionally replaying from an older root.
     pub(crate) async fn open_reader(

@@ -1120,7 +1120,7 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_scope(&self, writer_epoch: u64) -> Result<()> {
-        self.database.lock().await.require_scope(writer_epoch)
+        self.database.lock().await.require_scope(writer_epoch).await
     }
 }
 

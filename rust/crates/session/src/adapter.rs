@@ -28,8 +28,7 @@ pub trait Adapter: AdapterReader {
     /// The writer's seal of the batch that ends at `position`; `None` where this node cannot sign it.
     async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
 
-    /// Admits a call bound to `writer_epoch`: refuses `Gone` for an epoch a resume retired, and `rtdb/suspended` for any
-    /// while the database is suspended.
+    /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.
     async fn adapter_scope(&self, writer_epoch: u64) -> Result<()>;
 }
 

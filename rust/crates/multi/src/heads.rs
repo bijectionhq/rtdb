@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
-use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Refusal, SegmentGenesis, SegmentRef, Versioned};
+use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Refusal, SegmentGenesis, SegmentId, SegmentRef, Versioned};
 use rtdb_adapter_server::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
 use rtdb_session::auth::{DatabaseAccess, Principal, SessionIdentity};
@@ -35,6 +35,8 @@ pub trait LocalTips: Send + Sync {
     /// The tip seal of `db`'s writer on this node, without marking the database in use; `None` where this node does not
     /// write it.
     fn tip(&self, db: Db) -> Fut<'_, Option<WriterSeal>>;
+
+    fn writer_epoch(&self, db: Db, segment: SegmentId) -> Fut<'_, Option<u64>>;
 }
 
 /// The node's route for the heads read. The writers it asks first are attached once the node's agent is built.
@@ -62,7 +64,7 @@ impl NodeHeads {
 
     /// Each query's evidence for `principal`, in query order: its head, or the refusal of that database alone. The head
     /// registers of one pool's databases are read in one `Reads::heads`.
-    async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>) -> Vec<proto::HeadEvidence> {
+    async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
         let resolved: Vec<_> = stream::iter(queries.iter().cloned())
             .map(|query| async move {
                 match self.resolve(principal, &query.database_id).await {
@@ -100,7 +102,7 @@ impl NodeHeads {
         stream::iter(queries.into_iter().zip(resolved).zip(heads))
             .map(|((query, resolved), head)| async move {
                 let answered = match (resolved, head) {
-                    (Ok((db, pool)), Some(Ok(head))) => self.evidence_of(db, &pool, head, query.since_last).await,
+                    (Ok((db, pool)), Some(Ok(head))) => self.evidence_of(db, &pool, head, query.since_last, writer_epoch).await,
                     (Ok(_), Some(Err(reason))) | (Err(reason), _) => Err(reason),
                     (Ok(_), None) => Err(refusal(&Anomaly::fault("rtdb.multi/heads", "A resolved database's head was not read"))),
                 };
@@ -137,10 +139,30 @@ impl NodeHeads {
         Ok(Ok((db, pool)))
     }
 
-    async fn evidence_of(&self, db: Db, pool: &Pool, head: Versioned<Head>, since_last: Option<u64>) -> std::result::Result<(u64, Kind), Reason> {
+    async fn evidence_of(
+        &self, db: Db, pool: &Pool, head: Versioned<Head>, since_last: Option<u64>, writer_epoch: Option<u64>,
+    ) -> std::result::Result<(u64, Kind), Reason> {
         let version = head.version.0;
         let log = self.logs.of(pool).map_err(|error| refusal(&error))?.database(db.0);
-        self.evidence(&log, db, head, since_last).await.map(|kind| (version, kind)).map_err(|error| refusal(&error))
+        if let Some(epoch) = writer_epoch {
+            self.require_scope(&log, db, &head, epoch).await.map_err(|error| refusal(&error))?;
+        }
+        let evidence = self.evidence(&log, db, head, since_last).await;
+        if let Some(epoch) = writer_epoch {
+            let current = log.head().await.map_err(|error| refusal(&log_error(error)))?;
+            self.require_scope(&log, db, &current, epoch).await.map_err(|error| refusal(&error))?;
+        }
+        evidence.map(|kind| (version, kind)).map_err(|error| refusal(&error))
+    }
+
+    async fn require_scope(&self, log: &DatabaseLog, db: Db, head: &Versioned<Head>, writer_epoch: u64) -> Result<()> {
+        let admission = self.registers.suspensions().admission(&self.cell, db).await?;
+        let local_epoch = match (&head.value, self.local.get().and_then(Weak::upgrade)) {
+            (Head::Hot { segment, .. }, Some(local)) => local.writer_epoch(db, *segment).await?,
+            _ => None,
+        };
+        admission.require_scope(&log.db, local_epoch.unwrap_or(head.version.0), writer_epoch)?;
+        local_epoch.map(drop).ok_or_else(rtdb_log::no_writer)
     }
 
     async fn evidence(&self, log: &DatabaseLog, db: Db, head: Versioned<Head>, since_last: Option<u64>) -> Result<Kind> {
@@ -230,12 +252,13 @@ fn refused(reason: Reason) -> Kind {
 struct BoundHeads {
     heads: Arc<NodeHeads>,
     principal: Arc<Principal>,
+    writer_epoch: Option<u64>,
 }
 
 #[async_trait::async_trait]
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
-        Ok(self.heads.answer(&self.principal, queries).await)
+        Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
@@ -267,8 +290,8 @@ impl std::fmt::Debug for NodeHeads {
 pub struct HeadsRoute(pub Arc<NodeHeads>);
 
 impl rtdb_adapter_server::AdapterHeadsRoute for HeadsRoute {
-    fn bind(&self, principal: Arc<Principal>) -> Box<dyn HeadsBackend> {
-        Box::new(BoundHeads { heads: Arc::clone(&self.0), principal })
+    fn bind(&self, principal: Arc<Principal>, writer_epoch: Option<u64>) -> Box<dyn HeadsBackend> {
+        Box::new(BoundHeads { heads: Arc::clone(&self.0), principal, writer_epoch })
     }
 }
 

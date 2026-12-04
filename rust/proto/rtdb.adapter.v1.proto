@@ -20,11 +20,11 @@ package rtdb.adapter.v1;
 // rescope naming the database the name binds now.
 //
 // A call bound to a serving writer epoch (ServingScope) carries it as the
-// header x-rtdb-writer-epoch, in decimal. A call naming an epoch a resume
-// retired is refused Gone on writer-scoped routes.
-// While suspended, requests acting under an epoch are refused Suspended,
-// including writer-scoped reads and changes.
-// Read-only Heads may proceed with the header.
+// header x-rtdb-writer-epoch, in decimal.
+// The named epoch must match the current writer epoch, including when a read
+// serves a retained cut, a range batch, a changes page or a head confirmation.
+// A retired epoch is refused Gone. Any other mismatch is refused WriterEpochStale.
+// An otherwise matching writer-scoped request while suspended is refused Suspended.
 // Handoff and seal orders are refused Suspended.
 //
 // Gone means the database is no longer served under that name: it was
@@ -1307,7 +1307,13 @@ message Refusal {
   message Gone {
     GoneCause cause = 1;
     Rescope rescope = 2;
+    // The current serving scope when a resume retired the requested epoch.
+    ServingScope current_scope = 3;
   }
+  // The request named a different writer epoch from the current scope.
+  // DEFINITE: nothing was applied or served under the mismatched epoch.
+  // Re-resolve the scope and retry under the current writer epoch.
+  message WriterEpochStale { ServingScope current_scope = 1; }
   // Another node holds the writer epoch: send the request there. Without a
   // node, resolve the writer again. Nothing was applied.
   message Redirect {
@@ -1386,7 +1392,7 @@ message Refusal {
     Overloaded overloaded = 27;
     // The database is no longer served under the requested name and id: it was
     // dropped, moved pools, declared lost, or the name binds another database
-    // (SPEC §9.2). An in-place restore is never Gone. Flight status detail
+    // (SPEC §9.2), or a resume retired the requested writer epoch. Flight status detail
     // `rtdb/gone`. Ends a Submit session.
     Gone gone = 28;
     // This node holds no writer epoch for the database. Nothing was applied;
@@ -1421,6 +1427,7 @@ message Refusal {
     // Leave the database parked or in Deciding until Logkeeper supports a successor-signed empty continuation seal.
     // This refusal is TEMPORARY pending that support (lane lk-empty-seal).
     Empty terminal_unsealed_fence_only = 46;
+    WriterEpochStale writer_epoch_stale = 47;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

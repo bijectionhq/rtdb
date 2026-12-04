@@ -1,7 +1,7 @@
 use rtdb_store::directory::Db;
 use rtdb_store::directory::registers::suspension::{ServingScope, WriterAdmission};
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_types::{GONE, SUSPENDED};
+use rtdb_types::{GONE, SUSPENDED, WRITER_EPOCH_STALE};
 
 use super::*;
 
@@ -59,14 +59,20 @@ async fn reads_while_suspended_are_served() {
 #[tokio::test]
 async fn a_call_bound_to_a_writer_epoch_is_suspended_while_suspended_and_gone_once_retired() {
     let cell = Cell::new();
-    let (mut writer, _) = suspended_writer(&cell).await;
-    assert_eq!(writer.require_scope(1).unwrap_err().code, SUSPENDED, "the suspended epoch");
-    assert_eq!(writer.require_scope(5).unwrap_err().code, SUSPENDED, "any epoch while suspended");
-    writer.seat_lifecycle().admit_writes(WriterAdmission::Serving { retired_through: 4 });
-    assert_eq!(writer.require_scope(1).unwrap_err().code, GONE, "a resume retired the suspended epoch");
-    assert_eq!(writer.require_scope(4).unwrap_err().code, GONE);
-    writer.require_scope(5).unwrap();
-    writer.writes().transact(&put(4, 4, "resumed")).await.unwrap();
+    let (writer, _) = suspended_writer(&cell).await;
+    let Role::Writer(epoch) = writer.role() else { panic!("expected a writer") };
+    assert_eq!(writer.require_scope(epoch.0).await.unwrap_err().code, SUSPENDED);
+    assert_eq!(writer.require_scope(epoch.0 + 1).await.unwrap_err().code, WRITER_EPOCH_STALE);
+
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let Role::Writer(current) = successor.role() else { panic!("expected a successor") };
+    assert!(epoch.0 < current.0);
+    successor.require_scope(current.0).await.unwrap();
+    assert_eq!(successor.require_scope(epoch.0).await.unwrap_err().code, WRITER_EPOCH_STALE);
+    successor.seat_lifecycle().admit_writes(WriterAdmission::Serving { retired_through: epoch.0 });
+    assert_eq!(successor.require_scope(epoch.0).await.unwrap_err().code, GONE);
+    assert_eq!(successor.require_scope(current.0 + 1).await.unwrap_err().code, WRITER_EPOCH_STALE);
+    successor.require_scope(current.0).await.unwrap();
 }
 
 #[tokio::test]

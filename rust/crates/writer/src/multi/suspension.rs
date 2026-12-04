@@ -2,8 +2,8 @@
 //! before the seal that won its seat: while the database is suspended it commits nothing but an erase, and admits no
 //! call bound to a writer epoch; a call naming an epoch a resume retired is `Gone`.
 
-use logkeeper_contract::Lsn;
-use rtdb_store::directory::registers::suspension::WriterAdmission;
+use logkeeper_contract::{Head, Lsn};
+use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::db_log::Record;
 use rtdb_log::db_log::Scan;
 use rtdb_types::{Anomaly, Result};
@@ -37,18 +37,27 @@ impl MultiDatabase {
         }
     }
 
-    /// Admits a call bound to `writer_epoch`: `Gone` for an epoch a resume retired, [`rtdb_types::SUSPENDED`] for any
-    /// while the database is suspended.
-    pub fn require_scope(&self, writer_epoch: u64) -> Result<()> {
+    /// Checks the current scope before serving a writer-bound call.
+    pub async fn require_scope(&self, writer_epoch: u64) -> Result<()> {
         self.require_locally_clear()?;
-        let admission = self.seat_state.admission;
-        if writer_epoch <= admission.retired_through() {
-            return Err(Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}")));
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let log = &seat.log;
+        let admission = match self.options.domain_storage.directory_registers() {
+            Some(registers) => {
+                registers.suspensions().suspension(&Cell::new(log.db.cell.as_str()), Db(self.options.database)).await?
+                    .map_or(self.seat_state.admission, |record| SuspensionRecord::admission(Some(&record.value)))
+            }
+            None => self.seat_state.admission,
+        };
+        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        let owns_head = matches!(head.value, Head::Hot { segment, .. } if segment == seat.segment().id);
+        // An in-place segment roll advances the register version while retaining the writer's epoch.
+        let current_epoch = if owns_head { seat.epoch.0 } else { head.version.0 };
+        admission.require_scope(&log.db, current_epoch, writer_epoch)?;
+        if !owns_head {
+            return Err(rtdb_log::no_writer());
         }
-        match admission {
-            WriterAdmission::Suspended { .. } => Err(suspended(&admission)),
-            WriterAdmission::Serving { .. } => Ok(()),
-        }
+        self.authority().map(drop)
     }
 }
 

@@ -746,7 +746,7 @@ impl LifecycleApi {
             Ok(resolved) => resolved,
             // Dropped, by an earlier attempt that may have stopped before deleting the kept fork decision or recording
             // its outcome, or by another request.
-            Err(Reason::Gone(Gone { cause, rescope })) if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 => {
+            Err(Reason::Gone(Gone { cause, rescope, current_scope })) if cause == GoneCause::Dropped as i32 || cause == GoneCause::Rebound as i32 => {
                 let db = Db(uuid::Uuid::from_slice(&request.database_id).map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
                 forget_fork_decision(self.registers(), self.cell(), db).await?;
                 if again && cause == GoneCause::Dropped as i32 {
@@ -755,7 +755,7 @@ impl LifecycleApi {
                         return Ok(Ok(dropped));
                     }
                 }
-                return Ok(Err(Reason::Gone(Gone { cause, rescope })));
+                return Ok(Err(Reason::Gone(Gone { cause, rescope, current_scope })));
             }
             Err(reason) => return Ok(Err(reason)),
         };
@@ -1029,6 +1029,7 @@ impl LifecycleApi {
                 }))
             }
             Outcome::Elsewhere { pool } => Err(Reason::Gone(Gone {
+                current_scope: None,
                 cause: GoneCause::Moved.into(),
                 rescope: Some(Rescope { pool: Some(pool.to_string()), database_id: None, surviving_prefix: None }),
             })),
@@ -1428,6 +1429,7 @@ async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, ch
 /// `REBOUND` to any other database the name binds, `MOVED` to the pool a moved name names, else `DROPPED`.
 pub(crate) fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> Reason {
     let rescoped = |cause: GoneCause, pool: Option<String>, db: Option<Db>| Reason::Gone(Gone {
+        current_scope: None,
         cause: cause.into(),
         rescope: Some(Rescope { pool, database_id: db.map(wire), surviving_prefix: None }),
     });
@@ -1435,6 +1437,7 @@ pub(crate) fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRe
     match (subject, state) {
         (Some((db, NamedRecord { loss: Some(loss), .. })), _)
             if loss.stage == LossStage::Decided || bound == Some(loss.successor) || bound == Some(db) => Reason::Gone(Gone {
+            current_scope: None,
             cause: GoneCause::Lost.into(),
             rescope: Some(Rescope {
                 pool: None,
@@ -1738,10 +1741,12 @@ mod tests {
         let pending = NamedRecord { loss: Some(LossRecord { successor, surviving, stage: LossStage::Pending }), ..NamedRecord::new("n") };
         let named = NamedRecord::new("n");
         let gone_with = |cause: GoneCause, pool: Option<&str>, database: Option<Db>| Reason::Gone(Gone {
+            current_scope: None,
             cause: cause.into(),
             rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(wire), surviving_prefix: None }),
         });
         let lost_to = Reason::Gone(Gone {
+            current_scope: None,
             cause: GoneCause::Lost.into(),
             rescope: Some(Rescope {
                 pool: None,

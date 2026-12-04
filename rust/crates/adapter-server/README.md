@@ -108,7 +108,10 @@ The `SuspensionReceipt` fixes the parked head as `fence_cut`, with its frame dig
 A retry with the same scope and retry key answers the same receipt while `Suspended` and answers `Gone` once `Resuming` retires the scope.
 Another suspend while one stands refuses `Suspended{scope, fence_cut}`.
 While suspended, submits, SQL writes, Store appends, source ingest and binding changes, history window changes, restores, handoffs and terminal seal orders refuse `Suspended`.
-Calls acting under a writer epoch named in the `x-rtdb-writer-epoch` header refuse `Suspended`, including writer-scoped reads and changes.
+Calls with the `x-rtdb-writer-epoch` header require an exact match to the current writer epoch.
+Reads, retained reads, range batches, changes pages and head confirmations recheck the epoch before they return data or evidence.
+A matching scope refuses `Suspended` while the database is suspended.
+Scoped head confirmations require the writer and may return `NotWriter` on other nodes.
 Read-only `heads` may proceed with the header, and the database continues to serve reads, changes, holds and suspension reads under its own authority.
 An erase that names no writer epoch is admitted while suspended, so a legal erasure is never blocked: it commits under the erase authority, carries its own exact seal, and is the only thing that moves the head past `fence_cut`.
 An erase that names the suspended epoch is that server's output and refuses `Suspended`.
@@ -119,7 +122,9 @@ A suspension never blocks the database's obligations: erase passes, custody revo
 It then clears the suspension and wakes the database under a new writer epoch at that head, which may lie past `fence_cut` by erases alone.
 The `ResumptionReceipt` names the suspension it cleared, the successor scope, and `resumed_cut` with its own exact seal, so a verifier holding both seals checks that everything between them is an erase.
 The resume retires epochs through the head version it observes after parking, including any wake visible in that head.
-A writer-scoped call naming a retired epoch refuses `Gone`.
+A writer-scoped call naming a retired epoch refuses `Gone` with the current scope.
+Any other epoch mismatch refuses `WriterEpochStale` with the current database id, writer epoch, pool and cell.
+The refusal is definite and the caller can re-resolve the scope and retry under the current epoch.
 A `SourceSpec` names its credential in the storage domain's key home and never carries a secret.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.

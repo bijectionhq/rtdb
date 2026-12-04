@@ -11,13 +11,14 @@
 //! - `Resuming → Resumed` once a writer epoch above the retired ones holds the database;
 //! - `Resumed → Suspending` for the next suspension, which keeps the retired epochs.
 
+use logkeeper_contract::DbRef;
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
 use super::terminal::TerminalCut;
 use crate::directory::Cell;
 use crate::directory::store::{ConditionalStore, Put, Tag};
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, WRITER_EPOCH_STALE};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,13 +72,29 @@ pub enum SuspensionRecord {
 /// What a writer opened under the register as it stands admits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriterAdmission {
-    /// Every write, and every call naming an epoch above `retired_through`.
+    /// Writes and calls naming the current, unretired writer epoch.
     Serving { retired_through: u64 },
     /// No commit but an erase, and no call naming a writer epoch. `fence` is absent while the suspension is decided.
     Suspended { scope: ServingScope, fence: Option<TerminalCut>, retired_through: u64 },
 }
 
 impl WriterAdmission {
+    pub fn require_scope(self, db: &DbRef, current_epoch: u64, writer_epoch: u64) -> Result<()> {
+        let error = if self.retired_through() != 0 && writer_epoch <= self.retired_through() {
+            Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}"))
+        } else if writer_epoch != current_epoch || current_epoch == 0 {
+            Anomaly::new(AnomalyCategory::Conflict, WRITER_EPOCH_STALE,
+                format!("Writer epoch {writer_epoch} is outside the current serving scope"))
+        } else {
+            return self.require_unsuspended();
+        };
+        Err(error
+            .with_context("database", rtdb_types::log_address::database(db).simple().to_string().into())
+            .with_context("writer-epoch", current_epoch.into())
+            .with_context("pool", db.pool.as_str().into())
+            .with_context("cell", db.cell.as_str().into()))
+    }
+
     /// Refuses writer actions and commits that require an unsuspended database.
     pub fn require_unsuspended(self) -> Result<()> {
         match self {

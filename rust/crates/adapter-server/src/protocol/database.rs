@@ -23,6 +23,7 @@ impl DatabaseId {
             return Ok(());
         }
         Err(Reason::Gone(Gone {
+            current_scope: None,
             cause: GoneCause::Rebound.into(),
             rescope: Some(Rescope {
                 pool: None,
@@ -36,6 +37,7 @@ impl DatabaseId {
 /// `Gone` with no rescope: the database ended and nothing names where it went.
 pub fn gone(cause: GoneCause) -> Reason {
     Reason::Gone(Gone {
+        current_scope: None,
         cause: cause.into(),
         rescope: None,
     })
@@ -52,6 +54,7 @@ mod tests {
         assert_eq!(
             rebound.admit(&[1; 16]),
             Err(Reason::Gone(Gone {
+                current_scope: None,
                 cause: GoneCause::Rebound.into(),
                 rescope: Some(Rescope {
                     pool: None,

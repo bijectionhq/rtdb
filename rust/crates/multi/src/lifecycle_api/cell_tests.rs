@@ -159,6 +159,7 @@ async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
 
 fn gone_with(cause: GoneCause, pool: Option<&str>, database: Option<Db>) -> Reason {
     Reason::Gone(Gone {
+        current_scope: None,
         cause: cause.into(),
         rescope: Some(Rescope { pool: pool.map(str::to_owned), database_id: database.map(|db| Bytes::copy_from_slice(db.0.as_bytes())), surviving_prefix: None }),
     })
@@ -630,7 +631,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
     let observed = registers.names().name(&pool("p"), "n").await.unwrap();
     registers.names().put_name(&pool("p"), "n", observed.as_ref(), &NameRecord::Dropped { db }).await.unwrap();
     let api = scripted(&registers, Answered::Gone);
-    assert_eq!(api.bind("a").drop_database(drop_request(db, 4)).await, Err(Reason::Gone(Gone { cause: GoneCause::Dropped.into(), rescope: None })));
+    assert_eq!(api.bind("a").drop_database(drop_request(db, 4)).await, Err(Reason::Gone(Gone { cause: GoneCause::Dropped.into(), current_scope: None, rescope: None })));
 
     // A declared loss: `named/` keeps the loss, so the lost database is Gone{LOST} to the successor, with the prefix they
     // share, even once the name binds another database.
@@ -643,6 +644,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
     let loss = LossRecord { successor, surviving, stage: LossStage::Decided };
     registers.named_records().put_named(&cell, lost, None, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
     let lost_to = Err(Reason::Gone(Gone {
+        current_scope: None,
         cause: GoneCause::Lost.into(),
         rescope: Some(Rescope {
             pool: None,
@@ -657,7 +659,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
 
     // An id no `named/` record knows is Gone with no cause.
     assert_eq!(api.bind("a").drop_database(drop_request(Db(uuid::Uuid::from_u128(77)), 6)).await,
-        Err(Reason::Gone(Gone { cause: GoneCause::Unspecified.into(), rescope: None })));
+        Err(Reason::Gone(Gone { cause: GoneCause::Unspecified.into(), current_scope: None, rescope: None })));
 }
 
 #[tokio::test]
@@ -677,7 +679,7 @@ async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_
         other => panic!("create answered {other:?}"),
     };
     let id = Bytes::copy_from_slice(old.0.as_bytes());
-    assert_eq!(api.bind("bob").drop_database(drop_request(old, 2)).await, Err(Reason::Gone(Gone { cause: GoneCause::Unspecified.into(), rescope: None })));
+    assert_eq!(api.bind("bob").drop_database(drop_request(old, 2)).await, Err(Reason::Gone(Gone { cause: GoneCause::Unspecified.into(), current_scope: None, rescope: None })));
     // Even a stale hint naming D (as a crash in another order would leave) never resolves D to the name.
     registers.named_records().put_named(&cell, old, None, &NamedRecord::new("orders")).await.unwrap();
     assert_eq!(api.bind("bob").drop_database(drop_request(old, 3)).await, Err(gone_with(GoneCause::Rebound, None, Some(rebound))));
@@ -736,6 +738,7 @@ async fn created_n(api: &Arc<LifecycleApi>) -> Db {
 
 fn lost_to(db: Db, successor: Db) -> Result<proto::Dropped, Reason> {
     Err(Reason::Gone(Gone {
+        current_scope: None,
         cause: GoneCause::Lost.into(),
         rescope: Some(Rescope {
             pool: None,
@@ -890,7 +893,7 @@ async fn a_drop_that_finds_its_child_already_dropped_still_deletes_the_kept_deci
     assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_some());
 
     assert_eq!(api.bind("alice").drop_database(drop_request(child, 3)).await,
-        Err(Reason::Gone(Gone { cause: GoneCause::Dropped.into(), rescope: None })), "another request finds it dropped");
+        Err(Reason::Gone(Gone { cause: GoneCause::Dropped.into(), current_scope: None, rescope: None })), "another request finds it dropped");
     assert!(registers.retries().retry(&Cell::new("c"), &id).await.unwrap().is_none(), "and deletes the decision all the same");
 }
 

@@ -565,6 +565,7 @@ fn submit_frames(
             let end_session = writer.is_err() || matches!(&outcome, Outcome::Refusal(proto::Refusal {
                 reason: Some(Reason::Unavailable(_)
                     | Reason::Fenced(_)
+                    | Reason::WriterEpochStale(_)
                     | Reason::LogRegressed(_)
                     | Reason::HistoryTruncated(_)
                     | Reason::Gone(_)
@@ -1207,6 +1208,11 @@ fn decode_control<M: Message + Default>(frame: FlightData) -> Result<M, Status> 
         return Err(Status::invalid_argument("unexpected adapter request rows"));
     }
     Ok(control)
+}
+
+pub(crate) fn read_refusal_frame(reason: proto::refusal::Reason) -> Result<FlightData, Status> {
+    let outcome = proto::read_reply::Outcome::Refusal(refusal(reason));
+    encode_frame(proto::ReadReply { outcome: Some(outcome) }, Rows::empty(), &IpcWriteOptions::default())
 }
 
 fn encode_frame(

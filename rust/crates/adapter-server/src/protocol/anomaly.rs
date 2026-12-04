@@ -2,12 +2,12 @@
 
 use rtdb_types::{
     ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE,
-    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, TERMINAL_UNSEALED_FENCE_ONLY, UNKNOWN_TABLE, WRITER_QUARANTINED,
+    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, TERMINAL_UNSEALED_FENCE_ONLY, UNKNOWN_TABLE, WRITER_EPOCH_STALE, WRITER_QUARANTINED,
 };
 
 use crate::protocol::proto::{
     Cut, Empty, ServingScope,
-    refusal::{Fenced, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Suspended, Unsupported},
+    refusal::{Fenced, Gone, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Suspended, Unsupported, WriterEpochStale},
 };
 
 impl From<OverloadCause> for OverloadDimension {
@@ -40,7 +40,11 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }));
     }
     if error.is_gone() {
-        return Some(crate::protocol::gone(GoneCause::Unspecified));
+        return Some(Reason::Gone(Gone {
+            cause: GoneCause::Unspecified.into(),
+            rescope: None,
+            current_scope: serving_scope(error),
+        }));
     }
     if error.is(AnomalyKind::NoWriter) {
         return Some(Reason::NotWriter(Empty {}));
@@ -57,6 +61,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         ADAPTER_FENCED => Some(Reason::Fenced(Fenced {
             epoch: error.context.get("epoch").and_then(|epoch| epoch.as_u64()),
         })),
+        WRITER_EPOCH_STALE => Some(Reason::WriterEpochStale(WriterEpochStale { current_scope: serving_scope(error) })),
         // A refusal relayed by its code alone names no scope.
         SUSPENDED => Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
         WRITER_QUARANTINED => Some(Reason::WriterQuarantined(Empty {})),
@@ -79,20 +84,26 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
     }
 }
 
-/// `Suspended{scope, fence_cut}` from the context [`Anomaly::suspended`] gives it; `None` when the context names no
-/// database or epoch.
-fn suspended(error: &Anomaly) -> Option<Reason> {
+fn serving_scope(error: &Anomaly) -> Option<ServingScope> {
     let hex = error.context.get("database")?.as_str()?;
     let database: Vec<u8> = (0..hex.len()).step_by(2).map(|at| u8::from_str_radix(hex.get(at..at + 2)?, 16).ok()).collect::<Option<_>>()?;
     if database.len() != 16 { return None; }
-    let database_id = bytes::Bytes::from(database);
-    let writer_epoch = error.context.get("writer-epoch")?.as_u64()?;
+    Some(ServingScope {
+        database_id: database.into(),
+        writer_epoch: error.context.get("writer-epoch")?.as_u64()?,
+        pool: error.context.get("pool").and_then(|pool| pool.as_str()).unwrap_or_default().into(),
+        cell: error.context.get("cell").and_then(|cell| cell.as_str()).unwrap_or_default().into(),
+    })
+}
+
+fn suspended(error: &Anomaly) -> Option<Reason> {
+    let scope = serving_scope(error)?;
     let fence_cut = error.context.get("fence-position").and_then(|position| position.as_u64()).map(|position| Cut {
-        database_id: database_id.clone(),
+        database_id: scope.database_id.clone(),
         position,
         time_micros: error.context.get("fence-time").and_then(|time| time.as_i64()),
     });
-    Some(Reason::Suspended(Suspended { scope: Some(ServingScope { database_id, writer_epoch, ..Default::default() }), fence_cut }))
+    Some(Reason::Suspended(Suspended { scope: Some(scope), fence_cut }))
 }
 
 #[cfg(test)]

@@ -16,7 +16,7 @@ impl MultiDatabase {
     pub(super) async fn check_quarantine(&self, log: &DatabaseLog) -> Result<()> {
         let cell = Cell::new(log.db.cell.as_str());
         let db = Db(self.options.database);
-        if let Some(registers) = self.options.domain_storage.quarantine_registers() {
+        if let Some(registers) = self.options.domain_storage.directory_registers() {
             if let Some(incident) = &self.quarantine {
                 registers.quarantines().record(&cell, db, incident).await?;
             } else {
@@ -68,7 +68,7 @@ impl MultiDatabase {
     async fn verify_quarantine(
         &self, log: &DatabaseLog, segment: &logkeeper_contract::SegmentRef, held: BatchSeal,
     ) -> Result<()> {
-        let Some(registers) = self.options.domain_storage.quarantine_registers() else { return Ok(()) };
+        let Some(registers) = self.options.domain_storage.directory_registers() else { return Ok(()) };
         let cell = Cell::new(log.db.cell.as_str());
         let db = Db(self.options.database);
         let quarantines = registers.quarantines();

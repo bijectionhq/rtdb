@@ -1996,7 +1996,7 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
-            quarantine_registers: self.database.options.domain_storage.quarantine_registers().cloned(),
+            quarantine_registers: self.database.options.domain_storage.directory_registers().cloned(),
             writer_epoch,
             next: next(writer.acknowledged)?,
             budget: self.log_budget(),

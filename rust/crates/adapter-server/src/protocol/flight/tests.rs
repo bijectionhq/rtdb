@@ -707,6 +707,7 @@ async fn adapter_submit_for_a_database_whose_name_was_rebound_is_gone_with_a_res
         reply.outcome,
         Some(proto::submit_reply::Outcome::Refusal(refusal(
             proto::refusal::Reason::Gone(proto::refusal::Gone {
+                current_scope: None,
                 cause: proto::refusal::GoneCause::Rebound.into(),
                 rescope: Some(proto::refusal::Rescope {
                     pool: None,
@@ -1326,7 +1327,7 @@ async fn adapter_changes_for_a_database_whose_name_was_rebound_is_gone() {
     assert!(matches!(
         reply.outcome,
         Some(proto::changes_reply::Outcome::Refusal(proto::Refusal {
-            reason: Some(proto::refusal::Reason::Gone(proto::refusal::Gone { cause, rescope: Some(rescope) })),
+            reason: Some(proto::refusal::Reason::Gone(proto::refusal::Gone { cause, rescope: Some(rescope), .. })),
             ..
         })) if cause == proto::refusal::GoneCause::Rebound as i32
             && rescope.database_id.as_deref() == Some(&DATABASE[..])

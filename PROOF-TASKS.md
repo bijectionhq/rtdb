@@ -532,6 +532,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P35 No commit after a suspension receipt until its resume
 
+- wave3-epoch: In the P35 serving obligation, replace “and otherwise refuse `Suspended` under a `Suspended` admission, before route reads or writes. Read-only Heads may proceed with that header.” with “refuse `WriterEpochStale` for any other epoch mismatch, and refuse `Suspended` for a matching epoch under a `Suspended` admission. Revalidate each scoped read batch, changes page and head confirmation before sending data or evidence.”
+- mutation controls for that replacement: in `rust/crates/store/src/directory/registers/suspension.rs`, replace `writer_epoch != current_epoch || current_epoch == 0` with `current_epoch == 0`; `writer_epoch_mismatch_refuses_reads_retained_reads_range_batches_and_changes` must fail. In `rust/crates/adapter-server/src/adapter.rs`, replace `if delivery.is_some() && let Err(reason) = admitted.bound_scope().await {` with `if let Some(reason) = None::<Reason> {`; `a_read_delayed_past_writer_retirement_returns_gone_without_a_page` must fail.
+
 - status: blocked (retained retry proof written; contiguous scan and release need source changes)
 - claimed: codex-rtdb 2026-12-04T17:34:12+01:00
 - proof: The register transition preserves the retired epoch floor, clears only at the verified cut and installs a strictly newer epoch.
