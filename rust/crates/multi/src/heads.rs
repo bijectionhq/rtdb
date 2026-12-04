@@ -62,10 +62,10 @@ impl NodeHeads {
 
     /// Each query's evidence for `principal`, in query order: its head, or the refusal of that database alone. The head
     /// registers of one pool's databases are read in one `Reads::heads`.
-    async fn answer(&self, principal: &Principal, queries: &[proto::HeadQuery]) -> Vec<proto::HeadEvidence> {
-        let resolved: Vec<_> = stream::iter(queries)
+    async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>) -> Vec<proto::HeadEvidence> {
+        let resolved: Vec<_> = stream::iter(queries.iter().cloned())
             .map(|query| async move {
-                match self.resolve(principal, query).await {
+                match self.resolve(principal, &query).await {
                     Ok(resolved) => resolved,
                     Err(error) => Err(refusal(&error)),
                 }
@@ -97,7 +97,7 @@ impl NodeHeads {
                 heads[index] = Some(head.and_then(|head| head.ok_or(Refusal::NotFound)).map_err(|error| refusal(&log_error(error))));
             }
         }
-        stream::iter(queries.iter().zip(resolved).zip(heads))
+        stream::iter(queries.into_iter().zip(resolved).zip(heads))
             .map(|((query, resolved), head)| async move {
                 let answered = match (resolved, head) {
                     (Ok((db, pool)), Some(Ok(head))) => self.evidence_of(db, &pool, head, query.since_last).await,
@@ -108,7 +108,7 @@ impl NodeHeads {
                     Ok((version, head)) => (version, head),
                     Err(reason) => (0, refused(reason)),
                 };
-                proto::HeadEvidence { database_id: query.database_id.clone(), version, head: Some(head) }
+                proto::HeadEvidence { database_id: query.database_id, version, head: Some(head) }
             })
             .buffered(IN_FLIGHT)
             .collect()
@@ -235,7 +235,7 @@ struct BoundHeads {
 #[async_trait::async_trait]
 impl HeadsBackend for BoundHeads {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Reply<Vec<proto::HeadEvidence>> {
-        Ok(self.heads.answer(&self.principal, &queries).await)
+        Ok(self.heads.answer(&self.principal, queries).await)
     }
 }
 
