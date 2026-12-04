@@ -1,7 +1,8 @@
 use rtdb_types::StructFields;
-use std::{sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{sync::{Arc, Mutex}, time::Duration};
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
+use rtdb_metrics::CursorPull;
 use rtdb_plan::{Relation, RelationNode};
 use rtdb_types::{Keyword, Result, TimeUnit, Value};
 use crate::{QueryContext, invalid, pages::{BoxPageCursor, OwnedPage, PageCursor}};
@@ -132,7 +133,7 @@ struct Measured { input: BoxPageCursor, node: Arc<AnalysisNode>, memory: Arc<rtd
 #[async_trait]
 impl PageCursor for Measured {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        let started = Instant::now();
+        let started = CursorPull::start();
         let result = self.input.next_page().await;
         self.node.observe(started.elapsed(), result.as_ref().ok().and_then(|page| page.as_ref()).map(OwnedPage::len), self.input.scan_counts(), self.memory.peak_bytes())?;
         result
@@ -150,7 +151,7 @@ struct MeasuredBatches { input: crate::columnar::BoxBatchCursor, node: Arc<Analy
 #[async_trait]
 impl crate::columnar::BatchCursor for MeasuredBatches {
     async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
-        let started = Instant::now();
+        let started = CursorPull::start();
         let result = self.input.next_batch().await;
         self.node.observe(started.elapsed(), result.as_ref().ok().and_then(|batch| batch.as_ref()).map(|batch| batch.len), self.input.scan_counts(), self.memory.peak_bytes())?;
         result

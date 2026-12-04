@@ -4318,7 +4318,7 @@ impl BatchFilter {
         self
     }
     /// A fused stage's time covers its input and the stages below it, as its own operator's would.
-    fn observe_stages(&self, from: usize, to: usize, started: std::time::Instant, rows: Option<usize>) -> Result<()> {
+    fn observe_stages(&self, from: usize, to: usize, started: &rtdb_metrics::CursorPull, rows: Option<usize>) -> Result<()> {
         let Some(nodes) = self.stage_analysis.get(from..to.min(self.stage_analysis.len())) else { return Ok(()) };
         for node in nodes.iter().flatten() { node.observe_stage(started.elapsed(), rows)?; }
         Ok(())
@@ -4339,9 +4339,9 @@ impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let stages = self.stages.len();
         'batches: loop {
-            let started = std::time::Instant::now();
+            let started = rtdb_metrics::CursorPull::start();
             let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
-                self.observe_stages(0, stages, started, None)?;
+                self.observe_stages(0, stages, &started, None)?;
                 return Ok(None);
             };
             for (index, predicate) in self.stages.iter().enumerate() {
@@ -4352,11 +4352,11 @@ impl BatchCursor for BatchFilter {
                 ).await?;
                 if selection.count == 0 {
                     if self.conjunction { self.prepare_unreached(index + 1)?; }
-                    self.observe_stages(index, stages, started, None)?;
+                    self.observe_stages(index, stages, &started, None)?;
                     continue 'batches;
                 }
                 batch = batch.select_predicate(&selection, &self.execution.context.memory)?;
-                self.observe_stages(index, index + 1, started, Some(batch.len))?;
+                self.observe_stages(index, index + 1, &started, Some(batch.len))?;
             }
             return Ok(Some(batch));
         }

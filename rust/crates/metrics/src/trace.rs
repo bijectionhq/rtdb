@@ -12,6 +12,7 @@ pub struct CursorPull(Instant);
 
 impl CursorPull {
     pub fn start() -> Self { Self(Instant::now()) }
+    pub fn elapsed(&self) -> Duration { self.0.elapsed() }
 }
 
 pub struct CursorTiming {
@@ -32,7 +33,7 @@ impl CursorTiming {
     pub fn mark_end(&mut self) { self.ended_at = SystemTime::now(); }
 
     pub fn completed(&mut self, pull: CursorPull, rows: Option<usize>) {
-        self.record_duration(pull.0.elapsed(), rows);
+        self.record_duration(pull.elapsed(), rows);
     }
 
     pub fn record_duration(&mut self, elapsed: Duration, rows: Option<usize>) {

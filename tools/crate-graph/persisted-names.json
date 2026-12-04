@@ -1266,6 +1266,12 @@
   "metric": [
    "block.upload.timer",
    "compactor.job.timer",
+   "cursor.page_count",
+   "cursor.pull_count",
+   "cursor.row_count",
+   "cursor.time_to_first_page_ms",
+   "cursor.time_to_first_pull_ms",
+   "cursor.total_time_ms",
    "msg.type",
    "node.tx.await",
    "node.tx.execute",
