@@ -365,7 +365,7 @@ mod tests {
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, envelope::chained::DropTableBatch, keys::TrieKey, log::proto::publication};
     use rtdb_storage::MemoryStore;
     use rtdb_types::{
-        EntityId, Interval, StructFields, Value,
+        EntityId, Interval, LogicalType, ScalarType, StructFields, Value,
         kernel::{Pos, ObjectName, ObjectRef, Publication},
     };
 
@@ -592,7 +592,7 @@ mod tests {
 
     /// The head with `docs`' rows 1 to 3 flushed, and that head once an erase of row 2 is folded at 5.
     fn erased_head(store: &Arc<dyn ObjectStore>) -> (HeadState, HeadState) {
-        erased_head_with(store, PageCache::new(MemoryBudget::new(1 << 20)))
+        erased_head_with(store, PageCache::new(MemoryBudget::new(1 << 22)))
     }
 
     fn erased_head_with(store: &Arc<dyn ObjectStore>, cache: Arc<PageCache>) -> (HeadState, HeadState) {
@@ -613,7 +613,8 @@ mod tests {
         use sha2::Digest as _;
 
         let events: Vec<_> = ids.iter().map(|id| event(&docs(), *id)).collect();
-        let page = rtdb_format::data::copy_event_batch_with_recency(&events, None, None, false).unwrap();
+        let put = StructFields::from([("_id".into(), LogicalType::Scalar(ScalarType::I64))]);
+        let page = rtdb_format::data::copy_event_batch_with_recency(&events, Some(put), None, false).unwrap();
         let mut metadata = rtdb_format::metadata::MetadataBuilder::new(false, true, LineageKeys::for_tests().stats_seed()).sketching();
         metadata.write_leaf(&page).unwrap();
         let bytes = metadata.finish().unwrap().0.write().unwrap();
