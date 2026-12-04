@@ -302,7 +302,7 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
 pub fn read_fresh(&mut self, probe: FreshProbe);
 ```
 
-`Log` is `rtdb_logkeeper::log::Log`, the local mirror of Logkeeper's phase 1+2 API.
+`Log` is `rtdb_log::keeper::log::Log`, the local mirror of Logkeeper's phase 1+2 API.
 A writer appends only to the segment of the head it observed its own CAS install.
 A hot restore is `restore_to`, an append under the writer with no seal; to park afterwards, run `restore_to`, then `park_cold`, then `seal_parked`.
 Every root is also an object `db/<db>/roots/<through>` carrying `last_masking` and the fork depth, written and tagged before the `RootPublish` that names it, and `newest_root(store, db)` finds the newest by one listing.

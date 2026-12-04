@@ -23,7 +23,6 @@ logkeeper-keeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-log.workspace = true
-rtdb-logkeeper = { path = "../logkeeper" }
 tempfile.workspace = true
 
 [lints]

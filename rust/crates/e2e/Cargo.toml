@@ -23,7 +23,6 @@ rtdb-index.workspace = true
 rtdb-search.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
-rtdb-logkeeper = { path = "../logkeeper" }
 # Logkeeper's client (`Log`, `KeeperSet`, `PortError`), its segment wire (the raw keeper reads and foreign-pool
 # requests the harness makes) and its in-process keepers and reference log: the harness uses these through dev-dependencies.
 logkeeper.workspace = true

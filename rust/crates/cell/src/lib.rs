@@ -63,8 +63,7 @@ use logkeeper_net::Transport;
 use rtdb_store::directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put};
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
-use rtdb_logkeeper::LogTier;
-pub use rtdb_logkeeper::{Scale, Zones};
+use rtdb_log::keeper::{LogTier, Scale, Zones};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
@@ -135,13 +134,13 @@ impl LogkeeperLogs {
     ) -> Result<Arc<Self>> {
         let hints: Arc<dyn HintStore> = Arc::new(HintRegisters(Arc::clone(&store)));
         let cell = identity.scope().cell.to_string();
-        let discovery = rtdb_logkeeper::keeper_discovery(Arc::clone(&hints), &cell, &zones);
-        let directory = rtdb_logkeeper::keeper_directory(hints, &cell, &zones, Arc::clone(&discovery));
-        let transport = rtdb_logkeeper::connect(identity, discovery).map_err(tier_error)?;
+        let discovery = rtdb_log::keeper::keeper_discovery(Arc::clone(&hints), &cell, &zones);
+        let directory = rtdb_log::keeper::keeper_directory(hints, &cell, &zones, Arc::clone(&discovery));
+        let transport = rtdb_log::keeper::connect(identity, discovery).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
         // chain to.
-        let logs = Self::over(identity, transport, directory, port, store, Vec::new(), limits, scale, rtdb_logkeeper::ca_verifier(identity.trust()), segment_keys)?;
+        let logs = Self::over(identity, transport, directory, port, store, Vec::new(), limits, scale, rtdb_log::keeper::ca_verifier(identity.trust()), segment_keys)?;
         if let Err(error) = logs.refresh_keepers().await {
             tracing::warn!(code = %error.code, "The keeper hints could not be read at startup; the node retries before placing a segment");
         }
@@ -237,7 +236,7 @@ impl LogkeeperLogs {
 
     /// SPEC P6: installs a renewed certificate into the keepers' transport, for `Renewal::on_renew`.
     pub fn renew(&self, identity: &NodeIdentity) -> Result<()> {
-        rtdb_logkeeper::renew(self.transport.as_ref(), identity).map_err(tier_error)?;
+        rtdb_log::keeper::renew(self.transport.as_ref(), identity).map_err(tier_error)?;
         Ok(())
     }
 }

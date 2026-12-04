@@ -87,7 +87,7 @@ G14.2 Writer replacement::
 Progress assumes eventual bounded message delays, a responsive log, readable storage and keys, and an eligible live candidate.
 In Multi, the head register is the only authority over who writes: a candidate fences the segment the head names and wins the head's compare-and-set onto a segment of its own, and from that fence on the keepers refuse the old writer. link:../../allium/rtdb-multi.allium[OneWriterPerHead]
 Any process in the segment's scope may fence it once the writer key has been silent for the cell's `q` at every keeper of a quorum, so the continuously preferred and active candidate takes over after `q` plus event delivery, fence, compare-and-set and catch-up.
-The keepers' writer silence is the cell's `q`, and a log tier configured with another writer silence, or a `q` of zero, refuses to open. link:../../rust/crates/logkeeper/src/tier.rs[Cell `q` check]
+The keepers' writer silence is the cell's `q`, and a log tier configured with another writer silence, or a `q` of zero, refuses to open. link:../../rust/crates/log/src/keeper/tier.rs[Cell `q` check]
 The link:../../verification/rtdb/RTDB/System/Multi/Ready.lean[serving transition] preserves the installed epoch and boot and requires the applied cursor to reach the advertised cover.
 The head-register path seals a segment for the selected writer and confirms that its applied state covers the segment's committed target.
 The fresh-read confirmation returns the cut used as its coverage bound.

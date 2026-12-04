@@ -123,7 +123,7 @@ A byte-range erase resolves its ranges to the keys present at the latest cut, re
 
 ## The Logkeeper log adapter
 
-`rtdb_logkeeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `LogApi` (`next::log`, pinned at Logkeeper `b14c9c1d`), which Logkeeper's `Log` implements.
+`rtdb_log::keeper::log::logkeeper` implements RTDB's `Log` mirror as a pass-through to Logkeeper's r4 `LogApi` (`next::log`, pinned at Logkeeper `b14c9c1d`), which Logkeeper's `Log` implements.
 It adds only the `DbRef` around a `DbId`, from the `{cell, pool}` a handle is bound to.
 Segment geneses, ids, members, loss evidence and `Appended` are Logkeeper's own types, re-exported by the mirror, so a segment id is always the digest of Logkeeper's canonical genesis bytes.
 `LogTier` hands out one handle per pool for the process's life, because Logkeeper's `Log` keeps the writer state of the segments its own seal installed.

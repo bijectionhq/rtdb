@@ -105,7 +105,6 @@ rust/crates/kafka/**	r-w2-replication
 rust/crates/kafka-connect/src/environment_pattern.rs	r-w2-replication
 rust/crates/keyhome/**	r-w7-erase
 rust/crates/keystore-file/**	r-w7-erase
-rust/crates/logkeeper/**	lk-w9
 rust/crates/maintenance/**	r-w5-compaction
 rust/crates/maintenance/src/allocation.rs	r-w3-storage
 rust/crates/maintenance/src/artefact.rs	r-w3-storage
@@ -113,6 +112,8 @@ rust/crates/maintenance/src/eraser.rs	r-w7-erase
 rust/crates/maintenance/src/gc.rs	r-w3-storage
 rust/crates/maintenance/src/key_tables.rs	r-w7-erase
 rust/crates/maintenance/src/retention.rs	r-w3-storage
+rust/crates/log/src/keeper/**	lk-w9
+rust/crates/logkeeper/evidence/**	lk-w9
 rust/crates/metrics/**	r-w2-replication
 rust/crates/observe/**	r-w2-replication
 rust/crates/multi/**	eg-multi-agent

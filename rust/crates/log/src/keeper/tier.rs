@@ -91,14 +91,14 @@ pub fn ca_verifier(trust: &rtdb_identity::Trust) -> Arc<dyn IdentityVerifier> {
 /// The node's mTLS transport to the keepers `discovery` locates, presenting `identity`'s certificate. The keepers derive
 /// the caller's key and `{cell, pool}` from it; [`renew`] swaps the chain in place.
 pub fn connect(identity: &rtdb_identity::NodeIdentity, discovery: Arc<HintDiscovery>) -> io::Result<Arc<dyn Transport>> {
-    Ok(logkeeper_net::connect(crate::transport_identity(identity)?, discovery))
+    Ok(logkeeper_net::connect(super::transport_identity(identity)?, discovery))
 }
 
 /// SPEC P6: installs a renewed certificate over the same key into the keepers' transport. Calls in flight finish on
 /// their connections; new connections present the renewed chain. Writer state is untouched, because the key digest,
 /// node and scope keepers derive are unchanged.
 pub fn renew(transport: &dyn Transport, identity: &rtdb_identity::NodeIdentity) -> io::Result<()> {
-    transport.renew(crate::transport_identity(identity)?)
+    transport.renew(super::transport_identity(identity)?)
 }
 
 /// One node's Logkeeper clients on the log tier of its cell, one per pool.

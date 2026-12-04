@@ -15,7 +15,7 @@ Keeper silence is checked against the prior segment's configuration.
 The departing writer can fence its own segment for planned handoff.
 Routing records identify candidate members, and the head register decides which writer can append.
 The winning node opens its authenticated basis and applies the fenced tail before accepting writes.
-An acknowledgement follows read-back of the admitted effect. [Logkeeper wiring](../../rust/crates/logkeeper/src/tier.rs) · [Activation and takeover](../../rust/crates/cell/src/lifecycle/wake.rs)
+An acknowledgement follows read-back of the admitted effect. [Logkeeper wiring](../../rust/crates/log/src/keeper/tier.rs) · [Activation and takeover](../../rust/crates/cell/src/lifecycle/wake.rs)
 
 **Format admission.** The writer node uses its member alias to find its ring position.
 The format gate caches the minimum advertised read format for ten seconds.

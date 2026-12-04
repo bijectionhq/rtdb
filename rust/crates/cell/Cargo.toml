@@ -20,7 +20,6 @@ rtdb-writer.workspace = true
 rtdb-store.workspace = true
 rtdb-identity.workspace = true
 rtdb-log.workspace = true
-rtdb-logkeeper = { path = "../logkeeper" }
 rtdb-types.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

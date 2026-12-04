@@ -345,7 +345,7 @@ A parked database runs nothing, so the control plane wakes it. This pass wires t
 ### Draft 4, phase 3: the control plane on the head register
 
 Authority is the head register's alone (IDEAL draft 4, SPEC r4 §3). Every lifecycle event is one seal through
-`rtdb_logkeeper::log::Log`, plus create-only and CAS writes on the registers around it. The control plane
+`rtdb_log::keeper::log::Log`, plus create-only and CAS writes on the registers around it. The control plane
 writes no seal of its own.
 
 **Registers** (`directory/src/registers.rs`, `store.rs`, `s3.rs`). `route/<cell>/<name>`, `name/<pool>/<name>`
@@ -514,7 +514,7 @@ process writes.
 stamps, archive and log contract): `Keepers`, `Keepers::stamp`, `HeadLin`, `confirm_serving`, `CellLimits`,
 `LogSpec`, the history proofs (`proof.rs`), the stream and genesis text forms, the system trace with its fixture and
 scenarios, the W9 `gate.sh` and the legacy `60294046` pin.
-RTDB's log readers and writers keep their own `DbLogError`/`Page` vocabulary (`rtdb_logkeeper::log`),
+RTDB's log readers and writers keep their own `DbLogError`/`Page` vocabulary (`rtdb_log::keeper::log`),
 and the Flight DST effect queue is RTDB's (`rtdb_simulation::scheduler`).
 
 **Closed by storage's writer-seam rounds 3 and 4** (`f4e7999506`, `edc5bb4db9`, `b74e972cc4`, `d154db8655`,
@@ -690,7 +690,7 @@ pub async fn shutdown_writer(&self) -> Result<()>;                              
 pub async fn run_jobs(&self, dispatcher: Arc<JobDispatcher>, every: Duration) -> Result<()>;   // refuses unless writer
 ```
 
-`Won` carries the head register `rtdb_logkeeper::log::Log` the writer won its seal on.
+`Won` carries the head register `rtdb_log::keeper::log::Log` the writer won its seal on.
 Install refusals must carry `rtdb.fold/install-refused` (deterministic, quarantines) or `rtdb.fold/format-unsupported` (redirects).
 The agent also relies on these existing `rtdb_node` and `rtdb_server` items:
 

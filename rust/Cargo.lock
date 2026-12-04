@@ -5050,7 +5050,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-logkeeper",
  "rtdb-observe",
  "rtdb-store",
  "rtdb-testkit",
@@ -5138,7 +5137,6 @@ dependencies = [
  "rtdb-index",
  "rtdb-keys",
  "rtdb-log",
- "rtdb-logkeeper",
  "rtdb-maintenance",
  "rtdb-node",
  "rtdb-search",
@@ -5758,28 +5756,18 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
- "logkeeper-contract",
- "logkeeper-testkit",
- "ring",
- "rtdb-types",
- "sha2 0.10.9",
- "tokio",
- "uuid",
- "zstd",
-]
-
-[[package]]
-name = "rtdb-logkeeper"
-version = "0.1.0"
-dependencies = [
- "bytes",
  "logkeeper",
  "logkeeper-contract",
  "logkeeper-net",
  "logkeeper-proto",
  "logkeeper-testkit",
+ "ring",
  "rtdb-identity",
+ "rtdb-types",
+ "sha2 0.10.9",
  "tokio",
+ "uuid",
+ "zstd",
 ]
 
 [[package]]
@@ -6465,7 +6453,6 @@ dependencies = [
  "logkeeper-proto",
  "logkeeper-testkit",
  "rtdb-log",
- "rtdb-logkeeper",
  "rtdb-types",
  "serde_json",
  "tempfile",

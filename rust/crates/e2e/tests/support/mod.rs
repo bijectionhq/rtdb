@@ -29,7 +29,7 @@ use rtdb_testkit::identity::FakeAuthority;
 use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
 use logkeeper_testkit::MemoryKeepers;
-use rtdb_logkeeper::LogTier;
+use rtdb_log::keeper::LogTier;
 use logkeeper_contract::HeadRecord;
 use logkeeper_contract::{DbRef, Key32, ListedSegmentKey, SegmentKeyError, SegmentKeys};
 use logkeeper_contract::SegmentKey as ContractSegmentKey;

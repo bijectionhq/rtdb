@@ -17,7 +17,7 @@ use logkeeper_keeper::{SegmentStore, StoreSettings};
 use logkeeper_proto::{SegReply, SegRequest};
 use logkeeper_testkit::{MemorySegmentKeys, TestIdentities};
 use rtdb_types::log_address::{db_ref, successor_ref};
-use rtdb_logkeeper::LogTier;
+use rtdb_log::keeper::LogTier;
 use rtdb_simulation::{
     clock::VirtualClock,
     keepers::{KeeperCopy, KeeperMedia, RecordCopies, acknowledged_copies},

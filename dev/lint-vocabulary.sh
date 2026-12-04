@@ -56,7 +56,7 @@ check announce '[A-Za-z0-9_]*[Aa]nnounc[A-Za-z0-9_]*' '' -i
 check holder '[A-Za-z0-9_]*holder[A-Za-z0-9_]*' '[A-Za-z0-9_]*[Pp]laceholder[A-Za-z0-9_]*|PLACEHOLDERS?|(Decode|Encode|Coder|CLDRMap)Holder' -i
 check journal '[A-Za-z0-9_.-]*journal[A-Za-z0-9_-]*' \
   'journal[-_](contract|history)|JournalId|place_journal_at|owned\.journal|signed-journal-v2' -i
-check JournalId 'JournalId' '' --glob '!rust/crates/logkeeper/src/lib.rs'
+check JournalId 'JournalId' '' --glob '!rust/crates/log/src/keeper/mod.rs'
 check incarnation '[A-Za-z0-9_]*incarnation[A-Za-z0-9_]*' '' -i
 check inc 'inc|Inc' '' --glob '*.rs' --glob '*.md' --glob '*.adoc' --glob '*.allium' \
   --glob '!rust/crates/expr/**' --glob '!rust/crates/xtql/**'

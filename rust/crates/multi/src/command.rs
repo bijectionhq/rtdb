@@ -7,7 +7,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs, Scale, Zones};
+use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs};
+use rtdb_log::keeper::{Scale, Zones};
 use rtdb_cell::peer::Dialer;
 use rtdb_cell::zone_peers;
 use rtdb_store::directory::{ConditionalStore, Registers};

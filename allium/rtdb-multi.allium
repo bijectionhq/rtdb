@@ -1114,7 +1114,7 @@ rule DisposeNativeApplication {
 -- A stale hint costs a failed genesis, never safety; a failed read keeps the hints last read.
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
--- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), logkeeper/src/tier.rs (keeper_discovery, keeper_directory, LogTier::refresh_keepers)
+-- See: cell/src/lib.rs (LogkeeperLogs, HeadRegisters, HintRegisters), log/src/keeper/tier.rs (keeper_discovery, keeper_directory, LogTier::refresh_keepers)
 
 rule NodeOpensItsLogTier {
     -- Logkeeper writes geneses under the key digest the node's keeper transport presents, and the agent names itself in heads by its certificate's SPKI digest.

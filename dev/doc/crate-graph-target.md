@@ -277,6 +277,8 @@ A frontend is handed the capabilities it serves, and a database that lacks one p
 
 ### Logkeeper owns the database log
 
+`rtdb-log::keeper` adapts keeper discovery and the per-pool client to the database log.
+
 The writer appends and reads through the `rtdb-log` capability over Logkeeper.
 `DbLog::drop_covered` takes the checkpoint that covers the segment it drops.
 
