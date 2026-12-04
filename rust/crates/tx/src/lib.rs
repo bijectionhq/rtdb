@@ -6,7 +6,7 @@ pub mod log_entry;
 pub mod replay;
 pub mod store_delivery;
 pub mod adapter;
-pub use decision_clock::{DecisionClock, DecisionObservation, FundedCutoff, OrderedClockEvidence, WitnessDecisionClock};
+pub use decision_clock::{OrderedClockEvidence, WitnessDecisionClock};
 
 pub mod values;
 pub mod ipc;

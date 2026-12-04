@@ -14,7 +14,7 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 /// What a node placed by an outside authority needs beyond its configuration.
 #[derive(Default)]
 pub struct PlacedOptions {
-    pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
+    pub decision_clock: Option<Arc<dyn rtdb_format::decision_clock::DecisionClock>>,
     /// Accepts capabilities minted by the cell's gateways in place of a password.
     pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier<rtdb_session::node_runtime::Database>>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,

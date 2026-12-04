@@ -9,6 +9,7 @@ pub mod protected_row;
 pub mod cow_tree;
 pub mod data;
 pub mod diagnostics;
+pub mod decision_clock;
 pub mod envelope;
 mod format_floor;
 mod stage_binding;

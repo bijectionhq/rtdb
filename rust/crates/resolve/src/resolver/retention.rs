@@ -30,7 +30,7 @@ impl RetentionClock {
     pub(super) fn with_decision(
         previous: Option<Timestamp>,
         appended: Timestamp,
-        decision: Option<rtdb_tx::DecisionObservation>,
+        decision: Option<rtdb_format::decision_clock::DecisionObservation>,
     ) -> Self {
         decision.map_or_else(|| Self::observe(previous, appended),
             |sample| Self { time: sample.instant, previous })
@@ -61,7 +61,7 @@ impl<'t, 'a> TransactionReceipts<'t, 'a> {
     }
 
     /// The predecessor belongs to this installed history, including any staged transactions.
-    pub(super) async fn observe_retention_clock(&self, appended: Timestamp, resolved_receipt_time: Option<Timestamp>, decision: Option<rtdb_tx::DecisionObservation>) -> Result<RetentionClock> {
+    pub(super) async fn observe_retention_clock(&self, appended: Timestamp, resolved_receipt_time: Option<Timestamp>, decision: Option<rtdb_format::decision_clock::DecisionObservation>) -> Result<RetentionClock> {
         let previous = if let Some(time) = resolved_receipt_time {
             Some(time)
         } else {

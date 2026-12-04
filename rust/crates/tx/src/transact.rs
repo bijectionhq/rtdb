@@ -70,7 +70,7 @@ pub use address_close::{ClosureRoute, EpochCloseRetirementRequest, EpochPredeces
 pub use custody_prepare::prepare_custody;
 pub use custody_release::{CUSTODY_RELEASE_NAMESPACE, CustodyWriterFence, TrustedCustodyAdmission, TrustedCustodyCommand, TrustedCustodyRelease};
 pub use pipeline::{Decision, Frame, Terminal, TransactPipeline, TxKey};
-pub use funding::{FundedReceipt, FundingCommand, FundingInput, funding_invalid, funding_unsupported};
+pub use funding::{FundedReceipt, FundingCommand, FundingInput, funding_invalid};
 pub use funding::appointment::{AppointmentCommand, appointment_invalid, appointment_unavailable};
 use funding::{FundingDecision, resolve_funding};
 use funding::appointment::{AppointmentDecision, AppointmentResolve, check_appointment_effects, resolve_appointment};

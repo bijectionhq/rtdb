@@ -1,4 +1,4 @@
-use rtdb_tx::transact::funding_unsupported;
+use rtdb_format::decision_clock::funding_unsupported;
 use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp};
 
 /// Admits timed Store appends for one database id. The time check is the database id's writer's, on the

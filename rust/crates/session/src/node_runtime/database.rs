@@ -165,7 +165,7 @@ pub(crate) struct DatabaseFactory {
     /// The execution budget's child that every query on this node reserves from.
     pub query_memory: Arc<MemoryBudget>,
     pub clock: Arc<dyn Clock>,
-    pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
+    pub decision_clock: Option<Arc<dyn rtdb_format::decision_clock::DecisionClock>>,
     pub authorization: Arc<dyn TransactionAuthorization>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,

@@ -1,6 +1,7 @@
 use super::*;
 use super::state::View;
-use crate::{DecisionClock, DecisionObservation, system_time::clock_slot_reading};
+use crate::{decision_clock::ObservationOrdering, system_time::clock_slot_reading};
+use rtdb_format::decision_clock::{DecisionClock, DecisionObservation, funding_unsupported};
 use rtdb_types::TimedLogCutoff;
 
 pub(super) mod appointment;
@@ -333,10 +334,6 @@ impl TransactState {
         keys.extend(predecessor.map(|basis| ReadKey::BatchTime { pos: basis.position() }));
         keys
     }
-}
-
-pub fn funding_unsupported() -> Anomaly {
-    Anomaly::unsupported("rtdb/decision-clock-offer", "The route has no certified DecisionClock offer authority")
 }
 
 pub fn funding_invalid() -> Anomaly {

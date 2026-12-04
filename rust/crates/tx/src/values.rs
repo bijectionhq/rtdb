@@ -1,5 +1,6 @@
 use rtdb_types::transit_value::AnomalyTransitContext;
 use rtdb_types::StructFields;
+use rtdb_format::decision_clock::FundedClockSlot;
 use std::collections::BTreeSet;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
 
@@ -10,7 +11,7 @@ use rtdb_format::transaction_result::RetainedBytes;
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_types::transaction_api::submission::allocation_overflow as overflow;
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
-use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Timestamp, TxId, Value};
+use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Timestamp, Value};
 
 pub mod arguments;
 mod union;
@@ -1361,15 +1362,6 @@ fn schema_bytes(types: &[LogicalType]) -> Result<usize> {
 
 
 
-
-/// A temporal target from a held live clock, anchored to an ordered data cut.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FundedClockSlot {
-    pub through: TxId,
-    pub reading: Timestamp,
-    pub issued: crate::DecisionObservation,
-    pub funded: bool,
-}
 
 #[derive(Clone, Copy, Debug)]
 pub enum ArrowDocumentWrite { Put, Insert, Patch }

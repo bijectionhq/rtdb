@@ -281,11 +281,13 @@ pub fn original_funded_seat(
 
 #[cfg(not(verus_keep_ghost))]
 pub fn clock_slot_time(
-    slot: crate::FundedClockSlot,
+    slot: rtdb_format::decision_clock::FundedClockSlot,
     head: Option<rtdb_types::TransactionKey>,
     appended: rtdb_types::Timestamp,
-    observed: crate::DecisionObservation,
+    observed: rtdb_format::decision_clock::DecisionObservation,
 ) -> Option<rtdb_types::Timestamp> {
+    use crate::decision_clock::ObservationOrdering;
+
     let head = head?;
     (observed.covers(slot.issued) && clock_slot_reading(slot.issued.instant) == Some(slot.reading)
         && clock_slot_admits(slot.through.0, head.tx_id.0, slot.reading.0, appended.0, observed.instant.0))
@@ -303,7 +305,7 @@ mod tests {
     use super::{
         TimeRefusal, TimeReq, assign, clock_slot_reading, clock_slot_time, clock_slot_wait,
     };
-    use crate::{DecisionObservation, FundedClockSlot};
+    use rtdb_format::decision_clock::{DecisionObservation, FundedClockSlot};
 
     #[test]
     fn system_time_rejects_the_open_endpoint_and_exhaustion() {

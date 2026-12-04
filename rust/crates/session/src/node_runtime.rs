@@ -36,7 +36,7 @@ pub struct NodeServices {
     pub runtime_clock: &'static dyn rtdb_types::HostClock,
     pub transaction_authorization: Arc<dyn TransactionAuthorization>,
     pub clock: Arc<dyn Clock>,
-    pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
+    pub decision_clock: Option<Arc<dyn rtdb_format::decision_clock::DecisionClock>>,
     pub catalog_users: Arc<dyn CatalogUsers>,
     pub catalog_metrics: Arc<dyn CatalogMetrics>,
     pub execution_observer: Option<Arc<dyn rtdb_observe::ExecutionObserver>>,
@@ -160,7 +160,7 @@ impl Node {
         }
     }
 
-    pub fn funded_offer_clock(&self) -> Option<Arc<dyn rtdb_tx::DecisionClock>> {
+    pub fn funded_offer_clock(&self) -> Option<Arc<dyn rtdb_format::decision_clock::DecisionClock>> {
         self.factory.decision_clock.as_ref().filter(|clock| clock.supports_funded_offers()).cloned()
     }
 

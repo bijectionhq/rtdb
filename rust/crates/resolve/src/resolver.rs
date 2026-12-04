@@ -65,7 +65,7 @@ pub const IDEMPOTENCY_GUARD_RESULT: &str = "rtdb/idempotency-guard";
 #[derive(Clone)]
 pub struct ResolveContext {
     pub footprint_grants: FootprintGrantOptions,
-    pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
+    pub decision_clock: Option<Arc<dyn rtdb_format::decision_clock::DecisionClock>>,
     pub write_event_origins: bool,
     pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
     pub database: String,
@@ -509,7 +509,7 @@ struct OpenTransaction<'a> {
     reads: TransactionReads<'a>,
     writes: TransactionWrites<'a>,
     attempt: footprint::Attempt,
-    decision: Option<rtdb_tx::DecisionObservation>,
+    decision: Option<rtdb_format::decision_clock::DecisionObservation>,
     terms_time: Timestamp,
     /// The resolver's kept plans, where this transaction may reuse and keep them.
     plans: Option<Arc<mutation_plans::MutationPlans>>,
@@ -1454,17 +1454,17 @@ mod tests {
         assert_eq!(port.plans.len(), kept + 2, "a plan holding compiled regular-expression forms, or keyed by a long statement, is not kept");
     }
 
-    struct FixedDecisionClock(rtdb_tx::DecisionObservation);
+    struct FixedDecisionClock(rtdb_format::decision_clock::DecisionObservation);
 
     #[async_trait]
-    impl rtdb_tx::DecisionClock for FixedDecisionClock {
-        async fn observe(&self) -> Result<rtdb_tx::DecisionObservation> { Ok(self.0) }
+    impl rtdb_format::decision_clock::DecisionClock for FixedDecisionClock {
+        async fn observe(&self) -> Result<rtdb_format::decision_clock::DecisionObservation> { Ok(self.0) }
     }
 
     #[tokio::test]
     async fn the_port_resolves_a_timed_transaction_to_the_same_bytes_from_the_same_request() {
         let memory = MemoryBudget::new(1 << 24);
-        let observation = rtdb_tx::DecisionObservation { domain: [7; 16], epoch: 1, sequence: 3, instant: Timestamp(950) };
+        let observation = rtdb_format::decision_clock::DecisionObservation { domain: [7; 16], epoch: 1, sequence: 3, instant: Timestamp(950) };
         let context = ResolveContext { footprint_grants: Default::default(),
             decision_clock: Some(Arc::new(FixedDecisionClock(observation))),
             write_event_origins: false,

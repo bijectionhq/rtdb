@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use rtdb_format::PlacedAttemptScope;
-use rtdb_tx::{FundedClockSlot, TxOp, funded_control::{ADMISSION, AUTHORITY}, source::Operation};
+use rtdb_format::decision_clock::FundedClockSlot;
+use rtdb_format::funded_control::{ADMISSION, AUTHORITY};
+use rtdb_tx::{TxOp, source::Operation};
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, Value};
 
 #[path = "hosted_control/authority_wire.rs"]

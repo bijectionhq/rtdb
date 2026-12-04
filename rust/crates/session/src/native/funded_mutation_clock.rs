@@ -1,5 +1,5 @@
 use sha2::{Digest, Sha256};
-use rtdb_tx::{DecisionObservation, FundedClockSlot};
+use rtdb_format::decision_clock::{DecisionObservation, FundedClockSlot};
 use rtdb_format::funded_control::FundedControl;
 use rtdb_types::{Anomaly, EntityId, FUNDED_RECEIPTS_TABLE, Result, Timestamp, TxId, Value};
 use rtdb_format::PlacedAttemptScope;
@@ -89,7 +89,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
             if !current.same_history(original) || original.writer_epoch() > current.writer_epoch()
                 || self.state.user() != Some(owner) || *fingerprint == [0; 32]
                 || !valid_receipt(receipt) || through.0 < 0
-                || rtdb_tx::system_time::clock_slot_reading(issued.instant) != Some(reading)
+                || !rtdb_cell::decision_clock::matches_funded_reading(issued, reading)
             {
                 return Err(invalid());
             }

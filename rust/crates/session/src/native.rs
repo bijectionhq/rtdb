@@ -66,7 +66,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         self.state.reserve_ordered_present().await
     }
     /// Reads an acceptance observation by the exact installed transaction key.
-    pub async fn funded_commit_observation(&self, key: TransactionKey) -> Result<Option<rtdb_tx::OrderedClockEvidence>> {
+    pub async fn funded_commit_observation(&self, key: TransactionKey) -> Result<Option<rtdb_cell::decision_clock::AcceptedObservation>> {
         if !self.service.has_decision_clock() { return Ok(None); }
         let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None,
             has_await_floor: false, snapshot_time: None, current_time: self.service.query_instant(), timezone: self.state.session_timezone().to_owned() };
@@ -150,7 +150,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
 
 async fn ordered_commit_observation(
     context: Arc<QueryContext>, key: TransactionKey,
-) -> Result<Option<rtdb_tx::OrderedClockEvidence>> {
+) -> Result<Option<rtdb_cell::decision_clock::AcceptedObservation>> {
     let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/no-acceptance-observation",
         "The original ordered receipt has no verified receiver clock observation");
     let args = vec![Value::I64(key.tx_id.0)];
@@ -172,5 +172,5 @@ async fn ordered_commit_observation(
     let Value::Binary(bytes) = read_value(batch.schema_ref().field(2), batch.column(2).as_ref(), 0)? else {
         return Err(unavailable());
     };
-    rtdb_tx::OrderedClockEvidence::decode(&bytes, key.tx_id).map(Some)
+    rtdb_cell::decision_clock::AcceptedObservation::decode(&bytes, key.tx_id).map(Some)
 }

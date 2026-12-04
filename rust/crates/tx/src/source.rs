@@ -1664,9 +1664,9 @@ impl SourceOperationReader<'_> {
                 };
                 if id < 0 || micros <= 0 { return Err(invalid("Invalid funded clock slot")); }
                 TxOp::FundedClockSlot {
-                    slot: crate::FundedClockSlot {
+                    slot: rtdb_format::decision_clock::FundedClockSlot {
                         through: rtdb_types::TxId(id), reading: Timestamp(micros),
-                        issued: crate::DecisionObservation::decode(&issued)?, funded,
+                        issued: rtdb_format::decision_clock::DecisionObservation::decode(&issued)?, funded,
                     },
                 }
             }
