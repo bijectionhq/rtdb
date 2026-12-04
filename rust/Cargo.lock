@@ -5811,6 +5811,7 @@ dependencies = [
  "async-trait",
  "rtdb-lineage",
  "rtdb-types",
+ "serde",
 ]
 
 [[package]]
@@ -6008,6 +6009,7 @@ dependencies = [
  "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
+ "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-metrics",
  "rtdb-storage",

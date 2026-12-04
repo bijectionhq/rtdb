@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(fold): own the erase ledger read contract` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-index-mask -p rtdb-maintenance -p rtdb-writer --tests.
+
 - `refactor(index): own the root registry and pins` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index --lib root_registry and cargo check --locked -p rtdb-writer -p rtdb-erasure --tests.
 
 - `refactor(crypt): own lineage manifests and loss links` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-crypt --lib lineage::tests and cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-cell -p rtdb-multi -p rtdb-testkit --tests.

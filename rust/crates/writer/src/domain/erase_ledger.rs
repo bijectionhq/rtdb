@@ -17,7 +17,7 @@ use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index::erase_inflight::EraseInflight;
 use rtdb_index_meta::SourceCursor;
 use rtdb_index_mask::{LineageErasures, ErasedSubjects};
-use rtdb_maintenance::jobs::LedgerMark;
+use rtdb_index_mask::LedgerMark;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
@@ -819,8 +819,8 @@ impl LedgerErasures {
 }
 
 #[async_trait::async_trait]
-impl rtdb_maintenance::ErasedSource for LedgerErasures {
-    async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<rtdb_maintenance::Erased>>> {
+impl rtdb_index_mask::ErasedSource for LedgerErasures {
+    async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<rtdb_index_mask::Erased>>> {
         let mut erases = Vec::new();
         for (database, shared) in self.chain() {
             for position in listed(self.store.as_ref(), &self.domain, database).await? {
@@ -829,7 +829,7 @@ impl rtdb_maintenance::ErasedSource for LedgerErasures {
                 if let Some((_, pages)) = tables.into_iter().find(|(erased, _)| erased == table) {
                     // An erase by predicate's recorded resolutions read as one page past the entry's own.
                     let pages = pages + u32::from(predicate.is_some());
-                    erases.push(rtdb_maintenance::Erased { at: Pos(position), pages });
+                    erases.push(rtdb_index_mask::Erased { at: Pos(position), pages });
                 }
             }
         }

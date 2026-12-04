@@ -27,7 +27,7 @@ impl MultiDatabase {
 
 impl ErasureWork<'_> {
     /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
-    pub(crate) fn masked_under(&mut self, mark: &rtdb_maintenance::jobs::LedgerMark) {
+    pub(crate) fn masked_under(&mut self, mark: &rtdb_index_mask::LedgerMark) {
         self.database.flush_cut.unrooted = Some(match self.database.flush_cut.unrooted.take() {
             Some(unrooted) => unrooted.earliest(mark),
             None => mark.clone(),

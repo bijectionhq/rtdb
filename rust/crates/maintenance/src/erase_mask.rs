@@ -1,5 +1,6 @@
 use std::{collections::{BTreeMap, BTreeSet}, fmt, sync::Arc};
 
+use rtdb_index_mask::{Erased, ErasedSource};
 use rtdb_types::{Iid, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp, kernel::Pos};
 
 /// An erase a successor applies (IDEAL §6.2): every version of its subjects ordered at or below its admission time
@@ -16,34 +17,6 @@ impl ScopedErase {
     pub fn erases(&self, iid: Iid, system_from: Timestamp, ordinal: u64) -> bool {
         (system_from, ordinal) <= (self.t_e, self.ordinal) && self.iids.contains(&iid)
     }
-}
-
-/// One erase of a table: where it committed, and how many pages of the subjects it removed its source holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Erased {
-    pub at: Pos,
-    pub pages: u32,
-}
-
-/// The ordered erase source: each erase of a table, and the subjects it removed, page by page in IID order.
-#[async_trait::async_trait]
-pub trait ErasedSource: Send + Sync {
-    /// The erases of `table` in `(since, through]` in strictly increasing position order.
-    /// Returns `None` if an erase becomes unreadable, so the table's tainted files wait.
-    async fn erases(&self, table: &TableRef, since: Pos, through: Pos) -> Result<Option<Vec<Erased>>>;
-
-    /// Page `page` of the subjects the erase at `at` removed from `table`, ascending, every IID of it above every IID
-    /// of the page before.
-    async fn subjects(&self, table: &TableRef, at: Pos, page: u32) -> Result<Vec<Iid>>;
-}
-
-/// A source with no erases to offer: tainted files are left to a planner that has one.
-pub struct NoErasures;
-
-#[async_trait::async_trait]
-impl ErasedSource for NoErasures {
-    async fn erases(&self, _: &TableRef, _: Pos, _: Pos) -> Result<Option<Vec<Erased>>> { Ok(None) }
-    async fn subjects(&self, _: &TableRef, _: Pos, _: u32) -> Result<Vec<Iid>> { Ok(Vec::new()) }
 }
 
 /// The erases of one table from the first after its oldest tainted file through its latest, the witness. The subjects

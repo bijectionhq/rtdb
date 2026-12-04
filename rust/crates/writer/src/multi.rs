@@ -132,7 +132,7 @@ struct VerifiedExactState {
     root: Option<rtdb_maintenance::jobs::JobRoot>,
     committed_head: u64,
     /// The newest entry of each erase ledger of the lineage chain `head` masks; `None` before the first read of them.
-    ledgers: Option<rtdb_maintenance::jobs::LedgerMark>,
+    ledgers: Option<rtdb_index_mask::LedgerMark>,
     /// The newest revocation record of each ancestor `head` masks; `None` before the first read of them.
     revocations: Option<crate::domain::erase_ledger::RevocationMark>,
 }
@@ -143,7 +143,7 @@ pub struct ExactMirrorView {
     pub root: Option<rtdb_maintenance::jobs::JobRoot>,
     pub committed_head: u64,
     pub probe: ExactQuorumHeadProbe,
-    ledgers: Option<rtdb_maintenance::jobs::LedgerMark>,
+    ledgers: Option<rtdb_index_mask::LedgerMark>,
     revocations: Option<crate::domain::erase_ledger::RevocationMark>,
     listing: LedgerListing,
 }

@@ -665,7 +665,7 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
         raw.delete(&entry.key).await.unwrap();
         raw.put(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await.unwrap();
     }
-    child.flush_cut.unrooted = Some(rtdb_maintenance::jobs::LedgerMark::default());
+    child.flush_cut.unrooted = Some(rtdb_index_mask::LedgerMark::default());
 
     assert!(child.erasure_work().cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
     assert!(due.at(DATABASE, crate::ObligationReason::Erase).is_some(), "the parent's erase job is due again");

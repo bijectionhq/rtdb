@@ -17,7 +17,8 @@ use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
 use rtdb_index::{PartitionValue, catalog::{BoundedCatalog, root_name}, head::HeadState};
 use rtdb_index_live::LiveIndex;
 use rtdb_index_catalog::Decision;
-use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, LedgerMark, offered_compaction}};
+use rtdb_index_mask::LedgerMark;
+use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, SnapshotSource, available_artefact_jobs, retired_artefacts};
 use rtdb_index_artefact::ArtefactSource;
 use rtdb_storage::{HeldView, IoRegion, ObjectStore, sealing::keyrings::PublicationKeys};
@@ -101,7 +102,7 @@ impl DomainStorage {
     pub async fn compaction_requests(&self, db_id: Uuid, root: JobRoot) -> Result<Vec<JobRequest>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let ledger = self.ledger_mark(db_id, &catalog).await?;
-        let erasures = Arc::new(self.erasures(db_id, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
+        let erasures = Arc::new(self.erasures(db_id, &catalog)?) as Arc<dyn rtdb_index_mask::ErasedSource>;
         Ok(available_jobs_erasing(&catalog, &erasures, root.compaction_horizon()).await?.iter()
             .map(|job| JobRequest::compaction(*db_id.as_bytes(), root, ledger.clone(), job)).collect())
     }
@@ -194,7 +195,7 @@ impl DomainStorage {
         store: &Arc<dyn ObjectStore>, cancellation: &CancellationToken,
     ) -> Result<Option<PublishRecord>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        let erasures = Arc::new(self.erasures(db_id, &catalog)?) as Arc<dyn rtdb_maintenance::ErasedSource>;
+        let erasures = Arc::new(self.erasures(db_id, &catalog)?) as Arc<dyn rtdb_index_mask::ErasedSource>;
         let Some(job) = offered_compaction(&catalog, &erasures, table, output, root.compaction_horizon()).await? else { return Ok(None); };
         let job = job.with_scoped_erases(self.scoped_erases(db_id, &catalog, ledger, table).await?);
         let Some(value) = self.root_partition(db_id, root, Some(std::slice::from_ref(table))).await? else { return Ok(None); };

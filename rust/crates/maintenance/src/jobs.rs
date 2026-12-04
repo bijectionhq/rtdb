@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::CompactionJob;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
+use rtdb_index_mask::{ErasedSource, LedgerMark};
 
 /// The longest frame either side reads. A `Publish` names a few output descriptors.
 pub const MAX_FRAME_BYTES: u32 = 16 << 20;
@@ -62,26 +63,6 @@ pub struct JobRequest {
     /// The erase ledgers of the database's lineage chain as the writer read them when it planned the job: the worker
     /// drops every version their erases name, and the writer refuses the result once any of them holds a newer entry.
     pub ledger: LedgerMark,
-}
-
-/// The newest entry of each erase ledger of a lineage chain, by issuer, ascending; `None` for a ledger with no entry.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LedgerMark(pub Vec<([u8; 16], Option<u64>)>);
-
-impl LedgerMark {
-    /// The newest entry of `issuer`'s ledger this mark records; `None` where the ledger had none or the mark names no
-    /// such issuer.
-    pub fn newest(&self, issuer: [u8; 16]) -> Option<u64> {
-        self.0.iter().find(|(db, _)| *db == issuer).and_then(|(_, newest)| *newest)
-    }
-
-    /// The older of two marks, ledger by ledger: what a root holding versions masked under either was masked under.
-    pub fn earliest(&self, other: &Self) -> Self {
-        let mut issuers: Vec<[u8; 16]> = self.0.iter().chain(&other.0).map(|(db, _)| *db).collect();
-        issuers.sort_unstable();
-        issuers.dedup();
-        Self(issuers.into_iter().map(|db| (db, self.newest(db).min(other.newest(db)))).collect())
-    }
 }
 
 impl JobRequest {
@@ -151,7 +132,7 @@ pub trait JobBuilder: Send + Sync {
 
 /// The compaction `output` of `table` among the jobs `catalog` offers under `horizon`.
 pub async fn offered_compaction(
-    catalog: &rtdb_index::catalog::BoundedCatalog, erasures: &std::sync::Arc<dyn crate::ErasedSource>, table: &TableRef, output: &str,
+    catalog: &rtdb_index::catalog::BoundedCatalog, erasures: &std::sync::Arc<dyn ErasedSource>, table: &TableRef, output: &str,
     horizon: Option<Timestamp>,
 ) -> Result<Option<CompactionJob>> {
     Ok(crate::available_jobs_erasing(catalog, erasures, horizon).await?.into_iter()
@@ -228,7 +209,7 @@ mod integration_tests;
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+use std::sync::Mutex;
 
     use super::*;
 

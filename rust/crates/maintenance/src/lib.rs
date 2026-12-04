@@ -17,7 +17,7 @@ pub use driver::{CompactionDriver, CompactionHandle, CompactionExecutor, CycleDr
 pub use entity_history::EntityHistoryArtefacts;
 pub use failure::{CompactionFailure, CompactionObserver, LoggingCompactionObserver};
 pub use gc::CollectionObserver;
-pub use erase_mask::{EraseMask, Erased, ErasedSource, MaskCursor, NoErasures, ScopedErase};
+pub use erase_mask::{EraseMask, MaskCursor, ScopedErase};
 pub use job::{
     CapRewrite, CompactionInput, CompactionJob, ERASURE_REWRITES_PER_PLAN, FORK_CAP_REWRITES_PER_PLAN, JobRank, RecencyMode,
     available_jobs, available_jobs_erasing, cap_rewrite, capped_files_remain,

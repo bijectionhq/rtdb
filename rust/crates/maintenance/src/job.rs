@@ -8,7 +8,8 @@ use rtdb_types::kernel::{Edge, Name};
 use rtdb_trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 
-use crate::erase_mask::{EraseMask, ErasedSource, NoErasures, ScopedErase};
+use rtdb_index_mask::{ErasedSource, NoErasures};
+use crate::erase_mask::{EraseMask, ScopedErase};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecencyMode { Partition, Preserve }
