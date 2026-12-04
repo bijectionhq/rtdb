@@ -88,10 +88,10 @@
   },
   "temporal": {
     "verification/verus/temporal/link_projection.rs": {
-      "admit": "RTDB.Core.Temporal.admissionRefuses",
+      "admit": "RTDB.Core.Temporal.EventAdmission.admit_applies",
       "step": "RTDB.Core.Coord.Lt",
       "window": "RTDB.Core.Temporal.systemWindowCap",
-      "admission": "RTDB.Core.Temporal.admit",
+      "admission": "RTDB.Core.Temporal.EventAdmission.admit",
       "query_clock": "RTDB.Core.Temporal.query_clock",
       "recency_bound_step": "RTDB.Repr.Temporal.extendBound",
       "point_cell_clip": "RTDB.Repr.Temporal.clipUncovered",

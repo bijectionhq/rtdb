@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/query/src/read_capture.rs"
+      ],
+      "require": {
+        "the capture admits erase positions through the seen head": "for\\s+erase\\s+in\\s+self\\.erasures\\.iter\\(\\)\\.filter\\(\\|erase\\|\\s+erase\\.at\\s+<=\\s+self\\.seen\\)\\s+\\{\\s+by_time\\s+\\.entry\\(erase\\.time\\)\\s+\\.or_insert_with\\(\\|\\|\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+erase\\.time,\\s+tables:\\s+BTreeMap::new\\(\\)\\s+\\}\\)\\s+\\.tables\\s+\\.entry\\(erase\\.table\\.clone\\(\\)\\)\\s+\\.or_default\\(\\)\\s+\\.insert\\(erase\\.iid\\);",
+        "initial capture masks the snapshot using the admitted erases": "pub\\s+fn\\s+from_capture\\(mut\\s+snapshot:\\s+DatabaseSnapshot,\\s+admission:\\s+ReadAdmission\\)\\s+\\->\\s+Self\\s+\\{\\s+snapshot\\.mask\\(\\&admission\\.admitted_erasures\\(\\)\\);\\s+Self\\s+\\{\\s+snapshot,\\s+admission,\\s+\\}",
+        "reopened reads get the same captured erases": "Self::Admitted\\(database\\)\\s+=>\\s+\\{\\s+database\\.snapshot\\.set_reads\\(reads\\);\\s+database\\.snapshot\\.mask\\(\\&database\\.admission\\.admitted_erasures\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/context.rs"
+      ],
+      "require": {
+        "the captured erases are added to every snapshot partition": "for\\s+partition\\s+in\\s+\\&mut\\s+self\\.partitions\\s+\\{\\s+let\\s+mut\\s+masks\\s+=\\s+LineageErasures::clone\\(partition\\.lineage_erasures\\(\\)\\);\\s+for\\s+erasure\\s+in\\s+erasures\\s+\\{\\s+masks\\.add\\(erasure\\);\\s+\\}\\s+\\*partition\\s+=\\s+partition\\.clone\\(\\)\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/lineage_erasures.rs"
+      ],
+      "require": {
+        "an erase covers the matching IID through its admission time": "pub\\s+fn\\s+erases\\(\\&self,\\s+iid:\\s+Iid,\\s+system_from:\\s+Timestamp\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.erased\\.get\\(\\&iid\\)\\.is_some_and\\(\\|t_e\\|\\s+system_from\\s+<=\\s+\\*t_e\\)\\s+\\}"
+      }
+    }
+  ]
+}

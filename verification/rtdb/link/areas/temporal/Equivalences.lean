@@ -1,6 +1,6 @@
 import RTDB.Link.Generated
 import RTDB.Core.Temporal.Ceiling
-import RTDB.Core.Temporal.Fold
+import RTDB.Core.Temporal.EventAdmission
 import RTDB.Repr.Temporal.Recency
 import RTDB.Repr.Temporal.Coverage
 import RTDB.Repr.Temporal.PointCell
@@ -8,25 +8,26 @@ import RTDB.Repr.Temporal.PointCell
 namespace RTDB.Link.temporal
 
 open RTDB.Core (Coord tMax)
-open RTDB.Core.Temporal (admissionRefuses admit_refuses systemWindowCap capSystem point)
-open RTDB.Core.Temporal (Basis Event Window answer erased_iff)
+open RTDB.Core.Temporal (systemWindowCap capSystem point)
+
+abbrev EventAdmission := RTDB.Core.Temporal.EventAdmission.Admission
 
 theorem link_admit (time : Int) (erase : Bool) (cut seen cap : Int) (alreadyErased : Bool) :
-    admit time erase cut seen ↔ admissionRefuses time erase cut seen cap alreadyErased := by
-  rw [admissionRefuses, admit_refuses]
-  simp only [admit, and_assoc]
+    admit time erase cut seen cap alreadyErased ↔
+      RTDB.Core.Temporal.EventAdmission.admit ⟨cut, seen, cap⟩ time erase alreadyErased = .apply := by
+  rw [RTDB.Core.Temporal.EventAdmission.admit_applies]
+  cases erase <;> cases alreadyErased <;> simp [admit]
 
-private def admissionCode : RTDB.Core.Temporal.Admission → Int
+private def admissionCode : EventAdmission → Int
   | .skip => 0
   | .apply => 1
-  | .refuse => 2
 
 theorem link_admission (time : Int) (erase : Bool) (cut seen cap : Int) (masked : Bool) :
     admission time erase cut seen cap masked =
-      admissionCode (RTDB.Core.Temporal.admit ⟨cut, seen, cap⟩ time erase masked) := by
+      admissionCode (RTDB.Core.Temporal.EventAdmission.admit ⟨cut, seen, cap⟩ time erase masked) := by
   cases erase <;> cases masked <;>
     by_cases beyond : seen < time <;> by_cases future : cut < time <;> by_cases gated : cap ≤ time <;>
-    simp [admission, admissionCode, RTDB.Core.Temporal.admit, beyond, future, gated]
+    simp [admission, admissionCode, RTDB.Core.Temporal.EventAdmission.admit, beyond, future, gated]
 
 theorem link_query_clock (observed explicit : Int) (hasExplicit : Bool) (cut : Int) :
     query_clock observed explicit hasExplicit cut =
@@ -56,25 +57,6 @@ theorem link_recency_bound_step (previous validFrom validTo systemTo : Int) :
 theorem link_step (time previous : Int) (ordinal previousOrdinal : Nat) :
     step time ordinal previous previousOrdinal ↔ Coord.Lt ⟨time, ordinal⟩ ⟨previous, previousOrdinal⟩ :=
   Iff.rfl
-
-theorem link_answer [Ord Key] [DecidableEq Key] (events : List (Event Key Value))
-    (basis : Basis) (meets : Key → Bool) (queryWindow : Window) :
-    (∃ event ∈ events, meets event.iid = true ∧
-      admit event.time event.op.isErase basis.cut basis.seen) ↔
-      answer events basis meets queryWindow = .error .erasedUnderView := by
-  have refuses (event : Event Key Value) : admit event.time event.op.isErase basis.cut basis.seen ↔
-      event.op.isErase = true ∧ basis.cut < event.time ∧ event.time ≤ basis.seen := by
-    rw [link_admit _ _ _ _ basis.cap false, admissionRefuses, admit_refuses]
-  have equivalent : (∃ event ∈ events, meets event.iid = true ∧
-      admit event.time event.op.isErase basis.cut basis.seen) ↔ RTDB.Core.Temporal.Erased events basis meets := by
-    simp only [refuses, RTDB.Core.Temporal.Erased]
-    constructor
-    · rintro ⟨event, member, domain, erase, afterCut, untilSeen⟩
-      exact ⟨event, member, erase, afterCut, untilSeen, domain⟩
-    · rintro ⟨event, member, erase, afterCut, untilSeen, domain⟩
-      exact ⟨event, member, domain, erase, afterCut, untilSeen⟩
-  rw [equivalent, erased_iff]
-  simp [answer]
 
 theorem link_window (cut lo hi : Int) (addressable : cut < tMax) :
     window cut lo hi = systemWindowCap cut lo hi := by

@@ -1,5 +1,5 @@
 {
-  "summary": "Temporal admission distinguishes writes, cut erasure, and refusal at a newer admission head. The kernel checks coordinate ordering, basis caps, and ceiling operations.",
+  "summary": "Temporal admission applies erasure through the captured head, and ordinary events through the read cut and below the exclusive cap. The kernel checks coordinate ordering, basis caps, and ceiling operations.",
   "flags": [
     "--no-external-by-default",
     "--no-cheating",
@@ -18,12 +18,12 @@
     "proof::ceiling::clip_cell": "rust/crates/temporal/src/ceiling_step.rs",
     "proof::representation::retain_uncovered": "rust/crates/temporal/src/repr/steps.rs",
     "proof::representation::join_connected": "rust/crates/temporal/src/repr/steps.rs",
-    "proof::laws::later_erasure_is_a_refusal_only_through_the_admission_head": "verification/verus/temporal/laws.rs",
+    "proof::laws::later_erasure_applies_only_through_the_admission_head": "verification/verus/temporal/laws.rs",
     "proof::laws::the_exclusive_cap_filters_writes_and_preserves_cut_erasure": "verification/verus/temporal/laws.rs",
     "proof::laws::a_repeated_coordinate_cannot_follow_itself": "verification/verus/temporal/laws.rs",
     "proof::laws::a_future_selector_projects_to_the_captured_chronon": "verification/verus/temporal/laws.rs",
     "proof::laws::a_slow_clock_still_reaches_the_cut": "verification/verus/temporal/laws.rs",
-    "proof::link_projection::admission_refusal_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
+    "proof::link_projection::admission_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::coordinate_step_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::window_cap_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::query_clock_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
@@ -52,7 +52,9 @@
     "proof::laws::no_older_event_survives_a_preceding_erase": "verification/verus/temporal/laws.rs",
     "proof::laws::an_early_recency_stop_bounds_all_preceding_valid_intervals": "verification/verus/temporal/laws.rs",
     "proof::laws::recency_cannot_prune_a_live_point": "verification/verus/temporal/laws.rs",
-    "proof::laws::exact_cut_excludes_a_later_position_and_applies_erasure": "verification/verus/temporal/laws.rs"
+    "proof::laws::exact_cut_excludes_a_later_position_and_applies_erasure": "verification/verus/temporal/laws.rs",
+    "proof::laws::already_erased_history_skips_later_coordinates_of_the_fold": "verification/verus/temporal/laws.rs",
+    "proof::laws::genesis_admits_only_erases_at_or_before_its_seen_head": "verification/verus/temporal/laws.rs"
   },
   "controls": {
     "ignore_later_erase": {
@@ -397,6 +399,48 @@
         {
           "file": "rust/crates/temporal/src/event_step.rs",
           "function": "position_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ignore_already_erased": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "if time > seen || already_erased {",
+          "replace": "if time > seen {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "skip_erase_past_the_cut": {
+      "mutate": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "find": "    } else if erase {\n",
+          "replace": "    } else if erase && time <= cut {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/temporal/src/event_step.rs",
+          "function": "admit",
           "category": "postcondition not satisfied"
         }
       ]

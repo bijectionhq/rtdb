@@ -3,14 +3,14 @@ use vstd::prelude::*;
 
 verus! {
 
-pub open spec fn admit(time: int, erase: bool, cut: int, seen: int) -> bool {
-    erase && cut < time && time <= seen
+pub open spec fn admit(time: int, erase: bool, cut: int, seen: int, cap: int, masked: bool) -> bool {
+    time <= seen && !masked && (erase || (time <= cut && time < cap))
 }
 
 pub open spec fn admission(time: int, erase: bool, cut: int, seen: int, cap: int, masked: bool) -> int {
-    if time > seen { 0 }
-    else if time > cut && erase { 2 }
-    else if time > cut || masked || (!erase && time >= cap) { 0 }
+    if time > seen || masked { 0 }
+    else if erase { 1 }
+    else if time > cut || time >= cap { 0 }
     else { 1 }
 }
 
@@ -34,13 +34,13 @@ pub open spec fn window(cut: int, lo: int, hi: int) -> int {
     else if cut + 1 < hi { cut + 1 } else { hi }
 }
 
-pub fn admission_refusal_projects_to_the_link(
+pub fn admission_projects_to_the_link(
     time: i64, erase: bool, cut: i64, seen: i64, cap: i64, masked: bool,
 ) {
     let outcome = events::admit(time, erase, cut, seen, cap, masked);
-    assert((outcome is Refuse) == admit(time as int, erase, cut as int, seen as int));
+    assert((outcome is Apply) == admit(time as int, erase, cut as int, seen as int, cap as int, masked));
     proof {
-        let code: int = if outcome is Refuse { 2 } else if outcome is Apply { 1 } else { 0 };
+        let code: int = if outcome is Apply { 1 } else { 0 };
         assert(code == admission(time as int, erase, cut as int, seen as int, cap as int, masked));
     }
 }

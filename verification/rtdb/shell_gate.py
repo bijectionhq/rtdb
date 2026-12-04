@@ -89,6 +89,26 @@ class ShellTests(unittest.TestCase):
             gate, (gate.replace("(head,", "(other_head,"), ""),
         )
 
+    def test_captured_erases_cannot_be_bounded_by_the_read_cut(self):
+        admitted = "self.erasures.iter().filter(|erase| erase.at <= self.seen)"
+        self.check_rejected_replacements(
+            "captured-erasure", "the capture admits erase positions through the seen head",
+            admitted, (admitted.replace("self.seen", "self.cut"),),
+        )
+
+    def test_reopened_reads_cannot_drop_the_admitted_mask(self):
+        apply = "database.snapshot.mask(&database.admission.admitted_erasures());"
+        self.check_rejected_replacements(
+            "captured-erasure", "reopened reads get the same captured erases", apply, ("",),
+        )
+
+    def test_the_mask_includes_the_erase_admission_time(self):
+        includes = "self.erased.get(&iid).is_some_and(|t_e| system_from <= *t_e)"
+        self.check_rejected_replacements(
+            "captured-erasure", "an erase covers the matching IID through its admission time",
+            includes, (includes.replace("<=", "<"),),
+        )
+
     def test_sealing_cannot_reuse_the_creation_assignment(self):
         branch = "let (keyring, until) = if objects.created {\n            self.keyrings.lease(object, self.seal(ordinal)).await?"
         self.check_rejected_replacements(

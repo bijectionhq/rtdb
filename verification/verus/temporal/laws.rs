@@ -5,11 +5,29 @@ use vstd::prelude::*;
 
 verus! {
 
-pub fn later_erasure_is_a_refusal_only_through_the_admission_head() {
+pub fn later_erasure_applies_only_through_the_admission_head() {
     let visible = events::admit(21, true, 20, 21, 11, false);
     let invisible = events::admit(21, true, 20, 20, 11, false);
-    assert(visible is Refuse);
+    assert(visible is Apply);
     assert(invisible is Skip);
+}
+
+pub fn already_erased_history_skips_later_coordinates_of_the_fold() {
+    let write = events::admit(19, false, 20, 21, 30, true);
+    let erase = events::admit(21, true, 20, 21, 30, true);
+    assert(write is Skip);
+    assert(erase is Skip);
+}
+
+pub fn genesis_admits_only_erases_at_or_before_its_seen_head() {
+    let erase = events::admit_genesis(21, true, Some(21));
+    let future = events::admit_genesis(21, true, Some(20));
+    let unseen = events::admit_genesis(21, true, None);
+    let ordinary = events::admit_genesis(20, false, Some(21));
+    assert(erase is Apply);
+    assert(future is Skip);
+    assert(unseen is Skip);
+    assert(ordinary is Skip);
 }
 
 pub fn the_exclusive_cap_filters_writes_and_preserves_cut_erasure() {

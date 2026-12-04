@@ -3,8 +3,8 @@
     "name": "erase_beyond_admission_head",
     "theorem": "link_admit",
     "file": "verification/verus/temporal/link_projection.rs",
-    "find": "&& time <= seen",
-    "replace": "&& time > seen"
+    "find": "time <= seen && !masked",
+    "replace": "time > seen && !masked"
   },
   {
     "name": "same_coordinate_steps",
@@ -21,17 +21,11 @@
     "replace": "if lo < hi && cut < lo { hi }"
   },
   {
-    "name": "substitute_an_ordering_refusal_for_erasure",
-    "theorem": "link_answer",
-    "find": "answer events basis meets queryWindow = .error .erasedUnderView := by",
-    "replace": "answer events basis meets queryWindow = .error .unsorted := by"
-  },
-  {
     "name": "apply_past_the_exclusive_cap",
     "theorem": "link_admission",
     "file": "verification/verus/temporal/link_projection.rs",
-    "find": "(!erase && time >= cap)",
-    "replace": "(!erase && time > cap)"
+    "find": "time > cut || time >= cap",
+    "replace": "time > cut || time > cap"
   },
   {
     "name": "ignore_the_read_cut_in_the_query_clock",
