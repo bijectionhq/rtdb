@@ -21,6 +21,7 @@ use rtdb_db::{ColdImage, DomainOptions, DomainStorage, KeyHomeLineageSecrets, Mu
 use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, Pool, Put, Registers};
 use rtdb_identity::{Certified, FakeAuthority, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
 use rtdb_logkeeper::log::logkeeper::{Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
+use logkeeper_contract::next::log::HeadRecord;
 use rtdb_logkeeper::log::{BoxFuture, CellId, Checkpoint, DbId, Head, HeadVersion, KeeperId, Log, LogLimits, LogResult, Lsn, PoolId, SegmentId, SegmentRef, WriterKey};
 use rtdb_multi::agent::admission::AdmissionOptions;
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts, Residences};
@@ -131,6 +132,8 @@ pub struct Cell {
     key_files: tempdir::Dir,
     /// How far every keeper's clock has been moved ahead ([`Cell::advance_witness`]), µs.
     witness_ahead: std::sync::Mutex<i64>,
+    /// Every head register CAS any node of the cell made.
+    head_cases: Arc<std::sync::Mutex<HeadCases>>,
 }
 
 /// A temporary directory removed on drop, without a dependency for it.
@@ -163,6 +166,7 @@ impl Cell {
             objects: Arc::new(MemoryStore::default()),
             key_files: tempdir::Dir::new(),
             witness_ahead: std::sync::Mutex::new(0),
+            head_cases: Arc::default(),
         }
     }
 
@@ -201,7 +205,7 @@ impl Cell {
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
         let segment_keys = Arc::new(keyhome::SegmentKeys::new(home, kms));
-        let tier = LogTier::new(port, Arc::new(HeadRegisters(Arc::clone(self.registers.store()))), self.keepers.members(), cell, LIMITS, config,
+        let tier = LogTier::new(port, self.head_registers(), self.keepers.members(), cell, LIMITS, config,
             self.keepers.identities(), segment_keys)
             .map_err(|error| Anomaly::fault("rtdb.e2e/log-tier", error.to_string()))?;
         let parent_roots = Arc::new(rtdb_db::ParentRoots::cached());
@@ -267,6 +271,22 @@ impl Cell {
             Err(keyhome::Error::Invalid(message)) if message.ends_with("does not exist") => Ok(SegmentKey::Absent),
             Err(error) => Err(Anomaly::fault("rtdb.e2e/key-home", error.to_string())),
         }
+    }
+
+    /// Every head CAS that applied to `db`'s head register, in version order, and every one that lost its condition.
+    pub fn head_cases(&self, db: Db) -> HeadCases {
+        let cases = self.head_cases.lock().unwrap();
+        let of = |records: &[HeadRecord]| -> Vec<HeadRecord> {
+            records.iter().filter(|record| record.db.db == logkeeper_contract::next::log::DbId(db.0.as_u128())).cloned().collect()
+        };
+        let mut applied = of(&cases.applied);
+        // Two nodes' puts may push out of the order the store applied them in; a register's versions are that order.
+        applied.sort_by_key(|record| record.version);
+        HeadCases { applied, lost: of(&cases.lost) }
+    }
+
+    fn head_registers(&self) -> Arc<HeadRegisters> {
+        Arc::new(HeadRegisters { store: Arc::clone(self.registers.store()), cases: Arc::clone(&self.head_cases) })
     }
 
     /// Every segment with an object under `keys/e2e/seg/` in the key home's primary bucket, tombstones included. The
@@ -339,7 +359,7 @@ impl Cell {
         let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], rtdb_logkeeper::log::NodeId(0), cell.clone(), pool.clone());
         let (home, kms) = self.key_home().await?;
         let log = signed_logkeeper::stream::log::Log::new(
-            port, Arc::new(HeadRegisters(Arc::clone(self.registers.store()))), Arc::new(keyhome::SegmentKeys::new(home, kms)),
+            port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(home, kms)),
             signed_logkeeper::stream::log::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
             self.keepers.identities(),
         ).map_err(|error| Anomaly::fault("rtdb.e2e/witness", error))?;
@@ -440,7 +460,17 @@ impl Logs for TierLogs {
 
 /// Logkeeper's head registers, `head/<pool>/<hh>/<db>`, beside the directory's own registers on the cell's registers
 /// store, as `rtdb_multi::cell::LogkeeperLogs` keeps them.
-struct HeadRegisters(Arc<dyn ConditionalStore>);
+struct HeadRegisters {
+    store: Arc<dyn ConditionalStore>,
+    cases: Arc<std::sync::Mutex<HeadCases>>,
+}
+
+/// Head register CASes, as [`Cell::head_cases`] answers them.
+#[derive(Debug, Default)]
+pub struct HeadCases {
+    pub applied: Vec<HeadRecord>,
+    pub lost: Vec<HeadRecord>,
+}
 
 fn register_error(error: Anomaly) -> RegisterError {
     if error.code == rtdb_directory::OUTCOME_UNKNOWN {
@@ -455,7 +485,7 @@ fn register_error(error: Anomaly) -> RegisterError {
 impl RegisterStore for HeadRegisters {
     fn get<'a>(&'a self, key: &'a str) -> BoxFuture<'a, std::result::Result<Option<(bytes::Bytes, Tag)>, RegisterError>> {
         Box::pin(async move {
-            let held = self.0.get(key).await.map_err(register_error)?;
+            let held = self.store.get(key).await.map_err(register_error)?;
             Ok(held.map(|(bytes, tag)| (bytes::Bytes::from(bytes), Tag(tag.0))))
         })
     }
@@ -466,9 +496,16 @@ impl RegisterStore for HeadRegisters {
                 Condition::Absent => Expect::Absent,
                 Condition::Matches(tag) => Expect::Tag(rtdb_directory::Tag(tag.0)),
             };
-            match self.0.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
-                Put::Applied(tag) => Ok(Tag(tag.0)),
-                Put::Conflict => Err(RegisterError::Lost),
+            let record = HeadRecord::decode(&bytes).expect("a head register holds a head record");
+            match self.store.put(key, bytes.to_vec(), expect).await.map_err(register_error)? {
+                Put::Applied(tag) => {
+                    self.cases.lock().unwrap().applied.push(record);
+                    Ok(Tag(tag.0))
+                }
+                Put::Conflict => {
+                    self.cases.lock().unwrap().lost.push(record);
+                    Err(RegisterError::Lost)
+                }
             }
         })
     }

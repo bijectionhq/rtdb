@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use rtdb_directory::{Db, DueKind, DueMarker};
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, segment_members};
+use logkeeper_contract::next::log::{Head as Register, HeadRecord};
 use rtdb_logkeeper::log::{DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
 use rtdb_multi::cell::lifecycle::{LossEvidence, Outcome};
 use rtdb_multi::cell::seam::ChildWindow;
@@ -417,13 +418,18 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
     let s2 = rolled_past(&node, db, s1).await;
     assert!(matches!(cell.segment_key(POOL, s2).await.unwrap(), SegmentKey::Present(_)), "S2 has its K_S");
     put_after_roll(&node, db, &[(2, "plaintext-two")]).await;
-    let before = node.head_version(db).await.unwrap().1;
+    let before = head_cases(&cell, &node, db).await.last().unwrap().version;
     // The served writer exposes no flush to the harness: the covering checkpoint is the park's root's.
     let parked = node.checkpoint(db).await;
     assert!(parked.is_ok(), "the park that roots D: {parked:?}");
     assert!(retired(&cell, s1).await, "the drop under a covering checkpoint deletes S1's K_S");
-    // A park of a segment within its roll lead rolls first.
-    assert!(node.head_version(db).await.unwrap().1.0 <= before.0 + 2, "the drops add no head CAS to the park's");
+    // A park of a segment within its roll lead rolls first: a CAS per roll and the park's seal, none for the drops.
+    let cases = head_cases(&cell, &node, db).await;
+    let since: Vec<&HeadRecord> = cases.iter().filter(|case| case.version > before).collect();
+    let (seal, rolls) = since.split_last().expect("the park is a CAS");
+    assert!(matches!(seal.head, Register::Cold { .. }), "the park's CAS is its last: {since:?}");
+    assert!(rolls.iter().all(|roll| matches!(roll.head, Register::Hot { .. })), "every other CAS since is a roll: {since:?}");
+    assert_eq!(seal.version.0, before.0 + rolls.len() as u64 + 1, "the rolls and the park's seal are every CAS since");
 
     let reading = node.lifecycle().log().read(&rtdb_logkeeper::log::SegmentRef::new(g1.clone()), rtdb_logkeeper::Lsn(1), 16).await;
     assert!(reading.is_err(), "a reader of S1's records is refused once its key is gone: {reading:?}");
@@ -633,8 +639,9 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     let SegmentKey::Present(k1) = cell.segment_key(POOL, s1).await.unwrap() else { panic!("S1 has its K_S") };
 
     let s2 = rolled_past(&node, db, s1).await;
-    // A loaded run may roll more than once before this read.
-    assert!(node.head_version(db).await.unwrap().1 >= HeadVersion(3), "a roll is a CAS");
+    let cases = head_cases(&cell, &node, db).await;
+    assert_eq!(installed(&cases)[..2], [s1, s2], "the roll off S1 is the one CAS that installs S2");
+    assert_eq!(installed(&cases).len(), cases.len() - 1, "every head CAS but the creation's installs a segment");
     let SegmentKey::Present(k2) = cell.segment_key(POOL, s2).await.unwrap() else { panic!("S2 has its K_S") };
     assert_ne!(k1, k2, "a roll takes a fresh K_S");
     put_after_roll(&node, db, &[(2, "second segment")]).await;
@@ -642,9 +649,9 @@ async fn the_writer_rolls_its_segment_at_d_seg_with_a_new_key_and_drops_the_old_
     assert_eq!(written(&node, db).await, docs(&[(1, "first segment"), (2, "second segment")]));
 
     let s3 = rolled_past(&node, db, s2).await;
-    if let (Head::Hot { segment, .. }, version) = node.head_version(db).await.unwrap() && segment == s3 {
-        assert!(version >= HeadVersion(4));
-    }
+    let cases = head_cases(&cell, &node, db).await;
+    assert_eq!(installed(&cases)[..3], [s1, s2, s3], "the roll off S2 is the one CAS that installs S3");
+    assert_eq!(installed(&cases).len(), cases.len() - 1, "every head CAS but the creation's installs a segment");
     assert!(matches!(cell.segment_key(POOL, s3).await.unwrap(), SegmentKey::Present(_)));
     put_after_roll(&node, db, &[(3, "third segment")]).await;
     assert!(retired(&cell, s2).await, "S2's K_S is deleted under its own covering checkpoint");
@@ -739,6 +746,52 @@ async fn rolled_past(node: &Node, db: Db, from: rtdb_logkeeper::log::SegmentId) 
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     panic!("the writer did not roll off {from} within 10s");
+}
+
+/// Every head CAS `db` has had, once the head `node` reads is the last of them (within 2s). Asserts what holds of
+/// them under any load: no CAS lost its condition, versions rise by one, each `Hot` CAS installs a segment no earlier
+/// CAS named and, when it continues a segment, continues the one the CAS before it installed, and a `Cold` CAS seals
+/// the segment before it.
+async fn head_cases(cell: &Cell, node: &Node, db: Db) -> Vec<HeadRecord> {
+    let mut seen = None;
+    for _ in 0..100 {
+        let version = node.head_version(db).await.unwrap().1;
+        let cases = cell.head_cases(db);
+        if cases.applied.last().is_some_and(|last| last.version.0 == version.0) {
+            assert!(cases.lost.is_empty(), "no head CAS lost its condition: {:?}", cases.lost);
+            let mut installed = std::collections::BTreeSet::new();
+            for (at, case) in cases.applied.iter().enumerate() {
+                let before = at.checked_sub(1).map(|at| &cases.applied[at]);
+                if let Some(before) = before {
+                    assert_eq!(case.version.0, before.version.0 + 1, "versions rise by one per CAS");
+                }
+                let segment_before = before.and_then(|before| match &before.head {
+                    Register::Hot { segment, .. } => Some(*segment),
+                    _ => None,
+                });
+                match &case.head {
+                    Register::Hot { segment, genesis, .. } => {
+                        assert!(installed.insert(*segment), "{segment:?} is installed by one CAS: {:?}", cases.applied);
+                        match &genesis.predecessor {
+                            Predecessor::Segment { id, .. } => assert_eq!(Some(*id), segment_before, "a roll continues the segment before it"),
+                            _ => assert_eq!(segment_before, None, "only a roll follows a hot head"),
+                        }
+                    }
+                    Register::Cold { .. } => assert!(before.is_none() || segment_before.is_some(), "a park seals a hot head"),
+                    Register::End { .. } => panic!("no scenario here ends {db:?}"),
+                }
+            }
+            return cases.applied;
+        }
+        seen = Some((version, cases));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the head never settled on its last CAS: (version, CASes) {seen:?}");
+}
+
+/// The segment each `Hot` CAS of `cases` installs, in order.
+fn installed(cases: &[HeadRecord]) -> Vec<rtdb_logkeeper::log::SegmentId> {
+    cases.iter().filter_map(|case| match &case.head { Register::Hot { segment, .. } => Some(*segment), _ => None }).collect()
 }
 
 /// Writes `rows` to `db` just after a roll, retrying within 10s: one sent while the node reopens the database on the new
@@ -845,11 +898,13 @@ async fn a_segment_drop_without_a_covering_checkpoint_is_refused_and_the_writer_
     let first = log.query(&segment).await.unwrap().commit;
     let short = log.checkpoint(&segment, first, [7; 32], g1.masking_base).expect("the first write ends a batch");
 
-    rolled_past(&node, db, s1).await;
+    let s2 = rolled_past(&node, db, s1).await;
     put_after_roll(&node, db, &[(2, "on S2")]).await;
-    // A loaded run may roll again before this read: any segment above S1 serves.
-    let (Head::Hot { genesis: g2, .. }, _) = node.head_version(db).await.unwrap() else { panic!("the roll keeps it awake") };
-    assert_ne!(g2.id(), s1);
+    // A loaded run may roll S2 too before this point: the test goes on with the segment the writer's last CAS installed.
+    let cases = head_cases(&cell, &node, db).await;
+    assert_eq!(installed(&cases)[..2], [s1, s2], "the roll off S1 installs S2");
+    let Register::Hot { genesis: g2, .. } = &cases.last().unwrap().head else { panic!("the roll keeps it awake") };
+    let g2 = g2.clone();
     let end = g2.predecessor_end();
     assert!(short.through < end, "S1 was written past the short checkpoint");
     // Logkeeper verifies the checkpoint, fetching its root, before it weighs its coverage.
