@@ -109,6 +109,7 @@ rust/crates/multi/src/router.rs	eg-multi-route
 rust/crates/multi/src/serving_resolver.rs	eg-multi-route
 rust/crates/multi/src/session.rs	eg-multi-route
 rust/crates/multi/tests/cell/**	eg-w2-sim
+rust/crates/native-api/**	eg-multi-serve
 rust/crates/node/**	eg-multi-serve
 rust/crates/pg-codec/**	r-w2-replication
 rust/crates/pg-source/**	r-w2-replication

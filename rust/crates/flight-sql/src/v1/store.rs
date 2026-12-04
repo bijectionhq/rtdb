@@ -533,7 +533,7 @@ impl Service {
             if let Some(key_sha256) = &trace_key {
                 let detail = status.metadata().get_bin("rtdb-error-bin")
                     .and_then(|value| value.to_bytes().ok())
-                    .and_then(|bytes| crate::rtdb::v1::Error::decode(bytes).ok());
+                    .and_then(|bytes| rtdb_native_api::v1::Error::decode(bytes).ok());
                 dst_trace::record("store_reply_refused", || serde_json::json!({
                     "key_sha256": key_sha256, "grpc_code": format!("{:?}", status.code()),
                     "code": detail.map(|error| error.code),

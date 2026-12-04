@@ -30,7 +30,8 @@ flowchart TB
 
   subgraph W["Protocols"]
     PG["rtdb-pgwire"]
-    FL["rtdb-flight"]
+    FL["rtdb-flight-sql"]
+    NA["rtdb-native-api"]
     AD["rtdb-adapter"]
     FFI["rtdb-ffi"]
   end
@@ -81,12 +82,12 @@ flowchart TB
     TK["rtdb-testkit"]; SIM["rtdb-simulation"]; CONF["rtdb-conformance"]; E2E["rtdb-e2e"]
   end
 
-  NODE --> PG & FL & AD & SES & CELL
+  NODE --> PG & FL & NA & AD & SES & CELL
   NODE -. plugs in .-> S3 & GCS & AZ & FS & KMSA & KMSF & KAF & PGS & PROM & SRCH & VEC & SPA
   EDGEBIN --> EDGE
   LOG <-. wire protocol .-> KEEPER
 
-  PG & FL & AD & FFI --> SES
+  PG & FL & NA & AD & FFI --> SES
   SES --> CELL & SQL & XTQL & QRY
   NODE --> RESOLVE
 
@@ -216,6 +217,8 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 `flight-sql::Service` (141 methods) and `tx::OpenTransaction` (141) were measured at their protocol and resolution boundaries.
 A protocol service decodes, calls the session and encodes.
 The session and writer own the work behind that boundary.
+`rtdb-native-api` owns the `rtdb.v1` and `rtdb.admin.v1` messages in the protocol band.
+The administration schema imports the native database schema for shared basis and error messages.
 
 `OpenTransaction` in `rtdb-resolve` is the passive aggregate root for resolution of one transaction.
 `TransactionWrites` owns its staged writes, and `TransactionReads` owns the base read and opens each query against the current overlay.

@@ -9,6 +9,7 @@ publish.workspace = true
 multi = ["dep:rtdb-adapter", "dep:rtdb-erasure", "tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
+rtdb-native-api.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true

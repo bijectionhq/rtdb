@@ -1,3 +1,4 @@
+use rtdb_native_api::v1 as proto;
 use std::{sync::Arc, time::Duration};
 
 use arrow_flight::{self as flight, FlightData, sql::Any};
@@ -11,7 +12,6 @@ use rtdb_types::{Timestamp, rtdb_v1::{CLEAR_RANK_INPUT, RANKED_ARTEFACT_READINES
 use tonic::{Response, Status};
 
 use crate::{
-    rtdb::v1 as proto,
     service::{Call, Output, Service, result_stream},
 };
 

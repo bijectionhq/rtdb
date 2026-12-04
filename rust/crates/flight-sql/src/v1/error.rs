@@ -3,7 +3,7 @@ use rtdb_tx::transact::{LATE_DURABILITY, REQUIREMENT_FAILED};
 use rtdb_types::{Anomaly, AnomalyCategory as Native};
 use tonic::{Code, Status, metadata::MetadataValue};
 
-use crate::rtdb::v1::{AnomalyCategory as Category, Error};
+use rtdb_native_api::v1::{AnomalyCategory as Category, Error};
 
 pub fn incorrect(message: &str) -> Status {
     error(

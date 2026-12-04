@@ -11,7 +11,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
 use rtdb_flight_sql::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
-use rtdb_flight_sql::rtdb::admin::v1 as admin;
+use rtdb_native_api::admin::v1 as admin;
 use rtdb_node::SessionIdentity;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;

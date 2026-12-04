@@ -89,7 +89,7 @@ use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;
-use rtdb_flight_sql::rtdb::admin::v1 as admin;
+use rtdb_native_api::admin::v1 as admin;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;

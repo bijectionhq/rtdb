@@ -1,10 +1,10 @@
+use rtdb_native_api::admin::v1 as proto;
 use bytes::Bytes;
 use prost::Message;
 use rtdb_auth::{Principal, WorkloadOperation};
 use tonic::Status;
 
 use crate::{
-    rtdb::admin::v1 as proto,
     service::{Call, Service},
     v1::error,
 };

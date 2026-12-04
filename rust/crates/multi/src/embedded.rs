@@ -11,7 +11,7 @@ use rtdb_cell::peer::{LineageDbId, Verdict, catalog_name};
 use rtdb_directory::{Pool, Registers};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_flight_sql::DeploymentLifecycle;
-use rtdb_flight_sql::rtdb::admin::v1 as admin;
+use rtdb_native_api::admin::v1 as admin;
 use rtdb_server::ServerHandle;
 use rtdb_server::config::NodeConfiguration;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};

@@ -55,17 +55,9 @@ pub use v1::custody::CustodyProviderRoute;
 pub use v1::{STORE_API, STORE_SCOPED_GRANTS_FEATURE};
 
 pub mod rtdb {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/rtdb.v1.rs"));
-    }
     pub mod store {
         pub mod v1 {
             include!(concat!(env!("OUT_DIR"), "/rtdb.store.v1.rs"));
-        }
-    }
-    pub mod admin {
-        pub mod v1 {
-            include!(concat!(env!("OUT_DIR"), "/rtdb.admin.v1.rs"));
         }
     }
 }

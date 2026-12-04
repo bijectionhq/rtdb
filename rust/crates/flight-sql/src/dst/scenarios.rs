@@ -182,8 +182,9 @@ fn shared_scheduler_writer_fenced_at_append_refuses_and_the_successor_commits_ab
 fn an_administrator_runs_a_key_reclamation_pass_on_the_multi_writer() {
     use crate::{
         DeploymentAdminAction, DeploymentAdminAuthority,
-        rtdb::admin::v1::{ReclaimKeysRequest, ReclaimedKeys},
     };
+
+    use rtdb_native_api::admin::v1::{ReclaimKeysRequest, ReclaimedKeys};
 
     #[derive(Debug)]
     struct Administrators;

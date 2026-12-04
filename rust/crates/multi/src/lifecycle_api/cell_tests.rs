@@ -25,7 +25,7 @@ use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
 use crate::lifecycle_api::{self, Acts, Caller, Done, LifecycleApi, LifecycleOptions, LossClaim, RETRY_FOR};
 use prost::Message;
-use rtdb_flight_sql::rtdb::admin::v1 as admin;
+use rtdb_native_api::admin::v1 as admin;
 use rtdb_cell::peer::NodeRef;
 
 fn take_lost_answer(remaining: &AtomicUsize) -> bool {

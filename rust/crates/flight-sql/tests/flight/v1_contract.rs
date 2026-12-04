@@ -99,7 +99,7 @@ async fn store_watch_returns_the_first_touch_and_resumes_across_disjoint_writes(
 use arrow_array::ArrayRef;
 use arrow_flight::{FlightData, Ticket};
 use prost::Name;
-use rtdb_flight_sql::rtdb::v1::{self as v1, at::Selection};
+use rtdb_native_api::v1::{self as v1, at::Selection};
 use rtdb_types::EntityId;
 
 const CHANGE_IMAGE_HEADER: &str = "x-rtdb-changes-images";
@@ -1323,8 +1323,9 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
 #[tokio::test]
 async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database() {
     use rtdb_flight_sql::{
-        DeploymentAdminAction, DeploymentAdminAuthority, rtdb::admin::v1::ReclaimKeysRequest,
+        DeploymentAdminAction, DeploymentAdminAuthority,
     };
+    use rtdb_native_api::admin::v1::ReclaimKeysRequest;
 
     #[derive(Debug)]
     struct Authority { admits: bool }

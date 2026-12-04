@@ -63,3 +63,5 @@ Verification follows the repository's `xtdb-testing` workflow for Gradle runs an
 The historical results recorded in the design are reference results, not a Rust baseline.
 
 The link:bench/budget-benchmark.adoc[matched 512 MiB pgwire probes] use the original differential fixtures and report per-engine allocation, plan, result and timing evidence.
+
+`rtdb-native-api` owns the native database and deployment administration protobuf messages.

@@ -5438,6 +5438,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-log",
  "rtdb-metrics",
+ "rtdb-native-api",
  "rtdb-node",
  "rtdb-observe",
  "rtdb-plan",
@@ -5822,6 +5823,7 @@ dependencies = [
  "rtdb-identity",
  "rtdb-lineage",
  "rtdb-log",
+ "rtdb-native-api",
  "rtdb-node",
  "rtdb-server",
  "rtdb-storage",
@@ -5834,6 +5836,15 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "rtdb-native-api"
+version = "0.1.0"
+dependencies = [
+ "prost",
+ "prost-build",
+ "protoc-bin-vendored",
 ]
 
 [[package]]

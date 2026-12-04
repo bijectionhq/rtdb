@@ -70,6 +70,7 @@ MAP = {
     'rtdb-session': ('serve', 0, 'SQL session state and service ports'),
     'rtdb-node': ('serve', 1, 'database serving, sessions, read selection'),
     'rtdb-pgwire': ('serve', 2, 'pgwire server'),
+    'rtdb-native-api': ('serve', 2, 'native database and administration protocol'),
     'rtdb-flight-sql': ('serve', 2, 'Flight SQL server'),
     'rtdb-server': ('process', 0, 'node process: config, CLI, standalone'),
     'rtdb-multi': ('process', 1, 'Multi processes: agent, control, worker, lifecycle API'),
