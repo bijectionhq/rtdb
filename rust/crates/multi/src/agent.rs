@@ -24,13 +24,14 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, SourceBinding,
-    SourceCursor, SourceFactories, Won, unknown_source_kind,
+    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, ResealRefused,
+    SourceBinding, SourceCursor, SourceFactories, Withdrawn, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
-use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Lsn, Predecessor, Versioned, WriterKey};
+use logkeeper_contract::{DurablePoint, EndCause, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
+use rtdb_log::{DatabaseLog, PoolLog, address, log_error};
 use rtdb_node::{ApplicationPlacement, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::watch::Receiver;
@@ -40,7 +41,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
 use rtdb_cell::decide::{Outcome, loss_undeclared};
-use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked, log_error};
+use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
 use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SourceDeclaration, SourcePoll, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
@@ -155,13 +156,13 @@ pub struct Agent {
     /// The source kinds this node runs for the databases it writes.
     sources: SourceFactories,
     node: Node,
-    /// This node's own pool's head registers.
-    log: Arc<dyn Log>,
+    /// This node's own pool's log.
+    log: PoolLog,
     /// One fresh probe per database, so the node's fresh reads of it share rounds.
     fresh: FreshProbes,
     cell: Arc<CellLifecycle>,
     /// The key a `Hot` head names this node by.
-    writer_key: WriterKey,
+    writer_key: KeyDigest,
     /// The peer address this node advertises on its member record.
     addr: String,
     options: AgentOptions,
@@ -193,7 +194,7 @@ impl Agent {
         let AgentParts { identity, registers, logs, databases, sources, node, addr, standing, options } = parts;
         let node_id = identity.node().to_string();
         let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
-        let writer_key = WriterKey(identity.key().digest());
+        let writer_key: KeyDigest = identity.key().digest();
         let member = MemberNode::new(node_id.clone());
         let jobs = Arc::new(JobDispatcher::new(
             databases.storage().clone(),
@@ -208,12 +209,12 @@ impl Agent {
             me: writer_key,
             timing: options.timing,
         })?;
-        let log = Arc::clone(cell.log());
+        let log = cell.log().clone();
         let dialer = Dialer::new(identity.clone(), TAKEOVER_WITHIN)?;
         let admission = Admission::new(options.admission);
         let agent = Arc::new_cyclic(|me| Self {
             me: me.clone(), node_id, pool, member, registers, dialer, databases, jobs, sources, node,
-            fresh: FreshProbes::new(Arc::clone(&log)), log, cell,
+            fresh: FreshProbes::new(log.clone()), log, cell,
             writer_key, addr, options, standing, holdings: Default::default(), admission,
             draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
         });
@@ -268,7 +269,7 @@ impl Agent {
         Arc::new(Runner {
             registers: self.registers.clone(), pool: self.pool.clone(),
             me: MemberKey { ring: ring_position(self.member_record().rank_id(&self.member)), node: self.member.clone() },
-            log: Arc::clone(&self.log),
+            log: self.log.clone(),
             requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&self.cell), storage }),
             awake: self.options.timing.awake, batch: 64,
         })
@@ -311,7 +312,7 @@ impl Agent {
     /// An adapter handoff's successor seal (`CellLifecycle::seal_handoff`): the old writer of `db_id` replied
     /// `last_writer` and the epoch `handed + 1`, and withdrew; this node seals the head to itself expecting `handed`.
     /// Admitted as a failover. A head that moved since the handoff answers as an activation would.
-    pub async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
+    pub async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
         let db = Db(db_id.0);
@@ -337,7 +338,7 @@ impl Agent {
             (tenancy.version, Arc::clone(&tenancy.serving))
         };
         if !handed_off(&serving) { return Some(Ok(Verdict::Accept { epoch })); }
-        Some(match handed_off_writer(self.log.as_ref(), Db(db_id.0), self.writer_key).await {
+        Some(match handed_off_writer(&self.log, Db(db_id.0), self.writer_key).await {
             Ok(Some(writer)) => Ok(Verdict::Redirect { to: self.node_of(writer).await }),
             Ok(None) => Err(not_held()),
             Err(error) => Err(error),
@@ -363,8 +364,8 @@ impl Agent {
     /// Whether `db`'s head names a writer that no unexpired member of the pool advertises: a failover candidate. The
     /// keepers decide (S1): a writer that is in fact alive refuses the fence, and the wake answers a redirect.
     async fn writer_silent(&self, db: Db) -> Result<bool> {
-        let writer = match self.log.head(DbId(db.0)).await {
-            Ok(Versioned { head: Head::Hot { writer, .. }, .. }) if writer != self.writer_key => writer,
+        let writer = match self.log.database(db.0).head().await {
+            Ok(Versioned { value: Head::Hot { writer, .. }, .. }) if writer != self.writer_key => writer,
             _ => return Ok(false),
         };
         let now = now_ms();
@@ -373,13 +374,13 @@ impl Agent {
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
-    async fn node_of(&self, writer: WriterKey) -> Option<NodeRef> {
+    async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
         let (key, record) = self.registers.member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
         Some(NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
     }
 
     /// The writer key and address of the member whose node id is `node`.
-    async fn member_named(&self, node: &str) -> Option<(WriterKey, String)> {
+    async fn member_named(&self, node: &str) -> Option<(KeyDigest, String)> {
         let (_, record) = self.registers.member_by_node(&self.pool, &MemberNode::new(node)).await.ok()??;
         Some((parse_writer(&record.key_digest)?, record.addr))
     }
@@ -436,14 +437,15 @@ impl Agent {
     /// The successor `parent`'s head names as the one it was lost to: `Some` only for a lost `End` that passes
     /// `checked`. A declaration Logkeeper refused leaves `parent` un-ended, so its successor is named by nothing.
     async fn lost_to(&self, parent: uuid::Uuid) -> Result<Option<uuid::Uuid>> {
-        let head = match self.log.head(DbId(parent)).await {
-            Ok(versioned) => versioned.head,
-            Err(LogError::NotFound) => return Ok(None),
+        let log = self.log.database(parent);
+        let head = match log.head().await {
+            Ok(versioned) => versioned.value,
+            Err(Refusal::NotFound) => return Ok(None),
             Err(error) => return Err(log_error(error)),
         };
-        checked(self.log.as_ref(), DbId(parent), &head)?;
-        Ok(match head {
-            Head::End { successor: Some((_, successor)), lost: true, .. } => Some(successor.0),
+        checked(&log, &head)?;
+        Ok(match &head {
+            Head::End { cause: EndCause::Lost { successor: Some(successor) }, .. } => Some(address::successor(successor).1),
             _ => None,
         })
     }
@@ -459,12 +461,19 @@ impl Agent {
     ///
     /// - A wake opens from the `Cold` head it sealed, with no tail.
     /// - A failover or planned move opens from the newest root object, with the fenced segments above it.
-    async fn open(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Result<Arc<dyn Writer>> {
-        let Some(segment) = won.head.segment() else {
+    ///
+    /// `writer` is the capability the CAS's seal returned (`Sealed::Hot`): the only one that appends to the segment `won`
+    /// names. Any refusal here drops it, which zeroizes its keys; the head stays `Hot{me}` with no writer, which the
+    /// next request self-seals or the `awake` timer fails over.
+    async fn open(&self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head) -> Result<Arc<dyn Writer>> {
+        let Some(segment) = won.value.segment() else {
             return Err(Anomaly::fault("rtdb.multi/open", "A writer opens only on a Hot head"));
         };
+        if segment.id != writer.segment().id {
+            return Err(Anomaly::fault("rtdb.multi/open", "The seal's writer does not write the segment its head names"));
+        }
         // The wake checked the parked head before its CAS (`CellLifecycle::head`); check the value it opens from again.
-        checked(log.as_ref(), DbId(db.0), &previous)?;
+        checked(&log, &previous)?;
         // The woken segment continues the parked end and chain: Logkeeper's seal from `Cold` names it by the head's
         // basis, `Empty` from an empty birth, the checkpoint itself, or the root for a fork, re-root or loss.
         if let Head::Cold { through, chain, .. } = &previous
@@ -479,7 +488,7 @@ impl Agent {
         }
         let won = match previous {
             cold @ Head::Cold { .. } => Won {
-                log, db: DbId(db.0), version: won.version, segment,
+                log, writer, version: won.version,
                 root: ColdImage::of_cold_head(&cold).ok_or_else(|| Anomaly::fault("rtdb.multi/open", "A Cold head names no root"))?,
                 tail: Vec::new(),
             },
@@ -487,7 +496,7 @@ impl Agent {
             // fenced segments above it are the tail.
             Head::Hot { .. } => {
                 let store = self.databases.storage().buffers();
-                Won::failover(log, store.object_store().as_ref(), DbId(db.0), won).await?
+                Won::failover(log, writer, store.object_store().as_ref(), won).await?
             }
             Head::End { .. } => return Err(Anomaly::fault("rtdb.multi/open", "An ended head has no writer to open")),
         };
@@ -500,7 +509,7 @@ impl Agent {
     async fn open_won(&self, db: Db, won: Won) -> Result<Arc<dyn Writer>> {
         let db_id = LineageDbId(db.0);
         let version = won.version;
-        let segment = won.segment.id.0;
+        let segment = won.segment().id.0;
         // A roll, a failover or a move: fenced segments lie below the new one. A pending flush cut of another writer's
         // carries its committed seal, so the new writer covers and drops them as it would its own.
         let rolled = !won.tail.is_empty();
@@ -592,7 +601,7 @@ impl Agent {
 
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
-    async fn hand_over(&self, db: Db, to: WriterKey, addr: &str) -> Result<()> {
+    async fn hand_over(&self, db: Db, to: KeyDigest, addr: &str) -> Result<()> {
         if self.cell.move_writer(db, to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
         let db_id = LineageDbId(db.0);
         match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
@@ -696,7 +705,7 @@ impl NodeActs for Agent {
     async fn hand_off(&self, db_id: LineageDbId, to: Option<String>) -> Result<()> { Agent::hand_off(self, db_id, to).await }
     async fn take_over(&self, db_id: LineageDbId) -> Result<Verdict> { Agent::take_over(self, db_id).await }
 
-    async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: WriterKey) -> Result<Verdict> {
+    async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         Agent::seal_handoff(self, db_id, handed, last_writer).await
     }
 
@@ -753,15 +762,31 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn open_writer(&self, db: Db, log: Arc<dyn Log>, won: Versioned, previous: Head) -> Fut<'_, Arc<dyn Writer>> {
-        Box::pin(async move { self.agent()?.open(db, log, won, previous).await })
+    fn open_writer(
+        &self, db: Db, log: DatabaseLog, won: Versioned<Head>, writer: Box<dyn LogWriter>, previous: Head,
+    ) -> Fut<'_, Arc<dyn Writer>> {
+        Box::pin(async move { self.agent()?.open(db, log, won, writer, previous).await })
     }
 
-    fn reseal_writer(&self, db: Db, log: Arc<dyn Log>) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
+    /// The self-seal of the writer `withdrawn` took out of its database ([`Writer::withdraw`]): its capability seals
+    /// the segment onto fresh members ([`Withdrawn::reseal`]) and a fresh database opens on the `Won` it returns. When
+    /// Logkeeper refused before it sent any fence, the capability comes back and the old segment is still writable:
+    /// the writer reopens on it and the next tick reseals again. Otherwise the reseal's refusal stands, the capability is
+    /// gone, and the head stays `Hot{me}` with no writer here, which the next request or the `awake` timer seals onward.
+    fn reseal_writer(&self, db: Db, withdrawn: Withdrawn) -> Fut<'_, (HeadVersion, Arc<dyn Writer>)> {
         Box::pin(async move {
             let agent = self.agent()?;
             let buffers = agent.databases.storage().buffers();
-            let won = Won::reseal(log, buffers.object_store().as_ref(), DbId(db.0)).await?;
+            let store = buffers.object_store();
+            let won = match withdrawn.reseal(store.as_ref()).await {
+                Ok(won) => won,
+                Err(ResealRefused { anomaly, withdrawn: Some(kept) }) => {
+                    tracing::warn!(%db, code = %anomaly.code, "A self-seal was refused before any fence; the writer reopens on its segment");
+                    let head = kept.log.head().await.map_err(log_error)?;
+                    Won::failover(kept.log, kept.writer, store.as_ref(), head).await?
+                }
+                Err(ResealRefused { anomaly, withdrawn: None }) => return Err(anomaly),
+            };
             let version = won.version;
             Ok((version, agent.open_won(db, won).await?))
         })
@@ -782,12 +807,12 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn cold_restore(&self, db: Db, log: Arc<dyn Log>, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
+    fn cold_restore(&self, db: Db, log: DatabaseLog, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             // The scratch opening has no fold to count restores in: a restore that sealed a new head is new.
-            let before = log.head(DbId(db.0)).await.ok().map(|head| head.version);
-            let (after, _) = database.restore_cold(log.as_ref(), DbId(db.0), Timestamp(as_of_micros)).await?;
+            let before = log.head().await.ok().map(|head| head.version);
+            let (after, _) = database.restore_cold(&log, Timestamp(as_of_micros)).await?;
             let restored = before != Some(after.version);
             restore_mark(&database, if restored { 0 } else { usize::MAX }, as_of_micros).await
         })
@@ -822,13 +847,13 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn loss_successor_root(&self, lost: Db, durable: rtdb_logkeeper::log::DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
+    fn loss_successor_root(&self, lost: Db, durable: DurablePoint, successor: Db) -> Fut<'_, ForkPoint> {
         Box::pin(async move {
             let (cold, basis) = match &durable {
-                rtdb_logkeeper::log::DurablePoint::Checkpoint(checkpoint) => {
+                DurablePoint::Checkpoint(checkpoint) => {
                     self.agent()?.databases.reader_database(LineageDbId(lost.0)).await?.fork_lost(checkpoint, successor.0).await?
                 }
-                rtdb_logkeeper::log::DurablePoint::Fork { .. } | rtdb_logkeeper::log::DurablePoint::Empty => {
+                DurablePoint::Fork { .. } | DurablePoint::Empty => {
                     let agent = self.agent()?;
                     let buffers = agent.databases.storage().buffers();
                     let store = buffers.object_store();
@@ -929,6 +954,13 @@ impl Writer for NodeWriter {
     /// Storage's adapter handoff fenced and withdrew this writer (`MultiDatabase::handed_off`).
     fn withdrawn(&self) -> bool { handed_off(&self.serving) }
 
+    /// Takes the capability to write the segment out of the database for its self-seal, once every append and
+    /// checkpoint in flight returned (`MultiDatabase::withdraw`): the database writes nothing more. `None` when it
+    /// holds none, as after an adapter handoff or an earlier withdrawal.
+    fn withdraw(&self) -> Fut<'_, Option<Withdrawn>> {
+        Box::pin(async move { Ok(self.serving.database().lock().await.withdraw().await) })
+    }
+
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
             let parked = self.serving.database().lock().await.park_cold().await?;
@@ -938,7 +970,7 @@ impl Writer for NodeWriter {
         })
     }
 
-    fn seal_parked(&self) -> Fut<'_, Versioned> {
+    fn seal_parked(&self) -> Fut<'_, Versioned<Head>> {
         Box::pin(async move {
             let parked = self.parked.lock().take().ok_or_else(|| Anomaly::fault("rtdb.multi/park", "seal_parked before park_cold"))?;
             // The lifecycle retires this writer after the park decision.
@@ -1060,10 +1092,11 @@ fn handed_off(serving: &MultiServing) -> bool {
 
 /// The writer a request for a handed-off database goes to: the one `db`'s checked head names, if not `me`. `None`
 /// while the head still names `me` (the successor has not sealed yet).
-pub(crate) async fn handed_off_writer(log: &dyn Log, db: Db, me: WriterKey) -> Result<Option<WriterKey>> {
-    let current = log.head(DbId(db.0)).await.map_err(log_error)?;
-    checked(log, DbId(db.0), &current.head)?;
-    Ok(match current.head {
+pub(crate) async fn handed_off_writer(log: &PoolLog, db: Db, me: KeyDigest) -> Result<Option<KeyDigest>> {
+    let log = log.database(db.0);
+    let current = log.head().await.map_err(log_error)?;
+    checked(&log, &current.value)?;
+    Ok(match current.value {
         Head::Hot { writer, .. } if writer != me => Some(writer),
         _ => None,
     })
@@ -1076,11 +1109,13 @@ pub(crate) fn not_held() -> Anomaly {
 #[cfg(test)]
 mod handoff_tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use bytes::Bytes;
+    use logkeeper_contract::{CellId, Heads, KeyDigest, Maintenance, Next, NoRoots, NodeId, PoolId, Scope};
+    use logkeeper_testkit::MemoryLog;
     use rtdb_directory::Db;
-    use rtdb_logkeeper::log::memory::MemoryLog;
-    use rtdb_logkeeper::log::{DbId, Log, Next, WriterKey};
+    use rtdb_log::PoolLog;
 
     use super::handed_off_writer;
 
@@ -1088,18 +1123,27 @@ mod handoff_tests {
     /// has not sealed), it answers not-held, and once the successor's seal moved the head, a redirect to it.
     #[tokio::test]
     async fn a_handed_off_database_sends_requests_to_the_head_not_to_the_old_writer() {
-        let (old_key, new_key) = (WriterKey([1; 32]), WriterKey([2; 32]));
-        let shared = MemoryLog::default();
-        let old: Arc<dyn Log> = Arc::new(shared.as_writer(old_key));
-        let successor: Arc<dyn Log> = Arc::new(shared.as_writer(new_key));
+        let (old_key, new_key): (KeyDigest, KeyDigest) = ([1; 32], [2; 32]);
+        let world = MemoryLog::world(Duration::from_millis(100));
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let verifier = world.lock().unwrap().identities();
+        let node = |key: KeyDigest| {
+            let handle = MemoryLog::handle(&world, key, NodeId(u128::from(key[0])), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
+            PoolLog::new(Arc::new(handle), verifier.clone(), None, scope.clone())
+        };
+        let (old, successor) = (node(old_key), node(new_key));
         let db = Db(uuid::Uuid::new_v4());
-        let created = old.create(DbId(db.0), Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.seal(DbId(db.0), created.version, Next::Hot { writer: old_key, checkpoint: None }).await.expect("wake");
+        let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
+        let created = old.heads.create(&old_db.db, Bytes::from_static(b"empty")).await.expect("create");
+        let woken = old.heads.seal(&old_db.db, created.version, Next::Hot { checkpoint: None }).await.expect("wake");
+        let segment = woken.head().value.segment().expect("hot");
+        // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
+        let (woken, _old_writer) = woken.into_parts();
         // The handoff fenced the old writer's segment and withdrew it; the successor's seal has not landed.
-        old.fence(&woken.head.segment().expect("hot")).await.expect("fence");
-        assert_eq!(handed_off_writer(old.as_ref(), db, old_key).await.expect("head"), None, "not held: retry");
+        old.maintenance.fence(&segment).await.expect("fence");
+        assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
         // The successor seals over the handed-off version.
-        successor.seal(DbId(db.0), woken.version, Next::Hot { writer: new_key, checkpoint: None }).await.expect("seal");
-        assert_eq!(handed_off_writer(old.as_ref(), db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
+        successor.heads.seal(&successor_db.db, woken.version, Next::Hot { checkpoint: None }).await.expect("seal");
+        assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
     }
 }

@@ -5783,6 +5783,7 @@ dependencies = [
  "aws-config",
  "bytes",
  "logkeeper-contract",
+ "logkeeper-testkit",
  "parking_lot",
  "prost",
  "rtdb-adapter",

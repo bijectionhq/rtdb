@@ -47,20 +47,19 @@ impl Agent {
     /// catches the rest. Then each written database whose pending witness has waited β beacons. A beacon's error is
     /// logged and never fails the tick: a `Fenced` one leaves `needs_reseal` set, and the next tick reseals.
     ///
-    /// An append the log refused `Expired` (`Log::roll_wanted`) wakes the tick at once, and it then runs at its fastest
-    /// for [`URGENT_TICKS`] rounds: a writer busy under its lock reads as not needing a reseal, so one round may miss it.
+    /// An append Logkeeper refused `Expired`, or whose outcome it could not settle (`Unknown(Append)`, a post-send
+    /// `Fenced` among them), leaves the writer's capability needing a reseal (`SeatWriter::needs_reseal`): the call's
+    /// [`super::InUse`] reseals at once, and the reseal's recovered end decides what landed; a writer busy under its lock
+    /// then, which reads as not needing a reseal, is caught by the next tick.
     pub(crate) async fn run_reseal(self: Arc<Self>, cancellation: CancellationToken) {
         let beta = self.options.witness_beacon_every;
         let interval = writer_tick(self.options.reseal_every, beta);
-        let mut urgent: u32 = 0;
         loop {
-            let next = if urgent > 0 { MIN_TICK } else { interval };
-            urgent = tokio::select! {
+            tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(next) => urgent.saturating_sub(1),
-                _ = self.cell.log().roll_wanted() => URGENT_TICKS,
-            };
+                _ = tokio::time::sleep(interval) => {}
+            }
             for db in self.cell.storm_order() {
                 if self.cell.writer(db).is_some_and(|writer| writer.needs_reseal()) {
                     self.reseal(db).await;
@@ -102,9 +101,6 @@ impl Agent {
 fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_every.min(beta).max(MIN_TICK) }
 
 const MIN_TICK: Duration = Duration::from_millis(100);
-
-/// The fastest rounds the writer tick runs after an `Expired` append: a second's worth.
-const URGENT_TICKS: u32 = 10;
 
 #[cfg(test)]
 mod tests {

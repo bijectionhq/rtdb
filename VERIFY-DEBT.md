@@ -34,6 +34,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `multi: the agent writes through the capability its seal returned` (API-v1): run `cargo check --locked -p rtdb-multi --tests`, `cargo test --locked -p rtdb-multi a_handed_off_database_sends_requests_to_the_head_not_to_the_old_writer`, `cargo test --locked -p rtdb-multi the_writer_tick_runs_at_least_every_beta`; not compiled.
 - `edge, multi: a writer is named by KeyDigest` (API-v1): run `cargo check --locked -p rtdb-edge -p rtdb-multi --tests`, `cargo test --locked -p rtdb-multi handoff`; not compiled.
 - `refactor(db): expose LogCell through test support` (codex-testsupport): built: no. Run `cargo check --locked -p rtdb-db`, `cargo check --locked -p rtdb-db --features test-util --tests` and `cargo check --locked -p rtdb-node --features testing --tests`, then `cargo test --locked -p rtdb-db --test differential`, `cargo test --locked -p rtdb-db --lib multi::tests::adapter` and `cargo test --locked -p rtdb-node --features testing --test history`.
 - `tidy(cell): split create, fork and restore acts` (codex-cell): not built; run `cargo check --locked -p rtdb-cell -p rtdb-edge -p rtdb-multi -p rtdb-e2e --all-targets`, `cargo test --locked -p rtdb-cell --lib testing::tests::a_fork`, and `cargo test --locked -p rtdb-e2e --test scenarios` with `a_created_database` and `a_restore_in_place_returns` separately.
