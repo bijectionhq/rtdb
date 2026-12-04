@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-operators): own execution-time join filters` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-operators --lib pushdown` and `cargo test --locked -p rtdb-query --test join_keys`.
+
 - `refactor(query-aggregate): own funded ordering` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-aggregate --lib sort` and `cargo test --locked -p rtdb-query --lib object_sort_tests`.
 - `refactor(format): own persisted and in-memory tries` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-format trie; cargo test --locked -p rtdb-fold --lib inventory.
 

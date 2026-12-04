@@ -5,9 +5,9 @@ use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_columnar::EntityIdRef;
 use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
-use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::Execution, crate::invalid, rtdb_query_aggregate::keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
+use {rtdb_query_columnar::{Column, ColumnBatch}, crate::invalid, rtdb_query_aggregate::keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
 use rtdb_query_columnar::nonnull;
-use rtdb_query_columnar::ScalarKey;
+use rtdb_query_columnar::{BatchWork, ScalarKey};
 
 struct IidEntries {
     values: BTreeSet<Iid>,
@@ -185,19 +185,19 @@ struct ColumnFilter<Entries = ExactIids> {
     _reservation: Arc<MemoryReservation>,
 }
 
-pub(crate) struct Pushdowns {
+pub struct Pushdowns {
     columns: Vec<(ColumnId, Arc<ColumnFilter>)>,
     _reservation: Arc<MemoryReservation>,
 }
 
-pub(crate) struct JoinIidEvidence {
+pub struct JoinIidEvidence {
     pub build_distinct: u64,
     pub complete: bool,
     pub admitted: u64,
 }
 
 /// Borrows a task's candidate set for probes in nondecreasing IID order.
-pub(crate) struct SortedIidProbe<'a>(&'a [Iid]);
+pub struct SortedIidProbe<'a>(&'a [Iid]);
 
 impl SortedIidProbe<'_> {
     pub fn matches(&mut self, iid: Iid) -> bool {
@@ -363,24 +363,33 @@ impl Key {
         }
     }
 }
-pub(crate) struct PushdownBuilder { keys: Vec<Key>, _reservation: Arc<MemoryReservation> }
+pub trait JoinProbe: BatchWork {
+    fn default_database(&self) -> &str;
+    fn table_rows(&self, table: &rtdb_plan::QualifiedTable) -> Option<u64>;
+    fn table_iids(&self, table: &rtdb_plan::QualifiedTable) -> Option<TableIids>;
+    fn stats_seed(&self, database: &str) -> Option<StatsSeed>;
+}
+
+pub struct PushdownBuilder { keys: Vec<Key>, _reservation: Arc<MemoryReservation> }
 impl PushdownBuilder {
-    pub fn new(condition: Option<&Expr>, build: &Schema, probe: &Schema, probe_relation: &Relation, rows: i64, blooms: bool, execution: &Execution) -> Result<Self> {
+    pub fn new(condition: Option<&Expr>, build: &Schema, probe: &Schema, probe_relation: &Relation, rows: i64, blooms: bool, context: &dyn JoinProbe) -> Result<Self> {
         let count = condition.map_or(0, key_bound);
         let bound = map_bound(count)?.checked_add(condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0)).ok_or_else(size_error)?;
-        let reservation = execution.context.memory.reserve(bound)?;
+        let reservation = context.memory().reserve(bound)?;
         let mut keys = Vec::new();
         let bitmap_bound = usize::try_from(rows).ok().and_then(|rows| rows.checked_mul(160)).and_then(|bytes| bytes.checked_add(16_384)).unwrap_or(1 << 20).min(1 << 20);
         if let Some(condition) = condition {
-            let iid_limit = iid_candidate_limit(probe_rows(probe_relation, &execution.context.catalog));
-            let probe_iids = probe_scan(probe_relation).and_then(|scan| {
-                execution.context.catalog.database(&scan.table.name.database).ok()?.iids(&scan.table.name.table).ok()
-            });
+            let scan = probe_scan(probe_relation);
+            let iid_limit = iid_candidate_limit(scan.and_then(|scan| context.table_rows(&scan.table.name)));
+            let probe_iids = scan.and_then(|scan| context.table_iids(&scan.table.name));
             let probe = ProbeSide { schema: probe, iids: probe_iids.as_ref() };
             // Without the probe's database to seed them, the keys go unfiltered by blooms rather than hashed under
             // a seed no page of it was written under.
-            let blooms = blooms.then(|| probe_stats_seed(probe_relation, execution)).flatten();
-            collect_keys(condition, build, &probe, bitmap_bound, blooms, rows, iid_limit, execution, &mut keys)?;
+            let blooms = blooms.then(|| {
+                let database = scan.map_or(context.default_database(), |scan| scan.table.name.database.as_str());
+                context.stats_seed(database)
+            }).flatten();
+            collect_keys(condition, build, &probe, bitmap_bound, blooms, rows, iid_limit, context, &mut keys)?;
         }
         Ok(Self { keys, _reservation: reservation })
     }
@@ -453,13 +462,6 @@ impl PushdownBuilder {
     }
 }
 
-/// The stats seed of the database whose scan the probe side passes on, or else of the session's default database.
-fn probe_stats_seed(relation: &Relation, execution: &Execution) -> Option<StatsSeed> {
-    let catalog = &execution.context.catalog;
-    let database = probe_scan(relation).map_or(catalog.default_database.as_str(), |scan| scan.table.name.database.as_str());
-    catalog.database(database).ok()?.stats_seed().ok()
-}
-
 fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rtdb_expr::EvaluationScope) -> Result<Option<(i32, i32)>> {
     let Some(Some((array, field, logical, offset))) = column.arrow_cell(row) else { return Ok(None); };
     if !field.data_type().is_decimal() || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
@@ -484,10 +486,6 @@ fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rt
     Ok(Some(key.bloom_hashes(seed)))
 }
 
-fn probe_rows(relation: &Relation, catalog: &crate::CatalogSnapshot) -> Option<u64> {
-    crate::join_statistics::table_rows(catalog, &probe_scan(relation)?.table.name)
-}
-
 /// The one scan whose rows the probe side passes on unmerged, if it is one.
 fn probe_scan(mut relation: &Relation) -> Option<&rtdb_plan::Scan> {
     loop {
@@ -508,9 +506,9 @@ fn iid_candidate_limit(probe_rows: Option<u64>) -> usize {
 }
 
 fn key_bound(expr: &Expr) -> usize { match expr { Expr::Binary { op: BinaryOp::And, left, right } => key_bound(left).saturating_add(key_bound(right)), _ => 1 } }
-fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound: usize, blooms: Option<StatsSeed>, rows: i64, iid_limit: usize, execution: &Execution, keys: &mut Vec<Key>) -> Result<()> {
+fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound: usize, blooms: Option<StatsSeed>, rows: i64, iid_limit: usize, context: &dyn JoinProbe, keys: &mut Vec<Key>) -> Result<()> {
     match expr {
-        Expr::Binary { op: BinaryOp::And, left, right } => { collect_keys(left, build, probe, bitmap_bound, blooms, rows, iid_limit, execution, keys)?; collect_keys(right, build, probe, bitmap_bound, blooms, rows, iid_limit, execution, keys)?; }
+        Expr::Binary { op: BinaryOp::And, left, right } => { collect_keys(left, build, probe, bitmap_bound, blooms, rows, iid_limit, context, keys)?; collect_keys(right, build, probe, bitmap_bound, blooms, rows, iid_limit, context, keys)?; }
         Expr::Binary { op: BinaryOp::Eq, left, right } => {
             for (expression, candidate) in [(left.as_ref(), right.as_ref()), (right.as_ref(), left.as_ref())] {
                 let Expr::Column { id, .. } = candidate else { continue; };
@@ -521,7 +519,7 @@ fn collect_keys(expr: &Expr, build: &Schema, probe: &ProbeSide<'_>, bitmap_bound
                 if columns.is_empty() || columns.iter().any(|id| !build.fields().iter().any(|field| field.id == *id)) { continue; }
                 let dense = blooms.is_some() && rows > DENSE_ROWS;
                 let pending = if blooms.is_none() { 0 } else if dense { DENSE_WORDS * std::mem::size_of::<u64>() } else { PENDING_POSITIONS * std::mem::size_of::<u32>() };
-                let reservation = execution.context.memory.reserve(if blooms.is_some() { bitmap_bound.saturating_add(pending) } else { 256 })?;
+                let reservation = context.memory().reserve(if blooms.is_some() { bitmap_bound.saturating_add(pending) } else { 256 })?;
                 keys.push(Key { expression: expression.clone(), probe: *id, filter: ColumnFilter { bloom: blooms.map(|seed| SeededBloom { seed, filter: BloomFilter::default() }), iids, _reservation: reservation },
                     pending: if dense { Pending::Dense(vec![0; DENSE_WORDS]) } else { Pending::Sorted(Vec::with_capacity(if blooms.is_some() { PENDING_POSITIONS } else { 0 })) },
                     recorded: RecordedIntegers::default() });

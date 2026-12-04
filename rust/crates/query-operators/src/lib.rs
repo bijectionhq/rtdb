@@ -16,3 +16,4 @@ pub mod expression_execution;
 pub mod expressions;
 mod cosine;
 pub mod trace;
+pub mod pushdown;

@@ -15,7 +15,7 @@ use crate::join_key::JoinLayout;
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use rtdb_query_aggregate::keys::{HashIndex, combine_cell_hash};
 use crate::operators::{BatchOutput, build_batch_input};
-use crate::pushdown::{PushdownBuilder, Pushdowns};
+use rtdb_query_operators::pushdown::{PushdownBuilder, Pushdowns};
 use rtdb_query_operators::EmittedRelation;
 use rtdb_query_columnar::{ScalarColumn, ScalarKey};
 use rtdb_query_aggregate::keys::theta::{ThetaTests, zoned_microsecond_arrow};
@@ -420,7 +420,7 @@ impl Spec {
         let mut table = self.table(batches, rows, inventory)?;
         let blooms = matches!(self.kind, JoinKind::Inner | JoinKind::Semi) || self.tracks_build() && self.kind != JoinKind::Full;
         let mut filters = PushdownBuilder::new(layout.condition.as_ref(), &layout.left.schema, &layout.right.original,
-            probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, blooms, &self.execution)?;
+            probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, blooms, self.execution.context.as_ref())?;
         if blooms {
             for batch in &table.batches {
                 for row in 0..batch.len {

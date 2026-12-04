@@ -22,7 +22,6 @@ mod column_table_tests;
 mod list_tests;
 mod join;
 mod join_key;
-mod pushdown;
 mod sort;
 mod window;
 mod scan;

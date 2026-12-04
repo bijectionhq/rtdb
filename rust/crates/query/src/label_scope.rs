@@ -43,7 +43,7 @@ impl LabelFilter {
 /// Opens `scan` over a governed table, its label column read alongside the scan's own and dropped once the filter has used it.
 pub(crate) async fn open(
     scan: &Scan, column: &str, filter: Arc<LabelFilter>, execution: Execution,
-    pushdowns: Option<Arc<crate::pushdown::Pushdowns>>,
+    pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>,
 ) -> Result<BoxBatchCursor> {
     if scan.top_k.is_some() {
         return Err(Anomaly::unsupported("rtdb/label-scope-ranked", "A ranked scan of a label-governed table is not supported"));

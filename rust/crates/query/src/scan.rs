@@ -419,7 +419,7 @@ pub(crate) struct PartitionRead {
     pub scan: Scan,
     pub execution: Execution,
     pub bounds: TemporalBounds,
-    pub pushdowns: Option<Arc<crate::pushdown::Pushdowns>>,
+    pub pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>,
     pub canonical_entity_iids: bool,
     /// The inclusive IID range the scan is confined to, by its fragment's prefix and its `_id` range predicates; every IID, otherwise.
     pub confined: Option<(Iid, Iid)>,
@@ -555,11 +555,11 @@ pub(crate) struct ScanCursor {
     /// The files the scanned partitions read under a fork's cap, whose accelerators stand aside until they are rewritten.
     restoring_indexes: u64,
     memory: Arc<MemoryBudget>,
-    join_iid_evidence: Option<crate::pushdown::JoinIidEvidence>,
+    join_iid_evidence: Option<rtdb_query_operators::pushdown::JoinIidEvidence>,
     _reservation: Arc<MemoryReservation>,
 }
 impl ScanCursor {
-    pub async fn new(scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>) -> Result<Self> {
+    pub async fn new(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>) -> Result<Self> {
         let context = Arc::clone(&execution.context);
         let database = context.catalog.database(&scan.table.name.database)?;
         let restricted_iids = context.catalog.ranked_candidates(&scan.table.name);
@@ -570,12 +570,12 @@ impl ScanCursor {
             true, &SearchQueries::default(), restricted_iids).await
     }
     /// A scan of the given partitions of its database, which share `storage`.
-    async fn over(scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>,
+    async fn over(scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>,
         database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool) -> Result<Self> {
         Self::over_with_queries(scan, execution, pushdowns, database_partitions, storage, accelerate, &SearchQueries::default(), None).await
     }
 
-    async fn over_with_queries(mut scan: Scan, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
+    async fn over_with_queries(mut scan: Scan, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, database_partitions: &[Snapshot], storage: &Arc<BufferPool>, accelerate: bool, search_queries: &SearchQueries, restricted_iids: Option<&CandidateIids>) -> Result<Self> {
         if !execution.context.catalog.permits_table(&scan.table.name) {
             return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
         }
@@ -1220,7 +1220,7 @@ struct ScanVerifier<'a> {
     scan: &'a Scan,
     execution: &'a Execution,
     constants: &'a ExecutionConstants<'a>,
-    pushdowns: Option<Arc<crate::pushdown::Pushdowns>>,
+    pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>,
     partition: &'a Snapshot,
     storage: &'a Arc<BufferPool>,
     canonical_entity_iids: bool,

@@ -23,13 +23,13 @@ impl BatchOutput {
 }
 
 pub(crate) fn build_batch_input(
-    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, output: BatchOutput,
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
     build_batch_input_with_state(runtime, execution, pushdowns, output, false, false, None)
 }
 
 fn build_batch_input_with_state(
-    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, output: BatchOutput,
     reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
     let mut build = Box::pin(async move {
@@ -63,7 +63,7 @@ fn build_batch_input_with_state(
 }
 
 async fn build_batches_at(
-    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
+    runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<rtdb_query_operators::pushdown::Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
     use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, rtdb_query_columnar::single_batch, rtdb_query_aggregate::sort::BatchSort};
