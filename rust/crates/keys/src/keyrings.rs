@@ -447,17 +447,18 @@ pub struct AssignedKeyring {
 impl AssignedKeyring {
     /// The keyring, unless its lease has ended on the lease clock.
     pub(crate) fn leased(&self) -> Option<Arc<Keyring>> {
-        self.holds().then(|| Arc::clone(&self.keyring))
+        self.has_live_lease().then(|| Arc::clone(&self.keyring))
     }
 
-    fn holds(&self) -> bool {
+    /// Whether this assignment's keyring lease still permits sealing.
+    pub fn has_live_lease(&self) -> bool {
         self.clock.now() < self.until
     }
 }
 
 impl super::unit::SealingKeyring for AssignedKeyring {
     fn current(&self) -> Option<&Keyring> {
-        self.holds().then_some(&*self.keyring)
+        self.has_live_lease().then_some(&*self.keyring)
     }
 }
 

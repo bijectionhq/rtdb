@@ -84,7 +84,7 @@ impl Sealer<'_> {
                 let length = plaintext.metadata().map_err(io)?.len();
                 let layout = page_layout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
                 plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
-                if assigned.leased().is_none() { return Ok(Err(assigned)) }
+                if !assigned.has_live_lease() { return Ok(Err(assigned)) }
                 let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
                 let Ok((sha256, _)) = unit::seal_stream(&assigned, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?
                 else { return Ok(Err(assigned)) };
