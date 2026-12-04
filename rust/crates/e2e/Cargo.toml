@@ -7,10 +7,7 @@ license.workspace = true
 publish = false
 description = "RTDB Multi on Logkeeper, end to end in one process"
 
-[features]
-test-util = ["rtdb-identity/test-util"]
-
-[dependencies]
+[dev-dependencies]
 bytes.workspace = true
 chrono.workspace = true
 keyhome = { workspace = true, features = ["logkeeper"] }
@@ -19,15 +16,14 @@ rtdb-columnar.workspace = true
 rtdb-crypt.workspace = true
 rtdb-db.workspace = true
 rtdb-directory.workspace = true
-rtdb-identity.workspace = true
+rtdb-identity = { workspace = true, features = ["test-util"] }
 rtdb-index.workspace = true
 rtdb-search.workspace = true
 logkeeper-contract.workspace = true
 rtdb-log.workspace = true
 rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
 # Logkeeper's client (`Log`, `KeeperSet`, `PortError`), its segment wire (the raw keeper reads and foreign-pool
-# requests the harness makes) and its in-process keepers and reference log: the harness is itself a test crate, so the
-# testkit is a normal dependency here.
+# requests the harness makes) and its in-process keepers and reference log: the harness uses these through dev-dependencies.
 logkeeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
@@ -43,8 +39,6 @@ tokio-postgres = "0.7"
 tokio-util.workspace = true
 uuid.workspace = true
 
-[dev-dependencies]
-rtdb-e2e = { path = ".", features = ["test-util"] }
 rtdb-maintenance.workspace = true
 
 [lints]

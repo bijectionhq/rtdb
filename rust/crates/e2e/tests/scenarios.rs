@@ -9,7 +9,9 @@ use std::time::Duration;
 use rtdb_directory::Db;
 use rtdb_directory::registers::due::{DueKind, DueMarker};
 use rtdb_directory::registers::named::SurvivingCut;
-use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
+mod support;
+
+use support::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::{
     EndCause, Head, Head as Register, HeadRecord, HeadVersion, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,
     WriteError,
@@ -715,7 +717,7 @@ async fn a_dropped_segments_key_leaves_its_keeper_bytes_unreadable() {
 fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.len()).any(|window| window == needle) }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// M4 plan: scenarios not yet written. Each body is `todo!()` until the hooks in `rtdb_e2e`'s M4 plan exist.
+// M4 plan: scenarios not yet written. Each body is `todo!()` until the hooks in the end-to-end harness's M4 plan exist.
 // ---------------------------------------------------------------------------------------------------------------------
 
 // Pool move.
@@ -996,7 +998,7 @@ async fn a_park_and_a_wake_on_the_same_node_end_a_sessions_placement() {
 }
 
 /// Refuses unless `session`'s next read is refused because the node no longer holds the placement it opened on.
-async fn placement_ended(session: &rtdb_e2e::Session, after: &str) {
+async fn placement_ended(session: &support::Session, after: &str) {
     let refused = session.docs(None).await.expect_err(after);
     assert!(refused.message.as_deref().is_some_and(|message| message.contains("no longer holds")), "{after}: {refused:?}");
 }
@@ -1644,9 +1646,9 @@ async fn a_writer_key_under_another_pools_certificate_is_refused_not_in_scope() 
     let subject = rtdb_identity::Subject { node: foreign.node, scope: foreign.scope.clone() };
     assert!(!subject.uris().iter().any(|uri| uri.starts_with("urn:logkeeper:role:")), "a certificate carries no role SAN");
     // The cell's issuance function, not the fake CA the harness signs with, decides which names a node may take.
-    let issuance = rtdb_identity::issuance::Issuance::new("111122223333", rtdb_e2e::CELL);
+    let issuance = rtdb_identity::issuance::Issuance::new("111122223333", support::CELL);
     for reserved in [rtdb_identity::KEEPERS_POOL, rtdb_identity::CONTROL_POOL] {
-        let role = format!("arn:aws:sts::111122223333:assumed-role/rtdb.{}.{reserved}.node/task", rtdb_e2e::CELL);
+        let role = format!("arn:aws:sts::111122223333:assumed-role/rtdb.{}.{reserved}.node/task", support::CELL);
         assert!(issuance.subject(&role).is_err(), "no node certificate names the pool {reserved}");
     }
 

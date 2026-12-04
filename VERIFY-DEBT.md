@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(e2e): compile the process fixture with its scenarios` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-e2e --test scenarios` and `cargo test --locked -p rtdb-e2e --test scenarios`.
+
 - `test(index): move the bare snapshot fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit -p rtdb-query -p rtdb-resolve -p rtdb-node -p rtdb-flight-sql -p rtdb-search -p rtdb-sql --tests`, `cargo test --locked -p rtdb-query --test scan`, and `cargo test --locked -p rtdb-resolve --test returning`.
 
 - `test(maintenance): keep the rewrite fixture in unit tests` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-maintenance --tests` and `cargo test --locked -p rtdb-maintenance --lib jobs::integration_tests`.
