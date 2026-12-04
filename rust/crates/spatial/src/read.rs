@@ -572,9 +572,10 @@ async fn read_page(
 }
 
 pub async fn open_probe(
-    context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation,
-    region: &PreparedRegion, request: Request<'_>, columns: &[&str], probe: crate::Probe<'_>,
+    context: Arc<QueryContext>, owner: &str, prepared: PreparedPath<'_>, request: Request<'_>,
+    columns: &[&str], probe: crate::Probe<'_>,
 ) -> Result<(Page, Option<PreparedProbe>)> {
+    let PreparedPath { relation, path, region } = prepared;
     let mut retained = if matches!(request.page, PageOrder::Identity { after: None }) {
         MatchBuilder::new(&context.memory, Retention::Probe).ok()
     } else {
