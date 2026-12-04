@@ -307,6 +307,8 @@ struct Cutter<'a> {
     files: &'a [TrieFile],
     skipped: &'a [rtdb_format::keys::TrieKey],
     segments: Vec<&'a Arc<rtdb_index::LiveTable>>,
+    /// The read's erases of the table: a document's versions they erase are no version of it.
+    erased: Option<&'a rtdb_index::ErasedIids>,
     bounds: TemporalBounds,
     memory: &'a Arc<MemoryBudget>,
     cancellation: &'a CancellationToken,
@@ -314,8 +316,9 @@ struct Cutter<'a> {
 
 impl<'a> Cutter<'a> {
     fn new(files: &'a [TrieFile], skipped: &'a [rtdb_format::keys::TrieKey], request: &'a ScanRequest<'_>) -> Self {
-        Self { files, skipped, segments: request.snapshot.iter_segments(&request.scan.table.name.table).collect(),
-            bounds: request.bounds, memory: request.memory, cancellation: request.cancellation }
+        let table = &request.scan.table.name.table;
+        Self { files, skipped, segments: request.snapshot.iter_segments(table).collect(),
+            erased: request.snapshot.lineage_erasures().table(table), bounds: request.bounds, memory: request.memory, cancellation: request.cancellation }
     }
 
     fn judge(&self, own: usize, doc: crate::DocMatch) -> Result<Judged> {
@@ -325,7 +328,8 @@ impl<'a> Cutter<'a> {
     fn judge_key(&self, own: usize, doc: crate::DocMatch, key: Option<&[u8]>) -> Result<Judged> {
         if key.is_some() && !self.segments.is_empty() { return Err(uncovered_owned_search()); }
         let own = &self.files[own];
-        let mut rectangles = RectangleScratch::new(self.memory, own.file.rectangles(doc.doc))?;
+        let erased = |rectangle: &[i64; 4]| self.erased.is_some_and(|erased| erased.erases(Iid(doc.iid), Timestamp(rectangle[2])));
+        let mut rectangles = RectangleScratch::new(self.memory, own.file.rectangles(doc.doc).filter(|rectangle| !erased(rectangle)))?;
         let mut tied = false;
         for other in self.files {
             if other.identity == own.identity || !covers(other.trie.part(), &doc.iid) { continue; }
@@ -710,23 +714,35 @@ async fn covered_owned_corpus(
         files.push(TrieFile { trie: trie.key.clone(), data, identity: recorded.key.as_str().to_owned(), file, member: recorded.member });
     }
 
-    let cutter = Cutter { files: &files, skipped: &[], segments: Vec::new(), bounds,
-        memory: &context.memory, cancellation: &context.cancellation };
+    let cutter = Cutter { files: &files, skipped: &[], segments: Vec::new(),
+        erased: snapshot.lineage_erasures().table(&definition.table), bounds, memory: &context.memory, cancellation: &context.cancellation };
+    let covered = covered_statistics(&cutter, column, query, retain_runs, is_shadowed, || context.check_cancelled())?;
+    context.check_cancelled()?;
+    Ok(covered)
+}
+
+/// The documents of `cutter`'s files visible in its bounds, and their statistics for `query` over `column`: each judged
+/// by the other files' events and by the read's erases, so that no version an erase hides counts towards the corpus.
+fn covered_statistics(
+    cutter: &Cutter<'_>, column: &str, query: &Query, retain_runs: bool,
+    is_shadowed: impl Fn(EntityIdRef<'_>) -> bool, check_cancelled: impl Fn() -> Result<()>,
+) -> OwnedArtefactResult<CoveredCorpus> {
+    let bounds = cutter.bounds;
     let mut documents = 0;
     let mut tokens = 0;
-    let retained_files = if retain_runs { files.len() } else { 0 };
-    let scratch = context.memory.reserve(4096usize.saturating_add(query.terms().len().saturating_mul(8))
+    let retained_files = if retain_runs { cutter.files.len() } else { 0 };
+    let scratch = cutter.memory.reserve(4096usize.saturating_add(query.terms().len().saturating_mul(8))
         .saturating_add(retained_files.saturating_mul(size_of::<VisibleRuns>())))?;
     let mut frequencies = vec![0; query.terms().len()];
-    let mut identities = context.memory.reserve(0)?;
+    let mut identities = cutter.memory.reserve(0)?;
     let mut seen = BTreeSet::new();
     let mut visible_runs = Vec::with_capacity(retained_files);
-    for selected in by_file(&files) {
+    for selected in by_file(cutter.files) {
         let mut visible = Vec::new();
-        let mut selection = context.memory.reserve(128)?;
+        let mut selection = cutter.memory.reserve(128)?;
         for (&member, &own) in &selected.members {
             for doc in selected.file.single_column_member_runs(member)? {
-                if doc.doc % 128 == 0 { context.check_cancelled()?; }
+                if doc.doc % 128 == 0 { check_cancelled()?; }
                 if !selected.file.visible(doc.doc, bounds) { continue; }
                 let key = selected.file.run_identity_bytes(doc)?;
                 let id = selected.file.run_identity_key(doc)?;
@@ -755,9 +771,8 @@ async fn covered_owned_corpus(
             visible_runs.push(VisibleRuns { file: Arc::clone(selected.file), documents: UInt32Array::from(visible), _charge: selection });
         }
     }
-    context.check_cancelled()?;
     Ok(CoveredCorpus {
-        column: column.clone(), bounds, documents, tokens, frequencies: UInt64Array::from(frequencies),
+        column: column.to_owned(), bounds, documents, tokens, frequencies: UInt64Array::from(frequencies),
         visible_runs, _scratch: scratch,
     })
 }
@@ -1441,7 +1456,7 @@ mod tests {
         let files = [trie(1)];
         let memory = MemoryBudget::new(1 << 20);
         let cancellation = CancellationToken::new();
-        let cutter = Cutter { files: &files, skipped: &[], segments: Vec::new(), bounds,
+        let cutter = Cutter { files: &files, skipped: &[], segments: Vec::new(), erased: None, bounds,
             memory: &memory, cancellation: &cancellation };
         let iids = file_candidates(&cutter, "body", &query, 1, &mut 0).unwrap().unwrap();
         assert_eq!(iids, BTreeSet::from([Iid([64; 16])]));
@@ -1456,6 +1471,50 @@ mod tests {
         };
         assert_eq!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().map(|row| row.iid), Some(Iid([64; 16])));
         assert!(candidates.next(None, false, &mut NarrowingWork::default()).await.unwrap().is_none());
+    }
+
+    #[test]
+    fn an_erased_documents_rare_term_counts_in_no_covered_corpus() {
+        let columns = ["body".to_owned()];
+        let docs = rtdb_types::TableRef::new("public", "docs");
+        let iid = |id: i64| rtdb_types::LineageKeys::for_tests().table(&docs).of(&EntityId::Integer(id)).0;
+        let row = |id: i64, system_from: i64, text: &str| crate::SearchRow {
+            position: None, identity: Some(EntityId::Integer(id)), iid: iid(id), system_from, valid_from: 0, valid_to: i64::MAX,
+            op: EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens(text))],
+        };
+        let trie = |rows: &[crate::SearchRow]| {
+            let mut rows = rows.to_vec();
+            rows.sort_by_key(|row| row.iid);
+            let rows = rows.as_slice();
+            let key = "l01-rc-b00";
+            TrieFile {
+                trie: key.parse().unwrap(), data: ObjectKey::new(format!("tables/docs/data/{key}.arrow")).unwrap(),
+                identity: key.to_owned(), file: Arc::new(SearchFile::open(crate::build_search_file(&columns, rows, key).unwrap(), &columns).unwrap()),
+                member: 0,
+            }
+        };
+        let kept: Vec<_> = (0..4).map(|id| row(id, 1, "an invoice")).collect();
+        let with_rare = |system_from| [kept.clone(), vec![row(4, system_from, "an invoice zebulon")]].concat();
+        let mut erased = rtdb_index::LineageErasures::default();
+        erased.add(&rtdb_index::footprint::ErasedSubjects {
+            t_e: Timestamp(5), tables: BTreeMap::from([(docs.clone(), BTreeSet::from([Iid(iid(4))]))]),
+        });
+        let query = Query::parse("invoice zebulon");
+        let memory = MemoryBudget::new(1 << 20);
+        let cancellation = CancellationToken::new();
+        let statistics = |rows: &[crate::SearchRow], erased: Option<&rtdb_index::ErasedIids>| {
+            let files = [trie(rows)];
+            let cutter = Cutter { files: &files, skipped: &[], segments: Vec::new(), erased, bounds: at(5, 20),
+                memory: &memory, cancellation: &cancellation };
+            let Ok(covered) = covered_statistics(&cutter, "body", &query, false, |_| false, || Ok(())) else { panic!("uncovered") };
+            (covered.documents, covered.tokens, covered.frequencies.values().to_vec())
+        };
+
+        let never = statistics(&kept, None);
+        assert_eq!(never, (4, 8, vec![4, 0]));
+        assert_eq!(statistics(&with_rare(1), erased.table(&docs)), never, "the erased document counts nowhere before its rewrite");
+        assert_eq!(statistics(&with_rare(1), None), (5, 11, vec![5, 1]), "unmasked, its rare term counts");
+        assert_eq!(statistics(&with_rare(10), erased.table(&docs)), (5, 11, vec![5, 1]), "a version written after the erase is new data");
     }
 
     #[test]
@@ -1536,7 +1595,7 @@ mod tests {
         let cancellation = CancellationToken::new();
         for (system, expected) in [(15, true), (25, false), (35, true)] {
             let cutter = Cutter {
-                files: &files, skipped: &[], segments: Vec::new(),
+                files: &files, skipped: &[], segments: Vec::new(), erased: None,
                 bounds: at(5, system), memory: &memory, cancellation: &cancellation,
             };
             let candidates = file_candidates(&cutter, "body", &query, 1, &mut 0).unwrap().unwrap();
