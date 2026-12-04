@@ -325,7 +325,7 @@ impl FramedFile {
         file.rewind().map_err(read_error)?;
         let mut body = Vec::new();
         file.read_to_end(&mut body).map_err(read_error)?;
-        cipher.seal_object_prefixed(key, prefix, &body)
+        seal_object_prefixed(cipher, key, prefix, &body)
     }
 
     pub(in crate::sealing) async fn seal_async(
@@ -358,7 +358,7 @@ impl FramedFile {
         file.rewind().await.map_err(read_error)?;
         let mut body = Vec::new();
         file.read_to_end(&mut body).await.map_err(read_error)?;
-        cipher.seal_object_prefixed(key, prefix, &body)
+        seal_object_prefixed(cipher, key, prefix, &body)
     }
 }
 
@@ -411,56 +411,54 @@ fn prefixed_size(key: &ObjectKey, length: usize, prefix: usize) -> Result<usize>
         .ok_or_else(|| Error::Task("Sealed publication length overflow".into()))
 }
 
-impl Cipher {
-    pub fn seal_object(&self, key: &ObjectKey, plaintext: &[u8]) -> Result<Bytes> {
-        self.seal_object_prefixed(key, &[], plaintext)
-    }
+pub(super) fn seal_object(cipher: &Cipher, key: &ObjectKey, plaintext: &[u8]) -> Result<Bytes> {
+    seal_object_prefixed(cipher, key, &[], plaintext)
+}
 
-    pub(in crate::sealing) fn seal_object_prefixed(
-        &self,
-        key: &ObjectKey,
-        prefix: &[u8],
-        plaintext: &[u8],
-    ) -> Result<Bytes> {
-        if !framed(key) {
-            return self.seal_deterministic_prefixed(key.as_str(), prefix, plaintext);
-        }
-        let header = FramedObject::new(plaintext);
-        let mut sealed = Vec::with_capacity(prefixed_size(key, plaintext.len(), prefix.len())?);
-        sealed.extend_from_slice(prefix);
-        header.append_header(self, key, &mut sealed)?;
-        header.seal_frames(self, key, 0, plaintext, &mut sealed)?;
-        Ok(sealed.into())
+pub(super) fn seal_object_prefixed(
+    cipher: &Cipher,
+    key: &ObjectKey,
+    prefix: &[u8],
+    plaintext: &[u8],
+) -> Result<Bytes> {
+    if !framed(key) {
+        return cipher.seal_deterministic_prefixed(key.as_str(), prefix, plaintext);
     }
+    let header = FramedObject::new(plaintext);
+    let mut sealed = Vec::with_capacity(prefixed_size(key, plaintext.len(), prefix.len())?);
+    sealed.extend_from_slice(prefix);
+    header.append_header(cipher, key, &mut sealed)?;
+    header.seal_frames(cipher, key, 0, plaintext, &mut sealed)?;
+    Ok(sealed.into())
+}
 
-    pub fn open_object(&self, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
-        if !framed(key) {
-            return self.open(key.as_str(), sealed);
-        }
-        let head = sealed
-            .get(..SEALED_HEADER_BYTES)
-            .ok_or_else(|| invalid(key))?;
-        let header = FramedObject::open_header(self, key, head)?;
-        self.open_framed_object(key, sealed, header)
+pub(super) fn open_object(cipher: &Cipher, key: &ObjectKey, sealed: &[u8]) -> Result<Bytes> {
+    if !framed(key) {
+        return cipher.open(key.as_str(), sealed);
     }
+    let head = sealed
+        .get(..SEALED_HEADER_BYTES)
+        .ok_or_else(|| invalid(key))?;
+    let header = FramedObject::open_header(cipher, key, head)?;
+    open_framed_object(cipher, key, sealed, header)
+}
 
-    fn open_framed_object(
-        &self,
-        key: &ObjectKey,
-        sealed: &[u8],
-        header: FramedObject,
-    ) -> Result<Bytes> {
-        let plaintext = header.open_frames(
-            self,
-            key,
-            0..header.frame_count(),
-            &sealed[SEALED_HEADER_BYTES..],
-        )?;
-        if FramedObject::new(&plaintext).identity != header.identity {
-            return Err(invalid(key));
-        }
-        Ok(plaintext)
+fn open_framed_object(
+    cipher: &Cipher,
+    key: &ObjectKey,
+    sealed: &[u8],
+    header: FramedObject,
+) -> Result<Bytes> {
+    let plaintext = header.open_frames(
+        cipher,
+        key,
+        0..header.frame_count(),
+        &sealed[SEALED_HEADER_BYTES..],
+    )?;
+    if FramedObject::new(&plaintext).identity != header.identity {
+        return Err(invalid(key));
     }
+    Ok(plaintext)
 }
 
 #[cfg(test)]
@@ -499,12 +497,12 @@ mod tests {
         let second = ObjectKey::new("~objects/00000000000040008000000000000001/01").unwrap();
         let data = vec![3; FRAME_BYTES + 1];
         assert!(framed(&first));
-        let encoded = cipher.seal_object(&first, &data).unwrap();
+        let encoded = seal_object(&cipher, &first, &data).unwrap();
         assert_eq!(
-            cipher.open_object(&first, &encoded).unwrap().as_ref(),
+            open_object(&cipher, &first, &encoded).unwrap().as_ref(),
             &data
         );
-        assert!(cipher.open_object(&second, &encoded).is_err());
+        assert!(open_object(&cipher, &second, &encoded).is_err());
     }
 
     #[tokio::test]
@@ -523,7 +521,7 @@ mod tests {
             let PreparedFile::Framed(file) = prepare_file(temp.path().to_path_buf()).unwrap() else { panic!("expected a regular file") };
             let sealed = file.seal_async(&cipher, &name, &[]).await.unwrap();
             assert_eq!(sealed.as_ref(), old);
-            assert_eq!(cipher.open_object(&name, &sealed).unwrap().as_ref(), plaintext);
+            assert_eq!(open_object(&cipher, &name, &sealed).unwrap().as_ref(), plaintext);
         }
     }
 
@@ -547,9 +545,9 @@ mod tests {
                         .unwrap(),
                 );
             }
-            let sealed = cipher.seal_object(&name, &body).unwrap();
+            let sealed = seal_object(&cipher, &name, &body).unwrap();
             assert_eq!(sealed.as_ref(), expected);
-            assert_eq!(cipher.open_object(&name, &sealed).unwrap().as_ref(), body);
+            assert_eq!(open_object(&cipher, &name, &sealed).unwrap().as_ref(), body);
             if length > FRAME_BYTES {
                 let frames = 1..layout.frame_count();
                 let physical = layout.physical_range(&frames);
@@ -567,7 +565,7 @@ mod tests {
                 );
                 let mut damaged = sealed.to_vec();
                 *damaged.last_mut().unwrap() ^= 1;
-                assert!(cipher.open_object(&name, &damaged).is_err());
+                assert!(open_object(&cipher, &name, &damaged).is_err());
             }
         }
     }
@@ -594,7 +592,7 @@ mod tests {
                 } else {
                     file.seal(&cipher, &key, &[]).unwrap()
                 };
-                assert_eq!(sealed, cipher.seal_object(&key, &replacement).unwrap());
+                assert_eq!(sealed, seal_object(&cipher, &key, &replacement).unwrap());
             }
         }
     }
@@ -606,14 +604,14 @@ mod tests {
         let other = ObjectKey::new("tables/orders/data/l00-rc-b01.arrow").unwrap();
         let data = vec![3; FRAME_BYTES + 1];
         let unframed = cipher.seal_deterministic(name.as_str(), &data).unwrap();
-        assert!(cipher.open_object(&name, &unframed).is_err());
-        let framed = cipher.seal_object(&name, &data).unwrap();
-        assert_eq!(cipher.open_object(&name, &framed).unwrap().as_ref(), data.as_slice());
-        assert!(cipher.open_object(&other, &framed).is_err());
-        assert!(cipher.open_object(&name, &framed[..framed.len() - 1]).is_err());
+        assert!(open_object(&cipher, &name, &unframed).is_err());
+        let framed = seal_object(&cipher, &name, &data).unwrap();
+        assert_eq!(open_object(&cipher, &name, &framed).unwrap().as_ref(), data.as_slice());
+        assert!(open_object(&cipher, &other, &framed).is_err());
+        assert!(open_object(&cipher, &name, &framed[..framed.len() - 1]).is_err());
         let mut corrupt = framed.to_vec();
         corrupt[SEALED_HEADER_BYTES] ^= 1;
-        assert!(cipher.open_object(&name, &corrupt).is_err());
+        assert!(open_object(&cipher, &name, &corrupt).is_err());
     }
 
     #[test]
@@ -622,16 +620,16 @@ mod tests {
         let key = ObjectKey::new("tables/t/data/l00-rc-b00.arrow").unwrap();
         let other = ObjectKey::new("tables/t/data/l00-rc-b01.arrow").unwrap();
         let bytes = vec![3; FRAME_BYTES * 2 + 19];
-        let sealed = cipher.seal_object(&key, &bytes).unwrap();
+        let sealed = seal_object(&cipher, &key, &bytes).unwrap();
         assert_eq!(
             plaintext_size(&key, sealed.len() as u64).unwrap(),
             bytes.len() as u64
         );
         assert_eq!(
-            cipher.open_object(&key, &sealed).unwrap().as_ref(),
+            open_object(&cipher, &key, &sealed).unwrap().as_ref(),
             bytes.as_slice()
         );
-        assert!(cipher.open_object(&other, &sealed).is_err());
+        assert!(open_object(&cipher, &other, &sealed).is_err());
 
         let layout =
             FramedObject::open_header(&cipher, &key, &sealed[..SEALED_HEADER_BYTES]).unwrap();
@@ -644,13 +642,13 @@ mod tests {
 
         let mut changed = bytes.clone();
         changed[0] ^= 1;
-        let changed = cipher.seal_object(&key, &changed).unwrap();
+        let changed = seal_object(&cipher, &key, &changed).unwrap();
         let mut spliced = sealed.to_vec();
         spliced[first.clone()].copy_from_slice(&changed[first.clone()]);
-        assert!(cipher.open_object(&key, &spliced).is_err());
+        assert!(open_object(&cipher, &key, &spliced).is_err());
 
         let mut reordered = sealed.to_vec();
         reordered[first].copy_from_slice(&sealed[second]);
-        assert!(cipher.open_object(&key, &reordered).is_err());
+        assert!(open_object(&cipher, &key, &reordered).is_err());
     }
 }

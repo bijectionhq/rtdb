@@ -22,7 +22,7 @@ use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, 
 use crate::{ObjectReadAllocation, ObjectStore, ReadReservation, RetainedBytes, object_store::{ScanRange, ScanRead, reserve_read}};
 use crate::sealing_metrics::refused_retries;
 use rtdb_keys::Cipher;
-use object::FramedObject;
+use object::{FramedObject, open_object, seal_object, seal_object_prefixed};
 
 #[async_trait]
 pub trait ObjectCipher: Send + Sync {
@@ -77,20 +77,18 @@ impl UnitOperation {
     pub fn apply(self, key: &Cipher, name: &ObjectKey) -> rtdb_store::Result<UnitOutput> {
         match self {
             Self::Grant => Ok(UnitOutput::Granted),
-            Self::Seal(body) => key.seal_object(name, &body).map(UnitOutput::Bytes),
-            Self::SealPrefixedObject { prefix, body } => key
-                .seal_object_prefixed(name, &prefix, &body)
+            Self::Seal(body) => seal_object(key, name, &body).map(UnitOutput::Bytes),
+            Self::SealPrefixedObject { prefix, body } => seal_object_prefixed(key, name, &prefix, &body)
                 .map(UnitOutput::Bytes),
             Self::SealFile { prefix, file } => file.seal(key, name, &prefix).map(UnitOutput::Bytes),
-            Self::Open(sealed) => key.open_object(name, &sealed).map(UnitOutput::Bytes),
+            Self::Open(sealed) => open_object(key, name, &sealed).map(UnitOutput::Bytes),
             Self::CompareSealed { existing, expected } => {
-                let existing_plaintext = key.open_object(name, &existing)?;
+                let existing_plaintext = open_object(key, name, &existing)?;
                 drop(existing);
-                let expected = key.open_object(name, &expected)?;
+                let expected = open_object(key, name, &expected)?;
                 Ok(UnitOutput::Matches(existing_plaintext == expected))
             }
-            Self::OpenRetained(sealed) => key
-                .open_object(name, sealed.as_slice())
+            Self::OpenRetained(sealed) => open_object(key, name, sealed.as_slice())
                 .map(UnitOutput::Bytes),
             Self::Header(sealed) => {
                 FramedObject::open_header(key, name, &sealed).map(UnitOutput::Header)
@@ -1325,12 +1323,12 @@ mod tests {
         store.put_file_with_publication(&published, source.path()).await?;
         assert_eq!(raw.gets.load(Ordering::Relaxed), 0);
         for key in [&key, &published] {
-            assert_eq!(raw.inner.read_object(key, ObjectRead::Whole).await?, cipher.seal_object(key, &body)?);
+            assert_eq!(raw.inner.read_object(key, ObjectRead::Whole).await?, seal_object(&cipher, key, &body)?);
             assert_eq!(store.read_object(key, ObjectRead::Whole).await?.as_ref(), body);
         }
 
         let retry = ObjectKey::new("tables/orders/data/l00-rc-b02.arrow")?;
-        let sealed = cipher.seal_object(&retry, &body)?;
+        let sealed = seal_object(&cipher, &retry, &body)?;
         let header_name = format!("\0rtdb-frame-header/v1/{}", retry.as_str());
         let header = cipher.open(&header_name, &sealed[..object::SEALED_HEADER_BYTES])?;
         let mut alternative = cipher.seal(&header_name, &header)?.to_vec();
@@ -1352,7 +1350,7 @@ mod tests {
         ));
 
         let damaged = ObjectKey::new("tables/orders/data/l00-rc-b03.arrow")?;
-        let mut sealed = cipher.seal_object(&damaged, b"different")?.to_vec();
+        let mut sealed = seal_object(&cipher, &damaged, b"different")?.to_vec();
         *sealed.last_mut().unwrap() ^= 1;
         raw.inner.put(&damaged, sealed.into()).await?;
         assert!(matches!(store.put_file(&damaged, source.path()).await, Err(Error::Task(_))));
