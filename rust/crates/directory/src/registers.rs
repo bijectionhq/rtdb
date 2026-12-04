@@ -41,7 +41,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_types::{Anomaly, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
 
@@ -481,8 +481,30 @@ fn component(what: &str, value: &str) -> Result<()> {
     crate::store::check_key(value)
 }
 
-/// The typed registers over one conditional store. Only this module issues puts under `route/`, `name/`, `member/`
-/// and `due/` (SPEC r4 §9 Q18).
+/// `masking-mark/<domain>/<db>`: the newest position of each of a database's erase ledgers, which a descendant reads
+/// in place of listing them. Its writer advances it before acknowledging the erase or revocation at that position, so
+/// a ledger listing that ends past the mark holds only what was never acknowledged.
+///
+/// Wire shape (format 1): `{"erase": <position> | null, "revocation": <position> | null}`, positions as the ledgers
+/// name their entries and records.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaskingMark {
+    /// The newest entry of the database's erase ledger.
+    pub erase: Option<u64>,
+    /// The newest custody revocation record of the database.
+    pub revocation: Option<u64>,
+}
+
+impl MaskingMark {
+    /// The newer of each position of `self` and `other`.
+    pub fn joined(self, other: Self) -> Self {
+        Self { erase: self.erase.max(other.erase), revocation: self.revocation.max(other.revocation) }
+    }
+}
+
+/// The typed registers over one conditional store. Only this module issues puts under `route/`, `name/`, `member/`,
+/// `masking-mark/` and `due/` (SPEC r4 §9 Q18).
 #[derive(Clone)]
 pub struct Registers {
     store: Arc<dyn ConditionalStore>,
@@ -718,6 +740,31 @@ impl Registers {
         };
         if bound == *domain { return Ok(()) }
         Err(Anomaly::incorrect("rtdb.directory/pool-domain", format!("Pool {pool} serves storage domain {bound}, not {domain}")))
+    }
+
+    // masking-mark/<domain>/<db>
+
+    pub fn masking_mark_key(domain: &str, db: Db) -> Result<String> {
+        component("domain", domain)?;
+        Ok(format!("masking-mark/{domain}/{db}"))
+    }
+
+    pub async fn masking_mark(&self, domain: &str, db: Db) -> Result<Option<Tagged<MaskingMark>>> {
+        self.read(&Self::masking_mark_key(domain, db)?).await
+    }
+
+    /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
+    /// is, so a mark never moves back.
+    pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: MaskingMark) -> Result<()> {
+        let key = Self::masking_mark_key(domain, db)?;
+        for _ in 0..16 {
+            let observed = self.read::<MaskingMark>(&key).await?;
+            let joined = observed.as_ref().map_or(to, |observed| observed.value.joined(to));
+            if observed.as_ref().is_some_and(|observed| observed.value == joined) { return Ok(()) }
+            if self.cas(&key, observed.as_ref().map(|observed| &observed.tag), &joined).await?.applied().is_some() { return Ok(()) }
+        }
+        Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.directory/masking-mark-contended",
+            format!("{key} kept changing under its advance")))
     }
 
     // due/<pool>/<hh>/<at>/<kind>/<id>
@@ -979,6 +1026,15 @@ mod tests {
     fn registers() -> Registers { Registers::new(Arc::new(FileStore::in_memory())) }
 
     fn db(n: u128) -> Db { Db(uuid::Uuid::from_u128(n)) }
+
+    #[tokio::test]
+    async fn a_masking_mark_only_moves_forward() {
+        let registers = registers();
+        assert_eq!(registers.masking_mark("blue", db(1)).await.unwrap(), None);
+        registers.advance_masking_mark("blue", db(1), MaskingMark { erase: Some(7), revocation: None }).await.unwrap();
+        registers.advance_masking_mark("blue", db(1), MaskingMark { erase: Some(3), revocation: Some(5) }).await.unwrap();
+        assert_eq!(registers.masking_mark("blue", db(1)).await.unwrap().unwrap().value, MaskingMark { erase: Some(7), revocation: Some(5) });
+    }
 
     #[tokio::test]
     async fn a_pool_binds_to_the_first_storage_domain_its_nodes_serve() {

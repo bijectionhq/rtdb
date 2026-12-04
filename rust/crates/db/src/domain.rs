@@ -6,6 +6,7 @@
 use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
+use rtdb_directory::Registers;
 use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{keyrings::UnitKeyrings, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_types::{Result, Timestamp};
@@ -98,6 +99,9 @@ pub struct DomainStorage {
     units: UnitStore,
     buffers: Arc<BufferPool>,
     obligation_sink: Option<Arc<dyn crate::ObligationSink>>,
+    /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
+    /// without it they list the ledgers on every read.
+    masking_marks: Option<Registers>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
     /// Replaces each database's keeper-witnessed interval as the time timed and funded writes are decided on.
     time_witnesses: Option<Arc<dyn crate::WitnessSource>>,
@@ -139,7 +143,7 @@ impl DomainStorage {
         let parent_roots = Arc::new(crate::multi::parent_roots::ParentRoots::cached());
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
-            domain, store, keys, options, families, units, buffers, obligation_sink: None, format_gate: None,
+            domain, store, keys, options, families, units, buffers, obligation_sink: None, masking_marks: None, format_gate: None,
             time_witnesses: None, collection_witnesses: None, parent_roots,
         })
     }
@@ -160,6 +164,21 @@ impl DomainStorage {
     /// The same domain, whose writers arm `sink` with their obligations before acknowledging a commit that changes them.
     pub fn with_obligation_sink(self, sink: Arc<dyn crate::ObligationSink>) -> Self {
         Self { obligation_sink: Some(sink), ..self }
+    }
+
+    /// The same domain, whose databases' masking marks live in `registers`.
+    pub fn with_masking_marks(self, registers: Registers) -> Self {
+        Self { masking_marks: Some(registers), ..self }
+    }
+
+    /// The same domain, whose databases' masking marks live in a directory of its own, in memory.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn with_in_memory_masking_marks(self) -> Self {
+        self.with_masking_marks(Registers::new(Arc::new(rtdb_directory::FileStore::in_memory())))
+    }
+
+    pub(crate) fn masking_marks(&self) -> Option<erase_ledger::MaskingMarks> {
+        self.masking_marks.clone().map(|registers| erase_ledger::MaskingMarks::new(registers, self.domain.as_str().to_owned()))
     }
 
     /// The same domain, whose writers raise a log's format floor only once `gate` admits it.

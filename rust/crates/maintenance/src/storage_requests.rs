@@ -2,10 +2,10 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// LISTs of a database's custody revocation records.
-pub const REVOCATION_RECORD_LISTS_TOTAL: &str = "rtdb_custody_revocation_record_lists_total";
+/// LISTs of a database's erase ledger entries or custody revocation records.
+pub const LEDGER_LISTS_TOTAL: &str = "rtdb_erase_ledger_lists_total";
 
-static REVOCATION_RECORD_LISTS: AtomicU64 = AtomicU64::new(0);
+static LEDGER_LISTS: AtomicU64 = AtomicU64::new(0);
 
-pub fn revocation_record_lists() -> u64 { REVOCATION_RECORD_LISTS.load(Ordering::Relaxed) }
-pub fn record_revocation_record_list() { REVOCATION_RECORD_LISTS.fetch_add(1, Ordering::Relaxed); }
+pub fn ledger_lists() -> u64 { LEDGER_LISTS.load(Ordering::Relaxed) }
+pub fn record_ledger_list() { LEDGER_LISTS.fetch_add(1, Ordering::Relaxed); }

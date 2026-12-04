@@ -8,6 +8,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
+use rtdb_directory::{Db, MaskingMark, Registers};
 use rtdb_index::{LineageErasures, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_store::{ObjectKey, ObjectStore};
@@ -84,15 +85,55 @@ fn revocation_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey
 
 #[cfg(test)]
 thread_local! {
-    /// [`revocations_listed`]'s LISTs on this thread, which a current-thread test counts as its own.
-    pub(crate) static REVOCATION_LISTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The LISTs of an erase ledger's entries or revocation records on this thread, which a current-thread test counts
+    /// as its own.
+    pub(crate) static LEDGER_LISTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The masking marks read on this thread.
+    pub(crate) static MARK_READS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn counted(counter: &'static std::thread::LocalKey<std::cell::Cell<u64>>) {
+    counter.with(|count| count.set(count.get() + 1));
+}
+
+/// Passive: the masking marks of one domain's databases, in the directory's registers. Nobody waits on it.
+#[derive(Clone)]
+pub(crate) struct MaskingMarks {
+    registers: Registers,
+    domain: String,
+}
+
+impl MaskingMarks {
+    pub(crate) fn new(registers: Registers, domain: String) -> Self {
+        Self { registers, domain }
+    }
+
+    /// `db`'s mark; a database whose mark was never written reads as having masked nothing.
+    pub(crate) async fn read(&self, db: Uuid) -> Result<MaskingMark> {
+        #[cfg(test)]
+        counted(&MARK_READS);
+        Ok(self.registers.masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
+    }
+
+    pub(crate) async fn advance(&self, db: Uuid, to: MaskingMark) -> Result<()> {
+        self.registers.advance_masking_mark(&self.domain, Db(db), to).await
+    }
+
+    /// Advances `db`'s mark to the newest entry and record its ledgers hold, for a writer that may have stopped between
+    /// writing one and advancing the mark.
+    pub(crate) async fn repair(&self, store: &dyn ObjectStore, db: Uuid) -> Result<()> {
+        let erase = listed(store, &self.domain, db).await?.last().copied();
+        let revocation = revocations_listed(store, &self.domain, db).await?.last().copied();
+        self.advance(db, MaskingMark { erase, revocation }).await
+    }
 }
 
 /// The positions of `issuer`'s revocation records in `domain`, ascending.
 pub(crate) async fn revocations_listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
-    rtdb_maintenance::storage_requests::record_revocation_record_list();
+    rtdb_maintenance::storage_requests::record_ledger_list();
     #[cfg(test)]
-    REVOCATION_LISTS.with(|lists| lists.set(lists.get() + 1));
+    counted(&LEDGER_LISTS);
     let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(revocations(domain, issuer))?)).await?.into_iter()
         .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
         .collect();
@@ -313,6 +354,9 @@ fn corrupt(error: impl std::fmt::Display) -> Anomaly {
 
 /// The positions of `issuer`'s entries in `domain`, ascending.
 pub(crate) async fn listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+    rtdb_maintenance::storage_requests::record_ledger_list();
+    #[cfg(test)]
+    counted(&LEDGER_LISTS);
     let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(entries(domain, issuer))?)).await?.into_iter()
         .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
         .collect();
@@ -412,11 +456,22 @@ impl LedgerReads {
     /// Refuses `Overloaded{erase}`, keeping the erasures it last held, once the chain's erased iids cost more than
     /// `limit` bytes.
     /// `own` is the reading database, whose erases its own log folds; every other ledger's are inherited.
-    pub(crate) async fn refresh(&mut self, store: &dyn ObjectStore, domain: &str, own: Uuid, chain: &[Uuid], limit: u64) -> Result<Arc<LineageErasures>> {
+    /// With `marks`, a ledger is listed only once its database's masking mark is past what was last read of it.
+    pub(crate) async fn refresh(
+        &mut self, store: &dyn ObjectStore, domain: &str, own: Uuid, chain: &[Uuid], limit: u64, marks: Option<&MaskingMarks>,
+    ) -> Result<Arc<LineageErasures>> {
         // Nothing changes until every ledger is read and the whole fits, so that `mark` never names an entry whose
         // erases `current` does not hold.
+        let mut masked = BTreeMap::new();
+        if let Some(marks) = marks {
+            for db in chain {
+                masked.insert(*db, marks.read(*db).await?);
+            }
+        }
         let mut read = BTreeMap::new();
         for db in chain {
+            let cached = self.ledgers.get(db).map(|(newest, _)| *newest);
+            if cached.is_some_and(|cached| masked.get(db).is_some_and(|mark| mark.erase <= cached)) { continue; }
             let positions = listed(store, domain, *db).await?;
             let newest = positions.last().copied();
             if self.ledgers.get(db).is_some_and(|(cached, _)| *cached == newest) { continue; }
@@ -429,6 +484,8 @@ impl LedgerReads {
         }
         let mut revoked = BTreeMap::new();
         for db in chain.iter().filter(|db| **db != own) {
+            let cached = self.revocations.get(db).map(|(newest, _)| *newest);
+            if cached.is_some_and(|cached| masked.get(db).is_some_and(|mark| mark.revocation <= cached)) { continue; }
             let positions = revocations_listed(store, domain, *db).await?;
             let newest = positions.last().copied();
             if self.revocations.get(db).is_some_and(|(cached, _)| *cached == newest) { continue; }
@@ -468,6 +525,18 @@ impl LedgerReads {
 pub(crate) struct RevocationMark(Vec<(Uuid, Option<u64>)>);
 
 impl RevocationMark {
+    /// Whether some database of `ledgers` has a masking mark past the entry `ledgers` records of it, or past the
+    /// revocation record `self` records of it.
+    pub(crate) async fn marked_past(&self, marks: &MaskingMarks, ledgers: &LedgerMark) -> Result<bool> {
+        for (db, newest) in &ledgers.0 {
+            let db = Uuid::from_bytes(*db);
+            let mark = marks.read(db).await?;
+            let revoked = self.0.iter().find(|(issuer, _)| *issuer == db).map(|(_, newest)| *newest);
+            if mark.erase > *newest || revoked.is_some_and(|revoked| mark.revocation > revoked) { return Ok(true); }
+        }
+        Ok(false)
+    }
+
     /// Whether some ancestor this mark names holds a revocation record newer than the mark records.
     pub(crate) async fn overtaken(&self, store: &dyn ObjectStore, domain: &str) -> Result<bool> {
         for (db, newest) in &self.0 {

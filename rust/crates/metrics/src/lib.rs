@@ -28,12 +28,12 @@ use rtdb_types::{Anomaly, Result, TableRef};
 
 const TIMERS: [ExecutionTimer; 18] = [ExecutionTimer::Query, ExecutionTimer::TxAwait, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute, ExecutionTimer::PgwireTransaction, ExecutionTimer::TxOp, ExecutionTimer::CompactorJob, ExecutionTimer::DurableCommitLag, ExecutionTimer::StagedCommitLag, ExecutionTimer::BlockUpload, ExecutionTimer::TrieDelete, ExecutionTimer::BlockFileDelete, ExecutionTimer::TableBlockFileDelete, ExecutionTimer::OffloadedPayloadDelete,
     ExecutionTimer::SourceAppend, ExecutionTimer::ResolveSource, ExecutionTimer::ReplicaAppend, ExecutionTimer::ReadBackApply];
-struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, collection_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, kafka_warnings: [step::Counter; 5], connections: [step::Counter; 3], secondary_repair_stuck: step::ObservedCounter, revocation_record_lists: step::ObservedCounter, erasure_incidents: [step::ObservedCounter; erasure_incidents::COUNTERS.len()] }
+struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, collection_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, kafka_warnings: [step::Counter; 5], connections: [step::Counter; 3], secondary_repair_stuck: step::ObservedCounter, ledger_lists: step::ObservedCounter, erasure_incidents: [step::ObservedCounter; erasure_incidents::COUNTERS.len()] }
 impl Counters {
     fn roll(&mut self, now: i64, closing: bool) {
         for counter in [&mut self.query_errors, &mut self.query_warnings, &mut self.transaction_errors, &mut self.collection_errors, &mut self.durable_commit_clock_invalid, &mut self.staged_commit_clock_invalid].into_iter().chain(self.kafka_warnings.iter_mut()).chain(self.connections.iter_mut()) { counter.poll(now, closing); }
         self.secondary_repair_stuck.poll(now, closing);
-        self.revocation_record_lists.poll(now, closing);
+        self.ledger_lists.poll(now, closing);
         for counter in &mut self.erasure_incidents { counter.poll(now, closing); }
     }
 }
@@ -95,7 +95,7 @@ impl Registry {
         let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(TIMERS.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
         let now = wall_time_millis();
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory,
-            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), collection_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), kafka_warnings: [step::Counter::new(now); 5], connections: [step::Counter::new(now); 3], secondary_repair_stuck: step::ObservedCounter::new(now), revocation_record_lists: step::ObservedCounter::new(now), erasure_incidents: [step::ObservedCounter::new(now); erasure_incidents::COUNTERS.len()] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
+            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), collection_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), kafka_warnings: [step::Counter::new(now); 5], connections: [step::Counter::new(now); 3], secondary_repair_stuck: step::ObservedCounter::new(now), ledger_lists: step::ObservedCounter::new(now), erasure_incidents: [step::ObservedCounter::new(now); erasure_incidents::COUNTERS.len()] }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
             shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), replica: Mutex::new(BTreeMap::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
             #[cfg(feature = "kafka")]
             sources: Arc::new(Mutex::new(kafka::Sources::default())),
@@ -224,8 +224,8 @@ impl Registry {
         rows.push(self.counter("rtdb.replica.commit.staged_clock_invalid", state.counters.staged_commit_clock_invalid.value(now, step)));
         state.counters.secondary_repair_stuck.observe(keyhome::metrics::secondary_repair_stuck());
         rows.push(self.counter(keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL, state.counters.secondary_repair_stuck.value(now, step)));
-        state.counters.revocation_record_lists.observe(storage_requests::revocation_record_lists());
-        rows.push(self.counter(storage_requests::REVOCATION_RECORD_LISTS_TOTAL, state.counters.revocation_record_lists.value(now, step)));
+        state.counters.ledger_lists.observe(storage_requests::ledger_lists());
+        rows.push(self.counter(storage_requests::LEDGER_LISTS_TOTAL, state.counters.ledger_lists.value(now, step)));
         for ((name, total), counter) in erasure_incidents::COUNTERS.into_iter().zip(&mut state.counters.erasure_incidents) {
             counter.observe(total());
             rows.push(self.counter(name, counter.value(now, step)));
@@ -379,9 +379,9 @@ mod tests {
         assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL)));
     }
     #[test]
-    fn revocation_record_lists_are_a_counter() {
+    fn erase_ledger_lists_are_a_counter() {
         let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
-        assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == storage_requests::REVOCATION_RECORD_LISTS_TOTAL)));
+        assert!(registry.metrics().unwrap().rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == storage_requests::LEDGER_LISTS_TOTAL)));
     }
     #[test]
     fn erasure_incidents_are_counters() {

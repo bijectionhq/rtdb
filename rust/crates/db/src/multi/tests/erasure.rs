@@ -1932,3 +1932,48 @@ async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still
     assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT, "{refused:?}");
     assert!(erasure_incidents::issuer_unresolved() > before, "the incident is counted");
 }
+
+#[tokio::test]
+async fn a_writer_stopped_between_an_erase_entry_and_its_masking_mark_leaves_its_successor_a_mark_covering_the_entry() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased")).await.unwrap();
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    cell.at(2_000);
+    writer.transact(&erase(2, 1)).await.unwrap_err();
+    let marks = cell.storage.masking_marks().unwrap();
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, None);
+    let entries = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap();
+    assert!(!entries.is_empty(), "the entry was written before the mark");
+
+    cell.marks.failing.store(false, Ordering::SeqCst);
+    drop(writer);
+    let _successor = cell.writer(DATABASE, 2).await;
+    assert_eq!(marks.read(DATABASE).await.unwrap().erase, entries.last().copied());
+}
+
+#[tokio::test]
+async fn a_descendants_steady_ledger_reads_list_nothing_and_read_one_mark_per_database_of_its_chain() {
+    use crate::domain::erase_ledger::{LEDGER_LISTS, MARK_READS};
+
+    let lists = || LEDGER_LISTS.with(std::cell::Cell::get);
+    let reads = || MARK_READS.with(std::cell::Cell::get);
+    let (cell, mut parent, mut child) = erased_in_a_family().await;
+    child.refresh_ledgers().await.unwrap();
+    let (listed, read) = (lists(), reads());
+    for _ in 0..10 {
+        child.refresh_ledgers().await.unwrap();
+    }
+    assert_eq!(lists() - listed, 0, "a steady read lists no ledger");
+    assert_eq!(reads() - read, 20, "a steady read reads the child's mark and its parent's");
+    assert_eq!(visible_docs(&child).await, 1);
+
+    cell.at(6_000);
+    parent.transact(&erase(6, 2)).await.unwrap();
+    let listed = lists();
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(lists() - listed, 1, "the parent's new mark lists its ledger once");
+    assert_eq!(visible_docs(&child).await, 0, "the read hides the row the parent erased since");
+}

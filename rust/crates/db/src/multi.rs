@@ -166,11 +166,13 @@ pub struct ExactMirrorView {
     listing: LedgerListing,
 }
 
-/// Where a lineage chain's erase ledgers are listed: the domain's store, under the domain's name.
+/// Where a lineage chain's erase ledgers are listed: the domain's store, under the domain's name, and where their
+/// masking marks are read when the domain keeps them.
 #[derive(Clone)]
 struct LedgerListing {
     store: Arc<dyn ObjectStore>,
     domain: String,
+    marks: Option<crate::domain::erase_ledger::MaskingMarks>,
 }
 
 impl ExactMirrorView {
@@ -180,7 +182,10 @@ impl ExactMirrorView {
     pub async fn ledgers_unchanged(&self) -> Result<bool> {
         let (Some(mark), Some(revocations)) = (&self.ledgers, &self.revocations) else { return Ok(false) };
         let chain = mark.0.iter().map(|(db, _)| Uuid::from_bytes(*db)).collect::<Vec<_>>();
-        let LedgerListing { store, domain } = &self.listing;
+        let LedgerListing { store, domain, marks } = &self.listing;
+        if let Some(marks) = marks {
+            return Ok(!revocations.marked_past(marks, mark).await?);
+        }
         Ok(!crate::domain::erase_ledger::overtaken(store.as_ref(), domain, &chain, mark).await?
             && !revocations.overtaken(store.as_ref(), domain).await?)
     }
@@ -806,7 +811,10 @@ impl MultiDatabase {
         let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
-        let erasures = self.ledger_reads.refresh(self.store.as_ref(), &self.options.domain, self.options.database, &chain, self.options.erase_ledger_bytes).await?;
+        let marks = self.options.domain_storage.masking_marks();
+        let erasures = self.ledger_reads.refresh(
+            self.store.as_ref(), &self.options.domain, self.options.database, &chain, self.options.erase_ledger_bytes, marks.as_ref(),
+        ).await?;
         if let Some(writer) = self.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }
@@ -863,7 +871,9 @@ impl MultiDatabase {
         ExactQuorumMirror {
             fresh: self.fresh.clone(),
             snapshot: Arc::clone(&self.exact_mirror),
-            listing: LedgerListing { store: Arc::clone(&self.store), domain: self.options.domain.clone() },
+            listing: LedgerListing {
+                store: Arc::clone(&self.store), domain: self.options.domain.clone(), marks: self.options.domain_storage.masking_marks(),
+            },
         }
     }
 

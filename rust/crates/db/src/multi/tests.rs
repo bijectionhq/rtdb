@@ -30,6 +30,25 @@ impl crate::WitnessSource for Witnesses {
     }
 }
 
+/// The directory's conditional store, whose puts fail while `failing` is set.
+struct Marks {
+    inner: rtdb_directory::FileStore,
+    failing: std::sync::atomic::AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl rtdb_directory::ConditionalStore for Marks {
+    async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_directory::Tag)>> { self.inner.get(key).await }
+    async fn put(&self, key: &str, bytes: Vec<u8>, expect: rtdb_directory::Expect) -> Result<rtdb_directory::Put> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Err(Anomaly::new(AnomalyCategory::Unavailable, "test/marks", "The directory is unavailable"));
+        }
+        self.inner.put(key, bytes, expect).await
+    }
+    async fn delete(&self, key: &str) -> Result<()> { self.inner.delete(key).await }
+    async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> { self.inner.list(prefix, after, limit).await }
+}
+
 /// One cell: a head register, a domain store and key service, and a clock the test moves.
 struct Cell {
     time_witnesses: Arc<Witnesses>,
@@ -38,6 +57,7 @@ struct Cell {
     time: Arc<AtomicI64>,
     keyrings: Arc<UnitKeyrings>,
     storage: DomainStorage,
+    marks: Arc<Marks>,
 }
 
 impl Cell {
@@ -98,13 +118,15 @@ impl Cell {
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
         };
+        let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default() });
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
-            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options).unwrap().with_witnesses(time_witnesses.clone());
+            Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options).unwrap().with_witnesses(time_witnesses.clone())
+            .with_masking_marks(rtdb_directory::Registers::new(marks.clone()));
         let logs = crate::LogCell::new(storage.clone(), store.clone());
         logs.log().set_limits(Some(LIMITS));
         // The keepers witness the cell's time, so timed and funded writes are decided where the test puts the clock.
         logs.log().set_time(time.load(Ordering::SeqCst));
-        Self { time_witnesses, logs, store, time, keyrings, storage }
+        Self { time_witnesses, logs, store, time, keyrings, storage, marks }
     }
 
     /// Creates `db_id` born `Cold` on the empty root.
@@ -3054,9 +3076,9 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
 #[tokio::test]
 async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_due_item_refreshes_its_ledgers() {
     use crate::ObligationReason;
-    use crate::domain::erase_ledger::REVOCATION_LISTS;
+    use crate::domain::erase_ledger::LEDGER_LISTS;
 
-    let lists = || REVOCATION_LISTS.with(std::cell::Cell::get);
+    let lists = || LEDGER_LISTS.with(std::cell::Cell::get);
     let group = [5; 16];
     let (_cell, mut parent, mut child, _) = custody_after_a_fork().await;
     let due = Arc::new(DueItems::default());

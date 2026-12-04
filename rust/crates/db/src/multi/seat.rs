@@ -226,6 +226,11 @@ impl MultiDatabase {
         if let Some(basis) = &named {
             self.check_root_basis(&cold, basis).await?;
         }
+        // A predecessor that stopped between a ledger write and its mark left a committed erase or revocation whose retry
+        // this writer acknowledges from the fold, so the mark covers it before anything is served.
+        if let Some(marks) = self.options.domain_storage.masking_marks() {
+            marks.repair(self.store.as_ref(), self.options.database).await?;
+        }
         self.refresh().await?;
         self.witnessed.resume(self.state().witnessed.clone());
         if self.state().epoch > tenure.epoch {

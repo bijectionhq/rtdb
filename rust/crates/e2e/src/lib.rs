@@ -2,7 +2,7 @@
 //!
 //! A [`Cell`] is everything a cell's nodes share:
 //! - Logkeeper's in-process keepers (real segment state machines behind a `KeeperPort`), six of them over three zones;
-//! - the head registers and the directory registers (`route/`, `name/`, `member/`, `due/`), in memory;
+//! - the head registers and the directory registers (`route/`, `name/`, `member/`, `masking-mark/`, `due/`), in memory;
 //! - the storage domain's objects, in one in-memory object store standing in for S3;
 //! - the domain's key media (the key service, the key home and a local KMS key) as key files in a temporary directory.
 //!
@@ -217,6 +217,7 @@ impl Cell {
         let (storage, keyrings) = self.domain_storage(&memory).await?;
         let storage = storage
             .with_obligation_sink(Agent::timer_sink(self.registers.clone(), pool, &node_id))
+            .with_masking_marks(self.registers.clone())
             .with_format_gate(gate)
             .with_parent_roots(parent_roots);
         let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::fault("rtdb.e2e/pgwire", "The node has no pgwire listener"))?.address();

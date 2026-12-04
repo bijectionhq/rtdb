@@ -100,7 +100,7 @@ impl MultiDatabase {
     }
 
     /// Records each custody revocation of this database's own history in its revocation ledger, where its descendants
-    /// read it, then arms a `Revoke` due item on every descendant, whose reclaim pass revokes the group in its own fold
+    /// read it, and advances its masking mark to the newest, then arms a `Revoke` due item on every descendant, whose reclaim pass revokes the group in its own fold
     /// and so rewrites its files: a parked descendant is woken for it. One record per position, create-only.
     /// Nothing is done once a pass has settled every revocation the fold holds, so each revocation arms its
     /// descendants at least once, from the pass that settles it.
@@ -115,6 +115,7 @@ impl MultiDatabase {
         if by_position.is_empty() { return Ok(()); }
         let domain = &self.options.domain;
         let listed = crate::domain::erase_ledger::revocations_listed(self.store.as_ref(), domain, self.options.database).await?;
+        let newest = by_position.keys().next_back().copied().max(listed.last().copied());
         by_position.retain(|position, _| !listed.contains(position));
         if !by_position.is_empty() {
             let publication = self.publications().publication();
@@ -122,6 +123,9 @@ impl MultiDatabase {
                 crate::domain::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.options.database, position, groups).await?;
             }
             publication.keys.publish().await?;
+        }
+        if let Some(marks) = self.options.domain_storage.masking_marks() {
+            marks.advance(self.options.database, rtdb_directory::MaskingMark { erase: None, revocation: newest }).await?;
         }
         let Some(sink) = self.options.obligation_sink.clone() else { return Ok(()) };
         let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: meta.head().system_time, reason: super::ObligationReason::Revoke }] };
@@ -133,7 +137,7 @@ impl MultiDatabase {
 
     async fn destroy_revoked_custody_keys(&mut self) -> Result<ReclaimedKeys> {
         self.authority()?;
-        let meta = std::sync::Arc::clone(&self.state().transactions.head().meta);
+        let meta = Arc::clone(&self.state().transactions.head().meta);
         self.record_revocations(&meta).await?;
         let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
         let mut reclaimed = ReclaimedKeys::default();
@@ -166,7 +170,7 @@ impl MultiDatabase {
     pub(super) async fn revocation_owed_checked(&self) -> bool {
         if self.inherited_revocation_owed() { return true; }
         if !self.revocation_owed() { return false; }
-        let meta = std::sync::Arc::clone(&self.state().transactions.head().meta);
+        let meta = Arc::clone(&self.state().transactions.head().meta);
         let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
         for (group, _) in meta.custody_revocations() {
             if vault.owns(group) && !vault.destroyed(group).await.unwrap_or(false) {

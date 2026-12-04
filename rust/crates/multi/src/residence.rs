@@ -23,6 +23,8 @@ use crate::worker::JobService;
 /// A node's residences, built once the serving node is open. Its writers:
 /// - arm what a commit owes before acknowledging it, through `obligation_sink` (`cell::timers::TimerSink`, as
 ///   `DomainStorage::with_obligation_sink`);
+/// - advance each database's masking mark in `registers` before acknowledging an erase or revocation, which every
+///   residence of a descendant reads in place of listing the ledgers (`DomainStorage::with_masking_marks`);
 /// - raise a log's format floor only once every node of its ring neighbourhood and every worker of the pool reads it
 ///   (`format_gate::PoolFormatGate`, as `DomainStorage::with_format_gate`), from the same worker list job dispatch
 ///   reads (`MemberWorkers`).
@@ -45,6 +47,7 @@ pub async fn residences(
     let storage = rtdb_server::multi::domain_storage(configuration, &identity.scope(), memory, cache)
         .await?
         .with_obligation_sink(obligation_sink)
+        .with_masking_marks(registers.clone())
         .with_format_gate(gate)
         .with_collection_witnesses(witnesses);
     let storage = match parent_roots {

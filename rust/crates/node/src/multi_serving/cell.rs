@@ -56,7 +56,7 @@ impl TestCell {
         };
         let storage = DomainStorage::new(
             StorageDomain::new("test").unwrap(), Arc::clone(&store), Arc::new(LocalKeyService::default()), UnitKeyrings::in_memory(), options,
-        ).unwrap().with_witnesses(time_witnesses);
+        ).unwrap().with_witnesses(time_witnesses).with_in_memory_masking_marks();
         let logs = LogCell::new(storage, store);
         logs.log().set_limits(Some(LIMITS));
         Self { memory, buffers: logs.storage().buffers(), logs }
