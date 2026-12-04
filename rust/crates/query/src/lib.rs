@@ -14,6 +14,8 @@ pub use cell_opener::{CellOpener, OpenRow, Opened};
 mod parameters;
 pub use parameters::BoundParameters;
 mod cursor;
+mod claim_reads;
+pub use claim_reads::ClaimReads;
 mod runtime_schema;
 mod compiled;
 mod operators;

@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use arrow_array::Array;
 use rtdb_columnar::MemoryReservation;
@@ -47,7 +47,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         self.reads.context.check_cancelled()?;
         // A statement whose plan reads no table can't see the transaction's own writes, so it skips extending the snapshot with them.
         let read = if planned.as_ref().is_some_and(|planned| !planned.reads) { self.reads.base.clone() } else { self.reads.read(&self.writes)? };
-        let context = self.reads.context.query_context(read, self.decision_time, &self.reads.options.default_tz, self.reads.trace_parent)?;
+        let context = self.reads.query_context(read, self.decision_time)?;
         let parameter_types = match arguments {
             Some(BoundArgumentRow::Values { types: Some(types), .. } | BoundArgumentRow::Arrow { types, .. }) =>
                 types.iter().map(rtdb_columnar::execution_type).enumerate().collect(),
@@ -82,6 +82,12 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
     /// `query` is `mutation`'s input already prepared, where its planning prepared one.
     async fn execute_mutation(&mut self, mutation: rtdb_sql::Mutation, query: Option<PreparedQuery>, context: Arc<QueryContext>, arguments: Option<BoundArgumentRow<'_>>, syntax: Option<Arc<MemoryReservation>>) -> Result<()> {
         use rtdb_sql::Mutation;
+        if let Some(reads) = &self.reads.claim_reads
+            && !matches!(&mutation, Mutation::Put { .. } | Mutation::Patch { .. } | Mutation::Delete { .. }
+                | Mutation::Erase { .. } | Mutation::Assert { .. })
+        {
+            reads.record_database();
+        }
         let (table, input, kind) = match mutation {
             Mutation::Put { table, input } => (Some(table), input, MutationKind::Put),
             Mutation::Patch { table, input } => {
@@ -265,7 +271,7 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
         let valid = interval(from.unwrap_or(self.writes.tx_key().system_time), to.unwrap_or(Timestamp::MAX))?;
         if documents.array().is_empty() { return Ok(()); }
         let memory = &self.reads.context.memory;
-        let _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>()).ok_or_else(overflow)?)?;
+        let _iids = memory.reserve(documents.array().len().checked_mul(std::mem::size_of::<Iid>() + 64).ok_or_else(overflow)?)?;
         let reader = documents.id_reader()?;
         let table_iids = self.writes.buffer.iids(table);
         let iids = (0..documents.array().len())
@@ -288,18 +294,20 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             })
         }).collect::<Result<Vec<_>>>()?;
         let input = Arc::new(rows.project(expressions)?);
-        self.execute_patch(table, input, valid, Some(BoundArgumentRow::Arrow { batch: &batch, row: 0, types: &[ty] })).await
+        let iids = iids.into_iter().collect();
+        self.execute_patch(table, input, valid, iids, Some(BoundArgumentRow::Arrow { batch: &batch, row: 0, types: &[ty] })).await
     }
 
-    async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
+    async fn execute_patch(&mut self, table: &TableRef, input: Arc<rtdb_plan::Relation>, valid: Interval, iids: BTreeSet<Iid>, arguments: Option<BoundArgumentRow<'_>>) -> Result<()> {
         use rtdb_plan::{Expr, QualifiedTable, TemporalFilter};
-        let context = self.reads.context.query_context(self.reads.read(&self.writes)?, self.writes.tx_key().system_time, &self.reads.options.default_tz, self.reads.trace_parent)?;
+        let context = self.reads.query_context(self.reads.read(&self.writes)?, self.writes.tx_key().system_time)?;
+        if let Some(reads) = &self.reads.claim_reads { reads.record_iids(table, &iids); }
         let temporal = TemporalFilter::FromTo {
             from: Expr::Literal(time_value(valid.lower())),
             to: Expr::Literal(time_value(valid.upper())),
         };
         let table = QualifiedTable { database: self.reads.context.database.clone(), table: table.clone() };
-        let mutation = rtdb_sql::prepare_patch(table, input, temporal, &context.catalog)?;
+        let mutation = rtdb_sql::prepare_patch(table, input, temporal, Some(iids), &context.catalog)?;
         Box::pin(self.execute_mutation(mutation, None, context, arguments, None)).await
     }
 }

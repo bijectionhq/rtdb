@@ -54,6 +54,7 @@ pub struct TransactionCapture {
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
     pub(crate) inflight: rtdb_index::erase_inflight::InflightBasis,
     pub(crate) groups: std::collections::BTreeSet<rtdb_tx::transact::CustodyGroupId>,
+    pub(crate) claim_reads: Arc<rtdb_query::ClaimReads>,
     /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.
     pub(crate) current_time: Timestamp,
 }

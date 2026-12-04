@@ -41,7 +41,7 @@ fn a_patch_of_supplied_iids_still_fills_valid_time_gaps() {
         NamedExpr { field: binder.field("_iid",None,iid.data_type()).unwrap(), expr: iid },
         NamedExpr { field: binder.field("doc",None,doc.data_type.clone()).unwrap(), expr: doc.expression() },
     ]).unwrap());
-    let Mutation::Put { input,.. } = prepare_patch(table,supplied,TemporalFilter::All,&EmptyCatalog).unwrap() else { panic!() };
+    let Mutation::Put { input,.. } = prepare_patch(table,supplied,TemporalFilter::All,None,&EmptyCatalog).unwrap() else { panic!() };
     assert_eq!(gaps(&input),1);
     assert_eq!(input.schema().fields().iter().map(|field| field.name.as_str()).collect::<Vec<_>>(),["_valid_from","_valid_to","doc"]);
 }

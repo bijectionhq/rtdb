@@ -1458,7 +1458,8 @@ rule CommitWriting {
 -- The node resolves the ops at one linearizable read and submits them as one rtdb.v1 Transact guarded by that read's claim; a submit returns once the writer decided it.
 -- The connection's await token names the decided position, and a fresh read of that database satisfies it by confirming the writer's head.
 -- An explicit BEGIN READ WRITE takes a tracked linearizable read at its first statement; each statement resolves as it runs against that read with the transaction's earlier writes, and a read inside it sees the same, held to the erase in-flight bound of the read.
--- COMMIT submits the resolved writes as one Transact guarded by that read's claim, holding nothing in the writer until then.
+-- Resolution and client queries accumulate the tables and iids read across statements at that cut, including point reads that find no row and scans that can pick up new rows.
+-- COMMIT seals the accumulated footprint at the original cut and submits the resolved writes as one Transact guarded by that claim, holding nothing in the writer until then.
 -- A transaction that read is refused rtdb/serialization-failure (40001) on a conflict; one that never read is resolved again at a fresh read, as an autocommit write is.
 
 rule CommitNoOp {

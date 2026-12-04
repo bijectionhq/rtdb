@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_plan::*;
-use rtdb_types::{Anomaly, LogicalType, MemoryBudget, Result, ScalarType, TimeUnit, Value};
+use rtdb_types::{Anomaly, Iid, LogicalType, MemoryBudget, Result, ScalarType, TimeUnit, Value};
 
 #[derive(Clone, Debug)]
 pub enum Mutation {
@@ -172,8 +172,9 @@ fn lower(dml: Dml) -> Result<Mutation> {
 }
 
 /// The input exposes `_iid` and a non-null `doc` struct.
+/// A supplied IID set covers every row of that input.
 /// The put it lowers to carries no `_iid`: its writer derives each row's iid from the patched document's `_id`.
-pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, catalog: &dyn Catalog) -> Result<Mutation> {
+pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: TemporalFilter, iids: Option<BTreeSet<Iid>>, catalog: &dyn Catalog) -> Result<Mutation> {
     let (from, to) = patch_endpoints(valid_time)?;
     let new_iid = input.schema().fields().iter().find(|field| field.name == "_iid").ok_or_else(|| invalid("PATCH input has no IID"))?.expression();
     let new_doc = input.schema().fields().iter().find(|field| field.name == "doc").ok_or_else(|| invalid("PATCH input has no document"))?.expression();
@@ -186,7 +187,7 @@ pub fn prepare_patch(table: QualifiedTable, input: Arc<Relation>, valid_time: Te
     columns.insert("_valid_to".into(), instant_type().maybe());
     let fields = columns.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?;
     let old = match binding {
-        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: from.clone(), to: to.clone() }, system_time: TemporalFilter::Default, clamp_valid_time: true, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() })?),
+        Some(table) => Arc::new(Relation::scan(Scan { table, columns: fields, valid_time: TemporalFilter::FromTo { from: from.clone(), to: to.clone() }, system_time: TemporalFilter::Default, clamp_valid_time: true, iids, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() })?),
         None => Arc::new(Relation::empty(Schema::new(fields)?)),
     };
     let find = |name: &str| old.schema().fields().iter().find(|field| field.name == name).map(Field::expression).ok_or_else(|| invalid("PATCH old column is absent"));

@@ -11,14 +11,14 @@ use rtdb_index::catalog::pressure::Admission;
 use rtdb_tx::transact::{CustodyGroupId, Guard, Op, Outcome, Receipt, Transact, Window, session_ops, unnamed_entities};
 use rtdb_resolve::{ScheduledOperation, SqlResolve, WriterBatch};
 use rtdb_tx::{BOUNDED_RETRY_METADATA_KEY, RetainedAnomaly, SubmitOptions, TransactionResult, TxOp};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timestamp, TransactionKey, TxId, Value, rtdb_v1::{At, Claim}};
+use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timestamp, TransactionKey, TxId, Value, rtdb_v1::{At, Claim, ClaimEvidence}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_session::{QueryBasis, TransactionWrite};
 
 use crate::{Database, QueryCapture, TransactionCapture};
-use crate::serving::{QuerySource, ServingDriver, Writer, cut::Reads};
+use crate::serving::{QuerySource, ServingDriver, Writer, claim_scope, cut::Reads};
 
 /// How many attempts a write its client did not read inside is decided in: each one after a decided conflict is
 /// resolved again at a fresh read. Its client saw nothing of the earlier read, so a fresh resolution is the serial
@@ -35,22 +35,21 @@ const RESEND_PAUSE: Duration = Duration::from_millis(50);
 const DECIDED_KEY: &str = "rtdb/idempotency-key";
 
 /// A read-write transaction's writes, resolved as its statements run against the snapshot its first statement read,
-/// under the claim that read sealed. Its own reads see the writes so far ([`Self::read`]).
+/// with a claim over the reads from that snapshot. Its own reads see the writes so far ([`Self::read`]).
 pub struct OpenWrite {
     attachment: Weak<Database>,
-    claim: Claim,
     groups: BTreeSet<CustodyGroupId>,
     batch: WriterBatch,
     read: bool,
 }
 
 impl OpenWrite {
-    /// Opens a transaction at a tracked, linearizable read of `database`.
+    /// Opens a transaction at a linearizable read of `database`.
     pub(crate) async fn open(database: &Arc<Database>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<Self> {
         let driver = database.serving_driver();
         let options = SubmitOptions { user_metadata: None, ..options };
-        let (batch, claim, groups) = open_batch(&database.resolve, driver, options, now, cancellation).await?;
-        Ok(Self { attachment: Arc::downgrade(database), claim, groups, batch, read: false })
+        let (batch, groups) = open_batch(&database.resolve, driver, options, now, cancellation).await?;
+        Ok(Self { attachment: Arc::downgrade(database), groups, batch, read: false })
     }
 
     pub(crate) async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> { self.batch.apply(operation).await }
@@ -70,17 +69,18 @@ impl OpenWrite {
             inflight: rtdb_index::erase_inflight::InflightBasis::of(self.batch.base()),
             groups: self.groups.clone(),
             current_time: self.batch.system_time()?,
+            claim_reads: Arc::clone(self.batch.claim_reads()),
         })
     }
 
     /// The attempt this transaction resolved as its statements ran, for `database`'s writer to decide first.
-    async fn first(self, database: &Arc<Database>) -> Result<First> {
+    async fn first(self, database: &Arc<Database>, cancellation: &CancellationToken) -> Result<First> {
         if !self.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/transaction-attachment",
                 "The database was attached again during the transaction"));
         }
         let read = self.read;
-        let resolved = Resolved { ops: finish(database, self.batch).await?, claim: self.claim };
+        let resolved = finish(database, self.batch, cancellation).await?;
         Ok(if read { First::Read(resolved) } else { First::Unread(resolved) })
     }
 }
@@ -139,7 +139,7 @@ pub(crate) async fn submit(
     let operations: Vec<TxOp> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
     let fingerprint = fingerprint(database, &operations, &options)?;
     let first = match open {
-        Some(open) => open.first(database).await?,
+        Some(open) => open.first(database, cancellation).await?,
         None => First::None,
     };
     let memory = &database.memory;
@@ -181,11 +181,11 @@ struct FreshRead<'a, F> {
 #[async_trait]
 impl<F: Fn() -> Timestamp + Send + Sync> Resolve for FreshRead<'_, F> {
     async fn resolve(&mut self) -> Result<Resolved> {
-        let (mut batch, claim, _) = open_batch(&self.database.resolve, self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
+        let (mut batch, _) = open_batch(&self.database.resolve, self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
         for operation in self.operations {
             batch.apply(ScheduledOperation::from(operation.clone())).await?;
         }
-        Ok(Resolved { ops: finish(self.database, batch).await?, claim })
+        finish(self.database, batch, self.cancellation).await
     }
 }
 
@@ -288,21 +288,22 @@ fn fingerprint(database: &Database, operations: &[TxOp], options: &SubmitOptions
 
 async fn open_batch(
     resolve: &Arc<SqlResolve>, driver: &dyn ServingDriver, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
-) -> Result<(WriterBatch, Claim, BTreeSet<CustodyGroupId>)> {
-    let view = driver.query(QuerySource::new(At::Linearizable, Reads::Unknown), true, now, cancellation).await?;
+) -> Result<(WriterBatch, BTreeSet<CustodyGroupId>)> {
+    let view = driver.query(QuerySource::new(At::Linearizable, Reads::Unknown), false, now, cancellation).await?;
     if view.custody_scan.is_some() {
         return Err(Anomaly::unsupported("rtdb.multi/session-custody", "A session write cannot resolve against custody-sealed rows"));
     }
-    let claim = view.claim.ok_or_else(|| Anomaly::fault("rtdb.multi/session-claim", "A tracked read returned no claim"))?;
-    Ok((WriterBatch::open(view.snapshot, now, options, Arc::clone(resolve))?, claim, view.custody_groups))
+    Ok((WriterBatch::open(view.snapshot, now, options, Arc::clone(resolve))?, view.custody_groups))
 }
 
 /// The operations `batch` staged, with the ids of the entities it names by iid alone read from its base.
-async fn finish(database: &Database, batch: WriterBatch) -> Result<Vec<Op>> {
+async fn finish(database: &Database, batch: WriterBatch, cancellation: &CancellationToken) -> Result<Resolved> {
     let base = batch.base().clone();
+    let reads = Arc::clone(batch.claim_reads());
     let staged = batch.stage()?;
     let mut ids = BTreeMap::new();
     for (table, iids) in unnamed_entities(&staged)? {
+        reads.record_iids(&table, &iids);
         let mut admission = Admission::read(&database.memory)?;
         let found = rtdb_index::read_set::entities_ever(base.head(), &database.storage, &table, None, &iids, &mut admission).await?;
         ids.insert(table, found);
@@ -311,7 +312,16 @@ async fn finish(database: &Database, batch: WriterBatch) -> Result<Vec<Op>> {
     let index_tables: BTreeMap<&str, &TableRef> = meta.definitions().tables(meta.head().basis)
         .flat_map(|(table, definition)| definition.indexes.keys().chain(definition.ranked_indexes.keys()).map(move |name| (name.as_str(), table)))
         .collect();
-    session_ops(&staged, &ids, |name| index_tables.get(name).map(|table| (*table).clone()))
+    let ops = session_ops(&staged, &ids, |name| index_tables.get(name).map(|table| (*table).clone()))?;
+    let evidence = ClaimEvidence {
+        scope: claim_scope(base.cut().basis),
+        footprint: reads.footprint(),
+    };
+    let authority = database.serving_driver().token_authority()
+        .ok_or_else(|| Anomaly::fault("rtdb.multi/session-claim", "The serving driver has no claim authority"))?;
+    let claim = cancellation.run_until_cancelled(authority.seal_claim(&evidence)).await
+        .ok_or_else(|| Anomaly::new(AnomalyCategory::Interrupted, "rtdb/request-cancelled", "The request was cancelled"))??;
+    Ok(Resolved { ops, claim })
 }
 
 /// The idempotency key a write's metadata carries, which its client resends to retry it.
@@ -367,7 +377,7 @@ fn serialization_failure() -> Anomaly {
 }
 
 /// Process-wide count of transactions refused at commit after their client read inside them, which `NodeMetrics`
-/// exports as [`crate::metrics::INTERACTIVE_CONFLICTS`]: the cost of the whole-database claim under concurrent writes.
+/// exports as [`crate::metrics::INTERACTIVE_CONFLICTS`].
 pub(crate) mod conflicts {
     use std::sync::atomic::{AtomicU64, Ordering};
 

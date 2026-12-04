@@ -570,6 +570,7 @@ pub struct QueryContext {
     pub(crate) snapshot_tokens: Option<Arc<crate::settings::SnapshotTokenIssuer>>,
     pub(crate) accelerators: Arc<[Arc<dyn crate::ScanAccelerator>]>,
     pub(crate) query_cpu: Option<Arc<crate::QueryCpu>>,
+    pub(crate) claim_reads: Option<Arc<crate::ClaimReads>>,
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     pub(crate) spatial_refinement: bool,
@@ -603,7 +604,7 @@ impl QueryContext {
         } else {
             SpillRegion::new(options.spill_limit_bytes)?
         });
-        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
     }
 
     pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: Instant) -> Arc<Self> {
@@ -615,6 +616,11 @@ impl QueryContext {
 
     pub fn with_delivery_guard(mut self: Arc<Self>, guard: Arc<dyn QueryDeliveryGuard>) -> Arc<Self> {
         Arc::make_mut(&mut self).delivery_guard = Some(guard);
+        self
+    }
+
+    pub fn with_claim_reads(mut self: Arc<Self>, reads: Option<Arc<crate::ClaimReads>>) -> Arc<Self> {
+        Arc::make_mut(&mut self).claim_reads = reads;
         self
     }
     pub fn execution_observer(&self) -> Option<&Arc<dyn rtdb_observe::ExecutionObserver>> { self.tracing.observer.as_ref() }

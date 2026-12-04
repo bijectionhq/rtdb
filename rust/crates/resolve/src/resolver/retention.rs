@@ -182,6 +182,7 @@ fn metadata_erasure_keys_preserve_v1_framing() {
 impl TransactionReceipts<'_, '_> {
     pub(super) async fn retire_unit_metadata(&mut self, table: &TableRef, iid: Iid, key: Option<&[u8]>) -> Result<()> {
         let receipts = receipts_table();
+        if let Some(reads) = &self.reads.claim_reads { reads.record_table(&receipts); }
         if !self.writes.buffer.base_snapshot().column_names(&receipts).contains(METADATA_ERASURE_UNIT) { return Ok(()); }
         let value = Value::Utf8(metadata_erasure_key(table, iid, key));
         let mut cursor = self.reads.open_query(

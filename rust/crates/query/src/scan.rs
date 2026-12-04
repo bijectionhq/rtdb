@@ -779,11 +779,12 @@ pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtd
     use rtdb_types::rtdb_v1::{ClaimRegion, MAX_REGIONS_PER_TABLE};
 
     let table = &scan.table.name.table;
-    if let Some(iids) = scan.iids.clone().or_else(|| catalog_id_selection(scan, context, parameters)) {
+    let inferred = scan.iids.is_none().then(|| catalog_id_selection(scan, context, parameters)).flatten();
+    if let Some(iids) = scan.iids.as_ref().or(inferred.as_ref()) {
         if iids.is_empty() || iids.len() > MAX_REGIONS_PER_TABLE {
             return vec![ClaimRegion::Table(table.clone())];
         }
-        return iids.into_iter().map(|iid| ClaimRegion::Row { table: table.clone(), iid }).collect();
+        return iids.iter().map(|&iid| ClaimRegion::Row { table: table.clone(), iid }).collect();
     }
     vec![ClaimRegion::Table(table.clone())]
 }

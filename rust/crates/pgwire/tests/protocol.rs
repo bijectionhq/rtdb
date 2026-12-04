@@ -436,13 +436,13 @@ async fn a_read_write_transaction_reads_its_own_writes_at_its_snapshot_and_commi
 }
 
 #[tokio::test]
-async fn a_transaction_that_read_is_refused_40001_at_commit_when_the_database_changed_after_its_read() {
+async fn a_transaction_that_read_is_refused_40001_at_commit_when_its_dml_row_changed() {
     let running = Running::start(ServerConfig::default(), None).await;
     let mut client = Client::connect(&running.server, None).await;
     let mut other = Client::connect(&running.server, None).await;
-    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10)").await), b"CZ");
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10), (2, 20)").await), b"CZ");
     assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
-    assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"10".to_vec())]]);
+    assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 2").await), vec![vec![Some(b"20".to_vec())]]);
     assert_eq!(tags(&other.query("UPDATE docs SET v = 100 WHERE _id = 1").await), b"CZ");
     assert_eq!(tags(&client.query("UPDATE docs SET v = 11 WHERE _id = 1").await), b"CZ");
     let commit = client.query("COMMIT").await;
@@ -451,6 +451,57 @@ async fn a_transaction_that_read_is_refused_40001_at_commit_when_the_database_ch
     assert_eq!(state, "40001");
     assert_eq!(detail["code"], "rtdb/serialization-failure");
     assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"100".to_vec())]], "the transaction wrote nothing over the change it did not see");
+    drop((client, other)); running.stop().await;
+}
+
+#[tokio::test]
+async fn a_transaction_that_read_can_commit_across_changes_to_other_rows_and_tables() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10), (2, 20)").await), b"CZ");
+    assert_eq!(tags(&client.query("INSERT INTO notes (_id, v) VALUES (1, 30)").await), b"CZ");
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT v FROM docs WHERE _id = 1").await), vec![vec![Some(b"10".to_vec())]]);
+    assert_eq!(tags(&client.query("UPDATE docs SET v = v + 1 WHERE _id = 1").await), b"CZ");
+    assert_eq!(tags(&other.query("UPDATE docs SET v = v + 100 WHERE _id = 2").await), b"CZ");
+    assert_eq!(tags(&other.query("UPDATE notes SET v = v + 100 WHERE _id = 1").await), b"CZ");
+    assert_eq!(tags(&client.query("COMMIT").await), b"CZ");
+    assert_eq!(rows(&other.query("SELECT v FROM docs ORDER BY _id").await),
+        vec![vec![Some(b"11".to_vec())], vec![Some(b"120".to_vec())]]);
+    drop((client, other)); running.stop().await;
+}
+
+#[tokio::test]
+async fn a_transaction_that_read_is_refused_40001_when_a_dml_scan_gains_a_matching_row() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10)").await), b"CZ");
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert_eq!(rows(&client.query("SELECT 1").await), vec![vec![Some(b"1".to_vec())]]);
+    assert_eq!(tags(&client.query("UPDATE docs SET v = v + 1 WHERE v >= 100").await), b"CZ");
+    assert_eq!(tags(&client.query("INSERT INTO notes (_id, v) VALUES (1, 10)").await), b"CZ");
+    assert_eq!(tags(&other.query("INSERT INTO docs (_id, v) VALUES (2, 100)").await), b"CZ");
+    let commit = client.query("COMMIT").await;
+    assert_eq!(tags(&commit), b"EZ");
+    assert_eq!(error_fields(&commit[0].1).0, "40001");
+    drop((client, other)); running.stop().await;
+}
+
+#[tokio::test]
+async fn a_transaction_that_read_is_refused_40001_when_an_absent_point_read_gains_a_row() {
+    let running = Running::start(ServerConfig::default(), None).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let mut other = Client::connect(&running.server, None).await;
+    assert_eq!(tags(&client.query("INSERT INTO docs (_id, v) VALUES (1, 10)").await), b"CZ");
+    assert_eq!(tags(&client.query("BEGIN READ WRITE").await), b"CZ");
+    assert!(rows(&client.query("SELECT v FROM docs WHERE _id = 2").await).is_empty());
+    assert_eq!(tags(&client.query("UPDATE docs SET v = v + 1 WHERE _id = 1").await), b"CZ");
+    assert_eq!(tags(&other.query("INSERT INTO docs (_id, v) VALUES (2, 100)").await), b"CZ");
+    let commit = client.query("COMMIT").await;
+    assert_eq!(tags(&commit), b"EZ");
+    assert_eq!(error_fields(&commit[0].1).0, "40001");
     drop((client, other)); running.stop().await;
 }
 

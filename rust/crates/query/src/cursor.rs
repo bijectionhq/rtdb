@@ -138,6 +138,10 @@ impl PreparedQuery {
     }
 
     pub fn claim_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>) -> ClaimFootprint {
+        self.read_footprint(context, arguments, false)
+    }
+
+    fn read_footprint(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
         let mut regions = Vec::new();
         let mut pending = vec![&self.relation];
         while let Some(relation) = pending.pop() {
@@ -149,12 +153,20 @@ impl PreparedQuery {
                 }
                 regions.extend(crate::scan::claim_regions(scan, context, arguments));
             }
-            if matches!(relation.node(), rtdb_plan::RelationNode::Apply { .. } | rtdb_plan::RelationNode::Mark { .. }) {
+            if matches!(relation.node(), rtdb_plan::RelationNode::Apply { .. } | rtdb_plan::RelationNode::Mark { .. })
+                || (track_catalog && relation.expressions().into_iter().any(rtdb_expr::requires_pg_catalog))
+            {
                 return ClaimFootprint::default();
             }
             pending.extend(relation.children());
         }
         ClaimFootprint::from_regions(regions)
+    }
+
+    fn record_claim_reads(&self, context: &QueryContext, arguments: rtdb_expr::Parameters<'_>) {
+        if let Some(reads) = &context.claim_reads {
+            reads.record(self.read_footprint(context, arguments, true));
+        }
     }
     /// Emits result fields against the pinned catalog using the parameter types in the plan.
     pub fn result_schema(&self, context: &QueryContext) -> Result<Arc<RuntimeSchema>> {
@@ -345,6 +357,7 @@ impl PreparedQuery {
         parameters.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
         let arguments = rtdb_expr::Parameters::Values(&parameters);
         let context = self.expose_snapshot_token(context.apply_settings(&self.settings, arguments)?)?;
+        self.record_claim_reads(&context, arguments);
         self.open_bound(context, schema, text, batching, move |memory| {
             let types = declared_value_types(&self.declared(parameters.len(), EmissionMode::Execution)?, &parameters);
             let result = BoundParameters::new(parameters, types, memory);
@@ -370,6 +383,7 @@ impl PreparedQuery {
         let schema = self.emit_result_schema(&context, &declared_field_types(&self.declared(types.len(), EmissionMode::ArrowFields)?, types, EmissionMode::ArrowFields))?;
         drop(temporary);
         let context = self.expose_snapshot_token(context.apply_settings(&self.settings, parameters.evaluator())?)?;
+        self.record_claim_reads(&context, parameters.evaluator());
         parameters.use_execution_budget(&context.memory);
         self.open_bound(context, schema, text, batching, |_| Ok(parameters)).await
     }

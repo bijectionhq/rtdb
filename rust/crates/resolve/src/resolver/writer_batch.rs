@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_index::{StagedWrite, TransactionBuffer, read::Read};
+use rtdb_query::ClaimReads;
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, TxId};
 
 use super::{OpenTransaction, SqlResolve};
@@ -18,6 +19,7 @@ pub struct WriterBatch {
     buffer: Option<TransactionBuffer>,
     options: SubmitOptions,
     resolve: Arc<SqlResolve>,
+    reads: Arc<ClaimReads>,
 }
 
 impl WriterBatch {
@@ -30,11 +32,13 @@ impl WriterBatch {
         let system_time = assign(Some(DEFAULT_SYSTEM_TIME_LEAD_MICROS), predecessor.map(|key| key.system_time.0), TimeReq::Observed(clock.0))
             .map(Timestamp).map_err(time_refusal)?;
         let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&resolve.context.memory))?;
-        Ok(Self { base, buffer: Some(buffer), options, resolve })
+        Ok(Self { base, buffer: Some(buffer), options, resolve, reads: Arc::default() })
     }
 
     /// The read the batch resolves against.
     pub fn base(&self) -> &Read { &self.base }
+
+    pub fn claim_reads(&self) -> &Arc<ClaimReads> { &self.reads }
 
     /// The read with the batch's writes so far: what its next operation reads.
     pub fn read(&self) -> Result<Read> {
@@ -56,6 +60,7 @@ impl WriterBatch {
         }
         let buffer = self.buffer.take().ok_or_else(failed)?;
         let mut tx = OpenTransaction::with_buffer(self.base.clone(), buffer, &self.options, &self.resolve.context);
+        tx.reads.claim_reads = Some(Arc::clone(&self.reads));
         tx.apply(&Operation::Public(operation)).await?;
         self.buffer = Some(tx.writes.buffer);
         Ok(())

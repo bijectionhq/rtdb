@@ -785,7 +785,10 @@ contract HostedMulti {
         -- A SQL session's writes to a database, from pgwire, Flight SQL or embedded ADBC, autocommit or buffered between BEGIN and COMMIT, synchronous or asynchronous, take the path a client's `rtdb.v1.Transact` takes: there is one write path.
         -- The node resolves the transaction's operations at one linearizable read of the database, taken by its first statement, each statement reading the writes of those before it, and holds nothing in the writer while it does.
         -- A read inside an explicit transaction reads that read with the transaction's writes so far, and its delivery is held to the read's erase in-flight bound as any SQL read's is.
-        -- It submits them as one `Transact` guarded by the read's claim, so the writer applies them only if nothing in the database changed after the read, and decides them under the same admission as any `Transact`, erasure footprint and keyed iids included.
+        -- It submits them as one `Transact` with an Unchanged claim at the original read's cut.
+        -- The claim covers the tables and iids read by resolution and by the client inside the transaction, including reads that find no rows.
+        -- A scan without an iid restriction claims its table, and a dependency that cannot be represented by table or row regions claims the database.
+        -- The writer decides the request under the same admission as any `Transact`, erasure footprint and keyed iids included.
         -- A conflict on a transaction its client read inside is refused `rtdb/serialization-failure` with SQLSTATE 40001.
         -- A conflict on one its client read nothing inside is resolved again at a fresh read, at most 16 times, and is then refused the same way: never weaker than serializable, never a silent overwrite.
         -- Each attempt's receipt key derives from the user and the client's idempotency key, or a key of the write's own without one, and its fingerprint from the operations as sent, so a client resending them after an unknown outcome is answered the decided attempt's outcome and applies once, and different operations under the same key are refused `rtdb/idempotency-conflict`.

@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_index::read::{Read, with_own_writes};
 use rtdb_observe::SpanContext;
-use rtdb_query::{PreparedQuery, QueryCursor};
+use rtdb_query::{ClaimReads, PreparedQuery, QueryContext, QueryCursor};
 use rtdb_tx::SubmitOptions;
 use rtdb_types::{Anomaly, Iid, Interval, Result, TableRef, Timestamp, Value};
 
@@ -13,17 +13,23 @@ pub(super) struct TransactionReads<'a> {
     pub(super) options: &'a SubmitOptions,
     pub(super) context: &'a ResolveContext,
     pub(super) trace_parent: Option<SpanContext>,
+    pub(super) claim_reads: Option<Arc<ClaimReads>>,
 }
 
 impl<'a> TransactionReads<'a> {
     pub(super) fn new(base: Read, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
-        Self { base, options, context, trace_parent: None }
+        Self { base, options, context, trace_parent: None, claim_reads: None }
     }
 
     pub(super) fn read(&self, writes: &TransactionWrites<'_>) -> Result<Read> { with_own_writes(&self.base, &writes.buffer) }
 
+    pub(super) fn query_context(&self, read: Read, time: Timestamp) -> Result<Arc<QueryContext>> {
+        let context = self.context.query_context(read, time, &self.options.default_tz, self.trace_parent)?;
+        Ok(context.with_claim_reads(self.claim_reads.clone()))
+    }
+
     pub(super) async fn open_query(&self, writes: &TransactionWrites<'_>, time: Timestamp, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.context.query_context(self.read(writes)?, time, &self.options.default_tz, self.trace_parent)?;
+        let context = self.query_context(self.read(writes)?, time)?;
         open_read_query(context, sql, arguments).await
     }
 
@@ -38,8 +44,11 @@ impl<'a> TransactionReads<'a> {
         use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 
         let read = self.read(writes)?;
-        if !read.contains_table(table) { return Ok(None); }
-        let context = self.context.query_context(read, writes.tx_key().system_time, &self.options.default_tz, self.trace_parent)?
+        if !read.contains_table(table) {
+            if let Some(reads) = &self.claim_reads { reads.record_iids(table, &iids); }
+            return Ok(None);
+        }
+        let context = self.query_context(read, writes.tx_key().system_time)?
             .with_accelerators(Arc::from([]));
         let table = context.catalog.table(&QualifiedTable { database: self.context.database.clone(), table: table.clone() })?
             .ok_or_else(|| Anomaly::fault("rtdb.tx/insert-table", "Insert table disappeared from its ordered snapshot"))?;

@@ -361,7 +361,7 @@ impl Node {
                     token: Arc::clone(held.placement_token()), groups: capture.groups.clone(), inflight: Some(capture.inflight.clone()),
                 });
                 return Ok(context.with_wire_snapshot_store(capture.read.clone(), None, capture.current_time, basis.current_time)?
-                    .with_delivery_guard(guard));
+                    .with_delivery_guard(guard).with_claim_reads(Some(Arc::clone(&capture.claim_reads))));
             }
             None => {
                 let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
