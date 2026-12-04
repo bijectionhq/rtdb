@@ -8,7 +8,7 @@ use bytes::Bytes;
 use rtdb_index::catalog::root_name;
 use rtdb_log::db_log::Epoch;
 use rtdb_storage::sealing::Register;
-use rtdb_store::ObjectStore;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, Result, kernel::{ObjectRef, Pos}};
 use uuid::Uuid;
 

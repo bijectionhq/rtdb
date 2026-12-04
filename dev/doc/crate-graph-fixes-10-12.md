@@ -42,7 +42,7 @@ Into the store (`rtdb-storage`):
 
 Into keys (`rtdb-crypt`):
 - `store::keys` (`DatabaseKeys`) → `crypt::database_keys`
-- `store::token_keys` (`StoredTokenKeys`) and the helper `store::objects::read_versioned_bytes` → `crypt::token_keys`
+- `store::token_keys` (`StoredTokenKeys`) and its helper `read_versioned_bytes` → `crypt::token_keys`
 - `storage::sealing::{cipher, unit, unit_store, keyrings, publication, plaintext_cache, delivery, object}` and `EncryptingStore` → `crypt::sealing`
 - `storage::sealing::classic::{ClassicKeyVault, ClassicObjectKeys, KafkaFrameKeys}` → `crypt::sealing::classic`
 - `format::page_layout` (`PageLayout`, `Chunk`, `ChunkOf`, `ObjectForm`, `FIXED_PAGE_BYTES`) → `crypt::page_layout`; its error code `rtdb.format/page-layout` is a persisted name and keeps its spelling
@@ -57,7 +57,7 @@ Into the process band (`rtdb-config`):
 - the leaves' reading of `format::generated::xtdb::{aws, azure, gcp}` → `rtdb-config` builds each leaf's own options value from the config message, so a leaf names no `format` type
 
 Deleted:
-- `store::objects` (all but `read_versioned_bytes`) and `store::gc`, which nothing outside `rtdb-store` names
+- `store::objects` (all but `read_versioned_bytes`, which went into `store::token_keys`) and `store::gc`, which nothing outside `rtdb-store` names (landed)
 - `rtdb-store` itself, once its re-exports of `rtdb-storage` are named directly by `db` and `node`
 
 Injected rather than moved:

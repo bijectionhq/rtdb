@@ -22,7 +22,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_index::catalog::{PageCache, Successors};
-use rtdb_store::ObjectStore;
+use rtdb_storage::ObjectStore;
 
 /// Where replay reads the catalog root it opens from.
 #[derive(Clone)]
@@ -296,7 +296,7 @@ pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
 mod tests {
     use rtdb_index::{catalog::PageCache, fold_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits}, head::Cut};
     use rtdb_replication::flush::write_root;
-    use rtdb_store::MemoryStore;
+    use rtdb_storage::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
 
     use super::*;

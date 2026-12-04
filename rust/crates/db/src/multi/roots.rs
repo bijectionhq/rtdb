@@ -23,7 +23,7 @@ use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
 use rtdb_storage::sealing::Passthrough;
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_logkeeper::{
     Lsn,
     log::{Checkpoint, DurablePoint, Digest32, EMPTY_CHAIN, Next, RootBasis, chain_fold_leaves, fork_child, root_digest},
@@ -875,7 +875,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_newest_root_is_the_last_one_listed() {
-        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
+        let store: Arc<dyn ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
         let db = Uuid::from_u128(1);
         for through in [9, 10, 100] {
             let root = RootRef { root_publish: root_publish(through - 1), through: Lsn(through), last_masking: Lsn(0), depth: 0 };

@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 use bytes::Bytes;
 use rtdb_storage::{Error as StorageError, sealing::Passthrough};
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

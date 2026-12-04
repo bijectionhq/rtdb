@@ -8,7 +8,7 @@
 
 use bytes::Bytes;
 use rtdb_storage::{Error as StorageError, sealing::Passthrough};
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result, Timestamp};
 use uuid::Uuid;
 
@@ -99,7 +99,7 @@ pub(crate) async fn discharged(store: &dyn ObjectStore, owed: OwedDestroy) -> Re
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_store::MemoryStore;
+    use rtdb_storage::MemoryStore;
 
     use super::*;
 

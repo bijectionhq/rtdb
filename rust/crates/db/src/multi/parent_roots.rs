@@ -23,7 +23,7 @@ use std::{
     time::Duration,
 };
 
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_logkeeper::log::{DbId, DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Log, RootFetch, root_digest};
 use rtdb_types::Result;
 
@@ -222,7 +222,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_root_object_in_the_store_is_fetched_by_its_digest_and_none_before_the_store_is_given() {
-        let store: Arc<dyn rtdb_store::ObjectStore> = Arc::new(rtdb_store::MemoryStore::default());
+        let store: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
         let image = ColdImage::empty(crate::DEFAULT_HISTORY_WINDOW).unwrap();
         let db = Uuid::from_u128(7);
         crate::multi::roots::put_birth_root(store.as_ref(), db, &image).await.unwrap();

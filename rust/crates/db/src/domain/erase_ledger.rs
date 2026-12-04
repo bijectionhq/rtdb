@@ -13,7 +13,7 @@ use rtdb_directory::{Db, MaskingMark, Registers};
 use rtdb_storage::{ObjectForm, UnitName, sealing::keyrings::{L_KEY, LeaseClock}};
 use rtdb_index::{LineageErasures, erase_inflight::EraseInflight, fold_meta::SourceCursor, footprint::ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

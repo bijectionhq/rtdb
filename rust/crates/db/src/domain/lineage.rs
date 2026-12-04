@@ -11,7 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_storage::sealing::Register;
-use rtdb_store::ObjectStore;
+use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -266,7 +266,7 @@ pub(crate) fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &super:
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_store::MemoryStore;
+    use rtdb_storage::MemoryStore;
     use rtdb_types::AnomalyCategory;
 
     use super::*;

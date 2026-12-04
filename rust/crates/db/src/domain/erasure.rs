@@ -20,7 +20,7 @@ use rtdb_index::{
 };
 use rtdb_maintenance::{CompactionExecutor as _, MergeConfig, Replacement, ScopedErase, SegmentCompactor, successor_job};
 use rtdb_storage::sealing::{keyrings::{L_KEY, ObjectErasure, PublicationKeys, Puncture, Successor, UnitKeyrings}, unit_store::UnitStore};
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{
     Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp,

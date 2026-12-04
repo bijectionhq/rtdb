@@ -16,4 +16,3 @@ rtdb-storage rtdb-crypt  # band: store -> keys
 rtdb-storage rtdb-format  # band: store -> fold
 rtdb-storage rtdb-reclaim  # band: store -> erasure; the store port carries erasure verbs, and removing them is the post-M4 store/erasure design change
 rtdb-store rtdb-crypt  # band: store -> keys
-rtdb-store rtdb-format  # band: store -> fold

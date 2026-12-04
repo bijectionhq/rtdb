@@ -4,10 +4,9 @@ use async_trait::async_trait;
 use rtdb_crypt::tokens::{TokenKey, TokenKeys};
 
 use crate::DatabaseKeys;
-use rtdb_storage::{Error, ObjectKey, ObjectStore, ObjectVersionHold};
+use bytes::Bytes;
+use rtdb_storage::{Error, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold};
 use rtdb_types::{Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, kernel::{DatabaseId, KeyName}};
-
-use crate::objects::read_versioned_bytes;
 
 pub struct StoredTokenKeys {
     store: Arc<dyn ObjectStore>,
@@ -87,6 +86,21 @@ impl TokenKeys for StoredTokenKeys {
             Err(error) => Err(error.into()),
         }
     }
+}
+
+async fn read_versioned_bytes(
+    store: &dyn ObjectStore, key: &ObjectKey, limit: usize, hold: Option<&dyn ObjectVersionHold>,
+) -> Result<(Bytes, PhysicalObjectVersion)> {
+    let size = usize::try_from(store.head_fresh(key).await?.size).ok().filter(|size| *size <= limit)
+        .ok_or_else(|| Anomaly::unsupported("rtdb.store/file-size", "The encrypted object exceeds the read budget"))?;
+    let ObjectObservation { value, version } = store.observe_fresh_exact(key, size).await?;
+    let version = version.ok_or_else(|| Anomaly::unsupported(
+        "rtdb.store/backup-object-version", "The provider did not identify an immutable version of the backup object",
+    ))?;
+    if let Some(hold) = hold {
+        hold.require_held(key, &version).await?;
+    }
+    Ok((value, version))
 }
 
 fn unavailable() -> Anomaly {

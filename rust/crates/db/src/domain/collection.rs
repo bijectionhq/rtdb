@@ -25,7 +25,7 @@ use std::{
 use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::{BoundedCatalog, Successors};
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_storage::{Error as StorageError, sealing::{Passthrough, keyrings::UnitKeyrings}};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use uuid::Uuid;

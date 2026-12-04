@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
@@ -220,7 +220,7 @@ mod tests {
 
     #[tokio::test]
     async fn of_two_requests_racing_under_one_key_only_the_first_selector_claims_it() {
-        let store: std::sync::Arc<dyn ObjectStore> = std::sync::Arc::new(rtdb_store::MemoryStore::default());
+        let store: std::sync::Arc<dyn ObjectStore> = std::sync::Arc::new(rtdb_storage::MemoryStore::default());
         let issuer = Uuid::from_u128(7);
         let (first, second) = tokio::join!(
             claim_selector(store.as_ref(), "domain", issuer, b"key", [1; 32]),

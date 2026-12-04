@@ -10,7 +10,8 @@ use rtdb_index::{
 };
 use rtdb_storage::{IoClass, IoRegion};
 use rtdb_logkeeper::{DbLogError, Lsn};
-use rtdb_store::{DatabaseKeys, ObjectStore, StoredTokenKeys};
+use rtdb_store::{DatabaseKeys, StoredTokenKeys};
+use rtdb_storage::ObjectStore;
 use rtdb_tx::transact::{
     Decision, Erasure, Frame, Receipt, ScopedTransact, Transact, TransactPipeline, TransactState,
     TransactionRecord,

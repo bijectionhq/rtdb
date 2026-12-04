@@ -12,7 +12,7 @@ use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex}};
 use bytes::Bytes;
 use keyhome::LineageSecrets as KeyHomeSecrets;
 use rtdb_storage::{Error as StorageError, sealing::Passthrough};
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
 use uuid::Uuid;
 
@@ -232,7 +232,7 @@ impl LineageSecret for DatabaseSecret {
 #[cfg(test)]
 mod tests {
     use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms};
-    use rtdb_store::MemoryStore;
+    use rtdb_storage::MemoryStore;
     use rtdb_types::{EntityId, LineageKeys, TableRef};
 
     use super::*;

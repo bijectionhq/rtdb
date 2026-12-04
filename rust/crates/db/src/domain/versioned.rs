@@ -3,7 +3,7 @@
 
 use bytes::Bytes;
 use rtdb_storage::{Error as StorageError, sealing::{Passthrough, Register}};
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 
 pub(crate) struct Versioned {
@@ -104,7 +104,7 @@ pub(crate) fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_store::MemoryStore;
+    use rtdb_storage::MemoryStore;
     use uuid::Uuid;
 
     fn register() -> Versioned { Versioned::new(Register::Lineage, "0000000000000000000000000000000a") }

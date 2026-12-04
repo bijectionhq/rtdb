@@ -7,7 +7,7 @@
 //! If the append never landed, the root proves nothing names them.
 
 use rtdb_storage::sealing::Register;
-use rtdb_store::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -81,7 +81,7 @@ pub(crate) async fn entries(store: &dyn ObjectStore, database: Uuid) -> Result<V
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_store::MemoryStore;
+    use rtdb_storage::MemoryStore;
     use rtdb_types::AnomalyCategory;
 
     use super::*;

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use rtdb_store::ObjectStore;
+use rtdb_storage::ObjectStore;
 use rtdb_log::db_log::Epoch;
 use rtdb_logkeeper::{
     Lsn,
