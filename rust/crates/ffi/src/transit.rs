@@ -243,7 +243,7 @@ fn signed_delete_ids_keep_the_buffer_and_canonical_source_layout() {
         let old = SqlArguments::from_rows(ids.into_values().into_iter().map(|id| {
             vec![delete_time(times[0]), Value::Null, id]
         }).collect(), &memory).unwrap();
-        let encode = |args| rtdb_tx::SourceTransaction::new(
+        let encode = |args| rtdb_tx::source::SourceTransaction::new(
             vec![TxOp::Sql { sql: "DELETE FROM docs FOR VALID_TIME FROM ? TO ? WHERE _id = ?".into(), args: Some(args) }],
             Default::default(), &memory,
         ).unwrap().encode().unwrap();
@@ -265,7 +265,7 @@ fn transit_delete_and_erase_ids_bind_the_decoded_columns_with_legacy_source_byte
         T::Integer(i64::MIN),
         tag("u", T::String("6ba7b810-9dad-11d1-80b4-00c04fd430c8".into())),
     ];
-    let encode = |sql: String, args| rtdb_tx::SourceTransaction::new(
+    let encode = |sql: String, args| rtdb_tx::source::SourceTransaction::new(
         vec![TxOp::Sql { sql, args: Some(args) }], Default::default(), &memory,
     ).unwrap().encode().unwrap();
 
@@ -384,7 +384,7 @@ fn transit_bind_and_transaction_keep_float_arguments_in_canonical_arrow() {
     let rows = rows.into_values().into_iter().map(|value| list(value).unwrap().into_values()).collect();
     let legacy = SqlArguments::from_rows(rows, &memory).unwrap();
     let encode = |args| {
-        rtdb_tx::SourceTransaction::new(vec![TxOp::Sql { sql: sql.clone(), args: Some(args) }], Default::default(), &memory)
+        rtdb_tx::source::SourceTransaction::new(vec![TxOp::Sql { sql: sql.clone(), args: Some(args) }], Default::default(), &memory)
             .unwrap().encode().unwrap()
     };
     assert_eq!(encode(transaction).as_slice(), encode(legacy).as_slice());
@@ -408,6 +408,6 @@ fn transit_transaction_documents_use_the_row_writer_layout_for_arrow_puts() {
     assert_eq!(documents.row_count(), 3);
     let legacy = TxOp::PutDocs { table: TableRef::new("public", "docs"),
         documents: Documents::new(rows, &memory).unwrap(), valid_from: None, valid_to: None };
-    let encode = |op| rtdb_tx::SourceTransaction::new(vec![op], Default::default(), &memory).unwrap().encode().unwrap();
+    let encode = |op| rtdb_tx::source::SourceTransaction::new(vec![op], Default::default(), &memory).unwrap().encode().unwrap();
     assert_eq!(encode(arrow).as_slice(), encode(legacy).as_slice());
 }

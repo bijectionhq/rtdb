@@ -397,7 +397,7 @@ impl PartitionLogs {
         let metadata = receipt.durable().await?;
         self.source_position(metadata)
     }
-    pub(crate) async fn append_source_interactive(&self, request: rtdb_tx::SourceTransaction, now: Timestamp) -> Result<SourcePosition> {
+    pub(crate) async fn append_source_interactive(&self, request: rtdb_tx::source::SourceTransaction, now: Timestamp) -> Result<SourcePosition> {
         let bytes = request.local_interactive_retained_bytes()
             .ok_or_else(|| Anomaly::fault("rtdb.replication/interactive-intake", "Local intake requires staged interactive effects"))?;
         let attachment = LocalLogAttachment::new(request, bytes);

@@ -10,7 +10,7 @@ use crate::system_time::{TimeReq, assign, time_refusal};
 use crate::source_failure::SourceFailure;
 use crate::writer::{TransactionWriter, WriterPublication};
 use crate::resolved_tx::ResolvedTx;
-use crate::SourceTransaction;
+use crate::source::SourceTransaction;
 
 /// Resolves one transaction in sequence, on the leader.
 ///

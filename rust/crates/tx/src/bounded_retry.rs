@@ -7,7 +7,7 @@ const RECEIPT_TABLE: &str = "bounded_retry_receipts";
 const DUPLICATE: &str = "rtdb/idempotency-bounded-duplicate";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct BoundedRetry {
+pub struct BoundedRetry {
     nonce: [u8; 32],
     cutoff: Timestamp,
 }
@@ -35,8 +35,8 @@ impl BoundedRetry {
         Ok(Self { nonce, cutoff: Timestamp(cutoff) })
     }
 
-    pub(crate) fn nonce(&self) -> &str { std::str::from_utf8(&self.nonce).expect("validated ASCII nonce") }
-    pub(crate) fn cutoff(&self) -> Timestamp { self.cutoff }
+    pub fn nonce(&self) -> &str { std::str::from_utf8(&self.nonce).expect("validated ASCII nonce") }
+    pub fn cutoff(&self) -> Timestamp { self.cutoff }
 }
 
 pub(crate) fn bounded_receipts_table() -> TableRef { TableRef::new("xt", RECEIPT_TABLE) }

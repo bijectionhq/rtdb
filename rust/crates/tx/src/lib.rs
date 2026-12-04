@@ -7,7 +7,7 @@ pub use decision_clock::{DecisionClock, DecisionObservation, FundedCutoff, Order
 
 mod values;
 mod ipc;
-mod source;
+pub mod source;
 pub mod source_failure;
 mod guard_attribution;
 mod idempotency_window;
@@ -28,7 +28,6 @@ pub use submission::{PreparedDml, ScheduledOperation, prepare_scheduled_submissi
 
 pub use values::*;
 pub use guard_attribution::attributed_historical_guard_original;
-pub use source::SourceTransaction;
 pub use resolver::*;
 pub use replica::{ReplayedTransaction, decode_held_replica, decode_replica, project_held_replica};
 

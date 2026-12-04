@@ -18,7 +18,7 @@ use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, REPLA
 use rtdb_storage::{ObjectKey, ObjectStore, log::Log};
 use rtdb_storage::ReservedReads;
 use rtdb_temporal::time_map::batches_table;
-use rtdb_tx::{SourceTransaction, SubmitOptions, TxOp};
+use rtdb_tx::{source::SourceTransaction, SubmitOptions, TxOp};
 use rtdb_types::{OverloadCause, Result, StorageEpoch, kernel::Pos};
 use support::{Harness, docs, documents};
 use tokio_util::sync::CancellationToken;

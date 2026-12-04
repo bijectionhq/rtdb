@@ -192,7 +192,7 @@ fn compatible(ty: &LogicalType) -> bool {
 mod tests {
     use super::*;
     use rtdb_format::transit::{self, TransitValue as T};
-    use rtdb_tx::SourceTransaction;
+    use rtdb_tx::source::SourceTransaction;
     use std::io::Write;
 
     const FORMATS: [CopyFormat; 2] = [CopyFormat::TransitJson, CopyFormat::TransitMsgpack];

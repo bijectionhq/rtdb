@@ -9,7 +9,7 @@ use super::*;
 
 const MAX_GENERATION_BYTES: usize = 16 << 20;
 
-pub(crate) struct PreparedLanding {
+pub struct PreparedLanding {
     catalog: CatalogCut,
     writes: StagedWrite,
     slot: crate::OwnedClockSlot,

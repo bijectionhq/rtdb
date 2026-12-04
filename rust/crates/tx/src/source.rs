@@ -15,7 +15,9 @@ use rtdb_types::{Anomaly, EntityId, Iid, LogicalType, OrderedSet, Result, Scalar
 use rtdb_format::{PlacedAttempt, PlacedAttemptSeed};
 
 use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, EntityIds, OwnedPeriodEffect, OwnedRelativePeriod, ReplaySubmission, RetainedBytes, SqlArguments, SubmitOptions, TxOp, UserMetadata};
-use crate::bounded_retry::{BOUNDED_RETRY_METADATA_KEY, BoundedRetry};
+use crate::bounded_retry::BOUNDED_RETRY_METADATA_KEY;
+pub use crate::bounded_retry::BoundedRetry;
+pub use crate::resolver::prepared_landing::PreparedLanding;
 use crate::values::{DecodedDocumentLayout, OwnedRowLayout, contains_fixed_size_list};
 use crate::values::arguments::{canonical_float_field, compatible_float_cell, float_field};
 
@@ -28,13 +30,13 @@ const SOURCE_PREFIX_SPACE: usize = (1 + key_len(SOURCE_TX_TAG) + key_len(TX_OPS_
     + 2 * encoded_len_varint(u64::MAX)).next_multiple_of(8);
 
 #[derive(Clone, Debug)]
-pub(crate) enum Operation {
+pub enum Operation {
     Public(TxOp),
     Removed(String),
 }
 
 impl Operation {
-    pub(crate) fn owned_relation(&self) -> Option<&rtdb_types::OwnedRelation> {
+    pub fn owned_relation(&self) -> Option<&rtdb_types::OwnedRelation> {
         match self {
             Self::Public(TxOp::OwnedDeclareRelation { relation, .. } | TxOp::OwnedDeclarePath { relation, .. } | TxOp::OwnedDeclareSpatialPath { relation, .. } | TxOp::OwnedDeclareEncodedSpatialPath { relation, .. } | TxOp::OwnedRequireSpatialPath { relation, .. } | TxOp::OwnedDropSpatialPath { relation, .. }
                 | TxOp::OwnedRetireRelation { relation, .. } | TxOp::OwnedDeclareSearchPath { relation, .. } | TxOp::OwnedDeclareUniquePath { relation, .. } | TxOp::OwnedDeclareVectorPath { relation, .. }
@@ -45,7 +47,7 @@ impl Operation {
         }
     }
 
-    pub(crate) fn direct_archive_relation(&self) -> Option<&rtdb_types::OwnedRelation> {
+    pub fn direct_archive_relation(&self) -> Option<&rtdb_types::OwnedRelation> {
         match self {
             Self::Public(TxOp::OwnedDelete { relation, .. } | TxOp::OwnedErase { relation, .. }
                 | TxOp::OwnedReplayResidue { relation, .. }) => Some(relation),
@@ -53,7 +55,7 @@ impl Operation {
         }
     }
 
-    pub(crate) fn owned_documents(&self) -> Option<(&rtdb_types::OwnedRelation, usize)> {
+    pub fn owned_documents(&self) -> Option<(&rtdb_types::OwnedRelation, usize)> {
         match self {
             Self::Public(TxOp::OwnedInsertDocs { relation, documents, .. } | TxOp::OwnedReplaceDocs { relation, documents, .. }) =>
                 Some((relation, documents.rows().len())),
@@ -62,35 +64,40 @@ impl Operation {
         }
     }
 
-    pub(crate) fn is_owned(&self) -> bool {
+    pub fn is_owned(&self) -> bool {
         match self { Self::Public(operation) => operation.is_owned(), Self::Removed(_) => false }
     }
 }
 
 pub struct SourceTransaction {
-    pub(crate) operations: Vec<Operation>,
+    /// The admitted operations in source order.
+    /// Resolution can remove consumed controls within the original allocation reserved at admission.
+    pub operations: Vec<Operation>,
     pub options: SubmitOptions,
-    pub(crate) guard: Option<SourceGuard>,
+    /// The guard established by submission or replay.
+    pub guard: Option<SourceGuard>,
     placed_seed: Option<PlacedAttemptSeed>,
     direct_placed_commit: bool,
-    pub(crate) prepared_landing: Option<crate::resolver::PreparedLanding>,
-    pub(crate) memory: Arc<MemoryBudget>,
+    pub prepared_landing: Option<PreparedLanding>,
+    memory: Arc<MemoryBudget>,
     _reservation: Arc<MemoryReservation>,
 }
 
-pub(crate) enum SourceGuard {
+pub enum SourceGuard {
     Application(IdempotencyGuard),
     Replay(ReplaySubmission),
     Bounded(BoundedRetry),
 }
 
-pub(crate) struct IdempotencyGuard {
-    pub(crate) submitted_at: Timestamp,
-    pub(crate) after_bootstrap: bool,
+pub struct IdempotencyGuard {
+    pub submitted_at: Timestamp,
+    pub after_bootstrap: bool,
 }
 
 impl SourceTransaction {
-    pub(crate) fn place_owned_periods(&mut self, ordered: Timestamp, placed: bool) -> Result<()> {
+    pub fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+
+    pub fn place_owned_periods(&mut self, ordered: Timestamp, placed: bool) -> Result<()> {
         for operation in &mut self.operations {
             let Operation::Public(TxOp::OwnedRelativePeriod { relation, period, .. }) = operation else {
                 continue;
@@ -118,7 +125,7 @@ impl SourceTransaction {
         Ok(())
     }
 
-    pub(crate) fn place_proposal_keys(&mut self, ordered: Timestamp, placed: bool) -> Result<()> {
+    pub fn place_proposal_keys(&mut self, ordered: Timestamp, placed: bool) -> Result<()> {
         use crate::resolver::ordered_micros;
         for operation in &mut self.operations {
             let (relation, documents) = match operation {
@@ -138,7 +145,7 @@ impl SourceTransaction {
     }
 
     pub fn requires_durable_predecessor(&self) -> bool {
-        crate::resolver::is_prepared_landing(&self.operations) || self.uses_staging_deadline()
+        crate::resolver::prepared_landing::is_landing(&self.operations) || self.uses_staging_deadline()
             || self.operations.iter().any(|operation| matches!(operation,
                 Operation::Public(TxOp::HostedControl(control)) if control.is_assertion_family_marker())
                 || matches!(operation, Operation::Public(TxOp::OwnedAdoptRelation { .. })))
@@ -153,7 +160,7 @@ impl SourceTransaction {
         let operations = ops.into_iter().map(Operation::Public).collect();
         Self::from_operations(operations, options, memory)?.with_bounded_retry()
     }
-    pub(crate) fn from_operations(operations: Vec<Operation>, options: SubmitOptions, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn from_operations(operations: Vec<Operation>, options: SubmitOptions, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut bytes = operations.capacity().checked_mul(std::mem::size_of::<Operation>()).and_then(|size| size.checked_add(options.default_tz.capacity())).and_then(|size| size.checked_add(options.user.as_ref().map_or(0, String::capacity))).ok_or_else(overflow)?;
         for operation in &operations {
             let (text, table, ids) = match operation {
@@ -213,7 +220,7 @@ impl SourceTransaction {
         self
     }
 
-    pub(crate) fn with_bounded_retry(mut self) -> Result<Self> {
+    pub fn with_bounded_retry(mut self) -> Result<Self> {
         self.guard = BoundedRetry::from_metadata(self.options.user_metadata.as_ref())?.map(SourceGuard::Bounded);
         Ok(self)
     }
@@ -330,14 +337,14 @@ impl SourceTransaction {
 
     /// Encodes the operations as supplied; submit-time SQL expansion is a separate caller operation.
     /// The retry identity's key, when the transaction's metadata names one.
-    pub(crate) fn idempotency_key(&self) -> Option<&str> {
+    pub fn idempotency_key(&self) -> Option<&str> {
         let Value::Struct(fields) = self.options.user_metadata.as_ref()?.value() else { return None };
         match fields.get("idempotency_key")? { Value::Utf8(key) => Some(key), _ => None }
     }
 
     /// A digest of everything that determines this transaction's effects, apart from its idempotency key.
     /// Every replica computes it from the same logged record, so the retry decision is deterministic.
-    pub(crate) fn body_digest(&self) -> Result<String> {
+    pub fn body_digest(&self) -> Result<String> {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         let batch = self.operation_batch(SourcePurpose::Receipt)?;
@@ -361,7 +368,7 @@ impl SourceTransaction {
     }
 
     // arrow-flow-scope: rtdb.proposal.landing
-    pub(crate) fn landing_footprint(&self) -> Result<Self> {
+    pub fn landing_footprint(&self) -> Result<Self> {
         use rtdb_columnar::arrow_flow::{self, Measures};
 
         let flow = arrow_flow::sample();
@@ -3371,7 +3378,7 @@ mod tests {
     fn roundtrip(source: &SourceTransaction) -> SourceTransaction {
         let encoded = source.encode().unwrap();
         let message = SourceMessage::decode(encoded.as_slice()).unwrap().unwrap();
-        SourceTransaction::decode(&message, &source.memory).unwrap()
+        SourceTransaction::decode(&message, source.memory()).unwrap()
     }
 
     #[test]

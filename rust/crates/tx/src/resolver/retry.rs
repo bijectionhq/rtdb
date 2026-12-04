@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use crate::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate, retry_unverifiable};
 use crate::idempotency_window::{BoundedWindow, RetryBody, bounded_window, classify_retry_body};
 use crate::{
-    SourceTransaction, source::SourceGuard,
+    source::{SourceGuard, SourceTransaction},
     resolver::{OpenTransaction, ResolveContext, interval, open_read_query, receipt_bucket, receipt_id, receipts_table, time_value, tx_key_context},
 };
 

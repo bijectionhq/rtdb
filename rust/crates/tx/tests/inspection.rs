@@ -1,6 +1,6 @@
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::envelope::{SourceBody, SourceMessage};
-use rtdb_tx::{Documents, OperationValue, SourceTransaction, SubmitOptions, TxOp, decode_operation_rows};
+use rtdb_tx::{Documents, OperationValue, source::SourceTransaction, SubmitOptions, TxOp, decode_operation_rows};
 use rtdb_types::{TableRef, Value};
 
 #[test]

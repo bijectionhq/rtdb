@@ -719,7 +719,8 @@ mod tests {
     };
     use tokio_util::sync::CancellationToken;
 
-    use crate::{Documents, HostedAuthority, HostedControlWrite, SourceTransaction, SubmitOptions, TxOp, bind_installed_authority};
+    use crate::source::SourceTransaction;
+    use crate::{Documents, HostedAuthority, HostedControlWrite, SubmitOptions, TxOp, bind_installed_authority};
     use super::{History, copy_adoption_log, exact_column, intrinsic_orders, history_positions, plain_history_field,
         try_copy_positioned_data, try_copy_positioned_log, verify_log};
     use super::super::{OpenTransaction, OwnedPathKind, ResolveContext, TransactionAuthorization, TxResolver, attempt_marker_document};

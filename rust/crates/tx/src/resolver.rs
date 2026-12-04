@@ -29,9 +29,9 @@ use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_
 use crate::values::{BoundArgumentRow, IngestMode, OwnedRowLayout, plain_scalar_field};
 use crate::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
 use crate::{
-    ArrowDocumentWrite, ArrowDocuments, SourceTransaction, SubmitOptions, TransactionResult, TxOp, overflow,
+    ArrowDocumentWrite, ArrowDocuments, SubmitOptions, TransactionResult, TxOp, overflow,
     UserMetadata,
-    source::{Operation, SourceGuard, decode_arguments, is_reserved_write_schema, table_name},
+    source::{Operation, SourceGuard, SourceTransaction, decode_arguments, is_reserved_write_schema, table_name},
 };
 
 mod hosted_control;
@@ -39,9 +39,8 @@ mod mutation_plans;
 #[cfg(test)]
 use mutation_plans::MutationPlans;
 mod relation_adoption;
-mod prepared_landing;
+pub(crate) mod prepared_landing;
 mod prepared_landing_basis;
-pub(crate) use prepared_landing::{PreparedLanding, is_landing as is_prepared_landing};
 mod constraint_receipt;
 mod resolution_candidate;
 mod footprint_grant;

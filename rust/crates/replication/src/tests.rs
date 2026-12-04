@@ -9,7 +9,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::{database::proto::DatabaseConfig, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage}, keys::CURRENT_STORAGE_VERSION, log::proto::{self, resolved_tx::DbOp}};
 use rtdb_storage::{MemoryStore, ObjectKey, ObjectStore, cache::BufferPool, log::{LocalLog, LocalLogOptions, Log, LogMetadata, LogOffset, LogRecord, MemoryLog, ReadOnlyLocalLog, ReadOnlyLocalLogOptions}};
 use rtdb_trie::TrieConfig;
-use rtdb_tx::{ResolveContext, SourceTransaction, SubmitOptions, TransactionAuthorization};
+use rtdb_tx::{ResolveContext, source::SourceTransaction, SubmitOptions, TransactionAuthorization};
 use rtdb_types::{Anomaly, ReplicaPosition, Result, SourcePosition, StorageEpoch, TableRef, Term, TermSequence, Timestamp, TransactionKey, TxId};
 use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError::Empty;

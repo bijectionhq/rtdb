@@ -27,7 +27,7 @@ use rtdb_storage::{
 };
 use rtdb_trie::TrieConfig;
 use rtdb_log::WitnessSource;
-use rtdb_tx::{DecisionClock, InteractiveTransaction, ResolveContext, SourceTransaction, WitnessDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
+use rtdb_tx::{DecisionClock, InteractiveTransaction, ResolveContext, source::SourceTransaction, WitnessDecisionClock, SubmitOptions, TransactionAuthorization, TxOp};
 use rtdb_types::{Iid, MemoryBudget, ReplicaPosition, Result, SourcePosition, StorageEpoch, StructFields, TableRef, Timestamp, TransactionKey, Value, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 

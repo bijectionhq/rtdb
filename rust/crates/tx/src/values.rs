@@ -997,7 +997,7 @@ fn temporal_ingest_preserves_arrow_layout_and_source_bytes() {
     let table = TableRef::new("public", "docs");
     let arrow = TxOp::PutArrowDocs { table: table.clone(), documents };
     let rows = TxOp::PutDocs { table, documents: Documents::new(docs, &memory).unwrap(), valid_from: None, valid_to: None };
-    let encode = |op| crate::SourceTransaction::new(vec![op], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
+    let encode = |op| crate::source::SourceTransaction::new(vec![op], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
     let arrow = encode(arrow);
     assert_eq!(arrow.as_slice(), encode(rows).as_slice());
 }
@@ -1035,7 +1035,7 @@ fn scalar_ingest_batches_match_row_encoded_source_bytes() {
     let table = TableRef::new("public", "docs");
     let row_operation = TxOp::PutDocs { table: table.clone(), documents: Documents::new(rows, &memory).unwrap(), valid_from: None, valid_to: None };
     let arrow_operation = TxOp::PutArrowDocs { table, documents: docs };
-    let encoded = |operation| crate::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
+    let encoded = |operation| crate::source::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
     assert_eq!(encoded(arrow_operation).as_slice(), encoded(row_operation).as_slice());
 
     let null_first = OwnedBatch::new(batch.batch().slice(1, 1), &memory).unwrap();
@@ -1144,7 +1144,7 @@ fn nested_ingest_compacts_list_offsets_and_uses_the_canonical_source_layout() {
     let table = TableRef::new("public", "docs");
     let row_operation = TxOp::PutDocs { table: table.clone(), documents: Documents::new(rows, &memory).unwrap(), valid_from: None, valid_to: None };
     let arrow_operation = TxOp::PutArrowDocs { table, documents: docs };
-    let encoded = |operation| crate::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
+    let encoded = |operation| crate::source::SourceTransaction::new(vec![operation], SubmitOptions::default(), &memory).unwrap().encode().unwrap();
     assert_eq!(encoded(arrow_operation).as_slice(), encoded(row_operation).as_slice());
 }
 
