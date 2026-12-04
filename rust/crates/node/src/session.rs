@@ -1,12 +1,7 @@
-use async_trait::async_trait;
-use rtdb_index::read::Read;
-use rtdb_index::meta::Cut;
-use rtdb_session::{HeldQueryRead, QueryCapture, SessionCapture};
-use rtdb_types::{Result, TableRef};
+use rtdb_session::{QueryCapture, QueryHead, SessionCapture};
 
-use rtdb_session::cut;
 
-use crate::{Database, serving::QueryHead};
+use crate::Database;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlacedQueryCapture(pub(crate) QueryCapture<Database, QueryHead>);
@@ -17,15 +12,6 @@ impl PlacedQueryCapture {
 
 impl SessionCapture for PlacedQueryCapture {
     fn clock_floor(&self) -> Option<rtdb_types::Instant> { self.0.clock_floor() }
-}
-
-#[async_trait]
-impl HeldQueryRead for QueryHead {
-    fn cut(&self) -> Cut { self.cut }
-
-    async fn resident(&self, tables: &[TableRef]) -> Result<Read> {
-        cut::resident(&self.head, self.cut, tables).await
-    }
 }
 
 #[cfg(test)]
@@ -51,7 +37,7 @@ mod capture_tests {
     };
 
     use rtdb_session::{CaptureResidency, LogQueryCapture};
-    use crate::serving::QueryHead;
+    use rtdb_session::QueryHead;
     use rtdb_session::cut::{self, HeadResidency};
     use rtdb_session::{ChangeImages, ChangeOrder, Changes};
 

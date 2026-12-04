@@ -623,7 +623,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
             track: bool,
             now: Timestamp,
             cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<rtdb_node::serving::QueryView> {
+        ) -> Result<rtdb_session::QueryView> {
             let mut view = self.inner.query(source, track, now, cancellation).await?;
             view.key_generation = Some(self.active_generation.load(Ordering::SeqCst));
             Ok(view)

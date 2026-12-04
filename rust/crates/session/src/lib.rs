@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod query_view;
+pub use query_view::{QueryHead, QueryView};
+
 mod custody_scan;
 pub use custody_scan::{CustodyScan, check_custody_delivery, open_custody_payload};
 

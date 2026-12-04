@@ -1,3 +1,4 @@
+use rtdb_session::QueryView;
 use std::{
     future::Future,
     sync::{Arc, Weak},
@@ -20,7 +21,6 @@ use super::epoch_retirement::{EpochEvidenceSource, EpochRetirement, page::confir
 use super::survivor_readiness::confirms_survivor_readiness;
 use crate::{
     Database, DatabaseCatalog,
-    serving::QueryView,
 };
 
 mod inherited;

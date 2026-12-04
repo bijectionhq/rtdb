@@ -420,7 +420,8 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::serving::{QueryView, reads::apply_test_transaction};
+    use crate::serving::reads::apply_test_transaction;
+    use rtdb_session::QueryView;
     use rtdb_session::cut::QuerySource;
     use rtdb_session::Writer;
 

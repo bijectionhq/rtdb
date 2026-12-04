@@ -16,11 +16,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, TxBasis
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{CaptureResidency, PlacedSession, REOPEN_WAIT, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, QueryBasis, QueryCapture, SessionService, is_placed_token};
+use rtdb_session::{CaptureResidency, PlacedSession, REOPEN_WAIT, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, QueryBasis, QueryCapture, QueryHead, SessionService, is_placed_token};
 
 use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
-use crate::{Database, DatabaseCatalog, NodeOptions, PlacedQueryCapture, PlacedWrite, catalog::CatalogCommand, database::DatabaseFactory, serving::QueryHead};
+use crate::{Database, DatabaseCatalog, NodeOptions, PlacedQueryCapture, PlacedWrite, catalog::CatalogCommand, database::DatabaseFactory};
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 
 

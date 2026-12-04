@@ -4,11 +4,11 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
-use rtdb_index::{head::HeadState, read::Read};
+use rtdb_index::head::HeadState;
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_index::meta::Cut;
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_session::{AdapterReader, ChangePage, Changes, CustodyContributors, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
+use rtdb_session::{AdapterReader, ChangePage, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
 use rtdb_index::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
@@ -17,7 +17,7 @@ pub use rtdb_log::LogId;
 pub use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
 use rtdb_types::{
     Anomaly, MemoryReservation, Result, Timestamp,
-    rtdb_v1::{At, Basis, Claim, ClaimScope, Layer},
+    rtdb_v1::{At, Basis, ClaimScope, Layer},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -29,34 +29,7 @@ pub mod custody_release;
 mod reads;
 pub mod ranked_ivf;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
-use rtdb_session::CustodyScan;
-use rtdb_session::{ScopedLabels, ServingScope};
-
-/// The head a session capture reads against and the cut it selected there: each of its statements makes its own tables
-/// resident against the head.
-pub struct QueryHead {
-    pub head: HeadState,
-    pub cut: Cut,
-    pub custody_groups: BTreeSet<CustodyGroupId>,
-    /// Set where the head holds custody groups: a context reading `head` installs it to open the sealed rows.
-    pub custody_scan: Option<CustodyScan>,
-    pub key_generation: Option<u64>,
-}
-
-pub struct QueryView {
-    /// The read law's filtered read: no serving path builds a view any other way.
-    pub snapshot: Read,
-    pub cut: Cut,
-    pub claim: Option<Claim>,
-    pub custody_groups: BTreeSet<CustodyGroupId>,
-    pub custody_contributors: Option<CustodyContributors>,
-    pub scoped_source_basis: Option<Basis>,
-    /// Set on a label-scoped read: the query context drops what the scope cannot read as it scans.
-    pub label_filter: Option<ScopedLabels>,
-    /// Set where the cut may hold custody-sealed rows: the query context opens them as it scans.
-    pub custody_scan: Option<CustodyScan>,
-    pub key_generation: Option<u64>,
-}
+use rtdb_session::{QueryHead, QueryView, ServingScope};
 
 /// A scope that names the whole database, the only read scope since in-database branches retired.
 pub fn claim_scope(basis: Basis) -> ClaimScope {
