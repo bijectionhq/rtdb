@@ -627,7 +627,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Format floor source after the index split
 
-- status: written
+- status: written 1965aa5c73
 - claimed: codex-rtdb 2026-12-04T18:34:29+0100
 - proof: Format floor now lives beside fold metadata and keeps its existing monotonicity proof and mutation.
 - Move `rust/crates/index/src/fold_meta/format_floor.rs` to `rust/crates/index-meta/src/format_floor.rs` with its contents intact.
