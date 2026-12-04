@@ -1385,6 +1385,59 @@ fn adapter_grouped_fallback_rejects_empty_assertions() {
     assert_eq!(error.code(), tonic::Code::InvalidArgument);
 }
 
+#[test]
+fn adapter_read_preparation_arrives_first_when_asked_and_never_changes() {
+    use proto::{
+        physical_read_estimate::{Compared, Estimate},
+        work_bound::Bound,
+    };
+
+    let bound = || {
+        Some(proto::WorkBound {
+            bound: Some(Bound::Unknown(proto::Empty {})),
+        })
+    };
+    let work = proto::PhysicalWork {
+        blocks: bound(),
+        versions: Some(proto::WorkBound {
+            bound: Some(Bound::Exact(3)),
+        }),
+        object_requests: bound(),
+        object_bytes: bound(),
+        local_bytes: bound(),
+        peer_bytes: bound(),
+        decoded_bytes: bound(),
+        retained_bytes: bound(),
+    };
+    let compared = |rows| proto::PhysicalReadEstimate {
+        estimate: Some(Estimate::Compared(Compared {
+            scan: Some(work.clone()),
+            ordered: Some(work.clone()),
+            row_upper_bound: rows,
+            memory_bytes: 64,
+        })),
+    };
+    let first = compared(3);
+    assert!(validate::read_preparation(Some(&first), None, true).is_ok());
+    assert!(validate::read_preparation(None, None, true).is_err(), "asked for, the first chunk carries it");
+    assert!(validate::read_preparation(Some(&first), None, false).is_err(), "not asked for, it is absent");
+    assert!(validate::read_preparation(None, None, false).is_ok());
+    assert!(validate::read_preparation(None, Some(&first), true).is_ok(), "a later chunk may omit it");
+    assert!(validate::read_preparation(Some(&first), Some(&first), true).is_ok());
+    assert!(validate::read_preparation(Some(&compared(4)), Some(&first), true).is_err(), "a repeat is unchanged");
+    let mut unbounded = work.clone();
+    unbounded.peer_bytes = None;
+    let partial = proto::PhysicalReadEstimate {
+        estimate: Some(Estimate::Compared(Compared {
+            scan: Some(work),
+            ordered: Some(unbounded),
+            row_upper_bound: 3,
+            memory_bytes: 64,
+        })),
+    };
+    assert!(validate::read_preparation(Some(&partial), None, true).is_err(), "every measure names its bound");
+}
+
 fn held_evidence(byte: u8) -> proto::ReadCutEvidence {
     proto::ReadCutEvidence {
         anchor: Some(proto::read_cut_evidence::Anchor::Record(

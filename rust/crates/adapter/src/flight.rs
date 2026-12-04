@@ -547,6 +547,7 @@ where
         let expected_at = request.at;
         let require_cut_evidence = request.require_cut_evidence;
         let require_row_origins = request.require_row_origins;
+        let preparation_estimate = request.preparation_estimate;
         let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
         let admitted = match expected_database.as_deref() {
             Some(database) => bound.admit(database),
@@ -565,6 +566,7 @@ where
             }
         };
         let mut basis: Option<(proto::Cut, Option<proto::ReadCutEvidence>)> = None;
+        let mut preparation: Option<proto::PhysicalReadEstimate> = None;
         loop {
             let response = responses.next().await
                 .ok_or_else(|| Status::internal("adapter read ended before its terminal chunk"))?;
@@ -581,6 +583,10 @@ where
                 .ok_or_else(|| Status::internal("adapter read is missing its cut"))?;
             let evidence = page.evidence.as_ref();
             validate::read_provenance(cut, evidence, &page.origins, rows.len(), require_cut_evidence, require_row_origins)?;
+            validate::read_preparation(page.preparation.as_ref(), preparation.as_ref(), preparation_estimate)?;
+            if preparation.is_none() {
+                preparation = page.preparation.clone();
+            }
             let admitted = basis.get_or_insert_with(|| (cut.clone(), evidence.cloned()));
             if cut.database_id.as_ref() != bound.0
                 || expected_at.is_some_and(|position| position != cut.position)

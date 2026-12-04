@@ -8,7 +8,7 @@ mod aggregate;
 mod context;
 mod read_capture;
 mod read_set;
-pub use read_set::{CountRange, ReadKey, ReadSet, UNORDERED_ID, entities_ever, prefetch, projected_basis};
+pub use read_set::{CountRange, ReadKey, ReadSet, TableWork, UNORDERED_ID, entities_ever, prefetch, projected_basis, range_work};
 mod label_scope;
 mod cell_opener;
 pub use label_scope::LabelFilter;

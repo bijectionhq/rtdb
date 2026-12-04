@@ -302,6 +302,53 @@ pub(super) fn read_provenance(
     Ok(())
 }
 
+/// A read's estimate: on its first chunk exactly when asked for, and on a later chunk absent or unchanged.
+pub(super) fn read_preparation(
+    preparation: Option<&proto::PhysicalReadEstimate>,
+    first: Option<&proto::PhysicalReadEstimate>,
+    requested: bool,
+) -> Result<(), Status> {
+    use proto::physical_read_estimate::{Compared, Estimate};
+
+    let invalid = || Status::internal("invalid adapter read preparation");
+    let Some(preparation) = preparation else {
+        return match first.is_some() || !requested {
+            true => Ok(()),
+            false => Err(invalid()),
+        };
+    };
+    if !requested || first.is_some_and(|first| first != preparation) {
+        return Err(invalid());
+    }
+    let work = |work: Option<&proto::PhysicalWork>| {
+        work.is_some_and(|work| {
+            [
+                &work.blocks,
+                &work.versions,
+                &work.object_requests,
+                &work.object_bytes,
+                &work.local_bytes,
+                &work.peer_bytes,
+                &work.decoded_bytes,
+                &work.retained_bytes,
+            ]
+            .into_iter()
+            .all(|bound| bound.as_ref().is_some_and(|bound| bound.bound.is_some()))
+        })
+    };
+    let valid = match &preparation.estimate {
+        Some(Estimate::Unavailable(_)) => true,
+        Some(Estimate::Compared(Compared { scan, ordered, memory_bytes, .. })) => {
+            work(scan.as_ref()) && work(ordered.as_ref()) && *memory_bytes > 0
+        }
+        None => false,
+    };
+    if !valid {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 fn valid_read_cut(cut: &proto::Cut) -> bool {
     cut.database_id.len() == 16 && (cut.position != 0 || cut.time_micros.is_none())
 }

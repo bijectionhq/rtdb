@@ -279,6 +279,51 @@ pub async fn entities_ever(
     Ok(found)
 }
 
+/// The physical population a range read of `table` at `at` scans, from the catalog alone: the read's first pass visits
+/// every version of every file and live segment it reads, whatever its bounds, page limit or continuation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableWork {
+    pub files: u64,
+    /// The versions those files and segments hold, obsolete ones included. `None` when a file's catalog entry records
+    /// no row count.
+    pub versions: Option<u64>,
+}
+
+/// The [`TableWork`] of a [`ReadKey::Range`] over `table` at `at`, read off `head`, which has to hold `table` resident.
+/// `None` for the store table, whose ranges route through its key index instead.
+pub fn range_work(head: &HeadState, table: &TableRef, at: Cut) -> Result<Option<TableWork>> {
+    if *table == store_table() { return Ok(None); }
+    if !head.unresident([table]).is_empty() {
+        return Err(Anomaly::fault("rtdb/range-work-unresident", "A range's work is read off a head that holds its table"));
+    }
+    let (snapshot, _, at_head) = view_at(head, at)?;
+    let files = files_at(&snapshot, at_head, table, None);
+    let segments = snapshot.iter_segments(table).map(|segment| u64::from(segment.row_count())).sum::<u64>();
+    let versions = files.iter().try_fold(segments, |total, trie| {
+        let rows = u64::try_from(trie.metadata.as_ref()?.row_count?).ok()?;
+        total.checked_add(rows)
+    });
+    Ok(Some(TableWork { files: files.len() as u64, versions }))
+}
+
+/// The snapshot a read at `cut` sees, the cut's position, and whether the cut is the head's.
+fn view_at(head: &HeadState, cut: Cut) -> Result<(Snapshot, i64, bool)> {
+    let position = i64::try_from(cut.basis.position())
+        .map_err(|_| Anomaly::unsupported("rtdb/query-basis", "SQL does not support this log position"))?;
+    let at_head = head.snapshot.tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
+    let snapshot = if at_head { head.snapshot.clone() } else { head.snapshot.clone().with_system_time_cap(Some(cut.system_time))? };
+    Ok((snapshot, position, at_head))
+}
+
+/// The live files holding `iid`, or all of them: at the head a historical file holds no version with an open system time,
+/// unless a fork's cap hides the version that closed it.
+fn files_at<'s>(snapshot: &'s Snapshot, at_head: bool, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
+    snapshot.trie_entries(table).into_iter().filter(|trie| {
+        (!at_head || trie.key.level() == 0 || trie.key.recency().is_none() || trie.fork_cap.is_some())
+            && iid.is_none_or(|iid| crate::entity_history::contains(trie.key.part(), iid))
+    }).collect()
+}
+
 /// The projected basis of `cut` under `scope`: how many batches at or below it wrote a label the scope reads.
 pub async fn projected_basis(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cut: Cut, scope: &LabelScope,
@@ -365,10 +410,7 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn new(head: &HeadState, storage: &'a Arc<BufferPool>, cut: Cut, memory: Arc<MemoryBudget>) -> Result<Self> {
-        let position = i64::try_from(cut.basis.position())
-            .map_err(|_| Anomaly::unsupported("rtdb/query-basis", "SQL does not support this log position"))?;
-        let at_head = head.snapshot.tx_basis().is_none_or(|basis| position >= basis.tx_id.0);
-        let snapshot = if at_head { head.snapshot.clone() } else { head.snapshot.clone().with_system_time_cap(Some(cut.system_time))? };
+        let (snapshot, position, at_head) = view_at(head, cut)?;
         Ok(Self { snapshot, storage, memory, cancellation: CancellationToken::new(), cut, position, at_head })
     }
 
@@ -384,13 +426,8 @@ impl<'a> Reader<'a> {
             && event.position.is_none_or(|position| position.transaction.0 <= self.position)
     }
 
-    /// The live files holding `iid`, or all of them: at the head a historical file holds no version with an open system time,
-    /// unless a fork's cap hides the version that closed it.
     fn files(&self, table: &TableRef, iid: Option<Iid>) -> Vec<&CatalogTrie> {
-        self.snapshot.trie_entries(table).into_iter().filter(|trie| {
-            (!self.at_head || trie.key.level() == 0 || trie.key.recency().is_none() || trie.fork_cap.is_some())
-                && iid.is_none_or(|iid| crate::entity_history::contains(trie.key.part(), iid))
-        }).collect()
+        files_at(&self.snapshot, self.at_head, table, iid)
     }
 
     /// Visits every event at or below the cut whose IID lies in `lower..=upper`, from the live index and then the files.

@@ -3,11 +3,11 @@
 //! A range read through [`super::reads::read`] at the cut, each key resolved to the `v` or `n` cell of its version
 //! visible there. The lineage's erase ledgers apply as they do to every read: an erased key reads as absent.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_index::{head::{Cut, HeadState}, store::StoreReads};
-use rtdb_query::ReadKey;
+use rtdb_query::{ReadKey, TableWork};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
@@ -33,11 +33,14 @@ pub type AdapterRow = (Vec<u8>, AdapterValue, AdapterOrigin);
 
 /// The live rows of each requested range at one cut, ascending by key, and when asked for, the SHA-256 of the stored
 /// frame committed at the cut's position (none at position zero, whose anchor is the genesis).
+/// `work` is what the read scanned for each requested table, read off the same view as its rows; `None` for a table
+/// whose ranges do not scan it whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterRows {
     pub cut: Cut,
     pub ranges: Vec<Vec<AdapterRow>>,
     pub frame_digest: Option<[u8; 32]>,
+    pub work: BTreeMap<TableRef, Option<TableWork>>,
 }
 
 /// The bytes one adapter read may fetch before it refuses `Overloaded`.
@@ -65,6 +68,16 @@ pub(crate) async fn read(
         table: range.table.clone(), lo: range.start.clone(), hi: range.end.clone().unwrap_or_default(),
     };
     let keys = ranges.iter().map(key).collect::<BTreeSet<_>>();
+    let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
+    let missing = head.unresident(&tables);
+    let resident;
+    let head = if missing.is_empty() { head } else {
+        resident = head.make_resident(&missing).await?;
+        &resident
+    };
+    let work = tables.into_iter()
+        .map(|table| Ok((table.clone(), rtdb_query::range_work(head, &table, cut)?)))
+        .collect::<Result<BTreeMap<_, _>>>()?;
     let set = super::reads::read(head, storage, &keys, cut, ADAPTER_READ_BYTES).await?;
     let erasures = rtdb_index::read::masks(head);
     let own = current.basis.database_id();
@@ -83,7 +96,7 @@ pub(crate) async fn read(
         }
         read.push(rows);
     }
-    Ok(AdapterRows { cut, ranges: read, frame_digest: None })
+    Ok(AdapterRows { cut, ranges: read, frame_digest: None, work })
 }
 
 /// The put visible at `at` in a newest-first history, which an erase ends.

@@ -2859,6 +2859,50 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_adapter_read_reports_every_version_it_scans_whatever_its_range() {
+        use bytes::Bytes;
+        use rtdb_tx::adapter;
+
+        let clock = Arc::new(AtomicI64::new(100));
+        let cell = TestCell::new({
+            let clock = Arc::clone(&clock);
+            Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+        });
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let mut writer = cell.writer(id, 1).await;
+        let epoch = writer.adapter_writer().await.unwrap().epoch;
+        let table = TableRef::new("public", "bytes");
+        for (retry, key) in [(1u8, b"a"), (2, b"b"), (3, b"a")] {
+            let submit = adapter::Submit {
+                database_id: adapter::log_database_id(writer.database_id()).0,
+                retry_key: vec![retry; 16],
+                requested: Timestamp(clock.fetch_add(10, Ordering::SeqCst) + 10),
+                guards: vec![],
+                ops: vec![adapter::Op::Put {
+                    key: adapter::Key { table: table.clone(), bytes: Bytes::copy_from_slice(key) },
+                    value: Bytes::from_static(b"v"),
+                }],
+                alternative: None,
+            };
+            writer.adapter_submit(epoch, [4; 32], submit).await.unwrap();
+            if retry < 3 { writer.flush().await.unwrap(); }
+        }
+
+        let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
+        let cancel = CancellationToken::new();
+        let range = |start: &[u8], end: &[u8]| crate::serving::AdapterRange {
+            table: table.clone(), start: start.to_vec(), end: Some(end.to_vec()),
+        };
+        let (read, _) = driver.adapter_read(vec![range(b"b", b"c")], None, false, &cancel).await.unwrap();
+        assert_eq!(read.ranges[0].len(), 1);
+        let work = read.work.get(&table).copied().flatten().expect("a byte table's catalog counts its versions");
+        assert_eq!(work.versions, Some(3), "every version of the table, though the range selects one key");
+        let (whole, _) = driver.adapter_read(vec![range(b"", b"z")], None, false, &cancel).await.unwrap();
+        assert_eq!(whole.work, read.work, "a wider range scans the same population");
+    }
+
+    #[tokio::test]
     async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore() {
         use bytes::Bytes;
         use rtdb_tx::adapter;

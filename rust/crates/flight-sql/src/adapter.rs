@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::sync::{Arc, OnceLock};
 
@@ -97,10 +98,56 @@ impl AdapterRoute for NodeRead {
             }).collect(),
             false => Vec::new(),
         };
-        let page = proto::ReadPage { cut: Some(cut), pages, complete: true, evidence, origins };
+        let preparation = request.preparation_estimate.then(|| preparation(&request, &read.work));
+        let page = proto::ReadPage { cut: Some(cut), pages, complete: true, evidence, origins, preparation };
         let chunks: ReadStream = Box::pin(futures::stream::iter([Ok((page, rows))]));
         Ok(AdapterRead { chunks, delivery: view })
     }
+}
+
+/// The physical work of a read, from what it scanned of each requested table. Every range scans its table whole, so
+/// the ordered work is the scan's, and only the page limits bound the rows below the versions scanned.
+fn preparation(
+    request: &ReadRequest, work: &BTreeMap<rtdb_types::TableRef, Option<rtdb_query::TableWork>>,
+) -> proto::PhysicalReadEstimate {
+    use proto::{physical_read_estimate::{Compared, Estimate}, work_bound::Bound};
+
+    let unavailable = proto::PhysicalReadEstimate { estimate: Some(Estimate::Unavailable(proto::Empty {})) };
+    let mut tables = Vec::with_capacity(work.len());
+    for (table, work) in work {
+        let Some(rtdb_query::TableWork { files, versions: Some(versions) }) = *work else { return unavailable };
+        tables.push((table, files, versions));
+    }
+    let files = tables.iter().map(|(_, files, _)| files).sum::<u64>();
+    let versions = tables.iter().try_fold(0u64, |total, (_, _, versions)| total.checked_add(*versions));
+    let Some(versions) = versions else { return unavailable };
+    let mut rows = 0u64;
+    for read in &request.ranges {
+        let table = read.range.as_ref().and_then(|range| range.table.as_ref())
+            .map(|table| rtdb_types::TableRef::new(&table.schema, &table.name));
+        let Some((_, _, scanned)) = tables.iter().find(|(named, _, _)| Some(*named) == table.as_ref()) else { return unavailable };
+        let limit = match read.limit {
+            0 if request.stream_all => u64::MAX,
+            0 => DEFAULT_READ_LIMIT as u64,
+            limit => u64::from(limit),
+        };
+        rows = rows.saturating_add((*scanned).min(limit));
+    }
+    let bound = |bound| Some(proto::WorkBound { bound: Some(bound) });
+    let stored = |none_stored: bool| if none_stored { bound(Bound::Exact(0)) } else { bound(Bound::Unknown(proto::Empty {})) };
+    let memory = rtdb_node::serving::ADAPTER_READ_BYTES;
+    let scan = proto::PhysicalWork {
+        blocks: bound(if files == 0 { Bound::Exact(0) } else { Bound::LowerBound(files) }),
+        versions: bound(Bound::Exact(versions)),
+        object_requests: stored(files == 0),
+        object_bytes: stored(files == 0),
+        local_bytes: stored(files == 0),
+        peer_bytes: stored(files == 0),
+        decoded_bytes: stored(versions == 0),
+        retained_bytes: bound(if versions == 0 { Bound::Exact(0) } else { Bound::UpperBound(memory) }),
+    };
+    let compared = Compared { ordered: Some(scan.clone()), scan: Some(scan), row_upper_bound: rows, memory_bytes: memory };
+    proto::PhysicalReadEstimate { estimate: Some(Estimate::Compared(compared)) }
 }
 
 /// One range's page in scan order: after its resume key, up to its limit, naming where the next page resumes.
@@ -1037,6 +1084,35 @@ mod tests {
 
     fn range(after: Option<&'static [u8]>, reverse: bool, limit: u32) -> proto::ReadRange {
         proto::ReadRange { range: None, after: after.map(bytes::Bytes::from_static), reverse, limit }
+    }
+
+    #[test]
+    fn a_read_estimate_counts_the_scanned_versions_and_bounds_rows_by_each_page_limit() {
+        use proto::{physical_read_estimate::Estimate, work_bound::Bound};
+
+        let table = rtdb_types::TableRef::new("public", "bytes");
+        let ranged = |limit| proto::ReadRange {
+            range: Some(proto::KeyRange {
+                table: Some(proto::Table { schema: "public".into(), name: "bytes".into() }),
+                start: bytes::Bytes::new(),
+                end: None,
+            }),
+            after: None,
+            reverse: false,
+            limit,
+        };
+        let request = ReadRequest { ranges: vec![ranged(2), ranged(0)], preparation_estimate: true, ..Default::default() };
+        let scanned = BTreeMap::from([(table.clone(), Some(rtdb_query::TableWork { files: 2, versions: Some(5) }))]);
+        let Some(Estimate::Compared(compared)) = preparation(&request, &scanned).estimate else { panic!("the catalog counts every version") };
+        assert_eq!(compared.row_upper_bound, 2 + 5, "a limit of two, then the versions an unlimited page can return at most");
+        assert_eq!(compared.scan, compared.ordered, "a range read scans its table whole");
+        let scan = compared.scan.unwrap();
+        assert_eq!(scan.versions.unwrap().bound, Some(Bound::Exact(5)));
+        assert_eq!(scan.blocks.unwrap().bound, Some(Bound::LowerBound(2)), "each file has at least one page");
+        assert_eq!(scan.object_bytes.unwrap().bound, Some(Bound::Unknown(proto::Empty {})), "residency is not guessed");
+
+        let uncounted = BTreeMap::from([(table, Some(rtdb_query::TableWork { files: 2, versions: None }))]);
+        assert_eq!(preparation(&request, &uncounted).estimate, Some(Estimate::Unavailable(proto::Empty {})));
     }
 
     #[test]

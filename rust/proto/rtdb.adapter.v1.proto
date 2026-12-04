@@ -200,6 +200,8 @@ message ReadRequest {
   bool require_cut_evidence = 6;
   // Require an original write position for each returned row.
   bool require_row_origins = 7;
+  // Require the physical work of the read, on its first chunk.
+  bool preparation_estimate = 8;
 }
 
 message RangePage {
@@ -226,6 +228,55 @@ message RowOrigin {
   uint64 position = 2;
 }
 
+// One measure of physical work, with how far it is known.
+message WorkBound {
+  oneof bound {
+    uint64 exact = 1;
+    uint64 upper_bound = 2;
+    uint64 lower_bound = 3;
+    Empty unknown = 4;
+  }
+}
+
+// Every field counts work over the requested tables only: the lookups that
+// place an exact cut, the cut's evidence and row origins are not counted.
+message PhysicalWork {
+  // Stored data pages decoded.
+  WorkBound blocks = 1;
+  // Distinct stored versions decoded, obsolete and fork-capped ones included.
+  WorkBound versions = 2;
+  WorkBound object_requests = 3;
+  WorkBound object_bytes = 4;
+  WorkBound local_bytes = 5;
+  WorkBound peer_bytes = 6;
+  WorkBound decoded_bytes = 7;
+  // Bytes the read holds for its answer.
+  WorkBound retained_bytes = 8;
+}
+
+// Read off the view the read itself scanned, so it describes the layout of
+// that read. Every chunk of one read carries the same estimate; a new read at
+// the same cut, a continuation included, may differ once compaction changes
+// the layout. An estimate either compares or is unavailable; none is unranked.
+message PhysicalReadEstimate {
+  message Compared {
+    // A complete scan of the requested tables.
+    PhysicalWork scan = 1;
+    // The requested ranges in order, under their limits and continuations.
+    // RTDB's range read scans its table whole, so this equals scan.
+    PhysicalWork ordered = 2;
+    uint64 row_upper_bound = 3;
+    // The bytes the read may hold before it refuses Overloaded.
+    uint64 memory_bytes = 4;
+  }
+  oneof estimate {
+    // A requested table's catalog does not count its versions, or its ranges
+    // do not scan it whole.
+    Empty unavailable = 1;
+    Compared compared = 2;
+  }
+}
+
 message ReadPage {
   Cut cut = 1;
   // Pages correspond to the requested ranges, in order. Their row counts
@@ -239,6 +290,9 @@ message ReadPage {
   ReadCutEvidence evidence = 4;
   // Origins follow the Arrow row order across all range slices.
   repeated RowOrigin origins = 5;
+  // Present on the first chunk when the request asks for it; a later chunk
+  // either omits it or repeats it unchanged.
+  PhysicalReadEstimate preparation = 6;
 }
 
 message ReadReply {
