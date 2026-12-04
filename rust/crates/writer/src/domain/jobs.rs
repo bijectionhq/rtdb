@@ -271,7 +271,7 @@ impl DomainStorage {
                     .collect::<std::collections::BTreeSet<_>>();
                 if !retirements.is_empty() {
                     let entry = value.table_catalog().require_entry(&table)?;
-                    rtdb_index_io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await?;
+                    rtdb_index::io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await?;
                 }
             }
         }

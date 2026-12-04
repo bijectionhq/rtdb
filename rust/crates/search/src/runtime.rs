@@ -1216,7 +1216,7 @@ impl SearchRuntime {
 pub struct SearchRunAudit;
 
 #[async_trait::async_trait]
-impl rtdb_index_io::SearchAudit for SearchRunAudit {
+impl rtdb_index::io::SearchAudit for SearchRunAudit {
     fn record_reveals_values(&self, record: &rtdb_format::log::proto::ArtefactRecord) -> bool {
         crate::file::record_reveals_values(record)
     }
@@ -1389,7 +1389,7 @@ mod tests {
         let rows = vec![crate::SearchRow { position: None, identity: None, iid: [1; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens("an overdue invoice"))] }];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a2f3-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &rows, "job").unwrap().into()).await.unwrap();
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_index::io::LocalArtefactStager);
         let file = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
         assert_eq!(pool.retained_bytes(), 0, "nothing was read through the buffer pool");
         store.delete(&key).await.unwrap();
@@ -1417,7 +1417,7 @@ mod tests {
         };
         store.put(&data, data_file()).await.unwrap();
         let columns = vec!["body".to_string()];
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_index::io::LocalArtefactStager);
         let trie: rtdb_types::object_keys::TrieKey = "l00-rc-b00".parse().unwrap();
         let build = || SearchBuild { trie: &trie, data: &data, columns: &columns, analyzer: rtdb_text::Analyzer::Simple };
         let (first, second) = tokio::join!(
@@ -1448,7 +1448,7 @@ mod tests {
         drop(matches);
         assert_eq!(runtime.built.lock().residency.used_bytes(), 0);
 
-        let small = SearchRuntime::new(2, &rtdb_index_io::LocalArtefactStager);
+        let small = SearchRuntime::new(2, &rtdb_index::io::LocalArtefactStager);
         let refused = MemoryBudget::new(1);
         assert!(matches!(small.built("xtdb", &pool, build(), &refused, &cancellation).await,
             Err(error) if error.code == "rtdb/memory-budget-exceeded"));
@@ -1482,7 +1482,7 @@ mod tests {
             values: vec![Some(rtdb_text::Analyzer::Simple.tokens(&format!("word{index} another{} overdue", index * 7)))] }).collect();
         let bytes = crate::build_search_file(&columns, &rows, "job").unwrap();
         let pool = Arc::new(BufferPool::new(store.clone(), bytes.len() * 2 + bytes.len() / 2));
-        let runtime = SearchRuntime::new(1 << 30, &rtdb_index_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 30, &rtdb_index::io::LocalArtefactStager);
         let keys: Vec<_> = (0..4).map(|index| ObjectKey::new(format!("tables/docs/artefacts/l02-rc-p{index}-b00/search/docs~a2f3-v1.bin")).unwrap()).collect();
         for key in &keys { store.put(key, bytes.clone().into()).await.unwrap(); }
         for key in &keys { assert!(runtime.file("xtdb", &pool, key, &columns).await.is_ok(), "{key}"); }
@@ -1498,7 +1498,7 @@ mod tests {
         let columns = vec!["body".to_string()];
         let key = ObjectKey::new("tables/docs/artefacts/l01-rc-b00/search/docs~a1f1-v1.bin").unwrap();
         store.put(&key, crate::build_search_file(&columns, &[], "job").unwrap().into()).await.unwrap();
-        let runtime = SearchRuntime::new(1 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(1 << 20, &rtdb_index::io::LocalArtefactStager);
         let first = runtime.file("xtdb", &pool, &key, &columns).await.unwrap();
         store.delete(&key).await.unwrap();
         pool.invalidate(&key).await.unwrap();
@@ -1524,7 +1524,7 @@ mod live_coverage_tests {
     fn fts_arrow_live_postings_and_uncovered_suffix_match_and_rank_across_appended_chunks() {
         use rtdb_query::LiveSearchTerms;
         let memory = MemoryBudget::new(8 << 20);
-        let runtime = SearchRuntime::new(4 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = SearchRuntime::new(4 << 20, &rtdb_index::io::LocalArtefactStager);
         let token = CancellationToken::new();
         let root = LiveTable::new(TableRef::new("public", "docs"), Default::default());
         let append = |table: &LiveTable, id: i64, body: &str| {

@@ -1434,7 +1434,7 @@ mod tests {
         let key = ObjectKey::new("search/docs").unwrap();
         source.put(&key, bytes.clone().into()).await.unwrap();
         let pool = Arc::new(BufferPool::new(source.clone(), 16 << 20));
-        let runtime = crate::SearchRuntime::new(16 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::new(16 << 20, &rtdb_index::io::LocalArtefactStager);
         let file = runtime.file_with_locator("db", &pool, &key, &columns, Some(&locator)).await.unwrap();
         let matching = Query::parse("invoice");
         let scorer = Arc::new(Scorer::new(matching.clone(), None)).for_ranking().unwrap();
@@ -1514,7 +1514,7 @@ mod tests {
         let scoped = Arc::new(BufferPool::with_metadata_budget(store.clone(),
             rtdb_keys::storage::cache::CacheBudget::with_memory(budget.prepay(16 << 20).unwrap()),
             budget.prepay(1 << 20).unwrap()));
-        let runtime = crate::SearchRuntime::with_tree_files(16 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::with_tree_files(16 << 20, &rtdb_index::io::LocalArtefactStager);
         let scoped_first = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();
         let scoped_second = runtime.tree_file(&scoped, &key, &locator, &columns, "remote-v14", 42, false).await.unwrap();
         assert!(!Arc::ptr_eq(&scoped_first, &scoped_second));

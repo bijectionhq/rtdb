@@ -22,7 +22,7 @@ use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
 
 use crate::{SearchRow, file::{BuildMode, FileSpec, IndexedRow, SearchPage, artefact_identity, write_group_as}, definitions::SearchDefinition};
-use rtdb_index_io::{download, read_page};
+use rtdb_index::io::{download, read_page};
 
 mod logical;
 mod forward;
@@ -251,7 +251,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
             self.stage(job, source, snapshot, cancellation).await?
         };
         let entry = snapshot.table_catalog().require_entry(&definition.table)?;
-        let decision = rtdb_index_io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_index_io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
+        let decision = rtdb_index::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }).await?;
         self.runtime.repairs().clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
             artefact_id: definition.id.clone(), version: definition.version });
@@ -515,7 +515,7 @@ pub fn search_pages<'a>(data: &[u8], columns: &'a [String], analyzer: rtdb_text:
 fn open_search_input(
     reader: impl std::io::Read + std::io::Seek + Send + 'static, columns: &[String], memory: &Arc<MemoryBudget>,
 ) -> Result<(ArrowFile, Arc<MemoryReservation>)> {
-    let (mut reader, opening) = rtdb_index_io::open_input(reader, memory)?;
+    let (mut reader, opening) = rtdb_index::io::open_input(reader, memory)?;
     reader.project_event_payload(columns);
     Ok((reader, opening))
 }

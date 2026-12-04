@@ -18,7 +18,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::StagedDerived;
-use rtdb_index_io::read_page;
+use rtdb_index::io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, ReadReservation};
@@ -121,7 +121,7 @@ impl OrderedIndexMaintenance {
             if retired.is_empty() { continue; }
             let entry = value.table_catalog().require_entry(table)?;
             let base = value.head()?.catalog.at();
-            settle(rtdb_index_io::retire_derived(publisher, entry, base, retired.into_iter().map(Retirement::File).collect()).await)?;
+            settle(rtdb_index::io::retire_derived(publisher, entry, base, retired.into_iter().map(Retirement::File).collect()).await)?;
         }
         Ok(())
     }
@@ -269,7 +269,7 @@ impl OrderedIndexMaintenance {
         let head = value.head()?;
         let base = head.catalog.at();
         let erase = (span.after == -1).then(|| head.catalog.last_erase(&definition.table)).flatten();
-        settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index_io::TriePublication(catalog.as_ref()), entry, base, &anchors,
+        settle(rtdb_index::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(catalog.as_ref()), entry, base, &anchors,
             StagedDerived { file: &path, sha256, length, record }, retires, erase).await)
     }
 }

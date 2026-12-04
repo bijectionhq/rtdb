@@ -14,7 +14,7 @@ use rtdb_keys::storage::ObjectStore;
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_index_io::read_page;
+use rtdb_index::io::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
 use rtdb_index_artefact::{ArtefactBuilder, ArtefactKind};
 use rtdb_index::artefact::ArtefactDatabase;
@@ -53,7 +53,7 @@ impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
         let sha256 = rtdb_index_artefact::staged_file_sha256(&staged.output)?;
         let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
         let entry = value.table_catalog().require_entry(&job.definition.table)?;
-        rtdb_index_io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_index_io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
+        rtdb_index::io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(value.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256, length, record: staged.record }).await
     }
 }

@@ -62,7 +62,7 @@ impl ArtefactBuilder<PartitionValue> for Builder {
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
-        rtdb_index_io::publish_derived_file(self.database.store.as_ref(), publisher, &rtdb_index_io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
+        rtdb_index::io::publish_derived_file(self.database.store.as_ref(), publisher, &rtdb_index::io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.output, sha256: staged.sha256, length: staged.length, record: staged.record }).await
     }
 }
@@ -96,7 +96,7 @@ impl Builder {
                 if let Some(expected) = catalogued.data_object() {
                     self.database.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
-                rtdb_index_io::download(self.database.store.as_ref(), &self.database.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
+                rtdb_index::io::download(self.database.store.as_ref(), &self.database.memory, &key, &dir.path().join("source.arrow"), cancellation).await?
             }
         };
         let output = dir.path().join("generation.arrow");
@@ -169,7 +169,7 @@ pub fn stage_native_generation<W: Write>(
 /// Appends the indexable puts of a stored trie file in page order.
 fn read_indexed_rows(source: impl Read + Seek + Send + 'static, definition: &VectorDefinition, memory: &Arc<MemoryBudget>,
     cancellation: &CancellationToken, output: &mut IndexedRows, staging: &mut MemoryReservation) -> Result<()> {
-    let (mut reader, _metadata) = rtdb_index_io::open_input(source, memory)?;
+    let (mut reader, _metadata) = rtdb_index::io::open_input(source, memory)?;
     let columns = definition.put_columns();
     for page in 0..reader.page_count() {
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }

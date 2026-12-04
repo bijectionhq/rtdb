@@ -27,7 +27,7 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_types::c
     let retirements = records.iter().map(|(_, record)| rtdb_format::Retirement::of(record).ok_or_else(|| Anomaly::fault(
         "rtdb.maintenance/derived-version-invalid", format!("A derived file of {table} names a negative definition version"))))
         .collect::<Result<BTreeSet<_>>>()?;
-    match rtdb_index_io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await? {
+    match rtdb_index::io::retire_derived(publisher, entry, base, retirements.into_iter().collect()).await? {
         Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired => Ok(()),
         refused => Err(Anomaly::fault("rtdb.maintenance/derived-refused", format!("The catalog refused a derived retirement: {refused:?}"))),
     }

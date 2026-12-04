@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, io::BufWriter, sync:
 use arrow_array::Array;
 use rtdb_format::term_directory;
 use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
-use rtdb_index_io::ObjectPageStore;
+use rtdb_index::io::ObjectPageStore;
 use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
 use rtdb_index::PartitionValue;
@@ -14,7 +14,7 @@ use rtdb_index_artefact::{StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
 use rtdb_index_artefact::{ArtefactPublisher, SnapshotSource};
 use rtdb_index_artefact::ArtefactDefinition;
-use rtdb_index_io::download;
+use rtdb_index::io::download;
 use rtdb_keys::storage::{HeldView, IoRegion};
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
@@ -755,7 +755,7 @@ impl SearchBuilder {
             (contents, charge, count) = stage_blocking(self.runtime.stager, move || {
                 let (mut reader, _opening) = open_search_input(input, if documents { &columns } else { &[] }, &memory)?;
                 for page in 0..reader.page_count() {
-                    let batch = rtdb_index_io::read_page(&mut reader, page, &memory)?;
+                    let batch = rtdb_index::io::read_page(&mut reader, page, &memory)?;
                     let batch = rtdb_format::data::EventBatch::new(batch.batch().clone())?;
                     count = count.checked_add(batch.len() as i64).ok_or_else(|| fault("Search repair row count overflow"))?;
                     record_source(&batch, &columns, analyzer, documents, &mut contents, &mut charge, &token)?;
@@ -948,7 +948,7 @@ impl SearchBuilder {
         let base = planned.head()?.catalog.at();
         let staged = super::Staged::new(self.runtime.stager, file._dir, file.path, change.to_artefact()?)?;
         let entry = planned.table_catalog().require_entry(&index.table)?;
-        settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index_io::TriePublication(catalog.as_ref()), entry, base, &[TrieKey::l0(anchor)?],
+        settle(rtdb_index::io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index::io::TriePublication(catalog.as_ref()), entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires, None).await)
     }
 }
@@ -1008,7 +1008,7 @@ fn run_object(run: &SearchRun) -> Result<ObjectName> {
 async fn retire_runs(publisher: &dyn ArtefactPublisher, planned: &PartitionValue, table: &TableRef, runs: Vec<ObjectName>) -> Result<()> {
     let base = planned.head()?.catalog.at();
     let entry = planned.table_catalog().require_entry(table)?;
-    settle(rtdb_index_io::retire_derived(publisher, entry, base, runs.into_iter().map(Retirement::File).collect()).await)
+    settle(rtdb_index::io::retire_derived(publisher, entry, base, runs.into_iter().map(Retirement::File).collect()).await)
 }
 
 /// The outcome of a logical publication: `InputNotLive` means a trie left the catalog after the plan, and
@@ -1569,7 +1569,7 @@ mod tests {
     fn builder(store: Arc<dyn ObjectStore>) -> SearchBuilder {
         let budget = rtdb_types::MemoryBudget::new(64 << 20);
         SearchBuilder::new("xtdb".into(), store.clone(), Arc::new(BufferPool::new(store, 1 << 20)), budget,
-            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index_io::LocalArtefactStager))
+            Arc::new(|| Timestamp(0).into()), crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index::io::LocalArtefactStager))
     }
 
     async fn write_run(builder: &SearchBuilder, index: &LogicalIndex, slug: &TableSlug, source: i64) -> Result<PreparedLogicalRun> {
@@ -1640,7 +1640,7 @@ mod tests {
             _owned: rtdb_columnar::OwnedBatch::new(batch, &memory)?, with_identity: false,
             seal: None, mode: BuildMode::Postings };
         let owner = [9; 32];
-        let forward = RefCell::new(Some(ForwardOutput::new(&rtdb_index_io::LocalArtefactStager, owner, &memory)?));
+        let forward = RefCell::new(Some(ForwardOutput::new(&rtdb_index::io::LocalArtefactStager, owner, &memory)?));
         let mut posting = PostingPage { page, number: 3, columns: columns.len(), forward: &forward,
             revisions: Vec::new(), _scratch: Some(memory.reserve(4096)?) };
         let indexed = posting.row(0, &columns)?;

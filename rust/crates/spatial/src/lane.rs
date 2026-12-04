@@ -84,10 +84,10 @@ impl ArtefactBuilder<PartitionValue> for Builder {
     ) -> Result<Decision> {
         let staged = self.stage(job, source, snapshot, cancellation).await?;
         let entry = snapshot.table_catalog().require_entry(&staged.table)?;
-        rtdb_index_io::publish_derived_file(
+        rtdb_index::io::publish_derived_file(
             self.database.store.as_ref(),
             publisher,
-            &rtdb_index_io::TriePublication(snapshot.trie_catalog().as_ref()),
+            &rtdb_index::io::TriePublication(snapshot.trie_catalog().as_ref()),
             entry,
             base,
             &job.tries(),
@@ -145,7 +145,7 @@ impl Builder {
                 if let Some(expected) = catalogued.data_object() {
                     self.database.store.prefetch_sealed(&key, &expected).await.map_err(fault)?;
                 }
-                rtdb_index_io::download(
+                rtdb_index::io::download(
                     self.database.store.as_ref(),
                     &self.database.memory,
                     &key,
@@ -163,7 +163,7 @@ impl Builder {
         let stager = self.stager;
         let (size, root, sha256) = stage_blocking(stager, move || {
             let _geometry = memory.reserve(kernel::WORK_BYTES)?;
-            let (mut reader, _metadata) = rtdb_index_io::open_input(source, &memory)?;
+            let (mut reader, _metadata) = rtdb_index::io::open_input(source, &memory)?;
             let mut postings = postings::Postings::new(&memory)?;
             let mut put_columns = definition.partition.clone();
             put_columns.push(definition.geometry.clone());

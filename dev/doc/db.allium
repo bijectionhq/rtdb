@@ -2682,7 +2682,7 @@ rule WriterPublishesDerived {
     -- An erase whose entry lands after that read holds every derived file its footprint reaches whose mark predates it, of any kind and whatever the file's content reads: its pass drops the file from every view of the subtree and punctures it (rtdb-multi.allium: EraseCoversTheIssuerAndItsDescendants).
     -- Retirement goes through the same publisher as a derived publication that adds nothing: a definition version that has left force, or the single files a rebuild or merge replaces, named in the record that adds their replacement.
     -- A retired file is unreachable from the catalog once the record is folded, and collection reclaims it once no retained root names it (gc.allium).
-    -- See: index-io/src/derived.rs (publish_derived_run, retire_derived), writer/src/multi/pipeline.rs (PublishDerived), writer/src/multi/flush.rs (FlushWriter::publish_derived)
+    -- See: index/src/io/derived.rs (publish_derived_run, retire_derived), writer/src/multi/pipeline.rs (PublishDerived), writer/src/multi/flush.rs (FlushWriter::publish_derived)
     when: PublishDerived(record, planned)
 
     let stamped = record.planned_under(planned)

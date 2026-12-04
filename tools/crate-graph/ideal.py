@@ -33,7 +33,6 @@ MAP = {
     'rtdb-fold': ('fold', 0, 'pure fold decisions'),
     'rtdb-trie': ('base', 2, 'trie config, memory trie, persisted trie'),
     'rtdb-format': ('base', 3, 'file formats: keys, pages, catalog, IPC, envelopes'),
-    'rtdb-index-io': ('fold', 2, 'passive page and artefact file adapters'),
     'rtdb-index-inventory': ('fold', 2, 'resident trie inventory and derived file membership'),
     'rtdb-index-meta': ('fold', 2, 'fold metadata and its sub-folds'),
     'rtdb-index-artefact': ('fold', 2, 'artefact job and staged-file contracts'),

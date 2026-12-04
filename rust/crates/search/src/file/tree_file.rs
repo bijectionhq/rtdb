@@ -915,7 +915,7 @@ mod tests {
         let columns = ["body".to_owned()];
         let (slug, mut run, _, _) = logical_run(&columns)?;
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index::io::LocalArtefactStager);
 
         let opened = runtime.logical_file(&storage, &slug, &run, &columns).await?;
         let warm = runtime.logical_file(&storage, &slug, &run, &columns).await?;
@@ -932,7 +932,7 @@ mod tests {
         let (slug, run, bytes, range) = logical_run(&columns)?;
         let store = Arc::new(MemoryStore::default());
         let storage = Arc::new(BufferPool::new(store.clone(), 1 << 20));
-        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index_io::LocalArtefactStager);
+        let runtime = crate::SearchRuntime::with_logical_search(1 << 20, &rtdb_index::io::LocalArtefactStager);
         let key = ObjectKey::new(run.object_key()?)?;
 
         let mut corrupted = bytes.clone();
@@ -944,7 +944,7 @@ mod tests {
         store.put(&key, bytes.clone().into()).await?;
         runtime.open_logical(&storage, &slug, &run, &columns, true).await?;
 
-        let constrained = crate::SearchRuntime::with_logical_search(0, &rtdb_index_io::LocalArtefactStager);
+        let constrained = crate::SearchRuntime::with_logical_search(0, &rtdb_index::io::LocalArtefactStager);
         constrained.logical_file(&storage, &slug, &run, &columns).await?;
         Ok(())
     }

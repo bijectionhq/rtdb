@@ -39,7 +39,7 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `index-contract` | 12 | fold | passive index component contracts | fold |
 | `index-footprint` | 297 | fold | erased version and page locators | fold |
 | `index-inventory` | 1,169 | fold | resident trie inventory and derived file membership | fold |
-| `index-io` | 387 | fold | passive page and artefact file adapters | fold |
+| `index-io` | 387 | fold | passive page and artefact file adapters | index |
 | `index-ledger` | 849 | fold | erase ledger storage adapter and masking marks | index |
 | `index-live` | 2,171 | fold | immutable live row batches, addresses and lineage | fold |
 | `index-mask` | 477 | fold | lineage erase and revocation masks | fold |

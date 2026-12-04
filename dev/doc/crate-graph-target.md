@@ -396,7 +396,7 @@ Delivery can retain the holds independently of the captured rows.
 `rtdb-index-live` owns the passive live index, staged writes, frozen blocks, row batches and revision proofs.
 The caller-owned transient relation packs those batches while holding stable row addresses for its published prefixes.
 
-`rtdb-index-io` also writes derived files and submits their publication or retirement.
+`rtdb-index::io` also writes derived files and submits their publication or retirement.
 The passive derived-catalog port supplies the input objects and the files a rebuild replaces.
 
 The catalog decision belongs to `rtdb-fold::table_catalog`.
@@ -433,7 +433,7 @@ It supplies lineage masks through the fold's ledger read port.
 The read fold applies those masks, while the erasure band writes and reads the ledgers that supply them.
 `rtdb-types::lineage` owns the passive ancestor coordinate and format decodes the custody group cell.
 
-`rtdb-index-io` implements the fold's copy-on-write page storage port over the store.
+`rtdb-index::io` implements the fold's copy-on-write page storage port over the store.
 Its pooled and fresh page adapters are passive objects.
 Artefact builders also use its passive file input adapters to open Arrow input, download objects and account for their reads.
 
@@ -486,5 +486,5 @@ The node supplies typed query captures and open transactions through the passive
 
 Search, vector, spatial and ordered indexes supply their read or build ports through node wiring.
 The erasure audit receives the persisted search-file inspector independently of which indexes the node builds or accelerates.
-`rtdb-index-io` declares the passive `SearchAudit` port for this inspection.
+`rtdb-index::io` declares the passive `SearchAudit` port for this inspection.
 `SearchRunAudit` reads the persisted search format on the audit caller's task and owns no state.
