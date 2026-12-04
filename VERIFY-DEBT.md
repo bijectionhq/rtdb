@@ -40,6 +40,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(maintenance): make the artefact publisher stub stateless` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance --test artefacts` and `cargo test --locked -p rtdb-maintenance --test artefacts`.
 - `tidy(maintenance): remove imports left behind by publication cleanup` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-maintenance --tests` and `cargo test --locked -p rtdb-maintenance --test artefacts building_all_records_every_available_artefact_once`.
 - `tidy(storage): compile retired terminal CAS helpers for unit tests` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-storage --tests`, `cargo test --locked -p rtdb-storage --lib ledger_terminal_arm_emits_only_the_prepared_ledger_record`, `cargo test --locked -p rtdb-storage --lib ledger_commits_erasure_and_key_birth_without_replacing_existing_grants` and `cargo test --locked -p rtdb-storage --lib reclaim::trace::tests`.
 - `tidy(storage): keep the terminal image codec with its unit test` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-storage --tests` and `cargo test --locked -p rtdb-storage --lib ledger_terminal_codec_preserves_the_exact_authenticated_pair`.

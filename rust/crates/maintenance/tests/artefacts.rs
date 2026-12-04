@@ -67,7 +67,7 @@ impl ArtefactBuilder for Builder {
         Ok(Decision::Applied)
     }
 }
-struct Applying(Arc<PartitionState>);
+struct Applying;
 #[async_trait]
 impl DerivedPublisher for Applying {
     async fn publish_derived(&self, _: PublishRecord) -> Result<Decision> { panic!("the test builders record their own artefacts") }
@@ -77,7 +77,7 @@ impl DerivedPublisher for Applying {
 async fn building_all_records_every_available_artefact_once() {
     let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default(), rtdb_types::LineageKeys::for_tests()));
     let builder = Arc::new(Builder { state: state.clone(), built: Mutex::new(Vec::new()) });
-    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource>, builder.clone(), Arc::new(Applying(state.clone())), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_storage::MemoryStore::default()), 2, 4, false).unwrap();
+    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource>, builder.clone(), Arc::new(Applying), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_storage::MemoryStore::default()), 2, 4, false).unwrap();
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(driver.run(cancellation.clone()));
     handle.build_all().await.unwrap();
@@ -124,7 +124,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     let open = || Arc::new(LocalStore::open(directory.path()).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_format::keys::is_compacted_primary_file));
     let collector = open();
     let builder = Arc::new(HeldBuild::default());
-    let (driver, handle) = ArtefactDriver::new(state.clone(), builder.clone(), Arc::new(Applying(state)),
+    let (driver, handle) = ArtefactDriver::new(state, builder.clone(), Arc::new(Applying),
         (StorageVersion(7), StorageEpoch(0)), "search", open(), 1, 1, false).unwrap();
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(driver.run(cancellation.clone()));
@@ -235,7 +235,7 @@ impl ArtefactBuilder for Deciding {
 
 async fn build_all_deciding(decision: Decision) -> Result<()> {
     let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default(), rtdb_types::LineageKeys::for_tests()));
-    let (driver, handle) = ArtefactDriver::new(state.clone(), Arc::new(Deciding(decision)), Arc::new(Applying(state)),
+    let (driver, handle) = ArtefactDriver::new(state, Arc::new(Deciding(decision)), Arc::new(Applying),
         (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_storage::MemoryStore::default()), 2, 4, false).unwrap();
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(driver.run(cancellation.clone()));
