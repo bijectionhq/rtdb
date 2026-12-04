@@ -5,6 +5,6 @@ pub mod protocol;
 mod adapter;
 
 pub use adapter::{AdapterServer,
-    AdapterCall, AdapterEraseRoute, AdapterHandoffHook, AdapterHandoffRoute, AdapterHeadsRoute, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead,
-    AdapterChangesRoute, AdapterRoute, AdapterSubmitRoute, HandedOff, NodeChanges, NodeErase, NodeHandoff, NodeHold, NodeRead, NodeSubmit,
+    AdapterCall, AdapterIngress, AdapterEraseRoute, AdapterHandoffHook, AdapterHandoffRoute, AdapterHeadsRoute, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead,
+    AdapterChangesRoute, AdapterRoute, AdapterSubmitRoute, HandedOff, NodeChanges, NodeErase, NodeHandoff, NodeHold, NodeRead, NodeSubmit, RequestOrigin, WriterTarget,
 };

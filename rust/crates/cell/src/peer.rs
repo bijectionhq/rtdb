@@ -111,6 +111,8 @@ pub enum Request {
     /// request to the control process (`lifecycle_api`), confined to the sender's own pool unless it is the control
     /// pool's.
     Lifecycle(LifecycleCall),
+    /// One adapter exchange relayed by a same-pool node with the certificate from its client TLS session.
+    Adapter { client_certificate: Option<[u8; 32]>, client_addr: Option<std::net::SocketAddr> },
 }
 
 /// The verb of a [`LifecycleCall`]. `CreateDeployment` and `DeleteDeployment` carry an `rtdb.admin.v1` request and are
@@ -154,6 +156,7 @@ pub enum Answer {
     Admin(crate::admin::Reply),
     /// The lifecycle request's reply (`CreateReply`, ...), its protobuf in hex.
     Lifecycle(String),
+    AdapterReady,
     Refused { code: String, message: String },
 }
 
@@ -168,7 +171,7 @@ impl Answer {
 /// the receiver's own pool, which the receiver also finds in its pool's member registers (`relay`).
 pub fn admits(own: &Scope, peer: &Certified, request: &Request) -> bool {
     match request {
-        Request::Takeover { .. } | Request::SealHandoff { .. } => !own.is_control() && peer.scope.same_pool(own),
+        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Adapter { .. } => !own.is_control() && peer.scope.same_pool(own),
         Request::Move { .. } | Request::Drain | Request::Act(_) | Request::Admin(_) => peer.scope.is_control(),
         Request::Lifecycle(_) => own.is_control(),
     }

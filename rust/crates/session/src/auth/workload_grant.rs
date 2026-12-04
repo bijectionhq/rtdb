@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use subtle::ConstantTimeEq;
+
 use rtdb_types::custody_release::CustodyCarrierAuthority;
 use rtdb_types::{Anomaly, Result, Timestamp};
 use rtdb_tx::transact::workload::ManagedAppointment;
@@ -88,6 +91,12 @@ pub enum WorkloadOperation {
     CreateDeployment,
 }
 
+#[derive(Deserialize)]
+struct Confirmation {
+    #[serde(rename = "x5t#S256")]
+    thumbprint: String,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum OriginalCustodyOperation {
@@ -118,6 +127,7 @@ struct Claim<'a> {
     store_provisioning: Option<StoreProvisioning>,
     placement_fence: Option<PlacementFence>,
     scope: Option<ServingClaim>,
+    cnf: Option<Confirmation>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -236,6 +246,7 @@ pub struct VerifiedWorkloadGrant {
     permission: Permission,
     receipt_namespace: [u8; 32],
     expires_at: Timestamp,
+    client_certificate: Option<[u8; 32]>,
 }
 
 enum Permission {
@@ -271,6 +282,14 @@ impl VerifiedWorkloadGrant {
         {
             return Err(invalid_grant());
         }
+        let client_certificate = match (claim.version, claim.cnf) {
+            (8, Some(confirmation)) => {
+                let bytes = URL_SAFE_NO_PAD.decode(confirmation.thumbprint).map_err(|_| invalid_grant())?;
+                Some(<[u8; 32]>::try_from(bytes).map_err(|_| invalid_grant())?)
+            }
+            (8, None) | (_, Some(_)) => return Err(invalid_grant()),
+            (_, None) => None,
+        };
         let store_grant_fields = ["operations", "authority", "original_custody"];
         let permission = if claim.version == 8 && !claim_field_absent(raw, "scope") {
             let scope = claim.scope.ok_or_else(invalid_grant)?;
@@ -357,7 +376,17 @@ impl VerifiedWorkloadGrant {
             permission,
             receipt_namespace: hash.finalize().into(),
             expires_at: Timestamp(claim.expires_at_micros).min(token_expiry),
+            client_certificate,
         })
+    }
+
+    pub fn check_client_certificate(&self, presented: Option<[u8; 32]>) -> Result<()> {
+        if let Some(expected) = self.client_certificate
+            && !presented.is_some_and(|presented| bool::from(expected.ct_eq(&presented)))
+        {
+            return Err(invalid_grant());
+        }
+        Ok(())
     }
 
     pub fn database(&self) -> &str {
@@ -615,7 +644,8 @@ mod tests {
             raw, "https://assignment.example.invalid/", config, "controller", Timestamp(100), Timestamp(0),
         );
         let mut raw = json!({
-            "version": 8, "audience": "assignment", "database": "exact", "database_id": database_id,
+            "version": 8, "audience": "assignment", "database": "exact",
+            "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) }, "database_id": database_id,
             "grant_id": ([2; 16]), "expires_at_micros": 80,
             "placement_fence": { "role": "claim", "epoch": epoch, "assignment": assignment }
         });
@@ -683,6 +713,7 @@ mod tests {
     fn serving_claim(provisioning: bool, ops: &[&str]) -> serde_json::Value {
         let mut raw = json!({
             "version": 8, "audience": "assignment", "database": "exact",
+            "cnf": { "x5t#S256": URL_SAFE_NO_PAD.encode([7; 32]) },
             "database_id": DATABASE_ID, "grant_id": [2; 16], "expires_at_micros": 80,
             "scope": {
                 "audience": "assignment", "pool": "pool", "database_id": DATABASE_ID,
@@ -700,6 +731,18 @@ mod tests {
 
     fn verify_serving(raw: &serde_json::Value, config: &WorkloadGrantConfig) -> Result<VerifiedWorkloadGrant> {
         VerifiedWorkloadGrant::from_userinfo(raw, "https://assignment.example.invalid/", config, "worker", Timestamp(60), Timestamp(0))
+    }
+
+    #[test]
+    fn v8_grant_requires_the_confirmed_client_certificate() {
+        let config = serving_config();
+        let mut claim = serving_claim(false, &["read"]);
+        let grant = verify_serving(&claim, &config).unwrap();
+        assert!(grant.check_client_certificate(Some([7; 32])).is_ok());
+        assert!(grant.check_client_certificate(Some([8; 32])).is_err());
+        assert!(grant.check_client_certificate(None).is_err());
+        claim.as_object_mut().unwrap().remove("cnf");
+        assert!(verify_serving(&claim, &config).is_err());
     }
 
     #[test]

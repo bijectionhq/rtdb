@@ -8,7 +8,7 @@ use std::time::Duration;
 use rtdb_types::{Anomaly, AnomalyCategory, CAPABILITY_PARAMETER, REQUIRED_INSTALLATION_PARAMETER, Result, VERIFIED_INSTALLATION_PARAMETER};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio_rustls::LazyConfigAcceptor;
+use tokio_rustls::{LazyConfigAcceptor, server::TlsStream};
 use tokio_rustls::rustls::{ServerConfig, server::Acceptor};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -25,10 +25,6 @@ pub const FLIGHT_ALPN: &[u8] = b"h2";
 const HELLO_WITHIN: Duration = Duration::from_secs(10);
 const MAXIMUM_STARTUP_BYTES: usize = 10_000;
 const PROTOCOL_3: i32 = 196_608;
-
-/// The node's own loopback listeners, which only the front reaches.
-#[derive(Clone, Debug)]
-pub struct Listeners { pub pgwire: SocketAddr, pub flight_sql: Option<SocketAddr> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Protocol { Pgwire, FlightSql }
@@ -57,12 +53,19 @@ pub trait Holdings: Send + Sync {
     async fn wake(&self, db_id: LineageDbId) -> Result<Verdict>;
 }
 
+pub trait FlightIngress: Send + Sync {
+    fn client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()>;
+    fn peer(&self, stream: Box<dyn rtdb_cell::peer::Transport>,
+        client_certificate: Option<[u8; 32]>, client_addr: Option<SocketAddr>) -> Result<()>;
+}
+
 pub struct Front {
     pub holdings: Arc<dyn Holdings>,
     pub pool: String,
     /// The certificate for the pool hostname.
     pub tls: Arc<ServerConfig>,
-    pub listeners: Listeners,
+    pub pgwire: SocketAddr,
+    pub flight: Option<Arc<dyn FlightIngress>>,
 }
 
 /// Serves client connections on `listener` until cancelled.
@@ -90,6 +93,8 @@ pub async fn serve(listener: TcpListener, front: Arc<Front>, cancellation: Cance
 
 impl Front {
     async fn connection(&self, client: TcpStream) -> Result<()> {
+        let remote = client.peer_addr().map_err(io)?;
+        let remote = client.peer_addr().map_err(io)?;
         let start = tokio::time::timeout(HELLO_WITHIN, LazyConfigAcceptor::new(Acceptor::default(), client)).await
             .map_err(|_| refused("The client did not send its ClientHello in time"))?.map_err(io)?;
         let hello = start.client_hello();
@@ -98,21 +103,24 @@ impl Front {
         }
         let protocol = hello.alpn().and_then(Protocol::offered)
             .ok_or_else(|| refused("The client offered neither ALPN postgresql nor h2"))?;
-        let target = match protocol {
-            Protocol::Pgwire => Some(self.listeners.pgwire),
-            Protocol::FlightSql => self.listeners.flight_sql,
-        }.ok_or_else(|| refused("This node serves no Flight SQL"))?;
-        let mut local = TcpStream::connect(target).await.map_err(io)?;
-        let _ = local.set_nodelay(true);
         let mut config = (*self.tls).clone();
         config.alpn_protocols = vec![protocol.alpn().to_vec()];
-        let mut client = start.into_stream(Arc::new(config)).await.map_err(io)?;
-        if protocol == Protocol::Pgwire {
-            let startup = tokio::time::timeout(HELLO_WITHIN, self.pgwire_startup(&mut client)).await
-                .map_err(|_| refused("The client did not send its startup in time"))??;
-            local.write_all(&startup).await.map_err(io)?;
+        match protocol {
+            Protocol::FlightSql => {
+                let flight = self.flight.as_ref().ok_or_else(|| refused("This node serves no Flight SQL"))?;
+                let stream = start.into_stream(Arc::new(config)).await.map_err(io)?;
+                flight.client(stream, remote)?;
+            }
+            Protocol::Pgwire => {
+                let mut client = start.into_stream(Arc::new(config)).await.map_err(io)?;
+                let startup = tokio::time::timeout(HELLO_WITHIN, self.pgwire_startup(&mut client)).await
+                    .map_err(|_| refused("The client did not send its startup in time"))??;
+                let mut local = TcpStream::connect(self.pgwire).await.map_err(io)?;
+                let _ = local.set_nodelay(true);
+                local.write_all(&startup).await.map_err(io)?;
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut local).await;
+            }
         }
-        let _ = tokio::io::copy_bidirectional(&mut client, &mut local).await;
         Ok(())
     }
 

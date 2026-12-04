@@ -41,10 +41,27 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
     let clock = running.node.clock().clone();
     let expiry = clock.now().0 + 30_000_000;
     let prefix = [0, 1, b'd', b'/'];
+    use sha2::{Digest, Sha256};
+    use tokio_rustls::{TlsConnector, rustls::{self, ClientConfig, RootCertStore, ServerConfig,
+        pki_types::{PrivatePkcs8KeyDer, ServerName}, server::WebPkiClientVerifier}};
+
+    let server_key = rcgen::KeyPair::generate().unwrap();
+    let server_cert = rcgen::CertificateParams::new(vec!["localhost".to_owned()]).unwrap().self_signed(&server_key).unwrap();
+    let client_key = rcgen::KeyPair::generate().unwrap();
+    let client_cert = rcgen::CertificateParams::new(vec!["worker".to_owned()]).unwrap().self_signed(&client_key).unwrap();
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut clients = RootCertStore::empty();
+    clients.add(client_cert.der().clone()).unwrap();
+    let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(clients), provider.clone()).allow_unauthenticated().build().unwrap();
+    let tls = ServerConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
+        .with_client_cert_verifier(verifier)
+        .with_single_cert(vec![server_cert.der().clone()], PrivatePkcs8KeyDer::from(server_key.serialize_der()).into()).unwrap();
+    let thumbprint = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(client_cert.der().as_ref()));
     let body = json!({
         "sub": "declaration-reader",
         "rtdb_workload_grant": {
             "version": 8, "audience": "assignment", "database": "xtdb",
+            "cnf": { "x5t#S256": thumbprint },
             "database_id": database_id, "grant_id": [2; 16], "expires_at_micros": expiry,
             "scope": { "audience": "assignment", "pool": "pool", "database_id": database_id,
                 "writer_epoch": epoch, "ops": ["read"], "expiry": expiry },
@@ -64,20 +81,46 @@ async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission
         workload_grants: Some(config),
     }), memory.clone(), clock, Arc::new(AssignmentIssuer(body, memory))).await.unwrap();
 
-    let (server, driver) = ServerDriver::bind(FlightConfig {
+    let (server, driver) = ServerDriver::bind_loopback_tls(FlightConfig {
         address: "127.0.0.1:0".parse().unwrap(),
         store_only: true,
         workload_scope: Some(Arc::new(ObservedScope { database_id, epoch })),
         ..Default::default()
-    }, running.node.clone(), auth).await.unwrap();
+    }, running.node.clone(), auth, tls).await.unwrap();
     let driver = tokio::spawn(driver.run());
-    let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
-    let mut client = Client { client: FlightServiceClient::new(channel), headers: MetadataMap::new() };
-    let mut handshake = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
-    let credentials = base64::engine::general_purpose::STANDARD.encode("assignment-reader:secret");
-    handshake.metadata_mut().insert("authorization", format!("Client {credentials}").parse().unwrap());
-    handshake.metadata_mut().insert("x-rtdb-store-release", ::store::CONTRACT_VERSION.parse().unwrap());
-    let response = client.client.handshake(handshake).await.unwrap();
+    let mut roots = RootCertStore::empty();
+    roots.add(server_cert.der().clone()).unwrap();
+    let connect = |mut tls: ClientConfig| {
+        tls.alpn_protocols = vec![b"h2".to_vec()];
+        let connector = TlsConnector::from(Arc::new(tls));
+        let address = server.address();
+        async move {
+            Channel::from_static("http://localhost").connect_with_connector(tower::service_fn(move |_| {
+                let connector = connector.clone();
+                async move {
+                    let tcp = tokio::net::TcpStream::connect(address).await?;
+                    connector.connect(ServerName::try_from("localhost").unwrap(), tcp).await.map(hyper_util::rt::TokioIo::new)
+                }
+            })).await
+        }
+    };
+    let handshake = || {
+        let mut request = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
+        let credentials = base64::engine::general_purpose::STANDARD.encode("assignment-reader:secret");
+        request.metadata_mut().insert("authorization", format!("Client {credentials}").parse().unwrap());
+        request.metadata_mut().insert("x-rtdb-store-release", ::store::CONTRACT_VERSION.parse().unwrap());
+        request
+    };
+    let anonymous = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(roots.clone()).with_no_client_auth();
+    let status = FlightServiceClient::new(connect(anonymous).await.unwrap()).handshake(handshake()).await.unwrap_err();
+    assert_eq!(status.code(), Code::PermissionDenied);
+    let mutual = ClientConfig::builder_with_provider(provider).with_safe_default_protocol_versions().unwrap()
+        .with_root_certificates(roots).with_client_auth_cert(
+            vec![client_cert.der().clone()], PrivatePkcs8KeyDer::from(client_key.serialize_der()).into(),
+        ).unwrap();
+    let mut client = Client { client: FlightServiceClient::new(connect(mutual).await.unwrap()), headers: MetadataMap::new() };
+    let response = client.client.handshake(handshake()).await.unwrap();
     client.headers.insert("authorization", response.metadata().get("authorization").unwrap().clone());
     let _: Vec<_> = response.into_inner().try_collect().await.unwrap();
 

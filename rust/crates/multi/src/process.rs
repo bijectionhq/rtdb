@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use crate::agent::{Agent, AgentOptions, AgentParts};
 use rtdb_cell::edge::Edge;
-use rtdb_edge::front::{Front, Holdings, Listeners};
+use rtdb_edge::front::{FlightIngress, Front, Holdings};
 use rtdb_edge::ingress::{Ingress, IngressOptions};
 use rtdb_cell::peer::advertised;
 use rtdb_edge::relay::{NodeActs, NodeHandler};
@@ -118,6 +118,50 @@ pub struct RunningNode {
     tasks: JoinSet<Result<()>>,
 }
 
+#[derive(Debug)]
+struct PoolAdapter {
+    pool: String,
+    agent: std::sync::OnceLock<std::sync::Weak<Agent>>,
+}
+
+impl PoolAdapter {
+    fn agent(&self) -> Result<Arc<Agent>> {
+        self.agent.get().and_then(std::sync::Weak::upgrade)
+            .ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/adapter-starting", "The pool node is unavailable"))
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_adapter_server::AdapterIngress for PoolAdapter {
+    fn pool(&self) -> &str { &self.pool }
+
+    async fn reader(&self, name: &str, principal: &rtdb_session::auth::Principal) -> Result<Arc<dyn rtdb_session::AdapterAttachment>> {
+        use rtdb_session::auth::SessionIdentity;
+        let agent = self.agent()?;
+        let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
+        Ok(Arc::new(agent.adapter_reader(db_id).await?))
+    }
+
+    async fn writer(&self, name: &str, principal: &rtdb_session::auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {
+        use rtdb_session::auth::SessionIdentity;
+        let agent = self.agent()?;
+        let db_id = agent.admit_adapter_database(name, principal.user_id()).await?;
+        agent.adapter_writer(db_id, origin).await
+    }
+}
+
+struct PoolFlight(rtdb_flight_sql::ServerHandle);
+
+impl FlightIngress for PoolFlight {
+    fn client(&self, stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>, remote: SocketAddr) -> Result<()> {
+        self.0.accept_pool_client(stream, remote)
+    }
+
+    fn peer(&self, stream: Box<dyn rtdb_cell::peer::Transport>, certificate: Option<[u8; 32]>, remote: Option<SocketAddr>) -> Result<()> {
+        self.0.accept_pool_relay(stream, certificate, remote)
+    }
+}
+
 pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
@@ -133,18 +177,14 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let cache_root = settings.configuration.disk_cache.as_ref().map(|cache| cache.path.clone());
     let peer_cache_settings = settings.configuration.peer_cache.clone();
     let memory = Arc::clone(&settings.memory);
-    let placed = PlacedOptions {
-        decision_clock: None,
-        capabilities: None,
-        flight_peer: None,
-        exact_replicas: None,
-    };
+    let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
+    let adapter = Arc::new(PoolAdapter { pool: pool.as_str().to_owned(), agent: Default::default() });
+    let placed = PlacedOptions { adapter_ingress: Some(adapter.clone()), ..Default::default() };
     let (server, driver) = Box::pin(ServerDriver::open_placed_application(
         settings.configuration, settings.allocation_limit_bytes, memory, placed, settings.runtime_clock,
     )).await?;
     // The writers' databases are built once the node is open. Their commit-time obligations become `due/` timers
     // before the commit is acknowledged (`cell::timers::TimerSink`).
-    let pool = rtdb_cell::peer::own_pool(&settings.identity.scope())?;
     let timer_sink = Agent::timer_sink(settings.registers.clone(), pool.clone(), &settings.identity.node().to_string());
     let opened = async {
         let own_log = settings.logs.of(&pool)?;
@@ -163,7 +203,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         }
     };
     let pgwire = server.primary_pgwire().ok_or_else(|| Anomaly::incorrect("rtdb.multi/no-pgwire", "A node needs a pgwire listener"))?.address();
-    let listeners = Listeners { pgwire, flight_sql: server.addresses().flight_sql };
+    let flight = server.flight().map(|handle| Arc::new(PoolFlight(handle.clone())) as Arc<dyn FlightIngress>);
     let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
     let client = TcpListener::bind(settings.client).await.map_err(io)?;
     let peer_address = peer.local_addr().map_err(io)?;
@@ -192,11 +232,12 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
         logs: settings.logs, databases, sources: settings.sources, node: server.node().clone(), addr, standing: settings.standing,
         options: agent_options,
     })?;
+    let _ = adapter.agent.set(Arc::downgrade(&agent));
     tasks.spawn(driver.run());
     { let agent = Arc::clone(&agent); let cancellation = cancellation.clone(); tasks.spawn(async move { agent.run(cancellation).await; Ok(()) }); }
-    let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, pool: pool.as_str().to_owned(), tls: settings.client_tls, listeners });
+    let front = Arc::new(Front { holdings: Arc::clone(&agent) as Arc<dyn Holdings>, pool: pool.as_str().to_owned(), tls: settings.client_tls, pgwire, flight: flight.clone() });
     tasks.spawn(rtdb_edge::front::serve(client, front, cancellation.clone()));
-    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs> });
+    let handler = Arc::new(NodeHandler { node: Arc::clone(&agent) as Arc<dyn NodeActs>, flight });
     tasks.spawn(rtdb_cell::peer::serve(peer, settings.identity, Arc::new(settings.runtime_clock), handler, cancellation.clone()));
     Ok(RunningNode { server, agent, peer_address, client_address, cancellation, tasks })
 }

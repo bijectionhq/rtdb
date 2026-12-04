@@ -254,7 +254,7 @@ impl Cell {
         );
         let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false, std::time::UNIX_EPOCH)?;
         let memory = MemoryBudget::new(configuration.node_options(ALLOCATION_LIMIT)?.execution_memory_bytes);
-        let placed = PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, exact_replicas: None };
+        let placed = PlacedOptions { decision_clock: None, capabilities: None, flight_peer: None, exact_replicas: None, ..Default::default() };
         let (server, driver) = Box::pin(ServerDriver::open_placed_application(configuration, ALLOCATION_LIMIT, Arc::clone(&memory), placed, rtdb_host::process_runtime::process_clock())).await?;
         let node_id = identity.node().to_string();
         let pool = Pool::new(options.pool.as_str());

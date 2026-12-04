@@ -19,6 +19,8 @@ pub struct PlacedOptions {
     pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier<rtdb_session::node_runtime::Database>>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
+    #[cfg(feature = "multi")]
+    pub adapter_ingress: Option<Arc<dyn rtdb_adapter_server::AdapterIngress>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -31,6 +33,7 @@ pub struct ServerHandle {
     metrics: Arc<Registry>,
     addresses: ListenerAddresses,
     primary_pgwire: Option<rtdb_pgwire::ServerHandle>,
+    flight: Option<rtdb_flight_sql::ServerHandle>,
     cancellation: CancellationToken,
     disk_cache: Option<Arc<rtdb_keys::storage::disk_cache::DiskCache>>,
 }
@@ -48,6 +51,7 @@ impl ServerHandle {
     pub fn authenticator(&self) -> &Arc<Authenticator> { &self.auth }
     pub fn metrics(&self) -> &Arc<Registry> { &self.metrics }
     pub fn addresses(&self) -> &ListenerAddresses { &self.addresses }
+    pub fn flight(&self) -> Option<&rtdb_flight_sql::ServerHandle> { self.flight.as_ref() }
     pub fn primary_pgwire(&self) -> Option<&rtdb_pgwire::ServerHandle> { self.primary_pgwire.as_ref() }
     pub fn shutdown(&self) { self.cancellation.cancel(); }
 }
@@ -117,7 +121,11 @@ impl ServerDriver {
         ).await?;
         let authority: Arc<dyn TransactionAuthorization> = auth.clone();
         let (disk_cache, mut registrations) = crate::resources::open_disk_cache(&config, &memory, &metrics, clock)?;
-        let PlacedOptions { decision_clock, capabilities, flight_peer, exact_replicas } = placed;
+        let PlacedOptions {
+            decision_clock, capabilities, flight_peer, exact_replicas,
+            #[cfg(feature = "multi")]
+            adapter_ingress,
+        } = placed;
         let mut services = NodeServices { execution_observer: Some(metrics.clone()), tracer, decision_clock,
             ..crate::node_assembly::local_services_with_search_format(authority, auth.clone(), metrics.clone(), config.search.write_format, clock) };
         if !config.search.enabled {
@@ -189,6 +197,7 @@ impl ServerDriver {
                     lifecycle: config.adapter_lifecycle.clone(),
                     heads: config.adapter_heads.clone(),
                     workload_scope: config.workload_scope.clone(),
+                    ingress: adapter_ingress,
                 })),
                 #[cfg(feature = "multi")]
                 workload_scope: config.workload_scope.clone(),
@@ -226,7 +235,7 @@ impl ServerDriver {
         };
         let primary_pgwire = pgwire.iter().find(|(listener, _)| Some(listener.address()) == addresses.pgwire)
             .map(|(listener, _)| listener.clone());
-        let handle = ServerHandle {
+        let handle = ServerHandle { flight: flight.first().map(|(handle, _)| handle.clone()),
             node, auth, metrics, addresses, primary_pgwire, cancellation, disk_cache,
         };
         Ok((handle.clone(), Self { handle, node: driver, pgwire, flight, health, registrations, tracing, metric_export }))

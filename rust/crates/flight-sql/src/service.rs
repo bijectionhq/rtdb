@@ -275,11 +275,13 @@ impl Call {
 struct AdapterExchangeCall {
     service: Service,
     call: Call,
+    origin: rtdb_native_api::flight::exchange::RequestOrigin,
 }
 
 #[cfg(feature = "multi")]
 impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime::Database, rtdb_session::auth::Principal, DeliveryGrant, DeliveryCutoff> for AdapterExchangeCall {
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
+    fn origin(&self) -> rtdb_native_api::flight::exchange::RequestOrigin { self.origin }
     fn principal(&self) -> &Arc<rtdb_session::auth::Principal> { &self.call.session.caller.principal }
     fn database_name(&self) -> &str { &self.call.database }
     fn cancellation(&self) -> &CancellationToken { &self.call.cancellation }
@@ -301,6 +303,12 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_session::node_runtime:
         self.call.hold_attachment(&database);
         self.check_attachment(&database)?;
         Ok(database)
+    }
+
+    fn attachment_named(&mut self, name: &str) -> Result<Arc<rtdb_session::node_runtime::Database>, Status> {
+        self.call.database = name.to_owned();
+        self.call.adapter_attachment = None;
+        self.attachment()
     }
 
     fn check_attachment(&self, database: &Arc<rtdb_session::node_runtime::Database>) -> Result<(), Status> {
@@ -394,6 +402,10 @@ impl Service {
             return Err(follower_refusal());
         }
         let transport = request.extensions().get::<crate::server::FlightConnectInfo>();
+        #[cfg(feature = "multi")]
+        if transport.is_some_and(|transport| transport.relayed) && !matches!(kind, CallKind::Adapter) {
+            return Err(Status::permission_denied("The peer relay serves adapter exchanges"));
+        }
         let is_handshake = matches!(kind, CallKind::Handshake);
         #[cfg(feature = "multi")]
         let timed_store = crate::store::timed_append::requested_database_id(request.metadata())?;
@@ -429,9 +441,15 @@ impl Service {
         let (requested_database, follower_attachment) = if let Some(follower) = self.follower() {
             (Some(follower.select(request.metadata()).map_err(rtdb_native_api::error::follower)?), Some(follower.current(&self.0.node).map_err(rtdb_native_api::error::follower)?))
         } else { (requested_database, follower_attachment) };
+        #[cfg(feature = "multi")]
+        let pool_adapter = matches!(kind, CallKind::Adapter)
+            && self.0.config.adapter.as_ref().is_some_and(|adapter| adapter.authenticates_each_request());
+        #[cfg(not(feature = "multi"))]
+        let pool_adapter = false;
         let forwarded_peer = request.metadata().get(FORWARDED_PEER_HEADER);
         let admit_workload = |principal: &rtdb_session::auth::Principal, fresh_replica| {
             if let Some(grant) = principal.workload_grant() {
+                grant.check_client_certificate(transport.and_then(|transport| transport.client_certificate)).map_err(status)?;
                 let allowed = if grant.is_placement_fence() {
                     matches!(kind, CallKind::Handshake | CallKind::StoreWriter)
                 } else if grant.is_provisioning() || grant.is_store_grant() {
@@ -470,6 +488,9 @@ impl Service {
         };
         let credentials = Credentials::parse(request)?;
         let cookie = auth::cookie(request); let bearer = credentials.bearer();
+        if pool_adapter && (cookie.is_some() || credentials.raw().is_none() || forwarded_peer.is_some()) {
+            return Err(auth::unauthenticated("Pool adapter requests require their own credentials"));
+        }
         #[cfg(feature = "multi")]
         if matches!(kind, CallKind::StoreTimedAppend) && bearer.is_none() {
             return Err(auth::unauthenticated("Timed Store requires its authenticated writer bearer"));
@@ -527,7 +548,7 @@ impl Service {
                 admit_workload(&session.caller.principal, session.fresh_replica)?;
             }
             if store_action { StoreRelease::require(session.store_release)?; }
-            (session, false, lease, store_close)
+            (session, false, Some(lease), store_close)
         } else {
             let catalog = self.0.node.catalog();
             let placed_name = || requested_database.filter(|name| !name.is_empty())
@@ -640,7 +661,7 @@ impl Service {
             } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
-            } else if caller.principal.workload_grant().is_some_and(|grant| grant.is_serving_grant()) {
+            } else if pool_adapter || caller.principal.workload_grant().is_some_and(|grant| grant.is_serving_grant()) {
                 None
             } else if let Some(grant) = caller.principal.workload_grant()
                 .filter(|grant| grant.is_placement_fence())
@@ -686,10 +707,14 @@ impl Service {
                 placement, fresh_replica, store_release, timed_store_session, store_drain_enrolled,
                 exact_resume_principal,
                 self.memory().reserve(capacity).map_err(status)?));
+            if pool_adapter {
+                (session, false, None, false)
+            } else {
             sessions.insert(session.id.clone(), Arc::clone(&session), self.0.config.session_idle_timeout,
                 self.0.config.session_unclaimed_timeout, true, session.id.len()).map_err(status)?;
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            (session, true, lease, false)
+            (session, true, Some(lease), false)
+            }
         };
         if session.caller.principal.label_scope().is_some() && !kind.allows_label_scope() {
             return Err(Status::permission_denied("The credential requires the scoped RTDB v1 route"));
@@ -726,7 +751,7 @@ impl Service {
         };
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             store_epoch, store_admission: None,
-            admission, _lease: Some(lease), _active_call: active_call, store_read, _reservation: reservation,
+            admission, _lease: lease, _active_call: active_call, store_read, _reservation: reservation,
             #[cfg(feature = "multi")]
             adapter_attachment: if matches!(kind, CallKind::Adapter) { attachment } else { None },
             store_reply: std::sync::Mutex::new(None),
@@ -937,7 +962,12 @@ impl FlightService for Service {
             && !self.0.config.store_only
         {
             let call = rtdb_types::boxed(|| self.call_with_kind(&request, 0, CallKind::Adapter)).await?;
-            let context = AdapterExchangeCall { service: self.clone(), call };
+            let origin = request.extensions().get::<crate::server::FlightConnectInfo>().map(|transport| {
+                rtdb_native_api::flight::exchange::RequestOrigin {
+                    certificate: transport.client_certificate, remote: transport.peer.remote_addr(), relayed: transport.relayed,
+                }
+            }).unwrap_or_default();
+            let context = AdapterExchangeCall { service: self.clone(), call, origin };
             return rtdb_types::boxed(|| adapter.exchange(Box::new(context), request)).await;
         }
         let call = self.call(&request, 0).await?;

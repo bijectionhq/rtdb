@@ -4985,6 +4985,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "futures",
+ "hyper-util",
  "logkeeper-contract",
  "prost",
  "prost-build",
@@ -4999,6 +5000,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tonic",
+ "tower",
 ]
 
 [[package]]
@@ -5301,6 +5303,7 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-testkit",
  "prost",
+ "rcgen",
  "rtdb-adapter-server",
  "rtdb-cell",
  "rtdb-columnar",

@@ -46,6 +46,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rcgen = "=0.14.10"
 rtdb-tx.workspace = true
 rtdb-fold.workspace = true
 rtdb-log.workspace = true

@@ -3,12 +3,14 @@ use std::{convert::Infallible, future::Future, io::{self, IoSlice}, net::SocketA
 use std::net::IpAddr;
 use arrow_flight::flight_service_server::FlightServiceServer;
 use futures::{Stream, StreamExt, task::AtomicWaker};
+use rtdb_cell::peer::Transport;
+use sha2::{Digest, Sha256};
 use rtdb_session::auth::Authenticator;
 use rtdb_session::node_runtime::Node;
 use rtdb_session::auth::Clock;
 use rtdb_cell::delivery::{DeliveryCutoff, DeliveryGrant};
 use rtdb_types::{Anomaly, Result};
-use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::watch};
+use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, net::{TcpListener, TcpStream}, sync::{mpsc, watch}};
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 use tokio_stream::wrappers::TcpListenerStream;
 use tokio_util::sync::CancellationToken;
@@ -20,14 +22,40 @@ mod egress_gate;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServerStatus { pub active_calls: usize, pub sessions: usize, pub transactions: usize, pub prepared_statements: usize, pub stopped: bool }
 #[derive(Clone)]
-pub struct ServerHandle { address: SocketAddr, cancellation: CancellationToken, status: watch::Receiver<ServerStatus> }
+pub struct ServerHandle {
+    address: SocketAddr, cancellation: CancellationToken, status: watch::Receiver<ServerStatus>,
+    pooled: mpsc::Sender<AcceptedFlight>,
+}
 impl ServerHandle {
     pub fn address(&self) -> SocketAddr { self.address }
     pub fn shutdown(&self) { self.cancellation.cancel(); }
     pub fn status(&self) -> ServerStatus { self.status.borrow().clone() }
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
+    pub fn accept_pool_client(&self, stream: TlsStream<TcpStream>, remote: SocketAddr) -> Result<()> {
+        let certificate = stream.get_ref().1.peer_certificates()
+            .and_then(|chain| chain.first()).map(|cert| Sha256::digest(cert.as_ref()).into());
+        self.accept_pooled(Box::new(stream), Some(remote), certificate, false)
+    }
+
+    pub fn accept_pool_relay(&self, stream: Box<dyn Transport>, certificate: Option<[u8; 32]>, remote: Option<SocketAddr>) -> Result<()> {
+        self.accept_pooled(stream, remote, certificate, true)
+    }
+
+    fn accept_pooled(&self, stream: Box<dyn Transport>, remote: Option<SocketAddr>, certificate: Option<[u8; 32]>, relayed: bool) -> Result<()> {
+        self.pooled.try_send(AcceptedFlight::new(ConnectionIo {
+            peer: TcpConnectInfo { local_addr: Some(self.address), remote_addr: remote },
+            stream: FlightEgressIo::new(stream, Arc::new(FlightEgress::default())),
+            cancellation: Box::pin(self.cancellation.clone().cancelled_owned()),
+            client_certificate: certificate,
+            relayed,
+        })).map_err(|_| network("The pool Flight listener cannot accept this connection"))
+    }
+
 }
-pub struct ServerDriver { listener: Option<TcpListener>, service: Service, tls: Option<TlsAcceptor> }
+pub struct ServerDriver {
+    listener: Option<TcpListener>, service: Service, tls: Option<TlsAcceptor>,
+    pooled: Option<mpsc::Receiver<AcceptedFlight>>,
+}
 
 pub(crate) enum Binding {
     Ordinary,
@@ -127,7 +155,8 @@ impl ServerDriver {
         let cancellation = node.cancellation().child_token();
         let (sender, receiver) = watch::channel(ServerStatus::default());
         let service = Service::new(node, authenticator, config, clock, cancellation.clone(), sender, binding)?;
-        Ok((ServerHandle { address, cancellation, status: receiver }, Self { listener, service, tls }))
+        let (send, receive) = mpsc::channel(32);
+        Ok((ServerHandle { address, cancellation, status: receiver, pooled: send }, Self { listener, service, tls, pooled: Some(receive) }))
     }
 
     #[cfg(all(test, feature = "multi"))]
@@ -150,6 +179,7 @@ impl ServerDriver {
             peer: TcpConnectInfo { local_addr: Some(address), remote_addr: Some(address) },
             stream: FlightEgressIo::new(stream, Arc::new(FlightEgress::default())),
             cancellation: Box::pin(cancellation.clone().cancelled_owned()),
+            client_certificate: None, relayed: false,
         }));
         let service = crate::dst::ScheduledFlight::new(self.grpc_service(), io, placement);
         self.run_incoming(incoming, service).await
@@ -164,9 +194,11 @@ impl ServerDriver {
                 peer: stream.connect_info(),
                 stream: FlightEgressIo::new(stream, Arc::new(FlightEgress::default())),
                 cancellation: Box::pin(incoming_cancel.clone().cancelled_owned()),
+                client_certificate: None, relayed: false,
             }))
         });
         let service = self.grpc_service();
+        let pooled = tokio_stream::wrappers::ReceiverStream::new(self.pooled.take().expect("unstarted Flight driver")).map(Ok);
         match self.tls.take() {
             Some(tls) => {
                 let incoming = incoming.map(move |connection| {
@@ -178,9 +210,14 @@ impl ServerDriver {
                         }
                     }
                 }).buffer_unordered(32).filter_map(std::future::ready);
-                self.run_incoming(incoming, service).await
+                let incoming = incoming.map(|result| result.map(AcceptedFlight::new));
+                self.run_incoming(futures::stream::select(incoming, pooled), service).await
             }
-            None => self.run_incoming(incoming, service).await,
+            None => {
+                let incoming = incoming.map(|result| result.map(AcceptedFlight::new));
+                self.run_incoming(futures::stream::select(incoming, pooled), service).await
+            }
+
         }
     }
 
@@ -216,6 +253,8 @@ impl Drop for ServerDriver { fn drop(&mut self) { self.service.0.cancellation.ca
 pub(crate) struct FlightConnectInfo {
     pub(crate) peer: TcpConnectInfo,
     pub(crate) egress: Arc<FlightEgress>,
+    pub(crate) client_certificate: Option<[u8; 32]>,
+    pub(crate) relayed: bool,
 }
 
 #[derive(Default)]
@@ -358,10 +397,46 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for FlightEgressIo<W> {
     }
 }
 
+struct AcceptedFlight {
+    stream: Box<dyn Transport>,
+    info: FlightConnectInfo,
+}
+
+impl AcceptedFlight {
+    fn new(stream: impl Transport + Connected<ConnectInfo = FlightConnectInfo> + 'static) -> Self {
+        Self { info: stream.connect_info(), stream: Box::new(stream) }
+    }
+}
+
+impl Connected for AcceptedFlight {
+    type ConnectInfo = FlightConnectInfo;
+    fn connect_info(&self) -> Self::ConnectInfo { self.info.clone() }
+}
+
+impl AsyncRead for AcceptedFlight {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_read(cx, buffer)
+    }
+}
+
+impl AsyncWrite for AcceptedFlight {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.stream).poll_write(cx, bytes)
+    }
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_flush(cx)
+    }
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
 struct ConnectionIo<T = TcpStream> {
     stream: FlightEgressIo<T>,
     peer: TcpConnectInfo,
     cancellation: Pin<Box<dyn Future<Output = ()> + Send>>,
+    client_certificate: Option<[u8; 32]>,
+    relayed: bool,
 }
 
 struct TlsConnection {
@@ -371,9 +446,11 @@ struct TlsConnection {
 
 impl TlsConnection {
     async fn accept(tls: TlsAcceptor, connection: ConnectionIo) -> Option<Self> {
-        let info = connection.connect_info();
+        let mut info = connection.connect_info();
         let stream = tokio::time::timeout(std::time::Duration::from_secs(5), tls.accept(connection))
             .await.ok()?.ok()?;
+        info.client_certificate = stream.get_ref().1.peer_certificates()
+            .and_then(|chain| chain.first()).map(|cert| Sha256::digest(cert.as_ref()).into());
         (stream.get_ref().1.alpn_protocol() == Some(b"h2".as_slice())).then_some(Self { stream, info })
     }
 }
@@ -404,7 +481,7 @@ impl AsyncWrite for TlsConnection {
 impl<T> Connected for ConnectionIo<T> {
     type ConnectInfo = FlightConnectInfo;
     fn connect_info(&self) -> Self::ConnectInfo {
-        FlightConnectInfo { peer: self.peer.clone(), egress: self.stream.egress.clone() }
+        FlightConnectInfo { peer: self.peer.clone(), egress: self.stream.egress.clone(), client_certificate: self.client_certificate, relayed: self.relayed }
     }
 }
 

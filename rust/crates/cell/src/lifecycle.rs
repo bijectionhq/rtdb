@@ -136,15 +136,15 @@ impl CellLifecycle {
         }
         let digest = super::edge::writer_digest(peer.key);
         let now = self.clock.unix_millis();
-        self.registers.members().members(self.pool()).await.is_ok_and(|members| {
-            members.iter().any(|(_, record)| {
-                record.role == MemberRole::Node && record.key_digest == digest && record.expires_at > now
+        self.registers.members().member_by_writer(self.pool(), &digest).await.is_ok_and(|member| {
+            member.is_some_and(|(key, record)| {
+                key.node.as_str() == peer.node.to_string() && record.role == MemberRole::Node && record.expires_at > now
             })
         })
     }
 
     /// `db`'s log in this node's pool.
-    fn db_log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
+    pub(crate) fn db_log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
 
     /// The head version this node's CAS installed for `db` when it opened its writer, if it writes it.
     pub fn version(&self, db: Db) -> Option<HeadVersion> { self.held.lock().get(&db).map(|held| held.version) }
@@ -231,6 +231,13 @@ impl CellLifecycle {
         let (head, epoch) = self.db_log(db).head_with_epoch().await.map_err(log_error)?;
         Ok(matches!(decide::place(&head, self.options.me), decide::Place::Here)
             .then(|| self.scope_at(db, epoch)))
+    }
+
+    pub async fn remote_writer(&self, db: Db) -> Result<Option<KeyDigest>> {
+        Ok(match self.head(db).await?.as_ref().map(|head| decide::place(head, self.options.me)) {
+            Some(decide::Place::Writer(writer)) => Some(writer),
+            _ => None,
+        })
     }
 
     /// Seals `db`'s head from `expected` to `next`. A seal Logkeeper could not settle (`WriteError::Unknown`) is never

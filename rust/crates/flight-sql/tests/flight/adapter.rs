@@ -32,7 +32,7 @@ impl AdapterRoute<Database> for SurvivingRead {
     }
 
     async fn read(&self, call: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
-        assert_eq!(call.database.name(), "tenant");
+        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
         assert_eq!(call.principal.user(), Some("xtdb"));
         assert_eq!(request.at, Some(11));
         Err(proto::refusal::Reason::LogRegressed(
@@ -279,7 +279,7 @@ struct OrderedSubmit {
 #[async_trait::async_trait]
 impl AdapterSubmitRoute<Database> for OrderedSubmit {
     async fn bind_writer(&self, call: &AdapterCall<Database>) -> Outcome<WriterBinding> {
-        assert_eq!(call.database.name(), "tenant");
+        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
         assert_eq!(call.principal.user(), Some("xtdb"));
         self.bindings.fetch_add(1, Ordering::Relaxed);
         Ok(WriterBinding {
@@ -296,7 +296,7 @@ impl AdapterSubmitRoute<Database> for OrderedSubmit {
         request: proto::SubmitRequest,
         _: Rows,
     ) -> Outcome<SubmitResult> {
-        assert_eq!(call.database.name(), "tenant");
+        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
         assert_eq!(writer.epoch, Epoch(9));
         let time = request.requested_micros.unwrap();
         self.submissions.lock().unwrap().push(time);
@@ -373,6 +373,103 @@ async fn adapter_submit_uses_one_authenticated_writer_binding() {
 }
 
 #[derive(Debug)]
+struct PoolRoute {
+    writer: rtdb_flight_sql::ServerHandle,
+}
+
+#[async_trait::async_trait]
+impl rtdb_adapter_server::AdapterIngress for PoolRoute {
+    fn pool(&self) -> &str { "pool" }
+
+    async fn reader(&self, name: &str, _: &rtdb_session::auth::Principal) -> rtdb_types::Result<Arc<dyn rtdb_session::AdapterAttachment>> {
+        let id = name.strip_prefix("db-").unwrap().parse::<u8>().unwrap();
+        Ok(Arc::new(ReadRoute([id; 16])))
+    }
+
+    async fn writer(&self, _: &str, _: &rtdb_session::auth::Principal, origin: rtdb_adapter_server::RequestOrigin) -> rtdb_types::Result<rtdb_adapter_server::WriterTarget> {
+        let (ingress, target) = tokio::io::duplex(16 << 10);
+        self.writer.accept_pool_relay(Box::new(target), origin.certificate, origin.remote)?;
+        Ok(rtdb_adapter_server::WriterTarget::Peer(Box::new(ingress)))
+    }
+}
+
+struct ReadRoute([u8; 16]);
+
+impl rtdb_session::AdapterAttachment for ReadRoute {
+    fn database_id(&self) -> [u8; 16] { self.0 }
+    fn adapter(&self) -> Option<&dyn rtdb_session::Adapter> { None }
+    fn adapter_lifecycle(&self) -> Option<&dyn rtdb_cell::AdapterLifecycle> { None }
+}
+
+#[derive(Debug)]
+struct LocalRead;
+
+#[async_trait::async_trait]
+impl AdapterRoute<Database> for LocalRead {
+    async fn read(&self, _: &AdapterCall<Database>, request: proto::ReadRequest) -> Outcome<AdapterRead> {
+        Err(proto::refusal::Reason::LogRegressed(proto::refusal::LogRegressed {
+            head: Some(proto::Cut { database_id: request.database_id.unwrap(), position: 7, time_micros: None }),
+        }))
+    }
+}
+
+#[tokio::test]
+async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
+    use base64::Engine as _;
+    use arrow_flight::flight_service_client::FlightServiceClient;
+    use tonic::{Request, transport::Endpoint};
+
+    let submit = Arc::new(OrderedSubmit::default());
+    let writer = Running::start_with_placements(Some("secret"), FlightConfig {
+        adapter: Some(Arc::new(AdapterServer { submit: Some(submit.clone()), ..Default::default() })),
+        ..Default::default()
+    }, &["tenant"]).await;
+    let receiver = Running::start(Some("secret"), FlightConfig {
+        adapter: Some(Arc::new(AdapterServer {
+            ingress: Some(Arc::new(PoolRoute { writer: writer.server.clone() })),
+            read: Some(Arc::new(LocalRead)),
+            submit: Some(Arc::new(rtdb_adapter_server::NodeSubmit)),
+            ..Default::default()
+        })),
+        ..Default::default()
+    }).await;
+    let channel = Endpoint::from_shared(format!("http://{}", receiver.server.address())).unwrap().connect().await.unwrap();
+    let credentials = base64::engine::general_purpose::STANDARD.encode("xtdb:secret");
+    let request = |name: &str, frames: Vec<FlightData>| {
+        let mut request = Request::new(stream::iter(frames));
+        request.metadata_mut().insert("x-xtdb-database", name.parse().unwrap());
+        request.metadata_mut().insert("authorization", format!("Basic {credentials}").parse().unwrap());
+        request
+    };
+    let mut client = FlightServiceClient::new(channel);
+    let reads = (1..=16).map(|id| {
+        let mut client = client.clone();
+        let request = request(&format!("db-{id}"), adapter_request("rtdb.adapter.v1.read", [proto::ReadRequest {
+            database_id: Some(Bytes::from(vec![id; 16])), at: Some(11), ..Default::default()
+        }]));
+        async move {
+            let reply: Vec<_> = client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
+            let reply = proto::ReadReply::decode(reply[1].app_metadata.clone()).unwrap();
+            let Some(proto::read_reply::Outcome::Refusal(refused)) = reply.outcome else { panic!("expected local read") };
+            let Some(proto::refusal::Reason::LogRegressed(regressed)) = refused.reason else { panic!("expected local cut") };
+            assert_eq!(regressed.head.unwrap().database_id.as_ref(), &[id; 16]);
+        }
+    });
+    futures::future::join_all(reads).await;
+    let write = request("tenant", adapter_request("rtdb.adapter.v1.submit", [proto::SubmitRequest {
+        database_id: TENANT.to_wire(), retry_key: Bytes::from(vec![9; 16]), requested_micros: Some(51), ..Default::default()
+    }]));
+    let reply: Vec<_> = client.do_exchange(write).await.unwrap().into_inner().try_collect().await.unwrap();
+    let reply = proto::SubmitReply::decode(reply[1].app_metadata.clone()).unwrap();
+    assert!(matches!(reply.outcome, Some(proto::submit_reply::Outcome::Validated(_))));
+    assert_eq!(*submit.submissions.lock().unwrap(), [51]);
+    assert_eq!(receiver.server.status().sessions, 0);
+    drop(client);
+    receiver.stop().await;
+    writer.stop().await;
+}
+
+#[derive(Debug)]
 struct RecordedHold;
 
 #[async_trait::async_trait]
@@ -382,7 +479,7 @@ impl AdapterHoldRoute<Database> for RecordedHold {
     }
 
     async fn hold(&self, call: &AdapterCall<Database>, request: rtdb_adapter_server::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
-        assert_eq!(call.database.name(), "tenant");
+        assert_eq!(call.catalog_attachment().unwrap().name(), "tenant");
         Ok(proto::Cut { database_id: TENANT.to_wire(), position: request.after.0 + 1, time_micros: Some(request.until.0) })
     }
 }

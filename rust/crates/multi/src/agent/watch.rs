@@ -191,7 +191,7 @@ impl Agent {
                 again,
                 roll,
                 appended: tenancy.appended,
-                park: self.options.park_after.filter(|_| tenancy.in_use == 0).map(|after| {
+                park: self.options.park_after.filter(|_| tenancy.usage == super::Usage::Serving(0)).map(|after| {
                     let due = tenancy.last_used + after;
                     // Due, yet not parked: its source is still committing, or the park failed.
                     if due <= now { now + after / 4 } else { due }
@@ -226,7 +226,7 @@ impl Agent {
     /// Whether `db_id` is unused for `after` and its source committed nothing in it.
     fn idle_for(&self, db_id: LineageDbId, after: Duration) -> bool {
         self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
-            tenancy.in_use == 0 && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.handle().source_quiet_for(after)
+            tenancy.usage == super::Usage::Serving(0) && tokio::time::Instant::from_std(self.clock.runtime_now()).saturating_duration_since(tenancy.last_used) >= after && tenancy.serving.handle().source_quiet_for(after)
         })
     }
 

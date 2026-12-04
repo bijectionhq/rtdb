@@ -140,8 +140,7 @@ struct Tenancy {
     version: u64,
     serving: Arc<MultiServing>,
     last_used: Instant,
-    /// Open splices and calls; a database in use is never idle.
-    in_use: usize,
+    usage: Usage,
     /// When the writer tick visits it next; kept in step with [`Tenancies::deadlines`].
     due: Option<Instant>,
     /// When it last applied a record, which [`Agent::watch_appends`] reports.
@@ -199,6 +198,31 @@ impl Tenancies {
     fn next_due(&self) -> Option<Instant> { self.deadlines.next() }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Usage {
+    Serving(usize),
+    Parking,
+}
+
+impl Usage {
+    fn requests(self) -> usize {
+        match self { Self::Serving(requests) => requests, Self::Parking => 0 }
+    }
+}
+
+struct Parking { agent: Weak<Agent>, db_id: LineageDbId, version: u64 }
+
+impl Drop for Parking {
+    fn drop(&mut self) {
+        let Some(agent) = self.agent.upgrade() else { return };
+        if let Some(tenancy) = agent.holdings.lock().get_mut(&self.db_id)
+            && tenancy.version == self.version && tenancy.usage == Usage::Parking
+        {
+            tenancy.usage = Usage::Serving(0);
+        }
+    }
+}
+
 /// Keeps a database in use until an admitted operation releases it.
 pub struct InUse { agent: Weak<Agent>, db_id: LineageDbId, version: u64 }
 
@@ -207,7 +231,8 @@ impl Drop for InUse {
         let Some(agent) = self.agent.upgrade() else { return };
         let serving = match agent.holdings.lock().get_mut(&self.db_id).filter(|tenancy| tenancy.version == self.version) {
             Some(tenancy) => {
-                tenancy.in_use -= 1;
+                let Usage::Serving(requests) = &mut tenancy.usage else { return };
+                *requests -= 1;
                 tenancy.last_used = agent.clock.runtime_now().into();
                 Arc::clone(&tenancy.serving)
             }
@@ -394,9 +419,60 @@ impl Agent {
         let mut holdings = self.holdings.lock();
         let tenancy = holdings.get_mut(&db_id)?;
         if handed_off(&tenancy.serving) { return None; }
-        tenancy.in_use += 1;
+        let Usage::Serving(requests) = &mut tenancy.usage else { return None };
+        *requests += 1;
         tenancy.last_used = self.clock.runtime_now().into();
         Some((InUse { agent: self.me.clone(), db_id, version: tenancy.version }, tenancy.version))
+    }
+
+    pub(crate) async fn admit_adapter_database(
+        &self, name: &str, user: Option<&str>,
+    ) -> Result<LineageDbId> {
+        let db_id = self.cell.serving_database(name).await?
+            .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
+        if self.tenant_access(Db(db_id.0)).await?.is_some_and(|access| !access.admits(user)) {
+            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/adapter-access", "This principal cannot access the database"));
+        }
+        Ok(db_id)
+    }
+
+    pub(crate) async fn adapter_reader(&self, db_id: LineageDbId) -> Result<MultiServing> {
+        let handle = self.cell.open_adapter_reader(self.databases.as_ref(), db_id).await?;
+        Ok(MultiServing::new(handle, Arc::clone(self.node.memory())))
+    }
+
+    pub(crate) async fn adapter_writer(&self, db_id: LineageDbId, origin: rtdb_adapter_server::RequestOrigin) -> Result<rtdb_adapter_server::WriterTarget> {
+        use rtdb_adapter_server::WriterTarget;
+
+        let local = || self.use_holding(db_id).map(|(hold, _)| WriterTarget::Local {
+            catalog: rtdb_cell::peer::catalog_name(db_id),
+            hold: Box::new(hold),
+        });
+        if let Some(target) = local() { return Ok(target); }
+        if origin.relayed { return Err(not_held()); }
+        let verdict = if let Some(writer) = self.cell.remote_writer(Db(db_id.0)).await?
+            && let Some(to) = self.node_of(writer).await
+        {
+            Verdict::Redirect { to: Some(to) }
+        } else {
+            self.wake_verdict(db_id).await?
+        };
+        match verdict {
+            Verdict::Accept { .. } => local().ok_or_else(not_held),
+            Verdict::Redirect { to: Some(NodeRef { node, addr: Some(addr) }) } => {
+                let (answer, stream, peer) = self.dialer.request(&addr, &Request::Adapter {
+                    client_certificate: origin.certificate, client_addr: origin.remote,
+                }).await?;
+                if !peer.scope.same_pool(&self.dialer.identity().scope()) || peer.node.to_string() != node
+                    || answer != Answer::AdapterReady
+                {
+                    return Err(rtdb_cell::peer::unauthenticated());
+                }
+                Ok(WriterTarget::Peer(Box::new(stream)))
+            }
+            Verdict::Gone { .. } => Err(Anomaly::gone("The database no longer serves in this pool")),
+            _ => Err(not_held()),
+        }
     }
 
     async fn tenant_access(&self, db: Db) -> Result<Option<rtdb_types::tenant_access::TenantAccess>> {
@@ -514,7 +590,8 @@ impl Agent {
     /// The member advertising writer key `writer`, as a redirect names it.
     async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
         let (key, record) = self.registers.members().member_by_writer(&self.pool, &writer_digest(writer)).await.ok()??;
-        Some(NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
+        (record.role == rtdb_store::directory::registers::member::MemberRole::Node && record.expires_at > self.clock.unix_millis())
+            .then(|| NodeRef { node: key.node.to_string(), addr: Some(record.addr) })
     }
 
     /// The writer key and address of the member whose node id is `node`.
@@ -537,7 +614,7 @@ impl Agent {
         Load {
             memory_available: self.node.memory().available_bytes() as u64,
             open: holdings.len(),
-            writes_in_flight: holdings.held.values().map(|tenancy| tenancy.in_use).sum(),
+            writes_in_flight: holdings.held.values().map(|tenancy| tenancy.usage.requests()).sum(),
         }
     }
 
@@ -685,7 +762,7 @@ impl Agent {
         let appends = self.watch_appends(db_id, serving.watch_applied().await);
         let now = Instant::from_std(self.clock.runtime_now());
         self.holdings.lock().insert(db_id, Tenancy {
-            version: version.0, serving: Arc::clone(&serving), last_used: now, in_use: 0, due: None, appended: None,
+            version: version.0, serving: Arc::clone(&serving), last_used: now, usage: Usage::Serving(0), due: None, appended: None,
             _appends: appends, jobs, planned,
         }, now);
         self.rescheduled.notify_one();
@@ -752,8 +829,13 @@ impl Agent {
 
     /// Park when idle (`Hot{me} → Cold{root, through: E}`): storage's `park_cold`, the timers it owes, `seal_parked`.
     pub async fn park(&self, db_id: LineageDbId) -> Result<()> {
-        if self.holdings.lock().get(&db_id).is_none_or(|tenancy| tenancy.in_use != 0) { return Ok(()); }
-        self.cell.park(Db(db_id.0)).await.map(drop)
+        self.cell.park_if(Db(db_id.0), || {
+            let mut holdings = self.holdings.lock();
+            let tenancy = holdings.get_mut(&db_id)?;
+            if tenancy.usage != Usage::Serving(0) { return None; }
+            tenancy.usage = Usage::Parking;
+            Some(Parking { agent: self.me.clone(), db_id, version: tenancy.version })
+        }).await.map(drop)
     }
 
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to

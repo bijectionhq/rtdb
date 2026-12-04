@@ -183,6 +183,16 @@ impl Provider {
         let scope = match (workload, response.body.get(workload_grant::CLAIM), labels) {
             (Some((id, config)), Some(claim), None) => {
                 let expiry = token.expires_at.ok_or_else(workload_grant::invalid_grant)?;
+                let confirmed;
+                let claim = if let Some(cnf) = response.body.get("cnf") {
+                    let mut fields = claim.as_object().cloned().ok_or_else(workload_grant::invalid_grant)?;
+                    if fields.get("cnf").is_some_and(|nested| nested != cnf) {
+                        return Err(workload_grant::invalid_grant());
+                    }
+                    fields.insert("cnf".to_owned(), cnf.clone());
+                    confirmed = serde_json::Value::Object(fields);
+                    &confirmed
+                } else { claim };
                 let grant = VerifiedWorkloadGrant::from_userinfo(
                     claim, self.issuer.as_str(), config, user, expiry, self.clock.now(),
                 )?;

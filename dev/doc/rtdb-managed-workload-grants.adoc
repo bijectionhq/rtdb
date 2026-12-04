@@ -451,3 +451,11 @@ RTDB checks the grant's exact database id, epoch and operation, and checks the a
 The control credential can establish a session and perform its one action, with no Store data operations.
 For data appends, the writer binds the generation returned by ClaimWriter to a connection using its separately admitted data credential.
 Placement fence authority belongs to the dedicated placement fence claim.
+
+
+== TLS confirmation for version 8
+
+Version 8 requires a `cnf.x5t#S256` claim containing the unpadded base64url SHA-256 digest of the DER leaf certificate.
+Clients present that certificate on their Flight TLS connection and prove possession of its private key during the handshake.
+Each request that uses the grant checks the transport thumbprint, including requests using an existing Flight session.
+A pool node relays the original thumbprint inside the authenticated peer request so the receiving writer can verify the same binding.

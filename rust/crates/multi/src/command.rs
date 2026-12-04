@@ -235,7 +235,7 @@ fn static_standing(identity: NodeIdentity, clock: Arc<dyn Clock>) -> watch::Rece
 fn client_tls(certificate: &str, private_key: &str) -> Result<Arc<rustls::ServerConfig>> {
     let certificate = std::fs::read(certificate).map_err(io)?;
     let private_key = std::fs::read(private_key).map_err(io)?;
-    Ok(Arc::new(crate::tls::from_pem_identity(&certificate, &private_key)?))
+    Ok(Arc::new(crate::tls::pool_identity(&certificate, &private_key)?))
 }
 
 pub async fn registers(spec: &str) -> Result<Registers> {

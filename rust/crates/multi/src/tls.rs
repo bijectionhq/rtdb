@@ -32,19 +32,44 @@ pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustl
     pem_server(certificate, private_key, None)
 }
 
-fn client_verifier(
-    client_ca: &[u8], provider: Arc<rustls::crypto::CryptoProvider>, allow_anonymous: bool,
-) -> Result<Arc<dyn rustls::server::danger::ClientCertVerifier>> {
-    let mut roots = rustls::RootCertStore::empty();
-    for anchor in CertificateDer::pem_slice_iter(client_ca) {
-        roots.add(anchor.map_err(invalid)?).map_err(invalid)?;
-    }
-    let mut verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider);
-    if allow_anonymous { verifier = verifier.allow_unauthenticated(); }
-    Ok(verifier.build().map_err(invalid)?)
+pub fn pool_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+    pem_server(certificate, private_key, Some(Arc::new(ClientKeyProof(provider.signature_verification_algorithms))))
 }
 
-fn pem_server(certificate: &[u8], private_key: &[u8], client_ca: Option<&[u8]>) -> Result<rustls::ServerConfig> {
+#[derive(Debug)]
+struct ClientKeyProof(rustls::crypto::WebPkiSupportedAlgorithms);
+
+impl rustls::server::danger::ClientCertVerifier for ClientKeyProof {
+    fn client_auth_mandatory(&self) -> bool { false }
+
+    fn root_hint_subjects(&self) -> &[rustls::DistinguishedName] { &[] }
+
+    fn verify_client_cert(
+        &self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: rustls::pki_types::UnixTime,
+    ) -> std::result::Result<rustls::server::danger::ClientCertVerified, rustls::Error> {
+        // The signed workload grant names the certificate. TLS proves possession of its key.
+        Ok(rustls::server::danger::ClientCertVerified::assertion())
+    }
+
+    fn verify_tls12_signature(
+        &self, message: &[u8], cert: &CertificateDer<'_>, signed: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls12_signature(message, cert, signed, &self.0)
+    }
+
+    fn verify_tls13_signature(
+        &self, message: &[u8], cert: &CertificateDer<'_>, signed: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<rustls::client::danger::HandshakeSignatureValid, rustls::Error> {
+        rustls::crypto::verify_tls13_signature(message, cert, signed, &self.0)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> { self.0.supported_schemes() }
+}
+
+fn pem_server(
+    certificate: &[u8], private_key: &[u8], verifier: Option<Arc<dyn rustls::server::danger::ClientCertVerifier>>,
+) -> Result<rustls::ServerConfig> {
     let invalid = |message| Anomaly::incorrect("rtdb.server/invalid-tls-identity", message);
     let chain = CertificateDer::pem_slice_iter(certificate)
         .collect::<std::result::Result<Vec<_>, _>>()
@@ -52,11 +77,11 @@ fn pem_server(certificate: &[u8], private_key: &[u8], client_ca: Option<&[u8]>) 
     let key = PrivateKeyDer::from_pem_slice(private_key)
         .map_err(|_| invalid("Invalid TLS private key PEM".to_owned()))?;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
+    let builder = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|error| invalid(error.to_string()))?;
-    let builder = if let Some(client_ca) = client_ca {
-        builder.with_client_cert_verifier(client_verifier(client_ca, provider, false)?)
+    let builder = if let Some(verifier) = verifier {
+        builder.with_client_cert_verifier(verifier)
     } else {
         builder.with_no_client_auth()
     };

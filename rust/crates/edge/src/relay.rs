@@ -2,7 +2,9 @@
 //! move's or an adapter handoff's seal from another node of the pool. Clients never come this way: they reach the
 //! node's client front (`front`) through the edge.
 
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
+
+use tokio::net::TcpStream;
 
 use rtdb_identity::Certified;
 use logkeeper_contract::{HeadVersion, KeyDigest};
@@ -29,6 +31,7 @@ pub trait NodeActs: Send + Sync {
 
 pub struct NodeHandler {
     pub node: Arc<dyn NodeActs>,
+    pub flight: Option<SocketAddr>,
 }
 
 #[async_trait::async_trait]
@@ -67,6 +70,17 @@ impl Handler for NodeHandler {
                 Ok(acted) => Answer::Acted(acted),
                 Err(error) => Answer::refused(&error),
             },
+            Request::Adapter { client_certificate, client_addr } => {
+                if self.node.cell().admits_pool_node(&peer).await && let Some(flight) = &self.flight {
+                    if peer::write_frame(&mut stream, &Answer::AdapterReady).await.is_ok() {
+                        let _ = flight.peer(stream, client_certificate, client_addr);
+                    }
+                    return;
+                }
+                Answer::refused(&Anomaly::new(
+                    AnomalyCategory::Unavailable, "rtdb.multi/adapter-relay", "This member cannot relay Flight",
+                ))
+            }
             Request::Admin(_) | Request::Lifecycle(_) => Answer::refused(&Anomaly::new(
                 AnomalyCategory::Unsupported, "rtdb.multi/not-control", "Admin and lifecycle requests go to the control process, not a node",
             )),

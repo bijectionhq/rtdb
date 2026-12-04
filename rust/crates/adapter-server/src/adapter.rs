@@ -24,7 +24,7 @@ use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdenti
 use rtdb_session::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
-use tonic::{Request, Response, Status, Streaming};
+use tonic::{Request, Response, Status, Streaming, metadata::MetadataMap};
 
 use rtdb_native_api::flight::{
     exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange},
@@ -34,6 +34,22 @@ use rtdb_native_api::flight::{
 use rtdb_native_api::deployment::DeploymentLifecycle;
 
 type Call<D> = Box<dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>>;
+
+pub use rtdb_native_api::flight::exchange::RequestOrigin;
+
+#[async_trait::async_trait]
+pub trait AdapterIngress: Debug + Send + Sync {
+    fn pool(&self) -> &str;
+
+    async fn reader(&self, name: &str, principal: &Principal) -> rtdb_types::Result<Arc<dyn AdapterAttachment>>;
+
+    async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin) -> rtdb_types::Result<WriterTarget>;
+}
+
+pub enum WriterTarget {
+    Local { catalog: String, hold: Box<dyn Send + Sync> },
+    Peer(Box<dyn rtdb_cell::peer::Transport>),
+}
 
 pub struct AdapterServer<D: AdapterAttachment> {
     pub read: Option<Arc<dyn AdapterRoute<D>>>,
@@ -45,6 +61,7 @@ pub struct AdapterServer<D: AdapterAttachment> {
     pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
     pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
     pub workload_scope: Option<Arc<dyn WorkloadScopeLookup>>,
+    pub ingress: Option<Arc<dyn AdapterIngress>>,
 }
 
 impl<D: AdapterAttachment> Default for AdapterServer<D> {
@@ -59,6 +76,7 @@ impl<D: AdapterAttachment> Default for AdapterServer<D> {
             lifecycle: None,
             heads: None,
             workload_scope: None,
+            ingress: None,
         }
     }
 }
@@ -75,6 +93,7 @@ impl<D: AdapterAttachment> Debug for AdapterServer<D> {
             .field("lifecycle", &self.lifecycle)
             .field("heads", &self.heads)
             .field("workload_scope", &self.workload_scope)
+            .field("ingress", &self.ingress)
             .finish()
     }
 }
@@ -85,11 +104,14 @@ impl<D: AdapterAttachment> FlightExchange<D, Principal, DeliveryGrant, DeliveryC
         self.read.is_some() || self.submit.is_some() || self.erase.is_some() || self.hold.is_some()
     }
 
+    fn authenticates_each_request(&self) -> bool { self.ingress.is_some() }
+
     async fn exchange(
         &self, call: Call<D>, request: Request<Streaming<FlightData>>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let writer_epoch = wire::writer_epoch_header(request.metadata()).map_err(|error| call.error(error))?;
-        self.adapter_exchange(call, writer_epoch, request.into_inner()).await
+        let (metadata, _, requests) = request.into_parts();
+        self.adapter_exchange(call, writer_epoch, metadata, requests).await
     }
 }
 
@@ -817,7 +839,7 @@ impl<D: AdapterAttachment> RegisteredRoute<D> {
 
 pub struct AdapterCall<D: AdapterAttachment> {
     clock: &'static dyn rtdb_types::HostClock,
-    pub database: Arc<D>,
+    database: RequestDatabase<D>,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
     serving_admission: Option<ServingAdmission>,
@@ -826,7 +848,47 @@ pub struct AdapterCall<D: AdapterAttachment> {
     pub writer_epoch: Option<u64>,
 }
 
+enum RequestDatabase<D> {
+    Attached(Arc<D>),
+    Reader(Arc<dyn AdapterAttachment>),
+}
+
+impl<D: AdapterAttachment> Clone for RequestDatabase<D> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Attached(database) => Self::Attached(Arc::clone(database)),
+            Self::Reader(database) => Self::Reader(Arc::clone(database)),
+        }
+    }
+}
+
+impl<D: AdapterAttachment> std::ops::Deref for RequestDatabase<D> {
+    type Target = dyn AdapterAttachment;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Attached(database) => database.as_ref(),
+            Self::Reader(database) => database.as_ref(),
+        }
+    }
+}
+
+impl<D: AdapterAttachment> RequestDatabase<D> {
+    fn check(&self, call: &dyn ExchangeCall<D, Principal, DeliveryGrant, DeliveryCutoff>) -> Result<(), Status> {
+        match self {
+            Self::Attached(database) => call.check_attachment(database),
+            Self::Reader(_) => Ok(()),
+        }
+    }
+}
+
 impl<D: AdapterAttachment> AdapterCall<D> {
+    pub fn catalog_attachment(&self) -> Option<&D> {
+        match &self.database {
+            RequestDatabase::Attached(database) => Some(database),
+            RequestDatabase::Reader(_) => None,
+        }
+    }
+
     /// Checks the current scope for a call that names a writer epoch.
     async fn bound_scope(&self) -> Outcome<()> {
         let Some(epoch) = self.writer_epoch else { return Ok(()) };
@@ -859,6 +921,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         &self,
         mut call: Call<D>,
         writer_epoch: Option<u64>,
+        metadata: MetadataMap,
         mut requests: Streaming<FlightData>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         if !call.verified_credential() {
@@ -925,13 +988,41 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             principal.authorize_database(call.database_name(), route.access())
                 .map_err(|error| call.error(status(error)))?;
         }
-        let database = call.attachment()?;
+        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
+        let mut hold = None;
+        let database = if let Some(ingress) = &self.ingress {
+            Verb::from_frame(&first).map_err(|error| call.error(error))?;
+            if !metadata.contains_key("x-xtdb-database") {
+                return Err(call.error(Status::invalid_argument("A pool adapter request requires x-xtdb-database")));
+            }
+            if serving_admission.as_ref().is_some_and(|scope| scope.pool() != ingress.pool()) {
+                return Err(call.error(Status::permission_denied("The workload grant names another pool")));
+            }
+            match &route {
+                RegisteredRoute::Read(_) | RegisteredRoute::Changes(_) => {
+                    let database = ingress.reader(call.database_name(), &principal).await
+                        .map_err(|error| call.error(status(error)))?;
+                    RequestDatabase::Reader(database)
+                }
+                _ => match ingress.writer(call.database_name(), &principal, call.origin()).await
+                    .map_err(|error| call.error(status(error)))?
+                {
+                    WriterTarget::Local { catalog, hold: request_hold } => {
+                        hold = Some(request_hold);
+                        RequestDatabase::Attached(call.attachment_named(&catalog)?)
+                    }
+                    WriterTarget::Peer(peer) => {
+                        return relay_exchange(call, peer, metadata, first, requests).await;
+                    }
+                }
+            }
+        } else {
+            RequestDatabase::Attached(call.attachment()?)
+        };
         if let Some(admission) = &serving_admission {
             admission.check(database.database_id(), call.runtime_clock().now())
                 .map_err(|error| call.error(status(error)))?;
         }
-        let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
-
         let admitted = AdapterCall {
             clock: call.runtime_clock(),
             database,
@@ -943,7 +1034,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let memory = call.memory().clone();
         let requests: Output<FlightData> =
             Box::pin(requests.map(move |frame| retain_frame(frame?, &memory, 32)));
-        match route {
+        let response = match route {
             RegisteredRoute::Read(route) => {
                 self.adapter_read_exchange(call, route, admitted, first, requests)
                     .await
@@ -968,7 +1059,13 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 self.adapter_changes_exchange(call, route, admitted, first, requests)
                     .await
             }
-        }
+        }?;
+        Ok(response.map(|stream| -> Output<FlightData> {
+            Box::pin(stream.map(move |frame| {
+                let _hold = &hold;
+                frame
+            }))
+        }))
     }
 
     async fn adapter_read_exchange(
@@ -1035,7 +1132,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 return;
             }
             if delivery.is_some() || admitted.writer_epoch.is_none() {
-                call.check_attachment(&database)?;
+                database.check(call.as_ref())?;
             }
             if let Some(grant) = first_grant? {
                 call.handoff(grant.into_transport(), cutoff)?;
@@ -1048,7 +1145,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     yield retain_frame(read_refusal_frame(reason)?, call.memory(), 1)?;
                     return;
                 }
-                call.check_attachment(&database)?;
+                database.check(call.as_ref())?;
                 call.handoff(grant?.into_transport(), cutoff)?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
@@ -1093,7 +1190,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                call.check_attachment(&database)?;
+                database.check(call.as_ref())?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1122,7 +1219,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                call.check_attachment(&database)?;
+                database.check(call.as_ref())?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1203,7 +1300,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                call.check_attachment(&database)?;
+                database.check(call.as_ref())?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1253,13 +1350,13 @@ impl<D: AdapterAttachment> AdapterServer<D> {
     fn unary_response(
         &self,
         call: Call<D>,
-        database: Arc<D>,
+        database: RequestDatabase<D>,
         mut frames: futures::stream::BoxStream<'static, Result<FlightData, Status>>,
     ) -> Result<Response<Output<FlightData>>, Status> {
         let headers = call.response_metadata()?;
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             while let Some(frame) = next_frame(call.as_ref(), &mut frames).await? {
-                call.check_attachment(&database)?;
+                database.check(call.as_ref())?;
                 yield retain_frame(frame, call.memory(), 1)?;
             }
         });
@@ -1267,6 +1364,43 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         *response.metadata_mut() = headers;
         Ok(response)
     }
+}
+
+async fn relay_exchange<D: AdapterAttachment>(
+    call: Call<D>, peer: Box<dyn rtdb_cell::peer::Transport>, metadata: MetadataMap,
+    first: FlightData, mut requests: Streaming<FlightData>,
+) -> Result<Response<Output<FlightData>>, Status> {
+    use arrow_flight::flight_service_client::FlightServiceClient;
+    use hyper_util::rt::TokioIo;
+    use tonic::transport::Endpoint;
+
+    let connector = std::sync::Mutex::new(Some(peer));
+    let channel = Endpoint::from_static("http://adapter-relay")
+        .connect_with_connector(tower::service_fn(move |_| {
+            let peer = connector.lock().expect("relay connector lock").take();
+            std::future::ready(peer.map(TokioIo::new).ok_or_else(|| std::io::Error::other("The relay closed")))
+        })).await.map_err(|_| call.error(Status::unavailable("The writer relay did not connect")))?;
+    let memory = Arc::clone(call.memory());
+    let frames = async_stream::stream! {
+        yield first;
+        while let Ok(Some(frame)) = requests.message().await {
+            let Ok(frame) = retain_frame(frame, &memory, 1) else { break };
+            yield frame;
+        }
+    };
+    let mut request = Request::new(frames);
+    for header in ["authorization", "x-xtdb-database", wire::WRITER_EPOCH_HEADER] {
+        if let Some(value) = metadata.get(header) {
+            request.metadata_mut().insert(header, value.clone());
+        }
+    }
+    request.metadata_mut().insert(PEER_RELAYED, "1".parse().expect("static relay marker"));
+    let mut flight = FlightServiceClient::new(channel);
+    let response = call.cancellation().run_until_cancelled(flight.do_exchange(request)).await
+        .ok_or_else(cancelled)?.map_err(|error| call.error(error))?;
+    Ok(response.map(|frames| -> Output<FlightData> {
+        Box::pin(frames.map(move |frame| retain_frame(frame?, call.memory(), 1)))
+    }))
 }
 
 async fn next_frame<D: AdapterAttachment>(

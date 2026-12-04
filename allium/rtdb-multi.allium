@@ -608,6 +608,15 @@ contract HostedMulti {
         -- After k refusals the edge forgets the pool's candidates and closes the client connection.
         -- Flight carries each database name in request metadata, and pgwire carries it in a direct-TLS startup message.
 
+    @invariant PoolRequests
+        -- One HTTP/2 connection carries independent requests for databases of the pool.
+        -- The node checks each version 8 grant against the SHA-256 thumbprint of the client certificate used in that connection's TLS proof.
+        -- The receiving node serves reads through a database handle opened at that database's head.
+        -- The receiving node sends a writer operation to the node named by the head and conveys the original certificate thumbprint over the authenticated peer stream.
+        -- The writer verifies the grant and the requested writer epoch before executing the operation, including requested seal evidence.
+        -- A writer exchange holds its database in use until the exchange ends.
+        -- Idle parking and writer-exchange admission exclude each other within one tenancy.
+
     @invariant CertificatesNameWhoNotWhat
         -- A process certificate names exactly `{node, cell, pool}` and never a role or a database; the issuer takes the cell and pool from the caller's task role and the node from its task id.
         -- A pool's nodes and workers hold certificates of that pool, and the cell's control process and operator tooling hold certificates of the reserved pool `control`, in which no database lives.

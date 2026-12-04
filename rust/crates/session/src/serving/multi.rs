@@ -828,6 +828,12 @@ impl AdapterReader for MultiServing {
     }
 }
 
+impl crate::AdapterAttachment for MultiServing {
+    fn database_id(&self) -> [u8; 16] { self.database_id }
+    fn adapter(&self) -> Option<&dyn Adapter> { Some(self) }
+    fn adapter_lifecycle(&self) -> Option<&dyn AdapterLifecycle> { None }
+}
+
 #[async_trait]
 impl Adapter for MultiServing {
     async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_types::adapter::AdapterWriter> {

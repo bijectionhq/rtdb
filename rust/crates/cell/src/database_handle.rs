@@ -35,6 +35,7 @@ pub struct DatabaseHandle {
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
     writes: Arc<WritePipeline>,
+    reader: Option<adapter::ReaderScope>,
 }
 
 /// What an attachment's database reports to the node's health checks.
@@ -55,6 +56,10 @@ pub struct DatabaseControl(Arc<Mutex<MultiDatabase>>);
 
 impl DatabaseHandle {
     pub fn open(database: MultiDatabase) -> Self {
+        Self::open_with_reader(database, None)
+    }
+
+    fn open_with_reader(database: MultiDatabase, reader: Option<adapter::ReaderScope>) -> Self {
         let database_id = database.database_id();
         let clock = database.runtime_clock();
         let tokens = database.token_authority();
@@ -64,7 +69,7 @@ impl DatabaseHandle {
         let database = Arc::new(Mutex::new(database));
         let writes = Arc::new(WritePipeline::start(Arc::clone(&database)));
         Self {
-            database: DatabaseControl(database), writes, database_id, clock, tokens, features, buffers, exact_mirror,
+            database: DatabaseControl(database), writes, database_id, clock, tokens, features, buffers, exact_mirror, reader,
             jobs: Default::default(), source: Default::default(),
             heads: FreshViewCoalescer::default(), quorum_head: FreshViewCoalescer::default(),
         }

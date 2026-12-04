@@ -1,5 +1,12 @@
+use std::sync::Arc;
+
+use logkeeper_contract::Head;
+use rtdb_log::log_error;
+use rtdb_store::directory::Db;
+
+use crate::{databases::WriterDatabases, lifecycle::CellLifecycle};
 use rtdb_types::{
-    Result, Timestamp,
+    Anomaly, AnomalyCategory, Result, Timestamp,
     adapter::{AdapterHandoff, AdapterReceipt, AdapterWriter, Submit},
     adapter_erase::{EraseRows, ErasedRows},
     applied_cut::Cut,
@@ -7,6 +14,46 @@ use rtdb_types::{
 };
 
 use super::DatabaseHandle;
+
+pub(super) struct ReaderScope {
+    cell: Arc<CellLifecycle>,
+    db: Db,
+}
+
+impl ReaderScope {
+    async fn check(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        self.cell.check_adapter_reader_scope(self.db, writer_epoch, pool).await
+    }
+}
+
+impl CellLifecycle {
+    pub async fn open_adapter_reader(
+        self: &Arc<Self>, databases: &dyn WriterDatabases, db_id: rtdb_types::lineage::LineageDbId,
+    ) -> Result<DatabaseHandle> {
+        let db = Db(db_id.0);
+        self.registers().quarantines().require_clear(self.cell(), db).await?;
+        let log = self.db_log(db);
+        let head = log.head().await.map_err(log_error)?;
+        let storage = databases.storage();
+        let buffers = storage.buffers();
+        let database = storage.reader_at_head(log, head, buffers.object_store().as_ref(), None).await?;
+        Ok(DatabaseHandle::open_with_reader(database, Some(ReaderScope { cell: Arc::clone(self), db })))
+    }
+
+    async fn check_adapter_reader_scope(&self, db: Db, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        if pool.is_some_and(|pool| pool != self.pool().as_str()) {
+            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+                "The workload grant names a different writer pool"));
+        }
+        let log = self.db_log(db);
+        let (head, epoch) = log.head_with_epoch().await.map_err(log_error)?;
+        if matches!(head.value, Head::End { .. }) {
+            return Err(Anomaly::gone("The database has ended"));
+        }
+        self.registers().quarantines().require_clear(self.cell(), db).await?;
+        self.registers().suspensions().admission(self.cell(), db).await?.require_scope(&log.db, epoch, writer_epoch)
+    }
+}
 
 impl DatabaseHandle {
     pub async fn adapter_writer(&self) -> Result<AdapterWriter> {
@@ -48,7 +95,10 @@ impl DatabaseHandle {
     }
 
     pub async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
-        self.database.lock().await.require_scope_in_pool(writer_epoch, pool).await
+        match &self.reader {
+            Some(reader) => reader.check(writer_epoch, pool).await,
+            None => self.database.lock().await.require_scope_in_pool(writer_epoch, pool).await,
+        }
     }
 
     pub async fn hold_feed(&self, name: &str, after: u64, until: Timestamp) -> Result<Cut> {
