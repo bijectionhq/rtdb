@@ -121,6 +121,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `build(rust): disambiguate session hmac in the lockfile` (codex-cg-inversions): built: no. `cargo metadata --locked --offline --format-version 1` verified the lockfile.
 - `refactor(log): place end witnesses with their evidence` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-log --lib lost_end`, `cargo test --locked -p rtdb-directory --lib log_ended` and `cargo check --locked -p rtdb-writer -p rtdb-cell -p rtdb-erasure -p rtdb-multi -p rtdb-e2e -p rtdb-testkit --tests`.
+- `refactor(keys): take page descriptors below the Arrow decoder` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-columnar page_layout` and `cargo test --locked -p rtdb-keys unit::tests`.
 
 - `dev(verification): follow the ordered pack file adapter` (codex-writer-split): built: no. No Cargo verification applies. The thin shell gate checks the relocated publication.
 

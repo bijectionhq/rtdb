@@ -5989,7 +5989,6 @@ dependencies = [
  "keyhome",
  "parking_lot",
  "ring",
- "rtdb-columnar",
  "rtdb-store",
  "rtdb-types",
  "tokio",

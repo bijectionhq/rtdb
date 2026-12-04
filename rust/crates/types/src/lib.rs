@@ -72,6 +72,7 @@ mod utf8;
 mod version;
 mod object_sort;
 pub mod object_keys;
+pub mod page_layout;
 pub mod search_staging;
 pub mod transit_value;
 

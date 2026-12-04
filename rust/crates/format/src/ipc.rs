@@ -1819,7 +1819,7 @@ pub fn write_prepared_file(schema: &Schema, blocks: &[(Vec<u8>, i32, i64)]) -> R
         writer.write_prepared(schema, block, *metadata_length, *body_length)?;
     }
     let bytes = writer.finish()?;
-    let layout = rtdb_columnar::page_layout::PageLayout::of(rtdb_columnar::page_layout::ObjectForm::ArrowIpc, &bytes)?;
+    let layout = rtdb_columnar::page_layout::of(rtdb_columnar::page_layout::ObjectForm::ArrowIpc, &bytes)?;
     let mut starts = Vec::with_capacity(layout.page_count());
     let mut at = 0u64;
     for page in layout.pages() {

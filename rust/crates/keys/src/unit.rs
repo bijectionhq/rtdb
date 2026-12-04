@@ -25,7 +25,7 @@ use ring::{
     hkdf,
     rand::{SecureRandom, SystemRandom},
 };
-use rtdb_columnar::page_layout::{Chunk, ChunkOf, PageLayout};
+use rtdb_types::page_layout::{Chunk, ChunkOf, PageLayout};
 use rtdb_types::kernel::{LineageId, UnitSeal};
 
 use super::keyrings::key_error;
@@ -419,7 +419,7 @@ fn open_chunks(
 
 #[cfg(test)]
 mod tests {
-    use rtdb_columnar::page_layout::FIXED_PAGE_BYTES;
+    use rtdb_types::page_layout::FIXED_PAGE_BYTES;
 
     use super::*;
 

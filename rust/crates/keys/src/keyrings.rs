@@ -805,7 +805,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_lease_that_lapses_during_the_plaintext_reads_stops_the_seal_before_the_next_encryption() {
-        use rtdb_columnar::page_layout::{FIXED_PAGE_BYTES, PageLayout};
+        use rtdb_types::page_layout::{FIXED_PAGE_BYTES, PageLayout};
 
         use super::super::unit::{self, LeaseEnded};
 

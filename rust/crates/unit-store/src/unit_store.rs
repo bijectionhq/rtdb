@@ -17,7 +17,7 @@ use rtdb_storage::ReservedReads;
 use async_trait::async_trait;
 use bytes::Bytes;
 use keyhome::Keyring;
-use rtdb_columnar::page_layout::{ObjectForm, PageLayout};
+use rtdb_columnar::page_layout::{self, ObjectForm};
 use rtdb_types::kernel::{KeyringId, LineageId, UnitSeal};
 
 use super::{
@@ -52,7 +52,7 @@ struct Sealer<'a> {
 impl Sealer<'_> {
     async fn seal(&self, name: UnitName, form: ObjectForm, plaintext: &Bytes) -> Result<SealedUnit> {
         let key = name.key();
-        let layout = PageLayout::of(form, plaintext).map_err(|error| malformed(key, error))?;
+        let layout = page_layout::of(form, plaintext).map_err(|error| malformed(key, error))?;
         let mut assigned = self.keys.assign(key).await?;
         for _ in 0..SEAL_ATTEMPTS {
             assigned = self.keys.renewed(key, assigned).await?;
@@ -80,7 +80,7 @@ impl Sealer<'_> {
                 let io = |error| Error::io(&path, error);
                 let mut plaintext = std::fs::File::open(&path).map_err(io)?;
                 let length = plaintext.metadata().map_err(io)?.len();
-                let layout = PageLayout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
+                let layout = page_layout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
                 plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
                 if assigned.leased().is_none() { return Ok(Err(assigned)) }
                 let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
@@ -938,7 +938,7 @@ mod tests {
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
         use std::collections::{BTreeMap, BTreeSet};
         use super::super::{keyrings::Puncture, view::PatchPage};
-        let page = rtdb_columnar::page_layout::FIXED_PAGE_BYTES as usize;
+        let page = rtdb_types::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());
         let original: Vec<u8> = (0..3 * page).map(|byte| (byte / page) as u8 + 1).collect();
