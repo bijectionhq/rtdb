@@ -1448,6 +1448,11 @@ def main():
         required.add("java")
     if missing := [f"--{name}" for name in sorted(required) if getattr(args, name) is None]:
         parser.error(f"the following arguments are required: {', '.join(missing)}")
+    if args.java:
+        java_check = subprocess.run([args.java, "-version"], capture_output=True, text=True)
+        major = re.search(r'version "(\d+)', java_check.stderr + java_check.stdout)
+        if java_check.returncode or not major or int(major.group(1)) < 21:
+            parser.error(f"--java must be Java 21 or newer (got: {(java_check.stderr or java_check.stdout).strip().splitlines()[:1]})")
     if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
         parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
     args.evidence = args.evidence.resolve()

@@ -6,6 +6,16 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 case "$TLA2TOOLS_JAR" in /*) ;; *) TLA2TOOLS_JAR="$PWD/$TLA2TOOLS_JAR" ;; esac
 lean="${LEAN:-lean}"
 
+java_version="$(java -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -n 1)" || true
+if [[ -z "$java_version" || "$java_version" -lt 21 ]]; then
+    echo "check.sh: needs Java 21 or newer on PATH (found: ${java_version:-none})" >&2
+    exit 2
+fi
+if [[ ! -f "$TLA2TOOLS_JAR" ]] || ! unzip -l "$TLA2TOOLS_JAR" tlc2/TLC.class >/dev/null 2>&1; then
+    echo "check.sh: TLA2TOOLS_JAR is not a TLA+ tools jar: $TLA2TOOLS_JAR" >&2
+    exit 2
+fi
+
 catalog=dev/doc/rtdb-engine-proof-properties.md
 ledger=dev/doc/rtdb-engine-verification-ledger.md
 diff -u <(sed -nE 's/^- \*\*([A-Z]+[0-9]{2}) · .*/\1/p' "$catalog") \
@@ -56,7 +66,7 @@ while IFS='|' read -r module config expected_status expected_message; do
             -jar "$TLA2TOOLS_JAR" -noGenerateSpecTE -workers 2 -metadir states \
             -config "$config.cfg" "$module.tla"
     ) > "$log" 2>&1 || status=$?
-    if [[ "$status" != "$expected_status" ]] || ! rg -Fq "$expected_message" "$log"; then
+    if [[ "$status" != "$expected_status" ]] || ! grep -Fq -- "$expected_message" "$log"; then
         cat "$log" >&2
         exit 1
     fi
