@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(verification): bind the session claim at both owners` (codex-split-index2): built: no. Run the funded-clock-range shell and its mutation checks in the final verification pass.
+
 - `refactor(session): session owns open write state` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --test session`, `cargo test --locked -p rtdb-node --test native transaction`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests`.
 
 - `refactor(fold): own the proved catalog publication decisions` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-pages --lib publish` and the Verus `catalog_publish` area with its mutation controls.
