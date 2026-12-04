@@ -2507,9 +2507,10 @@ impl WriterEquivocation {
             bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>()
         };
         tracing::error!(target: "rtdb::incident", database = %self.database, code = rtdb_log::WRITER_EQUIVOCATED,
-            held = ?self.held.as_ref().map(seal), sent = %seal(&self.sent),
-            "A keeper answered this writer's append as equivocation: a writer bug or a second process signing with the segment's key");
+            held = ?self.held.as_ref().map(seal), sent = %seal(&self.sent), unverified_after = self.sent.previous_last.0,
+            "Possible key compromise: a keeper answered this writer's append as equivocation, a writer bug or a second process signing with the segment's key; history after position {} is unverified",
+            self.sent.previous_last.0);
         Anomaly::new(AnomalyCategory::Interrupted, rtdb_log::WRITER_EQUIVOCATED,
-            format!("Writer equivocation incident; the write outcome is unknown, recover it with TxStatus: {self:?}"))
+            format!("Writer equivocation incident, possible key compromise; history after position {} is unverified and the write outcome is unknown, recover it with TxStatus: {self:?}", self.sent.previous_last.0))
     }
 }

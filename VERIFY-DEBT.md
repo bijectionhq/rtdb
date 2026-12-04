@@ -7,6 +7,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- OPEN SECURITY ITEM (EQUIV-RECOVER, with the owner): if a segment's signing key is held by a second party, a failover's fence-and-recover adopts whatever the keepers accepted under that key, the other holder's records included, so a keyed retry can settle against forged history. Candidate design (post-final, Logkeeper plus RTDB): recovery after a `WriterEquivocation` incident stops at the last position the held (first-accepted) seal chain covers; records past the fork are quarantined, not applied; the database enters an operator-visible quarantine that refuses writes until reviewed. Until then the incident names the position after which history is unverified.
 - Post-final (n2) LOSS-GROWTH: a declared-loss database is never disposed, so its manifest, prefixes and `collection/loss-released/<D>` marker live as long as its lineage; bounded by the number of losses, not collected today.
 - Post-final (n3) DROPPED-GC: the `dropped/<pool>/<db>` deadline record is read only for paging and ErasureProof retries; once disposal completes and `unreadable_by` plus the retry-key window has passed, the tombstone pass (29cceced44) can collect it, leaving per id only the End head (and a founder's key-home destroyed marker).
 - Bisect: the c127a2ba pin (HEADS-v1) and the FORMAT bump after it do not compile until the seal evidence commit that follows them; a final-pass bisect skips them.
