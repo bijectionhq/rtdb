@@ -25,7 +25,7 @@ struct PreparedData {
     snapshot_selector: rtdb_plan::QuerySettings,
     result: PreparedResult,
     policy: ResultSignaturePolicy,
-    shared_plans: Weak<SharedPlans>,
+    shareable: bool,
     _reservation: Arc<MemoryReservation>,
     plan: parking_lot::Mutex<Option<CachedPlan>>,
 }
@@ -37,7 +37,10 @@ enum PreparedResult {
 /// An immutable SQL preparation; each query execution binds against its supplied snapshot.
 /// Session access checks and read-basis capture precede this API and remain the caller's obligation.
 #[derive(Clone)]
-pub struct PreparedSql(Arc<PreparedData>);
+pub struct PreparedSql {
+    data: Arc<PreparedData>,
+    shared_plans: Weak<SharedPlans>,
+}
 
 fn deep<T>(source: &str, prepare: impl FnOnce() -> T) -> T {
     const DEEP_SOURCE_BYTES: usize = 4096;
@@ -162,7 +165,8 @@ impl PreparedSql {
         let source = parsed.source();
         let count = parsed.parameter_count();
         let ordered_index_command_tag = parsed.ordered_index_command_tag();
-        let plans = plans.filter(|_| !parsed.is_explain());
+        let shareable = parsed.kind() == StatementKind::Query && !parsed.is_explain();
+        let plans = plans.filter(|_| shareable);
         let snapshot_selector = parsed.snapshot_selector()?;
         if options.parameter_types.keys().any(|index| *index >= count) { return Err(parameter_error("Declared parameter lies outside the statement")); }
         let parameter_bytes = options.parameter_types.values().try_fold(count.checked_mul(1024).and_then(|n| n.checked_add(1024)).ok_or_else(size_error)?, |bytes, ty| bytes.checked_add(ty.retained_bytes()?).ok_or_else(size_error))?;
@@ -217,21 +221,30 @@ impl PreparedSql {
         let bytes = bytes.checked_add(snapshot_selector.retained_bytes()?).ok_or_else(size_error)?;
         let reservation = context.memory.reserve(bytes)?;
         drop(source_reservation);
-        Ok(Self(Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, policy, shared_plans: plans.map_or_else(Weak::new, Arc::downgrade), _reservation: reservation, plan: parking_lot::Mutex::new(cached) })))
+        Ok(Self {
+            data: Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, policy, shareable, _reservation: reservation, plan: parking_lot::Mutex::new(cached) }),
+            shared_plans: plans.map_or_else(Weak::new, Arc::downgrade),
+        })
     }
 
-    pub fn search_path(&self) -> &[String] { &self.0.options.search_path }
-    pub fn source(&self) -> &str { &self.0.source }
-    pub fn parameter_count(&self) -> usize { self.0.parameters.len() }
-    pub fn parameter_types(&self) -> &[LogicalType] { &self.0.parameters }
+    /// Selects the cache for a reused statement's next rebind, even when its plan was prepared in another read scope.
+    pub fn with_plan_cache(mut self, plans: Option<&Arc<SharedPlans>>) -> Self {
+        self.shared_plans = plans.filter(|_| self.data.shareable).map_or_else(Weak::new, Arc::downgrade);
+        self
+    }
+
+    pub fn search_path(&self) -> &[String] { &self.data.options.search_path }
+    pub fn source(&self) -> &str { &self.data.source }
+    pub fn parameter_count(&self) -> usize { self.data.parameters.len() }
+    pub fn parameter_types(&self) -> &[LogicalType] { &self.data.parameters }
     /// Planning warnings in source traversal order; repeated occurrences are retained.
     /// Execution-time rebinding does not append warnings to this immutable preparation.
-    pub fn notices(&self) -> &[SqlNotice] { &self.0.notices }
-    pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.0.ordered_index_command_tag }
-    pub fn selects_read_settings(&self) -> bool { self.0.snapshot_selector != Default::default() }
-    pub fn is_dml(&self) -> bool { matches!(&self.0.result, PreparedResult::Dml { .. }) }
-    pub fn prepared_schema(&self) -> Option<&Schema> { match &self.0.result { PreparedResult::Query { schema, .. } => Some(schema), PreparedResult::Dml { .. } => None } }
-    pub fn postgres_types(&self) -> Option<&[PgType]> { match &self.0.result { PreparedResult::Query { pg_types, .. } => Some(pg_types), PreparedResult::Dml { .. } => None } }
+    pub fn notices(&self) -> &[SqlNotice] { &self.data.notices }
+    pub fn ordered_index_command_tag(&self) -> Option<&'static str> { self.data.ordered_index_command_tag }
+    pub fn selects_read_settings(&self) -> bool { self.data.snapshot_selector != Default::default() }
+    pub fn is_dml(&self) -> bool { matches!(&self.data.result, PreparedResult::Dml { .. }) }
+    pub fn prepared_schema(&self) -> Option<&Schema> { match &self.data.result { PreparedResult::Query { schema, .. } => Some(schema), PreparedResult::Dml { .. } => None } }
+    pub fn postgres_types(&self) -> Option<&[PgType]> { match &self.data.result { PreparedResult::Query { pg_types, .. } => Some(pg_types), PreparedResult::Dml { .. } => None } }
 
     /// ADBC parameters are positional, have empty field names, and publish unknown nullable types.
     pub fn parameter_schema(&self) -> Result<Schema> {
@@ -298,7 +311,7 @@ impl PreparedSql {
         } else {
             arguments.slice(0, 1)?
         };
-        let selector = &self.0.snapshot_selector;
+        let selector = &self.data.snapshot_selector;
         let context = if let Some(rtdb_plan::SettingValue::Parameter { index }) = &selector.snapshot_token {
             let batch = arguments.batch();
             let width = index.checked_add(1).ok_or_else(size_error)?;
@@ -314,13 +327,13 @@ impl PreparedSql {
         let arguments = self.cast_arrow_arguments(arguments, types, &context)?;
         let query = deep(self.source(), || self.bind(&context, types, true))?;
         if claim.is_some() && !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
-        if self.0.policy == ResultSignaturePolicy::Exact { self.check_signature(query.schema())?; }
+        if self.data.policy == ResultSignaturePolicy::Exact { self.check_signature(query.schema())?; }
         let cursor = if columnar {
             query.execute_arrow_columns_with_claim(context, arguments, 0, types, Some(self.source()), claim).await?
         } else {
             query.execute_arrow_column_rows(context, arguments, 0, types, Some(self.source())).await?
         };
-        if self.0.policy == ResultSignaturePolicy::PostgreSql { self.check_signature(cursor.runtime_schema())?; }
+        if self.data.policy == ResultSignaturePolicy::PostgreSql { self.check_signature(cursor.runtime_schema())?; }
         Ok(cursor)
     }
 
@@ -333,7 +346,7 @@ impl PreparedSql {
         let batch = arguments.batch();
         let backing = arguments.buffer_backing();
         let mut replacement = None;
-        for (&index, declared) in &self.0.options.parameter_types {
+        for (&index, declared) in &self.data.options.parameter_types {
             let source = types.get(index).ok_or_else(|| parameter_error("Parameter field count differs from the prepared statement"))?;
             let target = rtdb_columnar::execution_type(declared);
             if rtdb_columnar::execution_type(source).maybe() == target.clone().maybe() { continue; }
@@ -344,13 +357,13 @@ impl PreparedSql {
             let (fields, pending, setup) = match &mut replacement {
                 Some(replacement) => replacement,
                 None => {
-                    let slots = self.0.options.parameter_types.len().checked_mul(std::mem::size_of::<(usize, ArrayRef, Arc<MemoryReservation>, bool)>())
+                    let slots = self.data.options.parameter_types.len().checked_mul(std::mem::size_of::<(usize, ArrayRef, Arc<MemoryReservation>, bool)>())
                         .and_then(|bytes| bytes.checked_add(512)).ok_or_else(size_error)?;
                     let bound = rtdb_format::ipc::schema_translation_bound(batch.schema_ref())?
                         .checked_add(slots).ok_or_else(size_error)?;
                     let setup = rtdb_expr::EvaluationScope::new(&context.memory)?;
                     setup.reserve(bound)?;
-                    replacement.insert((batch.schema_ref().fields().to_vec(), Vec::with_capacity(self.0.options.parameter_types.len()), setup))
+                    replacement.insert((batch.schema_ref().fields().to_vec(), Vec::with_capacity(self.data.options.parameter_types.len()), setup))
                 }
             };
             let allocation = setup.scratch();
@@ -419,8 +432,8 @@ impl PreparedSql {
 
     /// Uses the first Arrow parameter row directly when the query only projects parameters.
     pub async fn try_open_parameter_projection(&self, context: Arc<QueryContext>, arguments: &OwnedBatch, types: &[LogicalType]) -> Result<Option<QueryCursor>> {
-        if !matches!(&self.0.result, PreparedResult::Query { parameter_projection: true, .. })
-            || self.0.policy != ResultSignaturePolicy::Dynamic || !self.0.options.parameter_types.is_empty()
+        if !matches!(&self.data.result, PreparedResult::Query { parameter_projection: true, .. })
+            || self.data.policy != ResultSignaturePolicy::Dynamic || !self.data.options.parameter_types.is_empty()
             || arguments.batch().num_rows() == 0 || types.len() != self.parameter_count() {
             return Ok(None);
         }
@@ -432,18 +445,18 @@ impl PreparedSql {
         -> Result<(QueryCursor, rtdb_types::rtdb_v1::ClaimFootprint)> {
         if arguments.len() != self.parameter_count() { return Err(parameter_error("Argument count differs from the prepared statement")); }
         arguments.iter_mut().try_for_each(rtdb_columnar::admit_execution_value)?;
-        for (index, ty) in &self.0.options.parameter_types { arguments[*index] = rtdb_expr::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
-        let context = context.reopen_sql_snapshot(&self.0.snapshot_selector, rtdb_expr::Parameters::Values(&arguments)).await?;
+        for (index, ty) in &self.data.options.parameter_types { arguments[*index] = rtdb_expr::cast(&arguments[*index], &rtdb_columnar::execution_type(ty), &context.timezone)?; }
+        let context = context.reopen_sql_snapshot(&self.data.snapshot_selector, rtdb_expr::Parameters::Values(&arguments)).await?;
         let query = deep(self.source(), || self.bind(&context, types, true))?;
         if !self.notices().is_empty() && let Some(observer) = context.execution_observer() { observer.record_query_warning(); }
         let footprint = if track { query.claim_footprint(&context, rtdb_expr::Parameters::Values(&arguments)) } else { Default::default() };
-        if self.0.policy == ResultSignaturePolicy::Exact { self.check_signature(query.schema())?; }
+        if self.data.policy == ResultSignaturePolicy::Exact { self.check_signature(query.schema())?; }
         let cursor = if columnar {
             query.execute_columns_with_text(context, arguments, Some(self.source())).await?
         } else {
             query.execute_column_rows(context, arguments, Some(self.source())).await?
         };
-        if self.0.policy == ResultSignaturePolicy::PostgreSql { self.check_signature(cursor.runtime_schema())?; }
+        if self.data.policy == ResultSignaturePolicy::PostgreSql { self.check_signature(cursor.runtime_schema())?; }
         Ok((cursor, footprint))
     }
 
@@ -452,15 +465,15 @@ impl PreparedSql {
     /// Table lookup occurs during transaction resolution.
     pub fn dml_operation(&self, arguments: Option<SqlArguments>) -> Result<TxOp> {
         if !self.is_dml() { return Err(kind_error()); }
-        Ok(TxOp::Sql { sql: self.0.source.clone(), args: arguments })
+        Ok(TxOp::Sql { sql: self.data.source.clone(), args: arguments })
     }
 
     /// Schedules a write with access to the statement-local static plan.
     pub fn schedule_dml(&self, arguments: Option<SqlArguments>) -> Result<ScheduledOperation<PreparedDml>> {
-        let PreparedResult::Dml { static_source } = &self.0.result else { return Err(kind_error()); };
+        let PreparedResult::Dml { static_source } = &self.data.result else { return Err(kind_error()); };
         if let Some(slot) = static_source {
             let prepared = slot.get().or_else(|| {
-                let prepared = PreparedDml::new(self.source(), self.0._reservation.budget())?;
+                let prepared = PreparedDml::new(self.source(), self.data._reservation.budget())?;
                 Some(slot.get_or_init(|| prepared))
             });
             if let Some(prepared) = prepared {
@@ -476,7 +489,7 @@ impl PreparedSql {
         if argument_types.len() != self.parameter_count() { return Err(parameter_error("Parameter field count differs from the prepared statement")); }
         let mut span = context.start_preparation_span("xtdb.query.prepare.rebind");
         if let Some(span) = span.as_mut() { span.attribute("rebind.execution", TraceValue::Boolean(execution)); }
-        let cached = self.0.plan.lock().as_ref()
+        let cached = self.data.plan.lock().as_ref()
             .filter(|plan| self.binds_to(&plan.options, &context.timezone, argument_types, execution))
             .and_then(|plan| plan.plan.acquire());
         if let Some(cached) = cached && let Some(query) = cached.reuse(context)? {
@@ -485,7 +498,7 @@ impl PreparedSql {
         }
         let options = self.bound_options(&context.timezone, argument_types, execution);
         let source = self.source();
-        let plans = self.0.shared_plans.upgrade();
+        let plans = self.shared_plans.upgrade();
         let syntax = std::cell::OnceCell::new();
         let prepare = |catalog: &dyn Catalog, memory: &Arc<MemoryBudget>| {
             let cached = syntax.get_or_init(|| plans.as_ref().and_then(|plans| plans.read_syntax(source)));
@@ -506,12 +519,12 @@ impl PreparedSql {
                 span.attribute("rebind.path", TraceValue::Text(path));
             }
             let query = shared.query.recharged(&context.memory)?;
-            *self.0.plan.lock() = Some(CachedPlan { options, plan: KeptPlan::Shared(Arc::downgrade(&shared)) });
+            *self.data.plan.lock() = Some(CachedPlan { options, plan: KeptPlan::Shared(Arc::downgrade(&shared)) });
             return Ok(query);
         }
         if let Some(span) = span.as_mut() { span.attribute("rebind.path", TraceValue::Text("local")); }
-        let _syntax = admit_sql_syntax(&self.0.source, &context.memory)?;
-        let budget = self.0._reservation.budget();
+        let _syntax = admit_sql_syntax(&self.data.source, &context.memory)?;
+        let budget = self.data._reservation.budget();
         let plan_in = |memory: &Arc<MemoryBudget>| {
             let recording = RecordingCatalog::new(&context.catalog);
             let prepared = prepare(&recording, memory)?;
@@ -526,7 +539,7 @@ impl PreparedSql {
         };
         let query = kept.recharged(&context.memory)?;
         if let Some(lookups) = lookups {
-            *self.0.plan.lock() = Some(CachedPlan { options, plan: KeptPlan::Own { lookups: Arc::new(lookups), query: kept } });
+            *self.data.plan.lock() = Some(CachedPlan { options, plan: KeptPlan::Own { lookups: Arc::new(lookups), query: kept } });
         }
         Ok(query)
     }
@@ -534,7 +547,7 @@ impl PreparedSql {
     /// The options a query binds with: the prepared ones in `timezone`, each argument's type where none is declared,
     /// and every parameter type in its execution form for an execution.
     fn bound_options(&self, timezone: &str, argument_types: &[LogicalType], execution: bool) -> PrepareOptions {
-        let mut options = self.0.options.clone();
+        let mut options = self.data.options.clone();
         timezone.clone_into(&mut options.default_timezone);
         if execution { for ty in options.parameter_types.values_mut() { *ty = rtdb_columnar::execution_type(ty); } }
         for (index, ty) in argument_types.iter().enumerate() { options.parameter_types.entry(index).or_insert_with(|| if execution { rtdb_columnar::execution_type(ty) } else { ty.clone() }); }
@@ -544,7 +557,7 @@ impl PreparedSql {
     /// Whether `bound` equals `bound_options(timezone, argument_types, execution)`, without building those.
     fn binds_to(&self, bound: &PrepareOptions, timezone: &str, argument_types: &[LogicalType], execution: bool) -> bool {
         let PrepareOptions { search_path, parameter_types, default_timezone, generate_series_end_exclusive } = bound;
-        let prepared = &self.0.options;
+        let prepared = &self.data.options;
         let bind = |ty: &LogicalType| if execution { rtdb_columnar::execution_type(ty) } else { ty.clone() };
         let undeclared = (0..argument_types.len()).filter(|index| !prepared.parameter_types.contains_key(index)).count();
         *search_path == prepared.search_path && default_timezone == timezone
@@ -557,8 +570,8 @@ impl PreparedSql {
     }
 
     fn check_signature(&self, actual: &Schema) -> Result<()> {
-        let PreparedResult::Query { schema, pg_types, .. } = &self.0.result else { return Err(kind_error()); };
-        let compatible = match self.0.policy {
+        let PreparedResult::Query { schema, pg_types, .. } = &self.data.result else { return Err(kind_error()); };
+        let compatible = match self.data.policy {
             ResultSignaturePolicy::Dynamic => true,
             ResultSignaturePolicy::Exact => schema.fields().iter().map(|field| (&field.name, &field.data_type)).eq(actual.fields().iter().map(|field| (&field.name, &field.data_type))),
             ResultSignaturePolicy::PostgreSql => {
@@ -827,7 +840,7 @@ fn arrow_surface_preparation_reuses_the_first_plan_across_query_budgets() {
     let context = QueryContext::new(catalog, Arc::clone(&statement_budget), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap();
     let prepared = PreparedSql::prepare("SELECT 1", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
     let original = {
-        let cached = prepared.0.plan.lock();
+        let cached = prepared.data.plan.lock();
         let KeptPlan::Own { query, .. } = &cached.as_ref().unwrap().plan else {
             panic!("a context without a shared cache keeps its own plan");
         };
@@ -1018,7 +1031,7 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let statement = PreparedSql::prepare_with_cache("SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
-        let reader = statement.0.plan.lock().as_ref().unwrap().plan.acquire().unwrap();
+        let reader = statement.data.plan.lock().as_ref().unwrap().plan.acquire().unwrap();
         assert!(matches!(&reader, KeptPlan::Shared(_)));
         let charge = plans.stats().plan_charged_bytes;
         assert!(charge > 0);
@@ -1027,7 +1040,7 @@ mod shared_plan_tests {
 
         drop(reader);
         assert_eq!(node.used_bytes(), 0);
-        assert!(statement.0.plan.lock().as_ref().unwrap().plan.acquire().is_none());
+        assert!(statement.data.plan.lock().as_ref().unwrap().plan.acquire().is_none());
     }
 
     #[test]
@@ -1062,6 +1075,26 @@ mod shared_plan_tests {
         let changed = plans.stats();
         assert_eq!((changed.read_preparations, changed.plan_misses, changed.syntax_hits, changed.syntax_misses), (3, 2, 2, 1));
         assert_eq!(changed.syntax_retained_bytes, cold.syntax_retained_bytes);
+    }
+
+    #[test]
+    fn a_reused_statement_rebinds_in_the_reached_plan_cache() {
+        let memory = MemoryBudget::new(1 << 26);
+        let original = Arc::new(SharedPlans::new(&memory));
+        let reached = Arc::new(SharedPlans::new(&memory));
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        put(&state, 1, "public", Value::I64(1), &memory);
+        let before = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let statement = PreparedSql::prepare_with_cache(
+            "SELECT v FROM docs", &before, Default::default(), ResultSignaturePolicy::Dynamic, Some(&original),
+        ).unwrap();
+        put(&state, 2, "public", Value::Utf8("text".into()), &memory);
+        let after = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let original_misses = original.stats().plan_misses;
+        let rebound = statement.clone().with_plan_cache(Some(&reached)).bind(&after, &[], true).unwrap();
+        assert_ne!(statement.prepared_schema().unwrap(), rebound.schema());
+        assert_eq!(original.stats().plan_misses, original_misses);
+        assert_eq!(reached.stats().plan_misses, 1);
     }
 
     #[test]
@@ -1361,7 +1394,7 @@ mod shared_plan_tests {
         let tiny_plans = Arc::new(SharedPlans::new(&tiny_node));
         let tiny_context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let local = PreparedSql::prepare_with_cache("SELECT regexp_replace('abc', 'a', 'x') AS v", &tiny_context, options, ResultSignaturePolicy::Dynamic, Some(&tiny_plans)).unwrap();
-        assert!(matches!(&local.0.plan.lock().as_ref().unwrap().plan, KeptPlan::Own { .. }));
+        assert!(matches!(&local.data.plan.lock().as_ref().unwrap().plan, KeptPlan::Own { .. }));
         assert_eq!(tiny_node.used_bytes(), 0);
         assert_eq!(tiny_plans.stats().syntax_retained_bytes, 0);
         drop(local);

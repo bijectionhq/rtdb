@@ -1391,3 +1391,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(session): own the adapter read custody grant` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib adapter_read` and `cargo test --locked -p rtdb-adapter-server --lib`.
 
 - `refactor(flight-sql): use serving ports for Store turns and timed append` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --lib timed_append`, `cargo test --locked -p rtdb-session --lib store_read`, and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
+- `fix(session): rebind cached Flight statements in the reached scope` (cut-query): built: no. Run `cargo test --locked -p rtdb-session --lib a_reused_statement_rebinds_in_the_reached_plan_cache` and `cargo check --locked -p rtdb-flight-sql`.

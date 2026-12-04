@@ -87,7 +87,7 @@ impl PlanCache {
                 *name == scope && plan.source() == sql && plan.parameter_types() == types
             }) {
                 let entry = cached.remove(index).expect("matching prepared statement");
-                let plan = entry.1.clone();
+                let plan = entry.1.clone().with_plan_cache(plans);
                 cached.push_back(entry);
                 return Ok(plan);
             }
