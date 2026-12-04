@@ -44,7 +44,7 @@ pub struct OpenWrite {
 impl OpenWrite {
     /// Opens a transaction at a tracked, linearizable read of `database`.
     pub(crate) async fn open(database: &Arc<Database>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<Self> {
-        let driver = database.serving_driver().ok_or_else(no_writer)?;
+        let driver = database.serving_driver();
         let options = SubmitOptions { user_metadata: None, ..options };
         let (batch, claim, groups) = open_batch(&resolve_context(database), driver, options, now, cancellation).await?;
         Ok(Self { attachment: Arc::downgrade(database), claim, groups, batch, read: false })
@@ -108,7 +108,7 @@ pub(crate) async fn submit(
     database: &Arc<Database>, operations: Vec<ScheduledOperation>, options: SubmitOptions, open: Option<OpenWrite>,
     now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
-    let driver = database.serving_driver().ok_or_else(no_writer)?;
+    let driver = database.serving_driver();
     let writer = driver.writer().ok_or_else(no_writer)?;
     let retry = RetryKey::new(options.user.as_deref(), &client_key(&options)?);
     let options = SubmitOptions { user_metadata: None, ..options };
