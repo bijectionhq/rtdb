@@ -1,6 +1,7 @@
 use std::{collections::BTreeSet, fmt};
 
-use rtdb_index::store::{StoreStamp, StoreView, StoreWrite, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_ROUTES, EPOCH_CLOSE_WINDOW, FACT_CLOSED, FACT_CLOSE_LOG, FACT_CLOSE_POLICY, FACT_CLOSE_ROUTES, PendingClosure, QUEUE, SCAN_ROUTES, is_contribution_key, owns_address_key}, store_table};
+use rtdb_index_store::{StoreStamp, StoreView, StoreWrite, closure_fence::CLOSED, closure_fence::EPOCH, closure_fence::EPOCH_CLOSE_ROUTES, closure_fence::EPOCH_CLOSE_WINDOW, closure_fence::FACT_CLOSED, closure_fence::FACT_CLOSE_LOG, closure_fence::FACT_CLOSE_POLICY, closure_fence::FACT_CLOSE_ROUTES, closure_fence::PendingClosure, closure_fence::QUEUE, closure_fence::SCAN_ROUTES, closure_fence::is_contribution_key, closure_fence::owns_address_key};
+use rtdb_index_meta::store_rows::store_table;
 
 use super::{Effect, FoldMeta, FoldMetaEffect, HeadState, Lookup, ReadSet, receipts::lookup_view, state::View};
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis};
@@ -515,7 +516,7 @@ pub(super) fn check_contribution_writes(writes: &[StoreWrite]) -> Result<()> {
             write.value.as_deref().and_then(|value| pointer.carrier(value)).is_some()
         });
         if original_stamp.is_none() || write.key_stamp != original_stamp || write.value_stamp.is_some()
-            || write.value.as_deref().is_some_and(|value| value.starts_with(&[rtdb_index::store::BACKFILL_CARRIER]))
+            || write.value.as_deref().is_some_and(|value| value.starts_with(&[rtdb_index_store::BACKFILL_CARRIER]))
             || !carrier_matches
         {
             return Err(Anomaly::incorrect("rtdb.store/closure-contribution", "Closure inventory entries need immutable original publications"));

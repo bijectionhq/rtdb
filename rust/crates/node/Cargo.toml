@@ -18,6 +18,7 @@ pg-source = ["dep:rtdb-pg-source"]
 rtdb-base.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-index-meta.workspace = true
+rtdb-index-store.workspace = true
 rtdb-index-writer.workspace = true
 rtdb-index-catalog = { workspace = true, optional = true }
 rtdb-index-mask.workspace = true

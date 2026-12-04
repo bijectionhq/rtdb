@@ -41,6 +41,7 @@ MAP = {
     'rtdb-index-io': ('fold', 2, 'passive page and artefact file adapters'),
     'rtdb-index-mask': ('fold', 2, 'lineage erase and revocation masks'),
     'rtdb-index-catalog': ('fold', 2, 'table definitions, identities and statistics'),
+    'rtdb-index-store': ('fold', 2, 'ordered Store reads, bounds and derived writes'),
     'rtdb-index-writer': ('fold', 2, 'folded Store writer claims and fences'),
     'rtdb-index-meta': ('fold', 2, 'fold metadata and its sub-folds'),
     'rtdb-index-artefact': ('fold', 2, 'artefact job and staged-file contracts'),

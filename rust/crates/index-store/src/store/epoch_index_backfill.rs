@@ -231,4 +231,5 @@ pub(super) fn invalid() -> Anomaly {
     Anomaly::incorrect("rtdb.store/epoch-index-backfill", "A historical index key needs its installed path and exact live Original epoch")
 }
 
+#[path = "../../../index/src/store/epoch_index_backfill/admission.rs"]
 mod admission;

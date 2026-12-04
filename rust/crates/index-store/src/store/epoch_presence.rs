@@ -116,6 +116,7 @@ fn invalid() -> Anomaly {
     Anomaly::incorrect("rtdb.store/epoch-presence-owner", "A presence line needs its exact live carrier epoch and authenticated predecessor")
 }
 
+#[path = "../../../index/src/store/epoch_presence/admission.rs"]
 mod admission;
 use admission::{PriorPresence, prior_presence};
 pub(super) fn permits_unenrolled_rewrite(owned: bool, derive: &Derive) -> bool {

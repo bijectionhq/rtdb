@@ -4,7 +4,7 @@ use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind
 use rtdb_format::data::StoredEvent;
 use rtdb_format::{protected_row::cells, protected_row::written_basis};
 use rtdb_format::custody_group;
-use rtdb_index::store::{StoreView, BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, compact_epoch_owner_key, epoch_claim::epoch_claim_value};
+use rtdb_index_store::{StoreView, BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::CONTRIBUTION, closure_fence::FACT_CONTRIBUTION, closure_fence::MARKER_PUBLICATION, closure_fence::PRESENCE_RETIRED, closure_fence::epoch_presence_owner_key, closure_fence::is_contribution_key, closure_fence::original_epoch_event_key, compact_epoch_owner_key, epoch_claim::epoch_claim_value};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

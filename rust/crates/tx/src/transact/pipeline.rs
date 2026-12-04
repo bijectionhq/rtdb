@@ -934,7 +934,7 @@ mod reclaim_tests {
         let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
         let reads = rtdb_index::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
-        let events = rtdb_index::store::StoreReads::point(&reads, &table, iid).unwrap();
+        let events = rtdb_index_meta::store_rows::StoreReads::point(&reads, &table, iid).unwrap();
         let rtdb_format::data::StoredOperation::Put(cells) = &events[0].operation else { panic!("a count row") };
         assert_eq!(rtdb_index_meta::GroupCount::from_cells(Some(cells)).unwrap().at(Timestamp::MAX), 1,
             "the group's count is read back from its row");

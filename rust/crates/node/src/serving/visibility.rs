@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{head::HeadState, store::StoreReads};
+use rtdb_index::head::HeadState;
+use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_meta::{ScopedHold, Visibility, Cut};
 use rtdb_query::LabelFilter;
 use rtdb_storage::cache::BufferPool;

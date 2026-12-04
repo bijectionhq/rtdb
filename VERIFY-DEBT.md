@@ -52,6 +52,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(crypt): own lineage manifests and loss links` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-crypt --lib lineage::tests and cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-cell -p rtdb-multi -p rtdb-testkit --tests.
 
 - `refactor(crypt): own lineage birth records and key-home access` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-crypt --lib lineage_secrets and cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-multi -p rtdb-testkit -p rtdb-server -p rtdb-e2e --tests.
+- `refactor(index-store): resolve Store requests through prefetched rows` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-store store:: && cargo check --locked -p rtdb-index -p rtdb-erasure -p rtdb-flight-sql -p rtdb-native-api -p rtdb-node -p rtdb-store-api -p rtdb-testkit -p rtdb-tx -p rtdb-writer --all-features --tests`.
 
 - `refactor(index): own parent-root fetching and caching` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-index --lib parent_roots and cargo check --locked -p rtdb-cell -p rtdb-writer -p rtdb-e2e --tests.
 

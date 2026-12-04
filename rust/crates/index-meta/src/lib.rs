@@ -3,6 +3,7 @@ mod fold_meta;
 mod format_floor;
 #[path = "../../index/src/visibility.rs"]
 mod visibility;
+pub mod store_rows;
 
 pub use cut::Cut;
 pub use fold_meta::*;

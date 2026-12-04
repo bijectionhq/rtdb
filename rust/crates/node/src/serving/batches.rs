@@ -3,7 +3,9 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{head::HeadState, store::{StoreReads, watch::{StoreWatchIndex, store_key}}};
+use rtdb_index::head::HeadState;
+use rtdb_index_meta::{store_rows::StoreReads, store_rows::store_key};
+use rtdb_index_store::watch::StoreWatchIndex;
 use rtdb_index_meta::Cut;
 use rtdb_format::protected_row::written_basis;
 use rtdb_index::read_set::ReadKey;
@@ -356,7 +358,7 @@ mod tests {
         let below = store_touches(&head, &storage, &memory, at(1), tip).await.unwrap();
         assert_eq!((below.restored, below.through), (None, at(2)), "a watch from below the cap stops at the cap");
 
-        let ranges = || vec![rtdb_index::store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
+        let ranges = || vec![rtdb_index_store::KeyRange { start: b"a".to_vec(), end: Some(b"b".to_vec()) }];
         let from_cap = StoreChanges::new(ranges(), at(2), tip, None, 10).unwrap();
         let page = changed_store_keys(&head, &storage, &memory, &from_cap, at(0)).await.unwrap();
         assert_eq!((page.restored, page.covered_through), (Some(mark), at(2)));

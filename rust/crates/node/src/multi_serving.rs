@@ -8,7 +8,7 @@ use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
 use rtdb_index::{erase_inflight::{ERASED_SINCE_BASIS, InflightBasis}, head::HeadState};
 use rtdb_index_meta::{FoldMeta, SourceBinding, SourceCursor, Cut};
-use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
+use rtdb_index_store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
 use rtdb_tx::transact::{CustodyWriterFence, Outcome, ROW_CUSTODY, Receipt, Transact, TrustedCustodyCommand, workload};
 use rtdb_index_meta::CustodyGroupId;
@@ -1616,7 +1616,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_close_fences_delivery_until_the_writer_tick_scans_every_route() {
-        use rtdb_index::store::{Projection, closure_fence::SCAN_PROGRESS};
+        use rtdb_index_store::{Projection, closure_fence::SCAN_PROGRESS};
         use rtdb_index_writer::StoreWriterFence;
         use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
             StoreAppend, StoreClose, StoreFactClose, StoreWrite};
@@ -1720,7 +1720,7 @@ mod tests {
     }
 
     async fn scanned(writer: &MultiServing, route: rtdb_tx::transact::ClosureRoute) -> bool {
-        use rtdb_index::store::{Projection, closure_fence::SCAN_PROGRESS};
+        use rtdb_index_store::{Projection, closure_fence::SCAN_PROGRESS};
 
         let key = [SCAN_PROGRESS, &route.partition, &route.world, &route.relation].concat();
         let read = StoreRead { range: KeyRange { start: key.clone(), end: Some([&key[..], &[0]].concat()) },
@@ -1782,7 +1782,7 @@ mod tests {
 
     #[tokio::test]
     async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
-        use rtdb_index::store::Projection;
+        use rtdb_index_store::Projection;
         use rtdb_index_writer::StoreWriterFence;
         use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
 
@@ -1949,8 +1949,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let select = |at, progress| reader.query(QuerySource::new(at, notes()), Timestamp(10), progress, &cancellation);
         let read = || StoreRead {
-            range: rtdb_index::store::KeyRange { start: Vec::new(), end: None },
-            after: None, limit: 1, projection: rtdb_index::store::Projection::Keys,
+            range: rtdb_index_store::KeyRange { start: Vec::new(), end: None },
+            after: None, limit: 1, projection: rtdb_index_store::Projection::Keys,
             filter: None, reverse: false,
         };
         assert_eq!(reader.read_store(read(), At::Latest, Timestamp(10), &cancellation).await.unwrap().0.cut.basis, first.basis);
@@ -3217,7 +3217,7 @@ mod tests {
         assert_eq!(refusal.code, rtdb_types::NOT_HELD, "the deposed writer does not answer from its stale state");
         let store = StoreRead {
             range: KeyRange { start: Vec::new(), end: None },
-            after: None, limit: 1, projection: rtdb_index::store::Projection::Keys, filter: None, reverse: false,
+            after: None, limit: 1, projection: rtdb_index_store::Projection::Keys, filter: None, reverse: false,
         };
         assert_eq!(db_writer.read_store(store, At::Linearizable, Timestamp(1000), &cancellation).await.err().unwrap().code,
             rtdb_types::NOT_HELD, "the byte store is fenced the same way");

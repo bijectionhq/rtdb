@@ -1930,7 +1930,7 @@ async fn a_read_that_must_resolve_a_predicate_whose_key_is_destroyed_is_refused_
 
 #[tokio::test]
 async fn an_erased_store_keys_nomination_is_erased_punctured_and_audited_with_its_row() {
-    use rtdb_index::store::{store_keys_table, store_table};
+    use rtdb_index_meta::{store_rows::store_keys_table, store_rows::store_table};
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;

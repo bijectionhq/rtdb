@@ -113,7 +113,7 @@ fn a_store_record_is_bound_to_the_request_it_carries() {
 #[test]
 fn only_a_store_record_writes_receiver_owned_address_state() {
     let (mut tx, meta) = store_record();
-    let owned = Effect::Erase { table: store_table(), id: EntityId::Binary(rtdb_index::store::closure_fence::SCAN_ROUTES.to_vec()) };
+    let owned = Effect::Erase { table: store_table(), id: EntityId::Binary(rtdb_index_store::closure_fence::SCAN_ROUTES.to_vec()) };
     tx.effects = vec![owned];
     state::check_store_binding(&meta, &tx).unwrap();
     tx.receipt.store_reading = None;

@@ -15,6 +15,7 @@ rtdb-index-catalog.workspace = true
 rtdb-index-mask.workspace = true
 rtdb-metrics.workspace = true
 rtdb-index-meta.workspace = true
+rtdb-index-store.workspace = true
 arrow-array.workspace = true
 async-trait.workspace = true
 bytes.workspace = true

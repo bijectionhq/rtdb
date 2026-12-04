@@ -22,9 +22,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_index::store::{
-    KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter, closure_fence::needs_closure_check,
-};
+use rtdb_index_store::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreRead, ValueFilter, closure_fence::needs_closure_check};
 use rtdb_node::{DatabaseAccess, SessionIdentity, serving::{StoreChanges, StoreSurface, StoreWatch}};
 use rtdb_auth::StoreScope;
 use rtdb_metrics::dst_trace;

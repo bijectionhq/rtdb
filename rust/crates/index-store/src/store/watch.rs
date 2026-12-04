@@ -1,25 +1,21 @@
 use std::ops::Bound::{Excluded, Included, Unbounded};
 
 use imbl::{OrdMap, OrdSet};
-use rtdb_types::{EntityId, Result, TableRef};
+use rtdb_types::Result;
 
-use super::{KeyRange, effect_key};
+use super::KeyRange;
 
+#[path = "../../../index/src/store/watch/decision.rs"]
 mod decision;
+#[path = "../../../index/src/store/watch/key_index.rs"]
 mod key_index;
+#[path = "../../../index/src/store/watch/positions.rs"]
 mod positions;
+#[path = "../../../index/src/store/watch/scan.rs"]
 mod scan;
 pub use decision::StoreTouch;
 use key_index::KeyPositions;
 use positions::{LaterPositions, Positions};
-
-pub fn store_key<'a>(table: &TableRef, id: &'a EntityId) -> Option<&'a [u8]> {
-    let key = match id {
-        EntityId::Binary(key) => Some(key.as_slice()),
-        _ => None,
-    };
-    effect_key::select(&table.schema, &table.table, key)
-}
 
 impl LaterPositions for OrdSet<u64> {
     fn empty() -> Self { OrdSet::new() }
@@ -87,8 +83,10 @@ impl StoreWatchIndex {
 
 #[cfg(test)]
 mod tests {
-    use super::{EntityId, KeyRange, StoreTouch, StoreWatchIndex, TableRef, store_key};
-    use crate::store::store_table;
+    use rtdb_types::{EntityId, TableRef};
+    use rtdb_index_meta::store_rows::{store_key, store_table};
+
+    use super::{KeyRange, StoreTouch, StoreWatchIndex};
 
     #[test]
     fn watch_group_projects_only_binary_store_effects() {

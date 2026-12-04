@@ -14,7 +14,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{head::HeadState, store::StoreReads};
+use rtdb_index::head::HeadState;
+use rtdb_index_meta::store_rows::StoreReads;
 use rtdb_index_meta::{FeedRestore, RestoreCoverage};
 use rtdb_index_mask::EraseMark;
 use rtdb_index::read_set::ReadKey;

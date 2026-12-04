@@ -1,6 +1,7 @@
 use rtdb_log::no_writer;
 use rtdb_format::db_log::{Record, StorePurgeClock};
-use rtdb_index::store::{KeyRange, StoreView, store_table};
+use rtdb_index_store::{KeyRange, StoreView};
+use rtdb_index_meta::store_rows::store_table;
 use rtdb_index_catalog::Admission;
 use rtdb_index_writer::StoreWriterClaim;
 use rtdb_index::read_set::{ReadKey, prefetch};

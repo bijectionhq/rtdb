@@ -641,3 +641,12 @@ No prover runs until the final pass: a written task names its checker command in
 - Move `rust/crates/index/src/visibility.rs` and `rust/crates/index/src/visibility/winner.rs` to the same paths in `rust/crates/index-meta`, and remove `#[path = "../../index/src/visibility.rs"]` from `rust/crates/index-meta/src/lib.rs`.
 - In `verification/verus/label_projection/{proof.rs,area.json}`, `verification/lean/ordered_effect_composition.py` and `verification/rtdb/link/{specs.json,areas/label_projection/controls.json}`, replace `rust/crates/index/src/visibility.rs` with `rust/crates/index-meta/src/visibility.rs`.
 - In `verification/verus/{hosted_held_visible_rows,hosted_same_incarnation_writer_replacement,retired_store_range}/`, replace `rust/crates/index/src/visibility/winner.rs` with `rust/crates/index-meta/src/visibility/winner.rs` wherever present in `proof.rs` and `area.json`.
+
+## Store resolver source after the index split
+
+- status: open
+- Move `rust/crates/index/src/store.rs` to `rust/crates/index-store/src/store.rs`, remove its `#[path]` in `index-store/src/lib.rs`, and remove the child path attributes after moving all mounted files below.
+- Replace `rust/crates/index/src/store.rs` with `rust/crates/index-store/src/store.rs` in `verification/lean/{ordered_effect_composition,ordinary_stamped_held_composition,ordinary_store_bound_supply,ordinary_store_selection,ordinary_store_stamp}.py`.
+- Move `rust/crates/index/src/store/effect_key.rs` to `rust/crates/index-meta/src/store_rows/effect_key.rs`, remove its `#[path]` in `index-meta/src/store_rows.rs`, and replace the old full path in `verification/verus/retained_watch_effects/{proof.rs,area.json}`.
+- For each remaining mounted file under `rust/crates/index/src/store/`, find its original path in `verification/verus/{erase_kernel,retained_watch_keys,retained_watch_effects,store_append_application,retired_store_range}/`.
+- Move each mounted file to the same relative path under `rust/crates/index-store/src/store/`, replace the prefix `rust/crates/index/src/store/` with `rust/crates/index-store/src/store/` wherever its path appears in the verification bindings, and remove the matching `#[path]` in the Store crate.

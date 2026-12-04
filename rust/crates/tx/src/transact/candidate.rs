@@ -3,7 +3,7 @@
 use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
 use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
-use rtdb_index::store::{store_keys_table, store_table};
+use rtdb_index_meta::{store_rows::store_keys_table, store_rows::store_table};
 use super::*;
 
 mod tally;
@@ -30,7 +30,7 @@ pub(super) struct Candidate<'a> {
     /// The history each tallied row had before its first write since the last fold of the tallies.
     before: BTreeMap<(TableRef, EntityId), Vec<Version>>,
     /// The store balances this arm moved, as they stand after its writes; written as rows by [`Self::into_effects`].
-    sizes: BTreeMap<rtdb_index::store::sizes::SizeBucket, rtdb_index::store::sizes::SizeBalance>,
+    sizes: BTreeMap<rtdb_index_store::sizes::SizeBucket, rtdb_index_store::sizes::SizeBalance>,
     /// The grouped counts this arm moved or recounted, as they stand after its writes.
     counts: BTreeMap<rtdb_index_meta::CountedGroup, rtdb_index_meta::GroupCount>,
     /// The head's table catalog with an oid for each table a custody or hold effect of this arm names that the head

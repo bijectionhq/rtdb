@@ -1,6 +1,5 @@
 use ::store::order::prefix_successor;
-use rtdb_index::store::{Projection, StoreEntry, StorePage, StoreRead, StoreView,
-    closure_fence::{SCANNED, SCAN_NATIVE_COMPLETION, SCAN_PROGRESS, SCAN_ROUTES}};
+use rtdb_index_store::{Projection, StoreEntry, StorePage, StoreRead, StoreView, closure_fence::SCANNED, closure_fence::SCAN_NATIVE_COMPLETION, closure_fence::SCAN_PROGRESS, closure_fence::SCAN_ROUTES};
 
 use crate::transact::{candidate::Candidate, state::View, store_resolve::store_row};
 

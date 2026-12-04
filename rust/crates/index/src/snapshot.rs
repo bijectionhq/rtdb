@@ -103,9 +103,9 @@ impl Snapshot {
     pub fn iids(&self, table: &TableRef) -> TableIids { self.visible.lineage_keys.table(table) }
 
     /// The iids `table`'s rows are found under by their `_id`.
-    /// Refuses [`crate::store::store_keys_table`], whose rows carry the store table's iids.
+    /// Refuses [`rtdb_index_meta::store_rows::store_keys_table`], whose rows carry the store table's iids.
     pub fn id_iids(&self, table: &TableRef) -> Result<TableIids> {
-        if *table == crate::store::store_keys_table() {
+        if *table == rtdb_index_meta::store_rows::store_keys_table() {
             return Err(Anomaly::fault("rtdb.index/store-keys-not-id-keyed", "The store key index is not keyed by its rows' _id"));
         }
         Ok(self.iids(table))
@@ -449,9 +449,9 @@ fn schema_sources_bound<'a>(
 fn the_store_key_index_refuses_iids_derived_from_its_id() {
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()),
         Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
-    let refused = snapshot.id_iids(&crate::store::store_keys_table()).unwrap_err();
+    let refused = snapshot.id_iids(&rtdb_index_meta::store_rows::store_keys_table()).unwrap_err();
     assert_eq!(refused.code, "rtdb.index/store-keys-not-id-keyed");
-    assert!(snapshot.id_iids(&crate::store::store_table()).is_ok());
+    assert!(snapshot.id_iids(&rtdb_index_meta::store_rows::store_table()).is_ok());
 }
 
 

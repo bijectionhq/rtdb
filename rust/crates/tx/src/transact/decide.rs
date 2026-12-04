@@ -510,6 +510,6 @@ fn scoped_publication(view: &View<'_>, command: &ScopedHoldCommand, labels: &Lab
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.clone()) else {
         return Ok(None);
     };
-    let events = rtdb_index::store::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
+    let events = rtdb_index_meta::store_rows::StoreReads::point(view.reads, table, view.head.snapshot.iids(table).of(&hold.publication.id))?;
     Ok(hold.publication_version(events, cut.system_time, &visibility, labels).cloned())
 }

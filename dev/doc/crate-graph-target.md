@@ -348,6 +348,9 @@ The build contract takes those values when it prepares an artefact against a cap
 The fold addresses rows through the table registry's passive oid lookup.
 A read keeps its typed mask memo with the fold-metadata version it read.
 
+`rtdb-index-store` owns the passive Store resolver, its cut-scoped view, and the index over retained writes.
+The Store row port and table identities live with fold metadata so the prefetched read set can supply rows to the resolver.
+
 `rtdb-index-writer` is the passive sub-fold of Store writer claims, fences and handoffs.
 Its history encodes as the position-keyed map in the fold-metadata wire image.
 The writer admission predicate keeps its mounted source path until its Verus bindings move together.

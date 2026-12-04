@@ -4451,7 +4451,7 @@ async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u
 
 #[tokio::test]
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
-    use rtdb_index::store::StoreReads as _;
+    use rtdb_index_meta::store_rows::StoreReads as _;
     use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::ReadKey;
     use rtdb_types::EntityId;
@@ -4506,7 +4506,7 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 
 #[tokio::test]
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
-    use rtdb_index::store::StoreReads as _;
+    use rtdb_index_meta::store_rows::StoreReads as _;
     use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::ReadKey;
     use std::collections::BTreeSet;
@@ -4864,7 +4864,7 @@ async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
 
 /// The store keys `db`'s head lists across the whole key space.
 async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
-    use rtdb_index::store::{StoreReads as _, store_table};
+    use rtdb_index_meta::{store_rows::StoreReads as _, store_rows::store_table};
     use rtdb_index_catalog::{Limits, UnpublishedBudget};
     let head = db.head();
     let key = rtdb_index::read_set::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };

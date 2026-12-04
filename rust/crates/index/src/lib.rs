@@ -12,7 +12,6 @@ mod partition;
 #[cfg(test)]
 mod row_address;
 mod snapshot;
-pub mod store;
 pub mod table_history;
 mod tiered_publication;
 mod trie_catalog;

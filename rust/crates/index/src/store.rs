@@ -6,7 +6,7 @@
 //! callers encode them as keys.
 //!
 //! Reads go through a [`StoreReads`] prefetched for the request; writes are
-//! staged on a [`crate::TransactionBuffer`].
+//! staged as row operations.
 //!
 //! An append's writes may carry stamp placeholders ([`StoreWrite`]): 16 zero
 //! bytes the resolver fills with the commit's [`StoreStamp`] at the ordering
@@ -19,40 +19,32 @@ use ::store::{derive, persistence::derive_work};
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LineageKeys, Interval, Result, StructFields, TableIids, TableRef, Timestamp, Value, rtdb_v1::Basis};
 
-use rtdb_index_meta::visible_version;
-use rtdb_index_meta::{Cut, FoldMeta};
+use rtdb_index_meta::{Cut, FoldMeta, visible_version, store_rows::{StoreReads, store_table}};
 use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
 use rtdb_format::protected_row::{cells, written_basis};
 
+#[path = "../../index-store/src/store/closure_fence.rs"]
 pub mod closure_fence;
-mod effect_key;
+#[path = "../../index-store/src/store/epoch_claim.rs"]
 pub mod epoch_claim;
+#[path = "../../index-store/src/store/epoch_presence.rs"]
 mod epoch_presence;
 pub use epoch_presence::EpochOwner;
+#[path = "../../index-store/src/store/epoch_index_backfill.rs"]
 mod epoch_index_backfill;
 pub use epoch_index_backfill::{BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochIndexPath, compact_epoch_owner_key};
+#[path = "store/page.rs"]
 mod page;
+#[path = "store/range.rs"]
 mod range;
+#[path = "../../index-store/src/store/sizes.rs"]
 pub mod sizes;
+#[path = "../../index-store/src/store/watch.rs"]
 pub mod watch;
 pub use store_filter::ValueFilter;
 
-pub use effect_key::{STORE_RELATION, STORE_SCHEMA};
 pub const VALUE_COLUMN: &str = "v";
 pub const MAX_PAGE_ENTRIES: usize = 4096;
-
-pub fn store_table() -> TableRef { TableRef::new(STORE_SCHEMA, STORE_RELATION) }
-
-/// The store's key index: one `_id`-keyed nomination each time a key becomes live, much smaller than the key's row in
-/// [`store_table`].
-/// A nomination is stored under its key's keyed iid, so key order lives only inside the index's sealed pages: a range
-/// read visits every nomination, keeps the keys of its range in key order and point-reads each from [`store_table`].
-pub fn store_keys_table() -> TableRef { TableRef::new(STORE_SCHEMA, "keys") }
-
-/// A key's iid in [`store_keys_table`]: the keyed iid of its row in [`store_table`], under `iids`, that table's, so an
-/// erase of the row names its nomination by the same iid. It reveals neither the key's bytes nor its place in key order.
-/// It is not the iid the nomination's own `_id` derives, which [`crate::Snapshot::id_iids`] refuses to give.
-pub fn store_key_iid(iids: &TableIids, key: &[u8]) -> Iid { iids.of(&EntityId::Binary(key.to_vec())) }
 
 /// A half-open key range `[start, end)`. `None` leaves the end unbounded.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -105,6 +97,7 @@ impl KeyRange {
     }
 }
 
+#[path = "store/stamp.rs"]
 mod stamp;
 
 pub use stamp::STAMP_BYTES;
@@ -810,14 +803,6 @@ pub(crate) fn value_of(event: &StoredEvent) -> Result<&[u8]> {
     }
 }
 
-/// The rows a store request reads, prefetched before it is resolved (the reads lane's `ReadSet`).
-pub trait StoreReads {
-    /// Every event of the entity `iid` in `table`, newest first.
-    fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]>;
-    /// Every key in `[lo, hi)` of `table` with its events newest first, ascending by key; an empty `hi` is unbounded.
-    fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]>;
-}
-
 /// The position that wrote a row version: its written-basis cell, else its event position.
 fn written_position(event: &StoredEvent) -> Option<u64> {
     written_basis(event).map(Basis::position)
@@ -950,6 +935,7 @@ impl<'a> StoreView<'a> {
 #[cfg(test)]
 mod tests {
     use rtdb_format::data::StoredOperation;
+    use rtdb_index_meta::store_rows::store_key_iid;
     use rtdb_types::{EventPosition, TxId};
 
     use super::*;

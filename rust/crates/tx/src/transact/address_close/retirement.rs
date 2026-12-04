@@ -1,5 +1,5 @@
 use ::store::order::prefix_successor;
-use rtdb_index::store::{KeyRange, Projection, StoreEntry, StoreRead, StoreView};
+use rtdb_index_store::{KeyRange, Projection, StoreEntry, StoreRead, StoreView};
 use rtdb_types::{Result, rtdb_v1::Basis};
 
 use crate::transact::state::View;

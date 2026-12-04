@@ -5438,6 +5438,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-meta",
+ "rtdb-index-store",
  "rtdb-index-writer",
  "rtdb-log",
  "rtdb-metrics",
@@ -5705,8 +5706,6 @@ dependencies = [
  "arrow-schema",
  "arrow-select",
  "async-trait",
- "bijection-store",
- "bijection-store-filter",
  "bincode",
  "bytes",
  "chrono",
@@ -5842,6 +5841,21 @@ dependencies = [
  "parking_lot",
  "rtdb-metrics",
  "tokio",
+]
+
+[[package]]
+name = "rtdb-index-store"
+version = "0.1.0"
+dependencies = [
+ "bijection-store",
+ "bijection-store-filter",
+ "imbl",
+ "rtdb-format",
+ "rtdb-index-meta",
+ "rtdb-testkit",
+ "rtdb-types",
+ "serde",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -6088,6 +6102,7 @@ dependencies = [
  "rtdb-flight-wire",
  "rtdb-format",
  "rtdb-index-meta",
+ "rtdb-index-store",
  "rtdb-tx",
  "rtdb-types",
  "tonic",
@@ -6128,6 +6143,7 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
+ "rtdb-index-store",
  "rtdb-index-writer",
  "rtdb-java-date",
  "rtdb-kafka",
@@ -6817,7 +6833,7 @@ dependencies = [
  "protoc-bin-vendored",
  "rtdb-auth",
  "rtdb-columnar",
- "rtdb-index",
+ "rtdb-index-store",
  "rtdb-index-writer",
  "rtdb-native-api",
  "rtdb-tx",
@@ -6936,6 +6952,7 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
+ "rtdb-index-store",
  "rtdb-index-writer",
  "rtdb-log",
  "rtdb-plan",
@@ -7085,6 +7102,7 @@ dependencies = [
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
+ "rtdb-index-store",
  "rtdb-index-writer",
  "rtdb-lineage",
  "rtdb-log",

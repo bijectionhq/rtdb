@@ -3,11 +3,13 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_crypt::tokens::{PageToken, TokenAuthority};
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{head::HeadState, read::Read, store::{KeyRange, StorePage, StoreRead, closure_fence::{ClosureMarkerReads, closure_marker_ranges, needs_closure_check}, sizes::StorageSizes}};
+use rtdb_index::{head::HeadState, read::Read};
+use rtdb_index_store::{KeyRange, StorePage, StoreRead, closure_fence::ClosureMarkerReads, closure_fence::closure_marker_ranges, closure_fence::needs_closure_check, sizes::StorageSizes};
 use rtdb_index_meta::{FoldMeta, RestoreMark, Cut};
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_index::store::watch::StoreWatchIndex;
-use rtdb_index::store::{StoreReads, StoreView};
+use rtdb_index_store::watch::StoreWatchIndex;
+use rtdb_index_meta::store_rows::StoreReads;
+use rtdb_index_store::StoreView;
 use rtdb_query::{QueryContext};
 use rtdb_index::read_set::{ReadKey, ReadSet};
 use rtdb_storage::cache::BufferPool;
@@ -851,7 +853,7 @@ pub async fn store_page(head: &HeadState, storage: &Arc<BufferPool>, at: Cut, re
     let range = read.range.page_range(read.after.as_deref(), read.reverse);
     let markers = closure_marker_ranges(std::slice::from_ref(&read.range), at.basis);
     let keys = std::iter::once(range).chain(markers.iter().cloned())
-        .map(|range| ReadKey::Range { table: rtdb_index::store::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
+        .map(|range| ReadKey::Range { table: rtdb_index_meta::store_rows::store_table(), lo: range.start, hi: range.end.unwrap_or_default() })
         .collect();
     let reads = reads::read(head, storage, &keys, at, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&ClosureMarkerReads::new(&reads, &markers), &head.meta, at, head.snapshot.lineage_keys()).store_page(read)
@@ -865,7 +867,7 @@ pub(crate) async fn require_store_closure_ready(
         return ranges.iter().try_for_each(KeyRange::check);
     }
     let cut = head.cut();
-    let key = ReadKey::Range { table: rtdb_index::store::store_table(), lo: Vec::new(), hi: Vec::new() };
+    let key = ReadKey::Range { table: rtdb_index_meta::store_rows::store_table(), lo: Vec::new(), hi: Vec::new() };
     let reads = reads::read(head, storage, &BTreeSet::from([key]), cut, STORE_PAGE_READ_BYTES).await?;
     StoreView::new(&WholeStore(&reads), &head.meta, cut, head.snapshot.lineage_keys()).require_store_closure_ready_at(ranges, served)
 }
@@ -894,7 +896,7 @@ impl StoreReads for WholeStore<'_> {
 pub(crate) async fn store_touches(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, after: Basis, through: Basis,
 ) -> Result<StoreTouches> {
-    let store = BTreeSet::from([rtdb_index::store::store_table()]);
+    let store = BTreeSet::from([rtdb_index_meta::store_rows::store_table()]);
     let bound = if after.position() <= through.position() {
         head.meta.lineage().feed_bound(after.position(), through.position())?
     } else {
@@ -914,7 +916,7 @@ pub(crate) async fn changed_store_keys(
 ) -> Result<StoreChangedKeys> {
     require_store_closure_ready(head, storage, changes.ranges(), changes.after).await?;
     let through = head.cut().basis;
-    let store = BTreeSet::from([rtdb_index::store::store_table()]);
+    let store = BTreeSet::from([rtdb_index_meta::store_rows::store_table()]);
     let upper = changes.through().position().min(through.position());
     let bound = head.meta.lineage().feed_bound(changes.after.position(), upper.max(changes.after.position()))?;
     let restarted;
