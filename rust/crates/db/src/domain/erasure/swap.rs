@@ -1,0 +1,307 @@
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+
+use rtdb_index::{
+    CatalogTrie,
+    catalog::NoSuccessors,
+    footprint::{PageKind, Reach, Site, footprint},
+};
+use rtdb_storage::{
+    ObjectKey, ObjectStore,
+    sealing::{
+        keyrings::{L_KEY, ObjectErasure, PageSuccessor, PublicationKeys, Puncture, SUCCESSOR_MOVED, Successor},
+        unit_store::UnitStore,
+        view::PageView,
+    },
+};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, Value, kernel::{KeyringId, UnitSeal}};
+use uuid::Uuid;
+
+use super::{
+    ContentAudit, EraseOutcome, ErasureIncident, Read, data_object, follows, within_margin,
+    patch::{FileView, Patcher, WrittenPatch},
+    plan::{ErasePlan, Erased, Member, RootPages, in_subtree},
+};
+use crate::domain::{self, DomainStorage, erase_progress};
+
+/// How many times a pass rebuilds an erase whose keyring swap another erase's successor refused, before it leaves the
+/// erase to its next pass.
+pub(super) const MOVED_REBUILDS: usize = 3;
+
+/// One publication's patches and replacement metadata, written and its keyring published: the only source of a
+/// [`Successor`] naming one, so a keyring swap that punctures what a patch replaces cannot be built before it is durable.
+struct PublishedPatches {
+    scope: [u8; 16],
+    segment: u64,
+}
+
+impl PublishedPatches {
+    async fn publish(keys: &PublicationKeys, scope: Uuid, segment: u64) -> Result<Self> {
+        keys.publish().await?;
+        Ok(Self { scope: *scope.as_bytes(), segment })
+    }
+
+    fn successor(&self, patch: &ObjectKey, page: u32) -> Successor {
+        Successor { patch: patch.as_str().to_owned(), page, scope: self.scope, segment: self.segment }
+    }
+}
+
+pub(super) struct EraseSwap<'a> {
+    storage: &'a DomainStorage,
+}
+
+impl<'a> EraseSwap<'a> {
+    pub(super) fn over(storage: &'a DomainStorage) -> Self {
+        Self { storage }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn rebuild(
+        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        erase_by: Timestamp, content: &mut ContentAudit<'_>,
+    ) -> Result<EraseOutcome> {
+        let mut rebuilds = 0;
+        Ok(loop {
+            match self.erase(erased, family, writer_epoch, members, covered, erase_by, content).await {
+                Err(moved) if moved.code == SUCCESSOR_MOVED && rebuilds < MOVED_REBUILDS => rebuilds += 1,
+                Err(moved) if moved.code == SUCCESSOR_MOVED => {
+                    if within_margin(self.storage, erase_by).await {
+                        ErasureIncident::PassContended { issuer: erased.issuer, position: erased.position, erase_by, rebuilds }.raise();
+                    }
+                    return Err(moved);
+                }
+                done => break done?,
+            }
+        })
+    }
+
+    /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`
+    /// whose newest root `covered` does not already reach.
+    ///
+    /// Each file a member reads is patched as that member reads it, once a pass, and each page leaf it reads, a page of
+    /// the file as stored or the patch page an earlier erase put in its place, is re-encoded once a pass. A file a
+    /// database already reads through a patch, which a pass after a failed or unfinished audit reaches again, is read
+    /// first by `content`, and left as it is only where it was read whole and holds none.
+    #[allow(clippy::too_many_arguments)]
+    async fn erase(
+        &self, erased: &Erased<'_>, family: &BTreeSet<Uuid>, writer_epoch: u64, members: &[Member], covered: &BTreeMap<Uuid, u64>,
+        erase_by: Timestamp, content: &mut ContentAudit<'_>,
+    ) -> Result<EraseOutcome> {
+        let plan = ErasePlan::over(&self.storage);
+        let patcher = Patcher::over(&self.storage);
+        let (issuer, subjects) = (erased.issuer, erased.subjects);
+        let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
+        let due: Vec<&Member> = members.iter()
+            .filter(|member| subtree.contains(&member.database))
+            .filter(|member| covered.get(&member.database).is_none_or(|through| *through < member.through))
+            .collect();
+        let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
+        if due.is_empty() { return Ok(outcome); }
+        let tables: Vec<_> = subjects.tables.keys().cloned().collect();
+        let outside = plan.outside_reach(issuer, members, &subtree, &tables).await?;
+        // Each keyring's edits, applied in one compare-and-swap per keyring once every patch is written.
+        let mut by_ring: BTreeMap<KeyringId, Vec<ObjectErasure>> = BTreeMap::new();
+        let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
+        let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
+        let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
+        let uploads = domain::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer);
+        let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
+        self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
+        for member in due {
+            let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage().id())
+                .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
+            let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), lineage));
+            let sealing = self.storage.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
+            let seed = self.storage.lineage_keys(member.database).await?.stats_seed();
+            let follows = follows(member.database, &member.chain);
+            let mut written: Vec<WrittenPatch> = Vec::new();
+            for catalog in &plan.retained_catalogs(member).await? {
+                for table in &tables {
+                    let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
+                    let tries = catalog.tries(table).await?;
+                    let mut published = BTreeSet::new();
+                    for descriptor in catalog.with_successors(Arc::new(NoSuccessors)).tries(table).await?.descriptors() {
+                        published.extend(data_object(descriptor)?.map(|(key, _, _)| key));
+                    }
+                    let index = RootPages {
+                        catalog, units: &self.storage.units, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes),
+                        memory: Arc::clone(&self.storage.options.memory),
+                    };
+                    for descriptor in tries.descriptors() {
+                        let Some((original, seal, pages)) = data_object(descriptor)? else { continue };
+                        let trie = CatalogTrie::published(descriptor)?;
+                        let (view, metadata) = (trie.data_key(&slug)?, trie.metadata_key(&slug)?);
+                        if seen.contains(&view) || seen.contains(&metadata) { continue; }
+                        let reached = footprint(&Site::File { table, file: descriptor }, subjects, &index).await?;
+                        if reached.is_empty() { continue; }
+                        seen.extend([view.clone(), metadata.clone()]);
+                        let runs_only = reached.iter().all(|object| object.kind == PageKind::SearchRun);
+                        // A run over blocks beyond its writer's is one object, so it is kept or punctured whole: the
+                        // writer is left as it is only where every run it carries was read whole and holds none.
+                        if runs_only && content.runs(table, &slug, descriptor).await?.iter().all(|(_, read)| *read == Read::Clean) {
+                            continue;
+                        }
+                        let skip = if published.contains(&view) {
+                            content.file_clean(table, &slug, descriptor).await?
+                        } else {
+                            content.data_file(table, &slug, descriptor).await? == Read::Clean
+                        };
+                        if skip { continue; }
+                        let header = self.storage.units.header_of(&original).await?;
+                        let reached_pages: BTreeSet<u32> = match reached.iter().find(|object| object.kind == PageKind::Data).map(|object| &object.reach) {
+                            Some(Reach::Pages(pages)) => pages.clone(),
+                            Some(Reach::Whole) => (0..header.page_count()).collect(),
+                            Some(Reach::Untouched) | None => BTreeSet::new(),
+                        };
+                        let overlay = PageView::parse(&view)?.map(|view| view.pages().clone()).unwrap_or_default();
+                        let lost: BTreeSet<u32> = self.storage.units.keys().lost_pages(&original, seal, pages).await?.into_iter()
+                            .filter(|page| reached_pages.contains(page) && !overlay.contains_key(page)).collect();
+                        if !lost.is_empty() {
+                            outcome.lost.insert(original, lost);
+                            continue;
+                        }
+                        let site = FileView {
+                            descriptor, trie: &trie, view: &view, metadata: &metadata, original: &original, seal, header: &header,
+                            overlay: &overlay, reached: &reached_pages, table, seed, follows: &follows,
+                        };
+                        written.push(patcher.patch_file(&site, subjects, sealing.as_ref(), (issuer, erased.position), &mut leaves).await?);
+                    }
+                }
+            }
+            if written.is_empty() {
+                keys.publish().await?;
+                continue;
+            }
+            // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered writer epoch stands in for it.
+            let published = PublishedPatches::publish(&keys, issuer, writer_epoch).await?;
+            for patch in written {
+                for leaf in patch.pages {
+                    let puncture = if outside.contains(&leaf.object) { Puncture::Keep } else { Puncture::Pages(BTreeSet::from([leaf.page])) };
+                    let successor = PageSuccessor { page: leaf.page, successor: published.successor(&leaf.patch, leaf.patch_page), over: leaf.over };
+                    add_edit(&mut edits, leaf.object, leaf.seal, vec![successor], puncture);
+                }
+                let whole = |object: &ObjectKey| if outside.contains(object) { Puncture::Keep } else { Puncture::Whole };
+                let (metadata, metadata_seal, over) = patch.metadata;
+                let puncture = whole(&metadata);
+                let successor = PageSuccessor { page: 0, successor: published.successor(&patch.record, 0), over };
+                add_edit(&mut edits, metadata, metadata_seal, vec![successor], puncture);
+                for (object, seal) in patch.derived {
+                    let puncture = whole(&object);
+                    add_edit(&mut edits, object, seal, Vec::new(), puncture);
+                }
+                outcome.patched += 1;
+            }
+        }
+        for edit in edits.into_values() {
+            outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
+            by_ring.entry(edit.seal.ring()).or_default().push(edit);
+        }
+        let mut swapped = Ok(());
+        for (ring, edits) in by_ring {
+            swapped = self.storage.units.erase(ring, &edits).await;
+            if swapped.is_err() { break; }
+        }
+        // A refused swap wrote nothing, so what it would have named is an orphan for collection to take.
+        uploads.name_all().await?;
+        swapped?;
+        Ok(outcome)
+    }
+
+    /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness
+    /// judged. Each is late where a keeper-witnessed lower bound on now, over a fresh challenge drawn after it landed,
+    /// is past `erase_by − L_KEY`. With no witness this pass's landing is recorded unjudged, never judged on the node's
+    /// clock, and a later pass that gets one judges it.
+    pub(super) async fn judge_punctures(
+        &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
+    ) -> Result<()> {
+        let unjudged = erase_progress::unjudged(self.storage.store.as_ref(), domain, issuer, position).await?;
+        if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
+        let witnessed = match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
+            Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await,
+            None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
+        };
+        match witnessed {
+            Ok(witnessed) => {
+                let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
+                outcome.late = (witnessed.lower > deadline).then_some(witnessed.lower);
+                for landing in &unjudged {
+                    erase_progress::record_judged(marking, domain, issuer, position, landing).await?;
+                }
+            }
+            Err(error) if outcome.punctured > 0 => {
+                let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
+                erase_progress::record_unjudged(marking, domain, issuer, position, &landing).await?;
+                rtdb_maintenance::gc::erasure_incidents::record_puncture_unjudged();
+                tracing::error!(metric = rtdb_maintenance::gc::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
+                    code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
+            }
+            Err(_) => {}
+        }
+        Ok(())
+    }
+
+    /// Punctures each sketch page a current root of the subtree names that may hold an erased value, where no root
+    /// outside the subtree names it.
+    /// Nothing else a root names changes: the root commits to the page by its digest alone, so a replica installing the
+    /// root still reaches its published digest, holding no sketch for the table, and one replaying from it takes each
+    /// later page its writer named from the root that names it.
+    async fn erase_sketch_pages(
+        &self, erased: &Erased<'_>, members: &[&Member], outside: &BTreeSet<ObjectKey>,
+        edits: &mut BTreeMap<KeyringId, Vec<ObjectErasure>>, outcome: &mut EraseOutcome,
+    ) -> Result<()> {
+        let plan = ErasePlan::over(&self.storage);
+        let mut pages = BTreeSet::new();
+        for member in members {
+            for catalog in plan.retained_catalogs(member).await? {
+                pages.extend(erased.sketch_pages(&catalog).await?);
+            }
+        }
+        for object in pages {
+            if outside.contains(&object) || !rtdb_storage::sealing::unit_store::is_unit(&object) { continue; }
+            match self.storage.store.get(&object).await {
+                Ok(_) => {}
+                Err(rtdb_storage::Error::KeyPunctured { .. }) => continue,
+                Err(error) => return Err(error.into()),
+            }
+            let seal = self.storage.units.seal_of(&object).await?;
+            edits.entry(seal.ring()).or_default().push(ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Whole });
+            outcome.punctured += 1;
+            outcome.sketch_pages += 1;
+        }
+        Ok(())
+    }
+}
+
+/// The successors page `page` of `object` holds now, read past every lease: what the swap that records a successor
+/// on it requires it still to hold. Refuses [`SUCCESSOR_MOVED`] where one is scoped to `follows`, since the view
+/// that chose this leaf would have followed it.
+pub(super) async fn successors_over(units: &UnitStore, object: &ObjectKey, seal: UnitSeal, page: u32, follows: &[[u8; 16]]) -> Result<BTreeSet<Successor>> {
+    let over: BTreeSet<Successor> = units.keys().fresh_successors(object, seal, page).await?.into_iter().collect();
+    if over.iter().any(|successor| follows.contains(&successor.scope)) {
+        return Err(Anomaly::new(AnomalyCategory::Conflict, SUCCESSOR_MOVED,
+            format!("Page {page} of {object} gained a successor its reader follows since the erase read it")));
+    }
+    Ok(over)
+}
+
+/// Adds to `edits` the successors and puncture of `object`, the leaves of one object punctured once in one edit.
+fn add_edit(edits: &mut BTreeMap<ObjectKey, ObjectErasure>, object: ObjectKey, seal: UnitSeal, successors: Vec<PageSuccessor>, puncture: Puncture) {
+    if successors.is_empty() && puncture == Puncture::Keep { return }
+    let edit = edits.entry(object.clone()).or_insert_with(|| ObjectErasure { object, seal, successors: Vec::new(), puncture: Puncture::Keep });
+    edit.successors.extend(successors);
+    edit.puncture = match (std::mem::replace(&mut edit.puncture, Puncture::Keep), puncture) {
+        (Puncture::Whole, _) | (_, Puncture::Whole) => Puncture::Whole,
+        (Puncture::Pages(mut left), Puncture::Pages(right)) => {
+            left.extend(right);
+            Puncture::Pages(left)
+        }
+        (Puncture::Keep, other) | (other, Puncture::Keep) => other,
+    };
+}
+
+/// A name for one landing of an erase's punctures, unique among its landings.
+fn rand_landing() -> Result<[u8; 16]> {
+    let mut landing = [0; 16];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut landing)
+        .map_err(|_| Anomaly::fault("rtdb.multi/erase-job", "Could not draw a landing name"))?;
+    Ok(landing)
+}

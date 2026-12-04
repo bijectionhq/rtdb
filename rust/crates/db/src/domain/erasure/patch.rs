@@ -10,13 +10,13 @@ use rtdb_format::{
 use rtdb_index::{CatalogTrie, footprint::ErasedSubjects};
 use rtdb_storage::{
     ObjectKey, ObjectStore, UnitName, reclaim::names::legacy_database_id,
-    sealing::{keyrings::{SUCCESSOR_MOVED, Successor}, unit::UnitHeader, view::PatchPage},
+    sealing::{keyrings::Successor, unit::UnitHeader, view::PatchPage},
 };
-use rtdb_types::{Anomaly, AnomalyCategory, Result, StatsSeed, TableRef, Timestamp, Value, kernel::{ObjectName, UnitSeal}};
+use rtdb_types::{Result, StatsSeed, TableRef, Timestamp, Value, kernel::{ObjectName, UnitSeal}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ErasureIncident, corrupt, sealed_object, unsealed};
+use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
 use crate::domain::{DomainStorage, erase_ledger};
 
 /// A metadata patch as stored: the descriptor body of a file holding only the metadata object and run index that
@@ -205,7 +205,7 @@ impl<'a> Patcher<'a> {
             let hides = |iid: rtdb_types::Iid, system_from: Timestamp| system_from <= t_e && iids.contains(&iid);
             let Some(block) = patch_block(&decoder, block, bytes, hides, blooming.contains(&block), site.seed)? else { continue };
             let seal = if leaf.0 == *site.original { site.seal } else { self.storage.units.seal_of(&leaf.0).await? };
-            let over = self.successors_over(&leaf.0, seal, leaf.1, site.follows).await?;
+            let over = successors_over(&self.storage.units, &leaf.0, seal, leaf.1, site.follows).await?;
             blocks.insert(block.block, (block.leaf.clone(), block.digest));
             leaves.insert(leaf.clone(), (block.leaf.clone(), block.digest));
             patched.push((leaf, seal, over, block));
@@ -241,20 +241,8 @@ impl<'a> Patcher<'a> {
         let derived = derived_objects(site.descriptor)?.into_iter().filter(|(object, _)| object != site.metadata).collect();
         let metadata_seal = sealed_object(site.descriptor.metadata.as_ref())?.map(|(_, seal, _)| seal)
             .ok_or_else(|| corrupt("a patched file has no sealed metadata object"))?;
-        let over = self.successors_over(site.metadata, metadata_seal, 0, site.follows).await?;
+        let over = successors_over(&self.storage.units, site.metadata, metadata_seal, 0, site.follows).await?;
         Ok(WrittenPatch { pages, metadata: (site.metadata.clone(), metadata_seal, over), record: record_key, derived })
-    }
-
-    /// The successors page `page` of `object` holds now, read past every lease: what the swap that records a successor
-    /// on it requires it still to hold. Refuses [`SUCCESSOR_MOVED`] where one is scoped to `follows`, since the view
-    /// that chose this leaf would have followed it.
-    async fn successors_over(&self, object: &ObjectKey, seal: UnitSeal, page: u32, follows: &[[u8; 16]]) -> Result<BTreeSet<Successor>> {
-        let over: BTreeSet<Successor> = self.storage.units.keys().fresh_successors(object, seal, page).await?.into_iter().collect();
-        if over.iter().any(|successor| follows.contains(&successor.scope)) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, SUCCESSOR_MOVED,
-                format!("Page {page} of {object} gained a successor its reader follows since the erase read it")));
-        }
-        Ok(over)
     }
 }
 

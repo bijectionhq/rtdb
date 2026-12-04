@@ -11,7 +11,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Times
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key};
+use super::{DISPOSAL_AWAITS_RESOLUTION, ErasureIncident, LineageSuccessors, corrupt, data_key, within_margin};
 use crate::{
     domain::{self, DomainStorage, erase_ledger, erase_predicate::{PredicateErase, Resolver, key_id}, erase_progress},
     multi::roots::{ColdRoot, newest_cold},
@@ -267,7 +267,7 @@ impl<'a> ErasePlan<'a> {
                     continue;
                 }
                 if let Err(error) = self.resolve_ended(issuer, position, &entry, request, database).await {
-                    if self.within_margin(entry.erase_by).await {
+                    if within_margin(self.storage, entry.erase_by).await {
                         ErasureIncident::DisposalUnresolved { database, issuer, position, erase_by: entry.erase_by }.raise();
                     }
                     return Err(Anomaly::new(AnomalyCategory::Busy, DISPOSAL_AWAITS_RESOLUTION, format!(
