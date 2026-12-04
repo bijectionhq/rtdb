@@ -15,6 +15,7 @@ import RTDB.System.Discharge.Trace
 import RTDB.System.Sim
 import RTDB.Writer.Safety
 import RTDB.Writer.AppendWitness
+import RTDB.Writer.SessionClaim
 import RTDB.Writer.Suspension
 import RTDB.Writer.Policy
 import RTDB.Writer.Controls

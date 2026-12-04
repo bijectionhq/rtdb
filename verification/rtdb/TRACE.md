@@ -48,7 +48,7 @@
 | P29 kept seals and full-hour expiry | `writer/src/multi/adapter_submit.rs`, `writer/src/domain/receipt_seals.rs`, `erasure/src/passes/{adapter_erase,erase_progress,collection}.rs`, `cell/src/lifecycle.rs`, and `adapter/src/flight.rs` | `RTDB.Serve.SealEvidence` kept-reply and expiry laws and `shells/seal-evidence.json` |
 | P29 competing terminal recovery | `writer/src/terminal.rs` `settle_other` and `keep_seal`, `cell/src/lifecycle/terminal.rs`, `directory/src/registers/terminal.rs` | `RTDB.Serve.SealEvidence` recovery laws and `shells/seal-evidence.json` |
 | P30 recorded drop deadline and disposal judgement, including an unreadable register | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `erasure/src/passes/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
-| P31 funded clocks, exact range progression, and placed session claims | `tx/src/{system_time,decision_clock,transact/decide,transact/funding,transact/funding/appointment}.rs`, `node/src/sql_write.rs`, `query/src/{owned_range,owned_range_order}.rs`, and `temporal/src/event_step.rs` | `system_time`, `temporal_admission`, `shells/funded-clock-range.json`, and the placed-writer replay mutation |
+| P31 funded clocks and placed session claims | `tx/src/{system_time,decision_clock,transact/decide,transact/funding,transact/funding/appointment}.rs`, `node/src/sql_write.rs` and `temporal/src/event_step.rs` | `system_time`, `temporal_admission`, `RTDB.Writer.SessionClaim`, `shells/funded-clock-range.json` and the placed-writer replay mutation |
 | P32 durable retirement ordering and finished disposal | `writer/src/domain.rs`, `erasure/src/passes/{collector,collection,erasure/plan}.rs` and `cell/src/{lifecycle/create,decide}.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
 | P32 child unlink, released predecessor retry and timer | `writer/src/domain.rs`, `erasure/src/passes/collection.rs` and `multi/src/agent.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
 | P33 Store apply input and effect selection | `tx/src/transact/{store_apply,store_resolve}.rs` `StoreApplyInput` and `decide_store_apply` | `store_append_application` provider and refusal laws |
@@ -232,7 +232,7 @@ A failed deadline read pages for any unfinished result and leaves that result in
 P31 retires `direct_archive_plan`, `owned_change_group`, `owned_flight_decision`, `prepared_landing_basis` and `retained_control_position` with their callers.
 Their last registrations and the held-path and held-row shell excerpts are available at `6b28d62a2d^`.
 The funded transaction binds its business time to the admitted clock slot and its terminal receipt to the original seat.
-When a durable range's frontier moves, both validators require strict ordered progress in the recorded prefix and the exact accumulated event frontier.
+Placed SQL writes validate their sealed original read footprint, checking point erases, half-open ranges, whole tables for compound keys and valid-time crossings.
 
 P21 projects the selected page, its terminal successor, the same-length overlay and the keyring compare-and-swap into the page model.
 The audit binding distinguishes outside reach from subtree views, and follows both metadata replacements and the artefacts each patch dropped.

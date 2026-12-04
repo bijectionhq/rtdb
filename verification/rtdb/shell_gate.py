@@ -311,13 +311,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 
-    def test_durable_range_validation_cannot_ignore_group_order(self):
-        for kind, count in (("fixed paths", "events"), ("entity regions", "count")):
-            order = f"if {count} == 0 || !ordered_group(previous, entry.publication, head_publication)"
-            self.check_rejected_replacements(
-                "funded-clock-range", f"{kind} check ordered groups and exact event progression",
-                order, (f"if {count} == 0",),
-            )
+    def test_placed_claim_checks_point_erasure_valid_boundaries_and_compound_ranges(self):
+        for law, original, replacement in (
+            ("a claimed point checks its erase and current generation before accepting",
+             "rows.reads().erased_after(table, *iid, cut.system_time)?", "false"),
+            ("a placed claim rejects a recorded change or a crossed valid time boundary",
+             "cut.system_time < at && at <= now", "cut.system_time < at && at < now"),
+            ("a placed claim rejects a recorded change or a crossed valid time boundary",
+             " || crossed(version.valid.upper())", ""),
+            ("a compound index claim checks the whole table",
+             "(!column.is_compound()).then(|| (column.column.clone(), lower.clone(), upper.clone()))",
+             "Some((column.column.clone(), lower.clone(), upper.clone()))"),
+        ):
+            self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 
     def test_erasure_rejects_stale_or_misdirected_page_edits(self):
         leaf = "Some(patch) => (patch.patch.clone(), patch.page),"
