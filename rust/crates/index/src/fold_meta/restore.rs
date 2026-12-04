@@ -346,12 +346,12 @@ mod tests {
             .advance(cut(9, 900))?;
         let restored = meta.restored(restore(300))?;
         for time in [500, 900, 901, 10_000] {
-            assert!(matches!(restored.custody_group_at(revoked, Timestamp(time)), Some(CustodyGroupAt::Revoked(_))),
+            assert!(matches!(restored.custody().group_at(revoked, Timestamp(time)), Some(CustodyGroupAt::Revoked(_))),
                 "the group revoked after the restore's time reads revoked at {time}");
         }
-        assert_eq!(restored.latest_custody_revocation(), meta.latest_custody_revocation());
+        assert_eq!(restored.custody().latest_revocation(), meta.custody().latest_revocation());
         for time in [300, 500, 10_000] {
-            assert_eq!(restored.custody_group_at(created_late, Timestamp(time)), None);
+            assert_eq!(restored.custody().group_at(created_late, Timestamp(time)), None);
         }
         Ok(())
     }

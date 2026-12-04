@@ -184,7 +184,7 @@ impl std::fmt::Debug for MaskMemo {
 impl MaskMemo {
     /// `erased`, with every version a revoked custody group of `meta` placed; `meta` is the version this memo is on.
     fn masks(&self, erased: &Arc<LineageErasures>, meta: &FoldMeta, catalog: &Arc<TableCatalog>) -> Arc<LineageErasures> {
-        if meta.custody_revocations().next().is_none() { return Arc::clone(erased); }
+        if meta.custody().revocations().next().is_none() { return Arc::clone(erased); }
         let mut built = self.0.lock();
         if let Some(built) = built.as_ref().filter(|built| Arc::ptr_eq(&built.erased, erased) && Arc::ptr_eq(&built.catalog, catalog)) {
             return Arc::clone(&built.masks);
@@ -202,11 +202,11 @@ impl MaskMemo {
 /// A revocation applies at every cut, so every placement the fold holds is masked, whatever the read's cut: one above
 /// the cut is beyond the read's system time already.
 fn revoked_masks(erased: &LineageErasures, meta: &FoldMeta, catalog: &TableCatalog) -> LineageErasures {
-    let revoked = meta.custody_revocations().map(|(group, _)| group).collect::<BTreeSet<_>>();
+    let revoked = meta.custody().revocations().map(|(group, _)| group).collect::<BTreeSet<_>>();
     let mut masks = erased.clone();
     for group in &revoked { masks.mask_revoked_group(*group); }
     let mut tables = None;
-    for entry in meta.custody_placements(meta.head().basis).filter(|entry| revoked.contains(&entry.group)) {
+    for entry in meta.custody().placements(meta.head().basis).filter(|entry| revoked.contains(&entry.group)) {
         let Some(occurrence) = entry.occurrence else { continue };
         let tables = tables.get_or_insert_with(|| catalog.tables_by_oid());
         let Some(table) = tables.get(&occurrence.target.table) else { continue };

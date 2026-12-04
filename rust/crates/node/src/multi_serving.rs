@@ -342,7 +342,7 @@ impl MultiFollower {
 }
 
 fn require_plain_follower(meta: &FoldMeta) -> Result<()> {
-    if meta.has_custody_groups() || meta.definitions().has_visibility_history() {
+    if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
         return Err(Anomaly::unsupported("rtdb/follower-plain", "The follower requires a plain Multi database"));
     }
     Ok(())
@@ -672,7 +672,7 @@ impl MultiServing {
             }
             if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
                 let head = self.current_head().await?;
-                let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
+                let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
                 crate::serving::custody::prepare(&mut request, &vault).await?;
             }
             self.writes.transact(request).await
@@ -1095,8 +1095,8 @@ impl Workload for MultiServing {
                 let head = self.current_head().await?;
                 let meta = &head.meta;
                 if meta.definitions().has_visibility_history() || cut.database_id() != self.database_id
-                    || meta.has_custody_groups() && (request.tables.is_empty()
-                        || request.tables.iter().any(|table| meta.has_custody_relation(table, &head.snapshot.addresses())))
+                    || meta.custody().has_groups() && (request.tables.is_empty()
+                        || request.tables.iter().any(|table| meta.custody().has_relation(table, &head.snapshot.addresses())))
                 {
                     return Err(workload::denied());
                 }
@@ -1341,7 +1341,7 @@ impl Custody for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                let vault = self.tokens.custody_vault().with_origins(head.meta.custody_origins());
+                let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
                 for &group in groups { vault.check_readable(group).await?; }
                 crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::Clock::now(&crate::SystemClock), cancellation).await
             }).await.ok_or_else(interrupted)?
@@ -3004,7 +3004,7 @@ mod tests {
         let writer = MultiServing::new(database, Arc::clone(&cell.memory));
 
         for reply in both_heads(&writer, At::Exactly(written.basis)).await {
-            assert!(!reply.meta.custody_group_live(group).unwrap());
+            assert!(!reply.meta.custody().group_live(group).unwrap());
             let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
             assert!(view.custody_scan.is_some());
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);

@@ -173,7 +173,7 @@ impl ResponseRelease<'_> {
                 "Drain requires the exact ordered revocation inventory",
             ));
         }
-        Ok(head.meta.custody_releases_drained(group))
+        Ok(head.meta.custody().releases_drained(group))
     }
 
     pub async fn check_all(
@@ -374,7 +374,7 @@ pub(crate) async fn check_release_cut(
         return Err(release_unavailable());
     }
     for &group in groups {
-        if !head.meta.custody_group_live(group)? {
+        if !head.meta.custody().group_live(group)? {
             return Err(rtdb_crypt::erased_under_view());
         }
     }
@@ -382,7 +382,7 @@ pub(crate) async fn check_release_cut(
 }
 
 fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration) -> Result<()> {
-    if meta.custody_group_live(registration.group)? {
+    if meta.custody().group_live(registration.group)? {
         Ok(())
     } else {
         Err(rtdb_crypt::erased_under_view())
@@ -672,7 +672,7 @@ mod tests {
         let head = driver.current_custody(&cancellation).await.unwrap();
         let occurrence = head
             .meta
-            .custody_placements(head.cut().basis)
+            .custody().placements(head.cut().basis)
             .next()
             .unwrap()
             .occurrence
@@ -786,7 +786,7 @@ mod tests {
                 .await
                 .unwrap()
                 .meta
-                .custody_releases_drained(GROUP)
+                .custody().releases_drained(GROUP)
         );
 
         *carrier.observation.lock().await = Some(OriginalCarrierReceipt {
@@ -818,7 +818,7 @@ mod tests {
                 .await
                 .unwrap()
                 .meta
-                .custody_releases_drained(GROUP)
+                .custody().releases_drained(GROUP)
         );
         assert!(
             release

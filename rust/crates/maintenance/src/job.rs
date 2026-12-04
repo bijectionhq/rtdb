@@ -223,7 +223,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
     let horizon = horizon.filter(|_| catalog.image_complete(base));
     let meta = catalog.fold_meta()?;
     let (revoked, revocations): (BTreeSet<[u8; 16]>, BTreeSet<Pos>) =
-        meta.as_ref().map(|meta| meta.revoked_custody_positions().unzip()).unwrap_or_default();
+        meta.as_ref().map(|meta| meta.custody().revoked_positions().unzip()).unwrap_or_default();
     let mut jobs = Vec::new();
     let mut indexed = BTreeSet::new();
     for table in catalog.tables() {

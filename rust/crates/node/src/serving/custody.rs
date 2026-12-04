@@ -116,8 +116,8 @@ impl CustodyScan {
     /// `None` where `head`'s fold has never held a custody group, so that no row of the read can be sealed.
     pub(crate) fn at(head: &HeadState, vault: CustodyVault) -> Option<Self> {
         let meta = &head.meta;
-        meta.has_custody_groups().then(|| Self {
-            meta: Arc::clone(meta), snapshot: head.snapshot.clone(), vault: vault.with_origins(meta.custody_origins()),
+        meta.custody().has_groups().then(|| Self {
+            meta: Arc::clone(meta), snapshot: head.snapshot.clone(), vault: vault.with_origins(meta.custody().origins()),
             bytes: CUSTODY_OPEN_BYTES,
         })
     }
@@ -157,14 +157,14 @@ impl CustodyScan {
     fn admission(&self) -> Result<Admission> { super::reads::admission(self.bytes) }
 
     /// The sealed cells, or `None` where the group is revoked in the read's fold state, or its key is missing and
-    /// [`FoldMeta::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.
+    /// [`rtdb_index::fold_meta::Custody::explain_missing_key`] explains why, or an ancestor's revocation read once afresh does.
     async fn open(&self, sealed: Sealed, admission: &Mutex<Admission>) -> Result<Option<StructFields<Value>>> {
-        if !self.meta.custody_group_live(sealed.group)? { return Ok(None); }
+        if !self.meta.custody().group_live(sealed.group)? { return Ok(None); }
         let clear = match self.vault.open(sealed.group, sealed.binding, &sealed.envelope).await {
             Ok(clear) => clear,
             // The scan has already dropped every version an erase at its cut covers, so the version here is not erased.
             Err(error) if error.code == rtdb_crypt::erased_under_view().code => {
-                if let Err(unexplained) = self.meta.explain_missing_key(false, Some(sealed.group)) {
+                if let Err(unexplained) = self.meta.custody().explain_missing_key(false, Some(sealed.group)) {
                     let remasked = self.snapshot.remasked().await?;
                     if !remasked.is_some_and(|remasked| remasked.revoked_groups().contains(&sealed.group)) { return Err(unexplained); }
                 }
@@ -233,9 +233,9 @@ fn malformed() -> Anomaly {
 }
 
 pub(crate) async fn check_delivery(meta: &FoldMeta, vault: &CustodyVault, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
-    let vault = vault.clone().with_origins(meta.custody_origins());
+    let vault = vault.clone().with_origins(meta.custody().origins());
     for &group in groups {
-        if !meta.custody_group_live(group)? {
+        if !meta.custody().group_live(group)? {
             return Err(rtdb_crypt::erased_under_view());
         }
         vault.check_readable(group).await?;

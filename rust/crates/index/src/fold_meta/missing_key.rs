@@ -2,7 +2,7 @@
 
 use rtdb_types::{Anomaly, Result};
 
-use super::{CustodyGroupId, FoldMeta};
+use super::{Custody, CustodyGroupId};
 
 /// What explains a unit whose key is missing, so that the unit reads as absent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,14 +15,14 @@ pub enum Absence {
 
 pub const UNIT_UNREADABLE: &str = "rtdb/unit-unreadable";
 
-impl FoldMeta {
+impl Custody {
     /// Why a unit whose key is missing reads as absent at this fold state, refusing [`UNIT_UNREADABLE`] where nothing
     /// explains it.
     /// `erased` is whether the erase ledger covers the unit's entity at the read's cut, and `group` is the custody group
     /// sealing the unit, if any.
     pub fn explain_missing_key(&self, erased: bool, group: Option<CustodyGroupId>) -> Result<Absence> {
         if erased { return Ok(Absence::Erased); }
-        if group.is_some_and(|group| self.custody_revocation(group).is_some()) { return Ok(Absence::Revoked); }
+        if group.is_some_and(|group| self.revocation(group).is_some()) { return Ok(Absence::Revoked); }
         Err(unit_unreadable())
     }
 }
@@ -36,7 +36,7 @@ mod tests {
     use rtdb_types::AnomalyCategory;
 
     use super::*;
-    use crate::fold_meta::FoldMetaEffect;
+    use crate::fold_meta::{FoldMeta, FoldMetaEffect};
 
     const INC: [u8; 16] = [7; 16];
     const GROUP: [u8; 16] = [8; 16];
@@ -47,20 +47,20 @@ mod tests {
 
     #[test]
     fn a_missing_key_reads_as_absent_where_an_erase_covers_the_entity() {
-        assert_eq!(with_group().explain_missing_key(true, Some(GROUP)).unwrap(), Absence::Erased);
-        assert_eq!(FoldMeta::new(INC).explain_missing_key(true, None).unwrap(), Absence::Erased);
+        assert_eq!(with_group().custody().explain_missing_key(true, Some(GROUP)).unwrap(), Absence::Erased);
+        assert_eq!(FoldMeta::new(INC).custody().explain_missing_key(true, None).unwrap(), Absence::Erased);
     }
 
     #[test]
     fn a_missing_key_reads_as_absent_where_its_custody_group_is_revoked() {
         let meta = with_group().apply(FoldMetaEffect::RevokeCustodyGroup { group: GROUP }).unwrap();
-        assert_eq!(meta.explain_missing_key(false, Some(GROUP)).unwrap(), Absence::Revoked);
+        assert_eq!(meta.custody().explain_missing_key(false, Some(GROUP)).unwrap(), Absence::Revoked);
     }
 
     #[test]
     fn an_unexplained_missing_key_refuses_unit_unreadable() {
         for (meta, group) in [(with_group(), Some(GROUP)), (with_group(), Some([9; 16])), (FoldMeta::new(INC), None)] {
-            let refusal = meta.explain_missing_key(false, group).unwrap_err();
+            let refusal = meta.custody().explain_missing_key(false, group).unwrap_err();
             assert_eq!((refusal.category, refusal.code.as_str()), (AnomalyCategory::Fault, UNIT_UNREADABLE));
         }
     }

@@ -39,7 +39,7 @@ impl DefaultServing {
     }
 
     async fn custody_scan(&self, head: &HeadState) -> Result<Option<CustodyScan>> {
-        if !head.meta.has_custody_groups() { return Ok(None); }
+        if !head.meta.custody().has_groups() { return Ok(None); }
         Ok(CustodyScan::at(head, self.tokens.authority().await?.custody_vault()))
     }
 
@@ -347,7 +347,7 @@ impl RankedIvf for DefaultServing {
         }
         let selected = self.handle.view(source.at, cancellation).await?;
         let meta = &selected.head.meta;
-        if meta.has_custody_groups() || meta.definitions().has_visibility_history() {
+        if meta.custody().has_groups() || meta.definitions().has_visibility_history() {
             return Err(ranked_ivf::unsupported());
         }
         let cut = cut::resolve(&selected.head, &self.storage, source.at).await?;

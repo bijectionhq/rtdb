@@ -2827,7 +2827,7 @@ async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>)
 }
 
 fn custody_vault(writer: &MultiDatabase) -> rtdb_crypt::CustodyVault {
-    writer.token_authority().custody_vault().with_origins(writer.head().meta.custody_origins())
+    writer.token_authority().custody_vault().with_origins(writer.head().meta.custody().origins())
 }
 
 #[tokio::test]
@@ -2847,12 +2847,12 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
     child.flush().await.unwrap().expect("live rows are due");
     let inventory_sha256 = child.head().meta.custody_inventory(group).unwrap().sha256;
     child.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
-    assert!(!child.head().meta.custody_group_live(group).unwrap(), "the child's reads refuse the group's rows at once");
+    assert!(!child.head().meta.custody().group_live(group).unwrap(), "the child's reads refuse the group's rows at once");
 
     child.retained_root(None).await.unwrap();
     assert!(child.reclaim_keys().await.unwrap().custody_groups.is_empty(), "the child does not own the key");
     assert_eq!(&custody_vault(&parent).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
-    assert!(parent.head().meta.custody_group_live(group).unwrap());
+    assert!(parent.head().meta.custody().group_live(group).unwrap());
 
     let revoked = |writer: &MultiDatabase| {
         let catalog = Arc::clone(&writer.state().transactions.head().catalog);
@@ -2913,7 +2913,7 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
     assert!(child.revocation_owed(), "the child owes the revocation of the group its fold holds live");
 
     child.reclaim_keys().await.unwrap();
-    assert!(!child.head().meta.custody_group_live(group).unwrap(), "the child revoked the group in its own fold");
+    assert!(!child.head().meta.custody().group_live(group).unwrap(), "the child revoked the group in its own fold");
     assert!(!child.revocation_owed());
     child.retained_root(None).await.unwrap();
     let worker = crate::domain::DomainJobs(&cell.storage);
@@ -2954,7 +2954,7 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
     assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some(),
         "the woken child reports the revocation it owes from its ancestor's records");
     child.reclaim_keys().await.unwrap();
-    assert!(!child.head().meta.custody_group_live(group).unwrap());
+    assert!(!child.head().meta.custody().group_live(group).unwrap());
     assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
     child.retained_root(None).await.unwrap();
     let worker = crate::domain::DomainJobs(&cell.storage);

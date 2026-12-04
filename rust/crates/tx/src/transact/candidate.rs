@@ -197,7 +197,7 @@ impl<'a> Candidate<'a> {
                     if *group == [0; 16] {
                         return Err(Anomaly::incorrect("rtdb/invalid-custody-group", "A custody group needs a nonzero identity"));
                     }
-                    match self.meta.custody_group_live(*group) {
+                    match self.meta.custody().group_live(*group) {
                         Ok(true) => (),
                         Ok(false) => return Err(erased_custody_group()),
                         Err(error) if error.category == AnomalyCategory::NotFound => {
@@ -208,7 +208,7 @@ impl<'a> Candidate<'a> {
                 }
                 Op::RevokeCustodyGroup { group, inventory_sha256 } => {
                     self.require_unrestricted()?;
-                    let live = self.meta.custody_group_live(*group)?;
+                    let live = self.meta.custody().group_live(*group)?;
                     let inventory = self.meta.custody_inventory(*group).expect("known group has an inventory");
                     if inventory.sha256 != *inventory_sha256 {
                         return Err(conflict("rtdb/custody-inventory-changed", "The custody inventory changed after erasure was planned"));
@@ -219,7 +219,7 @@ impl<'a> Candidate<'a> {
                     self.require_unrestricted()?;
                     self.provision(&reservation.target.table)?;
                     let addressed = reservation.clone().address(&self.addresses())?;
-                    if self.meta.check_custody_reservation(*group, &addressed)? {
+                    if self.meta.custody().check_reservation(*group, &addressed)? {
                         self.write_definition(&reservation.target.table)?;
                         self.push_meta(FoldMetaEffect::ReserveCustodyPlacement { group: *group, reservation: reservation.clone() })?;
                     }
@@ -293,7 +293,7 @@ impl<'a> Candidate<'a> {
         let cut = self.terms();
         if let Some(group) = row.custody_group {
             self.require_unrestricted()?;
-            if !self.meta.custody_group_live(group)? {
+            if !self.meta.custody().group_live(group)? {
                 return Err(erased_custody_group());
             }
         }

@@ -77,7 +77,7 @@ impl Revocation {
     /// The revocation of `group` at `at`, where `meta` records it there; none where it records an earlier one, which
     /// tainted the files then.
     pub fn of(meta: &FoldMeta, group: CustodyGroupId, at: Pos) -> Result<Option<CatalogEvent>> {
-        match meta.revoked_custody_positions().find(|(revoked, _)| *revoked == group) {
+        match meta.custody().revoked_positions().find(|(revoked, _)| *revoked == group) {
             Some((_, revoked)) if revoked == at => Ok(Some(CatalogEvent::Revoke(Revocation { at, group }))),
             Some((_, revoked)) if revoked < at => Ok(None),
             _ => Err(Anomaly::fault("rtdb.index/revocation-taint", "The fold records no revocation of the custody group here")),

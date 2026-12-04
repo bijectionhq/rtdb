@@ -97,7 +97,7 @@ impl MultiDatabase {
         let Some(committed) = self.committed.as_ref() else { return Vec::new() };
         let meta = &committed.transactions.head().meta;
         self.ledger_reads.current().revoked_groups().iter().copied()
-            .filter(|group| meta.custody_group_live(*group).unwrap_or(false))
+            .filter(|group| meta.custody().group_live(*group).unwrap_or(false))
             .collect()
     }
 
@@ -108,10 +108,10 @@ impl MultiDatabase {
     /// descendants at least once, from the pass that settles it.
     async fn record_revocations(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<()> {
         let settled = self.custody.settled();
-        if meta.latest_custody_revocation() == settled { return Ok(()); }
+        if meta.custody().latest_revocation() == settled { return Ok(()); }
         let own = meta.head().basis.database_id();
         let mut by_position = std::collections::BTreeMap::<u64, Vec<[u8; 16]>>::new();
-        for (group, basis) in meta.custody_revocations().filter(|(_, basis)| basis.database_id() == own) {
+        for (group, basis) in meta.custody().revocations().filter(|(_, basis)| basis.database_id() == own) {
             by_position.entry(basis.position()).or_default().push(group);
         }
         if by_position.is_empty() { return Ok(()); }
@@ -142,7 +142,7 @@ impl MultiDatabase {
     async fn destroy_revoked_custody_keys(&mut self) -> Result<ReclaimedKeys> {
         self.authority()?;
         let meta = Arc::clone(&self.state().transactions.head().meta);
-        let vault = self.custody.tokens().custody_vault().with_origins(meta.custody_origins());
+        let vault = self.custody.tokens().custody_vault().with_origins(meta.custody().origins());
         let mut owed = Vec::new();
         for (group, revoked) in own_revocations(&meta) {
             if !vault.destroyed(group).await? { owed.push((group, revoked)); }
@@ -151,7 +151,7 @@ impl MultiDatabase {
         self.record_revocations(&meta).await?;
         let own = self.options.database;
         let custody_groups = self.options.domain_storage.discharge_custody_destroys(own).await?;
-        self.settle_custody(meta.latest_custody_revocation());
+        self.settle_custody(meta.custody().latest_revocation());
         Ok(ReclaimedKeys { custody_groups })
     }
 
@@ -161,7 +161,7 @@ impl MultiDatabase {
     /// database end first.
     pub(super) async fn owe_committed_revocations(&self) -> Result<()> {
         let meta = Arc::clone(&self.state().transactions.head().meta);
-        let latest = meta.latest_custody_revocation();
+        let latest = meta.custody().latest_revocation();
         let groups: Vec<_> = own_revocations(&meta).filter(|(_, basis)| Some(*basis) == latest).collect();
         self.owe_custody_destroys(&meta, &groups).await?;
         self.record_revocations(&meta).await?;
@@ -188,7 +188,7 @@ impl MultiDatabase {
     /// A database with no recovered prefix (not yet opened, or withdrawn) owes nothing it could act on yet.
     pub fn revocation_owed(&self) -> bool {
         let Some(committed) = self.committed.as_ref() else { return false };
-        let latest = committed.transactions.head().meta.latest_custody_revocation();
+        let latest = committed.transactions.head().meta.custody().latest_revocation();
         latest.is_some() && self.custody.settled() != latest
             || self.inherited_revocation_owed()
     }
@@ -199,13 +199,13 @@ impl MultiDatabase {
         if self.inherited_revocation_owed() { return true; }
         if !self.revocation_owed() { return false; }
         let meta = Arc::clone(&self.state().transactions.head().meta);
-        let vault = self.custody.tokens().custody_vault().with_origins(meta.custody_origins());
-        for (group, _) in meta.custody_revocations() {
+        let vault = self.custody.tokens().custody_vault().with_origins(meta.custody().origins());
+        for (group, _) in meta.custody().revocations() {
             if vault.owns(group) && !vault.destroyed(group).await.unwrap_or(false) {
                 return true;
             }
         }
-        self.settle_custody(meta.latest_custody_revocation());
+        self.settle_custody(meta.custody().latest_revocation());
         false
     }
 
@@ -274,5 +274,5 @@ impl MultiDatabase {
 /// Each custody group the database whose fold `meta` is created and has revoked, with the revocation's basis.
 fn own_revocations(meta: &rtdb_index::fold_meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
     let own = meta.head().basis.database_id();
-    meta.custody_revocations().filter(move |(group, _)| meta.custody_origin(*group) == Some(own))
+    meta.custody().revocations().filter(move |(group, _)| meta.custody().origin(*group) == Some(own))
 }

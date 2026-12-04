@@ -249,7 +249,7 @@ fn write_custody(buffer: &mut TransactionBuffer, meta: &FoldMeta, group: Custody
         ]), Interval::ALL)?;
     }
     let digest = |bytes: [u8; 32]| Value::Binary(bytes.to_vec());
-    for entry in meta.custody_placements(meta.head().basis).filter(|entry| entry.group == group) {
+    for entry in meta.custody().placements(meta.head().basis).filter(|entry| entry.group == group) {
         let cells = StructFields::from([
             ("_id".into(), Value::Utf8(format!("{:032x}", u128::from_be_bytes(entry.placement_id)))),
             ("group_id".into(), Value::Binary(entry.group.to_vec())),

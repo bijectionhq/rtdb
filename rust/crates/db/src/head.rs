@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(meta.definitions().definition_at(&table(), Timestamp(150)).map(|definition| definition.generation), Some(1),
             "a read before the fork resolves the definition the parent had then");
         assert_eq!(meta.table(&table()).map(|definition| definition.generation), Some(2));
-        assert_eq!(meta.custody_group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
+        assert_eq!(meta.custody().group_at(GROUP, Timestamp(200)), Some(CustodyGroupAt::Live));
         assert_eq!(meta.store().history_floor(), parent.store().history_floor());
         assert_eq!(meta.format_floor(), parent.format_floor());
     }

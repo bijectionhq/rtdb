@@ -119,13 +119,13 @@ impl CustodyResponseAdmission {
     }
 }
 
-impl FoldMeta {
-    pub fn promoted_custody_registrations(
+impl Custody {
+    pub fn promoted_registrations(
         &self, authority: CustodyCarrierAuthority, part: CustodyResponsePart,
         contributors: &BTreeSet<(CustodyGroupId, [u8; 32])>,
     ) -> Result<Vec<CustodyReleaseRegistration>> {
         contributors.iter().map(|&(group, occurrence)| {
-            let record = self.custody.live(group)?;
+            let record = self.live(group)?;
             record.releases.values().find_map(|release| {
                 let registration = release.registration;
                 (release.phase == CustodyReleasePhase::Promoted
@@ -135,6 +135,14 @@ impl FoldMeta {
         }).collect()
     }
 
+    pub fn releases_drained(&self, group: CustodyGroupId) -> bool {
+        self.groups
+            .get(&group)
+            .is_some_and(|group| group.revoked.is_some() && group.live_releases == 0)
+    }
+}
+
+impl FoldMeta {
     pub fn check_custody_response_admission(&self, admission: &CustodyResponseAdmission) -> Result<()> {
         let first = admission.registrations.first().ok_or_else(release_conflict)?;
         if admission.registrations.len() > 512 || admission.frame_sha256 == [0; 32]
@@ -177,12 +185,6 @@ impl FoldMeta {
 
     pub fn check_custody_release(&self, release: CustodyRelease, now: Timestamp) -> Result<bool> {
         self.custody.check_release(release, now, self.head.cut.basis.database_id())
-    }
-
-    pub fn custody_releases_drained(&self, group: CustodyGroupId) -> bool {
-        self.custody.groups
-            .get(&group)
-            .is_some_and(|group| group.revoked.is_some() && group.live_releases == 0)
     }
 }
 

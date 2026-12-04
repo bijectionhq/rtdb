@@ -46,7 +46,7 @@ pub use pins::HeldPin;
 pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreMark, RestoreRecord};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
-use custody::Custody;
+pub use custody::Custody;
 pub use lineage::Lineage;
 pub use attachments::Attachments;
 pub use definitions::Definitions;
@@ -653,6 +653,7 @@ impl FoldMeta {
     pub fn definitions(&self) -> &Definitions { &self.definitions }
     pub fn retention(&self) -> &Retention { &self.retention }
     pub fn store(&self) -> &StoreFence { &self.store }
+    pub fn custody(&self) -> &Custody { &self.custody }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
 
@@ -1071,11 +1072,11 @@ mod tests {
             .advance(timed(2, 300))?
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: early })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: late })?;
-        assert_eq!(meta.custody_group_at(early, Timestamp(200)), Some(CustodyGroupAt::Live));
-        assert_eq!(meta.custody_group_at(early, Timestamp(300)), Some(CustodyGroupAt::Revoked(timed(2, 300).basis)));
-        assert_eq!(meta.custody_group_at(late, Timestamp(200)), None);
-        assert!(meta.has_custody_groups_at_time(Timestamp(200)));
-        assert!(!meta.has_custody_groups_at_time(Timestamp(99)));
+        assert_eq!(meta.custody().group_at(early, Timestamp(200)), Some(CustodyGroupAt::Live));
+        assert_eq!(meta.custody().group_at(early, Timestamp(300)), Some(CustodyGroupAt::Revoked(timed(2, 300).basis)));
+        assert_eq!(meta.custody().group_at(late, Timestamp(200)), None);
+        assert!(meta.custody().has_groups_at_time(Timestamp(200)));
+        assert!(!meta.custody().has_groups_at_time(Timestamp(99)));
         Ok(())
     }
 
@@ -1154,9 +1155,9 @@ mod tests {
                 command: ScopedHoldCommand::Retain(hold_request(publications.clone(), publication.clone())),
                 observed_at: Timestamp(1), floor: Timestamp::MIN,
             }, Timestamp::MIN, &addresses)?;
-        assert!(meta.has_custody_address(&secrets, &secret, &addresses), "the folded target still matches the row it names");
-        assert!(meta.has_custody_relation(&secrets, &addresses));
-        assert!(!meta.has_custody_relation(&publications, &addresses));
+        assert!(meta.custody().has_address(&secrets, &secret, &addresses), "the folded target still matches the row it names");
+        assert!(meta.custody().has_relation(&secrets, &addresses));
+        assert!(!meta.custody().has_relation(&publications, &addresses));
         let mut encoded = Vec::new();
         ciborium::into_writer(&meta, &mut encoded).unwrap();
         let holds = |needle: &str| encoded.windows(needle.len()).any(|window| window == needle.as_bytes());

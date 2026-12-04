@@ -134,7 +134,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
     let erasures = rtdb_index::read::masks(head);
-    let withheld = scope.is_some() && head.meta.has_custody_groups();
+    let withheld = scope.is_some() && head.meta.custody().has_groups();
     let iids = head.snapshot.iids(table);
     for (lo, hi) in ranges {
         let held = set.range(table, lo, hi.as_deref().unwrap_or_default())?;

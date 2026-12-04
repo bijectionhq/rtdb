@@ -191,10 +191,10 @@ mod tests {
         assert_eq!(child.table(&table).map(|definition| definition.generation), Some(2));
         assert_eq!(child.definitions().definition(&table, Basis::new(CHILD, 1)).map(|definition| definition.generation), Some(1));
         assert_eq!(child.definitions().defined_at(&table), Some(Basis::new(CHILD, 2)));
-        assert_eq!(child.custody_group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live));
-        assert_eq!(child.custody_group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Revoked(Basis::new(CHILD, 2))));
-        assert_eq!(child.custody_group_at([6; 16], Timestamp(150)), Some(CustodyGroupAt::Live));
-        assert_eq!(child.custody_revocations().collect::<Vec<_>>(), [([6; 16], Basis::new(CHILD, 2))]);
+        assert_eq!(child.custody().group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live));
+        assert_eq!(child.custody().group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Revoked(Basis::new(CHILD, 2))));
+        assert_eq!(child.custody().group_at([6; 16], Timestamp(150)), Some(CustodyGroupAt::Live));
+        assert_eq!(child.custody().revocations().collect::<Vec<_>>(), [([6; 16], Basis::new(CHILD, 2))]);
         assert_eq!(child.store().history_floor(), parent.store().history_floor());
         assert_eq!(child.store().last_reading(), parent.store().last_reading());
         assert_eq!(child.format_floor(), 3);
@@ -209,7 +209,7 @@ mod tests {
         assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
 
         assert_eq!(child.retention().fork_pins().count(), 0);
-        assert_eq!(child.latest_custody_revocation(), None);
+        assert_eq!(child.custody().latest_revocation(), None);
         assert!(!child.store().has_writer_fence());
         assert_eq!(child.attachments().attached_databases().count(), 0);
         assert_eq!(child.definitions().changed_catalog(), None);
@@ -223,10 +223,10 @@ mod tests {
             .advance(Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) })?
             .apply(FoldMetaEffect::CreateCustodyGroup { group: [7; 16] })?
             .apply(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })?;
-        assert_eq!(child.custody_origin([5; 16]), Some(PARENT));
-        assert_eq!(child.custody_origin([7; 16]), Some(CHILD));
+        assert_eq!(child.custody().origin([5; 16]), Some(PARENT));
+        assert_eq!(child.custody().origin([7; 16]), Some(CHILD));
         assert_eq!(child.revoked_inherited_custody().collect::<Vec<_>>(), [[5; 16], [6; 16]]);
-        assert_eq!(parent.custody_group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "the parent's fold is its own");
+        assert_eq!(parent.custody().group_at([5; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "the parent's fold is its own");
         Ok(())
     }
 
@@ -257,7 +257,7 @@ mod tests {
 
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) }, "the child continues from the root");
         assert_eq!(child.table(&table).map(|definition| definition.generation), Some(1), "a DDL after the cut does not reach the child");
-        assert_eq!(child.custody_group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "a revocation after the cut does not either");
+        assert_eq!(child.custody().group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "a revocation after the cut does not either");
         assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
         assert_eq!(child.lineage().inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
         assert_eq!(child.lineage().inherited_cap(Pos(4)), None, "a file the child admits is its own");
@@ -288,10 +288,10 @@ mod tests {
         let parent = placed_after_the_cut()?;
         assert_eq!(parent.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(1));
         let child = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, Some(timed(1, 150)), lineage(3), FoldMetaLimits::default())?;
-        assert_eq!(child.custody_placements(child.head().basis).count(), 0, "the placement after the cut is invisible to the child");
+        assert_eq!(child.custody().placements(child.head().basis).count(), 0, "the placement after the cut is invisible to the child");
         assert_eq!(child.custody_inventory([5; 16]).map(|inventory| inventory.placements), Some(0));
         let whole = FoldMeta::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
-        assert_eq!(whole.custody_placements(whole.head().basis).count(), 1, "a fork at its root holds every placement");
+        assert_eq!(whole.custody().placements(whole.head().basis).count(), 1, "a fork at its root holds every placement");
         Ok(())
     }
 
@@ -299,7 +299,7 @@ mod tests {
     fn a_restore_to_a_cut_holds_only_the_custody_placements_made_by_the_cut() -> Result<()> {
         let restore = crate::fold_meta::Restore { position: 1, cap: Timestamp(150), at: 4, through: 3, root: [9; 32], kept: None };
         let restored = placed_after_the_cut()?.restored(restore)?;
-        assert_eq!(restored.custody_placements(restored.head().basis).count(), 0);
+        assert_eq!(restored.custody().placements(restored.head().basis).count(), 0);
         Ok(())
     }
 

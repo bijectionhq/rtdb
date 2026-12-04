@@ -800,7 +800,7 @@ impl Service {
                             .collect::<Result<Vec<_>, _>>()?
                     } else {
                         let head = release.custody().map_err(error::anomaly)?.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
-                        head.meta.promoted_custody_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
+                        head.meta.custody().promoted_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
                     };
                     if registrations.iter().any(|registration| registration.expires_at > latest_cutoff) {
                         return Err(unavailable());

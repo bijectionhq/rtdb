@@ -55,7 +55,7 @@ impl ServingScope {
     pub async fn query(
         &self, head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
     ) -> Result<(QueryView, Basis)> {
-        if head.meta.has_custody_groups() && !self.custody_evidence {
+        if head.meta.custody().has_groups() && !self.custody_evidence {
             return Err(protected_read_required());
         }
         let raw = match source.at {

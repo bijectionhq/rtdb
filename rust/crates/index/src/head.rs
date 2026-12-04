@@ -253,7 +253,7 @@ impl HeadState {
         // Rows the tail holds from before an erase, or from before a drop of an inherited erase's sketches, may be the
         // erased ones, which a sketch must not take in.
         if catalog.last_erase(table).is_some_and(|erase| erase > lo) { delta.hlls.clear(); }
-        if self.meta.revoked_custody_positions().any(|(_, revoked)| revoked > lo) { delta.hlls.clear(); }
+        if self.meta.custody().revoked_positions().any(|(_, revoked)| revoked > lo) { delta.hlls.clear(); }
         let dropped = catalog.table_catalog().metadata(table).and_then(|meta| meta.sketches_dropped);
         if dropped.is_some_and(|drop| drop.at > lo) { delta.hlls.clear(); }
         // A Classic erase folds no catalog `Erase`, so its tail is where the table's sketches are dropped.

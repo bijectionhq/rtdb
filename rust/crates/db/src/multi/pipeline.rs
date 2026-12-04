@@ -1561,7 +1561,7 @@ impl MultiDatabase {
             for claim in transaction.claims() {
                 claims.verify(claim)?;
             }
-            let vault = self.custody.tokens().custody_vault().with_origins(self.durable_transactions().head().meta.custody_origins());
+            let vault = self.custody.tokens().custody_vault().with_origins(self.durable_transactions().head().meta.custody().origins());
             prepare_custody(&mut transaction, &vault).await?;
             let clock = self.append_authority(writer_epoch.epoch)?.witnessed_lower();
             if clock >= cutoff { return Err(workload::denied()); }

@@ -209,10 +209,6 @@ impl ReservedPlacement {
 pub(super) fn placed_by(placed: Basis, at: Basis) -> bool { placed.position() <= at.position() }
 
 impl FoldMeta {
-    pub fn check_custody_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool> {
-        self.custody.check_reservation(group, reservation)
-    }
-
     pub fn custody_placement_at(
         &self, group: CustodyGroupId, placement_id: CustodyPlacementId, at: Basis,
     ) -> Result<Option<CustodyPlacementEntry<'_>>> {
@@ -264,19 +260,20 @@ impl FoldMeta {
         custody_payload(row).ok_or_else(placement_conflict)
     }
 
+}
+
+impl Custody {
     /// The group and occurrence commitment a protected `row` contributes, when exactly one placed it.
-    pub fn custody_row_contributor(&self, row: &StoredEvent) -> Option<(CustodyGroupId, [u8; 32])> {
+    pub fn row_contributor(&self, row: &StoredEvent) -> Option<(CustodyGroupId, [u8; 32])> {
         let group = custody_group(row)?;
-        let mut matches = self.custody.live(group).ok()?.occurrences()
+        let mut matches = self.live(group).ok()?.occurrences()
             .filter(|occurrence| occurrence.matches_row(group, row));
         let occurrence = matches.next()?;
         if matches.next().is_some() { return None; }
         Some((group, occurrence.commitment(group)))
     }
-}
 
-impl Custody {
-    pub(super) fn check_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool> {
+    pub fn check_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool> {
         let record = self.live(group)?;
         if let Some(prior) = record.reservations.get(&reservation.destination) {
             return if &prior.reservation == reservation { Ok(false) } else { Err(placement_conflict()) };
@@ -440,10 +437,10 @@ mod tests {
                 (CUSTODY_PAYLOAD_COLUMN.into(), Value::Binary(envelope.clone())),
             ])),
         };
-        let (contributed, commitment) = meta.custody_row_contributor(&row(1)).expect("the protected row has its occurrence");
+        let (contributed, commitment) = meta.custody().row_contributor(&row(1)).expect("the protected row has its occurrence");
         assert_eq!(contributed, group);
         assert_eq!(meta.custody_occurrence_payload(written, group, commitment, &row(1))?.envelope, envelope);
-        assert_eq!(meta.custody_row_contributor(&row(2)), None, "another row of the table was not placed");
+        assert_eq!(meta.custody().row_contributor(&row(2)), None, "another row of the table was not placed");
         Ok(())
     }
 }

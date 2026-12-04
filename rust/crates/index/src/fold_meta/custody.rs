@@ -13,7 +13,7 @@ pub type CustodyGroupId = [u8; 16];
 /// The database's custody groups, the newest revocation among them and every placement an occurrence or reservation
 /// has used.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Custody {
+pub struct Custody {
     pub(super) groups: Map<CustodyGroupId, Arc<CustodyGroup>>,
     pub(super) latest_revocation: Option<Basis>,
     pub(super) used_placements: imbl::OrdSet<CustodyPlacementId>,
@@ -179,27 +179,9 @@ impl CustodyGroup {
 }
 
 impl FoldMeta {
-    pub fn has_custody_groups(&self) -> bool { !self.custody.groups.is_empty() }
-
-    pub fn has_custody_groups_at(&self, at: Basis) -> bool {
-        self.custody.groups.values().any(|group| group.created.is_none_or(|created| created <= at))
-    }
-
-    pub fn latest_custody_revocation(&self) -> Option<Basis> { self.custody.latest_revocation }
-
-    /// The state of custody group `group` current at system time `time`; `None` if it did not exist then.
-    /// An as-of read resolves the groups it reads here at its cut's system time.
-    pub fn custody_group_at(&self, group: CustodyGroupId, time: Timestamp) -> Option<CustodyGroupAt> {
-        self.custody.groups.get(&group)?.at(time)
-    }
-
-    pub fn has_custody_groups_at_time(&self, time: Timestamp) -> bool {
-        self.custody.groups.values().any(|group| group.at(time).is_some())
-    }
-
     pub fn require_classic_write(&self, table: &TableRef, addresses: &Addresses<'_>) -> Result<()> {
         if self.table(table).is_some_and(|definition| definition.visibility.is_some())
-            || self.has_custody_relation(table, addresses)
+            || self.custody.has_relation(table, addresses)
             || (*table == store_table() && self.store.writer_fence_position().is_some())
         {
             return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/protected-relation", "A protected relation requires canonical writer admission"));
@@ -207,31 +189,69 @@ impl FoldMeta {
         Ok(())
     }
 
+    /// The groups an ancestor created that this fold has revoked: its own copies of their rows are dropped, while the
+    /// ancestor's key, which it does not own, stays.
+    pub fn revoked_inherited_custody(&self) -> impl Iterator<Item = CustodyGroupId> + '_ {
+        let own = self.head.cut.basis.database_id();
+        self.custody.groups.iter().filter(move |(_, group)| group.revoked.is_some() && group.origin != own).map(|(id, _)| *id)
+    }
+
+    /// Each group this database id created and has revoked, with the legal deadline by which its rows are unreadable
+    /// everywhere: the revocation's system time plus [`super::LEGAL_ERASURE_BOUND`].
+    pub fn custody_erase_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
+        let own = self.head.cut.basis.database_id();
+        let bound = i64::try_from(super::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
+        self.custody.groups.iter().filter(move |(_, group)| group.origin == own)
+            .filter_map(move |(id, group)| Some((*id, Timestamp(group.revoked_at?.0.saturating_add(bound)))))
+    }
+
+    pub fn custody_inventory(&self, group: CustodyGroupId) -> Option<CustodyInventory> {
+        self.custody.groups.get(&group)?.inventory(group, self.head.cut.basis)
+    }
+}
+
+impl Custody {
+    pub fn has_groups(&self) -> bool { !self.groups.is_empty() }
+
+    pub fn has_groups_at(&self, at: Basis) -> bool {
+        self.groups.values().any(|group| group.created.is_none_or(|created| created <= at))
+    }
+
+    pub fn latest_revocation(&self) -> Option<Basis> { self.latest_revocation }
+
+    /// The state of custody group `group` current at system time `time`; `None` if it did not exist then.
+    /// An as-of read resolves the groups it reads here at its cut's system time.
+    pub fn group_at(&self, group: CustodyGroupId, time: Timestamp) -> Option<CustodyGroupAt> {
+        self.groups.get(&group)?.at(time)
+    }
+
+    pub fn has_groups_at_time(&self, time: Timestamp) -> bool {
+        self.groups.values().any(|group| group.at(time).is_some())
+    }
+
     /// Whether a custody placement or reservation targets a row of `table`; a table the catalog holds no oid for has
     /// none.
-    pub fn has_custody_relation(&self, table: &TableRef, addresses: &Addresses<'_>) -> bool {
+    pub fn has_relation(&self, table: &TableRef, addresses: &Addresses<'_>) -> bool {
         let Some(oid) = addresses.registered(table) else { return false };
-        self.custody.groups.values().any(|group| group.targets().any(|(target, _)| target == oid))
+        self.groups.values().any(|group| group.targets().any(|(target, _)| target == oid))
     }
 
-    pub fn has_custody_address(&self, table: &TableRef, id: &EntityId, addresses: &Addresses<'_>) -> bool {
+    pub fn has_address(&self, table: &TableRef, id: &EntityId, addresses: &Addresses<'_>) -> bool {
         let Some(oid) = addresses.registered(table) else { return false };
         let iid = addresses.iid(table, id);
-        self.custody.groups.values().any(|group| group.targets().any(|target| target == (oid, iid)))
+        self.groups.values().any(|group| group.targets().any(|target| target == (oid, iid)))
     }
 
-    pub fn custody_group_live(&self, group: CustodyGroupId) -> Result<bool> { self.custody.group_live(group) }
-
-    pub fn has_custody_group(&self, group: CustodyGroupId) -> bool {
-        self.custody.groups.contains_key(&group)
+    pub fn has_group(&self, group: CustodyGroupId) -> bool {
+        self.groups.contains_key(&group)
     }
 
-    pub fn has_live_custody_group(&self, group: CustodyGroupId) -> bool {
-        self.custody.groups.get(&group).is_some_and(|group| group.revoked.is_none())
+    pub fn has_live_group(&self, group: CustodyGroupId) -> bool {
+        self.groups.get(&group).is_some_and(|group| group.revoked.is_none())
     }
 
-    pub fn custody_placements(&self, at: Basis) -> impl Iterator<Item = CustodyPlacementEntry<'_>> + '_ {
-        self.custody.groups.iter().flat_map(move |(&group, record)| {
+    pub fn placements(&self, at: Basis) -> impl Iterator<Item = CustodyPlacementEntry<'_>> + '_ {
+        self.groups.iter().flat_map(move |(&group, record)| {
             let original = record.original.iter().filter(move |original| placed_by(original.written, at))
                 .map(move |original| CustodyPlacementEntry {
                     group, placement_id: original.placement_id, enrolled: original.written, reservation: None, occurrence: Some(original),
@@ -247,57 +267,36 @@ impl FoldMeta {
     }
 
     /// The database id that created `group`, under whose key its rows are sealed.
-    pub fn custody_origin(&self, group: CustodyGroupId) -> Option<[u8; 16]> {
-        Some(self.custody.groups.get(&group)?.origin)
+    pub fn origin(&self, group: CustodyGroupId) -> Option<[u8; 16]> {
+        Some(self.groups.get(&group)?.origin)
     }
 
     /// Every custody group with its origin.
-    pub fn custody_origins(&self) -> impl Iterator<Item = (CustodyGroupId, [u8; 16])> + '_ {
-        self.custody.groups.iter().map(|(id, group)| (*id, group.origin))
-    }
-
-    /// The groups an ancestor created that this fold has revoked: its own copies of their rows are dropped, while the
-    /// ancestor's key, which it does not own, stays.
-    pub fn revoked_inherited_custody(&self) -> impl Iterator<Item = CustodyGroupId> + '_ {
-        let own = self.head.cut.basis.database_id();
-        self.custody.groups.iter().filter(move |(_, group)| group.revoked.is_some() && group.origin != own).map(|(id, _)| *id)
+    pub fn origins(&self) -> impl Iterator<Item = (CustodyGroupId, [u8; 16])> + '_ {
+        self.groups.iter().map(|(id, group)| (*id, group.origin))
     }
 
     /// Each revoked custody group, whoever created it, with the revocation's position: the groups whose protected
     /// versions every read hides and every rewrite drops.
-    pub fn revoked_custody_positions(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_types::kernel::Pos)> + '_ {
-        self.custody.groups.iter().filter_map(|(id, group)| Some((*id, rtdb_types::kernel::Pos(group.revoked?.position()))))
+    pub fn revoked_positions(&self) -> impl Iterator<Item = (CustodyGroupId, rtdb_types::kernel::Pos)> + '_ {
+        self.groups.iter().filter_map(|(id, group)| Some((*id, rtdb_types::kernel::Pos(group.revoked?.position()))))
     }
 
-    pub fn custody_revocation(&self, group: CustodyGroupId) -> Option<Basis> {
-        self.custody.groups.get(&group)?.revoked
+    pub fn revocation(&self, group: CustodyGroupId) -> Option<Basis> {
+        self.groups.get(&group)?.revoked
     }
 
-    /// Each group this database id created and has revoked, with the legal deadline by which its rows are unreadable
-    /// everywhere: the revocation's system time plus [`super::LEGAL_ERASURE_BOUND`].
-    pub fn custody_erase_by(&self) -> impl Iterator<Item = (CustodyGroupId, Timestamp)> + '_ {
-        let own = self.head.cut.basis.database_id();
-        let bound = i64::try_from(super::LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX);
-        self.custody.groups.iter().filter(move |(_, group)| group.origin == own)
-            .filter_map(move |(id, group)| Some((*id, Timestamp(group.revoked_at?.0.saturating_add(bound)))))
+    pub fn revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_ {
+        self.groups.iter().filter_map(|(id, group)| group.revoked.map(|basis| (*id, basis)))
     }
 
-    pub fn custody_revocations(&self) -> impl Iterator<Item = (CustodyGroupId, Basis)> + '_ {
-        self.custody.groups.iter().filter_map(|(id, group)| group.revoked.map(|basis| (*id, basis)))
+    pub fn inventories(&self, at: Basis) -> impl Iterator<Item = CustodyInventory> + '_ {
+        self.groups.iter().filter_map(move |(&id, group)| group.inventory(id, at))
     }
-
-    pub fn custody_inventory(&self, group: CustodyGroupId) -> Option<CustodyInventory> {
-        self.custody.groups.get(&group)?.inventory(group, self.head.cut.basis)
-    }
-
-    pub fn custody_inventories(&self, at: Basis) -> impl Iterator<Item = CustodyInventory> + '_ {
-        self.custody.groups.iter().filter_map(move |(&id, group)| group.inventory(id, at))
-    }
-
 }
 
 impl Custody {
-    fn group_live(&self, group: CustodyGroupId) -> Result<bool> {
+    pub fn group_live(&self, group: CustodyGroupId) -> Result<bool> {
         self.groups.get(&group).map(|group| group.revoked.is_none()).ok_or_else(|| {
             Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-group-unknown", "Unknown custody group")
         })

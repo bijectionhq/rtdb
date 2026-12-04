@@ -155,7 +155,7 @@ impl Committed {
             return Err(invalid("A Store hold belongs to another database id"));
         }
         if matches!(change, StoreHoldChange::Retain(_)) {
-            if head.meta.has_custody_groups() || head.meta.definitions().has_visibility_history() {
+            if head.meta.custody().has_groups() || head.meta.definitions().has_visibility_history() {
                 return Err(invalid("The ordered-bytes store serves only an unlabelled database"));
             }
             if hold.basis.position() < self.store_purge_floor.max(head.meta.store().history_floor()) {

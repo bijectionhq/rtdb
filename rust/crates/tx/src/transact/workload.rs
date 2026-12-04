@@ -508,7 +508,7 @@ impl Request {
                 }
                 self.point.check_current(state, now, &authority)?;
                 for group in groups {
-                    if !state.meta().custody_group_live(*group)? {
+                    if !state.meta().custody().group_live(*group)? {
                         return Err(stale());
                     }
                 }
@@ -819,8 +819,8 @@ impl Point {
             .iter()
             .chain(&request.requires)
             .any(|guard| match guard {
-                Guard::Version { table, id, .. } => !custody && index.has_custody_address(table, id, addresses),
-                Guard::CountAtMost { range, .. } => !custody && index.has_custody_relation(&range.table, addresses),
+                Guard::Version { table, id, .. } => !custody && index.custody().has_address(table, id, addresses),
+                Guard::CountAtMost { range, .. } => !custody && index.custody().has_relation(&range.table, addresses),
                 Guard::Unwritten { .. } | Guard::RetainedStoreBasis { .. }
                 | Guard::StoreWriter { .. } | Guard::SetStoreWriter { .. } | Guard::HandoffStoreWriter { .. } | Guard::ClaimStoreWriter { .. }
                 | Guard::StoreWriterGeneration { .. } => true,
@@ -836,7 +836,7 @@ impl Point {
             }
         }
         let protected = |table: &TableRef, id: &EntityId| {
-            index.has_custody_address(table, id, addresses)
+            index.custody().has_address(table, id, addresses)
                 || placements.get(table).is_some_and(|ids| ids.contains(id))
         };
         for op in request.ops.iter().chain(&request.otherwise) {
@@ -873,7 +873,7 @@ impl Point {
                                 | Declaration::SingleLabelPerTx
                         )
                         && (!matches!(change, Declaration::Ttl(_))
-                            || !index.has_custody_relation(table, addresses)) => {}
+                            || !index.custody().has_relation(table, addresses)) => {}
                 _ => return Err(denied()),
             }
         }
