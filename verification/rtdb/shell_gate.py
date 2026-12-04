@@ -679,6 +679,15 @@ class ShellTests(unittest.TestCase):
             scope, ("if false {",),
         )
 
+    def test_writer_tick_reseals_only_when_needed_and_rechecks_afterward(self):
+        guard = "if self.cell.writer(db).is_some_and(|writer| writer.needs_reseal()) {\n"
+        reseal = "            self.reseal(db).await;\n"
+        recheck = "            again |= self.cell.writer(db).is_some_and(|writer| writer.needs_reseal());"
+        self.check_rejected_replacements(
+            "seat-roll", "the writer tick requests reseal when the seat needs it",
+            guard + reseal + recheck, ("if true {\n" + reseal + recheck, guard + recheck, guard + reseal),
+        )
+
     def test_roll_cannot_install_without_calling_reseal(self):
         reseal = "match writer.reseal(checkpoint).await {"
         self.check_rejected_replacements(
