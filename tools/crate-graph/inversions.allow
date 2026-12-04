@@ -8,7 +8,6 @@ normal rtdb-kafka-connect rtdb-kafka # cut-wiring Inject Kafka transport into th
 normal rtdb-native-api rtdb-fold # cut-wiring The Control plane database-handle rule puts access to index and catalog state behind the cell-issued handle.
 normal rtdb-native-api rtdb-tx # cut-wiring The Control plane database-handle rule puts transaction operations behind the cell-issued handle.
 normal rtdb-query rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
-normal rtdb-query-operators rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
 normal rtdb-reclaim rtdb-metrics # cut-wiring Use observation ports with the recorder installed by a root.
 normal rtdb-session rtdb-fold # cut-wiring The Control plane database-handle rule puts read-view capture behind the cell-issued handle.
 normal rtdb-session rtdb-keys # cut-wiring The Control plane database-handle rule puts storage and custody access behind the cell-issued handle.

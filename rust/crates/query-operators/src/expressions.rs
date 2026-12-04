@@ -26,12 +26,13 @@ use rtdb_query_columnar::{
     projection_page_bytes, relayout_output, repeat_cell, repeated_cell_bound, scalar_result,
     observed_scalar_column, size_error, };
 
+use rtdb_observe::CursorPull;
 use rtdb_plan::{Expr, NamedExpr, Schema};
 #[cfg(test)]
 use rtdb_plan::Field;
 #[cfg(test)]
 use rtdb_query_columnar::single_batch;
-use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
+use rtdb_types::{HostClock, ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 
 use crate::invalid;
 use rtdb_query_functions::{calendar::{self, CalendarProjection}, periods, projection, search};
@@ -83,33 +84,41 @@ pub struct BatchFilter {
     input: BoxBatchCursor, schema: Arc<rtdb_plan::Schema>, stages: Arc<[rtdb_plan::Expr]>,
     compiled: Arc<[Option<rtdb_query_functions::Predicate>]>,
     admissions: Option<Arc<[crate::Admission]>>, execution: ExpressionExecution,
-    stage_analysis: Vec<Option<Arc<dyn FilterStageObservation>>>,
+    stage_analysis: Option<FilterStageAnalysis>,
     scalar_fallbacks: Option<u64>,
     conjunction: bool,
 }
+struct FilterStageAnalysis {
+    stages: Vec<Option<Arc<dyn FilterStageObservation>>>,
+    clock: &'static dyn HostClock,
+}
+
 impl BatchFilter {
     pub fn new(input: BoxBatchCursor, schema: rtdb_plan::Schema, predicate: rtdb_plan::Expr, execution: ExpressionExecution) -> Self {
         let compiled: Arc<[Option<rtdb_query_functions::Predicate>]> = Arc::from([rtdb_query_functions::Predicate::bind(&predicate, &schema)]);
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
-        Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: Vec::new(), scalar_fallbacks, conjunction: false }
+        Self { input, schema: Arc::new(schema), stages: vec![predicate].into(), compiled, admissions: None, execution, stage_analysis: None, scalar_fallbacks, conjunction: false }
     }
     /// Applies a compiled plan's predicates, sharing their plan-time bindings and admissions with every execution of that plan.
     pub fn admitted(input: BoxBatchCursor, predicates: &crate::Predicates, execution: ExpressionExecution) -> Self {
         let scalar_fallbacks = execution.context.observes_operators().then_some(0);
         Self { input, schema: Arc::clone(&predicates.schema), stages: Arc::clone(&predicates.stages),
             compiled: Arc::clone(&predicates.compiled),
-            admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: Vec::new(), scalar_fallbacks,
+            admissions: Some(Arc::clone(&predicates.admissions)), execution, stage_analysis: None, scalar_fallbacks,
             conjunction: predicates.conjunction }
     }
     /// Measures each stage, innermost first, as the filter it was fused from; `None` leaves a stage to its operator's wrapper.
-    pub fn observing_stages(mut self, stage_analysis: Vec<Option<Arc<dyn FilterStageObservation>>>) -> Self {
-        debug_assert_eq!(stage_analysis.len(), self.stages.len());
-        self.stage_analysis = stage_analysis;
+    pub fn observing_stages(mut self, stages: Vec<Option<Arc<dyn FilterStageObservation>>>, clock: &'static dyn HostClock) -> Self {
+        debug_assert_eq!(stages.len(), self.stages.len());
+        if stages.iter().any(Option::is_some) {
+            self.stage_analysis = Some(FilterStageAnalysis { stages, clock });
+        }
         self
     }
     /// A fused stage's time covers its input and the stages below it, as its own operator's would.
-    fn observe_stages(&self, from: usize, to: usize, started: &rtdb_metrics::CursorPull, rows: Option<usize>) -> Result<()> {
-        let Some(nodes) = self.stage_analysis.get(from..to.min(self.stage_analysis.len())) else { return Ok(()) };
+    fn observe_stages(&self, from: usize, to: usize, started: Option<&CursorPull>, rows: Option<usize>) -> Result<()> {
+        let (Some(analysis), Some(started)) = (&self.stage_analysis, started) else { return Ok(()) };
+        let Some(nodes) = analysis.stages.get(from..to.min(analysis.stages.len())) else { return Ok(()) };
         for node in nodes.iter().flatten() { node.observe_stage(started.elapsed(), rows)?; }
         Ok(())
     }
@@ -129,9 +138,9 @@ impl BatchCursor for BatchFilter {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
         let stages = self.stages.len();
         'batches: loop {
-            let started = rtdb_metrics::CursorPull::start();
+            let started = self.stage_analysis.as_ref().map(|analysis| CursorPull::start(analysis.clock));
             let Some(mut batch) = poll_nested_batch(self.input.as_mut()).await? else {
-                self.observe_stages(0, stages, &started, None)?;
+                self.observe_stages(0, stages, started.as_ref(), None)?;
                 return Ok(None);
             };
             for (index, predicate) in self.stages.iter().enumerate() {
@@ -142,11 +151,11 @@ impl BatchCursor for BatchFilter {
                 ).await?;
                 if selection.count() == 0 {
                     if self.conjunction { self.prepare_unreached(index + 1)?; }
-                    self.observe_stages(index, stages, &started, None)?;
+                    self.observe_stages(index, stages, started.as_ref(), None)?;
                     continue 'batches;
                 }
                 batch = batch.select_predicate(&selection, self.execution.context.memory())?;
-                self.observe_stages(index, index + 1, &started, Some(batch.len))?;
+                self.observe_stages(index, index + 1, started.as_ref(), Some(batch.len))?;
             }
             return Ok(Some(batch));
         }

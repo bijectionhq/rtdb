@@ -6142,7 +6142,6 @@ dependencies = [
  "rtdb-format",
  "rtdb-java-date",
  "rtdb-keys",
- "rtdb-metrics",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-aggregate",

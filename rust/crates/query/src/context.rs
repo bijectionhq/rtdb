@@ -240,7 +240,7 @@ impl CatalogSnapshot {
     }
     /// Provider requests for this catalog's files begin only while the lease admits them.
     pub fn with_read_lease(mut self, lease: Arc<rtdb_keys::storage::ReadLease>) -> Self { self.read_lease = Some(lease); self }
-    fn host_clock(&self) -> &'static dyn rtdb_types::HostClock {
+    pub(crate) fn host_clock(&self) -> &'static dyn rtdb_types::HostClock {
         self.databases[&self.default_database].snapshot().storage.host_clock()
     }
     pub fn read_lease(&self) -> Option<Arc<rtdb_keys::storage::ReadLease>> {

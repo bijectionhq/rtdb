@@ -176,7 +176,7 @@ async fn build_batches_at(
                 input, input_execution, pushdowns, output, false, false, row_number_limit,
             ).await? else { return Ok(None); };
             let context = Arc::clone(&execution.context);
-            let filter = Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(batches, predicates, execution.expressions()).observing_stages(stage_analysis));
+            let filter = Box::new(rtdb_query_operators::expressions::BatchFilter::admitted(batches, predicates, execution.expressions()).observing_stages(stage_analysis, context.catalog.host_clock()));
             let filter = rtdb_query_operators::expressions::retain_batch_state(filter, state);
             let filter = if output.semantic_pages() { rtdb_query_columnar::coalesce_pages(filter, context) } else { filter };
             Ok(Some((filter, projected)))
