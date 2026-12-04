@@ -206,8 +206,6 @@
    "rtdb.hosted/task-command",
    "rtdb.hosted/task-delivery-policy",
    "rtdb.hosted/world-replay",
-   "rtdb.identity/ca-unreachable",
-   "rtdb.identity/fake-ca",
    "rtdb.identity/invalid-certificate",
    "rtdb.identity/issuance",
    "rtdb.identity/issuance-refused",

@@ -33,6 +33,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-identity = { workspace = true, features = ["test-util"] }
 rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 

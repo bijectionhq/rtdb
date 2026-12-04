@@ -12,6 +12,8 @@
 //! control process's acts), write through the serving driver `rtdb.v1.Transact` calls (SQL DML is refused on a multi
 //! database), and read through pgwire on the node that writes them.
 
+#![cfg(feature = "test-util")]
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -19,7 +21,7 @@ use std::time::{Duration, SystemTime};
 use rtdb_columnar::MemoryBudget;
 use rtdb_db::{ByReachability, ColdImage, Collector, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase, SourceFactories};
 use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, Pool, Put, Registers};
-use rtdb_identity::{Certified, FakeAuthority, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
+use rtdb_identity::{Certified, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock, fake::FakeAuthority};
 use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
 use logkeeper_testkit::MemoryKeepers;
 use rtdb_logkeeper::log::logkeeper::LogTier;

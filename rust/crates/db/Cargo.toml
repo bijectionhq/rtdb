@@ -50,6 +50,7 @@ uuid.workspace = true
 zeroize = "1"
 
 [dev-dependencies]
+rtdb-identity = { workspace = true, features = ["test-util"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 async-trait.workspace = true
 # The integration tests drive the `LogCell` harness.

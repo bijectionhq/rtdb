@@ -1614,7 +1614,7 @@ async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
 
 const LIMITS: LogLimits = LogLimits { quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, db_log: rtdb_logkeeper::LogId(9) };
 
-async fn certified(authority: &Arc<rtdb_identity::FakeAuthority>) -> rtdb_identity::NodeIdentity {
+async fn certified(authority: &Arc<rtdb_identity::fake::FakeAuthority>) -> rtdb_identity::NodeIdentity {
     let subject = rtdb_identity::Subject {
         node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
         scope: rtdb_identity::Scope::new("cell", "pool").unwrap(),
@@ -1664,7 +1664,7 @@ async fn a_node_reads_the_keepers_from_their_own_hints_and_skips_other_objects()
 
 async fn keeper_logs() -> (Arc<crate::LogkeeperLogs>, WriterKey) {
     use rtdb_logkeeper::log::logkeeper::{self, KeeperPort, MemoryKeepers};
-    let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let registers = registers();
@@ -1723,7 +1723,7 @@ async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
 #[tokio::test]
 async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
     use rtdb_logkeeper::log::logkeeper::{self, KeeperPort, MemoryKeepers};
-    let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
     let cell = rtdb_logkeeper::log::CellId::new("cell").unwrap();
@@ -1736,7 +1736,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 
 #[tokio::test]
 async fn the_keepers_transport_presents_the_node_certificates_key() {
-    let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+    let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
     let logs = crate::LogkeeperLogs::connect(&identity, &registers(), LIMITS, Arc::new(rtdb_logkeeper::log::MemorySegmentKeys::new())).await.unwrap();
     assert_eq!(logs.of(&pool("pool")).unwrap().limits(), Some(LIMITS));

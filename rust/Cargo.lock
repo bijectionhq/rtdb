@@ -5294,6 +5294,7 @@ dependencies = [
  "rtdb-crypt",
  "rtdb-db",
  "rtdb-directory",
+ "rtdb-e2e",
  "rtdb-identity",
  "rtdb-index",
  "rtdb-logkeeper",

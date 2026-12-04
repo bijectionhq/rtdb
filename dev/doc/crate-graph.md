@@ -205,7 +205,7 @@ Also worth doing, below the top twelve:
   Node registers the accelerator and inventory ports and supplies the captured partition, catalog view and fallback clock to each maintenance cycle.
   The plug-in uses the injected storage and memory capabilities, and joins its existing parallel page decodes within the read.
 - Move `node::backends`, `kafka_connect` and `postgres` (backend wiring) to the process crate.
-- Move `flight-sql::dst` (681 lines), `logkeeper::testing` (1.3k lines), `identity::fake` (`FakeAuthority`, `FakePort`, unconditionally compiled) and `db::LogCell` (`test-util`) into test-support crates.
+- Move `flight-sql::dst` (681 lines), `logkeeper::testing` (1.3k lines), `identity::fake` (`test-util`) and `db::LogCell` (`test-util`) into test-support crates.
 - Bring `rtdb-db`'s non-Multi parts into the writer, and consider whether a second writer path behind the `multi` feature should remain (§7).
 
 ---
@@ -393,7 +393,7 @@ Free items (fn, struct, enum, trait, type, const, static, union) in production l
 |---|---|---|
 | `logkeeper::testing` | behind `testing`, `pub mod` | 1,279 |
 | `flight-sql::dst` | behind `dst`; `flight-sql` takes `db`, `logkeeper` and `maintenance` edges for it | 681 (783 with other `dst`/`testing` gates) |
-| `identity::fake` | `FakeAuthority`, `FakePort`; compiled unconditionally and re-exported from the crate root | 160 |
+| `identity::fake` | `FakeAuthority` and `FakePort` behind `test-util` | 160 |
 | `db::multi::LogCell` | behind `test-util` | 221 gated lines in `db` |
 | `node::multi_serving::cell::TestCell` | behind `multi` and `testing` | 21 |
 | `types::TestLineageSecret`, `for_tests` constructors | behind `test-key` | 21 |

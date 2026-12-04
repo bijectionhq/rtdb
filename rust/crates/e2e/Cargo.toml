@@ -7,6 +7,9 @@ license.workspace = true
 publish = false
 description = "RTDB Multi on Logkeeper, end to end in one process"
 
+[features]
+test-util = ["rtdb-identity/test-util"]
+
 [dependencies]
 bytes.workspace = true
 chrono.workspace = true
@@ -39,6 +42,7 @@ tokio-util.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rtdb-e2e = { path = ".", features = ["test-util"] }
 rtdb-maintenance.workspace = true
 
 [lints]

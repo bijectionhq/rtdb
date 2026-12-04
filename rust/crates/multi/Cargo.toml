@@ -54,5 +54,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-cell = { workspace = true, features = ["test-util"] }
+rtdb-identity = { workspace = true, features = ["test-util"] }
 rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
 tokio = { workspace = true, features = ["process", "test-util"] }

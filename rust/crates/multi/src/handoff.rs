@@ -89,7 +89,7 @@ mod tests {
         }
     }
 
-    async fn certified(authority: &Arc<rtdb_identity::FakeAuthority>) -> NodeIdentity {
+    async fn certified(authority: &Arc<rtdb_identity::fake::FakeAuthority>) -> NodeIdentity {
         let subject = rtdb_identity::Subject {
             node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
             scope: rtdb_identity::Scope::new("cell", "pool").unwrap(),
@@ -108,7 +108,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_handoff_asks_the_rank_successor_to_seal_rather_than_its_own_node() {
-        let authority = rtdb_identity::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
+        let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
         let (old, successor) = (certified(&authority).await, certified(&authority).await);
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
