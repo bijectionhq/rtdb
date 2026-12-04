@@ -225,6 +225,26 @@ class ShellTests(unittest.TestCase):
             unreadable, (unreadable.replace("true", "false"),),
         )
 
+    def test_disposal_cannot_write_its_tombstone_before_its_record(self):
+        steps = "reclamation.record_disposal(db_id).await?;\n                super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;"
+        self.check_rejected_replacements(
+            "disposal-tombstone", "the disposal writes the retirement record before its tombstone",
+            steps, ("\n                ".join(reversed(steps.splitlines())),),
+        )
+
+    def test_a_named_or_pinned_child_keeps_its_tombstone(self):
+        law = "a child tombstone stays while the parent names or pins the child"
+        children = " || lineage::lineage(store, parent).await?.children.contains(&child)"
+        self.check_rejected_replacements("disposal-tombstone", law, children, ("",))
+        self.check_rejected_replacements("disposal-tombstone", law, "if pinned { return Ok(()); }", ("",))
+
+    def test_absence_cannot_ignore_existing_roots_or_a_loss_release(self):
+        guard = "rooted || released(store, db_id).await?"
+        self.check_rejected_replacements(
+            "disposal-tombstone", "absence checks the tombstone root listing and loss release",
+            guard, ("rooted", "released(store, db_id).await?"),
+        )
+
     def test_funded_terms_cannot_take_the_append_time(self):
         terms = "let terms_time = slot_reading.unwrap_or(key.system_time);"
         self.check_rejected_replacements(

@@ -1,0 +1,55 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/db/src/domain/collector.rs"
+      ],
+      "require": {
+        "the disposal writes the retirement record before its tombstone": "Disposal::Undisposed\\s+=>\\s+\\{\\s*ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s*reclamation\\.record_disposal\\(db_id\\)\\.await\\?;\\s*super::tombstone\\(db_id\\)\\?\\.write\\(store,\\s*bytes::Bytes::new\\(\\)\\)\\.await\\?;\\s*\\}",
+        "an absent disposal returns before creating a record": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s*super::collection::Disposal::Undisposed"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/collection.rs"
+      ],
+      "require": {
+        "absence checks the tombstone root listing and loss release": "if\\s+super::disposed\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*return\\s+Ok\\(Disposal::Disposing\\);\\s*\\}\\s*let\\s+rooted\\s+=\\s+!store\\.list\\(Some\\(\\&crate::multi::roots::roots_prefix_key\\(db_id\\)\\?\\)\\)\\.await\\?\\.is_empty\\(\\);\\s*Ok\\(if\\s+rooted\\s+\\|\\|\\s+released\\(store,\\s*db_id\\)\\.await\\?\\s+\\{\\s*Disposal::Undisposed\\s*\\}\\s*else\\s*\\{\\s*Disposal::Absent\\s*\\}\\)",
+        "collection returns gone or empty for an absent disposal": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(Collected::default\\(\\)\\),[\\s\\S]*?Disposal::Disposing\\s+=>\\s+Ok\\(self\\.dispose_pass\\(db_id\\)\\.await\\?\\.1\\),\\s*Disposal::Absent\\s+=>\\s+Ok\\(DisposalProgress::Gone\\),",
+        "the founder destroys the family before forgetting its tombstone": "super::lineage::remove\\(store,\\s*ended\\)\\.await\\?;\\s*super::lineage_secrets::forget_birth\\(store,\\s*ended\\)\\.await\\?;\\s*let\\s+Some\\(parent\\)\\s+=\\s+lineage\\.parent\\(\\)\\s+else\\s+\\{\\s*self\\.storage\\.families\\.destroy\\(ended\\)\\.await\\?;\\s*return\\s+super::forget_tombstone\\(store,\\s*ended\\)\\.await;\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain.rs"
+      ],
+      "require": {
+        "a child tombstone stays while the parent names or pins the child": "if\\s+!disposed\\(store,\\s*child\\)\\.await\\?\\s+\\|\\|\\s+lineage::lineage\\(store,\\s*parent\\)\\.await\\?\\.children\\.contains\\(\\&child\\)\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*let\\s+pinned\\s+=\\s+root_registry::read_registry\\(store,\\s*parent\\)\\.await\\?\\s*\\.is_some_and\\(\\|registry\\|\\s*registry\\.pins\\.iter\\(\\)\\.any\\(\\|pin\\|\\s*pin\\.child\\s+==\\s+child\\)\\);\\s*if\\s+pinned\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);\\s*\\}\\s*forget_tombstone\\(store,\\s*child\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure/plan.rs"
+      ],
+      "require": {
+        "an absent issuer has nothing left to erase": "Disposal::Absent\\s+=>\\s+return\\s+Ok\\(\\(\\)\\),\\s*domain::collection::Disposal::Disposing"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/create.rs"
+      ],
+      "require": {
+        "claiming a database checks its head before any storage evidence": "async\\s+fn\\s+unclaimed\\(\\&self,\\s*name:\\s*\\&str,\\s*db:\\s*Db\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s+let\\s+Some\\(existing\\)\\s+=\\s+self\\.head\\(db\\)\\.await\\?\\s*\\{\\s*return\\s+Err\\(claim_refused\\(name,\\s*db,\\s*\\&existing\\.value\\)\\);\\s*\\}\\s*if\\s+self\\.storage\\.disposed\\(db\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/decide.rs"
+      ],
+      "require": {
+        "an ended head refuses an ID claim": "pub\\s+fn\\s+claim_refused[\\s\\S]*?match\\s+existing\\s+\\{\\s*Head::End\\s+\\{\\s*\\.\\.\\s*\\}\\s+=>\\s+Anomaly::new\\(AnomalyCategory::Conflict,\\s*PLANNED_ENDED,"
+      }
+    }
+  ]
+}

@@ -42,6 +42,7 @@
 | P29 signed path and equivocation | `adapter/src/seal_evidence.rs` `BatchEnd::reaches` and `VerifiedSeal::equivocates_with`, `multi/src/heads.rs` `keeper_seals`, and the pinned Logkeeper `BatchSeal` contract | `RTDB.Serve.SealEvidence` path extension and equivocation laws and `shells/seal-evidence.json` |
 | P30 recorded drop deadline and disposal judgement, including an unreadable register | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `db/src/domain/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
 | P31 funded clocks and durable range progression | `tx/src/{resolver,system_time,decision_clock,funded_control}.rs`, `node/src/node/{funded_mutation_clock,durable_range}.rs`, `query/src/{owned_range,owned_range_order}.rs`, and `temporal/src/event_step.rs` | `system_time`, `temporal_admission`, and `shells/funded-clock-range.json` |
+| P32 durable retirement ordering and finished disposal | `db/src/domain{.rs,/collector.rs,/collection.rs,/erasure/plan.rs}` and `cell/src/{lifecycle/create,decide}.rs` | `RTDB.Erase.DisposalTombstone` and `shells/disposal-tombstone.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
