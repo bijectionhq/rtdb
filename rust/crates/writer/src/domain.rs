@@ -379,7 +379,7 @@ impl DomainStorage {
 
     /// Whether `db_id` is disposed: a tombstone under `disposed/<db_id>`, read fresh.
     pub async fn disposed(&self, db_id: Uuid) -> Result<bool> {
-        disposed(self.store.as_ref(), db_id).await
+        rtdb_index::disposal::disposed(self.store.as_ref(), db_id).await
     }
 
     /// The newest root object of `db` in this domain's store: a root it cut, or the birth root it was created with.
