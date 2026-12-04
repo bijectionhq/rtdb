@@ -276,6 +276,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `fix(log,db,cell,multi): the writer tick and a keeper loss roll in place; a fenced reseal still tears down` (eg-s6/roll2): not built; run `cargo check --locked -p rtdb-log -p rtdb-db -p rtdb-cell -p rtdb-multi --tests`, then `cargo test --locked -p rtdb-log seat_writer`, `cargo test --locked -p rtdb-db multi::tests::seated::a_writer_whose_member_is_lost`, `cargo test --locked -p rtdb-db multi::tests::seated::a_fenced_writer_never_rolls_in_place`, `cargo test --locked -p rtdb-cell` (`a_writer_whose_segment_nears_d_seg_rolls_onto_a_fresh_segment`, `a_writer_that_sees_fenced_reseals_and_keeps_serving`, `a_park_of_a_segment_past_d_seg_rolls_first_and_parks`) and `cargo test --locked -p rtdb-e2e --test scenarios roll`; proofs: P24 (todo).
 - `test(directory): use an optional time in the terminal fixture` (codex-registers): built: no. Run `cargo check --locked -p rtdb-directory --tests` and `cargo test --locked -p rtdb-directory --lib registers::terminal::tests`.
+- `test(e2e): read disposal tombstones through the fixture store` (codex-registers): built: no. Run `cargo check --locked -p rtdb-e2e --tests` and `cargo test --locked -p rtdb-e2e --test scenarios after_search_a_fork_an_erase_and_a_refused_loss`.
 
 ## Regressions
 

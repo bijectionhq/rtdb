@@ -574,9 +574,10 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
     let born = ColdRoot::decode(root.as_ref().expect("an ended Cold head keeps its root")).unwrap();
     let ColdRoot::Fork(ForkRoot { parent: from, at: _, root: _, cut, depth: _, window: _ }) = &born else { panic!("D′'s root forks the parent: {born:?}") };
     assert_eq!((*from, cut), (parent.0, &ForkCut::DeclaredLoss { lost: parent.0 }), "the root names the parent by id");
-    let head_keys: Vec<String> = cell.registers().store().list("head/", None, usize::MAX).await.unwrap().into_iter().filter(|key| names(key)).collect();
+    let register_store = cell.register_store();
+    let head_keys: Vec<String> = register_store.list("head/", None, usize::MAX).await.unwrap().into_iter().filter(|key| names(key)).collect();
     assert_eq!(head_keys.len(), 1, "{head_keys:?}");
-    let (head_bytes, _) = cell.registers().store().get(&head_keys[0]).await.unwrap().expect("the End head stays");
+    let (head_bytes, _) = register_store.get(&head_keys[0]).await.unwrap().expect("the End head stays");
     assert!(!payload(&head_bytes), "D′'s End head holds a name or a label");
     // The tombstones a disposal leaves by design, written out here: they name D′ and hold none of its data or keys.
     let simple = successor.0.simple();
@@ -584,7 +585,7 @@ async fn after_search_a_fork_an_erase_and_a_refused_loss_every_object_is_sealed_
         format!("register head/{POOL}/"), format!("object disposed/{simple}"), format!("object collection/disposal-sealed/{simple}"),
     ];
     let keys_destroyed = |path: &str| path.ends_with(&format!("/keys/e2e/lineage/{simple}/destroyed.obj"));
-    for key in cell.registers().store().list("", None, usize::MAX).await.unwrap() {
+    for key in register_store.list("", None, usize::MAX).await.unwrap() {
         if names(&key) { left.push(format!("register {key}")); }
     }
     let raw: Arc<dyn ObjectStore> = cell.objects().clone();

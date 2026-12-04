@@ -195,7 +195,7 @@ impl Cell {
     /// The directory the domain's key media live under.
     pub fn key_files(&self) -> &std::path::Path { &self.key_files.0 }
 
-    pub fn registers(&self) -> &Registers { &self.registers }
+    pub fn register_store(&self) -> &dyn ConditionalStore { self.register_store.as_ref() }
 
     /// The storage domain's object store, as S3 holds it.
     pub fn objects(&self) -> &Arc<MemoryStore> { &self.objects }
