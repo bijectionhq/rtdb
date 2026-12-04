@@ -452,6 +452,94 @@ class ShellTests(unittest.TestCase):
             before_receipt, (before_receipt.replace("owed?;", "let _ = owed;"),),
         )
 
+    def test_predicate_resolution_and_disposal_controls(self):
+        shell = "predicate-erasure"
+        self.check_rejected_replacements(
+            shell, "a root resolves completely only at or after admission",
+            "Self::Root { cut, .. } => cut >= t_e,", ("Self::Root { .. } => true,",),
+        )
+        self.check_rejected_replacements(
+            shell, "a scoped reader without a complete resolution resolves at its own head",
+            "if self.scope.contains(&reader) {\n            return ReadResolve::Resolve { record: writer };",
+            ("if self.scope.contains(&reader) {\n            return ReadResolve::Recorded;",),
+        )
+        self.check_rejected_replacements(
+            shell, "the union visits every resolution of every database",
+            "self.0.values().flat_map(|by| by.values().flatten().copied()).collect()",
+            ("self.0.values().skip(1).flat_map(|by| by.values().flatten().copied()).collect()",),
+        )
+        coverage = ("(!rooted.contains(database) || covered.contains(database))\n"
+                    "                && (*database == self.issuer || self.resolutions.complete(*database, self.t_e))")
+        self.check_rejected_replacements(
+            shell, "key spend requires rooted coverage and every member resolution", coverage,
+            (coverage.replace("!rooted.contains(database) || covered.contains(database)",
+                              "*database == self.issuer || !rooted.contains(database) || covered.contains(database)"),
+             coverage.replace("*database == self.issuer ||", "!rooted.contains(database) || *database == self.issuer ||"),
+             coverage.replace("*database == self.issuer ||", "disposed.contains(database) || *database == self.issuer ||")),
+        )
+        self.check_rejected_replacements(
+            shell, "disposal resolves predicates before the tombstone",
+            "ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await?;",
+            ("ErasePlan::over(&self.storage).resolve_before_disposal(ended.into()).await.ok();",),
+        )
+        self.check_rejected_replacements(
+            shell, "missing predicate key reports an incident and faults before masking",
+            "return Err(Anomaly::fault(PREDICATE_SPENT,",
+            ("return Ok(ErasedSubjects { t_e: entry.t_e, tables: BTreeMap::new() }); //",),
+        )
+        self.check_rejected_replacements(
+            shell, "an empty predicate skips the transaction only without a child",
+            "if scope_only && !self.has_fork_child().await? {", ("if scope_only {",),
+        )
+        self.check_rejected_replacements(
+            shell, "typed endpoints must have the same variant",
+            "if end.is_some_and(|end| std::mem::discriminant(start) != std::mem::discriminant(end)) {",
+            ("if false {",),
+        )
+
+    def test_inflight_deadline_controls(self):
+        shell = "predicate-erasure"
+        self.check_rejected_replacements(
+            shell, "equality at the witnessed deadline is admitted", "if witnessed_lower <= deadline { return Ok(()); }",
+            ("if witnessed_lower < deadline { return Ok(()); }",),
+        )
+        self.check_rejected_replacements(
+            shell, "delivery judges the recorded deadline on a fresh keeper lower bound",
+            "require_within(deadline, now.lower)", ("require_within(deadline, now.upper)",),
+        )
+        self.check_rejected_replacements(
+            shell, "delivery judges the recorded deadline on a fresh keeper lower bound",
+            "bounds.insert(*position, database.erasure().recorded_inflight(*position).await?);",
+            ("bounds.insert(*position, current);",),
+        )
+        self.check_rejected_replacements(
+            shell, "the receipt returns the bound from its ledger entry", "inflight: entry.inflight()?.duration(),",
+            ("inflight: self.site.erase_inflight.duration(),",),
+        )
+        self.check_rejected_replacements(
+            shell, "an IID masked only through an earlier admission still misses the next one",
+            "through.is_none_or(|through| through < *t_e).then_some((through, *t_e))",
+            ("through.is_none().then_some((through, *t_e))",),
+        )
+        self.check_rejected_replacements(
+            shell, "the deadline spans all recorded admissions above the held mask",
+            "self.inflight_until.range((from, Included(t_e))).map(|(_, until)| *until).chain([retained]).min()",
+            ("Some(retained)",),
+        )
+        self.check_rejected_replacements(
+            shell, "an erase closed above the work basis forces the earliest timestamp",
+            "if let Some(closed) = self.closed_through.filter(|closed| *closed > position) { return vec![(closed, Timestamp::MIN)]; }",
+            ("",),
+        )
+        self.check_rejected_replacements(
+            shell, "duplicate records preserve the earlier in-flight deadline", "*recorded = (*recorded).min(until);",
+            ("*recorded = (*recorded).max(until);",),
+        )
+        self.check_rejected_replacements(
+            shell, "the configured in-flight and rewrite bounds must fit the legal deadline",
+            "if inflight.checked_add(rewrite).is_none_or(|total| total > LEGAL_ERASURE_BOUND) {", ("if false {",),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

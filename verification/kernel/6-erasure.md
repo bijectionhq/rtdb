@@ -273,6 +273,22 @@ Tests in `db/src/multi/tests/erasure.rs` are cited by name alone.
     Evidence: `db/src/multi/tests.rs` `a_revoked_custody_groups_key_is_gone_once_the_revocation_commits_and_a_reclaim_pass_finds_nothing_left`, `a_failed_custody_key_destroy_arms_a_revoke_due_item_now`, `a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leaves_the_parents_key`, `a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_the_childs_rewrite_drops_them`.
 16. **ER-16 A deleted lineage key never returns.**
     Evidence: `keyhome/src/lineage.rs` (the `destroyed` marker); `verification/rtdb/RTDB/Erase/Keys.lean` `key_never_recreated`, `destroyed_mirrors_reject_delayed_creation`.
+17. **ER-17 Predicate resolution.** A typed predicate masks exactly the matching versions through its admission time in the issuer and descendants.
+    Membership comes from a union of the issuer's IIDs and recorded or local resolutions, independently of resolution order.
+    A root resolution is complete at a cut at or after the admission time, and a writer resolution is complete at the writer's head.
+    An empty issuer selection still records a scope-only entry when the issuer has a fork child.
+    Proof and correspondence are in `RTDB.Erase.Predicate` and `verification/rtdb/shells/predicate-erasure.json`.
+18. **ER-18 Predicate key spend and disposal.** The key is spent only after every scoped database has a complete recorded resolution and the job has covered every scoped database with a root.
+    A forkable root's matching versions are covered by that resolution or inherited from one that covers them.
+    Disposal records resolution before the first tombstone, and a deferred resolution at the witness margin or without a witness raises an incident.
+    A read that still needs a spent predicate faults and reports the incident.
+19. **ER-19 Recorded in-flight limit.** Work missing an erase is served through the inclusive aggregate deadline, judged by the lower bound of a fresh keeper witness.
+    The aggregate takes the earliest own-fold deadline and the recorded deadlines in each missed IID's interval from its held mask, exclusive, to its retained mask, inclusive.
+    A recorded deadline in that interval may cause an earlier rebase even if it belongs to a different IID.
+    A closed own erase uses the earliest timestamp sentinel, and a missing witness while an erase is missed refuses delivery.
+    Proof and correspondence are in `RTDB.Erase.Inflight` and `verification/rtdb/shells/predicate-erasure.json`.
+20. **ER-20 Bound and receipt stability.** A configured in-flight limit lies between one minute and one day inclusive, and its sum with the rewrite bound fits the legal erasure bound.
+    An erase's receipt and delivery gate use the same recorded duration even after a cell configuration change.
 
 **State of the proof assets.**
 No active Verus area or TLA model checks the keyring path above.

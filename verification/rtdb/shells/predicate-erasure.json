@@ -1,0 +1,206 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erase_predicate.rs"
+      ],
+      "require": {
+        "a root resolves completely only at or after admission": "Self::Writer\\s+=>\\s+true,\\s+Self::Root\\s+\\{\\s+cut,\\s+\\.\\.\\s+\\}\\s+=>\\s+cut\\s+>=\\s+t_e,",
+        "only a complete resolver makes a database complete": "self\\.0\\.get\\(\\&database\\)\\.is_some_and\\(\\|by\\|\\s+by\\.keys\\(\\)\\.any\\(\\|resolver\\|\\s+resolver\\.complete\\(t_e\\)\\)\\)",
+        "the union visits every resolution of every database": "self\\.0\\.values\\(\\)\\.flat_map\\(\\|by\\|\\s+by\\.values\\(\\)\\.flatten\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\)",
+        "a scoped reader without a complete resolution resolves at its own head": "if\\s+reader\\s+==\\s+self\\.issuer\\s+\\|\\|\\s+self\\.resolutions\\.complete\\(reader,\\s+self\\.t_e\\)\\s+\\{\\s+return\\s+ReadResolve::Recorded;\\s+\\}\\s+if\\s+self\\.scope\\.contains\\(\\&reader\\)\\s+\\{\\s+return\\s+ReadResolve::Resolve\\s+\\{\\s+record:\\s+writer\\s+\\};\\s+\\}\\s+let\\s+inherited\\s+=\\s+chain\\.iter\\(\\)\\s+\\.filter\\(\\|database\\|\\s+\\*\\*database\\s+!=\\s+self\\.issuer\\s+\\&\\&\\s+self\\.scope\\.contains\\(database\\)\\)\\s+\\.all\\(\\|database\\|\\s+self\\.resolutions\\.complete\\(\\*database,\\s+self\\.t_e\\)\\);\\s+if\\s+inherited\\s+\\{\\s+ReadResolve::Recorded\\s+\\}\\s+else\\s+\\{\\s+ReadResolve::Resolve\\s+\\{\\s+record:\\s+false\\s+\\}\\s+\\}",
+        "the job visits each unresolved scope member besides the issuer": "member\\s+!=\\s+self\\.issuer\\s+\\&\\&\\s+self\\.scope\\.contains\\(\\&member\\)\\s+\\&\\&\\s+!self\\.resolutions\\.complete\\(member,\\s+self\\.t_e\\)",
+        "key spend requires rooted coverage and every member resolution": "self\\.scope\\.iter\\(\\)\\.all\\(\\|database\\|\\s+\\{\\s+\\(!rooted\\.contains\\(database\\)\\s+\\|\\|\\s+covered\\.contains\\(database\\)\\)\\s+\\&\\&\\s+\\(\\*database\\s+==\\s+self\\.issuer\\s+\\|\\|\\s+self\\.resolutions\\.complete\\(\\*database,\\s+self\\.t_e\\)\\)\\s+\\}\\)",
+        "the predicate key uses the stable issuer and request digest": "hash\\.update\\(b\"rtdb/erase\\-predicate\\-key/v1\\\\0\"\\);\\s+hash\\.update\\(issuer\\.as_bytes\\(\\)\\);\\s+hash\\.update\\(request\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure/plan.rs"
+      ],
+      "require": {
+        "root resolution visits the newest and every registered root": "let\\s+mut\\s+catalogs\\s+=\\s+vec!\\[Arc::clone\\(\\&member\\.catalog\\)\\];\\s+for\\s+root\\s+in\\s+domain::named_roots\\(self\\.storage\\.store\\.as_ref\\(\\),\\s+member\\.database\\)\\.await\\?\\s+\\{\\s+if\\s+root\\s+==\\s+member\\.root\\s+\\{\\s+continue;\\s+\\}",
+        "root resolution uses retained catalogs and the entry admission time": "for\\s+catalog\\s+in\\s+self\\.retained_catalogs\\(member\\)\\.await\\?\\s+\\{\\s+let\\s+Some\\(slug\\)\\s+=\\s+catalog\\.table_catalog\\(\\)\\.entry\\(table\\)\\.map\\(\\|entry\\|\\s+entry\\.slug\\.clone\\(\\)\\)\\s+else\\s+\\{\\s+continue\\s+\\};\\s+for\\s+descriptor\\s+in\\s+catalog\\.tries\\(table\\)\\.await\\?\\.descriptors\\(\\)\\s+\\{\\s+if\\s+descriptor\\.data\\.is_none\\(\\)\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+trie\\s+=\\s+CatalogTrie::published\\(descriptor\\)\\?;\\s+match\\s+rtdb_query::predicate_iids_of\\(\\&buffers,\\s+\\&self\\.storage\\.options\\.memory,\\s+\\&cancellation,\\s+\\&slug,\\s+\\&trie,\\s+predicate,\\s+t_e\\)\\.await\\s+\\{\\s+Ok\\(found\\)\\s+=>\\s+iids\\.extend\\(found\\),",
+        "job records the scanned root cut and the matched IIDs": "let\\s+iids\\s+=\\s+self\\.predicate_iids\\(member,\\s+table,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?;\\s+let\\s+resolver\\s+=\\s+Resolver::Root\\s+\\{\\s+through:\\s+member\\.through,\\s+cut\\s+\\};\\s+erase_ledger::record_resolution\\(sealing,\\s+domain,\\s+issuer,\\s+position,\\s+member\\.database,\\s+resolver,\\s+\\&iids\\)\\.await\\?;",
+        "key spend checks the entire scope before revoking the predicate key": "let\\s+covered:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\s+\\.filter\\(\\|member\\|\\s+recorded\\.get\\(\\&member\\.database\\)\\.is_some_and\\(\\|through\\|\\s+\\*through\\s+>=\\s+member\\.through\\)\\)\\s+\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+rooted:\\s+BTreeSet<Uuid>\\s+=\\s+members\\.iter\\(\\)\\.map\\(\\|member\\|\\s+member\\.database\\)\\.collect\\(\\);\\s+let\\s+resolutions\\s+=\\s+erase_ledger::resolutions\\(self\\.storage\\.store\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?;\\s+let\\s+scope\\s+=\\s+entry\\.scope\\(\\);\\s+let\\s+erase\\s+=\\s+PredicateErase\\s+\\{\\s+issuer,\\s+t_e:\\s+entry\\.t_e,\\s+scope:\\s+\\&scope,\\s+resolutions:\\s+\\&resolutions\\s+\\};\\s+if\\s+!erase\\.key_spent\\(\\&rooted,\\s+\\&covered\\)\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+self\\.predicate_vault\\(issuer\\)\\.revoke\\(key_id\\(issuer,\\s+request\\)\\)\\.await",
+        "deferred resolution near the deadline raises the incident before refusing": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.resolve_ended\\(issuer,\\s+position,\\s+\\&entry,\\s+request,\\s+database\\)\\.await\\s+\\{\\s+if\\s+within_margin\\(self\\.storage,\\s+entry\\.erase_by\\)\\.await\\s+\\{\\s+ErasureIncident::DisposalUnresolved\\s+\\{\\s+database,\\s+issuer,\\s+position,\\s+erase_by:\\s+entry\\.erase_by\\s+\\}\\.raise\\(\\);\\s+\\}\\s+return\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+DISPOSAL_AWAITS_RESOLUTION,",
+        "disposal publishes a writer resolution even for an empty root inventory": "let\\s+iids\\s+=\\s+match\\s+members\\.iter\\(\\)\\.find\\(\\|member\\|\\s+member\\.database\\s+==\\s+database\\)\\s+\\{\\s+Some\\(member\\)\\s+=>\\s+self\\.predicate_iids\\(member,\\s+erase_ledger::predicate_table\\(entry\\)\\?,\\s+\\&predicate,\\s+entry\\.t_e\\)\\.await\\?,\\s+None\\s+=>\\s+BTreeSet::new\\(\\),\\s+\\};\\s+let\\s+domain\\s+=\\s+self\\.storage\\.domain\\.as_str\\(\\);\\s+erase_ledger::record_resolution\\(sealing\\.as_ref\\(\\),\\s+domain,\\s+issuer,\\s+position,\\s+database,\\s+Resolver::Writer,\\s+\\&iids\\)\\.await\\?;\\s+marks\\.publish\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/collector.rs"
+      ],
+      "require": {
+        "disposal resolves predicates before the tombstone": "if\\s+!super::disposed\\(store,\\s+db_id\\)\\.await\\?\\s+\\{\\s+ErasePlan::over\\(\\&self\\.storage\\)\\.resolve_before_disposal\\(ended\\.into\\(\\)\\)\\.await\\?;\\s+\\}\\s+super::tombstone\\(db_id\\)\\?\\.write\\(store,\\s+bytes::Bytes::new\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erase_ledger.rs"
+      ],
+      "require": {
+        "the entry subjects include the union of recorded resolutions": "if\\s+entry\\.predicate\\.is_some\\(\\)\\s+\\{\\s+let\\s+table\\s+=\\s+predicate_table\\(\\&entry\\)\\?;\\s+tables\\.entry\\(table\\.clone\\(\\)\\)\\.or_default\\(\\)\\.extend\\(resolutions\\(store,\\s+domain,\\s+issuer,\\s+position\\)\\.await\\?\\.all\\(\\)\\);\\s+\\}\\s+let\\s+subjects\\s+=\\s+ErasedSubjects\\s+\\{\\s+t_e:\\s+entry\\.t_e,\\s+tables\\s+\\};",
+        "missing predicate key reports an incident and faults before masking": "let\\s+Some\\(predicate\\)\\s+=\\s+resolver\\.open\\(issuer,\\s+request,\\s+\\&sealed\\)\\.await\\?\\s+else\\s+\\{\\s+rtdb_maintenance::gc::erasure_incidents::record_predicate_spent\\(\\);\\s+tracing::error!\\(metric\\s+=\\s+rtdb_maintenance::gc::erasure_incidents::PREDICATE_SPENT_TOTAL,\\s+reader\\s+=\\s+%own,\\s+%issuer,\\s+position,\\s+\"A\\s+read\\s+had\\s+to\\s+resolve\\s+a\\s+predicate\\s+whose\\s+key\\s+was\\s+destroyed\\s+before\\s+its\\s+chain\\s+resolved\\s+it,\\s+and\\s+was\\s+refused\"\\);\\s+return\\s+Err\\(Anomaly::fault\\(PREDICATE_SPENT,",
+        "scope-only tables enter the same ledger as subject pages": "let\\s+mut\\s+by_table:\\s+BTreeMap<TableRef,\\s+Vec<Iid>>\\s+=\\s+scoped\\.iter\\(\\)\\.map\\(\\|table\\|\\s+\\(table\\.clone\\(\\),\\s+Vec::new\\(\\)\\)\\)\\.collect\\(\\);",
+        "the entry stores its recorded bound and restores that same duration": "EraseInflight::recorded\\(Duration::from_micros\\(self\\.inflight_micros\\)\\)",
+        "every ledger admission records its own deadline at the retained time": "erased\\.add\\(\\&subjects\\);\\s+erased\\.record_inflight_until\\(entry\\.t_e,\\s+entry\\.inflight\\(\\)\\?\\.deadline\\(entry\\.t_e\\)\\);",
+        "the persisted resolution holds only IIDs and the optional resolver cut": "struct\\s+Resolution\\s+\\{\\s+iids:\\s+Vec<\\[u8;\\s+16\\]>,\\s+cut:\\s+Option<Timestamp>,\\s+\\}",
+        "ledger read uses the local resolution before committing the masks": "if\\s+let\\s+\\(Some\\(request\\),\\s+Some\\(resolver\\)\\)\\s+=\\s+\\(entry\\.predicate,\\s+resolver\\)\\s+\\&\\&\\s+\\*db\\s+!=\\s+own\\s+\\{\\s+let\\s+ancestors:\\s+Vec<Uuid>\\s+=\\s+chain\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|database\\|\\s+\\*database\\s+!=\\s+own\\)\\.collect\\(\\);\\s+erased\\.add\\(\\&resolve_predicate\\(store,\\s+domain,\\s+\\*db,\\s+position,\\s+\\&entry,\\s+request,\\s+own,\\s+\\&ancestors,\\s+resolver\\)\\.await\\?\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/erase_ledger.rs"
+      ],
+      "require": {
+        "the entry captures admission time predicate scope and configured bound": "let\\s+scope:\\s+Vec<uuid::Uuid>\\s+=\\s+std::iter::once\\(database\\)\\s+\\.chain\\(crate::domain::lineage::descendants\\(store,\\s+database\\)\\.await\\?\\)\\.collect\\(\\);\\s+let\\s+source_cursor\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.source\\(\\)\\.cursor\\(\\)\\.cloned\\(\\);\\s+let\\s+publication\\s+=\\s+self\\.database\\.flush_read\\(\\)\\.publications\\(\\)\\.publication\\(\\);\\s+crate::domain::erase_ledger::write\\(\\s+publication\\.store\\.as_ref\\(\\),\\s+domain,\\s+database,\\s+position,\\s+owed\\.t_e\\(\\),\\s+erase_by,\\s+owed\\.erased\\(\\),\\s+owed\\.scoped\\(\\),\\s+\\&scope,\\s+predicate,\\s+source_cursor,\\s+self\\.database\\.options\\.erase_inflight,\\s+\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/adapter_erase.rs"
+      ],
+      "require": {
+        "an empty predicate skips the transaction only without a child": "if\\s+scope_only\\s+\\&\\&\\s+!self\\.has_fork_child\\(\\)\\.await\\?\\s+\\{",
+        "the scope-only transaction uses the scope effect": "_\\s+if\\s+scope_only\\s+=>\\s+Op::EraseScope\\s+\\{\\s+table,\\s+permit_digest:\\s+Some\\(permit_digest\\)\\s+\\},",
+        "the receipt returns the bound from its ledger entry": "scope:\\s+entry\\.scope\\(\\),\\s+inflight:\\s+entry\\.inflight\\(\\)\\?\\.duration\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/erase_predicate.rs"
+      ],
+      "require": {
+        "predicate retries seal in the issuer vault under the same key": "let\\s+vault\\s+=\\s+vault\\(issuer,\\s+\\&self\\.database\\.options\\.custody_keys\\);\\s+let\\s+group\\s+=\\s+key_id\\(issuer,\\s+request\\);\\s+vault\\.create\\(group\\)\\.await\\?;\\s+let\\s+mut\\s+plain\\s+=\\s+zeroize::Zeroizing::new\\(Vec::new\\(\\)\\);\\s+ciborium::into_writer\\(predicate,\\s+\\&mut\\s+\\*plain\\)\\.map_err\\(corrupt\\)\\?;\\s+let\\s+sealed\\s+=\\s+vault\\.seal\\(group,\\s+request,\\s+\\&plain\\)\\.await\\?;",
+        "a spent predicate is absent from the reader vault": "if\\s+vault\\.destroyed\\(group\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}",
+        "a reader resolves against the captured historical head": "resolve_at\\(\\&self\\.head,\\s+\\&self\\.buffers,\\s+table,\\s+predicate\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "the scope operation emits the same table in its effect": "Op::EraseScope\\s+\\{\\s+table,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+self\\.erase_definition\\(table\\)\\?;\\s+self\\.effects\\.push\\(Effect::EraseScope\\s+\\{\\s+table:\\s+table\\.clone\\(\\)\\s+\\}\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
+      "require": {
+        "even an empty selection can owe a scoped notice": "Effect::EraseScope\\s+\\{\\s+table\\s+\\}\\s+=>\\s+Some\\(table\\.clone\\(\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\.collect\\(\\);\\s+let\\s+\\(mut\\s+taints,\\s+owed\\)\\s+=\\s+Taint::erased\\(at,\\s+after\\.head\\(\\)\\.system_time,\\s+erased\\);\\s+let\\s+owed\\s+=\\s+OwedNotice::with_scoped\\(owed,\\s+at,\\s+after\\.head\\(\\)\\.system_time,\\s+scoped\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/catalog/taint.rs"
+      ],
+      "require": {
+        "a scope alone creates a notice preserving its admission time": "if\\s+scoped\\.is_empty\\(\\)\\s+\\{\\s+return\\s+owed;\\s+\\}\\s+let\\s+mut\\s+owed\\s+=\\s+owed\\.unwrap_or\\(Self\\s+\\{\\s+at,\\s+t_e,\\s+erased:\\s+Vec::new\\(\\),\\s+scoped:\\s+Vec::new\\(\\)\\s+\\}\\);\\s+owed\\.scoped\\s+=\\s+scoped;\\s+Some\\(owed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/read_set.rs"
+      ],
+      "require": {
+        "the writer predicate selects matching put identities": "let\\s+id\\s+=\\s+id\\.owned_entity_id\\(\\)\\?;\\s+if\\s+predicate\\.matches\\(\\&id\\)\\s+\\{\\s+charge\\.event\\(\\&event\\)\\?;\\s+found\\.insert\\(event\\.iid,\\s+id\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/scan.rs"
+      ],
+      "require": {
+        "the root predicate selects matching put identities only through admission": "if\\s+header\\.op\\s+!=\\s+EventOp::Put\\s+\\|\\|\\s+header\\.system_from\\s+>\\s+t_e\\s+\\{\\s+continue;\\s+\\}\\s+let\\s+Some\\(id\\)\\s+=\\s+events\\.borrow_event\\(row\\)\\?\\.put_identity\\(\\)\\?\\s+else\\s+\\{\\s+continue\\s+\\};\\s+let\\s+mut\\s+integer\\s+=\\s+\\[0;\\s+8\\];\\s+let\\s+\\(tag,\\s+payload\\)\\s+=\\s+id\\.handle_parts\\(\\&mut\\s+integer\\);\\s+if\\s+predicate\\.matches_handle\\(\\&\\[\\&\\[tag\\]\\[\\.\\.\\],\\s+payload\\]\\.concat\\(\\)\\)\\s+\\{\\s+iids\\.insert\\(header\\.iid\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/types/src/id.rs"
+      ],
+      "require": {
+        "typed endpoints must have the same variant": "if\\s+end\\.is_some_and\\(\\|end\\|\\s+std::mem::discriminant\\(start\\)\\s+!=\\s+std::mem::discriminant\\(end\\)\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/types/src/erase_predicate.rs"
+      ],
+      "require": {
+        "empty ranges refuse predicates including the adapter constructor": "if\\s+ranges\\.is_empty\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::incorrect\\(INVALID_TYPED_RANGE,",
+        "adapter ranges use the predicate constructor after expansion": "Self::new\\(typed\\)",
+        "predicate matches any range over the same typed encoding": "pub\\s+fn\\s+matches\\(\\&self,\\s+id:\\s+\\&EntityId\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.ranges\\.iter\\(\\)\\.any\\(\\|range\\|\\s+range\\.contains\\(id\\)\\)\\s+\\}",
+        "predicate handle matching preserves typed range selection": "pub\\s+fn\\s+matches_handle\\(\\&self,\\s+handle:\\s+\\&\\[u8\\]\\)\\s+\\->\\s+bool\\s+\\{\\s+self\\.ranges\\.iter\\(\\)\\.any\\(\\|range\\|\\s+range\\.contains_handle\\(handle\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/erase_inflight.rs"
+      ],
+      "require": {
+        "equality at the witnessed deadline is admitted": "if\\s+witnessed_lower\\s+<=\\s+deadline\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}",
+        "the configured in-flight and rewrite bounds must fit the legal deadline": "if\\s+inflight\\.checked_add\\(rewrite\\)\\.is_none_or\\(\\|total\\|\\s+total\\s+>\\s+LEGAL_ERASURE_BOUND\\)\\s+\\{",
+        "configured and recorded durations must lie in the valid interval": "if\\s+!\\(Self::MIN\\.\\.=Self::MAX\\)\\.contains\\(\\&inflight\\)\\s+\\{",
+        "every missed own erase contributes its recorded bound": "let\\s+mut\\s+earliest\\s+=\\s+self\\.ledgers;\\s+for\\s+\\(position,\\s+t_e\\)\\s+in\\s+\\&self\\.own\\s+\\{\\s+let\\s+deadline\\s+=\\s+bound\\(\\*position\\)\\?\\.deadline\\(\\*t_e\\);\\s+earliest\\s+=\\s+Some\\(earliest\\.map_or\\(deadline,\\s+\\|earliest\\|\\s+earliest\\.min\\(deadline\\)\\)\\);\\s+\\}",
+        "the deadline saturates at the timestamp maximum": "Timestamp\\(t_e\\.0\\.saturating_add\\(i64::try_from\\(self\\.0\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\)",
+        "work checks both masks and folded erases beyond its basis": "let\\s+ledgers\\s+=\\s+if\\s+Arc::ptr_eq\\(\\&masks,\\s+\\&self\\.masks\\)\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+masks\\.earliest_unheld_deadline\\(\\&self\\.masks,\\s+\\|t_e\\|\\s+unrecorded\\.deadline\\(t_e\\)\\)\\s+\\};\\s+let\\s+own\\s+=\\s+current\\.meta\\.erasure\\(\\)\\.erases_above\\(self\\.position\\);",
+        "the configured in-flight interval is one minute through one day": "pub\\s+const\\s+MIN:\\s+Duration\\s+=\\s+Duration::from_secs\\(60\\);\\s+pub\\s+const\\s+MAX:\\s+Duration\\s+=\\s+Duration::from_secs\\(24\\s+\\*\\s+60\\s+\\*\\s+60\\);",
+        "the configured rewrite bound is twenty-eight days": "pub\\s+const\\s+ERASE_REWRITE_BOUND:\\s+Duration\\s+=\\s+Duration::from_secs\\(28\\s+\\*\\s+24\\s+\\*\\s+60\\s+\\*\\s+60\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/fold_meta/erasure.rs"
+      ],
+      "require": {
+        "an erase closed above the work basis forces the earliest timestamp": "if\\s+let\\s+Some\\(closed\\)\\s+=\\s+self\\.closed_through\\.filter\\(\\|closed\\|\\s+\\*closed\\s+>\\s+position\\)\\s+\\{\\s+return\\s+vec!\\[\\(closed,\\s+Timestamp::MIN\\)\\];\\s+\\}",
+        "the legal bound is thirty days": "pub\\s+const\\s+LEGAL_ERASURE_BOUND:\\s+Duration\\s+=\\s+Duration::from_secs\\(30\\s+\\*\\s+24\\s+\\*\\s+60\\s+\\*\\s+60\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/lineage_erasures.rs"
+      ],
+      "require": {
+        "duplicate records preserve the earlier in-flight deadline": "let\\s+recorded\\s+=\\s+self\\.inflight_until\\.entry\\(t_e\\)\\.or_insert\\(until\\);\\s+\\*recorded\\s+=\\s+\\(\\*recorded\\)\\.min\\(until\\);",
+        "an IID masked only through an earlier admission still misses the next one": "let\\s+through\\s+=\\s+held\\.and_then\\(\\|held\\|\\s+held\\.t_e\\(\\*iid\\)\\);\\s+through\\.is_none_or\\(\\|through\\|\\s+through\\s+<\\s+\\*t_e\\)\\.then_some\\(\\(through,\\s+\\*t_e\\)\\)",
+        "the deadline spans all recorded admissions above the held mask": "let\\s+from\\s+=\\s+through\\.map_or\\(Unbounded,\\s+Excluded\\);\\s+let\\s+retained\\s+=\\s+self\\.inflight_until\\.get\\(\\&t_e\\)\\.copied\\(\\)\\.unwrap_or_else\\(\\|\\|\\s+unrecorded\\(t_e\\)\\);\\s+self\\.inflight_until\\.range\\(\\(from,\\s+Included\\(t_e\\)\\)\\)\\.map\\(\\|\\(_,\\s+until\\)\\|\\s+\\*until\\)\\.chain\\(\\[retained\\]\\)\\.min\\(\\)\\s+\\}\\)\\.min\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/multi/erasure.rs"
+      ],
+      "require": {
+        "the live cell bound is a fallback only for unwritten entries": "for\\s+at\\s+in\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(entry\\)\\s+=\\s+crate::domain::erase_ledger::written_entry\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?\\s+\\{\\s+return\\s+entry\\.inflight\\(\\);\\s+\\}\\s+\\}\\s+Ok\\(self\\.database\\.options\\.erase_inflight\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/multi_serving.rs"
+      ],
+      "require": {
+        "delivery judges the recorded deadline on a fresh keeper lower bound": "let\\s+mut\\s+bounds\\s+=\\s+BTreeMap::new\\(\\);\\s+for\\s+\\(position,\\s+_\\)\\s+in\\s+\\&missed\\.own\\s+\\{\\s+bounds\\.insert\\(\\*position,\\s+database\\.erasure\\(\\)\\.recorded_inflight\\(\\*position\\)\\.await\\?\\);\\s+\\}\\s+\\(missed\\.deadline\\(\\|position\\|\\s+Ok\\(bounds\\[\\&position\\]\\)\\)\\?,\\s+witnesses\\)\\s+\\};\\s+match\\s+rtdb_log::signed_time::fresh\\(witnesses\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+rtdb_index::erase_inflight::require_within\\(deadline,\\s+now\\.lower\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::new\\(AnomalyCategory::Busy,\\s+ERASED_SINCE_BASIS,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure.rs"
+      ],
+      "require": {
+        "the disposal incident reads the keeper upper bound and pages without a witness": "let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+match\\s+storage\\.collection_witnesses\\.as_ref\\(\\)\\.or\\(storage\\.time_witnesses\\.as_ref\\(\\)\\)\\s+\\{\\s+Some\\(witnesses\\)\\s+=>\\s+rtdb_log::signed_time::fresh\\(witnesses\\.as_ref\\(\\)\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\s+>=\\s+paging_from\\),\\s+None\\s+=>\\s+true,\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/server/src/config/domain_storage.rs"
+      ],
+      "require": {
+        "cell configuration validates against the rewrite bound": "rtdb_index::erase_inflight::EraseInflight::new\\(erase_inflight,\\s+rtdb_index::erase_inflight::ERASE_REWRITE_BOUND\\)"
+      }
+    }
+  ]
+}

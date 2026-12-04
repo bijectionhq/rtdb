@@ -14,6 +14,8 @@
 | P9 external-source ingest and erase-aware replay | `index/src/fold_meta/source.rs`, `tx/src/transact/{source,state}.rs`, `db/src/multi/{ingest,pipeline}.rs`, `node/src/multi_serving/source_ingest.rs`, and the PostgreSQL and Connect drivers | `RTDB.Writer.SourceIngest` and `shells/source-ingest.json` |
 | P12 serving role dispatch | `node/src/{multi_serving.rs,serving.rs,serving/default.rs,database.rs}` and Flight's `v1` request paths | `shells/view-cache.json`, `shells/change-feed.json`, and the existing no-trim rule in `shells/default-writer.json` |
 | P14 bounded replay and confined residence | `db/src/{replay.rs,domain.rs,multi.rs}` and `node/src/multi_serving.rs` `mirrored_head` | `shells/multi-replay.json`, `shells/view-cache.json`, and the P10 same-head rule |
+| P15 predicate resolution and key spend | `db/src/domain/{erase_predicate,erase_ledger,collector}.rs`, `erasure/plan.rs`, `db/src/multi/{adapter_erase,erase_predicate,erase_ledger}.rs`, `query/src/{scan,read_set}.rs`, and the typed range and scope-effect paths | `RTDB.Erase.Predicate`, the P5 typed-range laws, and `shells/predicate-erasure.json` |
+| P15 recorded in-flight bounds | `index/src/{erase_inflight,lineage_erasures}.rs`, `index/src/fold_meta/erasure.rs`, `db/src/multi/{erasure,adapter_erase}.rs`, and `node/src/multi_serving.rs` | `RTDB.Erase.Inflight` and `shells/predicate-erasure.json` |
 | P16 exclusion and carried taint | `index/src/catalog/publish.rs` `TableCat::revocation_carry` and `Life::revocation_admitted_in` | `catalog_publish` contracts on `output_excludes_revoked_group`, `exclusion_backed_by_plan`, and `revocation_carried` |
 | P17 exclusion-aware custody index | `format/src/custody_index.rs` `any_excluding`, `with`, `join`, `filtered`, and the summary codec, with `index/src/catalog/pages/tables.rs` and `maintenance/src/key_tables.rs` | `RTDB.Repr.Catalog.CustodyIndex.Exclusions` |
 | P18 writer-owned scan for adapter erase retries | `db/src/multi/adapter_erase.rs` `erase_rows` and `AdapterErase::never_committed`, `db/src/multi/erase_port.rs` `ErasureView::{erase_site, committed_since}` | `RTDB.Erase.AdapterRetry` `recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`, `recorded_frame_blocks_execution`, and `shells/adapter-erase.json` |
@@ -143,3 +145,12 @@ Point `LOGKEEPER_SOURCE` at that checkout for the deferred dependency checks and
 Clause 8 remains open.
 The source checks bind the observed fence flag and the initial admission query.
 `a_late_unknown_is_outside_the_admission_sample` exhibits the difference between the sampled flag and a flag raised before the roll takes the capability.
+
+P15's predicate theorem projects the physical scans to authenticated entity identities and keyed IIDs.
+The retained-root coverage law uses the inventory of readable fork roots and the capture ordering that puts writes after a complete resolution above the erase time.
+The source checks bind root resolution to the newest and registered roots, including pinned roots, and read resolution to the captured head.
+They bind the all-scope proof to coverage through each rooted member's newest root, the durable resolution record, and the key-home revoke after the gate.
+The same checks preserve the scope-only effect, the deterministic retry key and incident paths for disposal and spent predicates.
+The in-flight proof takes a minimum of the own-fold deadlines and each missed IID's recorded interval, so retaining only the latest mask cannot discard an earlier recorded deadline.
+The comparison admits equality on the keeper lower bound, and without a fresh witness a missed erase prevents delivery.
+The closed-erase proof uses the minimum timestamp sentinel with the maximum configured offset, which is below the keeper's civil time.
