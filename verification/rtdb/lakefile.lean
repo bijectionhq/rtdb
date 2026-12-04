@@ -21,7 +21,7 @@ lean_lib RTDB.Writer where
   ]
 
 lean_lib RTDB.Serve where
-  globs := #[.one `RTDB.Serve.Lease]
+  globs := #[.one `RTDB.Serve.Lease, .one `RTDB.Serve.Placement]
 
 lean_lib RTDB.Liveness where
   globs := #[.one `RTDB.Liveness.Default]

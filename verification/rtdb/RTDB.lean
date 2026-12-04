@@ -20,6 +20,7 @@ import RTDB.Writer.Outcome
 import RTDB.Writer.Kafka
 import RTDB.Multi.Activation
 import RTDB.Serve.Lease
+import RTDB.Serve.Placement
 import RTDB.Liveness.Default
 import RTDB.Read.Ack
 import RTDB.Read.Changes

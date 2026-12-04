@@ -16,6 +16,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- P3 placement identity, roll chains, and mutation controls: run `cd verification/rtdb && lake build RTDB.Serve.Placement`.
 - P1 per-file custody revocation and its three mutation controls: run `BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py catalog_publish`.
 - P2 `CustodyIndexNeverASubset` and its three mutation controls: run `cd verification/rtdb && lake build RTDB.Repr.Catalog.CustodyIndex`.
 - `66a664fca3` seal_terminal proto: no serving side yet; TERM-v1 adds the service and its tests.
