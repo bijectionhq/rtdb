@@ -181,7 +181,7 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     let scope = authority.map(|authority| authority.labels);
     let mut decision_clock = None;
     let decide = |sample, time, scope, terms_time| {
-        decide_ops(request, view, cut, sample, time, features, claims, scope, terms_time)
+        decide_ops(view, claims, OpsDecisionInput { request, cut, sample, time, features, scope, terms_time })
     };
     let result = if let Some(appointment) = appointment {
         let (offer, decision) = match appointment {
@@ -263,12 +263,19 @@ pub(super) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     Ok(Decision::Append { position, tx, cut })
 }
 
+pub(super) struct OpsDecisionInput<'a> {
+    pub(super) request: &'a Transact,
+    pub(super) cut: Cut,
+    pub(super) sample: Timestamp,
+    pub(super) time: Timestamp,
+    pub(super) features: &'a [&'a str],
+    pub(super) scope: Option<&'a LabelScope>,
+    pub(super) terms_time: Option<Timestamp>,
+}
+
 /// The requirements, guards and arms of an ordinary request, at `cut`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn decide_ops(
-    request: &Transact, view: &View<'_>, cut: Cut, sample: Timestamp, time: Timestamp,
-    features: &[&str], claims: &dyn ClaimVerifier, scope: Option<&LabelScope>, terms_time: Option<Timestamp>,
-) -> Result<(Outcome, Vec<Effect>)> {
+pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: OpsDecisionInput<'_>) -> Result<(Outcome, Vec<Effect>)> {
+    let OpsDecisionInput { request, cut, sample, time, features, scope, terms_time } = input;
     if let Some(feature) = request.require.iter().filter(|feature| {
         !features.contains(&feature.as_str())
             && !(feature.as_str() == REVIEWED_CUSTODY_PLACEMENT && features.contains(&ROW_CUSTODY))

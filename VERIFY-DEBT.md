@@ -394,6 +394,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(multi): the node command's arguments and assembly live in the library` (eg-s7/ffi): built: no. Run `cargo check --locked -p rtdb-multi --tests` and `cargo test --locked -p rtdb-multi --lib command::tests` (the three argument tests moved from the binary).
 - `feat(ffi,multi,bindings): an embedded process attaches a database through a node of a Multi cell` (eg-s7/ffi): built: no. Run `cargo check --locked -p rtdb-multi -p rtdb-ffi --tests`, then with a cell named by `RTDB_FFI_CELL` (Standing item) `cargo test --locked -p rtdb-ffi` (new: `an_attached_database_takes_sql_writes_and_reads_them_back_until_its_region_closes`, `a_database_attached_again_by_name_serves_what_it_was_written`, `a_node_reports_the_listeners_its_configuration_binds`, `database_properties_and_node_arguments_are_refused_before_node_resources_open`; the properties test needs no cell); the `bindings/jvm` Java and Clojure tests with `-Dxtdb.native.library` and `-Dxtdb.native.cell`; `python3 rust/conformance/test_run_embedded_migration.py`.
+- `refactor(tx): collect ordinary operation decision inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-flight-sql --test flight rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts`.
 
 ## Regressions
 
