@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Checkpoint, Clock, DbRef, Digest32, EndCause, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
+    BatchSeal, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, EndCause, FenceCertificate, Head, HeadVersion, Heads, IdentityVerifier, Lsn, Maintenance, ReadResult, Reads,
     Refusal, RootBasis, Scope, SegmentGenesis, SegmentRef, Versioned, WriteResult, fork_chain,
 };
 use rtdb_types::{Anomaly, Result};
@@ -116,6 +116,26 @@ impl DatabaseLog {
         let RootBasis::Fork { parent, cap } = &basis else { return Err(Refusal::InvalidBasis.into()) };
         let (through, chain, last_masking) = fork_child(parent, *cap);
         self.heads.adopt(&self.db, root, through, chain, basis, last_masking, HeadVersion(0)).await
+    }
+
+    /// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it, or a
+    /// suspended park whose tail reading was not recorded: the park's checkpoint names it, and no head does. A woken writer
+    /// takes it into its tail, and a cold restore drops it before re-rooting. `None` once it is dropped, or for a checkpoint
+    /// of another database's log, such as a fork parent's.
+    pub async fn parked_undropped(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
+        let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
+        if genesis.db != self.db {
+            return Ok(None);
+        }
+        let segment = match self.reads.genesis(genesis.id(), &genesis.members).await {
+            Ok(segment) => segment,
+            Err(Refusal::NotFound) => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        Ok(match self.reads.read(&segment, segment.genesis.base, 1).await {
+            Err(Refusal::Punctured) => None,
+            _ => Some(segment),
+        })
     }
 
     /// The writer's seal of the batch holding `at`, with its segment's genesis, as the keepers stored it with the batch

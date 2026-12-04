@@ -1,7 +1,7 @@
 //! The writer's entry points on the head register (IDEAL §2, SPEC r4 §3): a writer is installed on a `Hot` head whose
 //! CAS it won, and appends only to that head's segment.
 
-use rtdb_index::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, parked_undropped, walk}};
+use rtdb_index::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk}};
 use std::sync::Arc;
 
 use logkeeper_contract::{
@@ -183,7 +183,7 @@ impl SeatLifecycle<'_> {
         let Won { log, writer, version, root, mut tail } = won;
         if tail.is_empty()
             && let Predecessor::Checkpoint(checkpoint) = &writer.segment().genesis.predecessor
-            && let Some(parked) = parked_undropped(&log, checkpoint).await?
+            && let Some(parked) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
         {
             tail.push(parked);
         }

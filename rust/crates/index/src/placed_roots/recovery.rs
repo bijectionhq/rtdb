@@ -1,7 +1,7 @@
 //! Open a placed root over a verified chain of fenced segments.
 
 use logkeeper_contract::{
-    Checkpoint, CheckpointEvidence, Head, HeadVersion, IdentityVerifier, Predecessor, Refusal, SegmentRef,
+    Head, HeadVersion, IdentityVerifier, Predecessor, Refusal, SegmentRef,
     Versioned, Writer, root_digest,
 };
 use rtdb_log::{DatabaseLog, log_anomaly, write_anomaly};
@@ -132,26 +132,6 @@ impl Withdrawn {
         let won = log.head().await.map_err(log_anomaly)?;
         Ok(Won::failover(log, writer, store, won).await?)
     }
-}
-
-/// The segment a park sealed Cold that its parker did not drop, as a crash between the seal and the drop leaves it, or a
-/// suspended park whose tail reading was not recorded: the park's checkpoint names it, and no head does. A woken writer
-/// takes it into its tail, and a cold restore drops it before re-rooting. `None` once it is dropped, or for a checkpoint
-/// of another database's log, such as a fork parent's.
-pub async fn parked_undropped(log: &DatabaseLog, checkpoint: &Checkpoint) -> Result<Option<SegmentRef>> {
-    let (CheckpointEvidence::Sealed { genesis, .. } | CheckpointEvidence::Committed { genesis, .. }) = &checkpoint.evidence;
-    if genesis.db != log.db {
-        return Ok(None);
-    }
-    let segment = match log.reads.genesis(genesis.id(), &genesis.members).await {
-        Ok(segment) => segment,
-        Err(Refusal::NotFound) => return Ok(None),
-        Err(error) => return Err(log_anomaly(error)),
-    };
-    Ok(match log.reads.read(&segment, segment.genesis.base, 1).await {
-        Err(Refusal::Punctured) => None,
-        _ => Some(segment),
-    })
 }
 
 /// Whether the root `predecessor` wakes from is `image`: `None` when it names no root at `image`'s position.
