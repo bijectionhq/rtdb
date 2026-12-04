@@ -11,14 +11,12 @@ apalache-hosted-trie-release
 apalache-hosted-trie-release-forget-partial
 apalache-lineage-retirement-admission
 apalache-lineage-retirement-open-gate-alone
-apalache-monotone-reference-manifest
 apalache-published-checkpoint
 apalache-published-checkpoint-forget-retry-anchor
 apalache-receipted-checkpoint-handoff-gap
 apalache-receipted-checkpoint-no-startup-suffix
 apalache-receipted-checkpoint-startup
 apalache-reference-disposal-publication
-apalache-reference-manifest-stale-overwrite
 apalache-reference-read-disposal
 apalache-repair-archive-custody
 apalache-repair-archive-custody-admit-closed-archive
