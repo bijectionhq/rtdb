@@ -1061,6 +1061,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(verification): rebind transaction replay after the writer split` (codex-proof-sources): isolated Python source checks and the shell gate passed. Run `cargo test --locked -p rtdb-cell --lib a_competing_terminal_request_recovers_a_dropped_segments_decision_only_with_exact_evidence` and `cargo test --locked -p rtdb-writer --lib rows_after_the_root_replay_from_the_log_into_the_live_index`. Run the ordered effect composition and mixed journal roundtrip Lean drivers in the final proof pass.
 
 - `tidy(adapter): reserve retired heads fields` (proto-reserve): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib heads_` and `cargo test --locked -p rtdb-host --features hosted --lib heads`.
+- `dev(proto): reject deprecated protobuf options` (proto-reserve): built: no. Run `python3 -I -B dev/lint-proto-schema.py --self-test`.
 
 ## Regressions
 
