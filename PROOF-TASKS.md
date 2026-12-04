@@ -284,7 +284,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P26 Rebind ordinary Store effect projections after the bounded cutover
 
-- status: claimed: codex-rtdb 2026-12-04T16:01:12+01:00
+- status: written 45374d65c9
 - files: `verification/lean/ordinary_store_selection.py`, `ordinary_store_bound_supply.py`, `ordinary_store_stamp.py`, `ordered_effect_composition.py`, and `ordinary_stamped_held_composition.py` still select the old branch-scoped resolver, candidate operations, and replay checks.
   The current owners include `rust/crates/tx/src/transact/store_resolve.rs` (`resolve_store`), `rust/crates/tx/src/transact/candidate.rs` (`Candidate::execute`), `rust/crates/index/src/store.rs` (`StoreView`), and `rust/crates/index/src/visibility.rs` (`visible_version`).
 - obligation: rebind the source projections to the bounded resolver, effect publication and held read paths.
