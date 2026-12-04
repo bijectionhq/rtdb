@@ -68,7 +68,7 @@ impl OpenWrite {
         Ok(crate::TransactionCapture {
             attachment: self.attachment.clone(),
             read: self.batch.read()?,
-            inflight: rtdb_index::erase_inflight::InflightBasis::of(self.batch.base()),
+            inflight: rtdb_index_meta::erase_inflight::InflightBasis::of(self.batch.base()),
             groups: self.groups.clone(),
             current_time: self.batch.system_time()?,
             claim_reads: Arc::clone(self.batch.claim_reads()),

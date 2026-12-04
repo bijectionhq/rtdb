@@ -5904,6 +5904,7 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index-catalog",
+ "rtdb-index-mask",
  "rtdb-index-writer",
  "rtdb-lineage",
  "rtdb-testkit",

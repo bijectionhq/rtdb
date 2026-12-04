@@ -349,6 +349,15 @@ impl rtdb_index_snapshot::ReadBasis for HeadState {
     }
 }
 
+impl rtdb_index_meta::erase_inflight::EraseBasis for HeadState {
+    fn erase_position(&self) -> u64 { self.cut().basis.position() }
+    fn erase_masks(&self) -> Arc<rtdb_index_mask::LineageErasures> { crate::read::masks(self) }
+}
+
+impl rtdb_index_meta::erase_inflight::EraseHead for HeadState {
+    fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)> { self.meta.erasure().erases_above(position) }
+}
+
 fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Option<LiveIndex>> {
     let tx_id = i64::try_from(hi.0).map(TxId)
         .map_err(|_| Anomaly::fault("rtdb.index/head-step", "A publication tail exceeds the transaction id range"))?;

@@ -105,13 +105,13 @@ impl ErasureWork<'_> {
 impl ErasureView<'_> {
     /// How work in flight on this database is held to the erases acknowledged since it opened: the cell's `T_INFLIGHT`,
     /// which an erase records when its entry is written, and the keeper witnesses its deadlines are judged by.
-    pub fn erase_inflight(&self) -> (rtdb_index::erase_inflight::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
+    pub fn erase_inflight(&self) -> (rtdb_index_meta::erase_inflight::EraseInflight, Arc<dyn rtdb_log::WitnessSource>) {
         (self.database.options.erase_inflight, Arc::clone(&self.database.time_witnesses))
     }
 
     /// The `T_INFLIGHT` this database's erase at `position` recorded, which its receipt states; the cell's bound now
     /// for one whose entry is not written yet, which has answered no receipt.
-    pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_index::erase_inflight::EraseInflight> {
+    pub async fn recorded_inflight(&self, position: u64) -> Result<rtdb_index_meta::erase_inflight::EraseInflight> {
         let (store, domain, database) = (self.database.store.as_ref(), self.database.options.domain.as_str(), self.database.options.database);
         // A timed erase's receipt follows its record by one position.
         for at in [position, position.saturating_sub(1)] {

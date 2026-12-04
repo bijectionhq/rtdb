@@ -7,8 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 
-use crate::{HeadState, read::Read};
-use rtdb_index_meta::LEGAL_ERASURE_BOUND;
+use crate::LEGAL_ERASURE_BOUND;
 use rtdb_index_mask::LineageErasures;
 
 /// Retryable: a re-opened read holds every erase acknowledged so far.
@@ -72,6 +71,17 @@ impl Default for EraseInflight {
     fn default() -> Self { Self::DEFAULT }
 }
 
+/// The applied position and masks captured by work in flight.
+pub trait EraseBasis {
+    fn erase_position(&self) -> u64;
+    fn erase_masks(&self) -> Arc<LineageErasures>;
+}
+
+/// Supplies the current ledger masks and local erase history when work is delivered.
+pub trait EraseHead: EraseBasis {
+    fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)>;
+}
+
 /// What one piece of work in flight reads under: the head it was opened at and the masks it holds.
 #[derive(Clone, Debug)]
 pub struct InflightBasis {
@@ -80,23 +90,19 @@ pub struct InflightBasis {
 }
 
 impl InflightBasis {
-    pub fn of(read: &Read) -> Self {
-        Self { position: read.head().cut().basis.position(), masks: Arc::clone(read.snapshot().lineage_erasures()) }
-    }
-
-    pub fn at(head: &HeadState) -> Self {
-        Self { position: head.cut().basis.position(), masks: crate::read::masks(head) }
+    pub fn of(basis: &impl EraseBasis) -> Self {
+        Self { position: basis.erase_position(), masks: basis.erase_masks() }
     }
 
     /// The erases `current` holds that this basis does not: those of a ledger its masks read through an earlier
     /// entry, by their earliest recorded deadline, `unrecorded` giving one for an erase that recorded none, and the
     /// database's own folded above its position, whose recorded bounds its ledger holds.
-    pub fn missed(&self, current: &HeadState, unrecorded: EraseInflight) -> Option<Missed> {
-        let masks = crate::read::masks(current);
+    pub fn missed(&self, current: &impl EraseHead, unrecorded: EraseInflight) -> Option<Missed> {
+        let masks = current.erase_masks();
         let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else {
             masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
         };
-        let own = current.meta.erasure().erases_above(self.position);
+        let own = current.erases_above(self.position);
         (ledgers.is_some() || !own.is_empty()).then_some(Missed { ledgers, own })
     }
 }

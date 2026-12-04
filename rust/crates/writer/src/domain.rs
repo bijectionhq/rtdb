@@ -79,7 +79,7 @@ pub struct DomainOptions {
     /// deployment names one.
     pub adapter_receipt_retention: Duration,
     /// Each database's `MultiOptions::erase_inflight`.
-    pub erase_inflight: rtdb_index::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight,
 }
 
 /// Passive: the domain's collaborators, shared by every database it opens.
@@ -186,7 +186,7 @@ impl DomainStorage {
 
     /// The same domain, whose databases opened from here on record `erase_inflight` on each erase: a changed cell bound,
     /// which an erase recorded before it keeps its own.
-    pub fn with_erase_inflight(self, erase_inflight: rtdb_index::erase_inflight::EraseInflight) -> Self {
+    pub fn with_erase_inflight(self, erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight) -> Self {
         Self { options: DomainOptions { erase_inflight, ..self.options.clone() }, ..self }
     }
 

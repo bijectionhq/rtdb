@@ -15,7 +15,7 @@ use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_keys::UnitName;
 use rtdb_keys::keyrings::{L_KEY, LeaseClock};
 use rtdb_columnar::page_layout::ObjectForm;
-use crate::erase_inflight::EraseInflight;
+use rtdb_index_meta::erase_inflight::EraseInflight;
 use rtdb_index_meta::SourceCursor;
 use rtdb_index_mask::{LineageErasures, ErasedSubjects};
 use rtdb_index_mask::LedgerMark;

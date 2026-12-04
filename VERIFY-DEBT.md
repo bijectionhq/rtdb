@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(index-meta): in-flight erasure uses captured fold evidence` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-meta erase_inflight::tests && cargo check --locked -p rtdb-e2e -p rtdb-erasure -p rtdb-flight-sql -p rtdb-index -p rtdb-multi -p rtdb-node -p rtdb-testkit -p rtdb-writer --all-features --tests`.
+
 - `refactor(log): adopt fork heads through the database log` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::seated; cargo test --locked -p rtdb-cell --lib lifecycle.
 
 - `refactor(directory): own the durable obligation port` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-cell --lib due; cargo test --locked -p rtdb-writer --lib reclaim; cargo test --locked -p rtdb-node --lib multi_serving; cargo check --locked -p rtdb-host --features hosted.

@@ -444,7 +444,7 @@ impl Cell {
             erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
+            erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight::DEFAULT,
         };
         Ok((DomainStorage::new(domain, store, Arc::new(keys), Arc::clone(&keyrings), options, Arc::new(ByReachability))?, keyrings))
     }

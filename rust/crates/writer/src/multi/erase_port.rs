@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rtdb_index::erase_inflight::EraseInflight;
+use rtdb_index_meta::erase_inflight::EraseInflight;
 use rtdb_cache::cache::BufferPool;
 use rtdb_storage::ObjectStore;
 use rtdb_types::Result;

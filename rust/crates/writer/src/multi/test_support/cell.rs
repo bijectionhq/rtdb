@@ -162,7 +162,7 @@ impl Cell {
             erase_ledger_bytes: crate::DEFAULT_ERASE_LEDGER_BYTES,
             erase_audit_pages: crate::DEFAULT_ERASE_AUDIT_PAGES,
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
+            erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight::DEFAULT,
         };
         let marks = Arc::new(Marks { inner: rtdb_directory::FileStore::in_memory(), failing: Default::default(), reads: Default::default() });
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),

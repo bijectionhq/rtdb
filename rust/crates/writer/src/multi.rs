@@ -259,7 +259,7 @@ pub struct MultiOptions {
     pub adapter_receipt_retention: Duration,
     /// `T_INFLIGHT`: past an erase's admission time plus this, work whose masks miss the erase is refused
     /// `rtdb/erased-since-basis`; the erase's receipt states it.
-    pub erase_inflight: rtdb_index::erase_inflight::EraseInflight,
+    pub erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight,
     /// The domain's units confined to the database's fork family, which every read the database makes goes through
     /// and a writer seals its publications under.
     pub units: rtdb_unit_store::LineageStore,

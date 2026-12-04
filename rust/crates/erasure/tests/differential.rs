@@ -86,7 +86,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         erase_ledger_bytes: rtdb_writer::DEFAULT_ERASE_LEDGER_BYTES,
         erase_audit_pages: rtdb_writer::DEFAULT_ERASE_AUDIT_PAGES,
         adapter_receipt_retention: rtdb_writer::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-        erase_inflight: rtdb_index::erase_inflight::EraseInflight::DEFAULT,
+        erase_inflight: rtdb_index_meta::erase_inflight::EraseInflight::DEFAULT,
     };
     let storage = DomainStorage::new(
         StorageDomain::new("test").unwrap(), store.clone(), Arc::new(LocalKeyService::default()), rtdb_testkit::keyrings::boot_clock_keyrings(), options, Arc::new(ByReachability),

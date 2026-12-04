@@ -1,6 +1,5 @@
 pub mod artefact;
 pub mod catalog;
-pub mod erase_inflight;
 pub mod erase_ledger;
 pub mod head;
 pub mod read;

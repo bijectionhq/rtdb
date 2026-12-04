@@ -22,7 +22,6 @@ anyhow = "1"
 store.workspace = true
 async-trait.workspace = true
 rtdb-types.workspace = true
-rtdb-index.workspace = true
 rtdb-crypt.workspace = true
 rtdb-columnar.workspace = true
 rtdb-format.workspace = true
@@ -62,6 +61,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-index.workspace = true
 rtdb-metrics.workspace = true
 rtdb-index-live.workspace = true
 rtdb-store.workspace = true

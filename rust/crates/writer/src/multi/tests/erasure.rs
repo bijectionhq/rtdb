@@ -1805,7 +1805,7 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
     let (cell, mut parent, mut child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     let erased = crate::erasure_test::adapter_erase::erase_rows(&mut parent, predicate_erase(9, b"s", b"t")).await.unwrap();
     assert_eq!((erased.resolved, erased.scope.clone()), (0, vec![DATABASE, CHILD]), "{erased:?}");
-    assert_eq!(erased.inflight, rtdb_index::erase_inflight::EraseInflight::DEFAULT.duration());
+    assert_eq!(erased.inflight, rtdb_index_meta::erase_inflight::EraseInflight::DEFAULT.duration());
     assert_eq!(visible_docs(&parent).await, 1);
 
     cell.past_lease();

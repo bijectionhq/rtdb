@@ -116,6 +116,11 @@ impl Read {
     }
 }
 
+impl rtdb_index_meta::erase_inflight::EraseBasis for Read {
+    fn erase_position(&self) -> u64 { self.head().cut().basis.position() }
+    fn erase_masks(&self) -> Arc<LineageErasures> { Arc::clone(self.snapshot().lineage_erasures()) }
+}
+
 impl Deref for Read {
     type Target = Snapshot;
 

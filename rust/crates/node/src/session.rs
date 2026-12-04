@@ -52,7 +52,7 @@ pub struct TransactionCapture {
     pub(crate) attachment: std::sync::Weak<crate::Database>,
     pub(crate) read: rtdb_index::read::Read,
     /// What delivery is held to, as for any SQL read: the snapshot without the transaction's writes.
-    pub(crate) inflight: rtdb_index::erase_inflight::InflightBasis,
+    pub(crate) inflight: rtdb_index_meta::erase_inflight::InflightBasis,
     pub(crate) groups: std::collections::BTreeSet<rtdb_index_meta::CustodyGroupId>,
     pub(crate) claim_reads: Arc<rtdb_query::ClaimReads>,
     /// The stand-in for the writer's system time the transaction's writes resolve at, which its reads take as their clock.

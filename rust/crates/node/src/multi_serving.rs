@@ -7,7 +7,8 @@ use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_cache::cache::BufferPool;
 use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase, Parked, ReclaimedKeys, Role, WritePipeline};
 use rtdb_tx::external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind};
-use rtdb_index::{erase_inflight::{ERASED_SINCE_BASIS, InflightBasis}, head::HeadState};
+use rtdb_index_meta::{erase_inflight::ERASED_SINCE_BASIS, erase_inflight::InflightBasis};
+use rtdb_index::head::HeadState;
 use rtdb_index_meta::{FoldMeta, SourceBinding, SourceCursor, Cut};
 use rtdb_index_store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterHandoff};
@@ -914,7 +915,7 @@ impl ServingDriver for MultiServing {
                 (missed.deadline(|position| Ok(bounds[&position]))?, witnesses)
             };
             match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
-                Ok(now) => rtdb_index::erase_inflight::require_within(deadline, now.lower),
+                Ok(now) => rtdb_index_meta::erase_inflight::require_within(deadline, now.lower),
                 Err(error) => Err(Anomaly::new(AnomalyCategory::Busy, ERASED_SINCE_BASIS, format!(
                     "This work's basis predates an erase whose in-flight deadline is {}, and no keeper witness places it before it ({}): re-open it",
                     deadline.0, error.code))),
@@ -2540,7 +2541,7 @@ mod tests {
         writer.check_erased_since(&basis, &cancellation).await.unwrap();
 
         let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_index::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_index_meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -2571,7 +2572,7 @@ mod tests {
         let basis = InflightBasis::of(&rtdb_index::read::with_own_writes(&opened, &buffer).unwrap());
 
         let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
-        let deadline = rtdb_index::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
+        let deadline = rtdb_index_meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
         witnessed.store(deadline.0 + 1, Ordering::Relaxed);
@@ -2581,7 +2582,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_erase_is_held_to_the_in_flight_bound_it_recorded_after_the_cell_raises_it() {
-        use rtdb_index::erase_inflight::{ERASE_REWRITE_BOUND, EraseInflight};
+        use rtdb_index_meta::{erase_inflight::ERASE_REWRITE_BOUND, erase_inflight::EraseInflight};
         let witnessed = Arc::new(AtomicI64::new(0));
         let cell = TestCell::over(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), Arc::new(|| Timestamp(10)), Arc::new(MovingWitnesses(Arc::clone(&witnessed))),

@@ -20,7 +20,7 @@ use arrow_schema::{DataType, Field, Schema};
 use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_crypt::tokens::{PageToken, TokenIssuer};
-use rtdb_index::erase_inflight::InflightBasis;
+use rtdb_index_meta::erase_inflight::InflightBasis;
 use rtdb_node::{Database, PreparedSql, ResultSignaturePolicy, SessionIdentity, serving::{CustodyScan, QuerySource, QueryView, ScopedLabels, cut::Reads, ServingDriver, ServingScope, ranked_ivf, restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted}}};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_cache::cache::BufferPool;

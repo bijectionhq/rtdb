@@ -1,4 +1,5 @@
 mod cut;
+pub mod erase_inflight;
 mod fold_meta;
 mod format_floor;
 #[path = "../../index/src/visibility.rs"]
