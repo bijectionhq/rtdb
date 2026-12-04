@@ -564,7 +564,7 @@ verb's reply. `peer::admits` takes it from `node` and `control` certificates.
   The control process writes `loss: {successor, surviving, stage: pending}` into `D`'s `named/` record and `succeeds: D` into `D′`'s, then `Seal` seals `D` lost to `D′` and moves the name (`CellLifecycle::seal_loss`).
   Then `D`'s kept fork decision moves to `D′`, whose drop deletes it, and the loss becomes `decided`.
   Both acts repeat: a retried declaration prepares and seals the same `D′` again, and one that finds the name already on `D′` finds `D` through `succeeds` and decides its loss.
-  A seal refused `rtdb.multi/not-lost`, or `rtdb.multi/loss-successor-ended` when `D′`'s `fork` timer ended it first, forgets the pending loss.
+  A seal refused `rtdb.multi/not-lost`, or `rtdb.multi/loss-successor-ended` when `D′`'s `fork` timer ended it first, forgets the pending loss and `D′`'s `named/` record; the node has ended `D′` and armed its disposal.
 - **Planned ids.** A create, fork or kept fork's database id is chosen before it acts and recorded under its retry
   key (`CellLifecycle::{create_as, fork_as, restore_as}`, `Act::{Create, Fork}.db`, `Act::Restore.kept`). A repeat
   finds the head and the name its earlier attempt made and finishes it. A planned head its timer already ended

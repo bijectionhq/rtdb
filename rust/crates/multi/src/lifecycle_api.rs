@@ -831,8 +831,10 @@ pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn 
             Outcome::Created { db: sealed } if sealed == successor => {}
             other => return Ok(other),
         },
+        // The node ended `D′` and armed its disposal; nothing names it once its record goes.
         Err(error) if error.code == NOT_LOST || error.code == LOSS_SUCCESSOR_ENDED => {
             update_named(registers, cell, db, name, |record| record.loss = None).await?;
+            registers.forget_named(cell, successor).await?;
             return Err(error);
         }
         Err(error) => return Err(error),

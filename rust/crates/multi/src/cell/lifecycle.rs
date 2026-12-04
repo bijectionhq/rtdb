@@ -1134,6 +1134,7 @@ impl CellLifecycle {
             return Err(not_lost(name, db));
         }
         if !matches!(self.head(successor).await?, Some(Versioned { head: Head::Cold { .. }, .. })) {
+            self.clear_fork_timer(successor).await;
             return Err(successor_ended(successor));
         }
         let durable = self.storage.durable(db).await?

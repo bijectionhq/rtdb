@@ -870,6 +870,11 @@ impl Registers {
         self.cas(&Self::named_key(cell, db)?, observed, record).await
     }
 
+    /// Deletes `db`'s `named/` record: a loss successor whose declaration was refused, which no name ever bound.
+    pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
+        self.store.delete(&Self::named_key(cell, db)?).await
+    }
+
     // retry/<cell>/<hh>/<principal>/<key>
 
     /// One lifecycle request's retry record.
