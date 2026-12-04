@@ -260,7 +260,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `tail_after` admitting a level-1 trie past the checkpoint; `chain` accepting a pack of another scope or a span that overlaps its predecessor; `PackPages::read` taking the first pack rather than the covering one; `rebuild` omitting the retirements; `advance` ignoring `cuts.scope` — each must fail.
 
 ## P24 The in-writer roll
-- status: todo (roll race proof b4454fea08; certificate wording open)
+- status: todo (roll race proof 6634031731; certificate wording open)
 - question: Does clause (8)'s “same fence certificate” mean each seal authenticates its own recovered end for the same predecessor, or that the two certificates and their `E` are equal?
   At the pinned Logkeeper revision, `src/log/maintenance/fence.rs:23–82` collects a fresh quorum per attempt and computes `E` as that quorum's maximum accepted position.
   With an unacknowledged position 11 present only on keeper 0 and a position 10 acknowledged on keepers 1 and 2, the roll's quorum `{0, 1}` can certify 11 while the fencer's `{1, 2}` certifies 10.
