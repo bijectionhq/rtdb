@@ -1950,7 +1950,7 @@ async fn an_erase_reaching_an_object_stored_unsealed_refuses_and_raises_an_incid
     unsealed_metadata.metadata.as_mut().expect("a flushed file has a metadata object").sealed = None;
     let refusals = [
         ("its data object", crate::domain::erasure::data_object(&unsealed_data).map(drop)),
-        ("its metadata object", crate::domain::erasure::derived_objects(&unsealed_metadata).map(drop)),
+        ("its metadata object", crate::domain::erasure::patch::derived_objects(&unsealed_metadata).map(drop)),
     ];
     for (what, refused) in refusals {
         let refused = refused.unwrap_err();
@@ -2011,7 +2011,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let replacement = rtdb_format::log::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
     };
-    crate::domain::erasure::put_metadata_patch(sealing.as_ref(), patch.clone(), replacement, original.artefacts.clone()).await.unwrap();
+    crate::domain::erasure::patch::put_metadata_patch(sealing.as_ref(), patch.clone(), replacement, original.artefacts.clone()).await.unwrap();
     keys.publish().await.unwrap();
     let successor = Successor { patch: patch.as_str().to_owned(), page: 0, scope: [9; 16], segment: 1 };
     let edit = ObjectErasure { object: metadata.key.clone(), seal: metadata.seal, successors: vec![PageSuccessor { page: 0, successor, over: BTreeSet::new() }], puncture: Puncture::Keep };
