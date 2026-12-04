@@ -34,7 +34,7 @@ use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_types::store::ObjectKey;
 use rtdb_store::ObjectStore;
 use rtdb_types::kernel::{Edge, Name};
-use rtdb_trie::FileMeta;
+use rtdb_format::trie::FileMeta;
 use rtdb_types::{
     Anomaly, LogicalType, Result, StructFields, TableRef, Timestamp,
     ObjectNameKey, kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Pos, Src},

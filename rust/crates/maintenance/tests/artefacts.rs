@@ -18,7 +18,7 @@ use rtdb_maintenance::{available_artefact_jobs, retired_artefacts, stray_artefac
 use rtdb_index::artefact_contracts::{ArtefactDefinition, ArtefactJob};
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::{ObjectStore, catalog_authority::CatalogAuthority};
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{DatabaseId, Pos}};
 use tokio_util::sync::CancellationToken;
 

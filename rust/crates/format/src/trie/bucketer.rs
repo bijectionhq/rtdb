@@ -24,7 +24,7 @@ impl Bucketer {
 
     pub fn bucket(self, iid: Iid, level: usize) -> Result<u8> {
         if self == Self::DEFAULT {
-            return crate::base4_bucket(&iid.0, level).ok_or_else(invalid_bucket_depth);
+            return super::base4_bucket(&iid.0, level).ok_or_else(invalid_bucket_depth);
         }
         if level >= self.max_depth() { return Err(invalid_bucket_depth()); }
         let bit = level * self.level_bits as usize;
@@ -34,7 +34,7 @@ impl Bucketer {
     pub fn compare_path(self, iid: Iid, path: &Path) -> Result<Ordering> {
         self.validate(path)?;
         if self == Self::DEFAULT {
-            return Ok(crate::partition_step::compare_base4_path(&iid.0, path.as_slice()));
+            return Ok(super::partition_step::compare_base4_path(&iid.0, path.as_slice()));
         }
         for (level, value) in path.as_slice().iter().enumerate() {
             let order = self.bucket(iid, level)?.cmp(value);

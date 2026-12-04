@@ -620,12 +620,12 @@ impl EventBatch {
     pub fn summary(
         &self,
         mut position_of: impl FnMut(EventHeader) -> Option<rtdb_types::kernel::Pos>,
-    ) -> Result<Option<rtdb_trie::Summary>> {
+    ) -> Result<Option<crate::trie::Summary>> {
         let read = self.prepare_page_events()?;
-        rtdb_trie::try_summarize((0..self.len()).map(|index| {
+        crate::trie::try_summarize((0..self.len()).map(|index| {
             let event = read(index)?;
             let header = event.header();
-            Ok(rtdb_trie::PieceHeader {
+            Ok(crate::trie::PieceHeader {
                 iid: header.iid,
                 valid_time: header.valid_time,
                 system_from: header.system_from,

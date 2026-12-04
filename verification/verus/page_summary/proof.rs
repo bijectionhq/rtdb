@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/trie/src/summary_step.rs"]
+#[path = "../../../rust/crates/format/src/trie/summary_step.rs"]
 mod production;
 
 mod laws;

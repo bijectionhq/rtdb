@@ -5,7 +5,7 @@ use std::future::Future;
 
 use rtdb_format::{bloom::{BLOOM_K, BloomFilter}, metadata::LeafStatistics};
 use rtdb_plan::{BinaryOp, Expr, Scan, UnaryOp};
-use rtdb_trie::TemporalSummary;
+use rtdb_format::trie::TemporalSummary;
 use rtdb_types::{EventHeader, LogicalType, Result, ScalarType, StatsSeed, Timestamp, Value};
 
 #[derive(Clone, Copy)]

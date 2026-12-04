@@ -8,7 +8,7 @@ use crate::head::HeadState;
 use rtdb_fold::live::LiveIndex;
 use crate::meta::{FoldMeta, Cut};
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey, TxId,
     kernel::{RootPublish, Cut as KernelCut, ForkEdge, ObjectRef, Pos},

@@ -17,7 +17,7 @@ use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{kernel::Pos, EntityId, Iid, Interval, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use tokio_util::sync::CancellationToken;
 

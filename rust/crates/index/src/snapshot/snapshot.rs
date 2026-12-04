@@ -461,7 +461,7 @@ fn schema_sources_bound<'a>(
 #[test]
 fn the_store_key_index_refuses_iids_derived_from_its_id() {
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()),
-        Arc::new(LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
+        Arc::new(LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
     let refused = snapshot.id_iids(&crate::meta::store_rows::store_keys_table()).unwrap_err();
     assert_eq!(refused.code, "rtdb.index/store-keys-not-id-keyed");
     assert!(snapshot.id_iids(&crate::meta::store_rows::store_table()).is_ok());
@@ -474,7 +474,7 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     #[derive(Default)]
     struct Memo;
     let transaction = TransactionKey { tx_id: rtdb_types::TxId(1), system_time: Timestamp(10) };
-    let live = LiveIndex::new(Some(transaction), rtdb_trie::TrieConfig::default());
+    let live = LiveIndex::new(Some(transaction), rtdb_format::trie::TrieConfig::default());
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_testkit::keys::lineage_keys());
     let memo = snapshot.memo::<Memo>();
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo::<Memo>()));

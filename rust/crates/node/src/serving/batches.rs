@@ -24,7 +24,7 @@ mod tests {
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::store::ObjectKey;
         use rtdb_keys::storage::ObjectStore;
-        use rtdb_trie::TrieConfig;
+        use rtdb_format::trie::TrieConfig;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId, kernel::DatabaseId};
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

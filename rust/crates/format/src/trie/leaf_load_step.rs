@@ -2,10 +2,10 @@
 
 use std::cmp::Ordering;
 
-use crate::leaf_merge_step::compare_row_keys;
+use super::leaf_merge_step::compare_row_keys;
 
 #[cfg(verus_keep_ghost)]
-use crate::leaf_merge_step::{
+use super::leaf_merge_step::{
     declined_row, iid_rank, iid_rank_exposes_the_row_key, ordered, record_iid_error, IidAt, RowRank,
 };
 #[cfg(verus_keep_ghost)]
@@ -118,7 +118,7 @@ where
             assert(read_iid.ensures((right,), Ok(right_iid)));
             iid_rank_exposes_the_row_key(iid_at, left);
             iid_rank_exposes_the_row_key(iid_at, right);
-            crate::laws::rank_is_unsigned_iid_then_descending_index(left_iid@, right_iid@, left, right);
+            super::laws::rank_is_unsigned_iid_then_descending_index(left_iid@, right_iid@, left, right);
             assert((compared == Ordering::Greater) == (rank(left) > rank(right)));
         }
         if let Ordering::Greater = compared {

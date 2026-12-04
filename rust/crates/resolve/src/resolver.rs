@@ -1933,7 +1933,7 @@ mod tests {
         let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
             system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
         let base = Snapshot::new(Arc::new(rtdb_fold::inventory::TrieCatalog::default()), Arc::new(rtdb_fold::table_catalog::TableCatalog::default()),
-            Arc::new(rtdb_fold::live::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
+            Arc::new(rtdb_fold::live::LiveIndex::new(None, rtdb_format::trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
         let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
         for row in 0..input.len() {
             let (document, offset) = mutation_document(&input, row).unwrap();

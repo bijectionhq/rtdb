@@ -424,7 +424,7 @@ impl MetadataBuilder {
         &mut self,
         batch: &RecordBatch,
         memory: &Arc<MemoryBudget>,
-    ) -> Result<(usize, Arc<MemoryReservation>, Option<rtdb_trie::Summary>)> {
+    ) -> Result<(usize, Arc<MemoryReservation>, Option<crate::trie::Summary>)> {
         let reservation = memory.reserve(page_metadata_reservation(batch, self.is_sketching())?)?;
         let summary = crate::data::EventBatch::new(batch.clone())?.summary(|header| {
             u64::try_from(header.position?.transaction.0).ok().map(rtdb_types::kernel::Pos)
@@ -1356,7 +1356,7 @@ mod metadata_wave_tests {
         assert_eq!(second, 1);
         let unknown = summary.unwrap();
         assert_eq!(unknown.position_range(), None);
-        assert_eq!(rtdb_trie::summarize_derived([known, unknown]).unwrap().position_range(), None);
+        assert_eq!(crate::trie::summarize_derived([known, unknown]).unwrap().position_range(), None);
         drop((first_charge, second_charge));
         assert_eq!(memory.used_bytes(), 0);
     }

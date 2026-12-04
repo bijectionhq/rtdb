@@ -1,7 +1,7 @@
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
-use crate::partition_step::{bucket_rows, iid_digit, read_prefix, GroupingInput};
+use super::partition_step::{bucket_rows, iid_digit, read_prefix, GroupingInput};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
@@ -376,7 +376,7 @@ where
     let iter = rows.into_iter();
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(input) }
-    let [first, second, third, fourth] = crate::partition_step::group_base4_rows(iter, depth, read_iid, depth_error)?;
+    let [first, second, third, fourth] = super::partition_step::group_base4_rows(iter, depth, read_iid, depth_error)?;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost first_rows = first@;

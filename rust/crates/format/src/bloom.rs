@@ -6,9 +6,6 @@ use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, StatsSeed, Value};
 
-/// The page IID filter lives in `rtdb-trie`, below this crate, so that `PageSummary` can carry it.
-pub use rtdb_trie::bloom::{Bloom, K, value_positions};
-
 pub const BLOOM_BITS: u32 = 22;
 pub const BLOOM_K: u32 = 5;
 const RADIX_DIGIT_BITS: u32 = BLOOM_BITS.div_ceil(2);

@@ -915,7 +915,7 @@ async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<
     {
         return Ok(record);
     }
-    let Some(anchor) = record.files().iter().position(|file| file.class == rtdb_trie::FileClass::Current) else {
+    let Some(anchor) = record.files().iter().position(|file| file.class == rtdb_format::trie::FileClass::Current) else {
         return Ok(record);
     };
     let table = head.catalog.published_table(&record).map_err(|refusal|
@@ -926,8 +926,8 @@ async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<
     for input in &publication.inputs {
         let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(record); };
         let file = &tries.files()[index];
-        takes_l0 |= file.class == rtdb_trie::FileClass::L0;
-        if (file.class != rtdb_trie::FileClass::L0 && (file.level != 1 || file.class != rtdb_trie::FileClass::Current))
+        takes_l0 |= file.class == rtdb_format::trie::FileClass::L0;
+        if (file.class != rtdb_format::trie::FileClass::L0 && (file.level != 1 || file.class != rtdb_format::trie::FileClass::Current))
             || tries.revoked()[index]
             || head.meta.lineage().inherited_cap(tries.capped_at()[index]).is_some()
         {

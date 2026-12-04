@@ -26,7 +26,7 @@ use rtdb_maintenance::{available_artefact_jobs, retired_artefacts};
 use rtdb_index::artefact_contracts::ArtefactSource;
 use rtdb_keys::storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_keys::keyrings::PublicationKeys;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, StorageEpoch, TransactionKey, TxId, kernel::{LineageId, ObjectRef, Pos},
 };

@@ -259,13 +259,13 @@ rust/crates/fold/src/temporal/repr/steps.rs	temporal	verus	keep	r-w4-temporal	RT
 rust/crates/tenure/src/activation_rules.rs	activation	verus	retire	r-w6-tenure	RTDB.Activation	design	retired
 rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	retire	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	retired
 rust/crates/tenure/src/session_rules.rs	writer_session	verus	retire	r-w6-tenure	RTDB.Writer.Session	design	retired
-rust/crates/trie/src/leaf_load_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/trie/src/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/trie/src/leaf_sort_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/trie/src/leaf_split_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/trie/src/partition_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
-rust/crates/trie/src/summary_step.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
+rust/crates/format/src/trie/leaf_load_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/format/src/trie/leaf_merge_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/format/src/trie/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/format/src/trie/leaf_sort_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/format/src/trie/leaf_split_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/format/src/trie/partition_step.rs	iid_partition	verus	keep	r-w5-compaction	RTDB.Repr	design	active
+rust/crates/format/src/trie/summary_step.rs	page_summary	verus	keep	r-w5-compaction	RTDB.Repr.Summary	design	active
 rust/crates/tx/src/adapter/bounded_add.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve bounded add (ff4048cdaf)	design	active
 rust/crates/tx/src/guard_attribution.rs	idempotency_window	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/hosted_control/direct_plan.rs	direct_archive_plan	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active

@@ -6,7 +6,7 @@ use rtdb_query::{CatalogSnapshot,DatabaseSnapshot,PreparedQuery,QueryContext,Que
 use rtdb_sql::{PrepareOptions,prepare};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{LogicalType as L,Result,ScalarType as S,TimeUnit as U,Timestamp,Value as V};
 use tokio_util::sync::CancellationToken;
 

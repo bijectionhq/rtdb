@@ -47,7 +47,7 @@ use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};
 use rtdb_fold::temporal::{HistoryResolver, ResolvedRow};
 use rtdb_query_scan::{PageTest, gather, gather_with_funded_columns, history_column, resolved_match_column, resolved_text, may_satisfy_not_null, page_temporal, summarize_headers};
-use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
+use rtdb_format::trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
 
@@ -2599,7 +2599,7 @@ mod tests {
     #[test]
     fn a_point_read_selects_files_by_the_iid_prefixes_their_summaries_record() {
         use rtdb_format::IidPrefixRange;
-        use rtdb_trie::select_point_pages;
+        use rtdb_format::trie::select_point_pages;
         use rtdb_types::kernel::Pos;
 
         let iid = |prefix: [u8; 4], rest: u8| {
@@ -2664,7 +2664,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     use rtdb_store::{ObjectRead, StoredObject};
     use rtdb_types::store::Result as StorageResult;
     use rtdb_keys::storage::ObjectStore;
-    use rtdb_trie::TrieConfig;
+    use rtdb_format::trie::TrieConfig;
     use rtdb_types::{EntityId, LogicalType, ScalarType, TableRef, TimeUnit, TransactionKey, TxId, kernel::Pos};
     use tokio_util::sync::CancellationToken;
 

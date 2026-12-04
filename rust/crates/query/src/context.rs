@@ -1316,7 +1316,7 @@ mod accelerator_tests {
 
     #[test]
     fn a_partitions_accelerators_return_once_its_capped_files_are_gone_while_another_partition_is_still_capped() {
-        let empty = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap().value().snapshot();
+        let empty = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap().value().snapshot();
         let (first, second) = (empty.clone().with_trie_catalog(view(&[true, false])), empty.with_trie_catalog(view(&[true, true])));
         let before = context(vec![first.clone(), second.clone()]);
         assert_eq!(before.accelerators_for("xtdb", &first).unwrap().count(), 0, "a capped partition reads without its accelerators");

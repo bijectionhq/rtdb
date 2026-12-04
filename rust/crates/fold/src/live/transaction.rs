@@ -11,7 +11,7 @@ use rtdb_columnar::{
     BatchBuilder, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch, copy_event_cells,
 };
 use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_batch};
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
 use crate::live::{IndexBatch, LiveTable, StagedWrite, TableWrite, document_type_bytes};

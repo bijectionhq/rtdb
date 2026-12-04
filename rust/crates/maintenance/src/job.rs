@@ -6,7 +6,7 @@ use rtdb_index::pages::{BoundedCatalog, TableTries};
 use rtdb_index::meta::FoldMeta;
 use rtdb_store::ExpectedObject;
 use rtdb_types::kernel::{Edge, Name};
-use rtdb_trie::{FileClass, FileMeta};
+use rtdb_format::trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp, kernel::{ObjectName, Pos}};
 
 use rtdb_fold::erase_mask::{ErasedSource, NoErasures};

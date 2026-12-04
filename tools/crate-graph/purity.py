@@ -26,7 +26,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
 PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-types', 'rtdb-text', 'rtdb-java-date', 'rtdb-observe', 'rtdb-columnar',
-        'rtdb-format', 'rtdb-trie', 'rtdb-fold', 'rtdb-plan', 'rtdb-expr', 'rtdb-sql', 'rtdb-xtql', 'rtdb-query',
+        'rtdb-format', 'rtdb-fold', 'rtdb-plan', 'rtdb-expr', 'rtdb-sql', 'rtdb-xtql', 'rtdb-query',
         'rtdb-query-aggregate',
         'rtdb-query-columnar',
         'rtdb-query-functions',

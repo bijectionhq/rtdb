@@ -36,7 +36,6 @@ rtdb-store-fs.workspace = true
 rtdb-testkit.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
-rtdb-trie.workspace = true
 prost.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

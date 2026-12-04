@@ -20,7 +20,7 @@ use rtdb_types::object_keys::legacy_database_id;
 use rtdb_fold::temporal::time_map::{
     BATCH_LABELS, BATCH_POS, BATCH_T, batch_iid, batches_columns, batches_table,
 };
-use rtdb_trie::{Summary, TrieConfig, TrieNode, summarize_derived};
+use rtdb_format::trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use rtdb_types::{
     Anomaly, EventPosition, Interval, Result, StatsSeed, StructFields, TableRef, TimeUnit, TxId, Value,
     kernel::{ObjectName, ObjectRef, Pos, Publication},

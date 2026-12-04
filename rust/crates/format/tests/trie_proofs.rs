@@ -1,7 +1,7 @@
 #![allow(unexpected_cfgs)]
 #![cfg(kani)]
 
-use rtdb_trie::Bucketer;
+use rtdb_format::trie::Bucketer;
 use rtdb_types::Iid;
 
 #[kani::proof]

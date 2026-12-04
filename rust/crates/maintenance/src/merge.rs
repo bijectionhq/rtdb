@@ -953,7 +953,7 @@ mod tests {
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -1009,7 +1009,7 @@ mod tests {
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -1051,7 +1051,7 @@ mod tests {
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
         let compactor = SegmentCompactor::new(
             Arc::new(rtdb_testkit::memory_store::MemoryStore::default()),
-            Arc::new(rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
+            Arc::new(rtdb_index::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys())?),
             Arc::clone(&memory),
             MergeConfig::default(),
         )?;
@@ -1072,7 +1072,7 @@ mod tests {
         };
         let schema = OutputSchema { put: Some(Arc::new(fields)), iid_encoding: None, recency: false, include_origins: false, include_positions: false };
         let erasure = mask(Paged::new(16, vec![(Pos(5), vec![Iid([1; 16]), Iid([4; 16])])]), Pos(5)).await;
-        let input = crate::job::tests::input(1, rtdb_trie::FileClass::Current, None);
+        let input = crate::job::tests::input(1, rtdb_format::trie::FileClass::Current, None);
         assert!(input.admitted() < erasure.witness(), "the input is tainted by the erase");
         let data = PrimaryReader { _opening: memory.reserve(bytes.len())?, reader: ArrowFile::open(Arc::clone(&bytes), None)? };
         let mut inputs = [InputSegment { data, key: TrieKey::l0(Pos(3))?, cap: None }];
@@ -2160,8 +2160,8 @@ mod tests {
     }
 
     fn merge_event_headers<R>(
-        streams: &[Vec<rtdb_trie::EventRow<R>>],
-    ) -> Option<Vec<&rtdb_trie::EventRow<R>>> {
+        streams: &[Vec<rtdb_format::trie::EventRow<R>>],
+    ) -> Option<Vec<&rtdb_format::trie::EventRow<R>>> {
         let key = |(stream, row): row_heap::Head| {
             compact::key::row_key(streams[stream][row].header, stream, row, stream)
         };
@@ -2176,7 +2176,7 @@ mod tests {
 
     #[test]
     fn compaction_heap_retains_equal_time_stream_precedence() {
-        let event = |entity, system, source| rtdb_trie::EventRow {
+        let event = |entity, system, source| rtdb_format::trie::EventRow {
             header: rtdb_types::EventHeader {
                 position: None,
                 commit_position: 0,
@@ -2220,7 +2220,7 @@ mod tests {
                 ("v".into(), Value::I64(value)),
             ])
         };
-        let state = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let budget = MemoryBudget::new(1 << 24);
         let key = TransactionKey {
             tx_id: TxId(0),

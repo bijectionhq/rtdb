@@ -42,4 +42,3 @@ store_judge = { package = "bijection-store-judge", path = "../../vendor/bijectio
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
 rtdb-testkit.workspace = true
-rtdb-trie.workspace = true

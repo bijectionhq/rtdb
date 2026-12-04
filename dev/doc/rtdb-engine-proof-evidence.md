@@ -148,7 +148,7 @@ The runner rejected controls that drop the maximum-depth leaf and look in the wr
 
 The Rust test compares public trie insertion, leaf traversal, compaction, and persisted restore with a flat sort-and-filter oracle.
 It covers five configurations, all four top-level buckets, a maximum-depth collision, repeated admitted row indices, an absent IID, and an earlier retained trie.
-The native trie suite passed 20 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie`. [Rust contract test](../../rust/crates/trie/tests/contracts.rs)
+The native trie suite passed 20 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie`. [Rust contract test](../../rust/crates/format/tests/trie_contracts.rs)
 
 Remaining work includes a machine-checked refinement of the Rust and JVM implementations, including leaf sorting, pending logs, traversal order, and the production lookup and row-reader call paths.
 
@@ -159,7 +159,7 @@ The public bucketer validates the path first.
 For any IID and any path of length at most 64, the proof establishes that equality means every path digit matches and that the first differing digit determines any non-equal result.
 The native contract test compares the public bucketer with an independent unsigned lexicographic oracle at every path depth, including the empty path and a first difference at the last digit.
 Verus 0.2026.11.05.31e44e6 checked nine functions and rejected all five mutations, including one that accepts an IID with a smaller first differing digit. [Verus study](../../verification/verus/iid_partition/area.json)
-The native run passed 495 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Rust contract test](../../rust/crates/trie/tests/contracts.rs)
+The native run passed 495 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Rust contract test](../../rust/crates/format/tests/trie_contracts.rs)
 
 ### Same-block staged resolution prefix
 
@@ -300,7 +300,7 @@ The proof assumes a finite exact-size iterator obeying the Rust iterator specifi
 The child-path law composes the production comparator and digit selector to show that child membership is parent membership plus agreement on the next digit.
 The native tests exercise the last IID digit, repeated rows, and a read failure whose suffix remains unread.
 Verus 0.2026.11.05.31e44e6 checked thirteen functions and rejected all eight mutations, including wrong-child placement, reversed order, and admitting an unreadable row.
-The native run passed 497 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production grouping and tests](../../rust/crates/trie/src/partition_step.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
+The native run passed 497 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production grouping and tests](../../rust/crates/format/src/trie/partition_step.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
 
 ### Production leaf split
 
@@ -313,7 +313,7 @@ A recursive split ends at a fitting page or at maximum depth.
 The proof assumes a valid ordered input run, a fixed IID lookup result per ordinal during the split, and a node constructor that reflects its path and leaf runs in bucket order.
 The native regressions compare one-level and maximum-depth recursive splits of a repeated-ordinal run and replay an IID failure during recursion through the public insertion API.
 Verus 0.2026.11.05.31e44e6 checked twenty-five functions and rejected thirteen controls, including dropping a child, swapping child slots, appending an incorrect path digit, splitting past maximum depth, and ignoring one-level mode.
-The native run passed 510 tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production split](../../rust/crates/trie/src/leaf_split_step.rs) · [Native node construction](../../rust/crates/trie/src/memory.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
+The native run passed 510 tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production split](../../rust/crates/format/src/trie/leaf_split_step.rs) · [Native node construction](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/iid_partition/area.json)
 
 ### Trie sibling traversal order
 
@@ -324,7 +324,7 @@ For an ordered source run, if the visited child runs match their prefixes, are i
 The count premise includes repeated ordinals.
 This composes at each branch given the ordered child runs, occurrence counts, and common IID interpretation.
 The production traversal and node adapter still need a refinement proof against those premises.
-Lean 4.35.0 audited seven theorems and rejected controls that select the wrong byte at depth, reverse sibling order, or drop the first visited row. [Sibling order proof](../../verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean) · [Checked Rust digit selector](../../rust/crates/trie/src/partition_step.rs) · [Checked subtree construction](#production-leaf-split)
+Lean 4.35.0 audited seven theorems and rejected controls that select the wrong byte at depth, reverse sibling order, or drop the first visited row. [Sibling order proof](../../verification/rtdb/RTDB/Repr/Layout/TrieSiblingOrder.lean) · [Checked Rust digit selector](../../rust/crates/format/src/trie/partition_step.rs) · [Checked subtree construction](#production-leaf-split)
 
 ### Production leaf merge
 
@@ -335,7 +335,7 @@ An injective rank gives one ordered output sequence for that multiset.
 The error postcondition requires the returned error to come from a read of an input row.
 The Rust tests pin the order of the reads, stopping on the first failure, and copying the unread tail.
 An additional regression runs through the public leaf API and checks that a failed merge publishes no cache entry, a retry yields the complete sorted leaf, and later reads reuse that cached result.
-The merge controls include reading the wrong head or returning a partial result as success after an IID read failed. [Production merge](../../rust/crates/trie/src/leaf_merge_step.rs) · [Leaf retry regression](../../rust/crates/trie/tests/contracts.rs)
+The merge controls include reading the wrong head or returning a partial result as success after an IID read failed. [Production merge](../../rust/crates/format/src/trie/leaf_merge_step.rs) · [Leaf retry regression](../../rust/crates/format/tests/trie_contracts.rs)
 
 ### Production leaf sort and composition
 
@@ -348,7 +348,7 @@ Given an ordered stored run and representable total capacity, both results are o
 A returned error comes from an input-row lookup.
 The new native regression checks that a read failure stops each sort, a retry returns the full duplicate-preserving order, and a failed bulk insertion leaves the original trie readable.
 Verus 0.2026.11.05.31e44e6 checked thirty-one functions and rejected fourteen mutations, including reversing the sort, discarding projected rows, and losing a run at either composed merge.
-The native run passed 506 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production sort and composition](../../rust/crates/trie/src/leaf_sort_step.rs) · [Trie call sites](../../rust/crates/trie/src/memory.rs) · [Verus study](../../verification/verus/trie_leaf_merge/area.json)
+The native run passed 506 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production sort and composition](../../rust/crates/format/src/trie/leaf_sort_step.rs) · [Trie call sites](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/trie_leaf_merge/area.json)
 
 The consolidated branch uses the Rust `Ord` interface for keyed rows and calls `sort_unstable`.
 Verus checks the three comparison methods against the existing rank and discharges the standard sort contract's ordering-law premise.
@@ -371,7 +371,7 @@ Lean 4.35.0 audited seven theorems and rejected signed-word comparison, reversed
 The Rust and JVM regressions each insert 4,096 rows and check the leaf against an independent order reference across single-byte values at every IID position, including duplicate IIDs.
 The native run passed 504 tests with `cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`.
 Run the JVM case from the repository root with the [Gradle wrapper](../../gradlew) and arguments `:xtdb-core:test --tests 'xtdb.trie.MemoryHashTrieTest'`.
-JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [Lean ordering law](../../verification/rtdb/RTDB/Core/Values.lean) · [Rust regression](../../rust/crates/trie/tests/contracts.rs) · [JVM regression](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
+JVM pending-run sorting and end-to-end refinement of leaf publication through the Rust and JVM entry points remain open. [Comparator study](../../verification/verus/trie_leaf_merge/area.json) · [Lean ordering law](../../verification/rtdb/RTDB/Core/Values.lean) · [Rust regression](../../rust/crates/format/tests/trie_contracts.rs) · [JVM regression](../../core/src/test/kotlin/xtdb/trie/MemoryHashTrieTest.kt)
 
 ### Production JVM leaf merge
 
@@ -394,7 +394,7 @@ A reader error propagates when either lookup of the current pair fails.
 The regressions check repeated indices, an inversion confined to the final pair and a failed read after the path pass.
 The persisted-order area uses the comparator and rank contracts checked by the leaf merge area.
 Verus 0.2026.11.20.9da409b checked three functions for persisted-order validation and rejected four controls that skip the final pair, read the wrong row, admit an inversion, or reject equal rows.
-The branch run passed 508 native tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production validator](../../rust/crates/trie/src/leaf_load_step.rs) · [Importer](../../rust/crates/trie/src/memory.rs) · [Verus study](../../verification/verus/trie_leaf_load/area.json)
+The branch run passed 508 native tests with `CARGO_PROFILE_TEST_DEBUG=0 cargo test --manifest-path rust/Cargo.toml --locked -p rtdb-trie -p rtdb-format -p rtdb-index -p rtdb-query`. [Production validator](../../rust/crates/format/src/trie/leaf_load_step.rs) · [Importer](../../rust/crates/format/src/trie/memory.rs) · [Verus study](../../verification/verus/trie_leaf_load/area.json)
 
 ### Leaf runs, compaction and persisted order
 
@@ -407,7 +407,7 @@ The proof that checking each adjacent pair implies full order supplies the loade
 A JVM protobuf leaf starts with the order serialized by the producer and requires a valid ordered input.
 Lean 4.35.0 audited seven theorems and rejected four mutations covering stale cached rows, lost pending rows on overflow, missing bucket filtering and skipped adjacent comparison.
 The model uses Lean's proved list sort and merge.
-Connecting all production sort, merge, restore and reader paths to those model transitions remains an implementation refinement. [Leaf-run proof](../../verification/rtdb/RTDB/Repr/Layout/LeafRuns.lean) · [Native leaf operations](../../rust/crates/trie/src/memory.rs) · [JVM leaf operations](../../core/src/main/kotlin/xtdb/trie/MemoryHashTrie.kt)
+Connecting all production sort, merge, restore and reader paths to those model transitions remains an implementation refinement. [Leaf-run proof](../../verification/rtdb/RTDB/Repr/Layout/LeafRuns.lean) · [Native leaf operations](../../rust/crates/format/src/trie/memory.rs) · [JVM leaf operations](../../core/src/main/kotlin/xtdb/trie/MemoryHashTrie.kt)
 
 ### Live row addresses across chunk layouts
 

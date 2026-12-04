@@ -14,11 +14,11 @@ pub(crate) type IidAt = spec_fn(u32) -> Seq<u8>;
 
 #[verifier::opaque]
 pub(crate) closed spec fn iid_rank(iid_at: IidAt) -> RowRank {
-    |row| crate::laws::row_rank(iid_at(row), row)
+    |row| super::laws::row_rank(iid_at(row), row)
 }
 
 pub(crate) proof fn iid_rank_exposes_the_row_key(iid_at: IidAt, row: u32)
-    ensures iid_rank(iid_at)(row) == crate::laws::row_rank(iid_at(row), row),
+    ensures iid_rank(iid_at)(row) == super::laws::row_rank(iid_at(row), row),
 {
     reveal(iid_rank);
 }
@@ -137,7 +137,7 @@ proof fn push_minimum(prefix: Seq<u32>, chosen: Seq<u32>, other: Seq<u32>, rank:
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
     ensures
         (result == Ordering::Less) ==
-            (crate::laws::row_rank(left_iid@, left_row) < crate::laws::row_rank(right_iid@, right_row)),
+            (super::laws::row_rank(left_iid@, left_row) < super::laws::row_rank(right_iid@, right_row)),
         (result == Ordering::Equal) == (left_iid@ == right_iid@ && left_row == right_row),
 ))]
 pub(crate) fn compare_row_keys(
@@ -145,7 +145,7 @@ pub(crate) fn compare_row_keys(
 ) -> Ordering {
     #[cfg(verus_keep_ghost)]
     proof! {
-        crate::laws::rank_is_unsigned_iid_then_descending_index(left_iid@, right_iid@, left_row, right_row);
+        super::laws::rank_is_unsigned_iid_then_descending_index(left_iid@, right_iid@, left_row, right_row);
     }
     match left_iid.cmp(right_iid) {
         Ordering::Equal => right_row.cmp(&left_row),
@@ -249,8 +249,8 @@ where
             assert(r[0] == right_row);
             iid_rank_exposes_the_row_key(iid_at, left_row);
             iid_rank_exposes_the_row_key(iid_at, right_row);
-            assert(rank(left_row) == crate::laws::row_rank(left_iid@, left_row));
-            assert(rank(right_row) == crate::laws::row_rank(right_iid@, right_row));
+            assert(rank(left_row) == super::laws::row_rank(left_iid@, left_row));
+            assert(rank(right_row) == super::laws::row_rank(right_iid@, right_row));
             assert((order == Ordering::Less) == (rank(l[0]) < rank(r[0])));
             assert(ordered(l, rank));
             assert(ordered(r, rank));

@@ -18,7 +18,7 @@ use rtdb_store::StoredObject;
 use rtdb_types::store::{Error as StorageError, ObjectKey};
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::ReservedReads;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, Interval, LogicalType, Result, ScalarType, TableRef, Timestamp, Value,
     kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};
 use sha2::{Digest, Sha256};

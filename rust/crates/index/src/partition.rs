@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use parking_lot::{Mutex, RwLock};
 use rtdb_types::object_keys::TrieKey;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
 use crate::{CatalogCut, head::HeadState};
@@ -430,7 +430,7 @@ mod tests {
                 source_rows: Some(blocks.len() as i64), ..Default::default() }
         }
 
-        let state = crate::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let state = crate::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TrieKey::l0(Pos(0)).unwrap();
         let source = CatalogTrie::notification(key.clone(), 1024, None).unwrap();

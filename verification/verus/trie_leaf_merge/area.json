@@ -2,10 +2,10 @@
   "summary": "Production pending and bulk leaf sorting and merging return every input occurrence in IID order or a reader error.",
   "flags": ["--no-external-by-default", "--verify-module", "leaf_merge_step", "--verify-module", "leaf_sort_step", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
-    "proof::leaf_merge_step::compare_row_keys": "rust/crates/trie/src/leaf_merge_step.rs",
-    "proof::leaf_merge_step::merge_sorted_rows": "rust/crates/trie/src/leaf_merge_step.rs",
-    "proof::leaf_sort_step::merge_pending_rows": "rust/crates/trie/src/leaf_sort_step.rs",
-    "proof::leaf_sort_step::merge_overflow_rows": "rust/crates/trie/src/leaf_sort_step.rs",
+    "proof::leaf_merge_step::compare_row_keys": "rust/crates/format/src/trie/leaf_merge_step.rs",
+    "proof::leaf_merge_step::merge_sorted_rows": "rust/crates/format/src/trie/leaf_merge_step.rs",
+    "proof::leaf_sort_step::merge_pending_rows": "rust/crates/format/src/trie/leaf_sort_step.rs",
+    "proof::leaf_sort_step::merge_overflow_rows": "rust/crates/format/src/trie/leaf_sort_step.rs",
     "proof::laws::multiplicities_determine_the_ordered_row_sequence": "verification/verus/trie_leaf_merge/laws.rs",
     "proof::laws::rank_is_unsigned_iid_then_descending_index": "verification/verus/trie_leaf_merge/laws.rs"
   },
@@ -13,16 +13,16 @@
     "take_larger_head": {
       "defect": "The merge selects the larger head before the smaller one.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "find": "if let Ordering::Less = order {",
         "replace": "if let Ordering::Greater = order {"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "precondition not satisfied"
       }, {
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "precondition not satisfied"
       }]
@@ -30,12 +30,12 @@
     "omit_right_tail": {
       "defect": "The unconsumed right run is omitted.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "find": "    merged.extend_from_slice(&right[ri..]);",
         "replace": ""
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "assertion failed"
       }]
@@ -43,12 +43,12 @@
     "drop_right_head": {
       "defect": "An occurrence from the right run is consumed without being emitted.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "find": "            merged.push(right[ri]);",
         "replace": ""
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "assertion failed"
       }]
@@ -56,12 +56,12 @@
     "read_wrong_head": {
       "defect": "The right head uses bytes read for the left head.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "find": "let read_right = read_iid(right_row);",
         "replace": "let read_right = read_iid(left_row);"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "assertion failed"
       }]
@@ -69,12 +69,12 @@
     "publish_partial_merge_on_error": {
       "defect": "A failed left lookup returns the already merged prefix as a successful result.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "find": "return Err(error);\n            }\n        };\n        let read_right",
         "replace": "return Ok(merged);\n            }\n        };\n        let read_right"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "merge_sorted_rows",
         "category": "postcondition not satisfied"
       }]
@@ -82,12 +82,12 @@
     "older_row_first": {
       "defect": "The production comparator orders older rows first when IIDs are equal.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "find": "Ordering::Equal => right_row.cmp(&left_row),",
         "replace": "Ordering::Equal => left_row.cmp(&right_row),"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "compare_row_keys",
         "category": "postcondition not satisfied"
       }]
@@ -95,16 +95,16 @@
     "reverse_iid_comparison": {
       "defect": "The production comparator orders IIDs in descending order.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "find": "match left_iid.cmp(right_iid) {",
         "replace": "match right_iid.cmp(left_iid) {"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "compare_row_keys",
         "category": "postcondition not satisfied"
       }, {
-        "file": "rust/crates/trie/src/leaf_merge_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_merge_step.rs",
         "function": "compare_row_keys",
         "category": "postcondition not satisfied"
       }]
@@ -125,12 +125,12 @@
     "reverse_pending_sort": {
       "defect": "The pending-run sort reverses the checked comparator.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "find": "compare_row_keys(&left.0, left.1, &right.0, right.1)",
         "replace": "compare_row_keys(&right.0, right.1, &left.0, left.1)"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "function": "compare_keyed_rows",
         "category": "postcondition not satisfied"
       }]
@@ -138,12 +138,12 @@
     "drop_projected_rows": {
       "defect": "The sort projects ordinals from an empty run.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "find": "keys.into_iter().map(row_index).collect()",
         "replace": "Vec::<KeyedRow>::new().into_iter().map(row_index).collect()"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "function": "project_row_indices",
         "category": "postcondition not satisfied"
       }]
@@ -151,12 +151,12 @@
     "lookup_wrong_ordinal": {
       "defect": "The sort reads the IID for row zero for every input row.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "find": "let observed = read_iid(row);",
         "replace": "let observed = read_iid(0);"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "function": "read_keyed_run",
         "category": "assertion failed"
       }]
@@ -164,12 +164,12 @@
     "return_partial_pending_sort": {
       "defect": "A failed IID lookup reports a partial keyed run as successful.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "find": "                return Err(error);\n            }\n        };\n        keyed.push(key);",
         "replace": "                return Ok(keyed);\n            }\n        };\n        keyed.push(key);"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "function": "read_keyed_run",
         "category": "postcondition not satisfied"
       }]
@@ -177,12 +177,12 @@
     "discard_stored_on_pending_merge": {
       "defect": "The regular leaf merge omits the stored run.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "find": "::merge_sorted_rows(stored, &sorted, read_iid);",
         "replace": "::merge_sorted_rows(&[], &sorted, read_iid);"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "function": "merge_pending_rows",
         "category": "precondition not satisfied"
       }]
@@ -190,12 +190,12 @@
     "discard_pending_on_bulk_merge": {
       "defect": "An overflowing leaf merge loses all existing pending rows.",
       "mutate": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "find": "::merge_sorted_rows(&sorted_pending, &sorted_inserted, read_iid);",
         "replace": "::merge_sorted_rows(&[], &sorted_inserted, read_iid);"
       }],
       "expect": [{
-        "file": "rust/crates/trie/src/leaf_sort_step.rs",
+        "file": "rust/crates/format/src/trie/leaf_sort_step.rs",
         "function": "merge_overflow_rows",
         "category": "precondition not satisfied"
       }]

@@ -1,5 +1,5 @@
 use rtdb_format::{hll::Hll, memory_trie};
-use rtdb_trie::{PersistedNode, PersistedTrie};
+use rtdb_format::trie::{PersistedNode, PersistedTrie};
 
 #[test]
 fn hll_registers_use_big_endian_maxima_and_null_free_cardinality() {

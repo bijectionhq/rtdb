@@ -11,7 +11,7 @@ use rtdb_plan::{Relation, RelationNode, SetOperator, TemporalFilter};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
     EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,

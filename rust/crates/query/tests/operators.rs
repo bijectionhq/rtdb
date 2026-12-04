@@ -382,7 +382,7 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
 
 #[test]
 fn transaction_catalog_contains_exactly_one_database_and_resolving_partition() {
-    let state = rtdb_index::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+    let state = rtdb_index::PartitionState::empty(rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let snapshot = state.value().snapshot();
     let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
     for partitions in [vec![], vec![snapshot.clone(), snapshot.clone()]] {

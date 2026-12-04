@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_trie::{PersistedNode, PersistedTrie};
+use crate::trie::{PersistedNode, PersistedTrie};
 use rtdb_types::{Anomaly, Result};
 
 use crate::generated::xtdb::trie::proto as pb;

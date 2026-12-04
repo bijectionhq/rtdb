@@ -6,7 +6,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::data::{StoredEvent, StoredOperation, owned_event_batch};
 use rtdb_fold::live::{IndexBatch, TransactionBuffer};
 use crate::snapshot::Snapshot;
-use rtdb_trie::TrieConfig;
+use rtdb_format::trie::TrieConfig;
 use rtdb_types::{EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp, TransactionKey, Value};
 
 fn test_iid(table: &TableRef, id: &EntityId) -> Iid { rtdb_testkit::keys::lineage_keys().table(table).of(id) }

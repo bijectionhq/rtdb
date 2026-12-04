@@ -2,12 +2,12 @@
 
 use std::cmp::Ordering;
 
-use crate::leaf_merge_step::compare_row_keys;
+use super::leaf_merge_step::compare_row_keys;
 
 #[cfg(verus_keep_ghost)]
-use crate::laws::{ordered_by, row_rank};
+use super::laws::{ordered_by, row_rank};
 #[cfg(verus_keep_ghost)]
-use crate::leaf_merge_step::{
+use super::leaf_merge_step::{
     declined_row, iid_rank, iid_rank_exposes_the_row_key, ordered, record_iid_error, widen_iid_error,
     IidAt,
 };
@@ -197,7 +197,7 @@ ensures
 fn compare_keyed_rows(left: &KeyedRow, right: &KeyedRow) -> Ordering {
     #[cfg(verus_keep_ghost)]
     proof! {
-        crate::laws::rank_is_unsigned_iid_then_descending_index(left.0@, right.0@, left.1, right.1);
+        super::laws::rank_is_unsigned_iid_then_descending_index(left.0@, right.0@, left.1, right.1);
     }
     compare_row_keys(&left.0, left.1, &right.0, right.1)
 }
@@ -404,7 +404,7 @@ where
     }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(iid_at) }
-    let result = crate::leaf_merge_step::merge_sorted_rows(stored, &sorted, read_iid);
+    let result = super::leaf_merge_step::merge_sorted_rows(stored, &sorted, read_iid);
     #[cfg(verus_keep_ghost)]
     proof! {
         merge_uses_original_rows(stored@, sorted@, stored@, source, &read_iid, &result);
@@ -476,7 +476,7 @@ where
     }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(iid_at) }
-    let combined = crate::leaf_merge_step::merge_sorted_rows(&sorted_pending, &sorted_inserted, read_iid);
+    let combined = super::leaf_merge_step::merge_sorted_rows(&sorted_pending, &sorted_inserted, read_iid);
     #[cfg(verus_keep_ghost)]
     proof! {
         merge_uses_original_rows(
@@ -500,7 +500,7 @@ where
     }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(iid_at) }
-    let result = crate::leaf_merge_step::merge_sorted_rows(stored, &combined, read_iid);
+    let result = super::leaf_merge_step::merge_sorted_rows(stored, &combined, read_iid);
     #[cfg(verus_keep_ghost)]
     proof! {
         merge_uses_original_rows(stored@, combined@, stored@, all_pending, &read_iid, &result);

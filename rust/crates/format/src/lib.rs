@@ -98,3 +98,5 @@ pub mod db_log;
 mod placed_admission;
 
 pub use placed_admission::{PlacedAttempt, PlacedAttemptScope, PlacedAttemptSeed, PlacedReservation};
+
+pub mod trie;

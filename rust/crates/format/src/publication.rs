@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_trie::{FileClass, FileMeta};
+use crate::trie::{FileClass, FileMeta};
 use rtdb_types::{Anomaly, Iid, Result, Timestamp, kernel::{self, Digest, DatabaseId, ObjectRef, Pos}};
 use sha2::{Digest as _, Sha256};
 

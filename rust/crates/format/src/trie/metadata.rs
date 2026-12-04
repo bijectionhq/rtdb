@@ -5,7 +5,7 @@ use rtdb_types::{
     kernel::{ObjectRef, Pos},
 };
 
-use crate::bloom::Bloom;
+use super::bloom::Bloom;
 
 use super::summary_step::{Bounds, BoundsSummary, join_position, join_summary};
 

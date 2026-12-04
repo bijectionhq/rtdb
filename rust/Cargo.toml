@@ -26,7 +26,6 @@ rtdb-fold = { path = "crates/fold" }
 rtdb-types = { path = "crates/types" }
 rtdb-java-date = { path = "crates/java-date" }
 rtdb-columnar = { path = "crates/columnar" }
-rtdb-trie = { path = "crates/trie" }
 rtdb-format = { path = "crates/format" }
 rtdb-store = { path = "crates/store" }
 rtdb-store-fs = { path = "crates/store-fs" }

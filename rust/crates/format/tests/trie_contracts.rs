@@ -1,6 +1,6 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
-use rtdb_trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PersistedNode, PersistedTrie, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
+use rtdb_format::trie::{Bucketer, ColumnSummary, Comparison, MemoryHashTrie, PageSummary, Path, PersistedNode, PersistedTrie, PruningOptions, ScalarBounds, TemporalSummary, TrieConfig, TrieNode, select_pages};
 use rtdb_types::{Iid, IidReader, Interval, Result, TemporalBounds, Timestamp, Value};
 
 fn iid(value: u32) -> Iid {

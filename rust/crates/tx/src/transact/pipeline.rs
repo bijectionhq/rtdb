@@ -723,7 +723,7 @@ mod reclaim_tests {
     fn reclaiming_store_history_raises_the_floor_the_next_decision_reads() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), &store, PageCache::new(MemoryBudget::new(1 << 20)),
-            rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
+            rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
         let mut pipeline = TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap();
         pipeline.reclaim_store_history(5).unwrap();
         pipeline.reclaim_store_history(3).unwrap();
@@ -733,7 +733,7 @@ mod reclaim_tests {
     }
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
         let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
-            rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
+            rtdb_format::trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys());
         TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8).unwrap()
     }
 

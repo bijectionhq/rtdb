@@ -224,7 +224,7 @@ impl Anomaly { pub fn overloaded(cause: OverloadCause) -> Self; pub fn overload_
 * `RootPublish` gains `t_through: Time`.
 * `format` gains `TryFrom` both ways between `kernel::Publication` and `proto::Publication`, and a proto `Removed`.
 
-### 3.3 Point lookup (`rust/crates/trie/src/metadata.rs`, `rust/crates/format/src/bloom.rs`)
+### 3.3 Point lookup (`rust/crates/format/src/trie/metadata.rs`, `rust/crates/format/src/bloom.rs`)
 
 ```rust
 pub fn select_point_pages<'a>(pages: &'a [PageSummary], iid: Iid) -> Vec<&'a PageSummary>;

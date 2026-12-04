@@ -6,7 +6,7 @@ use std::sync::Arc;
 use imbl::OrdMap;
 use rtdb_format::{PublishRecord, log::proto::publication};
 use rtdb_fold::table_catalog::Decision;
-use rtdb_trie::{FileClass, FileMeta};
+use rtdb_format::trie::{FileClass, FileMeta};
 use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
 use rtdb_fold::publish_step::{

@@ -13,7 +13,6 @@ checkpoint-bench = []
 rtdb-java-date.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true
-rtdb-trie.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-data.workspace = true

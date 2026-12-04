@@ -10,7 +10,7 @@ use rtdb_columnar::{
     estimate_event_copy_cell_bytes, event_relayout_bound, from_field, relayout_event_column,
 };
 use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batch};
-use rtdb_trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
+use rtdb_format::trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
 use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, IidReader, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
 use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
@@ -75,8 +75,8 @@ impl LiveTable {
         Ok((index, offset))
     }
     /// `leaf`'s rows located and their headers copied, once per snapshot; `leaf` is one of this table's trie leaves.
-    pub fn located_rows(&self, leaf: &rtdb_trie::Leaf) -> Result<Arc<LocatedRows>> {
-        let key = leaf as *const rtdb_trie::Leaf as usize;
+    pub fn located_rows(&self, leaf: &rtdb_format::trie::Leaf) -> Result<Arc<LocatedRows>> {
+        let key = leaf as *const rtdb_format::trie::Leaf as usize;
         if let Some(rows) = self.cached_located_rows(leaf)? { return Ok(rows); }
         let rows = leaf.sorted_rows(self)?;
         let bytes = Self::located_row_bytes(rows.len())?;
@@ -85,8 +85,8 @@ impl LiveTable {
         Ok(Arc::clone(self.located.0.lock().map_err(|_| invalid("Located leaf cache is poisoned"))?.entry(key).or_insert(rows)))
     }
 
-    fn cached_located_rows(&self, leaf: &rtdb_trie::Leaf) -> Result<Option<Arc<LocatedRows>>> {
-        let key = leaf as *const rtdb_trie::Leaf as usize;
+    fn cached_located_rows(&self, leaf: &rtdb_format::trie::Leaf) -> Result<Option<Arc<LocatedRows>>> {
+        let key = leaf as *const rtdb_format::trie::Leaf as usize;
         Ok(self.located.0.lock().map_err(|_| invalid("Located leaf cache is poisoned"))?.get(&key).cloned())
     }
 
@@ -94,7 +94,7 @@ impl LiveTable {
     fn shared_located_budget(&self) -> Option<&Arc<MemoryBudget>> { self.relation.first().map(|(_, batch)| batch.arrow_reservation().budget()) }
 
     /// Locates the leaf under the caller's prepaid memory with no shared cache dependency.
-    pub fn located_rows_in(&self, leaf: &rtdb_trie::Leaf, memory: &Arc<MemoryBudget>) -> Result<Arc<LocatedRows>> {
+    pub fn located_rows_in(&self, leaf: &rtdb_format::trie::Leaf, memory: &Arc<MemoryBudget>) -> Result<Arc<LocatedRows>> {
         let reservation = memory.reserve(Self::located_row_bytes(leaf.len())?)?;
         let (rows, _sorted) = leaf.sorted_rows_in(self, memory)?;
         self.copy_located_rows(&rows, Some(reservation))
@@ -102,12 +102,12 @@ impl LiveTable {
 
     /// The rows of `leaf` whose IID is one of `iids`, in the leaf's order, located with their headers copied.
     /// `leaf` is one of this table's trie leaves, and `memory` funds the copy; the leaf's other rows are neither sorted, located nor copied.
-    pub fn located_rows_of(&self, leaf: &rtdb_trie::Leaf, iids: &std::collections::BTreeSet<Iid>, memory: &Arc<MemoryBudget>) -> Result<Arc<LocatedRows>> {
+    pub fn located_rows_of(&self, leaf: &rtdb_format::trie::Leaf, iids: &std::collections::BTreeSet<Iid>, memory: &Arc<MemoryBudget>) -> Result<Arc<LocatedRows>> {
         self.locate_iid_rows(leaf, iids.iter().copied(), Some(memory))
     }
 
     /// `located_rows_of` for ascending, distinct `iids`, funded by `memory` where there is one.
-    fn locate_iid_rows(&self, leaf: &rtdb_trie::Leaf, iids: impl IntoIterator<Item = Iid>, memory: Option<&Arc<MemoryBudget>>) -> Result<Arc<LocatedRows>> {
+    fn locate_iid_rows(&self, leaf: &rtdb_format::trie::Leaf, iids: impl IntoIterator<Item = Iid>, memory: Option<&Arc<MemoryBudget>>) -> Result<Arc<LocatedRows>> {
         // A leaf orders its rows by IID, then newest row first; its sorted part already is, so only its short log needs reading in full.
         let data = leaf.data();
         let mut pending = leaf.pending().iter().map(|&row| Ok((self.iid(row)?, row))).collect::<Result<Vec<_>>>()?;

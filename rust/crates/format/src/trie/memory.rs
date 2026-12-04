@@ -4,12 +4,12 @@ use std::sync::{Arc, OnceLock};
 use rtdb_types::{Anomaly, Iid, IidReader, MemoryBudget, MemoryReservation, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::bucketer::invalid_bucket_depth;
-use crate::leaf_load_step::validate_persisted_order;
-use crate::leaf_sort_step::{merge_overflow_rows, merge_pending_rows};
-use crate::leaf_split_step::{split_subtree, SplitContents};
-use crate::partition_step::group_base4_rows;
-use crate::{Bucketer, Path};
+use super::bucketer::invalid_bucket_depth;
+use super::leaf_load_step::validate_persisted_order;
+use super::leaf_sort_step::{merge_overflow_rows, merge_pending_rows};
+use super::leaf_split_step::{split_subtree, SplitContents};
+use super::partition_step::group_base4_rows;
+use super::{Bucketer, Path};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrieConfig { log_limit: usize, page_limit: usize }
@@ -58,7 +58,7 @@ impl Leaf {
             .ok_or_else(overflow)?;
         let retained = memory.reserve(bytes)?;
         if self.log.is_empty() { return Ok((self.data.to_vec(), retained)); }
-        let scratch = self.log.len().checked_mul(std::mem::size_of::<crate::leaf_sort_step::KeyedRow>() + std::mem::size_of::<u32>())
+        let scratch = self.log.len().checked_mul(std::mem::size_of::<super::leaf_sort_step::KeyedRow>() + std::mem::size_of::<u32>())
             .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
         let _scratch = memory.reserve(scratch)?;
         Ok((self.merge_rows(reader)?, retained))

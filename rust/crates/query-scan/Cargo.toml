@@ -28,7 +28,6 @@ rtdb-query-columnar.workspace = true
 rtdb-keys.workspace = true
 rtdb-fold.workspace = true
 rtdb-text.workspace = true
-rtdb-trie.workspace = true
 rtdb-types.workspace = true
 
 [dev-dependencies]

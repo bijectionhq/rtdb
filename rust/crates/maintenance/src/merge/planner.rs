@@ -18,7 +18,7 @@ fn expand(segment: usize, index: usize, inputs: &[InputMetadata], output: &mut V
 pub(super) fn matches_path(iid: Iid, path: &[u8]) -> bool { path.iter().enumerate().all(|(depth, expected)| bucket(iid, depth) == *expected) }
 
 pub(super) fn bucket(iid: Iid, depth: usize) -> u8 {
-    rtdb_trie::base4_bucket(&iid.0, depth).expect("the compaction path fits in the IID")
+    rtdb_format::trie::base4_bucket(&iid.0, depth).expect("the compaction path fits in the IID")
 }
 
 pub(super) fn plan(inputs: &[InputMetadata], part: &[u8]) -> Result<Vec<Task>> {
