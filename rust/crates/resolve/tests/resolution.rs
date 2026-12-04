@@ -803,7 +803,7 @@ async fn raw_decimal_cells_survive_source_replay_resolution_sum_and_replica_stag
             assert_eq!(actual.put_types(), expected.put_types());
             for row in 0..expected.len() { assert_eq!(actual.view().read_event(row).unwrap(), expected.view().read_event(row).unwrap()); }
             let events = (0..actual.len()).map(|row| actual.view().read_event(row).unwrap()).collect::<Vec<_>>();
-            let flushed = rtdb_index_live::IndexBatch::copy_events_with_put_schema(&events, actual.put_types(), &context.memory).unwrap();
+            let flushed = rtdb_fold::live::IndexBatch::copy_events_with_put_schema(&events, actual.put_types(), &context.memory).unwrap();
             for row in 0..actual.len() { assert_eq!(flushed.view().read_event(row).unwrap(), actual.view().read_event(row).unwrap()); }
         }
         state.apply(&replica).unwrap();
@@ -1008,7 +1008,7 @@ async fn historical_union_tags_distinguish_retry_bodies_after_replica_replay() {
 
 #[tokio::test]
 async fn redacted_receipts_refuse_matching_and_different_bodies_without_effects() -> Result<()> {
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{TransactionKey, TxId};
 
     for bounded in [false, true] {
@@ -1279,7 +1279,7 @@ async fn an_external_successor_cannot_reopen_an_expired_bounded_retry() {
 #[tokio::test]
 async fn recovery_refuses_a_result_without_a_receipt_clock() -> Result<()> {
     use rtdb_format::envelope::ReplicaBody;
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
     use rtdb_types::{TimeUnit, TransactionKey, TxId};
 
@@ -1363,7 +1363,7 @@ async fn erasing_a_record_retires_only_metadata_bound_to_that_record() {
 #[tokio::test]
 async fn retiring_a_legacy_receipt_uses_the_id_hash_even_with_a_noncanonical_stored_iid() -> Result<()> {
     use rtdb_format::data::StoredEvent;
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{EntityId, Iid, TransactionKey, TxId};
 
     let context = context();

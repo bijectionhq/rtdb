@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_format::db_log::Record;
 use crate::pages::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
-use rtdb_index_live::LiveIndex;
+use rtdb_fold::live::LiveIndex;
 use crate::meta::{FoldMeta, Cut};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_trie::TrieConfig;

@@ -34,7 +34,6 @@ uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-rtdb-index-live.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-metrics.workspace = true
 rtdb-testkit.workspace = true

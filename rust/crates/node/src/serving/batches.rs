@@ -17,8 +17,8 @@ mod tests {
     async fn head_without_the_later_docs_file() -> (HeadState, Arc<BufferPool>) {
         use rtdb_types::object_keys::published_object_key;
         use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache};
-        use rtdb_index_live::{LiveIndex, StagedWrite, TableWrite};
-        use rtdb_index_live::IndexBatch;
+        use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
+        use rtdb_fold::live::IndexBatch;
         use rtdb_index::meta::FoldMeta;
         use rtdb_fold::table_catalog::TableCatalog;
         use rtdb_testkit::memory_store::MemoryStore;

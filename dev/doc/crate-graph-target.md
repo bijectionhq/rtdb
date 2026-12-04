@@ -393,7 +393,7 @@ Delivery can retain the holds independently of the captured rows.
 
 `rtdb-fold::table_catalog` supplies the passive admission budget and owned reservations that bound unpublished writer bytes.
 
-`rtdb-index-live` owns the passive live index, staged writes, frozen blocks, row batches and revision proofs.
+`rtdb-fold::live` owns the passive live index, staged writes, frozen blocks, row batches and revision proofs.
 The caller-owned transient relation packs those batches while holding stable row addresses for its published prefixes.
 
 `rtdb-index::io` also writes derived files and submits their publication or retirement.
@@ -450,7 +450,7 @@ The composed head supplies the passive output-sketch reader, which uses the publ
 
 ### Remaining fold composition
 
-`rtdb-index-live` owns the passive transaction buffer and its single-writer staging state.
+`rtdb-fold::live` owns the passive transaction buffer and its single-writer staging state.
 The captured snapshot implements the transaction base port that supplies the initial cut, lineage, table presence and overlay composition.
 
 `rtdb-index::snapshot` owns captured read views over the passive trie inventory and live row segments.

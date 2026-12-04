@@ -22,9 +22,9 @@ use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 
 use crate::HeadState;
-use rtdb_index_live::TransactionBuffer;
+use rtdb_fold::live::TransactionBuffer;
 use crate::snapshot::Snapshot;
-use rtdb_index_live::StagedWrite;
+use rtdb_fold::live::StagedWrite;
 use crate::meta::{BranchTable, FoldMeta, UNIT_UNREADABLE, Cut, history_window};
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::{LineageErasures, MissingPage, RevokedVersion};
@@ -253,7 +253,7 @@ mod tests {
 
     #[test]
     fn index_resolution_at_a_past_cut_uses_that_cuts_definitions() -> Result<()> {
-        use rtdb_index_live::LiveIndex;
+        use rtdb_fold::live::LiveIndex;
         use crate::meta::FoldMetaEffect;
         use rtdb_types::{TransactionKey, TxId};
         let timed = |position, time| Cut { basis: Basis::new([7; 16], position), system_time: Timestamp(time) };
@@ -301,7 +301,7 @@ mod tests {
     fn revoked_root() -> Result<(HeadState, Iid)> {
         use rtdb_types::{EntityId, Interval};
         use sha2::{Digest, Sha256};
-        use rtdb_index_live::LiveIndex;
+        use rtdb_fold::live::LiveIndex;
         use crate::meta::{Addresses, CustodyTarget, FoldMetaEffect, PlacedOccurrence};
         use rtdb_fold::table_catalog::TableCatalog;
         let catalog = TableCatalog::default().with_entries_for([docs()])?;

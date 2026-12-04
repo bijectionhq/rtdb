@@ -63,7 +63,6 @@ tracing.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
 rtdb-index-inventory.workspace = true
-rtdb-index-live.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true

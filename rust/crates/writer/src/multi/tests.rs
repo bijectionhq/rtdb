@@ -70,7 +70,7 @@ async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
         tx_id: rtdb_types::TxId(1),
         system_time: Timestamp(10),
     };
-    let staged = rtdb_index_live::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
+    let staged = rtdb_fold::live::StagedWrite::new(key, head.live().latest_completed_tx(), Default::default())
         .unwrap();
     let live = head.live().apply(&staged).unwrap();
     let head = HeadState::from_parts(head.catalog.as_ref().clone(), Arc::clone(&head.meta), live, head.snapshot.lineage_keys().clone()).unwrap();

@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index::snapshot::Snapshot;
-use rtdb_index_live::RowSource;
+use rtdb_fold::live::RowSource;
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
 use rtdb_plan::{ColumnId, Expr, Scan, Schema};
 use rtdb_keys::storage::cache::BufferPool;
@@ -312,8 +312,8 @@ pub trait ScanAccelerator: Send + Sync {
 
 /// Analyzed text from the admitted prefix of the snapshot's live Arrow batches.
 pub trait LiveSearchTerms: Send + Sync {
-    fn matches(&self, batch: &rtdb_index_live::IndexBatch, row: usize, query: &rtdb_text::Query) -> Option<bool>;
-    fn score(&self, batch: &rtdb_index_live::IndexBatch, row: usize, scorer: &rtdb_text::Scorer) -> Option<f64>;
+    fn matches(&self, batch: &rtdb_fold::live::IndexBatch, row: usize, query: &rtdb_text::Query) -> Option<bool>;
+    fn score(&self, batch: &rtdb_fold::live::IndexBatch, row: usize, scorer: &rtdb_text::Scorer) -> Option<f64>;
 }
 
 pub(crate) struct ExecutionConstants<'a> {

@@ -9,9 +9,9 @@ use arrow_schema::{DataType, Schema};
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_format::transit::{self, TransitValue as T};
-use rtdb_index_live::TransactionBuffer;
+use rtdb_fold::live::TransactionBuffer;
 use rtdb_index::read::Read;
-use rtdb_index_live::StagedWrite;
+use rtdb_fold::live::StagedWrite;
 use rtdb_index::snapshot::Snapshot;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
 use rtdb_keys::storage::cache::BufferPool;
@@ -807,7 +807,7 @@ fn assemble_mutation_put_batch(
     })?;
     let bound = content.fields().iter().try_fold(4096usize, |bytes, field| {
         bytes.checked_add(field.size().checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
-    })?.checked_add(rtdb_index_live::IndexBatch::header_bytes(rows)?).ok_or_else(overflow)?;
+    })?.checked_add(rtdb_fold::live::IndexBatch::header_bytes(rows)?).ok_or_else(overflow)?;
     let _scratch = memory.reserve(bound)?;
     let mut headers = Vec::with_capacity(rows);
     let header_pages = std::iter::once(Ok(first_headers)).chain(
@@ -1061,7 +1061,7 @@ fn mutation_run_batch(
     input: &dyn Array, document: &arrow_array::StructArray, rows: std::ops::Range<usize>,
     read_header: impl Fn(usize) -> Result<EventHeader>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<OwnedBatch>> {
-    let _headers = memory.reserve(rtdb_index_live::IndexBatch::header_bytes(rows.len())?)?;
+    let _headers = memory.reserve(rtdb_fold::live::IndexBatch::header_bytes(rows.len())?)?;
     let mut headers = Vec::with_capacity(rows.len());
     for row in rows.clone() {
         // Invalid later headers must be ordered against the earlier rows' admission.
@@ -1660,7 +1660,7 @@ mod tests {
         let system_time = Timestamp(10);
         let mut events = Vec::new();
         mutation_events(output.batch(), MutationKind::Put, system_time, |event| { events.push(event); Ok(()) }).unwrap();
-        let expected = rtdb_index_live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+        let expected = rtdb_fold::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
         let copied = mutation_put_batches(output.batch(), &[], system_time, &memory).unwrap().unwrap();
 
         let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
@@ -1933,7 +1933,7 @@ mod tests {
         let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
             system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
         let base = Snapshot::new(Arc::new(rtdb_index_inventory::TrieCatalog::default()), Arc::new(rtdb_fold::table_catalog::TableCatalog::default()),
-            Arc::new(rtdb_index_live::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
+            Arc::new(rtdb_fold::live::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
         let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
         for row in 0..input.len() {
             let (document, offset) = mutation_document(&input, row).unwrap();
@@ -1956,7 +1956,7 @@ mod tests {
         let combined = combined.stage().unwrap();
         let (old, combined) = (&old.tables()[&target], &combined.tables()[&target]);
         assert_eq!(old.column_types(), combined.column_types());
-        let encode = |write: &rtdb_index_live::TableWrite| {
+        let encode = |write: &rtdb_fold::live::TableWrite| {
             let batch = write.batch().unwrap().arrow();
             rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap()
         };
@@ -2080,7 +2080,7 @@ mod tests {
         let system_time = Timestamp(10);
         let mut events = Vec::new();
         mutation_events(batch.batch(), MutationKind::Put, system_time, |event| { events.push(event); Ok(()) }).unwrap();
-        let expected = rtdb_index_live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+        let expected = rtdb_fold::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
         let output = mutation_put_batch(&batch, system_time, &memory).unwrap().expect("Expected Arrow mutation payload");
         drop(batch);
         assert_eq!(query_memory.used_bytes(), 0);

@@ -400,7 +400,7 @@ impl SearchBuilder {
     }
 
     async fn build_logical(&self, index: &LogicalIndex, columns: &[String], snapshot: &Snapshot, trie: TrieInput,
-        seal: Option<(Snapshot, Arc<rtdb_index_live::LiveTable>)>, forward_owner: Option<[u8; 32]>,
+        seal: Option<(Snapshot, Arc<rtdb_fold::live::LiveTable>)>, forward_owner: Option<[u8; 32]>,
         cancellation: &CancellationToken) -> Result<(PreparedLogicalRun, Option<ForwardFile>)> {
         let TrieInput { source, path: input, directory: input_directory, size } = trie;
         let stager = self.runtime.stager;

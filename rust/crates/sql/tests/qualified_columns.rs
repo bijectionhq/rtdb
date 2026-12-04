@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_index::PartitionState;
-use rtdb_index_live::TransactionBuffer;
+use rtdb_fold::live::TransactionBuffer;
 use rtdb_plan::{Catalog, ColumnQualifier, Dml, Relation, RelationNode, Statement};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::{PrepareOptions, prepare};

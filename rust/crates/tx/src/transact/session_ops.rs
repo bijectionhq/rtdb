@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index_live::{StagedWrite, TableWrite};
-use rtdb_index_live::RowSource;
+use rtdb_fold::live::{StagedWrite, TableWrite};
+use rtdb_fold::live::RowSource;
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value,
     rtdb_v1::{ValidTime, ValidTimeBound},
@@ -183,7 +183,7 @@ fn catalog_row(catalog: &TableRef) -> Anomaly {
 mod tests {
     use super::*;
     use rtdb_index::PartitionState;
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{TransactionKey, TxId};
 
     fn buffer(system_time: Timestamp) -> TransactionBuffer<Snapshot> {

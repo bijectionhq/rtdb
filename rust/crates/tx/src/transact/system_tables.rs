@@ -4,7 +4,7 @@
 use rtdb_index::snapshot::Snapshot;
 use std::collections::BTreeSet;
 
-use rtdb_index_live::TransactionBuffer;
+use rtdb_fold::live::TransactionBuffer;
 use rtdb_types::{
     EntityId, Interval, LogicalType, Result, ScalarType, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis,
 };

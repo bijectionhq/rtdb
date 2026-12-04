@@ -10,8 +10,8 @@ use bytes::Bytes;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, OwnedBatch};
 use rtdb_format::catalog::{DECLARED_COLUMNS, schema_declarations};
 use rtdb_format::{data::{EncodedEvent, StoredOperation}, envelope::decode_replica_outcome_attempt, generated::xtdb::log::proto::ResolvedTx};
-use rtdb_index_live::{StagedWrite, TableWrite};
-use rtdb_index_live::IndexBatch;
+use rtdb_fold::live::{StagedWrite, TableWrite};
+use rtdb_fold::live::IndexBatch;
 use rtdb_types::{Anomaly, EntityId, EventOp, LineageKeys, Interval, LogicalType, PLACED_ATTEMPT_OUTCOME_TABLE, Result, ScalarType, SourcePosition, StructFields, TableRef, TimeUnit, Timestamp, TransactionKey, TxId, Value};
 use rtdb_format::{PlacedAttempt, ipc::OwnedStream};
 
@@ -235,7 +235,7 @@ mod tests {
     use rtdb_tx::ipc;
     use rtdb_format::data::{StoredEvent, owned_event_batch};
     use rtdb_index::PartitionState;
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{EntityId, Iid};
 
     #[test]

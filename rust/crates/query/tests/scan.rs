@@ -9,7 +9,7 @@ use rtdb_format::{data::build_event_batch, ipc::write_file, metadata::MetadataBu
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 use rtdb_index::{PartitionState, PartitionValue};
-use rtdb_index_live::TransactionBuffer;
+use rtdb_fold::live::TransactionBuffer;
 use rtdb_index::snapshot::Snapshot;
 use rtdb_plan::{BinaryOp, Catalog, ColumnId, Expr, Field, QualifiedTable, Relation, Scan, TemporalFilter};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};

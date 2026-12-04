@@ -11,7 +11,7 @@ use crate::snapshot::{Snapshot, CatalogPublication};
 use crate::pages::BoundedCatalog;
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
 use rtdb_fold::search::ServingSearch;
-use rtdb_index_live::{FrozenLive, LiveIndex, StagedWrite};
+use rtdb_fold::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::meta::FoldMeta;
 use rtdb_fold::table_catalog::TableCatalog;
 use rtdb_fold::erase_mask::LineageErasures;
@@ -512,7 +512,7 @@ mod tests {
         let table = TableRef::new("public", "docs");
         let write = |id: i64| {
             let key = TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) };
-            let mut tx = rtdb_index_live::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
+            let mut tx = rtdb_fold::live::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
             tx.put(table.clone(), StructFields::from([("_id".into(), Value::I64(id))]), Interval::ALL).unwrap();
             state.apply(&tx.stage().unwrap()).unwrap();
         };
@@ -545,10 +545,10 @@ mod tests {
             ("_id".into(), Value::Utf8(name.into())), ("version".into(), Value::I64(version)),
         ]);
         let key = |name: &str, version: i64| rtdb_fold::table_catalog::DefinitionKey { scope: "xt".into(), id: name.into(), version };
-        let mut staged: Vec<Arc<rtdb_index_live::StagedWrite>> = Vec::new();
+        let mut staged: Vec<Arc<rtdb_fold::live::StagedWrite>> = Vec::new();
         for (id, change) in [(0, Some("body")), (1, Some("title")), (2, None), (3, Some("body"))] {
             let base = state.resolving_snapshot(&staged).unwrap();
-            let mut tx = rtdb_index_live::TransactionBuffer::new(base, TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) },
+            let mut tx = rtdb_fold::live::TransactionBuffer::new(base, TransactionKey { tx_id: TxId(id), system_time: Timestamp(10 + id) },
                 MemoryBudget::new(1 << 24)).unwrap();
             match change {
                 Some(name) => tx.put(definitions.clone(), row(name, id), Interval::ALL).unwrap(),
@@ -573,10 +573,10 @@ mod tests {
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
         for table in [TableRef::new("xt", "search_indexes"), TableRef::new("xt", "vector_indexes")] {
-            let mut tx = rtdb_index_live::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
+            let mut tx = rtdb_fold::live::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
             tx.put(table, StructFields::from([
                 ("_id".into(), Value::Utf8("body".into())), ("version".into(), Value::I64(0)),
-                (rtdb_index_live::DEFINITION_ORDINAL.into(), Value::I64(16_384)),
+                (rtdb_fold::live::DEFINITION_ORDINAL.into(), Value::I64(16_384)),
             ]), Interval::ALL).unwrap();
             let refused = tx.stage().unwrap_err();
             assert_eq!((refused.code.as_str(), refused.category), ("rtdb.index/definition-ordinal", AnomalyCategory::Incorrect), "{refused:?}");
@@ -590,7 +590,7 @@ mod tests {
         let state = PartitionState::empty(TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let table = TableRef::new("public", "docs");
         let key = TransactionKey { tx_id: TxId(0), system_time: Timestamp(10) };
-        let mut transaction = rtdb_index_live::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
+        let mut transaction = rtdb_fold::live::TransactionBuffer::new(state.value().snapshot(), key, MemoryBudget::new(1 << 24)).unwrap();
         let document = StructFields::from([("_id".into(), Value::I64(1))]);
         transaction.put(table, document, Interval::new(Timestamp(10), Timestamp::MAX).unwrap()).unwrap();
         let staged = transaction.stage().unwrap();
@@ -611,7 +611,7 @@ fn column_types_are_joined_again_under_another_table_catalog() {
 
     let state = crate::PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
     let key = TransactionKey { tx_id: rtdb_types::TxId(0), system_time: Timestamp(10) };
-    let mut transaction = rtdb_index_live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_columnar::MemoryBudget::new(1 << 24)).unwrap();
+    let mut transaction = rtdb_fold::live::TransactionBuffer::new(state.value().snapshot(), key, rtdb_columnar::MemoryBudget::new(1 << 24)).unwrap();
     let table = TableRef::new("public", "docs");
     transaction.put(table.clone(), StructFields::from([("_id".into(), rtdb_types::Value::I64(1)), ("v".into(), rtdb_types::Value::I64(2))]), rtdb_types::Interval::default()).unwrap();
     state.apply(&transaction.stage().unwrap()).unwrap();

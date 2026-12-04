@@ -40,7 +40,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 rtdb-keys.workspace = true
-rtdb-index-live.workspace = true
 rtdb-testkit.workspace = true
 rtdb-expr.workspace = true
 

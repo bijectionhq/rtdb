@@ -6,9 +6,9 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::{PartitionState, StoredOperation};
-use rtdb_index_live::TransactionBuffer;
+use rtdb_fold::live::TransactionBuffer;
 use rtdb_index::snapshot::Snapshot;
-use rtdb_index_live::StagedWrite;
+use rtdb_fold::live::StagedWrite;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{kernel::Pos, EntityId, LineageKeys, Interval, LogicalType, ScalarType, TableRef, Timestamp, TransactionKey, TxId, Value};
 
@@ -27,7 +27,7 @@ fn stage(state: &PartitionState, budget: &Arc<MemoryBudget>, id: i64) -> StagedW
 #[test]
 fn stored_event_copy_preserves_raw_decimal_and_retains_charge_after_index_release() {
     use rtdb_index::StoredEvent;
-    use rtdb_index_live::IndexBatch;
+    use rtdb_fold::live::IndexBatch;
     use rtdb_types::{DecimalValue, Iid};
     let memory = MemoryBudget::new(16 << 20);
     for precision in [i32::MIN, 0, 1, 256, i32::MAX] {

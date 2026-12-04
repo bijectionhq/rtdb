@@ -7,7 +7,7 @@ use rtdb_types::{Anomaly, LineageKeys, Result, TableRef, Timestamp, TransactionK
 use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 use crate::snapshot::Snapshot;
 use crate::pages::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries};
-use rtdb_index_live::LiveIndex;
+use rtdb_fold::live::LiveIndex;
 use rtdb_fold::table_catalog::TableCatalog;
 use crate::meta::{Cut, FoldMeta, FoldMetaLimits, RestoreRecord};
 
@@ -397,8 +397,8 @@ mod tests {
     };
 
     use super::*;
-    use rtdb_index_live::{StagedWrite, TableWrite};
-    use rtdb_index_live::IndexBatch;
+    use rtdb_fold::live::{StagedWrite, TableWrite};
+    use rtdb_fold::live::IndexBatch;
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
     fn other() -> TableRef { TableRef::new("public", "other") }

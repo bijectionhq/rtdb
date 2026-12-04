@@ -4,7 +4,7 @@
 use rtdb_types::MemoryBudget;
 use rtdb_index::pages::{CatalogEvent, OwedNotice, Revocation, Taint};
 use rtdb_index::store::StoreView;
-use rtdb_index_live::StagedWrite;
+use rtdb_fold::live::StagedWrite;
 
 use super::db_writer::{
     Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, NEED_READS, ReceiptRow, Reads, Staged,

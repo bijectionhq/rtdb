@@ -14,9 +14,9 @@ use rtdb_format::data::{EventBatch, StoredEvent, StoredOperation, owned_event_ba
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
-use crate::{IndexBatch, LiveTable, StagedWrite, TableWrite, document_type_bytes};
+use crate::live::{IndexBatch, LiveTable, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
-use crate::{LiveIndex, identical_types};
+use crate::live::{LiveIndex, identical_types};
 use rtdb_types::{declare_column_types, merge_column_types};
 
 #[derive(Default)]
@@ -286,7 +286,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         if event.entity_key.is_some() {
             return Err(invalid("The transaction event has a retired entity-key layout"));
         }
-        if !crate::event_revision::matches_transaction(event.system_from.0, self.tx_key.system_time.0) {
+        if !crate::live::event_revision::matches_transaction(event.system_from.0, self.tx_key.system_time.0) {
             return Err(invalid("Transaction event has another system time"));
         }
         if event.commit_position != 0 || event.position.is_some() {
@@ -1044,10 +1044,10 @@ mod chunk_tests {
         for (at, written) in [(1, event(1, put())), (2, event(2, StoredOperation::Erase)), (3, event(3, put()))] {
             live = live.append(&TableWrite::new(StructFields::new(), Some(IndexBatch::copy_events(&[written], &StructFields::new(), &memory).unwrap())), Timestamp(at)).unwrap();
         }
-        let mark = |at: i64| rtdb_fold::erase_mask::EraseMark { time: Timestamp(at), ordinal: 0 };
+        let mark = |at: i64| crate::erase_mask::EraseMark { time: Timestamp(at), ordinal: 0 };
         assert_eq!(live.erases().unwrap(), vec![(iid, mark(2))]);
-        let mut erased = rtdb_fold::erase_mask::LineageErasures::default();
-        erased.add(&rtdb_fold::erase_mask::ErasedSubjects { t_e: Timestamp(2), tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]) });
+        let mut erased = crate::erase_mask::LineageErasures::default();
+        erased.add(&crate::erase_mask::ErasedSubjects { t_e: Timestamp(2), tables: BTreeMap::from([(docs.clone(), BTreeMap::from([(iid, 0)]))]) });
         let masked = live.masking_erased(erased.table(&docs).unwrap(), &memory).unwrap().expect("the put before the erase is masked");
         assert_eq!(masked.erases().unwrap(), vec![(iid, mark(1)), (iid, mark(2))], "the version after the erase is new data");
     }

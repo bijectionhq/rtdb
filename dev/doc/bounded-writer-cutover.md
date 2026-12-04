@@ -45,7 +45,7 @@ pub fn admit_bytes(unpublished: u64, batch: u64, max_l0: u32, l: &Limits) -> Res
 * On `Ok` the caller takes an `Admission` (§2.5) that reserves the batch's bytes from the database's `U` budget; a committed batch never fails for memory.
 * `unpublished` is the live index's retained bytes plus the bytes of admitted batches not yet absorbed.
 
-### 2.2 Live index (`rust/crates/index-live/src/transaction.rs`)
+### 2.2 Live index (`rust/crates/fold/src/live/transaction.rs`)
 
 New operations, all pure over the immutable `LiveIndex`:
 

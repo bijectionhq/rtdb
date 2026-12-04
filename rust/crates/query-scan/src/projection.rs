@@ -4,7 +4,7 @@ use arrow_array::{Array, StructArray, TimestampMicrosecondArray, UnionArray, bui
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, from_field};
 use rtdb_format::data::PutText;
-use rtdb_index_live::IndexBatch;
+use rtdb_fold::live::IndexBatch;
 use rtdb_plan::Field;
 use rtdb_query_columnar::{Column, ColumnBatch, StoredVector, gather_cells, times};
 use rtdb_fold::temporal::ResolvedRow;

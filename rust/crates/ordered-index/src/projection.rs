@@ -506,7 +506,7 @@ impl Changes {
 mod tests {
     use super::*;
     use rtdb_index::{StoredEvent, StoredOperation};
-    use rtdb_index_live::IndexBatch;
+    use rtdb_fold::live::IndexBatch;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;
     use crate::pack::PackPages;

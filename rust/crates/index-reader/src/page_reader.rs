@@ -15,7 +15,7 @@ use rtdb_types::{Anomaly, EventOp, Iid, Result, Timestamp};
 
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_query_scan::{path_range, point_cancelled};
-use rtdb_index_live::IndexBatch;
+use rtdb_fold::live::IndexBatch;
 
 fn invalid(code: &str, message: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())

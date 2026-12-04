@@ -12,7 +12,7 @@ use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::pages::{BoundedCatalog, CatalogEvent, PageCache, root_key};
 use rtdb_index::head::HeadState;
 use rtdb_fold::table_catalog::Limits;
-use rtdb_index_live::FrozenLive;
+use rtdb_fold::live::FrozenLive;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_index::meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};

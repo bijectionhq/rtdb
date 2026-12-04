@@ -99,7 +99,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
 
     fn logs_search_deltas(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
 
-    async fn prepare_search_delta(&self, read: Read, write: Arc<rtdb_index_live::StagedWrite>,
+    async fn prepare_search_delta(&self, read: Read, write: Arc<rtdb_fold::live::StagedWrite>,
         cancellation: &CancellationToken) -> Result<Option<PreparedSearchDelta<OwnedBatch>>> {
         if write.tables().values().all(|table| table.row_count() == 0) { return Ok(None); }
         let result = async {
@@ -116,7 +116,7 @@ impl ArtefactBuilder<PartitionValue> for SearchBuilder {
         }
     }
 
-    async fn install_search_delta(&self, read: Read, write: &rtdb_index_live::StagedWrite,
+    async fn install_search_delta(&self, read: Read, write: &rtdb_fold::live::StagedWrite,
         delta: Option<SearchDelta<OwnedBatch>>, cancellation: &CancellationToken) -> Result<Option<ServingSearch>> {
         if !self.logs_search_deltas() { return self.prepare_serving_search(read, cancellation).await; }
         let reservation = match &delta {
@@ -393,7 +393,7 @@ fn is_search_gap(error: &Anomaly, cancellation: &CancellationToken) -> bool {
 }
 
 fn search_row<'a>(event: EventRef<'a>, columns: &[String], analyzer: rtdb_text::Analyzer,
-    seal: Option<&(rtdb_index::snapshot::Snapshot, Arc<rtdb_index_live::LiveTable>)>, mode: crate::file::BuildMode) -> Result<IndexedRow<'a>> {
+    seal: Option<&(rtdb_index::snapshot::Snapshot, Arc<rtdb_fold::live::LiveTable>)>, mode: crate::file::BuildMode) -> Result<IndexedRow<'a>> {
     let header = event.header();
     let cached = seal.and_then(|(snapshot, segment)| {
         let postings = snapshot.serving_search::<crate::runtime::ServingPostings>()?;
@@ -450,7 +450,7 @@ pub(crate) struct ArrowSearchPage {
     events: EventBatch,
     analyzer: rtdb_text::Analyzer,
     _owned: OwnedBatch,
-    seal: Option<(rtdb_index::snapshot::Snapshot, Arc<rtdb_index_live::LiveTable>)>,
+    seal: Option<(rtdb_index::snapshot::Snapshot, Arc<rtdb_fold::live::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
 
@@ -475,7 +475,7 @@ pub(crate) struct PageRows {
     cancellation: CancellationToken,
     page: usize,
     analyzer: rtdb_text::Analyzer,
-    seal: Option<(rtdb_index::snapshot::Snapshot, Arc<rtdb_index_live::LiveTable>)>,
+    seal: Option<(rtdb_index::snapshot::Snapshot, Arc<rtdb_fold::live::LiveTable>)>,
     mode: crate::file::BuildMode,
 }
 

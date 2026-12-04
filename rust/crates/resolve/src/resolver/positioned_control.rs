@@ -54,7 +54,7 @@ pub(super) fn assert_control_bytes(
     positioned: ArrayRef, sibling: Option<rtdb_types::StructFields<Value>>,
 ) -> Result<()> {
     use rtdb_index::PartitionState;
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_types::{EntityId, EventHeader, EventOp, Interval, StructFields, Timestamp, TransactionKey, TxId};
 
     let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };

@@ -13,10 +13,10 @@ use rtdb_format::data::{EventRef, StoredEvent, StoredOperation, owned_event_batc
 use rtdb_trie::{Bucketer, EventRow, MemoryHashTrie, TrieConfig, TrieNode};
 use rtdb_types::{kernel::Pos, Anomaly, EntityId, EventHeader, EventOp, EventPosition, Iid, IidReader, Interval, LogicalType, Result, RowVersion, TableIids, TableRef, Timestamp, TransactionKey, Value};
 
-use crate::prepared_order::{same_stage_order, shift_metadata_position};
-use crate::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
-use rtdb_fold::search::ServingSearch;
-use rtdb_fold::table_catalog::TableMeta;
+use crate::live::prepared_order::{same_stage_order, shift_metadata_position};
+use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
+use crate::search::ServingSearch;
+use crate::table_catalog::TableMeta;
 use rtdb_types::{absent_type, declare_column_types, merge_column_types};
 
 #[derive(Clone, Debug)]
@@ -233,20 +233,20 @@ impl LiveTable {
     /// An erase hides only versions at or below its own system time, all of which the ledger erase hides already, so
     /// the replacement changes no read; it keeps the table's rows non-empty, so its flush still covers the cut.
     /// Each erase event this table holds, as its iid and its mark: its system time and event ordinal.
-    pub fn erases(&self) -> Result<Vec<(Iid, rtdb_fold::erase_mask::EraseMark)>> {
+    pub fn erases(&self) -> Result<Vec<(Iid, crate::erase_mask::EraseMark)>> {
         let mut erases = Vec::new();
         for (_, batch) in self.relation.iter() {
             for row in 0..batch.len() {
                 let header = batch.header(row)?;
                 if header.op == EventOp::Erase {
-                    erases.push((header.iid, rtdb_fold::erase_mask::EraseMark { time: header.system_from, ordinal: header.ordinal() }));
+                    erases.push((header.iid, crate::erase_mask::EraseMark { time: header.system_from, ordinal: header.ordinal() }));
                 }
             }
         }
         Ok(erases)
     }
 
-    pub fn masking_erased(&self, erased: &rtdb_fold::erase_mask::ErasedIids, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn masking_erased(&self, erased: &crate::erase_mask::ErasedIids, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let mut events = Vec::new();
         let mut masked = false;
         for (_, batch) in self.relation.iter() {
@@ -386,7 +386,7 @@ impl LiveTable {
         } else {
             (BTreeMap::new(), None)
         };
-        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls, sketches_dropped: None, sketched: rtdb_fold::table_catalog::SketchGeneration::default() };
+        let metadata = TableMeta { column_types: self.column_types.as_ref().clone(), declared_columns: self.declared_columns.as_ref().clone(), row_count: i64::from(self.row_count), hlls, sketches_dropped: None, sketched: crate::table_catalog::SketchGeneration::default() };
         Ok((metadata, reservation))
     }
 }
@@ -650,8 +650,8 @@ pub fn holds_definitions(table: &TableRef) -> bool {
 /// The events `tables` apply to definition rows, in the order they hold them: the order applying the write gives the
 /// versions they put their ordinals in, and ends the versions their rows held before.
 /// A put that sets `ordinal` itself is refused: the column is the server's, and no row stores it.
-fn definition_events(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<rtdb_fold::table_catalog::DefinitionEvent>> {
-    use rtdb_fold::table_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
+fn definition_events(tables: &BTreeMap<TableRef, TableWrite>) -> Result<Vec<crate::table_catalog::DefinitionEvent>> {
+    use crate::table_catalog::{DefinitionEvent, DefinitionKey, DefinitionRow};
     let mut events = Vec::new();
     for (table, write) in tables.iter().filter(|(table, _)| holds_definitions(table)) {
         let Some(batch) = write.batch() else { continue };
@@ -711,7 +711,7 @@ pub struct StagedWrite {
     labels: Vec<Vec<u8>>,
     renewed: std::collections::BTreeSet<TableRef>,
     /// The definition versions this batch puts, in order, which applying it gives ordinals from the oid allocator.
-    definitions: Vec<rtdb_fold::table_catalog::DefinitionEvent>,
+    definitions: Vec<crate::table_catalog::DefinitionEvent>,
     segments: OnceLock<BTreeMap<TableRef, Arc<LiveTable>>>,
 }
 impl StagedWrite {
@@ -753,13 +753,13 @@ impl StagedWrite {
     /// fresh oid for each table it redeclares after its drop, then one for each table it writes first, in that order
     /// wherever it is applied. Writes are applied in commit order, so two resolved against one base never share one.
     /// Its definition rows' events end the versions their rows held before, in the same pass.
-    pub fn register_tables(&self, catalog: &rtdb_fold::table_catalog::TableCatalog) -> Result<rtdb_fold::table_catalog::TableCatalog> {
+    pub fn register_tables(&self, catalog: &crate::table_catalog::TableCatalog) -> Result<crate::table_catalog::TableCatalog> {
         catalog.with_definition_events(&self.definitions)?
             .with_renewed_oids(&self.renewed)?.with_entries_for(self.tables.keys().cloned())
     }
 
     /// Whether applying this batch may change `catalog`'s oids or definitions.
-    pub fn registers_tables(&self, catalog: &rtdb_fold::table_catalog::TableCatalog) -> bool {
+    pub fn registers_tables(&self, catalog: &crate::table_catalog::TableCatalog) -> bool {
         !self.renewed.is_empty() || !self.definitions.is_empty() || self.tables.keys().any(|table| catalog.entry(table).is_none())
     }
 
@@ -907,7 +907,7 @@ impl FrozenLive {
     pub fn is_empty(&self) -> bool { self.tables.is_empty() }
 
     /// These rows with every version `erased` hides masked, so that a flush cut writes none of them into an object.
-    pub fn masking_erased(&self, erased: &rtdb_fold::erase_mask::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
+    pub fn masking_erased(&self, erased: &crate::erase_mask::LineageErasures, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let mut tables = self.tables.clone();
         for (table, live) in &self.tables {
             let Some(iids) = erased.table(table) else { continue };
@@ -922,7 +922,7 @@ impl FrozenLive {
     /// ordered at or below it, as a lineage erase does. A writer with no erase ledger, the classic engine's, masks its
     /// flush with these alone.
     pub fn masking_own_erases(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mut erased = rtdb_fold::erase_mask::LineageErasures::default();
+        let mut erased = crate::erase_mask::LineageErasures::default();
         for (table, live) in &self.tables {
             for (iid, mark) in live.erases()? {
                 erased.erase_through(table, iid, mark);

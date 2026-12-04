@@ -779,7 +779,7 @@ mod tests {
     #[tokio::test]
     async fn rotation_can_publish_one_funded_waiter_without_changing_event_bytes() -> Result<()> {
         use rtdb_index::PartitionState;
-        use rtdb_index_live::TransactionBuffer;
+        use rtdb_fold::live::TransactionBuffer;
         use rtdb_types::{TransactionKey, TxId};
 
         let memory = MemoryBudget::new(1 << 24);

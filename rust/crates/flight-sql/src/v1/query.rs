@@ -1551,7 +1551,7 @@ mod tests {
         use std::collections::BTreeMap;
 
         use rtdb_index::PartitionState;
-        use rtdb_index_live::TransactionBuffer;
+        use rtdb_fold::live::TransactionBuffer;
         use rtdb_index::meta::Visibility;
         use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryOptions};
         use rtdb_testkit::memory_store::MemoryStore;

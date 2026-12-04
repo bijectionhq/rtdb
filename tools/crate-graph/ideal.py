@@ -34,7 +34,6 @@ MAP = {
     'rtdb-trie': ('base', 2, 'trie config, memory trie, persisted trie'),
     'rtdb-format': ('base', 3, 'file formats: keys, pages, catalog, IPC, envelopes'),
     'rtdb-index-inventory': ('fold', 2, 'resident trie inventory and derived file membership'),
-    'rtdb-index-live': ('fold', 2, 'immutable live row batches, addresses and lineage'),
     'rtdb-index-reader': ('fold', 4, 'Persisted scan sources, file reads, prefetch and retained batch times.'),
     'rtdb-index': ('fold', 2, 'catalog, fold meta, live index, snapshots'),
     'rtdb-plan': ('fold', 2, 'Logical plan, catalog vocabulary and funded cursor contracts.'),

@@ -2549,7 +2549,7 @@ mod tests {
         let opened = writer.query(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
         let predecessor = opened.snapshot().tx_basis().unwrap();
         let own = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
-        let buffer = rtdb_index_live::TransactionBuffer::new(opened.snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
+        let buffer = rtdb_fold::live::TransactionBuffer::new(opened.snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
         let basis = InflightBasis::of(&rtdb_index::read::with_own_writes(&opened, &buffer).unwrap());
 
         let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;

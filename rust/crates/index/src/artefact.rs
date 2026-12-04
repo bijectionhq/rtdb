@@ -7,7 +7,7 @@ use crate::{PartitionState, PartitionValue};
 impl ArtefactView for PartitionValue {
     type Read = crate::read::Read;
     type Database = ArtefactDatabase;
-    type Write = rtdb_index_live::StagedWrite;
+    type Write = rtdb_fold::live::StagedWrite;
 }
 
 impl SnapshotSource<PartitionValue> for PartitionState {

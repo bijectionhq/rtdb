@@ -33,7 +33,7 @@
 //! not unknown, and the caller completes or reuses their reservations.
 use std::collections::{BTreeMap, VecDeque};
 
-use rtdb_index_live::StagedWrite;
+use rtdb_fold::live::StagedWrite;
 
 use super::db_writer::{Cut, FoldMeta, FoldMetaEffect, HeadState, Staged, stage};
 use rtdb_index_reader::{ReadKey, ReadSet};
@@ -829,7 +829,7 @@ mod reclaim_tests {
                 basis: basis(position),
                 system_time: Timestamp(time),
             };
-            let write = rtdb_index_live::TransactionBuffer::new(
+            let write = rtdb_fold::live::TransactionBuffer::new(
                 head.snapshot.clone(),
                 db_writer::tx_key(cut)?,
                 Arc::clone(&budget),

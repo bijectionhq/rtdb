@@ -427,7 +427,7 @@ mod tests {
     use rtdb_store::ObjectStore as _;
     use super::*;
     use rtdb_index::PartitionState;
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_testkit::snapshot::over_bare_snapshot;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;

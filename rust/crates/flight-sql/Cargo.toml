@@ -59,7 +59,6 @@ zeroize = "=1.9.1"
 [dev-dependencies]
 rtdb-index.workspace = true
 rtdb-metrics.workspace = true
-rtdb-index-live.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
 rtdb-observe.workspace = true

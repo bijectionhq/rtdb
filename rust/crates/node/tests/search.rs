@@ -769,7 +769,7 @@ fn a_ranked_snapshot_combines_a_tree_and_an_older_search_format() {
 
 async fn verify_ranked_snapshot_with_mixed_search_formats() {
     use rtdb_index::snapshot::Snapshot;
-    use rtdb_index_live::LiveIndex;
+    use rtdb_fold::live::LiveIndex;
     use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext};
 
     let settings = options();

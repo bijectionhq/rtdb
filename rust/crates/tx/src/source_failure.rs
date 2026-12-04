@@ -4,8 +4,8 @@
 use rtdb_index::snapshot::Snapshot;
 use std::sync::Arc;
 
-use rtdb_index_live::TransactionBuffer;
-use rtdb_index_live::LiveTable;
+use rtdb_fold::live::TransactionBuffer;
+use rtdb_fold::live::LiveTable;
 use rtdb_types::{Anomaly, Result, TableRef};
 
 use crate::TxOp;

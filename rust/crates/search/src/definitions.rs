@@ -145,7 +145,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use rtdb_index::{HeadState, PartitionState};
-    use rtdb_index_live::TransactionBuffer;
+    use rtdb_fold::live::TransactionBuffer;
     use rtdb_index::pages::{BoundedCatalog, PageCache};
     use rtdb_index::meta::{Cut, FoldMeta};
     use rtdb_fold::erase_mask::{LineageErasures, ErasedSubjects};

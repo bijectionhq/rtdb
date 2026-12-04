@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_columnar::{MemoryBudget, OwnedBatch};
 use rtdb_format::ipc::PageProjection;
-use rtdb_index_live::IndexBatch;
+use rtdb_fold::live::IndexBatch;
 use rtdb_query_scan::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, RangeFile, RangePageRead, RangeReadBatch};
 use rtdb_store::FrameRange;
 use rtdb_types::{Result, store::{self, ObjectKey}};

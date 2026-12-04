@@ -38,8 +38,8 @@ mod capture_tests {
     use rtdb_types::object_keys::TrieKey;
     use rtdb_index::pages::{CatalogEvent, PageCache};
     use rtdb_index::head::HeadState;
-    use rtdb_index_live::{LiveIndex, StagedWrite, TableWrite};
-    use rtdb_index_live::IndexBatch;
+    use rtdb_fold::live::{LiveIndex, StagedWrite, TableWrite};
+    use rtdb_fold::live::IndexBatch;
     use rtdb_index::meta::FoldMeta;
     use rtdb_query::StatementResidency;
     use rtdb_testkit::memory_store::MemoryStore;

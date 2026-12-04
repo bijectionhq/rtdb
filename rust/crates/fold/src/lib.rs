@@ -65,3 +65,5 @@ pub trait TableOids {
 }
 
 pub mod temporal;
+
+pub mod live;
