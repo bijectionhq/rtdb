@@ -149,7 +149,7 @@ async fn build_batches_at(
                 None => {
                     let mut stages = vec![predicate.clone()];
                     while let RelationNode::Filter { predicate, .. } = input.relation().node() {
-                        let bound = crate::runtime_schema::local_allocation_bound(input.relation())?;
+                        let bound = rtdb_plan::local_relation_allocation_bound(input.relation())?;
                         let lease = Arc::get_mut(&mut state).expect("Stacked filters own their reservation");
                         lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(|| invalid("operator-size", "Filter stages exceed addressable memory"))?)?;
                         stages.push(predicate.clone());
@@ -564,9 +564,9 @@ pub(crate) fn build_ordered_columns(
 fn state_reservation(runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<Arc<rtdb_columnar::MemoryReservation>> {
     let state_bound = runtime.operators().state_bound(|| {
         let relation = runtime.relation();
-        let mut state_bound = crate::runtime_schema::local_allocation_bound(relation)?;
-        state_bound = state_bound.checked_add(crate::runtime_schema::schema_bound(runtime.schema())?).ok_or_else(||invalid("operator-size","Operator schema copies exceed addressable memory"))?;
-        for (index,_) in relation.children().iter().enumerate() { state_bound = state_bound.checked_add(crate::runtime_schema::schema_bound(runtime.child(index)?.schema())?).ok_or_else(|| invalid("operator-size", "Operator schema copies exceed addressable memory"))?; }
+        let mut state_bound = rtdb_plan::local_relation_allocation_bound(relation)?;
+        state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.schema())?).ok_or_else(||invalid("operator-size","Operator schema copies exceed addressable memory"))?;
+        for (index,_) in relation.children().iter().enumerate() { state_bound = state_bound.checked_add(rtdb_plan::schema_allocation_bound(runtime.child(index)?.schema())?).ok_or_else(|| invalid("operator-size", "Operator schema copies exceed addressable memory"))?; }
         Ok(state_bound)
     })?;
     execution.context.memory.reserve(state_bound)
@@ -614,7 +614,7 @@ fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Ar
     let mut stages = vec![predicate.clone()];
     let mut bounds = Vec::new();
     while let RelationNode::Filter { predicate, .. } = input.relation().node() {
-        bounds.push(crate::runtime_schema::local_allocation_bound(input.relation()).ok()?);
+        bounds.push(rtdb_plan::local_relation_allocation_bound(input.relation()).ok()?);
         stages.push(predicate.clone());
         input = input.child(0).ok()?;
     }

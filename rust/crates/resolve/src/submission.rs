@@ -85,7 +85,7 @@ impl PreparedDml {
 }
 
 fn static_plan_bytes(options: &PrepareOptions, mutation: &StaticMutation) -> Result<usize> {
-    let mut bytes = rtdb_query::relation_allocation_bound(&mutation.input)?
+    let mut bytes = rtdb_plan::relation_allocation_bound(&mutation.input)?
         .checked_add(options.default_timezone.capacity()).and_then(|bytes| bytes.checked_add(1024))
         .ok_or_else(overflow)?;
     let table = &mutation.table;
@@ -96,7 +96,7 @@ fn static_plan_bytes(options: &PrepareOptions, mutation: &StaticMutation) -> Res
         bytes = bytes.checked_add(ty.retained_bytes()?).and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
     }
     for expr in mutation.valid_time().expressions() {
-        bytes = bytes.checked_add(rtdb_query::expression_allocation_bound(expr)?).ok_or_else(overflow)?;
+        bytes = bytes.checked_add(rtdb_plan::expression_allocation_bound(expr)?).ok_or_else(overflow)?;
     }
     Ok(bytes)
 }

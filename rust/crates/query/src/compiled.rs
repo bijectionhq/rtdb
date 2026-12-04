@@ -6,7 +6,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Relation, Schema};
 use rtdb_types::{Anomaly, AnomalyKind, LogicalType as L, Result};
 
-use crate::runtime_schema::{EmittedRelation, declared_parameter_types, expression_bound, schema_bound};
+use crate::runtime_schema::{EmittedRelation, declared_parameter_types};
 use crate::{CatalogSnapshot, invalid};
 
 /// A prepared query compiled once for each parameter-type signature it runs with, beside what its relation alone decides.
@@ -46,7 +46,7 @@ impl CompiledQuery {
 
     pub(crate) fn allocation_bound(&self, relation: &Relation) -> Result<usize> {
         if let Some(bound) = self.allocation_bound.get() { return Ok(*bound); }
-        let bound = crate::runtime_schema::allocation_bound(relation)?;
+        let bound = rtdb_plan::relation_allocation_bound(relation)?;
         Ok(*self.allocation_bound.get_or_init(|| bound))
     }
 
@@ -255,8 +255,8 @@ impl Predicates {
         Some(if kept { staged } else { single })
     }
     fn retained_bytes(&self) -> Result<usize> {
-        let bytes = schema_bound(&self.schema)?;
-        let bytes = self.stages.iter().try_fold(bytes, |bytes, stage| bytes.checked_add(expression_bound(stage)?).ok_or_else(size_error))?;
+        let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
+        let bytes = self.stages.iter().try_fold(bytes, |bytes, stage| bytes.checked_add(rtdb_plan::expression_allocation_bound(stage)?).ok_or_else(size_error))?;
         let slots = self.compiled.len().checked_mul(std::mem::size_of::<Option<crate::columnar::functions::Predicate>>()).ok_or_else(size_error)?;
         let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
         let bytes = self.compiled.iter().flatten().try_fold(bytes, |bytes, predicate| bytes.checked_add(predicate.retained_bytes()?).ok_or_else(size_error))?;
@@ -298,8 +298,8 @@ impl Projections {
         Self { schema, expressions, scalar_fallback, has_clock, functions, admissions }
     }
     fn retained_bytes(&self) -> Result<usize> {
-        let bytes = schema_bound(&self.schema)?;
-        let bytes = self.expressions.iter().try_fold(bytes, |bytes, expression| bytes.checked_add(expression_bound(expression)?).ok_or_else(size_error))?;
+        let bytes = rtdb_plan::schema_allocation_bound(&self.schema)?;
+        let bytes = self.expressions.iter().try_fold(bytes, |bytes, expression| bytes.checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error))?;
         let slots = self.functions.len().checked_mul(std::mem::size_of::<Option<crate::columnar::functions::Projection>>()).ok_or_else(size_error)?;
         let bytes = bytes.checked_add(slots).ok_or_else(size_error)?;
         let bytes = self.functions.iter().flatten().try_fold(bytes, |bytes, projection| bytes.checked_add(projection.retained_bytes()?).ok_or_else(size_error))?;

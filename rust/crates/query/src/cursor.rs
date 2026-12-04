@@ -641,7 +641,7 @@ fn direct_parameter_type(ty: &LogicalType) -> bool {
 
 fn reserve_plan(relation: &Relation, settings: &rtdb_plan::QuerySettings, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     let settings_bytes = settings.retained_bytes()?;
-    let bytes = crate::runtime_schema::allocation_bound(relation)?.checked_mul(2).and_then(|bytes| bytes.checked_add(settings_bytes))
+    let bytes = rtdb_plan::relation_allocation_bound(relation)?.checked_mul(2).and_then(|bytes| bytes.checked_add(settings_bytes))
         .ok_or_else(|| invalid("plan-size", "Prepared plan allocation overflow"))?;
     memory.reserve(bytes)
 }
@@ -1311,7 +1311,7 @@ mod tests {
     #[test]
     fn a_plan_decides_its_relation_facts_once_for_every_copy() -> Result<()> {
         let query = PreparedQuery::new(parameter_values()?)?;
-        let fresh = crate::runtime_schema::allocation_bound(query.relation())?;
+        let fresh = rtdb_plan::relation_allocation_bound(query.relation())?;
         assert_eq!(query.allocation_bound()?, fresh);
         let copy = query.recharged(&MemoryBudget::new(1 << 20))?;
         assert!(Arc::ptr_eq(&copy.compiled, &query.compiled));

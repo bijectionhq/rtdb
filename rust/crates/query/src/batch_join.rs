@@ -460,8 +460,8 @@ impl Residual {
         let [expression] = &layout.comparisons[layout.left.key_count()..] else {
             return Err(invalid("join-key", "A residual join requires one predicate"));
         };
-        let bytes = crate::runtime_schema::schema_bound(&layout.theta_schema)?
-            .checked_add(crate::runtime_schema::expression_bound(expression)?).ok_or_else(size_error)?;
+        let bytes = rtdb_plan::schema_allocation_bound(&layout.theta_schema)?
+            .checked_add(rtdb_plan::expression_allocation_bound(expression)?).ok_or_else(size_error)?;
         let reservation = execution.context.memory.reserve(bytes.checked_mul(4).and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?)?;
         let columns = expression.referenced_columns();
         let mut sides = Vec::with_capacity(columns.len());

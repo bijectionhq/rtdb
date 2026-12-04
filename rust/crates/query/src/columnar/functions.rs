@@ -1513,7 +1513,7 @@ impl Node {
             let mut bytes = add(size_of::<Self>(), self.declared.retained_bytes()?)?;
             match &self.kind {
                 Kind::Column(_) | Kind::Parameter(_) | Kind::RoundFloatColumn { .. } | Kind::DurationShiftColumn { .. } => {}
-                Kind::Clock(call) => bytes = add(bytes, crate::runtime_schema::expression_bound(call)?)?,
+                Kind::Clock(call) => bytes = add(bytes, rtdb_plan::expression_allocation_bound(call)?)?,
                 Kind::StructField { name, .. } => bytes = add(bytes, name.capacity())?,
                 Kind::Literal(value) => bytes = add(bytes, value.retained_bytes()?)?,
                 Kind::Extract { field, source } => {

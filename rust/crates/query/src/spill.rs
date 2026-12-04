@@ -279,7 +279,7 @@ impl SpillWriter {
     pub fn write_columns(&mut self, batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Result<()> {
         if batch.len == 0 { return self.write_frame(&[0]); }
         if batch.with_spill_record(schema, memory, |record| {
-            let schema_bytes = crate::runtime_schema::schema_bound(schema)?;
+            let schema_bytes = rtdb_plan::schema_allocation_bound(schema)?;
             self.write_arrow(Some(1), record, schema_bytes, memory, "spill-columns")
         })? {
             return Ok(());

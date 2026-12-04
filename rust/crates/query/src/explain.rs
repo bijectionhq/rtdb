@@ -11,7 +11,7 @@ use crate::invalid;
 pub(crate) struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
 impl ExplainPlan {
     pub fn new(relation: &Relation, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let base = crate::runtime_schema::allocation_bound(relation)?.checked_mul(8).and_then(|bytes| bytes.checked_add(depth_bound(relation, 0).ok()?)).ok_or_else(size_error)?;
+        let base = rtdb_plan::relation_allocation_bound(relation)?.checked_mul(8).and_then(|bytes| bytes.checked_add(depth_bound(relation, 0).ok()?)).ok_or_else(size_error)?;
         with_work(memory, base, |work| {
             let descriptor = describe(relation, work)?;
             let mut rows = WorkRows::new(work);

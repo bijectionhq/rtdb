@@ -625,8 +625,8 @@ impl ScanFilter {
         if schema.len() != referenced.len() { return Ok(None); }
         if !range && schema.fields().iter().any(|field| !Self::total_scalar(&field.data_type)) { return Ok(None); }
         let Some(compiled) = crate::columnar::functions::Predicate::bind(predicate, &schema) else { return Ok(None); };
-        let expression = crate::runtime_schema::expression_bound(predicate)?;
-        let bytes = crate::runtime_schema::schema_bound(&schema)?.checked_add(compiled.retained_bytes()?)
+        let expression = rtdb_plan::expression_allocation_bound(predicate)?;
+        let bytes = rtdb_plan::schema_allocation_bound(&schema)?.checked_add(compiled.retained_bytes()?)
             .and_then(|bytes| bytes.checked_add(expression))
             .and_then(|bytes| bytes.checked_add(size_of::<Self>()))
             .ok_or_else(|| invalid("scan-filter-size", "Scan predicate exceeds addressable memory"))?;

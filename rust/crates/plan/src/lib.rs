@@ -1,3 +1,4 @@
+mod allocation;
 mod catalog;
 mod lookup_replay;
 mod expr;
@@ -27,6 +28,7 @@ mod interval_constructor;
 mod patch;
 mod explain;
 
+pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
 pub use catalog::*;
 pub use expr::*;
 pub use regex_replace::{RegexForm,RegexFormBuilder,RegexReplacement};

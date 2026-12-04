@@ -367,7 +367,7 @@ pub(crate) struct PushdownBuilder { keys: Vec<Key>, _reservation: Arc<MemoryRese
 impl PushdownBuilder {
     pub fn new(condition: Option<&Expr>, build: &Schema, probe: &Schema, probe_relation: &Relation, rows: i64, blooms: bool, execution: &Execution) -> Result<Self> {
         let count = condition.map_or(0, key_bound);
-        let bound = map_bound(count)?.checked_add(condition.map(crate::runtime_schema::expression_bound).transpose()?.unwrap_or(0)).ok_or_else(size_error)?;
+        let bound = map_bound(count)?.checked_add(condition.map(rtdb_plan::expression_allocation_bound).transpose()?.unwrap_or(0)).ok_or_else(size_error)?;
         let reservation = execution.context.memory.reserve(bound)?;
         let mut keys = Vec::new();
         let bitmap_bound = usize::try_from(rows).ok().and_then(|rows| rows.checked_mul(160)).and_then(|bytes| bytes.checked_add(16_384)).unwrap_or(1 << 20).min(1 << 20);

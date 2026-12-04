@@ -4,7 +4,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema}
 use rtdb_types::Result;
 use crate::{
     QueryContext, columnar::ColumnBatch, context::Execution, invalid,
-    runtime_schema::{expression_bound, schema_bound}, set_keys::{JoinHash, Key},
+    set_keys::{JoinHash, Key},
 };
 
 pub(crate) fn hash_join_row(
@@ -54,7 +54,7 @@ impl<'a> InputBuilder<'a> {
 
 impl JoinLayout {
     pub fn new(left: &Relation, right: &Relation, condition: Option<&Expr>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let bound = schema_bound(left.schema())?.checked_add(schema_bound(right.schema())?)
+        let bound = rtdb_plan::schema_allocation_bound(left.schema())?.checked_add(rtdb_plan::schema_allocation_bound(right.schema())?)
             .and_then(|bytes| bytes.checked_mul(4)).and_then(|bytes| bytes.checked_add(4096))
             .ok_or_else(size_error)?;
         let bound = bound.checked_add(condition.map(expression_bound).transpose()?.unwrap_or(0).checked_mul(8).ok_or_else(size_error)?).ok_or_else(size_error)?;
@@ -71,11 +71,11 @@ impl JoinLayout {
     }
     pub fn resolve_types(&mut self,left: &Schema,right: &Schema,execution: &Execution) -> Result<()> {
         let scope = execution.scope()?;
-        let bound = schema_bound(left)?.checked_add(schema_bound(right)?).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
+        let bound = rtdb_plan::schema_allocation_bound(left)?.checked_add(rtdb_plan::schema_allocation_bound(right)?).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
         scope.reserve(bound)?;
         self.left.resolve_types(left,execution,&scope)?;
         self.right.resolve_types(right,execution,&scope)?;
-        let bound = schema_bound(&self.left.original)?.checked_add(schema_bound(&self.right.original)?).and_then(|bytes|bytes.checked_add(schema_bound(&self.left.schema).ok()?)).and_then(|bytes|bytes.checked_add(schema_bound(&self.right.schema).ok()?)).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
+        let bound = rtdb_plan::schema_allocation_bound(&self.left.original)?.checked_add(rtdb_plan::schema_allocation_bound(&self.right.original)?).and_then(|bytes|bytes.checked_add(rtdb_plan::schema_allocation_bound(&self.left.schema).ok()?)).and_then(|bytes|bytes.checked_add(rtdb_plan::schema_allocation_bound(&self.right.schema).ok()?)).and_then(|bytes|bytes.checked_mul(4)).and_then(|bytes|bytes.checked_add(self._reservation.bytes())).ok_or_else(size_error)?;
         let reservation = execution.context.memory.reserve(bound)?;
         self.schema = self.left.schema.concat(&self.right.schema)?;
         self.theta_schema = self.schema.clone();

@@ -1439,7 +1439,7 @@ impl ColumnBatch {
     fn prepare_physical_record(&self, schema: &rtdb_plan::Schema, memory: &Arc<MemoryBudget>, for_spill: bool)
         -> Result<Option<(arrow_array::RecordBatch, Arc<MemoryReservation>)>> {
         if self.columns.len() != schema.len() { return Ok(None); }
-        let mut reservation = memory.reserve(crate::runtime_schema::schema_bound(schema)?.checked_add(8192).ok_or_else(size_error)?)?;
+        let mut reservation = memory.reserve(rtdb_plan::schema_allocation_bound(schema)?.checked_add(8192).ok_or_else(size_error)?)?;
         let mut fields = Vec::with_capacity(self.columns.len());
         let mut arrays = Vec::with_capacity(self.columns.len());
         for (column, output) in self.columns.iter().zip(schema.fields()) {
@@ -4339,7 +4339,7 @@ pub(crate) struct ArrowPredicate<'a> {
 
 impl<'a> ArrowPredicate<'a> {
     pub(crate) fn bind(expression: &'a rtdb_plan::Expr, schema: &'a rtdb_plan::Schema, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let bytes = crate::runtime_schema::expression_bound(expression).ok()?.checked_mul(4)?.checked_add(256)?;
+        let bytes = rtdb_plan::expression_allocation_bound(expression).ok()?.checked_mul(4)?.checked_add(256)?;
         let mut reservation = memory.try_reserve(bytes)?;
         let search = search::shaped(expression);
         let kernel = functions::Predicate::bind(expression, schema);

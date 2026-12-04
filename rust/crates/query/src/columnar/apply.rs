@@ -350,7 +350,7 @@ impl ColumnBatch {
         schema: &Schema,
         memory: &Arc<MemoryBudget>,
     ) -> Result<Self> {
-        let base = crate::runtime_schema::schema_bound(schema)?;
+        let base = rtdb_plan::schema_allocation_bound(schema)?;
         let mut reservation = memory.reserve(base)?;
         let (fields, arrays, fallback) = match self.apply_document_fields(positions, schema, &mut reservation, memory)? {
             Some((fields, arrays)) => (fields.into(), arrays, None),

@@ -13,7 +13,6 @@ use crate::{
     columnar::{Column, ColumnBatch, relayout_output},
     invalid,
     join_key::hash_join_row,
-    runtime_schema::schema_bound,
     set_keys::{JoinHash, KeyColumns},
     spill::{SpillFile, SpillReader, SpillWriter},
 };
@@ -81,7 +80,7 @@ struct SpillSchema {
 
 impl SpillSchema {
     fn new(schema: &Schema, context: &QueryContext) -> Result<Self> {
-        let logical_metadata = schema_bound(schema)?;
+        let logical_metadata = rtdb_plan::schema_allocation_bound(schema)?;
         let bytes = logical_metadata.checked_mul(16).and_then(|size| size.checked_add(4096)).ok_or_else(size_error)?;
         let reservation = context.memory.reserve(bytes)?;
         let fields = schema.fields().iter().map(|field| {
