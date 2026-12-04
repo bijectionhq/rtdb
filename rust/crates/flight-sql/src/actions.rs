@@ -7,8 +7,8 @@ use prost::Message;
 use rtdb_session::LastSubmittedTx;
 use tonic::{Response, Status};
 use uuid::Uuid;
-use rtdb_flight_wire::error::{arrow, cancelled, invalid, status, unsupported};
-use rtdb_flight_wire as wire;
+use rtdb_native_api::flight::error::{arrow, cancelled, invalid, status, unsupported};
+use rtdb_native_api::flight::wire;
 use crate::{protocol, service::{CLOSE_SESSION, Call, Output, Service, found, action_result_stream}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket};
 
 impl Service {
@@ -44,13 +44,13 @@ impl Service {
                     let committed = native.state_mut().commit().await;
                     let mut results = Vec::new();
                     if let Some(last) = native.state().last_submitted() {
-                        let error_bound = match last { LastSubmittedTx::Executed(tx) => tx.error().map(rtdb_flight_wire::error::allocation_bound).transpose()?.unwrap_or(0), _ => 0 };
+                        let error_bound = match last { LastSubmittedTx::Executed(tx) => tx.error().map(rtdb_native_api::flight::error::allocation_bound).transpose()?.unwrap_or(0), _ => 0 };
                         let await_token = native.state().last_submitted_await_token();
                         let bound = wire::add(error_bound, wire::add(8192, wire::mul(await_token.map_or(0, str::len), 16)?)?)?;
                         let _scratch = self.memory().reserve(bound).map_err(status)?;
                         let (tx_id, time, committed, error) = match last {
                             LastSubmittedTx::Submitted(tx) => (tx.tx_id.0, None, None, None),
-                            LastSubmittedTx::Executed(tx) => (tx.tx_key().tx_id.0, Some(ticket::timestamp(tx.tx_key().system_time)?), Some(tx.committed()), tx.error().map(rtdb_flight_wire::error::anomaly_json).transpose()?),
+                            LastSubmittedTx::Executed(tx) => (tx.tx_key().tx_id.0, Some(ticket::timestamp(tx.tx_key().system_time)?), Some(tx.committed()), tx.error().map(rtdb_native_api::flight::error::anomaly_json).transpose()?),
                         };
                         let value = serde_json::json!({ "txId": tx_id, "systemTime": time, "committed": committed, "error": error, "awaitToken": await_token });
                         let bytes = serde_json::to_vec(&value).map_err(arrow)?;

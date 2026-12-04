@@ -5012,7 +5012,6 @@ dependencies = [
  "rtdb-adapter",
  "rtdb-auth",
  "rtdb-columnar",
- "rtdb-flight-wire",
  "rtdb-index",
  "rtdb-index-reader",
  "rtdb-log",
@@ -5472,7 +5471,6 @@ dependencies = [
  "rtdb-directory",
  "rtdb-expr",
  "rtdb-flight-sql",
- "rtdb-flight-wire",
  "rtdb-fold",
  "rtdb-format",
  "rtdb-index",
@@ -5513,33 +5511,6 @@ dependencies = [
  "tower",
  "uuid",
  "zeroize",
-]
-
-[[package]]
-name = "rtdb-flight-wire"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-data",
- "arrow-flight",
- "arrow-ipc",
- "arrow-schema",
- "arrow-select",
- "async-trait",
- "bytes",
- "futures",
- "lz4_flex",
- "rtdb-columnar",
- "rtdb-format",
- "rtdb-plan",
- "rtdb-storage",
- "rtdb-tx",
- "rtdb-types",
- "serde_json",
- "tokio",
- "tokio-util",
- "tonic",
 ]
 
 [[package]]
@@ -6265,21 +6236,31 @@ name = "rtdb-native-api"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
  "arrow-flight",
+ "arrow-ipc",
+ "arrow-schema",
+ "arrow-select",
  "async-trait",
  "bytes",
+ "futures",
+ "lz4_flex",
  "prost",
  "prost-build",
  "protoc-bin-vendored",
  "rtdb-columnar",
- "rtdb-flight-wire",
  "rtdb-format",
  "rtdb-index-meta",
  "rtdb-index-store",
+ "rtdb-plan",
+ "rtdb-storage",
  "rtdb-tx",
  "rtdb-types",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
  "tonic",
  "uuid",
 ]

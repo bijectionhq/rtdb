@@ -5,7 +5,7 @@ use rtdb_columnar::MemoryReservation;
 use rtdb_node::{Database, NativeSession, Node, PreparedSql};
 use tokio_util::sync::CancellationToken;
 use tonic::Status;
-use rtdb_flight_wire::{BoundParameters, error::status};
+use rtdb_native_api::flight::{error::status, wire::BoundParameters};
 use rtdb_session::{ClientSessionBackend, ClientSessionError, Leased, ResourceOwner};
 
 pub(crate) struct FlightNode;

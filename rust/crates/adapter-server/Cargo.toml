@@ -20,7 +20,6 @@ prost.workspace = true
 rtdb-adapter.workspace = true
 rtdb-auth.workspace = true
 rtdb-columnar.workspace = true
-rtdb-flight-wire.workspace = true
 rtdb-native-api.workspace = true
 rtdb-node.workspace = true
 rtdb-storage.workspace = true

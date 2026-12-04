@@ -369,7 +369,7 @@ enum Reply {
 fn custody_result(call: &Call, reply: &impl Serialize) -> Result<flight::Result, Status> {
     let body = serde_json::to_vec(reply).map_err(|_| Status::internal("Cannot encode the custody release response"))?;
     let charge = call.reserve(body.len()).map_err(error::map_status)?;
-    Ok(flight::Result { body: call.retain_store_read_body(rtdb_flight_wire::retain(body, charge)) })
+    Ok(flight::Result { body: call.retain_store_read_body(rtdb_native_api::flight::wire::retain(body, charge)) })
 }
 
 fn terminal(phase: CustodyReleasePhase) -> Result<Reply, Status> {

@@ -13,8 +13,8 @@ use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 use rtdb_storage::sealing::{DeliveryDeadline, PlaintextDelivery};
-use rtdb_flight_wire::error::{arrow, cancelled, status, unsupported};
-use rtdb_flight_wire as wire;
+use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
+use rtdb_native_api::flight::wire;
 use crate::{FORWARDED_PEER_HEADER, FlightConfig, auth::{self, Authentication, Credentials}, server::{Binding, ServerStatus}, state::{ConnectionResource, FlightNode, Prepared, PreparedScope, TimedStoreSession, Transaction}};
 use rtdb_store_api::{STORE_RELEASE_HEADER, StoreRelease};
 
@@ -271,7 +271,7 @@ struct AdapterExchangeCall {
 }
 
 #[cfg(feature = "multi")]
-impl rtdb_flight_wire::ExchangeCall<rtdb_node::Database, rtdb_auth::Principal> for AdapterExchangeCall {
+impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_node::Database, rtdb_auth::Principal> for AdapterExchangeCall {
     fn verified_credential(&self) -> bool { self.call.session.caller.verified_credential }
     fn principal(&self) -> &Arc<rtdb_auth::Principal> { &self.call.session.caller.principal }
     fn database_name(&self) -> &str { &self.call.database }
@@ -718,7 +718,7 @@ impl Service {
         let charge = call
             .reserve(result.len())
             .map_err(|status| call.error(rtdb_native_api::error::map_status(status)))?;
-        let body = call.retain_store_read_body(rtdb_flight_wire::retain(result, charge));
+        let body = call.retain_store_read_body(rtdb_native_api::flight::wire::retain(result, charge));
         let mut call = call;
         if let Some(guard) = call.take_store_reply()? {
             return self.store_reply_stream(call, guard, body);

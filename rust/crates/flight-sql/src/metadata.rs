@@ -13,8 +13,8 @@ use rtdb_query::CatalogSnapshot;
 use rtdb_types::TableRef;
 use tonic::{Response, Status};
 
-use rtdb_flight_wire::error::{arrow, cancelled, status, unsupported};
-use rtdb_flight_wire as wire;
+use rtdb_native_api::flight::error::{arrow, cancelled, status, unsupported};
+use rtdb_native_api::flight::wire;
 use crate::{service::{Call, Output, Service}};
 
 impl Service {

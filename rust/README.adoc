@@ -115,5 +115,5 @@ The link:bench/budget-benchmark.adoc[matched 512 MiB pgwire probes] use the orig
 
 `rtdb-native-api` owns native database and administration messages, action names, transaction lowering and wire replies.
 `rtdb-store-api` owns Store messages, action decoding, append lowering and release negotiation.
-`rtdb-flight-wire` owns the shared Arrow IPC framing, buffer ownership and transport status encoding.
+`rtdb-native-api` owns the shared Arrow IPC framing, buffer ownership and transport status encoding.
 `rtdb-adapter-server` serves adapter v1 Flight exchanges through the node’s database routes.

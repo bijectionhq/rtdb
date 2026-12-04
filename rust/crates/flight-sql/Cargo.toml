@@ -15,7 +15,6 @@ rtdb-cache.workspace = true
 rtdb-index-meta.workspace = true
 rtdb-index-store.workspace = true
 rtdb-fold.workspace = true
-rtdb-flight-wire.workspace = true
 rtdb-native-api.workspace = true
 rtdb-store-api.workspace = true
 rtdb-session.workspace = true

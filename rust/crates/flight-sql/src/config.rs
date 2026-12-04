@@ -153,7 +153,7 @@ pub struct FlightConfig {
     #[cfg(feature = "multi")]
     pub deployment_admin: Option<Arc<dyn rtdb_native_api::deployment::DeploymentAdminAuthority<rtdb_auth::Principal>>>,
     #[cfg(feature = "multi")]
-    pub adapter: Option<Arc<dyn rtdb_flight_wire::FlightExchange<Database, rtdb_auth::Principal>>>,
+    pub adapter: Option<Arc<dyn rtdb_native_api::flight::exchange::FlightExchange<Database, rtdb_auth::Principal>>>,
     #[cfg(feature = "multi")]
     pub deployment_lifecycle: Option<Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle>>,
     #[cfg(all(test, feature = "multi"))]

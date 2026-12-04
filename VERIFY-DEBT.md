@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(session): session owns placed receipt authority` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib sql_snapshots` and `cargo check --locked -p rtdb-node -p rtdb-session --all-features --tests`.
+- `refactor(native-api): own shared Flight framing` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-native-api --lib flight; cargo check --locked -p rtdb-flight-sql -p rtdb-adapter-server --all-features --tests.
 
 - `refactor(erasure): own the page replacement codec` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-erasure --lib page_values::tests; cargo check --locked -p rtdb-erasure --tests.
 - `refactor(session): session owns held query captures` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib capture_tests`, `cargo test --locked -p rtdb-node --test session`, and `cargo check --locked -p rtdb-session -p rtdb-flight-sql --all-features --tests`.

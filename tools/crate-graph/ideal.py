@@ -94,7 +94,6 @@ MAP = {
     'rtdb-pgwire': ('serve', 2, 'pgwire server'),
     'rtdb-native-api': ('serve', 2, 'native database and administration protocol'),
     'rtdb-store-api': ('serve', 2, 'ordered Store protocol'),
-    'rtdb-flight-wire': ('serve', 1, 'Flight Arrow IPC and transport status encoding'),
     'rtdb-flight-sql': ('serve', 2, 'Flight SQL server'),
     'rtdb-azure': ('backend', 0, 'Azure object store'),
     'rtdb-store-fs': ('backend', 0, 'filesystem object store'),

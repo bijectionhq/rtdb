@@ -33,8 +33,8 @@ pub fn anomaly_json(error: &Anomaly) -> Result<serde_json::Value, Status> {
     serde_json::to_value(JsonAnomaly::from(error)).map_err(|error| Status::internal(error.to_string()))
 }
 pub fn allocation_bound(error: &Anomaly) -> Result<usize, Status> {
-    let mut bytes = crate::wire::add(4096, crate::wire::mul(crate::wire::add(error.code.len(), description(error).len())?, 16)?)?;
-    for (key, value) in &error.context { bytes = crate::wire::add(bytes, crate::wire::add(crate::wire::mul(key.len(), 16)?, json_bound(value)?)?)?; }
+    let mut bytes = super::wire::add(4096, super::wire::mul(super::wire::add(error.code.len(), description(error).len())?, 16)?)?;
+    for (key, value) in &error.context { bytes = super::wire::add(bytes, super::wire::add(super::wire::mul(key.len(), 16)?, json_bound(value)?)?)?; }
     Ok(bytes)
 }
 fn description(error: &Anomaly) -> &str {
@@ -52,9 +52,9 @@ fn description(error: &Anomaly) -> &str {
 }
 fn json_bound(value: &serde_json::Value) -> Result<usize, Status> {
     match value {
-        serde_json::Value::String(value) => crate::wire::add(256, crate::wire::mul(value.len(), 16)?),
-        serde_json::Value::Array(values) => values.iter().try_fold(256, |bytes, value| crate::wire::add(bytes, json_bound(value)?)),
-        serde_json::Value::Object(values) => values.iter().try_fold(256, |bytes, (key, value)| crate::wire::add(bytes, crate::wire::add(crate::wire::mul(key.len(), 16)?, json_bound(value)?)?)),
+        serde_json::Value::String(value) => super::wire::add(256, super::wire::mul(value.len(), 16)?),
+        serde_json::Value::Array(values) => values.iter().try_fold(256, |bytes, value| super::wire::add(bytes, json_bound(value)?)),
+        serde_json::Value::Object(values) => values.iter().try_fold(256, |bytes, (key, value)| super::wire::add(bytes, super::wire::add(super::wire::mul(key.len(), 16)?, json_bound(value)?)?)),
         _ => Ok(256),
     }
 }

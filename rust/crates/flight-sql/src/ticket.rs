@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 use sha2::Sha256;
 use tonic::Status;
 
-use rtdb_flight_wire::error::{invalid, status};
-use rtdb_flight_wire as wire;
+use rtdb_native_api::flight::error::{invalid, status};
+use rtdb_native_api::flight::wire;
 use rtdb_session::CallerOwner;
 use crate::protocol::XTDB_BASE64;
 

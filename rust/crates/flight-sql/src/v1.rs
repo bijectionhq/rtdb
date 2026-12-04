@@ -409,7 +409,7 @@ impl Service {
                 &call.cancellation,
             ))
             .await
-            .ok_or_else(rtdb_flight_wire::error::cancelled)
+            .ok_or_else(rtdb_native_api::flight::error::cancelled)
             .map_err(error::map_status)?
             .map_err(error::anomaly)?;
         self.check_attachment(call, database)?;
@@ -421,7 +421,7 @@ impl Service {
             scope.revalidate(self.0.node.now()).map_err(error::anomaly)?;
         }
         if call.cancellation.is_cancelled() {
-            return Err(error::map_status(rtdb_flight_wire::error::cancelled()));
+            return Err(error::map_status(rtdb_native_api::flight::error::cancelled()));
         }
         if self
             .0

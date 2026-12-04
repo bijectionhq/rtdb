@@ -305,7 +305,7 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 A protocol service decodes, calls the session and encodes.
 The Flight listener dispatches SQL, native actions and Store actions independently after call admission.
 The listener owns transport fences and holds the session and call leases through delivery.
-`rtdb-flight-wire` supplies Arrow IPC framing, retained buffers and status encoding to the Flight protocols.
+`rtdb-native-api` supplies Arrow IPC framing, retained buffers and status encoding to the Flight protocols.
 The session and writer own the work behind that boundary.
 `rtdb-adapter-server` serves adapter v1 and owns the database routes for its exchanges.
 `rtdb-adapter` owns the shared frames and exchange codecs.

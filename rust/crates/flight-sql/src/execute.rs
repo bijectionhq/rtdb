@@ -12,8 +12,8 @@ use rtdb_types::{Anomaly, LogicalType, ScalarType, TimeUnit, Value};
 use rtdb_types::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
-use rtdb_flight_wire::error::{cancelled, invalid, status};
-use rtdb_flight_wire as wire;
+use rtdb_native_api::flight::error::{cancelled, invalid, status};
+use rtdb_native_api::flight::wire;
 use crate::{service::{Call, Output, Service, query_ticket}, state::ConnectionResource, ticket::{Cut, Inspection, QueryRun, Ticket, TicketBasis, invalid_ticket}};
 
 pub(crate) struct Shape { pub schema: Option<wire::OwnedSchema>, pub parameters: usize, pub plan: Option<PreparedSql> }

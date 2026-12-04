@@ -11,7 +11,7 @@ use rtdb_tx::SqlArguments;
 use rtdb_types::{LogicalType, Value};
 use tokio::sync::OnceCell;
 use tonic::Status;
-use crate::error::{arrow, invalid, status};
+use super::error::{arrow, invalid, status};
 
 mod dictionary;
 

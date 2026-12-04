@@ -24,8 +24,9 @@ use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
 use tonic::{Request, Response, Status, Streaming};
 
-use rtdb_flight_wire::{
-    self as wire, ExchangeCall, ExchangeOutput as Output, FlightExchange,
+use rtdb_native_api::flight::{
+    exchange::{ExchangeCall, ExchangeOutput as Output, FlightExchange},
+    wire,
     error::{cancelled, status, unsupported},
 };
 use rtdb_native_api::deployment::DeploymentLifecycle;

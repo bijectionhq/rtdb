@@ -16,7 +16,7 @@ use tonic::{Response, Status, Streaming, metadata::MetadataMap};
 
 use rtdb_store_api::{StoreAppendInput, append_reply, database_id};
 use super::proto;
-use rtdb_flight_wire as wire;
+use rtdb_native_api::flight::wire;
 use crate::{
     TimedStoreWriter,
     service::{Call, Output, Service},
@@ -162,7 +162,7 @@ impl Service {
         let (database, database_id, clock) = self.timed_store_target(&call).await.map_err(|status| call.error(status))?;
         let mut input = Input { stream, remaining: self.0.config.maximum_message_bytes.min(MAX_BODY_BYTES) };
         let first = call.cancellation.run_until_cancelled(tokio::time::timeout(BEGIN_TIMEOUT, input.message(&call))).await
-            .ok_or_else(rtdb_flight_wire::error::cancelled)?
+            .ok_or_else(rtdb_native_api::flight::error::cancelled)?
             .map_err(|_| Status::deadline_exceeded("Timed Store did not send its initial message"))??;
         let (proto::timed_append_input::Message::Begin(begin), memory) = first else {
             return Err(error::incorrect("The timed Store exchange must begin with its two append plans"));

@@ -30,7 +30,7 @@ use rtdb_types::{LogicalType, TableRef, Timestamp, Value, rtdb_v1::{At, Basis, C
 use sha2::{Digest, Sha256};
 use tonic::{Response, Status};
 
-use rtdb_flight_wire as wire;
+use rtdb_native_api::flight::wire;
 use crate::{
     service::{Call, Output, Service},
 };
