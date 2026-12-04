@@ -341,7 +341,14 @@ impl Node {
     pub async fn wire_await_time(&self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
         let database = self.catalog.database(database)?;
-        await_applied_time(database.serving_driver(), time, self.now(), self.runtime_now() + timeout, self.runtime_clock, cancellation).await
+        let now = self.now();
+        let deadline = self.runtime_now() + timeout;
+        let driver = database.serving_driver();
+        let workload = driver.workload().ok_or_else(|| Anomaly::unsupported("rtdb/applied-watch", "The attachment applies no log to watch"))?;
+        rtdb_session::await_applied_time(
+            workload.watch_applied(), || async { Ok(driver.query_head(At::Latest, now, cancellation).await?.cut.system_time) },
+            time, deadline, self.runtime_clock, cancellation, cancelled,
+        ).await
     }
 
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
@@ -699,24 +706,6 @@ async fn open_log_sql(
     Ok(LogQueryCapture { attachment: Arc::downgrade(attachment), read })
 }
 
-/// Waits until `driver`'s writer-confirmed head reaches `time`, or `deadline`.
-async fn await_applied_time(
-    driver: &dyn crate::serving::ServingDriver, time: Timestamp, now: Timestamp, deadline: tokio::time::Instant,
-    clock: &dyn rtdb_types::HostClock, cancellation: &CancellationToken,
-) -> Result<()> {
-    let workload = driver.workload().ok_or_else(|| Anomaly::unsupported("rtdb/applied-watch", "The attachment applies no log to watch"))?;
-    let wait = async {
-        let mut applied = workload.watch_applied().await;
-        loop {
-            applied.mark_seen();
-            if driver.query_head(At::Latest, now, cancellation).await?.cut.system_time >= time { return Ok(()); }
-            if tokio::time::Instant::from_std(clock.runtime_now()) >= deadline { return Err(timeout_error()); }
-            applied.changed(deadline).await?;
-        }
-    };
-    cancellation.run_until_cancelled(wait).await.ok_or_else(cancelled)?
-}
-
 #[async_trait]
 impl NativeSessionBackend for NativeSessionService {
     type Capture = PlacedQueryCapture;
@@ -871,7 +860,6 @@ fn lost_placement(database: &str) -> Anomaly {
 
 fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/node-closed", "Node is closed") }
 fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled") }
-fn timeout_error() -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "xtdb/await-tx-timeout", "Timed out awaiting indexed progress") }
 
 #[cfg(test)]
 mod query_owner_tests {

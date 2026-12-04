@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod applied_time;
+pub use applied_time::await_applied_time;
+
 mod role_memberships;
 pub use role_memberships::{MembershipRead, role_memberships};
 
