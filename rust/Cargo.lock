@@ -5287,6 +5287,8 @@ dependencies = [
  "keyhome",
  "logkeeper",
  "logkeeper-contract",
+ "logkeeper-proto",
+ "logkeeper-testkit",
  "rtdb-cell",
  "rtdb-columnar",
  "rtdb-crypt",

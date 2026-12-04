@@ -20,8 +20,12 @@ rtdb-identity.workspace = true
 rtdb-index.workspace = true
 logkeeper-contract.workspace = true
 rtdb-logkeeper = { path = "../logkeeper", features = ["testing"] }
-# Logkeeper's keeper requests, for the raw keeper reads and foreign-pool requests the harness makes; the rev rtdb-logkeeper pins.
-signed-logkeeper = { package = "logkeeper", git = "https://github.com/bijectionhq/logkeeper.git", rev = "4251b865c8ab1fc58a09fcefdb7e1b72c1662a16", features = ["testing"] }
+# Logkeeper's client (`Log`, `KeeperSet`, `PortError`), its segment wire (the raw keeper reads and foreign-pool
+# requests the harness makes) and its in-process keepers and reference log: the harness is itself a test crate, so the
+# testkit is a normal dependency here.
+logkeeper.workspace = true
+logkeeper-proto.workspace = true
+logkeeper-testkit.workspace = true
 rtdb-multi.workspace = true
 rtdb-node = { workspace = true, features = ["multi", "testing"] }
 rtdb-server = { workspace = true, features = ["multi"] }

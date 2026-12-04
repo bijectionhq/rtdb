@@ -20,11 +20,14 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_db::{ByReachability, ColdImage, Collector, DomainOptions, DomainStorage, KeyHomeLineageSecrets, MultiDatabase, SourceFactories};
 use rtdb_directory::{ConditionalStore, Db, DueKind, Expect, FileStore, Millis, Pool, Put, Registers};
 use rtdb_identity::{Certified, FakeAuthority, IdentityPort, NodeIdentity, NodeKey, Scope, Standing, Subject, SystemClock};
-use rtdb_logkeeper::log::logkeeper::{Condition, KeeperPort, LogConfig, LogTier, MemoryKeepers, RegisterError, RegisterStore, Tag};
-use logkeeper_contract::next::log::HeadRecord;
-use rtdb_logkeeper::log::{Key32, SegmentKeyError, SegmentKeys};
-use logkeeper_contract::segment_keys::SegmentKey as ContractSegmentKey;
-use rtdb_logkeeper::log::{BoxFuture, CellId, Checkpoint, DbId, Head, HeadVersion, KeeperId, Log, LogLimits, LogResult, Lsn, PoolId, SegmentId, SegmentRef, WriterKey};
+use logkeeper::{Condition, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag};
+use logkeeper_testkit::MemoryKeepers;
+use rtdb_logkeeper::log::logkeeper::LogTier;
+use logkeeper_contract::HeadRecord;
+use logkeeper_contract::{Key32, SegmentKeyError, SegmentKeys};
+use logkeeper_contract::SegmentKey as ContractSegmentKey;
+use logkeeper_contract::{BoxFuture, CellId, Checkpoint, Head, HeadVersion, KeeperId, Lsn, NodeId as KeeperNodeId, PoolId, Record, SegmentId, SegmentRef, TimeWitness};
+use rtdb_logkeeper::log::{DbId, Log, LogLimits, LogResult, WriterKey};
 use rtdb_multi::agent::admission::AdmissionOptions;
 use rtdb_multi::agent::{Agent, AgentOptions, AgentParts};
 use rtdb_cell::Logs;
@@ -41,7 +44,8 @@ use rtdb_index::fold_meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Receipt, Row, Transact, Window};
 use rtdb_node::serving::{QuerySource, cut::Reads};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::{At, RANKED_INDEX_DECLARATIONS}};
-use signed_logkeeper::stream::log::port::PortError;
+use logkeeper::PortError;
+use logkeeper_contract::Clock as _;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
@@ -72,7 +76,7 @@ pub const OTHER_POOL: &str = "q";
 pub const DOMAIN: &str = "e2e";
 
 /// Logkeeper's keeper requests and replies, for [`RawKeeper`].
-pub use signed_logkeeper::stream::log::keeper::{SegRefusal, SegReply, SegRequest};
+pub use logkeeper_proto::{SegRefusal, SegReply, SegRequest};
 
 /// How a node is started, beyond what every node of the cell shares.
 #[derive(Clone, Debug)]
@@ -208,7 +212,7 @@ impl Cell {
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = PoolId::new(&options.pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         let port: Arc<dyn KeeperPort> =
-            self.keepers.port(me, rtdb_logkeeper::log::NodeId(identity.node().0.as_u128()), cell.clone(), pool);
+            self.keepers.port(me, KeeperNodeId(identity.node().0.as_u128()), cell.clone(), pool);
         let mut config = LogConfig::new(Q);
         config.call_timeout = Duration::from_millis(300);
         config.retries = 1;
@@ -294,7 +298,7 @@ impl Cell {
     pub fn head_cases(&self, db: Db) -> HeadCases {
         let cases = self.head_cases.lock().unwrap();
         let of = |records: &[HeadRecord]| -> Vec<HeadRecord> {
-            records.iter().filter(|record| record.db.db == logkeeper_contract::next::log::DbId(db.0.as_u128())).cloned().collect()
+            records.iter().filter(|record| record.db.db == logkeeper_contract::DbId(db.0.as_u128())).cloned().collect()
         };
         let mut applied = of(&cases.applied);
         // Two nodes' puts may push out of the order the store applied them in; a register's versions are that order.
@@ -332,8 +336,8 @@ impl Cell {
     /// The records `keeper` holds for `segment` of a database in `pool`, as it stores them, read at that keeper alone
     /// by an in-scope caller that is not the writer. A keeper that holds nothing for it (dropped, never placed)
     /// answers its refusal.
-    pub async fn stored(&self, pool: &str, keeper: KeeperId, segment: SegmentId) -> Result<std::result::Result<Vec<(Lsn, rtdb_logkeeper::Record)>, SegRefusal>> {
-        let reader = RawKeeper::new(&self.keepers, [0xE2; 32], rtdb_logkeeper::log::NodeId(0), CELL, pool)?;
+    pub async fn stored(&self, pool: &str, keeper: KeeperId, segment: SegmentId) -> Result<std::result::Result<Vec<(Lsn, Record)>, SegRefusal>> {
+        let reader = RawKeeper::new(&self.keepers, [0xE2; 32], KeeperNodeId(0), CELL, pool)?;
         let mut held = Vec::new();
         let mut from = Lsn(0);
         loop {
@@ -360,7 +364,7 @@ impl Cell {
     /// Keeper requests as `certified` speaks them: its key, cell and pool, as a keeper derives them from the
     /// authenticated peer.
     pub fn raw_keeper(&self, certified: &Certified) -> Result<RawKeeper> {
-        RawKeeper::new(&self.keepers, certified.key, rtdb_logkeeper::log::NodeId(certified.node.0.as_u128()), &certified.scope.cell, &certified.scope.pool)
+        RawKeeper::new(&self.keepers, certified.key, KeeperNodeId(certified.node.0.as_u128()), &certified.scope.cell, &certified.scope.pool)
     }
 
     /// Moves every keeper's clock `by` further ahead: the time keepers witness, and so `LogApi::witness`, moves; the
@@ -374,17 +378,17 @@ impl Cell {
     }
 
     /// Keeper-witnessed time for the cell, as a node of `pool` asks it (`LogApi::witness`): no write, no segment.
-    pub async fn witness(&self, pool: &str) -> Result<rtdb_logkeeper::log::TimeWitness> {
+    pub async fn witness(&self, pool: &str) -> Result<TimeWitness> {
         let cell = CellId::new(CELL).expect("a valid cell name");
         let pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
-        let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], rtdb_logkeeper::log::NodeId(0), cell.clone(), pool.clone());
+        let port: Arc<dyn KeeperPort> = self.keepers.port([0xE2; 32], KeeperNodeId(0), cell.clone(), pool.clone());
         let (home, kms) = self.key_home().await?;
-        let log = signed_logkeeper::stream::log::Log::new(
+        let log = logkeeper::Log::new(
             port, self.head_registers(), Arc::new(keyhome::SegmentKeys::new(home, kms)),
-            signed_logkeeper::stream::log::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
-            self.keepers.identities(),
+            logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), pool.clone(), LogConfig::new(Q),
+            self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
         ).map_err(|error| Anomaly::fault("rtdb.e2e/witness", error))?;
-        let witnessed = log.witness(&logkeeper_contract::next::Scope { cell, pool }, nonce()).await
+        let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }, nonce()).await
             .map_err(|error| Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/witness", format!("{error:?}")))?;
         Ok(witnessed.time)
     }
@@ -446,7 +450,7 @@ impl Default for Cell {
 pub struct RawKeeper(Arc<dyn KeeperPort>);
 
 impl RawKeeper {
-    fn new(keepers: &MemoryKeepers, key: [u8; 32], node: rtdb_logkeeper::log::NodeId, cell: &str, pool: &str) -> Result<Self> {
+    fn new(keepers: &MemoryKeepers, key: [u8; 32], node: KeeperNodeId, cell: &str, pool: &str) -> Result<Self> {
         let cell = CellId::new(cell).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/cell", "not a cell name"))?;
         let pool = PoolId::new(pool).ok_or_else(|| Anomaly::incorrect("rtdb.e2e/pool", "not a pool name"))?;
         Ok(Self(keepers.port(key, node, cell, pool)))

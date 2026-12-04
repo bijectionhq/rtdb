@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use rtdb_directory::{Db, DueKind, DueMarker, SurvivingCut};
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
-use logkeeper_contract::next::log::{Head as Register, HeadRecord};
+use logkeeper_contract::{Head as Register, HeadRecord};
 use rtdb_db::{ColdRoot, Collector, ForkCut, ForkRoot};
 use rtdb_logkeeper::log::{SegmentId, DbId, Head, HeadVersion, LogError, Lsn, Predecessor, RootBasis, SegmentRef};
 use rtdb_cell::decide::{LossEvidence, Outcome};
