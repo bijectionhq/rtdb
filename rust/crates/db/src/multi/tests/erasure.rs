@@ -1772,3 +1772,17 @@ async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     writer.transact(&request(2, Op::Erase { table: table(), ids: vec![EntityId::Integer(1)], permit_digest: None })).await.unwrap();
     assert_eq!(visible_docs_at(&writer, written).await, 1, "the erased row reads absent as of the write that put it");
 }
+
+#[tokio::test]
+async fn a_patch_goes_with_the_file_it_replaced_once_compaction_retires_that_file() {
+    let (cell, mut writer, _) = one_row_of_many_erased().await;
+    cell.storage.run_erasures(DATABASE).await.unwrap();
+    assert!(patches(&cell, DATABASE).await > 0, "the erase wrote its replacement into a patch");
+    drain(&cell, DATABASE, &mut writer, 10).await;
+    writer.retained_root(None).await.unwrap();
+    for step in 1..4 {
+        cell.at(10_000 + step * 60_000_005);
+        collect_all(&cell).await;
+    }
+    assert_eq!(patches(&cell, DATABASE).await, 0, "no root reaches the replaced file, so nothing needs its successor");
+}

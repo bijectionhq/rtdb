@@ -260,6 +260,36 @@ pub(crate) async fn successor_objects(store: &dyn ObjectStore, keyrings: &UnitKe
     Ok(reached)
 }
 
+/// `keys`, then every patch and replacement object the successors an erase named for any of them lead to, read fresh.
+/// A key already gone, or stored under no keyring, names none.
+pub(crate) async fn with_successors(store: &dyn ObjectStore, units: &UnitStore, keys: Vec<ObjectKey>) -> Result<Vec<ObjectKey>> {
+    let mut seen: BTreeSet<ObjectKey> = keys.iter().cloned().collect();
+    let mut all = keys.clone();
+    let mut pending = keys;
+    while let Some(key) = pending.pop() {
+        if !rtdb_storage::sealing::unit_store::is_unit(&key) { continue; }
+        let header = match units.header_of(&key).await {
+            Ok(header) => header,
+            Err(rtdb_storage::Error::MissingObject(_)) => continue,
+            Err(error) => return Err(error.into()),
+        };
+        for (_, successor) in units.keys().fresh_object_successors(&key, header.seal, header.page_count()).await? {
+            let patch = ObjectKey::new(successor.patch.clone())?;
+            if seen.insert(patch.clone()) { all.push(patch); }
+            if let Some(next) = read_patch(store, &successor).await? {
+                for name in next.object_names() {
+                    let object = ObjectKey::new(published_object_key(name)?)?;
+                    if seen.insert(object.clone()) {
+                        all.push(object.clone());
+                        pending.push(object);
+                    }
+                }
+            }
+        }
+    }
+    Ok(all)
+}
+
 /// One database of the domain the erase job may reach: its newest root, and its lineage chain nearest first.
 struct Member {
     database: Uuid,

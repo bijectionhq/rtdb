@@ -484,8 +484,14 @@ impl DomainStorage {
                 collected.pending += 1;
                 continue;
             }
-            let retired = record.retired()?;
-            let seals = retirements::seals(store, &record_key, self.seals_of(&retired)).await?;
+            let recorded = record.retired()?;
+            let seals = retirements::seals(store, &record_key, async {
+                self.seals_of(&super::erasure::with_successors(store, &self.units, recorded.clone()).await?).await
+            }).await?;
+            // The successors an erase named for a retired file go with it: listed first, since the stored seals are where
+            // a later pass finds them once the file is gone.
+            let mut retired: Vec<ObjectKey> = seals.iter().map(|(key, _)| key.clone()).filter(|key| !recorded.contains(key)).collect();
+            retired.extend(recorded);
             let mut left = false;
             let mut deleted = BTreeSet::new();
             for key in retired {
