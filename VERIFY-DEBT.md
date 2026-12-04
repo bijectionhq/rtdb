@@ -437,3 +437,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `docs: restore citations to archived RTDB and Logkeeper evidence` (codex-stalerefs): built: no; cargo check/test filters: none (documentation links only).
 - `docs: repair source paths in cutover notes and specs` (codex-stalerefs): built: no; cargo check/test filters: none (documentation and spec citations only).
 - `refactor(node): the SQL write path reads index tables through the definitions sub-fold` (eg-s5/foldmeta): not built; run `cargo check --locked -p rtdb-node --tests`.
+- `dev(proofs): P19 names where each sub-fold's queries and the erase step live after the FoldMeta split` (eg-s5/foldmeta): documentation only; nothing to build.
