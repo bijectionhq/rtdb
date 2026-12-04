@@ -20,11 +20,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, TxBasis
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{CaptureResidency, LogQueryCapture, NativeSession, NativeSessionBackend, QueryBasis, QueryCapture, SessionService, is_placed_token};
+use rtdb_session::{CaptureResidency, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, QueryBasis, QueryCapture, SessionService, is_placed_token};
 
 use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
-use crate::{Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, OpenWrite, PlacedQueryCapture, SessionIdentity,
+use crate::{Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, PlacedQueryCapture, PlacedWrite, SessionIdentity,
     catalog::CatalogCommand, database::DatabaseFactory, serving::QueryHead};
 
 
@@ -451,7 +451,7 @@ impl Node {
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
     /// ([`crate::sql_write`]).
     #[allow(clippy::too_many_arguments)]
-    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<crate::OpenWrite>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, mut options: SubmitOptions, open: Option<OpenWrite<PlacedWrite>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = identity.user().map(str::to_owned);
@@ -460,14 +460,14 @@ impl Node {
         Ok(SubmittedTx { tx_id: result.tx_key().tx_id, placed_receipt: None, settled: Some(result) })
     }
 
-    /// Opens a read-write transaction on `database` at a tracked read of it ([`crate::OpenWrite`]).
-    async fn open_write(&self, database: &str, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<crate::OpenWrite> {
+    /// Opens a read-write transaction on `database` at a tracked read of it ([`OpenWrite`]).
+    async fn open_write(&self, database: &str, mut options: SubmitOptions, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite>> {
         self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
         self.admit(database, DatabaseAccess::Write, identity, cancellation).await?;
         let database = self.writable_database(database, placement)?;
         options.user = identity.user().map(str::to_owned);
         options.default_tz = rtdb_expr::normalize_timezone(&options.default_tz)?;
-        crate::OpenWrite::open(&database, options, self.now(), cancellation).await
+        crate::sql_write::open(&database, options, self.now(), cancellation).await
     }
 
     fn writable_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
@@ -724,7 +724,7 @@ async fn await_applied_time(
 #[async_trait]
 impl NativeSessionBackend for NativeSessionService {
     type Capture = PlacedQueryCapture;
-    type Write = OpenWrite;
+    type Write = OpenWrite<PlacedWrite>;
     type Attachment = Database;
 
     async fn reopen_settled(&self, database: &str) { self.node.reopen_settled(database).await; }
@@ -766,7 +766,7 @@ impl NativeSessionBackend for NativeSessionService {
 }
 
 #[async_trait]
-impl SessionService<PlacedQueryCapture, OpenWrite> for NativeSessionService {
+impl SessionService<PlacedQueryCapture, OpenWrite<PlacedWrite>> for NativeSessionService {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.factory.execution_observer.clone() }
     fn user(&self) -> Option<&str> { self.identity.user() }
@@ -825,10 +825,10 @@ impl SessionService<PlacedQueryCapture, OpenWrite> for NativeSessionService {
     async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, None, self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
-    async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<Option<crate::OpenWrite>> {
+    async fn open_transaction(&self, database: &str, options: SubmitOptions, cancellation: &CancellationToken) -> Result<Option<OpenWrite<PlacedWrite>>> {
         self.node.open_write(database, options, self.identity.as_ref(), Some(&self.placement()), cancellation).await.map(Some)
     }
-    async fn commit_transaction(&self, database: &str, open: crate::OpenWrite, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn commit_transaction(&self, database: &str, open: OpenWrite<PlacedWrite>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.node.submit(database, operations, options, Some(open), self.identity.as_ref(), Some(&self.placement()), cancellation).await
     }
     async fn await_transaction(&self, _database: &str, _tx_id: TxId, _cancellation: &CancellationToken) -> Result<TransactionResult> {

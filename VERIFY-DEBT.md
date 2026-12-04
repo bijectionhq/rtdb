@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): session owns open write state` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --test session`, `cargo test --locked -p rtdb-node --test native transaction`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests`.
+
 - `refactor(fold): own the proved catalog publication decisions` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-pages --lib publish` and the Verus `catalog_publish` area with its mutation controls.
 - `refactor(types): own rendezvous ranking` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types --lib affinity; cargo check --locked -p rtdb-cell -p rtdb-storage --tests.
 - `refactor(session): session owns write retry decisions` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib write_retry::tests` and `cargo check --locked -p rtdb-node -p rtdb-flight-sql --all-features --tests`.

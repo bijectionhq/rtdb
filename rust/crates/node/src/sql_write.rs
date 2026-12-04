@@ -17,85 +17,61 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timest
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{FirstAttempt, QueryBasis, QueryCapture, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, TransactionWrite, complete_write};
+use rtdb_session::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, complete_write};
 
 use crate::{Database, PlacedQueryCapture};
 use crate::serving::{QuerySource, ServingDriver, claim_scope, cut::Reads};
 
-/// A read-write transaction's writes, resolved as its statements run against the snapshot its first statement read,
-/// with a claim over the reads from that snapshot. Its own reads see the writes so far ([`Self::read`]).
-pub struct OpenWrite {
+pub struct PlacedWrite {
     attachment: Weak<Database>,
     groups: BTreeSet<CustodyGroupId>,
     batch: WriterBatch,
-    read: bool,
 }
 
-impl OpenWrite {
-    /// Opens a transaction at a linearizable read of `database`.
-    pub(crate) async fn open(database: &Arc<Database>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<Self> {
-        let driver = database.serving_driver();
-        let options = SubmitOptions { user_metadata: None, ..options };
-        let (batch, groups) = open_batch(&database.resolve, driver, options, now, cancellation).await?;
-        Ok(Self { attachment: Arc::downgrade(database), groups, batch, read: false })
+pub(crate) async fn open(database: &Arc<Database>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<OpenWrite<PlacedWrite>> {
+    let driver = database.serving_driver();
+    let options = SubmitOptions { user_metadata: None, ..options };
+    let (batch, groups) = open_batch(&database.resolve, driver, options, now, cancellation).await?;
+    Ok(OpenWrite::new(PlacedWrite { attachment: Arc::downgrade(database), groups, batch }))
+}
+
+#[async_trait]
+impl OpenWriteBackend for PlacedWrite {
+    type Capture = PlacedQueryCapture;
+    type Operation = ScheduledOperation<PreparedDml>;
+
+    async fn apply(&mut self, operation: Self::Operation) -> Result<()> {
+        self.batch.apply(operation).await
     }
 
-    pub(crate) async fn apply(&mut self, operation: ScheduledOperation<PreparedDml>) -> Result<()> { self.batch.apply(operation).await }
-
-    /// The snapshot with the transaction's writes so far, for a read inside it; from then on a conflict at commit is
-    /// the client's to retry.
-    pub(crate) fn read(&mut self) -> Result<TransactionCapture<Database>> {
-        self.read = true;
-        self.capture()
-    }
-
-    /// [`Self::read`] for preparing a statement, which shows the client no rows.
-    pub(crate) fn capture(&self) -> Result<TransactionCapture<Database>> {
-        Ok(TransactionCapture {
+    fn capture(&self, timezone: String) -> Result<QueryBasis<PlacedQueryCapture>> {
+        let capture = TransactionCapture {
             attachment: self.attachment.clone(),
             read: self.batch.read()?,
             inflight: rtdb_index_meta::erase_inflight::InflightBasis::of(self.batch.base()),
             groups: self.groups.clone(),
             current_time: self.batch.system_time()?,
             claim_reads: Arc::clone(self.batch.claim_reads()),
+        };
+        Ok(QueryBasis {
+            snapshot: rtdb_types::TimeBasis::default(), current_time: capture.current_time.into(),
+            capture: Some(PlacedQueryCapture(QueryCapture::Transaction(Arc::new(capture)))),
+            resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
         })
     }
-
-    /// The attempt this transaction resolved as its statements ran, for `database`'s writer to decide first.
-    async fn first(self, database: &Arc<Database>, cancellation: &CancellationToken) -> Result<FirstAttempt> {
-        if !self.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
-            return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/transaction-attachment",
-                "The database was attached again during the transaction"));
-        }
-        let read = self.read;
-        let resolved = finish(database, self.batch, cancellation).await?;
-        Ok(if read { FirstAttempt::Read(resolved) } else { FirstAttempt::Unread(resolved) })
-    }
 }
 
-#[async_trait]
-impl TransactionWrite<PlacedQueryCapture> for OpenWrite {
-    type Operation = ScheduledOperation<PreparedDml>;
-
-    async fn apply(&mut self, operation: ScheduledOperation<PreparedDml>) -> Result<()> {
-        OpenWrite::apply(self, operation).await
+/// The attempt this transaction resolved as its statements ran, for `database`'s writer to decide first.
+async fn first(open: OpenWrite<PlacedWrite>, database: &Arc<Database>, cancellation: &CancellationToken) -> Result<FirstAttempt> {
+    let (staged, read) = open.into_parts();
+    if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
+        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/transaction-attachment",
+            "The database was attached again during the transaction"));
     }
-
-    fn read_basis(&mut self, timezone: String) -> Result<QueryBasis<PlacedQueryCapture>> {
-        Ok(transaction_basis(self.read()?, timezone))
-    }
-
-    fn prepare_basis(&self, timezone: String) -> Result<QueryBasis<PlacedQueryCapture>> {
-        Ok(transaction_basis(self.capture()?, timezone))
-    }
+    let resolved = finish(database, staged.batch, cancellation).await?;
+    Ok(if read { FirstAttempt::Read(resolved) } else { FirstAttempt::Unread(resolved) })
 }
 
-fn transaction_basis(capture: TransactionCapture<Database>, timezone: String) -> QueryBasis<PlacedQueryCapture> {
-    QueryBasis {
-        snapshot: rtdb_types::TimeBasis::default(), current_time: capture.current_time.into(), capture: Some(PlacedQueryCapture(QueryCapture::Transaction(Arc::new(capture)))),
-        resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
-    }
-}
 /// Resolves `operations` against a linearizable read of `database`, or takes `open`'s resolution of them, and has its
 /// writer decide them, again at a fresh read while the database changed in between and its client read nothing inside
 /// the transaction.
@@ -103,7 +79,7 @@ fn transaction_basis(capture: TransactionCapture<Database>, timezone: String) ->
 /// resending them under the same idempotency key is answered the outcome of the attempt the writer decided rather
 /// than applying them twice, and different operations under that key are refused.
 pub(crate) async fn submit(
-    database: &Arc<Database>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, open: Option<OpenWrite>,
+    database: &Arc<Database>, operations: Vec<ScheduledOperation<PreparedDml>>, options: SubmitOptions, open: Option<OpenWrite<PlacedWrite>>,
     now: impl Fn() -> Timestamp + Send + Sync, cancellation: &CancellationToken,
 ) -> Result<TransactionResult> {
     let driver = database.serving_driver();
@@ -113,7 +89,7 @@ pub(crate) async fn submit(
     let operations: Vec<TxOp> = operations.into_iter().map(ScheduledOperation::into_operation).collect();
     let fingerprint = fingerprint(database, &operations, &options)?;
     let first = match open {
-        Some(open) => open.first(database, cancellation).await?,
+        Some(open) => first(open, database, cancellation).await?,
         None => FirstAttempt::None,
     };
     let memory = &database.memory;

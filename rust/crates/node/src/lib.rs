@@ -25,7 +25,7 @@ mod kafka_connect;
 pub use kafka_connect::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexerFactory};
 
 pub use session::PlacedQueryCapture;
-pub use sql_write::OpenWrite;
+pub use sql_write::PlacedWrite;
 pub use catalog::{DatabaseCatalog, PlacementAt, PlacementToken};
 pub use config::*;
 pub use database::{ApplicationPlacement, Database};

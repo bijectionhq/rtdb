@@ -1,5 +1,8 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod open_write;
+pub use open_write::{OpenWrite, OpenWriteBackend};
+
 mod write_retry;
 pub use write_retry::{FirstAttempt, ResolveAttempt, ResolvedWrite, RetryKey, Writer, complete_write, interactive_conflicts};
 
