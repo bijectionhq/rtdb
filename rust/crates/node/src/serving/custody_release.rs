@@ -1,5 +1,6 @@
 use async_trait::async_trait;
-use rtdb_index::{catalog::Admission, head::HeadState};
+use rtdb_index::head::HeadState;
+use rtdb_index_catalog::Admission;
 use rtdb_index_meta::{CustodyGroupId, CustodyRelease, FoldMeta};
 use rtdb_tx::transact::{CustodyWriterFence, Lookup, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease, read_until};
 use rtdb_index::read_set::{ReadKey, ReadSet};

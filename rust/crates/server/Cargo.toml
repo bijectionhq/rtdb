@@ -20,6 +20,7 @@ cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 all-backends = ["kafka-connect", "s3", "pg-source", "cloudwatch", "backup-object-holds"]
 
 [dependencies]
+rtdb-index-catalog.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-index-meta = { workspace = true, optional = true }

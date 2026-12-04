@@ -5241,6 +5241,7 @@ dependencies = [
  "rtdb-erasure",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-catalog",
  "rtdb-index-meta",
  "rtdb-log",
  "rtdb-logkeeper",
@@ -5292,6 +5293,7 @@ dependencies = [
  "rtdb-directory",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-catalog",
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-lineage",
@@ -5654,6 +5656,7 @@ name = "rtdb-index-catalog"
 version = "0.1.0"
 dependencies = [
  "imbl",
+ "parking_lot",
  "rtdb-fold",
  "rtdb-index-mask",
  "rtdb-types",
@@ -6599,6 +6602,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-catalog",
  "rtdb-index-meta",
  "rtdb-java-date",
  "rtdb-metrics",
@@ -6636,9 +6640,9 @@ name = "rtdb-session"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "rand_core 0.6.4",
  "base64 0.22.1",
  "hmac 0.12.1",
+ "rand_core 0.6.4",
  "rtdb-columnar",
  "rtdb-crypt",
  "rtdb-expr",
@@ -6811,6 +6815,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-catalog",
  "rtdb-index-meta",
  "rtdb-lineage",
  "rtdb-log",

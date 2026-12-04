@@ -986,7 +986,7 @@ async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
 
 /// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
 async fn present_at(writer: &MultiDatabase, cut: rtdb_index_meta::Cut, column: &str) -> u64 {
-    use rtdb_index::catalog::{Limits, UnpublishedBudget};
+    use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::{CountRange, ReadKey};
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
@@ -1356,7 +1356,7 @@ async fn a_collector_judging_pins_on_its_own_logs_witness_retires_an_expired_pin
 
 #[tokio::test]
 async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
-    use rtdb_index::catalog::{Limits, UnpublishedBudget};
+    use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::{CountRange, ReadKey};
     let cell = Cell::new();
     let (_, expires) = parked_with_a_pin(&cell).await;
@@ -4450,7 +4450,8 @@ async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u
 
 #[tokio::test]
 async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages() {
-    use rtdb_index::{catalog::{Limits, UnpublishedBudget}, store::StoreReads as _};
+    use rtdb_index::store::StoreReads as _;
+    use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::ReadKey;
     use rtdb_types::EntityId;
     use std::collections::BTreeSet;
@@ -4504,7 +4505,8 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
 
 #[tokio::test]
 async fn multiple_byte_ranges_keep_their_own_keys_and_histories_at_one_cut() {
-    use rtdb_index::{catalog::{Limits, UnpublishedBudget}, store::StoreReads as _};
+    use rtdb_index::store::StoreReads as _;
+    use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::ReadKey;
     use std::collections::BTreeSet;
 
@@ -4861,7 +4863,8 @@ async fn put_store_keys(writer: &mut MultiDatabase, keys: &[&[u8]]) {
 
 /// The store keys `db`'s head lists across the whole key space.
 async fn store_keys_listed(db: &MultiDatabase) -> Vec<Vec<u8>> {
-    use rtdb_index::{catalog::{Limits, UnpublishedBudget}, store::{StoreReads as _, store_table}};
+    use rtdb_index::store::{StoreReads as _, store_table};
+    use rtdb_index_catalog::{Limits, UnpublishedBudget};
     let head = db.head();
     let key = rtdb_index::read_set::ReadKey::Range { table: store_table(), lo: Vec::new(), hi: Vec::new() };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 16 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();

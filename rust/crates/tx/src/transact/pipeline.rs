@@ -761,7 +761,7 @@ mod reclaim_tests {
     {
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::clone(store), 1 << 20));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let head = pipeline.read_head(request)?;
         let keys = pipeline.read_keys(request, None);
         let mut reads = rtdb_index::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await?;
@@ -797,7 +797,7 @@ mod reclaim_tests {
         let keys = BTreeSet::from([TransactState::receipt_read_key(&key, None)]);
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(store, 1 << 20));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let prefetched =
             rtdb_index::read_set::prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
 
@@ -849,7 +849,7 @@ mod reclaim_tests {
             ReadKey::BatchTime { pos: 7 },
         ]);
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(store, 1 << 20));
-        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let prefetched = rtdb_index::read_set::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
         let reads = db_writer::Reads::new(&prefetched, &head);
 
@@ -930,7 +930,7 @@ mod reclaim_tests {
         let iid = head.snapshot.iids(&table).of(&group.id());
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::clone(&store), 1 << 20));
         let budget = MemoryBudget::new(1 << 20);
-        let mut admission = rtdb_index::catalog::pressure::Admission::read(&budget).unwrap();
+        let mut admission = rtdb_index_catalog::Admission::read(&budget).unwrap();
         let keys = BTreeSet::from([ReadKey::Point { table: table.clone(), iid }]);
         let reads = rtdb_index::read_set::prefetch(&head, &storage, &keys, head.cut(), &mut admission).await.unwrap();
         let events = rtdb_index::store::StoreReads::point(&reads, &table, iid).unwrap();

@@ -598,7 +598,7 @@ async fn an_erase_passs_replacements_survive_a_failover_and_collection() {
 
 #[tokio::test]
 async fn the_resolvers_head_reads_under_the_lineage_erasures() {
-    use rtdb_index::catalog::{Limits, UnpublishedBudget};
+    use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::{CountRange, ReadKey};
     let (cell, _parent, mut child) = erased_in_a_family().await;
     cell.past_lease();
@@ -1650,7 +1650,7 @@ fn predicate_erase(key: u8, lo: &[u8], hi: &[u8]) -> rtdb_tx::adapter::EraseRows
 
 /// How many `docs` rows `writer`'s head reads now at valid time `valid_at`.
 async fn visible_docs_valid_at(writer: &MultiDatabase, valid_at: Timestamp) -> u64 {
-    use rtdb_index::catalog::{Limits, UnpublishedBudget};
+    use rtdb_index_catalog::{Limits, UnpublishedBudget};
     use rtdb_index::read_set::{CountRange, ReadKey};
     let head = writer.head();
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: Some(valid_at) } };

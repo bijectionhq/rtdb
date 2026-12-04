@@ -1,5 +1,6 @@
 use rtdb_format::db_log::{Record, StorePurgeClock};
-use rtdb_index::{catalog::pressure::Admission, store::{KeyRange, StoreView, store_table}};
+use rtdb_index::store::{KeyRange, StoreView, store_table};
+use rtdb_index_catalog::Admission;
 use rtdb_index_writer::StoreWriterClaim;
 use rtdb_index::read_set::{ReadKey, prefetch};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};

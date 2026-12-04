@@ -422,7 +422,7 @@ impl Cell {
         let options = DomainOptions {
             runtime_clock: rtdb_node::process_clock(),
             drift_micros: 1_000,
-            limits: rtdb_index::catalog::pressure::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
+            limits: rtdb_index_catalog::Limits { unpublished_bytes: 64 << 20, l0_files_per_table: 64 },
             fold_meta_limits: rtdb_index_meta::FoldMetaLimits::default(),
             // Every acknowledged batch is due a flush at once, so roots follow writes closely.
             flush_max_age: Duration::ZERO,

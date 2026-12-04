@@ -7,6 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
+rtdb-index-catalog.workspace = true
 rtdb-index-meta.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true

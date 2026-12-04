@@ -29,7 +29,7 @@ Nothing may hold every row, every version, every receipt or every batch time of 
 Both modes run one path: admit → assign time → prefetch reads → resolve → append → absorb into the live index → flush cut → `RootPublish`.
 Default mode (`rtdb-replication` driver) and the Multi writer (`rtdb-db`) share the flush, the catalog, admission and open.
 
-### 2.1 Admission (`rust/crates/index/src/catalog/pressure.rs`)
+### 2.1 Admission (`rust/crates/index-catalog/src/pressure.rs`)
 
 ```rust
 pub struct Limits { pub unpublished_bytes: u64, pub l0_files_per_table: u32 }

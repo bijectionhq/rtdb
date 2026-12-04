@@ -192,7 +192,7 @@ impl WriteView<'_> {
     async fn preview_pair(
         &self, companion: &Transact, effect: &Transact, reads: &mut ReadSet, now: Timestamp,
         claims: &rtdb_crypt::tokens::VerifiedClaims, cutoff: TimedLogCutoff,
-        admission: &mut rtdb_index::catalog::pressure::Admission,
+        admission: &mut rtdb_index_catalog::Admission,
     ) -> Result<(Append, Append)> {
         let writer_epoch = self.database.authority()?;
         let coordinates = self.database.state().coordinates;

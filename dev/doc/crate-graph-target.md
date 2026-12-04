@@ -314,6 +314,8 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-catalog` supplies the passive admission budget and owned reservations that bound unpublished writer bytes.
+
 `rtdb-index-live` owns the passive live index, staged writes, frozen blocks, row batches and revision proofs.
 The caller-owned transient relation packs those batches while holding stable row addresses for its published prefixes.
 

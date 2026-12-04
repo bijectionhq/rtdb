@@ -143,7 +143,7 @@ A statement's plan depends on the catalog at its position in the stream, which i
 The session keeps the static pre-check it runs at submit (`prepare_submission`: syntax, allocation bound, statement kind), now named from `rtdb-resolve`, and it decides nothing the resolver later relies on.
 
 §13 names `admit` twice, and the two meanings stay apart:
-- the fold's `admit` is IDEAL §9's pure budget function, which already lives in the fold as `rtdb_index::catalog::pressure::Admission`;
+- the fold's `admit` is IDEAL §9's pure budget function, which already lives in the fold as `rtdb_index_catalog::Admission`;
 - the writer's `admit` is the act of resolving a transaction in sequence, which `rtdb-tx`'s pipeline performs by calling `Resolve`.
 
 `rtdb-resolve` sits in the writer band, ranked above `rtdb-tx`, because it reads the transaction vocabulary `rtdb-tx` owns (`TxOp`, `SourceTransaction`, `TransactionResult`, `DecisionClock`).

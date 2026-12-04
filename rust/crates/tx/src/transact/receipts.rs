@@ -1,7 +1,7 @@
 //! Receipts as rows of `rtdb$receipts` (`dev/doc/bounded-writer-cutover.md` §2.6): written in
 //! the same staged write as their transaction, read back through the decision's read set.
 
-use rtdb_index::catalog::Admission;
+use rtdb_index_catalog::Admission;
 use rtdb_index::read_set::prefetch;
 use rtdb_storage::cache::BufferPool;
 

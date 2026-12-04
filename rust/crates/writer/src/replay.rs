@@ -1,8 +1,9 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::db_log::{Record, StoreHoldChange};
-use rtdb_index::{catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, UnpublishedBudget}, head::HeadState, store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
+use rtdb_index::{catalog::{BoundedCatalog, CatalogEvent, FoldImage}, head::HeadState, store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
         store_table}};
+use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore};
 use rtdb_index::read_set::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;

@@ -30,7 +30,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_format::data::StoredOperation;
-use rtdb_index::{catalog::{Limits, UnpublishedBudget}, store::StoreReads as _};
+use rtdb_index::store::StoreReads as _;
+use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_meta::EraseBy;
 use rtdb_index::read_set::ReadKey;
 use rtdb_tx::adapter::{EraseKey, EraseReach, EraseRows, EraseSeal, EraseSelector, ErasedRows};
