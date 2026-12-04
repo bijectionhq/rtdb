@@ -8,6 +8,8 @@ use rtdb_format::db_log::Record;
 use rtdb_tx::transact::TransactionRecord;
 use rtdb_types::{Anomaly, Result};
 
+use crate::log_entry::RecordLog;
+
 use super::{MultiDatabase, pipeline::WriteView, seat::SeatLifecycle};
 
 /// A record a writer opened under a suspension appended commits more than an erase.
