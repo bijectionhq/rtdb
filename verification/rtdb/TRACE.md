@@ -142,7 +142,8 @@ The only local resend follows a definite expiry and uses the original position, 
 The rolled tail takes the stand at the swap, after any covered removal, and includes the recovered predecessor.
 A fresh read encountering the new segment waits for publication before checking it against the stand.
 Park and handoff read the head version naming the seat's segment, and a head fork that rolls uses the new base minus one in the parent's application positions.
-The dependency source checks bind Logkeeper `0fa632e25c6907fef944d5dd0ee02156b9bbc79d` from `Writer::reseal` to the same-version CAS and the successful create-only key write before it.
+The dependency source checks bind Logkeeper `c6d2447fa928010262fa0293fb41d41b6c2e4d0d` from `Writer::reseal` to the same-version CAS and the successful create-only key write before it.
+The key record carries the expected head version and lives under the database prefix.
 Point `LOGKEEPER_SOURCE` at that checkout for the deferred dependency checks and the control that moves the CAS before key preparation.
 Clause 8's local gate reads the fence flag while holding the capability exclusively, after append and checkpoint calls have returned.
 A lost CAS marks the old stand and the lifecycle withdraws or drops the writer, with no second in-place attempt.

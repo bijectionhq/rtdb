@@ -377,7 +377,7 @@ class ShellTests(unittest.TestCase):
     def test_logkeeper_cannot_prepare_the_key_after_the_cas(self):
         if self.logkeeper_root is None:
             self.skipTest("Pass --logkeeper-root to exercise the pinned dependency")
-        prepare = "self.prepare(db, Lsn(base), predecessor, masking).await?;"
+        prepare = "self.prepare(db, current.version, Lsn(base), predecessor, masking).await?;"
         cas = "self.put_head(&record, Condition::Matches(tag)).await"
         self.check_rejected_replacements(
             "logkeeper-seat-roll", "the hot seal prepares its fresh segment and key before the register CAS",

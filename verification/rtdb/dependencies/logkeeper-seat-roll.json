@@ -13,7 +13,7 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected \\{.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint \\}\\) => \\{(?:(?!self\\.put_head).)*?self\\.prepare\\(db, Lsn\\(base\\), predecessor, masking\\)\\.await\\?;(?:(?!self\\.put_head).)*?self\\.put_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
+        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected \\{.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint \\}\\) => \\{(?:(?!self\\.put_head).)*?self\\.prepare\\(db, current\\.version, Lsn\\(base\\), predecessor, masking\\)\\.await\\?;(?:(?!self\\.put_head).)*?self\\.put_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
         "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors\\);",
         "the losing CAS records the prepared orphan and returns head moved": "let\\s+after\\s+=\\s+law::after_cas\\(outcome\\);\\s+if\\s+let\\s+Some\\(\\(segment,\\s+_,\\s+_\\)\\)\\s+=\\s+\\&prepared\\s+\\{\\s+if\\s+after\\.record_orphan\\s+\\{\\s+self\\.record_orphan\\(db,\\s+segment\\.id,\\s+segment\\.genesis\\.base\\);\\s+\\}\\s+if\\s+after\\.fence_unused\\s+\\{\\s+self\\.fence_unused\\(segment\\)\\.await;\\s+\\}\\s+\\}(?s:.*?)if\\s+!won\\s+\\{\\s+let\\s+now\\s+=\\s+match\\s+self\\.read_head\\(db\\)\\.await\\s+\\{\\s+Ok\\(Some\\(\\(record,\\s+_\\)\\)\\)\\s+=>\\s+record,\\s+_\\s+=>\\s+current,\\s+\\};\\s+return\\s+Err\\(Refusal::HeadMoved\\s+\\{"
       }
@@ -23,7 +23,7 @@
         "src/log/genesis.rs"
       ],
       "require": {
-        "prepare waits for the segment key before it can return ready": "(?s)let key_fut = self\\.inner\\.segment_keys\\.create\\(&db\\.pool, seg_id, &data_key\\);.*?let \\(key_res, replies\\) = tokio::join!\\(key_fut, keepers_fut\\);.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*QUORUM,\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(SegmentRef::new\\(genesis\\), signer, data_key\\)\\);"
+        "prepare waits for the segment key before it can return ready": "(?s)let key_fut = self\\.inner\\.segment_keys\\.create\\(db, seg_id, expected, &data_key\\);.*?let \\(key_res, replies\\) = tokio::join!\\(key_fut, keepers_fut\\);.*?match law::genesis_step\\(\\s*key_res\\.is_ok\\(\\),\\s*created,\\s*members\\.len\\(\\),\\s*attempt \\+ 1 == GENESIS_ATTEMPTS,\\s*QUORUM,\\s*\\) \\{\\s*law::GenesisStep::Ready => \\{\\s*return Ok\\(\\(SegmentRef::new\\(genesis\\), signer, data_key\\)\\);"
       }
     },
     {
@@ -41,7 +41,7 @@
         "keyhome/src/segment.rs"
       ],
       "require": {
-        "the segment key write is create only": "self\\.home\\.write\\(&seg_path\\(segment\\), None, &wrapped\\)\\.await\\?;"
+        "the segment key write is create only": "payload\\.extend_from_slice\\(&expected\\.to_be_bytes\\(\\)\\);(?s:.*?)self\\.home\\.write\\(&seg_path\\(db, segment\\), None, &payload\\)\\.await\\?;"
       }
     },
     {
