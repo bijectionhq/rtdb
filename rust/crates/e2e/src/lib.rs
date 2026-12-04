@@ -33,7 +33,7 @@ use rtdb_server::config::NodeConfiguration;
 use rtdb_server::{PlacedOptions, ServerDriver, ServerHandle};
 use rtdb_storage::MemoryStore;
 use rtdb_storage::sealing::keyrings::UnitKeyrings;
-use rtdb_tx::transact::{Cell as TxCell, Op, Row, Transact, Window};
+use rtdb_tx::transact::{Cell as TxCell, Op, Receipt, Row, Transact, Window};
 use rtdb_node::serving::{QuerySource, cut::Reads};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::At};
 use signed_logkeeper::stream::log::port::PortError;
@@ -658,26 +658,24 @@ impl Node {
         self.put_keyed(db, rows, uuid::Uuid::new_v4().into_bytes()).await
     }
 
+    /// [`Node::put`], answering the position the write committed at and its system time in microseconds.
+    pub async fn put_recorded(&self, db: Db, rows: &[(i64, &str)]) -> Result<(u64, i64)> {
+        let receipt = self.transact(db, put_op(rows), uuid::Uuid::new_v4().into_bytes()).await?;
+        Ok((receipt.basis.position(), receipt.system_time.0))
+    }
+
     /// [`Node::put`] under the idempotency key `key`, as a client retrying one write sends it.
     pub async fn put_keyed(&self, db: Db, rows: &[(i64, &str)], key: [u8; 16]) -> Result<()> {
-        let rows = rows.iter().map(|(id, v)| Row {
-            id: EntityId::Integer(*id),
-            valid: None,
-            custody_group: None,
-            protected_columns: Vec::new(),
-            custody_payload: None,
-            cells: StructFields::from([("v".into(), TxCell::Value(Value::Utf8((*v).into())))]),
-        }).collect();
-        self.transact(db, Op::Put { table: docs(), rows, if_absent: false }, key).await
+        self.transact(db, put_op(rows), key).await.map(drop)
     }
 
     /// Erases the `docs` entities `ids`, every version of them, as one transaction.
     pub async fn erase(&self, db: Db, ids: &[i64]) -> Result<()> {
         self.transact(db, Op::Erase { table: docs(), ids: ids.iter().copied().map(EntityId::Integer).collect(), permit_digest: None },
-            uuid::Uuid::new_v4().into_bytes()).await
+            uuid::Uuid::new_v4().into_bytes()).await.map(drop)
     }
 
-    async fn transact(&self, db: Db, op: Op, key: [u8; 16]) -> Result<()> {
+    async fn transact(&self, db: Db, op: Op, key: [u8; 16]) -> Result<Receipt> {
         match self.activate(db).await? {
             Verdict::Accept { .. } => {}
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
@@ -695,7 +693,7 @@ impl Node {
             otherwise: vec![],
             requires: vec![],
         };
-        driver.transact(request, &CancellationToken::new()).await.map(drop)
+        driver.transact(request, &CancellationToken::new()).await
     }
 
     /// Waits until a root of `db` newer than `after` is in storage, and returns its `through`: the newest durable root.
@@ -818,6 +816,19 @@ fn now_millis() -> Millis { chrono::Utc::now().timestamp_millis() }
 
 /// The wall clock in microseconds: the clock the databases stamp system time with.
 pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }
+
+/// `rows` put into `docs` as one operation.
+fn put_op(rows: &[(i64, &str)]) -> Op {
+    let rows = rows.iter().map(|(id, v)| Row {
+        id: EntityId::Integer(*id),
+        valid: None,
+        custody_group: None,
+        protected_columns: Vec::new(),
+        custody_payload: None,
+        cells: StructFields::from([("v".into(), TxCell::Value(Value::Utf8((*v).into())))]),
+    }).collect();
+    Op::Put { table: docs(), rows, if_absent: false }
+}
 
 /// A system time strictly between the writes before and after it.
 pub async fn cut() -> i64 {

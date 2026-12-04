@@ -10,6 +10,7 @@ use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefu
 use rtdb_logkeeper::log::{DbId, Head, HeadVersion, LogError, Lsn, Predecessor, SegmentRef};
 use rtdb_multi::cell::lifecycle::{LossEvidence, Outcome};
 use rtdb_multi::cell::seam::ChildWindow;
+use rtdb_multi::cell::wire::{self, Act};
 use rtdb_multi::peer::Verdict;
 use rtdb_storage::ObjectStore;
 
@@ -193,7 +194,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
     let parent = node.create("parent").await.unwrap();
-    node.put(parent, &[(1, "before")]).await.unwrap();
+    let (before, before_micros) = node.put_recorded(parent, &[(1, "before")]).await.unwrap();
     let at = cut().await;
     node.put(parent, &[(2, "after the cut")]).await.unwrap();
 
@@ -201,6 +202,11 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
         Outcome::Created { db } => db,
         other => panic!("the fork answered {other:?}"),
     };
+    let by_position = Act::Fork {
+        parent: "parent".into(), child: "child-at".into(), as_of_micros: None, window_secs: None, at_position: Some(before), db: None,
+    };
+    let acted = wire::run(node.lifecycle(), by_position).await.unwrap();
+    assert_eq!(acted.cut_time_micros, Some(before_micros), "a fork at a position answers the parent's recorded time there");
     node.put(parent, &[(3, "after the fork")]).await.unwrap();
 
     let session = node.session(parent).await.unwrap();
