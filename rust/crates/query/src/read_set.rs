@@ -9,8 +9,8 @@ use rtdb_index::{
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::{self, TimeLookup, batch_iid, batches_table, receipt_id, receipts_table};
 use rtdb_types::{
-    Anomaly, AnomalyKind, EntityId, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef, Timestamp, Value,
-    rtdb_v1::LabelScope,
+    Anomaly, AnomalyKind, EntityId, Iid, MemoryBudget, MemoryReservation, OverloadCause, Result, StructFields, TableRef, Timestamp,
+    TypedRange, Value, rtdb_v1::LabelScope,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -306,32 +306,47 @@ pub fn range_work(head: &HeadState, table: &TableRef, at: Cut) -> Result<Option<
     Ok(Some(TableWork { files: files.len() as u64, versions }))
 }
 
-/// One key range a seek walks: `[lo, hi)`, an empty `hi` unbounded above, ascending, or descending with `reverse`,
-/// until `wanted` of its entries count, or to its end without.
+/// One range of entity ids a seek walks in their order, ascending, or descending with `reverse`, until `wanted` of its
+/// entries count, or to its end without.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeySeek<'a> {
-    pub lo: &'a [u8],
-    pub hi: &'a [u8],
+    pub range: &'a TypedRange,
     pub reverse: bool,
     pub wanted: Option<usize>,
 }
 
 impl KeySeek<'_> {
-    fn whole(&self) -> bool { self.lo.is_empty() && self.hi.is_empty() }
-
-    /// The key and entity a put with `id` nominates in this range, if any.
-    fn nominee(&self, table: &TableRef, id: &Value, iid: Iid) -> Result<Option<(Vec<u8>, Iid)>> {
-        let key = match key_bytes(id) {
-            Some(key) if key >= self.lo && (self.hi.is_empty() || key < self.hi) => key,
-            Some(_) => return Ok(None),
-            None if self.whole() => iid.0.as_slice(),
-            None => return Err(unordered_id(table)),
+    /// The range as payload bounds `[lo, hi)` within one type whose ids are bytes, string or binary, an empty `hi`
+    /// unbounded within it: the bounds the pages' raw `_id` byte bounds are compared with. `None` for a range across
+    /// types, which those bounds cannot order.
+    fn payload(&self) -> Option<(&[u8], &[u8])> {
+        let (&tag, lo) = self.range.start().split_first()?;
+        let tag_of = |id: EntityId| id.handle_parts(&mut [0; 8]).0;
+        let (string, binary) = (tag_of(EntityId::String(String::new())), tag_of(EntityId::Binary(Vec::new())));
+        if tag != string && tag != binary { return None; }
+        let hi: &[u8] = match self.range.end().map(<[u8]>::split_first) {
+            None if tag == binary => &[],
+            Some(Some((&end, hi))) if end == tag && !hi.is_empty() => hi,
+            Some(Some((&end, []))) if end == tag + 1 => &[],
+            _ => return None,
         };
-        Ok(Some((key.to_vec(), iid)))
+        Some((lo, hi))
+    }
+
+    /// The typed key and entity a put with `id` nominates in this range, if any. An id outside it that is not bytes
+    /// refuses [`UNORDERED_ID`]: a byte range does not order it.
+    fn nominee(&self, table: &TableRef, id: &Value, iid: Iid) -> Result<Option<(Vec<u8>, Iid)>> {
+        let id = id.owned_entity_id()?;
+        if self.range.contains(&id) { return Ok(Some((id.handle_bytes(), iid))); }
+        match id {
+            EntityId::String(_) | EntityId::Binary(_) => Ok(None),
+            _ => Err(unordered_id(table)),
+        }
     }
 
     fn meets(&self, keys: Option<&(Vec<u8>, Vec<u8>)>) -> bool {
-        keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_bounds_meet((min.as_slice(), max.as_slice()), self.lo, self.hi))
+        let Some((lo, hi)) = self.payload() else { return true };
+        keys.is_none_or(|(min, max)| rtdb_format::metadata::byte_bounds_meet((min.as_slice(), max.as_slice()), lo, hi))
     }
 
     /// Pages in the order the walk reads them: those without bounds first, then by the bound the walk approaches from.
@@ -345,10 +360,13 @@ impl KeySeek<'_> {
         }
     }
 
-    /// Whether no page from `following` on can hold a key at or before `key` in the walk's direction.
-    /// Page bounds are prefixes, so they are compared against the key's own prefix.
+    /// Whether no page from `following` on can hold a key at or before the typed `key` in the walk's direction.
+    /// Page bounds are prefixes of payloads, so they are compared against the key payload's own prefix; a range across
+    /// types settles nothing before its last page.
     fn settled(&self, key: &[u8], following: Option<Option<&(Vec<u8>, Vec<u8>)>>) -> bool {
-        let key = &key[..key.len().min(rtdb_format::metadata::BYTE_BOUND_PREFIX)];
+        if self.payload().is_none() { return following.is_none(); }
+        let payload = key.get(1..).unwrap_or_default();
+        let key = &payload[..payload.len().min(rtdb_format::metadata::BYTE_BOUND_PREFIX)];
         match following {
             None => true,
             Some(None) => false,
@@ -368,13 +386,13 @@ pub struct OrderedWork {
 /// Each seek's entries in its direction, the uncounted ones included, and what reading them decoded.
 #[derive(Debug)]
 pub struct RangeSeek {
-    pub entries: Vec<Vec<(Vec<u8>, Vec<StoredEvent>)>>,
+    pub entries: Vec<Vec<(EntityId, Vec<StoredEvent>)>>,
     pub work: OrderedWork,
 }
 
-/// Walks each of `seeks` over `table` at `at` in key order, reading off `head`, which has to hold `table` resident.
+/// Walks each of `seeks` over `table` at `at` in id order, reading off `head`, which has to hold `table` resident.
 /// The live segments are read whole; of each file only the pages whose `_id` byte bounds meet a range nominate keys, in
-/// the order of those bounds. A nominated key resolves, its history read from the pages whose IID bounds may hold it,
+/// the order of those bounds, where the range lies within one type of byte ids, and every page otherwise. A nominated key resolves, its history read from the pages whose IID bounds may hold it,
 /// once no page left unread can hold a key before it; a seek stops once `wanted` of its resolved histories `count`.
 /// Every event of a resolved history is charged to `admission`.
 pub async fn seek_ranges(
@@ -759,7 +777,7 @@ impl<'a> Reader<'a> {
                     if !resolved.insert(iid) { continue; }
                     let events = std::mem::take(&mut histories[iids.binary_search(&iid).expect("each nominee's history was read")]);
                     if counts(events.as_slice()) { counted += 1; }
-                    found.push((key, events));
+                    found.push((EntityId::from_handle_bytes(&key)?, events));
                 }
             }
             entries.push(found);
@@ -979,6 +997,31 @@ mod tests {
             system_from: Timestamp(system_from), valid_time: rtdb_types::Interval::new(Timestamp(valid.0), Timestamp(valid.1)).unwrap(),
             operation: StoredOperation::Put(cells), recency: None,
         }
+    }
+
+    #[test]
+    fn a_seek_prunes_by_payload_bounds_only_within_one_byte_type_and_refuses_an_id_outside_it_with_no_byte_order() {
+        fn binary(key: &[u8]) -> EntityId { EntityId::Binary(key.to_vec()) }
+        let table = TableRef::new("public", "bytes");
+        let within = TypedRange::between(&binary(b"b"), Some(&binary(b"d"))).unwrap();
+        let seek = KeySeek { range: &within, reverse: false, wanted: None };
+        assert_eq!(seek.payload(), Some((&b"b"[..], &b"d"[..])));
+        assert!(!seek.meets(Some(&(b"d".to_vec(), b"e".to_vec()))), "a page above the range");
+        assert!(seek.meets(Some(&(b"a".to_vec(), b"c".to_vec()))));
+        let open = TypedRange::between(&binary(b"b"), None).unwrap();
+        assert_eq!(KeySeek { range: &open, ..seek }.payload(), Some((&b"b"[..], &b""[..])), "unbounded above within binary");
+
+        assert_eq!(seek.nominee(&table, &Value::Binary(b"c".to_vec()), Iid::MIN).unwrap(), Some((binary(b"c").handle_bytes(), Iid::MIN)));
+        assert_eq!(seek.nominee(&table, &Value::Binary(b"d".to_vec()), Iid::MIN).unwrap(), None);
+        assert_eq!(seek.nominee(&table, &Value::Utf8("c".into()), Iid::MIN).unwrap(), None, "a string is not a binary id");
+        assert_eq!(seek.nominee(&table, &Value::I64(3), Iid::MIN).unwrap_err().code, UNORDERED_ID);
+
+        let everything = TypedRange::new(Vec::new(), None).unwrap();
+        let whole = KeySeek { range: &everything, ..seek };
+        assert_eq!(whole.payload(), None, "a range across types");
+        assert!(whole.meets(Some(&(b"x".to_vec(), b"y".to_vec()))));
+        assert!(whole.nominee(&table, &Value::I64(3), Iid::MIN).unwrap().is_some(), "an id the range holds, whatever its type");
+        assert!(!whole.settled(&binary(b"a").handle_bytes(), Some(Some(&(b"b".to_vec(), b"c".to_vec())))), "settles only past the last page");
     }
 
     #[test]

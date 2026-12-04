@@ -12,7 +12,7 @@ use rtdb_query::{KeySeek, OrderedWork, TableWork};
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::adapter::Value as AdapterValue;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};
 
 /// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
 /// with `reverse`, strictly past `after` in that direction, and at most `limit` rows, every row without one.
@@ -27,20 +27,17 @@ pub struct AdapterRange {
 }
 
 impl AdapterRange {
-    /// The keys the page may return as `[lo, hi)`, an empty `hi` unbounded above; `None` when `after` leaves none.
-    fn bounds(&self) -> Option<(Vec<u8>, Vec<u8>)> {
-        let lo = self.start.clone();
-        let hi = self.end.clone().unwrap_or_default();
+    /// The binary ids the page may return; `None` when the range, past `after`, holds none.
+    fn bounds(&self) -> Result<Option<TypedRange>> {
+        let mut lo = self.start.clone();
+        let mut hi = self.end.clone().filter(|end| !end.is_empty());
         match (&self.after, self.reverse) {
-            (None, _) => Some((lo, hi)),
-            (Some(after), false) => {
-                let past = [after.as_slice(), &[0]].concat();
-                Some((lo.max(past), hi))
-            }
-            (Some(after), true) if after.is_empty() => None,
-            (Some(after), true) if hi.is_empty() || *after < hi => Some((lo, after.clone())),
-            (Some(_), true) => Some((lo, hi)),
+            (None, _) => {}
+            (Some(after), false) => lo = lo.max([after.as_slice(), &[0]].concat()),
+            (Some(after), true) => if hi.as_ref().is_none_or(|hi| after < hi) { hi = Some(after.clone()) },
         }
+        if hi.as_ref().is_some_and(|hi| *hi <= lo) { return Ok(None); }
+        TypedRange::between(&EntityId::Binary(lo), hi.map(EntityId::Binary).as_ref()).map(Some)
     }
 }
 
@@ -110,7 +107,7 @@ pub(crate) async fn read(
         &resident
     };
     let erasures = rtdb_index::read::masks(head);
-    let bounds = ranges.iter().map(AdapterRange::bounds).collect::<Vec<_>>();
+    let bounds = ranges.iter().map(AdapterRange::bounds).collect::<Result<Vec<_>>>()?;
     let mut admission = super::reads::admission(ADAPTER_READ_BYTES)?;
     let mut found = vec![Vec::new(); ranges.len()];
     let mut work = BTreeMap::new();
@@ -118,9 +115,9 @@ pub(crate) async fn read(
         let mut sought = Vec::new();
         let mut seeks = Vec::new();
         for (index, (range, bounds)) in ranges.iter().zip(&bounds).enumerate() {
-            let Some((lo, hi)) = bounds.as_ref().filter(|_| range.table == table) else { continue };
+            let Some(bounds) = bounds.as_ref().filter(|_| range.table == table) else { continue };
             sought.push(index);
-            seeks.push(KeySeek { lo, hi, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
+            seeks.push(KeySeek { range: bounds, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
         }
         let counts = |events: &[StoredEvent]| {
             visible(events, cut.system_time, |event| erasures.hides_event(&table, event)).is_some()
@@ -134,7 +131,8 @@ pub(crate) async fn read(
     let mut read = Vec::with_capacity(ranges.len());
     for (range, entries) in ranges.iter().zip(found) {
         let mut rows = Vec::new();
-        for (key, events) in entries {
+        for (id, events) in entries {
+            let EntityId::Binary(key) = id else { return Err(not_a_byte_table(&range.table)) };
             let Some(version) = visible(&events, cut.system_time, |event| erasures.hides_event(&range.table, event)) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
@@ -184,8 +182,12 @@ fn value(table: &TableRef, cells: &rtdb_types::StructFields<Value>) -> Result<Ad
     match (cells.get(ADAPTER_VALUE_CELL), cells.get(ADAPTER_COUNTER_CELL)) {
         (Some(Value::Binary(bytes)), None) => Ok(AdapterValue::Bytes(bytes.clone().into())),
         (None, Some(Value::I64(counter))) => Ok(AdapterValue::Counter(*counter)),
-        _ => Err(Anomaly::incorrect("rtdb.adapter/not-a-byte-table", format!("The table {table} holds a row that is not an adapter row"))),
+        _ => Err(not_a_byte_table(table)),
     }
+}
+
+fn not_a_byte_table(table: &TableRef) -> Anomaly {
+    Anomaly::incorrect("rtdb.adapter/not-a-byte-table", format!("The table {table} holds a row that is not an adapter row"))
 }
 
 #[cfg(test)]
@@ -229,14 +231,20 @@ mod tests {
     }
 
     #[test]
-    fn a_continuation_narrows_its_range_to_the_keys_strictly_past_its_resume_key() {
-        fn both(lo: &[u8], hi: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> { Some((lo.to_vec(), hi.to_vec())) }
-        assert_eq!(range(b"b", Some(b"m"), None, false).bounds(), both(b"b", b"m"));
-        assert_eq!(range(b"b", Some(b"m"), Some(b"d"), false).bounds(), both(b"d\0", b"m"), "the least key after d");
-        assert_eq!(range(b"b", Some(b"m"), Some(b"a"), false).bounds(), both(b"b", b"m"), "a resume key below the range");
-        assert_eq!(range(b"b", None, Some(b"d"), true).bounds(), both(b"b", b"d"), "descending, below d");
-        assert_eq!(range(b"b", Some(b"m"), Some(b"z"), true).bounds(), both(b"b", b"m"), "a resume key above the range");
-        assert_eq!(range(b"", None, Some(b""), true).bounds(), None, "no key lies below the empty key");
+    fn a_continuation_narrows_its_range_to_the_binary_ids_strictly_past_its_resume_key() {
+        fn binary(lo: &[u8], hi: Option<&[u8]>) -> Option<TypedRange> {
+            Some(TypedRange::between(&EntityId::Binary(lo.to_vec()), hi.map(|hi| EntityId::Binary(hi.to_vec())).as_ref()).unwrap())
+        }
+        let bounds = |range: AdapterRange| range.bounds().unwrap();
+        assert_eq!(bounds(range(b"b", Some(b"m"), None, false)), binary(b"b", Some(b"m")));
+        assert_eq!(bounds(range(b"b", Some(b""), None, false)), binary(b"b", None), "an empty end is no end");
+        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"d"), false)), binary(b"d\0", Some(b"m")), "the least key after d");
+        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"a"), false)), binary(b"b", Some(b"m")), "a resume key below the range");
+        assert_eq!(bounds(range(b"b", None, Some(b"d"), true)), binary(b"b", Some(b"d")), "descending, below d");
+        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"z"), true)), binary(b"b", Some(b"m")), "a resume key above the range");
+        assert_eq!(bounds(range(b"", None, Some(b""), true)), None, "no key lies below the empty key");
+        assert_eq!(bounds(range(b"m", Some(b"b"), None, false)), None, "an end at or below the start");
+        assert_eq!(bounds(range(b"b", Some(b"m"), Some(b"m"), false)), None, "a resume key at the end");
     }
 
     #[test]

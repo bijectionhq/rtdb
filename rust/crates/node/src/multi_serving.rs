@@ -2914,7 +2914,8 @@ mod tests {
     }
 
     /// A byte-table writer that flushes after each of its writes but the last, so that each earlier write lands in a
-    /// file of its own and the last stays live.
+    /// file of its own and the last stays live. The clock passes the cell's flush age before each flush, so every flush
+    /// cuts, and nothing compacts: the cell runs no compaction job.
     async fn byte_table(writes: &[(&[u8], Option<&[u8]>)]) -> (TestCell, MultiServing) {
         use bytes::Bytes;
         use rtdb_tx::adapter;
@@ -2943,7 +2944,10 @@ mod tests {
                 alternative: None,
             };
             writer.adapter_submit(epoch, [4; 32], submit).await.unwrap();
-            if index + 1 < writes.len() { writer.flush().await.unwrap(); }
+            if index + 1 < writes.len() {
+                clock.fetch_add(61_000_000, Ordering::SeqCst);
+                assert!(writer.flush().await.unwrap().is_some(), "a write past the flush age is flushed");
+            }
         }
         let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
         (cell, driver)
@@ -2971,6 +2975,7 @@ mod tests {
         let (wide, _) = driver.adapter_read(vec![byte_range(b"", None, None, false, 0)], None, false, &cancel).await.unwrap();
         assert_eq!(page_keys(&wide.ranges[0]).len(), keys.len());
         let (narrow, wide) = (narrow.work[&table], wide.work[&table]);
+        assert_eq!(wide.scan.map(|scan| scan.files), Some(keys.len() as u64 - 1), "each flushed write is a file of its own");
         assert_eq!(narrow.scan, wide.scan, "a complete scan reads the same population whatever the range");
         assert_eq!(wide.scan.and_then(|scan| scan.versions), Some(keys.len() as u64));
         assert!(narrow.ordered.pages < wide.ordered.pages, "{narrow:?} {wide:?}");
