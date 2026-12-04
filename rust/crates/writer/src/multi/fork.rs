@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use rtdb_format::db_log::Record;
 use rtdb_index_meta::{FoldMetaEffect, PinnedRoot};
+use rtdb_index_reader::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_lineage::{Digest, LineageDbId};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::RootPublish};
@@ -209,19 +210,9 @@ impl<'a> ForkHistory<'a> {
     /// Reads the folded head and its batch times, with no flush and no hold.
     pub async fn restorable_range(&self) -> Result<RestorableRange> {
         let head = self.database.state().transactions.head().clone();
-        let through = head.meta.head().system_time;
         let floor = self.database.state().store_purge_floor.max(head.meta.store().history_floor());
-        let store_from = rtdb_index_reader::first_batch_time_from(&head, &self.database.buffers, floor).await?.unwrap_or(through);
-        Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
+        rtdb_index_reader::history::restorable_range(&head, &self.database.buffers, head.catalog.fold().read_floor(), floor).await
     }
-}
-
-/// Where a fork cuts its parent's history: at its head, as of a system time, or through a committed position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ForkFrom {
-    Head,
-    AsOf(Timestamp),
-    Position(u64),
 }
 
 impl Forks<'_> {
@@ -350,18 +341,10 @@ impl Forks<'_> {
     /// The system time a fork cut `from` reads its inherited root as of: none at or past the head. Refuses
     /// `rtdb/history-window` below [`ForkHistory::restorable_range`].
     async fn fork_cap(&self, from: ForkFrom) -> Result<Option<Timestamp>> {
-        let head = self.database.state().transactions.head().clone();
-        let time = match from {
-            ForkFrom::Head => return Ok(None),
-            ForkFrom::AsOf(time) => time,
-            ForkFrom::Position(position) if position >= head.cut().basis.position() => return Ok(None),
-            ForkFrom::Position(position) => rtdb_index_reader::batch_time(&head, &self.database.buffers, position).await?,
-        };
-        let range = self.database.fork_history().restorable_range().await?;
-        if time < range.from {
-            return Err(before_history(range.from));
-        }
-        Ok((time < range.through).then_some(time))
+        let state = self.database.state();
+        let head = state.transactions.head();
+        let floor = state.store_purge_floor.max(head.meta.store().history_floor());
+        rtdb_index_reader::history::fork_cap(head, &self.database.buffers, from, head.catalog.fold().read_floor(), floor).await
     }
 }
 
@@ -369,13 +352,6 @@ impl Forks<'_> {
 fn child_depth(meta: &rtdb_index_meta::FoldMeta) -> Result<u32> {
     meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_types::kernel::MAX_FORK_DEPTH)
         .ok_or_else(rtdb_index_meta::fork_too_deep)
-}
-
-/// A fork or restore cut below `floor`, the oldest system time the database's files still hold every version from.
-pub(crate) fn before_history(floor: Timestamp) -> Anomaly {
-    Anomaly::incorrect("rtdb/history-window",
-        format!("The cut is before the database's retained history; the earliest system time it can be cut at is {} microseconds since the epoch", floor.0))
-        .with_context("earliest-system-time", floor.0.into())
 }
 
 /// What a fork or restore at a system time pins: the root published at `at`, whose top-page digest is `root`, read as of
@@ -388,17 +364,6 @@ pub struct ForkPoint {
     pub cap: Option<Timestamp>,
     pub depth: u32,
     pub window: Duration,
-}
-
-/// The system times a database can be forked or restored at, `from` its history floor `through` its head.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct RestorableRange {
-    pub from: Timestamp,
-    pub through: Timestamp,
-}
-
-pub(crate) fn basis_retired() -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-retired", "No retained root covers the requested position")
 }
 
 /// The code of a fork whose inherited root is a cold re-root's: its basis names no checkpoint of that root, so a child

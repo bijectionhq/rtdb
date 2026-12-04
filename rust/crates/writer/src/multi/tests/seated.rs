@@ -14,7 +14,8 @@ use rtdb_log::{DatabaseLog, FENCE_CERTIFICATE, address::db_ref};
 
 use super::*;
 use rtdb_index::placed_roots::recovery::Won;
-use crate::multi::{ColdParked, fork::ForkFrom};
+use rtdb_index_reader::history::ForkFrom;
+use crate::multi::ColdParked;
 
 const KEY: KeyDigest = [1; 32];
 

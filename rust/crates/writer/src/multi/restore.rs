@@ -145,7 +145,7 @@ impl Forks<'_> {
             self.database.install_committed(state);
             let from = self.database.fork_history().restorable_range().await?.from;
             if time < from {
-                return Err(super::fork::before_history(from));
+                return Err(rtdb_index_reader::history::before_history(from));
             }
             let unchanged = Restored { cap: time, at: parked.root_publish.through.0, root: parked.root_publish.root, kept: None };
             let state = self.database.state();

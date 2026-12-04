@@ -5660,6 +5660,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-catalog",
  "rtdb-index-meta",
+ "rtdb-index-reader",
  "rtdb-java-date",
  "rtdb-keys",
  "rtdb-lineage",

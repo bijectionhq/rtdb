@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "s3", "backup-object-holds", "dep:logkeeper-contract", "dep:parking_lot", "dep:prost", "dep:rtdb-adapter", "dep:rtdb-cell", "dep:rtdb-directory", "dep:rtdb-edge", "dep:rtdb-lineage", "dep:rtdb-log", "dep:sha2"]
+hosted = ["multi", "dep:rtdb-index-reader", "s3", "backup-object-holds", "dep:logkeeper-contract", "dep:parking_lot", "dep:prost", "dep:rtdb-adapter", "dep:rtdb-cell", "dep:rtdb-directory", "dep:rtdb-edge", "dep:rtdb-lineage", "dep:rtdb-log", "dep:sha2"]
 registers-s3 = ["hosted", "rtdb-directory/s3"]
 aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
@@ -63,6 +63,7 @@ rtdb-writer = { path = "../writer", optional = true }
 rtdb-erasure = { workspace = true, optional = true }
 rtdb-identity = { workspace = true, optional = true }
 rtdb-index = { workspace = true, optional = true }
+rtdb-index-reader = { workspace = true, optional = true }
 rtdb-search = { workspace = true, optional = true }
 tempfile.workspace = true
 ring = "0.17"

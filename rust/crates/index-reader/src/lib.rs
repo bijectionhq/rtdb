@@ -1,4 +1,5 @@
 mod batch_times;
+pub mod history;
 mod page_reader;
 mod read_set;
 

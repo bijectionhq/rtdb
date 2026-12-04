@@ -9,7 +9,9 @@ use rtdb_format::db_log::Record;
 use rtdb_index_meta::{FoldMetaEffect, HeldPin};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 
-use super::fork::{ForkHistory, Forks, basis_retired};
+use rtdb_index_reader::history::basis_retired;
+
+use super::fork::{ForkHistory, Forks};
 
 impl Forks<'_> {
     /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
