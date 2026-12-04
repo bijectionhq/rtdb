@@ -3,18 +3,15 @@
 The Rust implementation is in its source-writing phase.
 The commands and interfaces below have implementation and regression-test source, but no native build or execution evidence yet.
 Use link:../../rust/implementation-status.json[the implementation status] and link:../../rust/source-review.adoc[the source review] for the remaining work and the compilation gate.
-The reviewed link:xtdb-rust-rewrite.md[migration design] remains the cutover contract.
 
 == Server and clients
 
-The `rtdb` binary assembles the native node, configured resource providers, authentication, pgwire, Flight SQL, health checks, metrics and tracing.
-`node --file PATH` selects a YAML or data-only EDN configuration.
-`--memory-limit` or `RTDB_MEMORY_LIMIT_BYTES` sets the explicit allocation ceiling, and the flag wins over the variable.
-Without either, the ceiling is half the available physical memory or the container's cgroup limit, whichever is lower when both are known.
-If neither limit is known, the ceiling is one GiB.
-The memory cache takes its configured share of the ceiling and execution uses the rest.
+The `rtdb-multi` binary runs Multi cell processes.
+A node reads its settings from `--config FILE`.
+Set `--memory-limit BYTES` to bound the process's allocation budget.
+The memory cache takes its configured share of the budget and execution uses the rest.
 On Apple platforms durable writes flush the drive's write cache with `F_FULLFSYNC`, as the JDK does there; `RTDB_APPLE_SYNC=fsync` trades that for plain `fsync`, which is faster but can lose the last acknowledged writes on power loss.
-The `rtdb` and `rtdb-multi` binaries validate the setting at startup and reject values other than `full` and `fsync`; where the filesystem does not support `F_FULLFSYNC`, the node reports its fallback to `fsync` once.
+The `rtdb-multi` binary validates the setting at startup and rejects values other than `full` and `fsync`; where the filesystem does not support `F_FULLFSYNC`, the node reports its fallback to `fsync` once.
 Library-internal HTTP, TLS and cloud SDK allocations still require whole-process measurement.
 See link:../../rust/crates/server/README.adoc[server configuration and lifecycle] for listener defaults and shutdown behavior.
 
@@ -27,7 +24,6 @@ The link:../../rust/crates/sql/README.adoc[SQL] and link:../../rust/crates/xtql/
 The rows apply in input order.
 A null start uses the transaction's assigned time, and a null end leaves validity open.
 
-An interactive standalone `BEGIN READ WRITE` fixes its assigned system time at begin and uses that time for each statement, including assertions.
 A buffered transaction evaluates `ASSERT CURRENT_TIMESTAMP < TIMESTAMP '2027-01-15T00:00:00Z'` against its assigned system time when it resolves in log order.
 The transaction aborts when the assertion fails.
 In the same transaction, an expression such as `CURRENT_TIMESTAMP + INTERVAL '1' SECOND` can supply a value, part of an encoded key, or a validity endpoint.
@@ -43,9 +39,7 @@ Native buffer owners survive statement closure until the foreign consumer releas
 
 == Multi storage domain
 
-Multi runs only as the `rtdb-multi` cell processes; the `rtdb` binary has no Multi mode.
-A `rtdb-multi node`, `worker` or `reconcile` process reads its node configuration from `--config FILE`, and opens its databases from the `domainStorage` section of that file.
-The section needs the `multi` and `s3` features.
+Multi nodes and workers read their storage domain from the `domainStorage` section of their configuration.
 
 ```yaml
 domainStorage:
@@ -79,7 +73,6 @@ A local process requires absolute file paths for the registers and key service, 
 That medium is durable on its one disk only, with no replica and no irreversible destruction.
 A hosted node (`rtdb-multi`) refuses to start, with `rtdb.server/hosted-key-home`, unless `keyService` names the key buckets and `kmsKeyArn`: AWS KMS is its only key home, and neither `files` nor a missing `domainStorage`, which would leave it on a file or in-memory KMS, is accepted.
 The key home wraps its keys under `kmsKeyArn` with the encryption context `{"domain": <domain>, "keyhome-context": <hex>}`, so an IAM policy can scope a role to one domain with `kms:EncryptionContext:domain`.
-A standalone installation keeps its token, checkpoint and database lineage keys on local disk, in the `keys` directory of its state.
 AWS credentials, and the region of the object `bucket`, come from the default AWS configuration chain.
 Collection runs per database and walks the retained roots of its lineage before deleting retired objects.
 An ended writer's stray uploads become eligible when no retained root or unrooted publication needs them.
@@ -191,31 +184,15 @@ Prometheus, OTLP tracing and configured Azure Monitor or CloudWatch publishers s
 CloudWatch requires the corresponding binary feature.
 Exporter compatibility, transport allocations and shutdown budgets remain unmeasured.
 
-`compactor` follows replica progress and publishes compaction results for a separate writer to apply.
-Concurrent deployment requires a source-log provider supporting multiple writers; the local log keeps its exclusive writer lock.
-The local artifact inspection commands decode Arrow, hash-trie, table-block and block-catalog files without starting a node.
-Their output is typed JSON; it differs from the JVM helpers' Clojure pretty-print output.
-
-The paired `rtdb-config` binary qualifies configuration offline against explicit environment and artifact provenance inputs.
-Its link:../../rust/crates/config/README.adoc[redacted report] does not authorize cutover.
-JVM object-valued configuration hooks require a native replacement.
-
 == Packaging and comparison evidence
 
 The link:../../rust/release/README.adoc[release recipes] retain source revisions, feature selections, immutable image identities and extracted artifact hashes.
-Each package remains unqualified until its selected backend and client lanes have executed.
-No native package is available from the source-writing phase.
+Packaging records the Multi executable and its compiled build report.
 
 The link:../../rust/conformance/README.adoc[conformance runners] retain upstream case identities, selections, actual execution outcomes and precise typed mismatches.
 The link:../../rust/conformance/sql-logic.adoc[SQL logic runner] retains original record expectations and separately reports skipped, suppressed, malformed and unqualified observations.
 Historical-price comparisons cover live, flushed, compacted and restarted layouts with temporal pruning enabled and bypassed.
-The link:../../rust/conformance/RECOVERY.adoc[sequential local recovery harness] transfers closed checkpoints in both directions and requires the JVM fallback to recover an acknowledged Rust canary write.
-Its partial-compaction scenario preserves the uploaded data bytes while the JVM completes the missing metadata.
-Those scenarios remain unexecuted and do not establish production fencing, remote-backend, CDC or deployment-budget qualification.
-
-Compilation starts only after the complete source review passes.
-The assertion ledger, runtime denominator, release matrix, matched performance measurements and migration/rollback evidence remain delivery requirements.
-
+The assertion ledger and runtime denominator remain delivery requirements.
 
 == Reading after a durable source barrier
 

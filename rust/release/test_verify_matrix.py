@@ -140,7 +140,7 @@ def sql_logic_fixture(root):
     matrix_path = Path(__file__).with_name("matrix.json")
     matrix = json.loads(matrix_path.read_bytes())
     lanes = expand(matrix)
-    prefix = "linux-arm64/rust/local"
+    prefix = "linux-arm64/rust/multi"
     production, lane = (next(item for item in lanes if item["id"] == f"{prefix}/{name}") for name in ("production", "slt-test"))
     revisions = {"reference_revision": REFERENCE, "implementation_revision": "b" * 40}
     write_record(root / "inputs.json", revisions)
@@ -219,7 +219,7 @@ def assertion_comparison_fixture(root):
         child.mkdir()
     native = production / "rtdb-conformance"
     native.write_bytes(b"retained comparator artifact")
-    prefix = "linux-arm64/rust/local"
+    prefix = "linux-arm64/rust/multi"
     write_record(production / "production-artifacts.json", {"configuration": prefix + "/production", "selection": {},
                  "implementation_revision": implementation_revision, "binaries": [{
                      "compiler_artifact": {"target": {"name": "rtdb-conformance"}, "profile": {"test": False}},
@@ -429,7 +429,7 @@ class RetainedLaneArtifacts(unittest.TestCase):
             root = Path(temporary).resolve()
             lane, _, paths, predecessors, _, report = assertion_comparison_fixture(root)
             args = types.SimpleNamespace(output=root, plan=root / "plan.json", reference=root, timeout=10)
-            prefix = "linux-arm64/rust/local"
+            prefix = "linux-arm64/rust/multi"
             dependency_lanes = [producer for producer, _ in predecessors.values()]
             run = Run(args, {}, [*dependency_lanes, lane], {})
             for identity, (_, directory) in predecessors.items():

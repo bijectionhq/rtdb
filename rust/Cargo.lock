@@ -5112,33 +5112,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-config"
-version = "0.1.0"
-dependencies = [
- "libc",
- "prost",
- "prost-types",
- "rtdb-auth",
- "rtdb-azure",
- "rtdb-columnar",
- "rtdb-format",
- "rtdb-gcs",
- "rtdb-kafka",
- "rtdb-kafka-connect",
- "rtdb-pg-source",
- "rtdb-s3",
- "rtdb-server",
- "rtdb-storage",
- "rtdb-types",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "url",
- "zeroize",
-]
-
-[[package]]
 name = "rtdb-conformance"
 version = "0.1.0"
 dependencies = [

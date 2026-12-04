@@ -721,10 +721,10 @@ Upstream XTDB embeds via `Xtdb.openNode`, `Xtdb.Connection`, Clojure `xtdb.api`,
 RTDB exposes a C ABI and a JDK 25 FFM binding through `NativeDatabase`, ADBC, and Clojure `Connectable`.
 The binding supports native config files, listener and catalog discovery, a JDBC connection builder, typed transaction settings, and portable document and SQL operations.
 Config loading uses native YAML or data-only EDN.
-RTDB adds CLI subcommands (`dev`, `standalone`, `initialize-standalone`, `admin`, `classic-opening`, `native-dependent-custody`, `repair-checkpoint`, `retain-repair-base`, `inspect`, `--memory-limit`, `--build-info`), JSON output for file inspectors, the offline `rtdb-config` qualification binary, RTDB-only YAML keys and environment variables, and the separate `rtdb-multi` shared-cell runtime (deferred application checkpoints, binary branch records, gateways, logkeeper quorums, and deployment admin RPCs).
+RTDB adds CLI subcommands (`dev`, `standalone`, `initialize-standalone`, `admin`, `classic-opening`, `native-dependent-custody`, `repair-checkpoint`, `retain-repair-base`, `inspect`, `--memory-limit`, `--build-info`), JSON output for file inspectors, RTDB-only YAML keys and environment variables, and the separate `rtdb-multi` shared-cell runtime (deferred application checkpoints, binary branch records, gateways, logkeeper quorums, and deployment admin RPCs).
 
 **Why.**
-A native Rust engine cannot host arbitrary JVM extension plugins and needs native C/FFM embedding, offline config checks, and a multi-tenant cell runtime.
+A native Rust engine cannot host arbitrary JVM extension plugins and needs native C/FFM embedding and a multi-tenant cell runtime.
 
 **What a user sees.**
 Embedded callers use `NativeDatabase` and the native connection types.
@@ -738,25 +738,20 @@ YAML files using RTDB-only keys (such as `search.*`, `grants`, `query.spillLimit
 - `RC/server/src/cli.rs`
 - `RC/server/src/config/mod.rs`
 - `RC/server/src/standalone.rs`
-- `RC/config/src/`
 - `RC/multi/src/`
 
-### 5.5 Container runtime, backend Cargo features, and cluster configurations
+### 5.5 Multi container runtime
 
 **What differs.**
 Upstream XTDB ships an Alpine image running as user `xtdb` (UID/GID 20000) on a custom JRE with runtime backend modules.
-RTDB's image matches upstream's `/usr/local/lib/xtdb` workdir, `-f config.yaml` command, `VOLUME /var/lib/xtdb`, default no-password / `XTDB_PASSWORD` auth, and `wget` `HEALTHCHECK`, while deliberately using Debian Bookworm, user `rtdb` (same UID/GID 20000), and `LD_PRELOAD=libjemalloc.so.2`.
-Remote storage and Kafka backends (`s3`, `azure`, `gcs`, `kafka`, `pg-source`, `cloudwatch`) are compile-time Cargo features rather than runtime modules, so `--variant local` omits them and `all-backends` bundles them.
-The normal `rtdb` binary uses mimalloc as its Rust global allocator.
-The heap-profiling build selects the `dhat` allocator.
-The bundled `/etc/rtdb/cluster-default.yaml` and `/etc/rtdb/cluster-multi.yaml` files are RTDB-only cluster configs that read `RTDB_ROOT_PASSWORD`.
+RTDB packages the Multi cell processes in a Debian Bookworm image.
+The image runs as `rtdb` (UID/GID 20000), loads jemalloc, and enables the `s3` and `aws` Cargo features for S3 registers and AWS Private CA.
 
 **Why.**
-Debian Bookworm supplies `glibc`, `libsasl2`, and `libjemalloc2` cleanly for native builds, and Cargo features keep local-only binaries small.
+Debian Bookworm supplies glibc and libjemalloc2 for the native runtime.
 
 **What a user sees.**
-Drop-in container mounts at `/var/lib/xtdb` and `/usr/local/lib/xtdb/config.yaml` work as in XTDB.
-Container tooling inside the image sees Debian (`apt`) and user `rtdb` instead of Alpine (`apk`) and `xtdb`, and enabling S3/Azure/GCS/Kafka requires a binary built with those features.
+The image starts `rtdb-multi` with its arguments and uses the supplied node configuration and identity for the selected process.
 
 **Where in the code.**
 - `rust/release/Dockerfile`

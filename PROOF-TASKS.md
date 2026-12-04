@@ -75,6 +75,7 @@ No prover runs until the final pass: a written task names its checker command in
 - External sources exactly-once (SOURCES-v1): now its own task, P9.
 - Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`, wiring pending): reads unchanged at every cut; no erased value in data, stats, blooms or bounds.
 - Areas retired by the non-Multi deletion: delete or re-point every area mounting replication intake, the classic logs or native v1.
+- Drop the deleted `rust/crates/config/**` ownership entry and retire its inventory commands and path references in the kernel verification plans after checking which obligations still bind to server and Multi configuration.
 
 ## P9 External sources ingest exactly once
 - status: todo (the PostgreSQL and Kafka Connect drivers now use `IngestPort`)

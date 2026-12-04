@@ -170,7 +170,7 @@
     },
     "client_operational_surfaces": {
       "status": "reviewed",
-      "conclusion": "Pgwire, Flight SQL, embedded ADBC/JVM bindings, configuration, TLS, metrics and the server run through rust/crates/{pgwire,flight-sql,ffi,server,config,tls,metrics} and bindings/jvm; a native node is a JDBC DataSource over its own listener, and syntax errors carry the reference text on every frontend. Runtime comparison against the reference continues under the Phase 2 qualification findings.",
+      "conclusion": "Pgwire, Flight SQL, embedded ADBC/JVM bindings, configuration, TLS, metrics and the server run through rust/crates/{pgwire,flight-sql,ffi,server,tls,metrics} and bindings/jvm; a native node is a JDBC DataSource over its own listener, and syntax errors carry the reference text on every frontend. Runtime comparison against the reference continues under the Phase 2 qualification findings.",
       "implementation_paths": [
         "rust/crates/node/src/runtime.rs",
         "rust/crates/pgwire/src/lib.rs",
@@ -182,7 +182,6 @@
         "rust/crates/ffi/src/statement.rs",
         "rust/crates/auth/src/lib.rs",
         "rust/crates/server/src/main.rs",
-        "rust/crates/config/src/main.rs",
         "rust/crates/metrics/src/lib.rs",
         "rust/crates/tls/src/lib.rs",
         "rust/crates/flight-sql/src/error.rs",
@@ -199,7 +198,6 @@
         "rust/crates/ffi/src/statement.rs": "6b429d3eca387d844fd3dad13dde2128c487618c7afcaa7a77264f9c9fdc85a7",
         "rust/crates/auth/src/lib.rs": "762717a3d3213fca9b14ec9c339920d1adcc37a8bec43ee92202df9d72994715",
         "rust/crates/server/src/main.rs": "e40d7ec497b5a33107ce0335b593618c41cd6359833c5edfff797bd8307d5988",
-        "rust/crates/config/src/main.rs": "d7b7745b079cf7eee2a38c299bcb1283a59f2d33b2d6b2c729bfcc0b8b54f511",
         "rust/crates/metrics/src/lib.rs": "89cad0b68bcdf9d7c9ab629cdee3b0ab5519c3b7a8326cbfb7a4e7f8aa5fc22e",
         "rust/crates/tls/src/lib.rs": "96b24fc92421fcd087d154fd48ba627ece2f4e9db7d0dd953914b24c1b2a4fb3",
         "rust/crates/flight-sql/src/error.rs": "f703387e95ed02806cde501384e316cb00ecb4c78f6a2d543454130d956b261b",

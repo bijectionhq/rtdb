@@ -140,11 +140,12 @@ diskCache:
 
 ## Remotes
 
-`remotes` is a registry of named connections to the external systems XTDB authenticates against — Postgres instances, Kafka clusters, cloud identities (AWS/Azure/GCP), etc.
+`remotes` is a registry of named connections to systems XTDB authenticates against, including Kafka clusters and cloud providers.
 
 You define a connection once here under an alias, then reference it by that alias from the parts of the config that use it — the [transaction log](config/log), [object storage](config/storage), and external sources.
 
-Each entry maps an alias to a connection. The tag (`!Postgres`, `!Kafka`, ...) selects the remote type, and the available fields depend on that type:
+Each entry maps an alias to a connection.
+The tag, such as `!Kafka`, selects the remote type and determines its available fields.
 
 ```yaml
 remotes:

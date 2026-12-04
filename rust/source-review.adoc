@@ -28,8 +28,6 @@ Native process gauges, bounded query/transaction tracing, OTLP export, and Azure
 Micrometer runtime comparisons and transport-allocation qualification remain pending.
 * `crates/server` contains node/database YAML decoding, provider assembly, TLS keystore loading, health HTTP, Prometheus rendering, CLI startup and ordered listener/node shutdown.
 The parsed settings that still lack resource construction are listed in its README.
-* `crates/config` contains bounded offline YAML/EDN qualification with explicit environment and artifact provenance inputs.
-It shares the production configuration parser, emits redacted backend/root/auth/module inventory, and keeps deployment cutover eligibility false without the separate handoff evidence.
 * `crates/ffi` and `bindings/jvm` contain the versioned native ABI, JDK foreign-memory adapter, ADBC interfaces and Clojure connection protocols.
 Statement preparation and reads retain the database selected at statement creation; direct transaction submission retains the connection's current database selection.
 * `crates/conformance` compares supplied observations and rejects missing, duplicate, malformed, skipped, or incorrectly declared failure evidence.
@@ -249,7 +247,7 @@ Source tracing found no remaining placeholder in this bounded compaction path; c
 
 === PostgreSQL CDC restart public-entry trace
 
-Server remote configuration and the persisted `!Postgres` source configuration reach `PostgresSourceFactory`, `DatabaseFactory` and the leading term's `MaintenanceSupervisor`.
+The classic source path reached `PostgresSourceFactory` through `DatabaseFactory` and the leading term's `MaintenanceSupervisor`.
 The assignment receives admitted applied progress as its resume token and a separate watch of adopted block catalogs.
 An incomplete snapshot token fails before reopening a stream.
 A new source retains its exported-snapshot connection while a repeatable-read query connection imports bounded pages, then awaits the ordered complete-marker transaction before streaming.
@@ -1594,7 +1592,7 @@ Remaining corpus failures, by cluster:
 Next steps:
 
 . Fix the remaining clusters above, then rerun the corpus with run_corpus_parallel.sh and corpus_summary.py.
-. Build linux/arm64 packages with rust/release/build.py for local and all-backends and the JVM standalone reference, for build-and-artifacts.
+. Build linux/arm64 packages with `rust/release/build.py` for Multi and the JVM standalone reference.
 . Run the differential-equivalence comparisons the finding names.
 
 Environment: colima provides Docker (DOCKER_HOST=unix://$HOME/.colima/default/docker.sock, TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock), JAVA_HOME is Temurin 25.0.5, and the parity library is rtdb-ffi built in release with --features all-backends.

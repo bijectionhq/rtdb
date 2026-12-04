@@ -236,15 +236,11 @@ The schedule counts the call as active until the backend read returns or the cal
 The source fixtures cover publication before/after errors, immutable retries, accepted writes with lost receipts, local recovery, interrupted batch delivery, selected replay after lost preparation or cancelled delivery, gate release, and gate shutdown.
 These fixtures have not executed.
 
-`run_clients.py` builds the unchanged JavaScript, Python, Elixir, Rust and .NET client images from the pinned reference.
-Its build contexts are Git archives, excluding ignored local caches and untracked files; framework adapters are captured before either engine starts.
-It reuses the resulting immutable client image IDs against separate packaged JVM and native playgrounds in isolated Compose projects.
-The language order follows the original CI lane; Rust's two integration targets run separately so each libtest report has an unambiguous target identity.
-The empty Rust library, binary and documentation targets are not counted as assertion executions.
-The runner requires a server-image build manifest matching each actual image ID and clean source revision.
-It checks the image's source labels, retained source/artifact digests and the provenance artifact copied from the running container.
-The native artifact contains embedded build metadata; the reference artifact is the JVM JAR.
-Those manifests are declared build provenance; the link:../release/README.adoc[release driver] retains the commands and artifact hashes behind them.
+The classic packaged client runner used the unchanged JavaScript, Python, Elixir, Rust and .NET client images from the pinned reference.
+It started each packaged server in playground mode.
+Use the runner from the classic package's source revision to reproduce that evidence.
+Current release packaging verifies the Multi executable's build report and retains its metadata and time-zone data.
+See link:../release/README.adoc[the release driver].
 
 Framework adapters retain JUnit XML, TRX, ExUnit event streams and libtest output with their hashes.
 Case identity retains framework, source information, suite, test name and parameters encoded by the framework.
@@ -261,18 +257,6 @@ It captures server logs, removes containers and volumes, and verifies that no pr
 Cancellation enters that same drain path; nested subprocess scopes suppress repeated interruption during cleanup.
 Client and server image artifacts remain available for reproduction.
 
-[source,shell]
-----
-python3 rust/conformance/run_clients.py --phase-two \
-  --reference /absolute/path/to/pinned-reference \
-  --reference-image "$JVM_IMAGE_ID" \
-  --reference-provenance build/release/jvm-amd64-001/package.json \
-  --native-image "$RUST_IMAGE_ID" \
-  --native-provenance build/release/rust-local-amd64-001/package.json \
-  --output build/conformance/clients-001
-----
-
-The output directory must not exist.
 Docker builds, packaged servers, client suites, adapter tests and release tools remain unexecuted during Phase 1.
 
 == Historical-price lifecycle

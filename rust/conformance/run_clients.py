@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run unchanged language clients against independently packaged JVM and Rust servers."""
+"""Classic playground client runner and shared native package provenance checks."""
 
 import argparse
 import json
@@ -79,43 +79,34 @@ def validate_package(record, manifest, revision, engine):
         raise ValueError("server image provenance lacks its build selection or source manifest digest")
 
 
-def verify_native_build_info(artifacts, metadata, executables=("rtdb", "rtdb-config")):
+def verify_native_build_info(artifacts, metadata):
     selected = metadata.get("tzdb")
     if not isinstance(selected, dict) or not isinstance(selected.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", selected["sha256"]) or type(selected.get("bytes")) is not int or not 1 <= selected["bytes"] <= 1024 * 1024:
         raise ValueError("native build metadata lacks its bounded TZDB input digest")
     if digest(artifacts["artifacts/tzdb.dat"]) != selected["sha256"] or artifacts["artifacts/tzdb.dat"].stat().st_size != selected["bytes"]:
         raise ValueError("packaged TZDB bytes differ from the selected build input")
-    reports = []
-    for executable in executables:
-        report = json.loads(artifacts["artifacts/" + executable + "-build-info.json"].read_bytes())
-        expected = {"schema_version": 1, "engine": "rust", "revision": metadata["revision"], "version": metadata["version"], "tzdb_sha256": metadata["tzdb"]["sha256"]}
-        if not isinstance(report, dict) or any(report.get(key) != value for key, value in expected.items()):
-            raise ValueError(f"{executable} compiled metadata differs from the selected build input")
-        if not isinstance(report.get("tzdb_version"), str) or not 1 <= len(report["tzdb_version"]) <= 128:
-            raise ValueError(f"{executable} does not identify its compiled TZDB version")
-        reports.append(report)
-    provenance = reports[0]
-    if executables[0] == "rtdb":
-        protocols = {"standalone_protocol", "recovery_reader", "native_multi_configuration_fields"}
-        provenance = {field: value for field, value in provenance.items() if field not in protocols}
-    if any(report != provenance for report in reports[1:]):
-        raise ValueError("packaged executable build provenance differs")
-    return reports[0]
+    report = json.loads(artifacts["artifacts/rtdb-multi-build-info.json"].read_bytes())
+    expected = {"schema_version": 1, "engine": "rust", "revision": metadata["revision"], "version": metadata["version"], "tzdb_sha256": selected["sha256"]}
+    if not isinstance(report, dict) or any(report.get(key) != value for key, value in expected.items()):
+        raise ValueError("rtdb-multi compiled metadata differs from the selected build input")
+    if not isinstance(report.get("tzdb_version"), str) or not 1 <= len(report["tzdb_version"]) <= 128:
+        raise ValueError("rtdb-multi does not identify its compiled TZDB version")
+    return report
 
 
 def validate_native_package_artifacts(artifacts, manifest):
-    required = {"artifacts/" + name for name in ["build.json", "rtdb", "rtdb-config", "tzdb.dat", "rtdb-build-info.json", "rtdb-config-build-info.json"]}
-    if not required <= artifacts.keys():
-        raise ValueError("native package lacks its executables or compiled provenance artifacts")
+    required = {"artifacts/build.json", "artifacts/rtdb-multi", "artifacts/tzdb.dat", "artifacts/rtdb-multi-build-info.json"}
+    if not required <= artifacts.keys() or manifest.get("variant") != "multi":
+        raise ValueError("native package lacks its Multi executable or compiled provenance artifacts")
     metadata = json.loads(artifacts["artifacts/build.json"].read_bytes())
     if not isinstance(metadata, dict):
         raise ValueError("native package build metadata is not an object")
-    for field in ("revision", "engine", "version", "source_dirty", "source_manifest_sha256", "features", "platform", "test_hooks", "tzdb"):
+    for field in ("revision", "engine", "variant", "version", "source_dirty", "source_manifest_sha256", "features", "platform", "test_hooks", "tzdb"):
         if field not in metadata or metadata[field] != manifest.get(field):
             raise ValueError(f"native package build metadata differs at {field}")
     compiled = verify_native_build_info(artifacts, metadata)
     if compiled != manifest.get("compiled_build_info"):
-        raise ValueError("native package manifest differs from its compiled executable reports")
+        raise ValueError("native package manifest differs from its compiled executable report")
 
 
 def validate_package_files(path, manifest):
@@ -152,7 +143,7 @@ def verify_running_artifact(commands, container_id, package, directory):
         raise ValueError("running server artifact differs from its recorded package")
     if native:
         metadata = json.loads(output.read_bytes())
-        for field in ("revision", "engine", "source_dirty", "source_manifest_sha256", "features", "platform", "test_hooks", "tzdb"):
+        for field in ("revision", "engine", "variant", "source_dirty", "source_manifest_sha256", "features", "platform", "test_hooks", "tzdb"):
             if field not in metadata or metadata[field] != package[field]:
                 raise ValueError(f"running native build metadata differs at {field}")
 
@@ -308,6 +299,8 @@ def main():
                                                         ("native", args.native_image, args.native_provenance, revision)]:
                 record = image_record(commands, selected, side)
                 package = json.loads(provenance.read_bytes())
+                if side == "native" and package.get("variant") == "multi":
+                    raise ValueError("the packaged playground client runner requires a classic server")
                 validate_package(record, package, expected, "jvm" if side == "reference" else "rust")
                 artifact = validate_package_files(provenance, package)
                 images[side] = record

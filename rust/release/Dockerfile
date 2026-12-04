@@ -23,7 +23,7 @@ RUN --mount=type=secret,id=rtdb_github_token,required=true \
        GIT_CONFIG_VALUE_0="Authorization: Basic $authorization" \
        cargo fetch --manifest-path rust/Cargo.toml --locked --target "$(rustc --print host-tuple)"
 
-ARG RTDB_FEATURES
+ARG RTDB_FEATURES=rtdb-multi/s3,rtdb-multi/aws
 ARG CARGO_BUILD_JOBS
 ARG RTDB_REVISION
 ARG SOURCE_DATE_EPOCH
@@ -33,15 +33,7 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 FROM build-environment AS multi-build
 RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
-    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features s3,aws
-
-FROM build-environment AS build
-RUN test "$(rustc --version | cut -d ' ' -f 2)" = 1.94.1 \
-    && if [ -n "$RTDB_FEATURES" ]; then \
-         cargo build --manifest-path rust/Cargo.toml --release --locked --offline --no-default-features -p rtdb-server -p rtdb-config -p rtdb-ffi --features "$RTDB_FEATURES"; \
-       else \
-         cargo build --manifest-path rust/Cargo.toml --release --locked --offline --no-default-features -p rtdb-server -p rtdb-config -p rtdb-ffi; \
-       fi
+    && cargo build --manifest-path rust/Cargo.toml --release --locked --offline -p rtdb-multi --features "$RTDB_FEATURES"
 
 FROM ${RUNTIME_IMAGE} AS runtime-environment
 ARG DEBIAN_SNAPSHOT
@@ -53,17 +45,16 @@ RUN . /etc/os-release && test "$VERSION_CODENAME" = bookworm \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 20000 rtdb \
     && useradd --uid 20000 --gid rtdb --create-home --shell /usr/sbin/nologin rtdb \
-    && install -d -o rtdb -g rtdb /var/lib/rtdb /var/lib/xtdb
+    && install -d -o rtdb -g rtdb /var/lib/rtdb
 
 ARG RTDB_REVISION
 ARG RTDB_VERSION
-ARG RTDB_VARIANT
 ARG RTDB_LOGKEEPER_REVISION
 LABEL org.opencontainers.image.source=https://github.com/bijectionhq/rtdb \
       org.opencontainers.image.licenses=MPL-2.0 \
       org.opencontainers.image.revision=${RTDB_REVISION} \
       org.opencontainers.image.version=${RTDB_VERSION} \
-      io.rtdb.variant=${RTDB_VARIANT} \
+      io.rtdb.variant=multi \
       io.rtdb.logkeeper-revision=${RTDB_LOGKEEPER_REVISION} \
       io.rtdb.source-dirty=false \
       io.rtdb.test-hooks=false
@@ -90,26 +81,3 @@ ENV MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
 USER rtdb
 ENTRYPOINT ["/usr/local/bin/rtdb-multi-entrypoint"]
 LABEL io.rtdb.held-root-catalog=true
-
-FROM runtime-environment AS runtime
-RUN apt-get update \
-    && apt-get install --no-install-recommends -y wget \
-    && rm -rf /var/lib/apt/lists/*
-COPY --from=build /source/rust/target/release/rtdb /usr/local/bin/rtdb
-COPY --from=build /source/rust/target/release/rtdb-config /usr/local/bin/rtdb-config
-COPY --from=build /source/rust/target/release/librtdb_ffi.so /usr/local/lib/librtdb_ffi.so
-COPY --from=build /source/rust/target/release/librtdb_ffi.a /usr/local/lib/librtdb_ffi.a
-COPY rust/crates/ffi/include/rtdb.h /usr/local/include/rtdb.h
-COPY rust/release/default.yaml /usr/local/lib/xtdb/config.yaml
-COPY --chmod=0555 rust/release/install-recovery-reader.sh /usr/local/bin/rtdb-install-recovery-reader
-COPY rust/release/cluster-default.yaml /etc/rtdb/
-ENV LD_PRELOAD=libjemalloc.so.2
-ENV MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0
-USER rtdb
-WORKDIR /usr/local/lib/xtdb
-EXPOSE 5432 3000 8080
-VOLUME /var/lib/xtdb
-HEALTHCHECK --start-period=15s --timeout=3s \
-    CMD wget -q --spider http://localhost:8080/healthz/alive || exit 1
-ENTRYPOINT ["/usr/local/bin/rtdb"]
-CMD ["-f", "config.yaml"]

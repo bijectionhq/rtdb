@@ -10,28 +10,24 @@ class ReleaseSelections(unittest.TestCase):
     def setUp(self):
         self.matrix = json.loads((Path(__file__).parent / "matrix.json").read_text())
 
-    def test_all_platform_package_variants_and_original_scheduled_directories_remain_required(self):
+    def test_multi_and_jvm_packages_cover_both_platforms_and_keep_scheduled_sql(self):
         lanes = expand(self.matrix)
         packages = [lane for lane in lanes if lane["runner"] == "package"]
-        self.assertEqual(24, len(packages))
+        self.assertEqual(10, len(packages))
+        self.assertEqual({"multi"}, {lane["selection"]["variant"] for lane in packages if lane["selection"]["engine"] == "rust"})
         self.assertEqual({"linux/amd64", "linux/arm64"}, {lane["platform"] for lane in lanes})
         directories = [lane for lane in lanes if lane["runner"] == "sql-logic" and "directory" in lane["selection"]]
-        self.assertEqual(2 * 8 * 9, len(directories))
+        self.assertEqual(2 * 9, len(directories))
         self.assertFalse(any(lane["selection"].get("directory") == "random/expr/" for lane in directories))
         properties = [lane for lane in lanes if lane["runner"] == "gradle" and lane["selection"]["task"] == "property-test"]
         self.assertTrue(all(lane["selection"]["iterations"] == 500 and lane["selection"]["simulation_iterations"] == 1000 for lane in properties))
 
-    def test_packaged_recovery_binds_every_shared_capability_to_both_packages_and_helper(self):
+    def test_classic_package_lanes_are_removed_but_source_recovery_remains(self):
         lanes = expand(self.matrix)
-        self.assertFalse(any(lane["runner"] == "required-recovery-adapter" for lane in lanes))
-        selected = [lane for lane in lanes if lane["runner"] == "packaged-recovery"]
-        self.assertEqual({"local", "kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source"}, {lane["selection"]["capability"] for lane in selected})
-        for lane in selected:
-            prefix = lane["platform"].replace("/", "-")
-            native = prefix + "/rust/" + lane["selection"]["variant"]
-            self.assertEqual({native + "/production", native + "/package", prefix + "/jvm/" + lane["selection"]["jvm_variant"] + "/package"}, set(lane["dependencies"]))
-            self.assertEqual(["jvm-to-rust", "rust-to-jvm"], lane["selection"]["directions"])
-            self.assertIn("partial-compaction", lane["selection"]["checkpoints"])
+        self.assertFalse(any(lane["runner"] in {"clients", "embedded", "performance", "packaged-recovery"} for lane in lanes))
+        for lane in (lane for lane in lanes if lane["runner"] == "recovery"):
+            native = lane["platform"].replace("/", "-") + "/rust/multi"
+            self.assertEqual({native + "/history", native + "/production"}, set(lane["dependencies"]))
 
     def test_release_requires_full_ledger_comparison_for_every_platform_and_native_variant(self):
         lanes = expand(self.matrix)

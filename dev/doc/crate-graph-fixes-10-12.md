@@ -53,8 +53,8 @@ Into erasure (`rtdb-reclaim`):
 - `storage::sealing::classic::{local_erasure, kafka_retirement, kafka_references}` (`LocalErasureCustody`, `LocalErasureEnrollment`, `KafkaPrefixRetirement`) → `reclaim::classic`
 - the leaves' use of `reclaim::{Settled, deletion::GrantedDeletion}` → `reclaim::deletion`, over `delete(key, Precondition::Version(v))`
 
-Into the process band (`rtdb-config`):
-- the leaves' reading of `format::generated::xtdb::{aws, azure, gcp}` → `rtdb-config` builds each leaf's own options value from the config message, so a leaf names no `format` type
+Into the process band:
+- the leaves' reading of `format::generated::xtdb::{aws, azure, gcp}` → process wiring builds each leaf's own options value from the config message, so a leaf names no `format` type
 
 Deleted:
 - `store::objects` (all but `read_versioned_bytes`, which went into `store::token_keys`) and `store::gc`, which nothing outside `rtdb-store` names (landed)
@@ -102,7 +102,7 @@ Slices 1 to 3 are equivalence moves; slice 4 onwards follows the five-primitive 
    - the local and read-only logs stop naming `ClassicKeyVault`, because they take sealed bytes (fix 12, slice 7);
    - `CachedStore` and `RemoteStore` drop `get_expecting_sealed`, whose callers already go through `UnitStore`.
 4. `refactor(reclaim,crypt)`: move `storage::sealing::classic::{local_erasure, kafka_retirement, kafka_references}` into `rtdb-reclaim`, so `crypt` names no erasure type.
-5. `refactor(storage)`: move the bucket layout from `format::keys` into `storage::layout`, inject the local catalog's terminal test, and give the leaves options values that `rtdb-config` builds.
+5. `refactor(storage)`: move the bucket layout from `format::keys` into `storage::layout`, inject the local catalog's terminal test, and give the leaves options values built in the process band.
 6. `refactor(storage,crypt)`: introduce `KeyHome` and the `Kms` port, and move the key-home and KMS reads and writes of `crypt` onto them.
    This lands with SEAL-ALL commit 6, which splits `RawStore` from `UnitStore`, so the key home is never reachable as a `RawStore`.
    The slice that moves keys into `rtdb-crypt` asserts that exactly one lease cache reads through a `KeyHome`, as a crate-graph check that fails on a second.

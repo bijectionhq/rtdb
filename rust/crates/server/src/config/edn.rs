@@ -68,7 +68,6 @@ fn backend(value: &Edn, kind: Kind) -> Result<Yaml> {
         (Kind::Storage, "local") => Ok(tagged("!Local", fields(options, &[("path", "path"), ("epoch", "epoch")])?)),
         (Kind::Storage, "remote") => storage_remote(options),
         (Kind::Cluster, "kafka" | "xtdb.kafka/cluster") => Ok(tagged("!Kafka", fields(options, &[("bootstrap-servers", "bootstrapServers"), ("properties-map", "propertiesMap"), ("properties-file", "propertiesFile")])?)),
-        (Kind::Remote, "postgres" | "xtdb.postgres/remote") => Ok(tagged("!Postgres", fields(options, &[("host", "hostname"), ("port", "port"), ("database", "database"), ("username", "username"), ("password", "password")])?)),
         (Kind::ObjectStore, "s3" | "xtdb.aws/s3") => {
             let mut result = fields(options, &[("bucket", "bucket"), ("prefix", "prefix"), ("endpoint", "endpoint"), ("path-style-access-enabled?", "pathStyleAccessEnabled")])?;
             if let Some(credentials) = options.option("credentials") { insert(&mut result, "credentials", fields(credentials, &[("access-key", "accessKey"), ("secret-key", "secretKey")])?)?; }

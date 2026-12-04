@@ -5,11 +5,6 @@ from evidence import canonical, index, text
 
 SLT_DIRECTORIES = ["random/aggregates/", "random/groupby/", "random/select/", "index/between/", "index/commute/",
                    "index/orderby/", "index/orderby_nosort/", "index/in/", "index/random/"]
-CAPABILITIES = {"local": {"local"}, "kafka": {"local", "kafka"}, "kafka-connect": {"local", "kafka", "kafka-connect"},
-                "s3": {"local", "s3"}, "azure": {"local", "azure"}, "gcs": {"local", "gcs"}, "pg-source": {"local", "pg-source"},
-                "all-backends": {"local", "kafka", "kafka-connect", "s3", "azure", "gcs", "pg-source"}}
-PAIRS = {"local": ["standalone"], "kafka": ["aws"], "kafka-connect": ["aws"], "s3": ["aws"], "azure": ["azure"],
-         "gcs": ["google-cloud"], "pg-source": ["standalone"], "all-backends": ["aws", "azure", "google-cloud"]}
 
 
 def lane(identity, runner, platform, dependencies=(), **selection):
@@ -17,8 +12,8 @@ def lane(identity, runner, platform, dependencies=(), **selection):
 
 
 def expand(matrix):
-    if matrix.get("schema_version") != 1 or set(matrix.get("variants", {})) != set(CAPABILITIES) or set(matrix.get("jvm_variants", {})) != {"standalone", "aws", "azure", "google-cloud"}:
-        raise ValueError("release matrix capabilities require an explicit versioned selection update")
+    if matrix.get("schema_version") != 1 or set(matrix.get("variants", {})) != {"multi"} or set(matrix.get("jvm_variants", {})) != {"standalone", "aws", "azure", "google-cloud"}:
+        raise ValueError("release matrix capabilities differ from the supported selections")
     if set(matrix.get("platforms", [])) != {"linux/amd64", "linux/arm64"} or len(matrix["platforms"]) != 2:
         raise ValueError("release matrix platform denominator differs from its supported selections")
     result = []
@@ -42,37 +37,20 @@ def expand(matrix):
             result.extend([lane(native + "/production", "cargo-production", platform, variant=variant, features=features),
                            lane(native + "/tests", "native-tests", platform, variant=variant, features=features),
                            lane(native + "/package", "package", platform, (native + "/production",), engine="rust", variant=variant, features=features)])
-            for jvm in PAIRS[variant]:
-                paired = native + "/with-" + jvm
-                package_dependencies = [native + "/package", prefix + "/jvm/" + jvm + "/package"]
-                capabilities = sorted(CAPABILITIES[variant].intersection(matrix["jvm_variants"][jvm]["capabilities"]))
-                for runner in ("clients", "performance"):
-                    result.append(lane(paired + "/" + runner, runner, platform, package_dependencies,
-                                       variant=variant, jvm_variant=jvm, capabilities=capabilities))
-            for runner in ("controls", "history", "embedded"):
-                dependency = native + ("/package" if runner == "embedded" else "/production")
-                result.append(lane(native + "/" + runner, runner, platform, (native + "/tests", dependency), variant=variant, features=features))
+            for runner in ("controls", "history"):
+                result.append(lane(native + "/" + runner, runner, platform, (native + "/tests", native + "/production"),
+                                   variant=variant, features=features))
             result.append(lane(native + "/recovery", "recovery", platform, (native + "/history", native + "/production"), variant=variant,
                                capabilities=["local"]))
-            for jvm in PAIRS[variant]:
-                for capability in sorted(CAPABILITIES[variant].intersection(matrix["jvm_variants"][jvm]["capabilities"])):
-                    checkpoints = ["historical-live-tail", "acknowledged-write", "second-node", "restart", "reverse-fallback", "partial-compaction"]
-                    if capability in {"kafka-connect", "pg-source"}:
-                        checkpoints += ["external-retained-log-resume", "external-storage-only-resume"]
-                    result.append(lane(native + "/with-" + jvm + "/recovery-" + capability, "packaged-recovery", platform,
-                                       (native + "/production", native + "/package", prefix + "/jvm/" + jvm + "/package"),
-                                       variant=variant, jvm_variant=jvm, features=features, capability=capability,
-                                       directions=["jvm-to-rust", "rust-to-jvm"], checkpoints=checkpoints))
             for selection in ("slt-test", "slt-test-2", "direct-sql-test"):
                 result.append(lane(native + "/" + selection, "sql-logic", platform, (native + "/tests", native + "/production"), variant=variant, selection=selection))
             for directory in SLT_DIRECTORIES:
                 result.append(lane(native + "/slt-dir/" + directory.rstrip("/"), "sql-logic", platform, (native + "/tests", native + "/production"),
                                    variant=variant, selection="slt-test-dir", directory=directory))
             prerequisites = [entry["id"] for entry in result if entry["id"].startswith(native + "/")
-                             and entry["runner"] in {"native-tests", "sql-logic", "clients"}]
+                             and entry["runner"] in {"native-tests", "sql-logic"}]
             prerequisites.extend(entry["id"] for entry in result if entry["id"].startswith(reference + "/"))
-            result.append(lane(native + "/inventory", "inventory", platform, prerequisites, variant=variant,
-                               capabilities=sorted(CAPABILITIES[variant])))
+            result.append(lane(native + "/inventory", "inventory", platform, prerequisites, variant=variant))
             result.append(lane(native + "/assertion-comparison", "assertion-comparison", platform,
                                (native + "/production", native + "/inventory"), variant=variant, features=features))
     index(result, lambda value: value["id"], "release lane")

@@ -141,19 +141,6 @@ class ReleaseSelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.verify_hosted_protocol(image, compiled)
 
-    def test_reader_image_attests_the_compiled_signed_log_protocol(self):
-        labels = {"io.rtdb.recovery-reader": "signed-journal-v2"}
-        image = {"Config": {"Labels": labels}}
-        compiled = {"recovery_reader": "signed-journal-v2"}
-        release.verify_recovery_reader(image, compiled)
-        release.verify_recovery_reader({}, {})
-        for invalid in ({}, {"recovery_reader": "1"}):
-            with self.assertRaises(ValueError):
-                release.verify_recovery_reader(image, invalid)
-        labels["io.rtdb.recovery-reader"] = "signed-log-v1"
-        with self.assertRaises(ValueError):
-            release.verify_recovery_reader(image, compiled)
-
     def test_base_images_require_content_digests(self):
         pinned = "registry.example/runtime:bookworm@sha256:" + "a" * 64
         self.assertEqual(immutable_image(pinned), pinned)
@@ -163,10 +150,9 @@ class ReleaseSelectionTests(unittest.TestCase):
 
     def test_matrix_rejects_unadvertised_platform_or_feature_variant(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
-        self.assertEqual(selected_features(matrix, "local", "linux/amd64"), [])
-        self.assertIn("rtdb-server/all-backends", selected_features(matrix, "all-backends", "linux/arm64"))
-        self.assertEqual(selected_features(matrix, "multi", "linux/arm64"), ["rtdb-multi/dynamodb", "rtdb-multi/aws"])
-        for variant, platform in [("unknown", "linux/amd64"), ("local", "linux/mips")]:
+        for platform in matrix["platforms"]:
+            self.assertEqual(selected_features(matrix, "multi", platform), ["rtdb-multi/s3", "rtdb-multi/aws"])
+        for variant, platform in [("local", "linux/amd64"), ("all-backends", "linux/arm64"), ("multi", "linux/mips")]:
             with self.assertRaises(ValueError):
                 selected_features(matrix, variant, platform)
 
@@ -182,31 +168,16 @@ class ReleaseSelectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 jvm_recipe(path, base)
 
-    def test_every_native_server_selection_has_the_matching_config_migrator_features(self):
+    def test_multi_selection_rejects_features_for_other_crates(self):
         matrix = json.loads((HERE / "matrix.json").read_bytes())
-        for variant in matrix["variants"]:
-            features = selected_features(matrix, variant, "linux/amd64")
-            server = {feature.split("/", 1)[1] for feature in features if feature.startswith("rtdb-server/")}
-            migrator = {feature.split("/", 1)[1] for feature in features if feature.startswith("rtdb-config/")}
-            self.assertEqual(server, migrator)
-        matrix["variants"]["kafka"] = ["rtdb-server/kafka"]
-        with self.assertRaisesRegex(ValueError, "must match"):
-            selected_features(matrix, "kafka", "linux/amd64")
-
-    def test_native_artifact_extraction_retains_the_config_migrator_digest(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            artifacts = extract_artifacts(ExtractionCommands(root), {"Id": "image"}, "rust", root)
-            migrator = next(value for value in artifacts if value["path"] == "artifacts/rtdb-config")
-            self.assertEqual(migrator["sha256"], release.digest(root / migrator["path"]))
-            self.assertIn("artifacts/tzdb.dat", {value["path"] for value in artifacts})
-            self.assertIn("artifacts/rtdb-build-info.json", {value["path"] for value in artifacts})
-            self.assertIn("artifacts/rtdb-config-build-info.json", {value["path"] for value in artifacts})
+        matrix["variants"]["multi"].append("rtdb-server/all-backends")
+        with self.assertRaisesRegex(ValueError, "feature selection is invalid"):
+            selected_features(matrix, "multi", "linux/amd64")
 
     def test_multi_packaging_extracts_its_executable_and_compiled_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            artifacts = extract_artifacts(ExtractionCommands(root), {"Id": "image"}, "rust", root, "multi")
+            artifacts = extract_artifacts(ExtractionCommands(root), {"Id": "image"}, "rust", root)
             self.assertEqual({value["path"] for value in artifacts}, {
                 "artifacts/build.json", "artifacts/rtdb-multi",
                 "artifacts/rtdb-multi-build-info.json", "artifacts/tzdb.dat",
@@ -233,14 +204,13 @@ class ReleaseSelectionTests(unittest.TestCase):
             (root / "tzdb.dat").write_bytes(b"selected database")
             metadata = {"revision": "a" * 40, "version": "0.1.0", "tzdb": {"sha256": release.digest(root / "tzdb.dat"), "bytes": 17}}
             report = {"schema_version": 1, "engine": "rust", "version": "0.1.0", "revision": "a" * 40, "tzdb_version": "2026e", "tzdb_sha256": metadata["tzdb"]["sha256"]}
-            for executable in ["rtdb", "rtdb-config"]:
-                (root / (executable + "-build-info.json")).write_text(json.dumps(report))
+            (root / "rtdb-multi-build-info.json").write_text(json.dumps(report))
             self.assertEqual(release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata), report)
             for field, value in [("revision", "b" * 40), ("tzdb_sha256", "b" * 64), ("tzdb_version", "")]:
-                (root / "rtdb-config-build-info.json").write_text(json.dumps({**report, field: value}))
+                (root / "rtdb-multi-build-info.json").write_text(json.dumps({**report, field: value}))
                 with self.assertRaises(ValueError):
                     release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata)
-            (root / "rtdb-config-build-info.json").write_text(json.dumps(report))
+            (root / "rtdb-multi-build-info.json").write_text(json.dumps(report))
             (root / "tzdb.dat").write_bytes(b"altered database")
             with self.assertRaisesRegex(ValueError, "packaged TZDB bytes"):
                 release.verify_native_build_info({"artifacts/" + path.name: path for path in root.iterdir()}, metadata)
@@ -351,19 +321,18 @@ class ReleaseSelectionTests(unittest.TestCase):
 
 
 
-class DefaultImageConfigurationTests(unittest.TestCase):
-    def test_the_native_image_starts_rtdb_with_the_standalone_config(self):
+class NativeImageTests(unittest.TestCase):
+    def test_multi_build_and_image_follow_the_release_selection(self):
+        matrix = json.loads((HERE / "matrix.json").read_bytes())
+        features = ",".join(selected_features(matrix, "multi", "linux/amd64"))
         dockerfile = (HERE / "Dockerfile").read_text()
-        runtime = dockerfile.split("FROM runtime-environment AS runtime\n", 1)[1]
-        self.assertIn("COPY rust/release/default.yaml /usr/local/lib/xtdb/config.yaml\n", runtime)
-        self.assertEqual(runtime.count("COPY rust/release/default.yaml "), 1)
-        self.assertIn("WORKDIR /usr/local/lib/xtdb\n", runtime)
-        self.assertIn("VOLUME /var/lib/xtdb\n", runtime)
-        self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb"]', runtime)
-        self.assertIn('CMD ["-f", "config.yaml"]', runtime)
-        default = (HERE / "default.yaml").read_text()
-        self.assertIn("/var/lib/xtdb/log", default)
-        self.assertIn("/var/lib/xtdb/buffers", default)
+        self.assertIn(f"ARG RTDB_FEATURES={features}\n", dockerfile)
+        build = dockerfile.split("FROM build-environment AS multi-build\n", 1)[1]
+        self.assertIn('-p rtdb-multi --features "$RTDB_FEATURES"', build)
+        runtime = dockerfile.split("FROM runtime-environment AS multi\n", 1)[1]
+        self.assertEqual(runtime.count("COPY --from="), 1)
+        self.assertIn("COPY --from=multi-build /source/rust/target/release/rtdb-multi /usr/local/bin/rtdb-multi\n", runtime)
+        self.assertIn('ENTRYPOINT ["/usr/local/bin/rtdb-multi-entrypoint"]', runtime)
 
 
 if __name__ == "__main__":

@@ -98,6 +98,7 @@ mod tests {
             "query: {spillLimitByte: 123}",
             "authn: !UserList {user: {principal: !BCrypt fixture}}",
             "remotes: {source: !Kafka {propertiesTypo: {security.protocol: SSL}}}",
+            "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}",
             "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
             "log: !Local {path: /log}",
             "storage: !Local {path: /objects}",

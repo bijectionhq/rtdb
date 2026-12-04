@@ -65,8 +65,7 @@
       "bootstrapServers": true, "propertiesMap": {"*": true}, "propertiesFile": true, "schemaRegistryUrl": true
     },
     "!S3": {"accessKey": true, "secretKey": true},
-    "!AzureBlob": {"connectionString": true, "storageAccountKey": true},
-    "!Postgres": {"hostname": true, "port": true, "database": true, "username": true, "password": true}
+    "!AzureBlob": {"connectionString": true, "storageAccountKey": true}
   }}},
   "search": {"enabled": true, "threads": true, "writeFormat": true},
   "server": {

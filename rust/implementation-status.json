@@ -15,7 +15,7 @@
     "sql_xtql_execution": "in_progress",
     "writes_replication_recovery": "in_progress",
     "compaction_gc_adapters": "in_progress",
-    "client_operational_surfaces": "pgwire_flight_controls_bounded_config_tls_server_metrics_tracing_exporters_ffi_jvm_bindings_export_reset_compactor_inspection_offline_config_qualification_and_package_recipes_source_written; remaining_compatibility_and_release_orchestration_in_progress",
+    "client_operational_surfaces": "pgwire_flight_controls_bounded_config_tls_server_metrics_tracing_exporters_ffi_jvm_bindings_export_reset_compactor_inspection_and_multi_package_recipe_source_written; remaining_compatibility_and_release_orchestration_in_progress",
     "conformance_machinery": "source_inventory_controls_runtime_reconciliation_faults_packaged_clients_history_sql_logic_local_and_real_backend_recovery_performance_release_matrix_and_owned_filesystem_observation_source_written; full_ledger_reconciliation_and_runtime_qualification_pending"
   },
   "source_review_record": "rust/source-review.adoc",

@@ -34,17 +34,11 @@ def immutable_image(value):
 def selected_features(matrix, variant, platform):
     if matrix.get("schema_version") != 1 or platform not in matrix["platforms"]:
         raise ValueError("release selection is absent from the source matrix")
-    if variant == "multi":
-        return ["rtdb-multi/dynamodb", "rtdb-multi/aws"]
-    if variant not in matrix["variants"]:
+    if variant != "multi" or variant not in matrix["variants"]:
         raise ValueError("release selection is absent from the source matrix")
     features = matrix["variants"][variant]
-    if any(not re.fullmatch(r"rtdb-(server|config|ffi)/[a-z0-9-]+", feature) for feature in features):
+    if not features or any(not re.fullmatch(r"rtdb-multi/[a-z0-9-]+", feature) for feature in features):
         raise ValueError("release feature selection is invalid")
-    server = {feature.split("/", 1)[1] for feature in features if feature.startswith("rtdb-server/")}
-    migrator = {feature.split("/", 1)[1] for feature in features if feature.startswith("rtdb-config/")}
-    if server != migrator:
-        raise ValueError("server and configuration migrator feature selections must match")
     return features
 
 
@@ -109,10 +103,6 @@ def retain_tzdb(context, override=None):
     return {"sha256": digest(selected), "bytes": len(data), "selection": "override" if override is not None else "bundled"}
 
 
-def native_executables(variant):
-    return ("rtdb-multi",) if variant == "multi" else ("rtdb", "rtdb-config")
-
-
 def locked_logkeeper_revision(lockfile):
     packages = tomllib.loads(lockfile.read_text())["package"]
     revisions = set()
@@ -156,36 +146,15 @@ def verify_hosted_protocol(image, compiled):
         raise ValueError("packaged multi image capabilities differ from its executable")
 
 
-def verify_native_multi_fields(image, compiled):
-    fields = compiled.get("native_multi_configuration_fields")
-    label = image.get("Config", {}).get("Labels", {}).get("io.rtdb.native-multi-config-fields")
-    if (fields is not None or label is not None) and (
-            not isinstance(fields, dict) or label is None or json.loads(label) != fields):
-        raise ValueError("packaged native Multi image configuration fields differ from its executable")
-
-
-def verify_recovery_reader(image, compiled):
-    protocol = compiled.get("recovery_reader")
-    label = image.get("Config", {}).get("Labels", {}).get("io.rtdb.recovery-reader")
-    if protocol != label or protocol not in (None, "signed-journal-v2"):
-        raise ValueError("packaged recovery reader protocol differs from its executable")
-
-
-def extract_artifacts(commands, image, engine, output, variant=None):
+def extract_artifacts(commands, image, engine, output):
     name = "rtdb-release-" + uuid.uuid4().hex
     destination = output / "artifacts"
     destination.mkdir()
     if engine == "rust":
-        executables = native_executables(variant)
-        paths = {executable: f"/usr/local/bin/{executable}" for executable in executables}
-        paths.update({"build.json": "/usr/share/rtdb/build.json", "tzdb.dat": "/usr/share/rtdb/tzdb.dat"})
-        if variant != "multi":
-            paths.update({"librtdb_ffi.so": "/usr/local/lib/librtdb_ffi.so",
-                          "librtdb_ffi.a": "/usr/local/lib/librtdb_ffi.a",
-                          "rtdb.h": "/usr/local/include/rtdb.h"})
+        paths = {"rtdb-multi": "/usr/local/bin/rtdb-multi",
+                 "build.json": "/usr/share/rtdb/build.json", "tzdb.dat": "/usr/share/rtdb/tzdb.dat"}
         entrypoint = ["--entrypoint", "/bin/sh", image["Id"], "-ec",
-                      "\n".join(["grep -Fq libjemalloc.so.2 /proc/$$/maps",
-                                 *(f"{paths[executable]} --build-info" for executable in executables)])]
+                      "grep -Fq libjemalloc.so.2 /proc/$$/maps\n/usr/local/bin/rtdb-multi --build-info"]
     else:
         paths = {"xtdb.jar": "/usr/local/lib/xtdb/xtdb.jar"}
         entrypoint = ["--entrypoint", "/bin/true", image["Id"]]
@@ -216,10 +185,9 @@ def extract_artifacts(commands, image, engine, output, variant=None):
                 if state.get("Running") is not False or state.get("Status") != "exited" or state.get("ExitCode") != 0:
                     raise ValueError("packaged allocator and build-information checks did not complete successfully")
                 lines = report.read_text().splitlines()
-                if len(lines) != len(executables):
-                    raise ValueError("packaged executables must each emit one build-information record")
-                for executable, line in zip(executables, lines):
-                    write_json(destination / (executable + "-build-info.json"), json.loads(line))
+                if len(lines) != 1:
+                    raise ValueError("rtdb-multi must emit one build-information record")
+                write_json(destination / "rtdb-multi-build-info.json", json.loads(lines[0]))
         except BaseException as error:
             primary = error
         finally:
@@ -289,7 +257,7 @@ def build(args):
         raise ValueError("release packaging requires a clean source checkout")
     if git(REPOSITORY, "status", "--porcelain", "--untracked-files=all"):
         raise ValueError("release driver requires a clean implementation checkout")
-    driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "build-git/git", HERE / "default.yaml", HERE / "install-recovery-reader.sh", HERE / "cluster-default.yaml", HERE / "multi-entrypoint.sh",
+    driver_inputs = capture_driver_inputs(REPOSITORY, [Path(__file__).resolve(), HERE / "matrix.json", HERE / "Dockerfile", HERE / "build-git/git", HERE / "multi-entrypoint.sh",
         HERE.parent / "conformance/run_controls.py", HERE.parent / "conformance/run_clients.py", HERE.parent / "conformance/client_results.py"])
     input_digests = {item["path"]: item["sha256"] for item in driver_inputs["files"]}
     matrix = json.loads((HERE / "matrix.json").read_bytes())
@@ -337,20 +305,12 @@ def build(args):
                             "--build-arg", "DEBIAN_SNAPSHOT=" + args.debian_snapshot,
                             "--build-arg", "RTDB_FEATURES=" + ",".join(features),
                             "--build-arg", "RTDB_REVISION=" + revision, "--build-arg", "RTDB_VERSION=" + version,
-                            "--build-arg", "RTDB_VARIANT=" + args.variant,
                             "--build-arg", "RTDB_LOGKEEPER_REVISION=" + metadata["logkeeper_revision"]]
                 if build_jobs is not None:
                     command += ["--build-arg", "CARGO_BUILD_JOBS=" + build_jobs]
-                if args.variant == "multi":
-                    command += ["--target", "multi"]
-                    fields = json.loads((source_directory / "rust/crates/server/src/config/hosted-fields.json").read_text())
-                    command += ["--label", "io.rtdb.hosted-config-fields=" + json.dumps(fields, separators=(",", ":"))]
-                if "rtdb-server/all-backends" in features:
-                    schema = source_directory / "rust/crates/server/src/config"
-                    fields = json.loads((schema / "hosted-fields.json").read_text())
-                    fields.update(json.loads((schema / "native-multi-fields.json").read_text()))
-                    command += ["--label", "io.rtdb.native-multi-config-fields=" + json.dumps(fields, separators=(",", ":")),
-                                "--label", "io.rtdb.recovery-reader=signed-journal-v2"]
+                fields = json.loads((source_directory / "rust/crates/server/src/config/hosted-fields.json").read_text())
+                command += ["--target", "multi",
+                            "--label", "io.rtdb.hosted-config-fields=" + json.dumps(fields, separators=(",", ":"))]
             else:
                 variant = jvm["docker_variant"]
                 commands.run("reference-shadow-jar", [repository / "gradlew", "-p", repository, "--no-daemon", "--console=plain", "-PfullJdk", jvm["gradle_task"]])
@@ -379,19 +339,14 @@ def build(args):
                 raise ValueError("packaged image revision label differs from build source")
             if args.engine == "rust" and labels.get("io.rtdb.logkeeper-revision") != metadata["logkeeper_revision"]:
                 raise ValueError("packaged image Logkeeper revision differs from release Cargo.lock")
-            artifacts = extract_artifacts(commands, image, args.engine, output, args.variant)
+            artifacts = extract_artifacts(commands, image, args.engine, output)
             compiled = None
             if args.engine == "rust":
                 compiled = verify_native_build_info(
                     {item["path"]: output / item["path"] for item in artifacts},
                     metadata,
-                    native_executables(args.variant),
                 )
-                if args.variant == "multi":
-                    verify_hosted_protocol(image, compiled)
-                else:
-                    verify_native_multi_fields(image, compiled)
-                    verify_recovery_reader(image, compiled)
+                verify_hosted_protocol(image, compiled)
             archive = output / f"rtdb-{args.engine}-{args.variant}-{expected_arch}.docker.tar"
             commands.run("save-server-image", ["docker", "image", "save", "--output", str(archive), image["Id"]])
             if git(repository, "rev-parse", "HEAD") != revision or git(repository, "status", "--porcelain", "--untracked-files=all"):

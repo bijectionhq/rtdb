@@ -43,12 +43,8 @@ Workers execute only their native architecture; unmatched or unavailable lanes r
 |`history` |`native` |Selected production conformance executable.
 |`sql-logic` |`native` |Selected production conformance executable; original test/directory selection comes from the lane.
 |`recovery` |`native`, `history` |Selected production executable and the selected history dependency's `run` directory.
-|`embedded` |`native_library` |The selected native package dependency's `artifacts/librtdb_ffi.so`.
-|`clients` |`native_package`, `jvm_package` |Artifacts or predecessor references to the two selected package dependencies' `run/package.json` files.
-|`performance` |`performance_plan` |Artifact conforming to link:../conformance/performance-inputs.adoc[Performance plan version 1]; its packages must be byte-identical to the selected dependencies, its architecture must equal the lane, and its `package_capabilities` must equal the lane's capabilities.
 |`inventory` |`source_inventory`, `ledger`, `native_inventory`, `aliases`, `invocations`; optional `external` |Artifacts described under Runtime inventory inputs; `native_inventory` must be the selected native-tests dependency's `run/native-inventory.json`.
 |`assertion-comparison` |`native`, `inventory`, `ledger`, `reference_receipts`, `native_receipts` |The selected production executable, the selected inventory lane's `inventory.json` and `ledger.json`, and both engines' retained case receipts.
-|`packaged-recovery` |`recovery_plan` |Version 1 link:../conformance/packaged-recovery-inputs.adoc[packaged recovery plan], bound to its selected JVM/native package producers and native production helper.
 |===
 
 Each executable/package/library input is checked against the actual selected producer bytes before invocation.
@@ -60,8 +56,6 @@ The offline verifier checks the original recorded command paths and both JVM tra
 The recomputed reports and their record comparison digests must match the retained results.
 The SQL-logic runner verifies JVM runtime artifact bytes during execution, and the lane binds the retained runtime manifest to that execution record.
 The link:../conformance/external-inventory.adoc[external inventory validator] also reparses retained original source bytes to check how the record streams were derived.
-
-`package_capabilities` identifies the available package pair; actual remote-backend coverage additionally requires its original integration and recovery lanes.
 
 === Native build selection
 
@@ -112,6 +106,7 @@ No result authorizes production mutation.
 
 == Cutover plan
 
+This version 1 contract applies to retained rehearsal evidence from classic releases.
 `cutover_evidence.py PLAN.json NEW_REPORT.json` reads evidence only.
 Exit `0` means rehearsal prerequisites are satisfied; `2` means some are absent/failed/expired; invalid input raises an error without a successful report.
 
@@ -124,7 +119,7 @@ Exit `0` means rehearsal prerequisites are satisfied; `2` means some are absent/
 |`publishers` |nonempty Publisher array |Exact publisher inventory.
 |`partitions` |nonempty Boundary array |Final JVM handoff boundaries, one per configured database partition.
 |`artifacts` |object |Exactly `deployed_jvm`, `native`, `fallback_jvm`, `migrator`; each value is an Artifact plus a nonempty `revision` string.
-|`configuration_report` |Artifact |`rtdb-config` report with valid `configuration_sha256`, compatible status, empty gaps, actual database partition/source descriptions and server/migrator provenance digests matching `artifacts`.
+|`configuration_report` |Artifact |Archived configuration qualification report with valid `configuration_sha256`, compatible status, empty gaps, actual database partition/source descriptions and server/migrator provenance digests matching `artifacts`.
 |`runtime_publisher_inventory` |Artifact, optional |Required for satisfied prerequisites; object with `deployment`, `control_plane_owner`, `complete: true`, valid `configuration_sha256` equal to the report, exact `publishers` array and complete `database_names` array.
 |`write_pause_budget_seconds`, `recovery_target_seconds` |positive finite numbers |At least 0.001.
 |`rollback_deadline_unix_seconds`, `assessment_time_unix_seconds` |positive integers |Assessment is explicit; a deadline at or before it is expired.

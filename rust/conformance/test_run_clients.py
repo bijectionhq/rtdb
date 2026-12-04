@@ -13,7 +13,7 @@ class PackagedClientTests(unittest.TestCase):
         image = {"Id": "sha256:" + "1" * 64, "Config": {"Labels": {"org.opencontainers.image.revision": "2" * 40,
                  "org.opencontainers.image.source": "https://github.com/bijectionhq/rtdb", "io.rtdb.source-dirty": "false", "io.rtdb.test-hooks": "false"}}}
         manifest = {"schema_version": 1, "artifact_kind": "server_image", "revision": "2" * 40,
-                    "source_dirty": False, "image_id": image["Id"], "engine": "rust", "test_hooks": False,
+                    "source_dirty": False, "image_id": image["Id"], "engine": "rust", "variant": "multi", "test_hooks": False,
                     "build_command": ["docker", "build"], "source_manifest_sha256": "3" * 64}
         return image, manifest
 
@@ -28,9 +28,8 @@ class PackagedClientTests(unittest.TestCase):
                   "tzdb_version": "2026e", "tzdb_sha256": manifest["tzdb"]["sha256"]}
         (root / "artifacts/build.json").write_text(json.dumps(manifest))
         (root / "artifacts/tzdb.dat").write_bytes(timezone)
-        for name in ["rtdb", "rtdb-config"]:
-            (root / "artifacts" / name).write_bytes(name.encode())
-            (root / "artifacts" / (name + "-build-info.json")).write_text(json.dumps(report))
+        (root / "artifacts/rtdb-multi").write_bytes(b"rtdb-multi")
+        (root / "artifacts/rtdb-multi-build-info.json").write_text(json.dumps(report))
         manifest["compiled_build_info"] = report
         manifest["artifacts"] = [{"path": str(path.relative_to(root)), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size}
                                  for path in sorted((root / "artifacts").iterdir())]
@@ -66,7 +65,7 @@ class PackagedClientTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_package_files(root / "package.json", manifest)
 
-    def test_native_package_requires_both_executable_reports_and_selected_timezone_bytes(self):
+    def test_native_package_requires_the_multi_executable_report_and_selected_timezone_bytes(self):
         _, manifest = self.package()
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -78,7 +77,7 @@ class PackagedClientTests(unittest.TestCase):
                     validate_package_files(root / "package.json", missing)
             changed = copy.deepcopy(manifest)
             changed["compiled_build_info"]["tzdb_version"] = "wrong"
-            with self.assertRaisesRegex(ValueError, "compiled executable reports"):
+            with self.assertRaisesRegex(ValueError, "compiled executable report"):
                 validate_package_files(root / "package.json", changed)
             changed = copy.deepcopy(manifest)
             changed["tzdb"]["sha256"] = "f" * 64
@@ -90,9 +89,9 @@ class PackagedClientTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             self.package_files(root, manifest)
-            report = root / "artifacts/rtdb-config-build-info.json"
+            report = root / "artifacts/rtdb-multi-build-info.json"
             report.write_text(json.dumps({**manifest["compiled_build_info"], "revision": "a" * 40}))
-            record = next(item for item in manifest["artifacts"] if item["path"] == "artifacts/rtdb-config-build-info.json")
+            record = next(item for item in manifest["artifacts"] if item["path"] == "artifacts/rtdb-multi-build-info.json")
             record.update(sha256=hashlib.sha256(report.read_bytes()).hexdigest(), bytes=report.stat().st_size)
             with self.assertRaisesRegex(ValueError, "compiled metadata differs"):
                 validate_package_files(root / "package.json", manifest)

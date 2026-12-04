@@ -69,7 +69,6 @@ MAP = {
     'rtdb-flight-sql': ('serve', 2, 'Flight SQL server'),
     'rtdb-server': ('process', 0, 'node process: config, CLI, standalone'),
     'rtdb-multi': ('process', 1, 'Multi processes: agent, control, worker, lifecycle API'),
-    'rtdb-config': ('process', 1, 'config inventory tool'),
     'rtdb-ffi': ('process', 1, 'C ABI'),
     'rtdb-filesystem-observer': ('process', 1, 'filesystem source binary'),
     'rtdb-identity-issuer': ('process', 1, 'certificate issuance lambda'),

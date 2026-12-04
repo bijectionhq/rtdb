@@ -465,6 +465,20 @@ fn startup_rejects_remote_alias_collisions_and_unknown_fields() {
 }
 
 #[test]
+fn startup_rejects_postgres_remote_configuration() {
+    let yaml = "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}";
+    let error = decode(yaml).unwrap_err();
+    assert_eq!(error.message.as_deref(), Some("Unknown remote configuration tag '!Postgres'"));
+
+    for tag in ["postgres", "xtdb.postgres/remote"] {
+        let edn = format!("{{:remotes {{:source [:{tag} {{:host \"source\" :database \"source\" :username \"user\" :password \"fixture\"}}]}}}}");
+        let error = NodeConfiguration::from_edn_with_environment(&edn, &|_| None).unwrap_err();
+        let message = format!("Unknown native EDN backend type :{tag}");
+        assert_eq!(error.message.as_deref(), Some(message.as_str()));
+    }
+}
+
+#[test]
 fn ingest_configuration_owns_a_fixed_database_set() {
     let config = NodeConfiguration::from_yaml_with_environment("databases:\n  ingest: {log: !InMemory {}, storage: !InMemory {}}\nhealthz: {port: 0}", &|_| None, true).unwrap();
     assert!(config.fixed_databases.unwrap().contains_key("ingest"));
