@@ -43,11 +43,20 @@ pub struct KeptFork {
 
 /// What a change feed reports of a restore it reads across: the batch at `position` at system time `cap` it went back
 /// to, and the position `at` of its record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreMark {
     pub position: u64,
     pub cap: Timestamp,
     pub at: u64,
+}
+
+/// The restores a change-feed cursor below the floor missed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RestoreCoverage {
+    /// No restore's record lies at or below the floor.
+    None,
+    /// The newest restore whose record lies at or below the floor.
+    Last(RestoreMark),
 }
 
 /// What a change feed resuming after a cursor reads next: a restore's marker, or a page through a position.
@@ -113,6 +122,7 @@ impl FoldMeta {
             pins,
             mut fork_caps,
             mut restores,
+            mut evicted_restore,
             mut kept_names,
             erase_by,
             erasures_closed_through,
@@ -133,8 +143,12 @@ impl FoldMeta {
             .filter_map(|(group, record)| Some((*group, Arc::new(record.restored_at(position, cap)?))))
             .collect::<Map<_, _>>();
         restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child) });
-        if restores.len() > MAX_RESTORES && let Some(evicted) = restores.remove(0).kept {
-            kept_names.remove(&evicted);
+        if restores.len() > MAX_RESTORES {
+            let evicted = restores.remove(0);
+            evicted_restore = Some(evicted.mark());
+            if let Some(kept) = evicted.kept {
+                kept_names.remove(&kept);
+            }
         }
         if let Some(KeptFork { child, name }) = kept {
             kept_names.insert(child, name);
@@ -165,6 +179,7 @@ impl FoldMeta {
             pins,
             fork_caps,
             restores,
+            evicted_restore,
             kept_names,
             erase_by,
             erasures_closed_through,
@@ -179,6 +194,14 @@ impl FoldMeta {
 
     /// The restores this fold keeps, oldest first.
     pub fn restores(&self) -> &[Restore] { &self.restores }
+
+    /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
+    /// `floor`, of those this fold keeps and the newest it dropped, or [`RestoreCoverage::None`] where it never folded one.
+    pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage {
+        self.restores.iter().rev().map(Restore::mark).chain(self.evicted_restore)
+            .find(|mark| mark.at <= floor)
+            .map_or(RestoreCoverage::None, RestoreCoverage::Last)
+    }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
@@ -317,6 +340,28 @@ mod tests {
         assert_eq!(restored.restores(), &[restore::<[u8; 16]>(300)]);
         assert_eq!(restored.lineage(), rtdb_types::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
         assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");
+        Ok(())
+    }
+
+    #[test]
+    fn a_cursor_below_the_floor_learns_the_newest_restore_at_or_below_it_even_once_the_fold_dropped_it() -> Result<()> {
+        let mut meta = FoldMeta::new([1; 16]);
+        assert_eq!(meta.restore_coverage(u64::MAX), RestoreCoverage::None, "a fold that never restored confirms none");
+        let mark = |i: u64| RestoreMark { position: 10 * i + 3, cap: Timestamp(1_000 * i as i64 + 300), at: 10 * i + 10 };
+        for i in 0..=MAX_RESTORES as u64 {
+            let RestoreMark { position, cap, at } = mark(i);
+            meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
+                .restored(Restore { position, cap, at, through: at - 1, root: [9; 32], kept: None })?;
+        }
+        assert_eq!(meta.restores().len(), MAX_RESTORES);
+        assert_eq!(meta.restore_coverage(9), RestoreCoverage::None, "no restore's record lies at or below the floor");
+        assert_eq!(meta.restore_coverage(10), RestoreCoverage::Last(mark(0)), "the dropped restore still answers");
+        assert_eq!(meta.restore_coverage(25), RestoreCoverage::Last(mark(1)));
+        assert_eq!(meta.restore_coverage(u64::MAX), RestoreCoverage::Last(mark(MAX_RESTORES as u64)));
+        let mut encoded = Vec::new();
+        ciborium::into_writer(&meta, &mut encoded).unwrap();
+        let decoded: FoldMeta = ciborium::from_reader(encoded.as_slice()).unwrap();
+        assert_eq!(decoded.restore_coverage(10), RestoreCoverage::Last(mark(0)), "a root carries the dropped restore");
         Ok(())
     }
 

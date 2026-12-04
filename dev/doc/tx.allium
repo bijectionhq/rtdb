@@ -2196,6 +2196,8 @@ surface ConnectionLifecycle {
 -- Every cursor that crosses a restore's record receives its marker, carrying the cap, the record's position and the cap's system time, before any page past the record.
 -- A cursor at the cap continues past the record with no rebuild.
 -- A cursor between the cap and the record rebuilds from the cap, and a resume request there receives the marker or feed-restored, never a page.
+-- A changes cursor below the retained history refuses CursorExpired with the floor and the newest restore whose record lies at or below the floor, or a confirmation that the database never folded one.
+-- The fold keeps the newest restore it drops past its bound of restores, so that answer outlives the history window and moves with the fold.
 -- The restore reply carries no rows.
 -- An adapter byte table is an ordinary table: each row's entity id is its key bytes, stored under the keyed iid, with the value in a Binary cell v or a counter in an I64 cell n.
 -- Definitions, fork and restore caps, the erase ledger and erasure reach byte tables as they reach any other table.

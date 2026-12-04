@@ -11,7 +11,7 @@ pub use selected::{FeedPage, poll_changes, select_changes};
 fn change_refusal(error: changes::Refusal, floor: u64) -> refusal::Reason {
     match error {
         changes::Refusal::CursorExpired => {
-            refusal::Reason::CursorExpired(refusal::CursorExpired { floor })
+            refusal::Reason::CursorExpired(refusal::CursorExpired { floor, restores: None })
         }
         changes::Refusal::Regressed => refusal::Reason::Unindexed(Empty {}),
         changes::Refusal::IncompleteHistory => refusal::Reason::IncompleteHistory(Empty {}),

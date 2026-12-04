@@ -697,7 +697,19 @@ message SealTerminalReply {
 
 message Refusal {
   message RetryUnverifiable { uint64 position = 1; }
-  message CursorExpired { uint64 floor = 1; }
+  // A changes cursor below the retained history, whose oldest position is
+  // floor. restores names the newest in-place restore whose record lies at or
+  // below floor, kept past the history window, or confirms that the database
+  // never folded one. Absent, the refusal carries no evidence either way.
+  // last_restore's cap_time_micros is absent once the batch at cap is no
+  // longer readable.
+  message CursorExpired {
+    uint64 floor = 1;
+    oneof restores {
+      Empty no_restore = 2;
+      ChangesRestored last_restore = 3;
+    }
+  }
   message LogRegressed { Cut head = 1; }
   message BackupErased { uint64 erase_at = 1; }
   message Fenced { optional uint64 epoch = 1; }

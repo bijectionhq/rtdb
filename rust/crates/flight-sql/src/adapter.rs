@@ -498,11 +498,12 @@ impl AdapterChangesRoute for NodeChanges {
         let changes = call.database
             .adapter_changes(read, &call.cancellation)
             .await
-            .map_err(|error| changes_refusal(&error))?;
+            .map_err(|error| refusal_of(&error))?;
         let (seen, through, touches, times) = match changes {
             AdapterChanges::Restored { cap, at, cap_time } => {
                 return Ok(Poll::Ready(ChangeResponse::Restored { cap, at, cap_time_micros: cap_time.map(|time| time.0) }));
             }
+            AdapterChanges::Expired { floor, last_restore } => return Err(cursor_expired(floor, last_restore)),
             AdapterChanges::Touches { seen, through, touches, times } => (seen, through, touches, times),
         };
         if request.through.is_some_and(|requested| requested > seen) {
@@ -557,12 +558,18 @@ impl AdapterChangesRoute for NodeChanges {
     }
 }
 
-fn changes_refusal(error: &Anomaly) -> Reason {
-    if error.code == rtdb_node::serving::ADAPTER_CURSOR_EXPIRED {
-        let floor = error.context.get("floor").and_then(|floor| floor.as_u64()).unwrap_or(0);
-        return Reason::CursorExpired(proto::refusal::CursorExpired { floor });
-    }
-    refusal_of(error)
+/// The refusal of a cursor below the floor, with the newest restore it missed, or the confirmation that it missed none.
+fn cursor_expired(floor: u64, last_restore: Option<rtdb_node::serving::ExpiredRestore>) -> Reason {
+    use proto::refusal::cursor_expired::Restores;
+    let restores = match last_restore {
+        Some(restore) => Restores::LastRestore(proto::ChangesRestored {
+            cap: Some(restore.cap),
+            at: Some(restore.at),
+            cap_time_micros: restore.cap_time.map(|time| time.0),
+        }),
+        None => Restores::NoRestore(proto::Empty {}),
+    };
+    Reason::CursorExpired(proto::refusal::CursorExpired { floor, restores: Some(restores) })
 }
 
 struct AdmittedChanges {
@@ -1089,6 +1096,20 @@ mod tests {
 
     fn range(after: Option<&'static [u8]>, reverse: bool, limit: u32) -> proto::ReadRange {
         proto::ReadRange { range: None, after: after.map(bytes::Bytes::from_static), reverse, limit }
+    }
+
+    #[test]
+    fn an_expired_cursor_names_the_last_restore_below_the_floor_or_confirms_there_was_none() {
+        use proto::refusal::cursor_expired::Restores;
+
+        let restore = rtdb_node::serving::ExpiredRestore { cap: 3, at: 10, cap_time: Some(rtdb_types::Timestamp(300)) };
+        let Reason::CursorExpired(missed) = cursor_expired(12, Some(restore)) else { panic!("a cursor below the floor expires") };
+        assert_eq!(missed.floor, 12);
+        assert_eq!(missed.restores, Some(Restores::LastRestore(proto::ChangesRestored {
+            cap: Some(3), at: Some(10), cap_time_micros: Some(300),
+        })));
+        let Reason::CursorExpired(none) = cursor_expired(12, None) else { panic!("a cursor below the floor expires") };
+        assert_eq!(none.restores, Some(Restores::NoRestore(proto::Empty {})), "a confirmed absence is not a missing answer");
     }
 
     #[test]

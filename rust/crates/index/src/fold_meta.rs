@@ -37,7 +37,7 @@ pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
-pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreMark, RestoreRecord};
+pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreMark, RestoreRecord};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
 pub use custody_placement::{
@@ -547,6 +547,10 @@ pub struct FoldMeta {
     /// The newest in-place restores of this database id, oldest first, at most [`MAX_RESTORES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     restores: Vec<Restore>,
+    /// The newest restore dropped from `restores` past [`MAX_RESTORES`], so that a cursor below the feed's floor learns
+    /// of the last restore its gap held.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evicted_restore: Option<RestoreMark>,
     /// The name each kept restore's fork is bound to, by the fork.
     #[serde(skip)]
     kept_names: Map<[u8; 16], String>,
@@ -580,7 +584,7 @@ impl FoldMeta {
             lineage: LineageId(database_id), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
             latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
-            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, source: None, source_cursor: None, changed_catalog: None,
+            attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, source: None, source_cursor: None, changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
     }

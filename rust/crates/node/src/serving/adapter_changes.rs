@@ -8,12 +8,13 @@
 //! of a wider requested range with the keys it still holds put again beside it. A label-scoped reader admits only the
 //! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
 //! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
-//! restore's position, as `FoldMeta::feed_bound` decides.
+//! restore's position, as `FoldMeta::feed_bound` decides. A cursor below the retained history reads the floor and the
+//! newest restore whose record lies at or below it, as `FoldMeta::restore_coverage` decides.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{fold_meta::FeedRestore, head::HeadState, store::StoreReads};
+use rtdb_index::{fold_meta::{FeedRestore, RestoreCoverage}, head::HeadState, store::StoreReads};
 use rtdb_query::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_tx::transact::{ADAPTER_COUNTER_CELL, ADAPTER_VALUE_CELL};
@@ -23,9 +24,6 @@ use super::adapter_read::ADAPTER_READ_BYTES;
 
 /// The most positions one page inspects: a cursor further behind pages forward from it.
 pub const ADAPTER_CHANGE_WINDOW: u64 = 1 << 16;
-
-/// The code a cursor below the retained history refuses with; `floor` names the oldest retained position.
-pub const ADAPTER_CURSOR_EXPIRED: &str = "rtdb.adapter/cursor-expired";
 
 /// What a key's touch did at its position.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,10 +59,22 @@ pub struct AdapterChangesRequest {
     pub scope: Option<LabelScope>,
 }
 
+/// A restore a cursor below the floor missed: back to the batch at `cap`, recorded at `at`. `cap_time` is the batch
+/// time at `cap`, absent for the empty prefix or once that batch is no longer readable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpiredRestore {
+    pub cap: u64,
+    pub at: u64,
+    pub cap_time: Option<Timestamp>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
     Restored { cap: u64, at: u64, cap_time: Option<Timestamp> },
+    /// The cursor precedes the retained history, whose oldest position is `floor`. `last_restore` is the newest restore
+    /// whose record lies at or below the floor, or none where the database never folded one.
+    Expired { floor: u64, last_restore: Option<ExpiredRestore> },
     /// The touches in `(after, through]`, ascending by position, with the batch time of every position a page can
     /// end at. `seen` is the applied head.
     Touches { seen: u64, through: u64, touches: Vec<AdapterTouch>, times: BTreeMap<u64, Timestamp> },
@@ -90,10 +100,21 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
     let floor_time = head.catalog.fold().read_floor();
-    let after_time = time(after).await.map_err(|_| cursor_expired(0))?;
-    if after > 0 && after_time < floor_time {
-        return Err(cursor_expired(super::reads::batch_at(head, storage, floor_time).await?.saturating_add(1)));
-    }
+    let after_time = match time(after).await {
+        Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
+        _ => {
+            let floor = super::reads::batch_at(head, storage, floor_time).await?.saturating_add(1);
+            let last_restore = match meta.restore_coverage(floor) {
+                RestoreCoverage::None => None,
+                RestoreCoverage::Last(mark) => Some(ExpiredRestore {
+                    cap: mark.position,
+                    at: mark.at,
+                    cap_time: if mark.position == 0 { None } else { time(mark.position).await.ok() },
+                }),
+            };
+            return Ok(AdapterChanges::Expired { floor, last_restore });
+        }
+    };
     if after > seen {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The cursor is past the applied head"));
     }
@@ -242,9 +263,4 @@ async fn position_at(
     let position = super::reads::batch_written_at(head, storage, time).await?;
     positions.insert(time, position);
     Ok(position)
-}
-
-fn cursor_expired(floor: u64) -> Anomaly {
-    Anomaly::new(AnomalyCategory::NotFound, ADAPTER_CURSOR_EXPIRED, "The cursor precedes the retained history")
-        .with_context("floor", floor.into())
 }

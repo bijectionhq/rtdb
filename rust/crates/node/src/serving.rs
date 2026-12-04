@@ -31,7 +31,7 @@ pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterRange, AdapterR
 #[cfg(feature = "multi")]
 pub(crate) mod adapter_changes;
 #[cfg(feature = "multi")]
-pub use adapter_changes::{ADAPTER_CURSOR_EXPIRED, AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch};
+pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore};
 pub(crate) mod batches;
 pub(crate) mod custody;
 pub mod custody_release;
