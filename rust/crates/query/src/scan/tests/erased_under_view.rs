@@ -7,13 +7,12 @@ use std::{
 
 use rtdb_fold::PartitionState;
 use rtdb_fold::live::TransactionBuffer;
-use rtdb_plan::{Relation, RelationNode, SetOperator, TemporalFilter};
-use rtdb_sql::PrepareOptions;
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, SetOperator, TemporalFilter};
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use rtdb_types::{
-    EntityId, Iid, Interval, Result, StructFields, TableRef, Timestamp,
+    EntityId, Iid, Interval, LogicalType, Result, StructFields, TableRef, Timestamp,
     TransactionKey, TxId, Value,
     kernel::{Cut, DatabaseId, Pos},
 };
@@ -157,13 +156,25 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
         .await?;
     assert!(unrelated.next_batch().await?.is_some());
 
-    let prepared = rtdb_sql::prepare_in(
-        "SELECT v FROM docs WHERE _id = ?",
-        &after.catalog,
-        &PrepareOptions::default(),
-        &after.memory,
-    )?;
-    let mut unsigned = PreparedQuery::from_prepared(prepared, &after.memory)?
+    let filtered = |column, rhs| -> Result<PreparedQuery> {
+        let mut scan = scan.clone();
+        scan.valid_time = TemporalFilter::Default;
+        scan.system_time = TemporalFilter::Default;
+        let output = scan.columns[0].clone();
+        let field = if column == "_id" {
+            let id = Field { id: ColumnId(1), name: "_id".into(), data_type: scan.table.scan_column_type("_id"), ..output.clone() };
+            scan.columns.push(id.clone());
+            id
+        } else {
+            output.clone()
+        };
+        let input = Arc::new(Relation::scan(scan)?);
+        let matches = Arc::new(input.filter(Expr::binary(BinaryOp::Eq, field.expression(), rhs))?);
+        let projection = matches.project(vec![NamedExpr { field: output.clone(), expr: output.expression() }])?;
+        PreparedQuery::new_in(Arc::new(projection), &after.memory)
+    };
+    let parameter = || Expr::Parameter { index: 0, data_type: LogicalType::Null };
+    let mut unsigned = filtered("_id", parameter())?
         .execute(Arc::clone(&after), vec![Value::U8(1)])
         .await?;
     let row = unsigned.next_batch().await?.unwrap();
@@ -183,15 +194,12 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     );
     let table_scan = PreparedQuery::new(Arc::new(Relation::scan(scan.clone())?))?;
     assert_eq!(first_column(table_scan.execute(Arc::clone(&after), Vec::new()).await?).await?, vec![Value::I64(1)]);
-    for (sql, parameters) in [
-        ("SELECT v FROM docs WHERE v = 2", vec![]),
-        ("SELECT v FROM docs WHERE _id = ?", vec![Value::I64(2)]),
+    for (column, rhs, parameters) in [
+        ("v", Expr::Literal(Value::I64(2)), vec![]),
+        ("_id", parameter(), vec![Value::I64(2)]),
     ] {
-        let prepared = rtdb_sql::prepare_in(sql, &after.catalog, &PrepareOptions::default(), &after.memory)?;
-        let matched = PreparedQuery::from_prepared(prepared, &after.memory)?
-            .execute(Arc::clone(&after), parameters)
-            .await?;
-        assert!(first_column(matched).await?.is_empty(), "{sql} matches the erased value");
+        let matched = filtered(column, rhs)?.execute(Arc::clone(&after), parameters).await?;
+        assert!(first_column(matched).await?.is_empty(), "{column} matches the erased value");
     }
     assert!(before.next_batch().await?.is_some());
     assert!(before.next_batch().await?.is_none());

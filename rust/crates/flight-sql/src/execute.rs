@@ -90,7 +90,7 @@ impl Service {
             return Ok(Shape { schema: control_schema(control.statement()).map_err(status)?.as_ref().map(|schema| wire::plan_schema(schema, self.memory())).transpose()?, parameters: 0, plan: None });
         }
         let context = native.prepare_context(&token).await.map_err(status)?;
-        let prepared = PreparedSql::prepare(source, &context, options, ResultSignaturePolicy::Dynamic)
+        let prepared = PreparedSql::prepare_with_cache(source, &context, options, ResultSignaturePolicy::Dynamic, native.shared_plans())
             .map_err(status)?;
         let schema = if prepared.is_dml() { None } else {
             Some(self.parameterized_schema(&prepared, &context, prepared.parameter_types())?)
@@ -140,7 +140,7 @@ impl Service {
             return execute_control_update(native, control.statement(), arguments.as_ref(), &token, self.memory()).await;
         }
         let context = native.prepare_context(&token).await.map_err(status)?;
-        let prepared = PreparedSql::prepare(source, &context, options, ResultSignaturePolicy::Dynamic)
+        let prepared = PreparedSql::prepare_with_cache(source, &context, options, ResultSignaturePolicy::Dynamic, native.shared_plans())
             .map_err(status)?;
         execute_prepared_update(native, &prepared, arguments, false).await
     }
@@ -171,7 +171,7 @@ impl Service {
                 let context = native.prepare_context(&token).await.map_err(status)?;
                 match previous.filter(|plan| plan.search_path() == options.search_path.as_slice()) {
                     Some(plan) => plan.clone(),
-                    None => PreparedSql::prepare(source, &context, options.clone(), ResultSignaturePolicy::Dynamic).map_err(status)?,
+                    None => PreparedSql::prepare_with_cache(source, &context, options.clone(), ResultSignaturePolicy::Dynamic, native.shared_plans()).map_err(status)?,
                 }
             };
             if prepared.is_dml() {
@@ -250,9 +250,10 @@ impl Service {
                 };
                 let databases = self.0.node.catalog().database_names();
                 let context = Box::pin(native.query_context_at(&run.basis.query_basis(databases), &token)).await.map_err(status)?;
+                let plans = native.shared_plans().cloned();
                 drop(native);
                 if let Some(source) = source {
-                    let prepared = PreparedSql::prepare(source, &context, options, ResultSignaturePolicy::Dynamic).map_err(status)?;
+                    let prepared = PreparedSql::prepare_with_cache(source, &context, options, ResultSignaturePolicy::Dynamic, plans.as_ref()).map_err(status)?;
                     if prepared.is_dml() { return Err(invalid_ticket()); }
                     let params = run.params.as_ref()
                         .map(|bytes| wire::BoundParameters::new(wire::parameter_batch(bytes, self.memory())?, self.memory())).transpose()?;

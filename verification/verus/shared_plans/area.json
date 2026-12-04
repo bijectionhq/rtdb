@@ -10,10 +10,10 @@
     "laws"
   ],
   "required_functions": {
-    "proof::production::find": "rust/crates/query/src/shared_plan_entries.rs",
-    "proof::production::touch": "rust/crates/query/src/shared_plan_entries.rs",
-    "proof::production::evict_oldest": "rust/crates/query/src/shared_plan_entries.rs",
-    "proof::production::admit": "rust/crates/query/src/shared_plan_entries.rs",
+    "proof::production::find": "rust/crates/session/src/shared_plan_entries.rs",
+    "proof::production::touch": "rust/crates/session/src/shared_plan_entries.rs",
+    "proof::production::evict_oldest": "rust/crates/session/src/shared_plan_entries.rs",
+    "proof::production::admit": "rust/crates/session/src/shared_plan_entries.rs",
     "proof::replay::replays_every": "rust/crates/plan/src/lookup_replay.rs",
     "proof::laws::a_hit_is_the_entry_of_an_equal_key": "verification/verus/shared_plans/laws.rs",
     "proof::laws::a_replayed_plan_saw_every_recorded_answer": "verification/verus/shared_plans/laws.rs",
@@ -26,19 +26,19 @@
       "defect": "A lookup returns the first entry whose key differs.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "find": "        if entries[index].0 == *key { return Some(index); }",
           "replace": "        if entries[index].0 != *key { return Some(index); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "function": "find",
           "category": "invariant not satisfied at end of loop body"
         },
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "function": "find",
           "category": "postcondition not satisfied"
         }
@@ -65,14 +65,14 @@
       "defect": "Admission keeps the stale entry of an equal key.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "find": "    if let Some(index) = find(entries, &key) { entries.remove(index); }",
           "replace": "    let _ = find(entries, &key);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -82,14 +82,14 @@
       "defect": "Admission keeps every entry when the cache is full.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "find": "    if entries.len() == capacity { entries.remove(0); }\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -99,14 +99,14 @@
       "defect": "Using a plan drops it from the cache.",
       "mutate": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "find": "    entries.push(entry);",
           "replace": "    let _ = entry;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/query/src/shared_plan_entries.rs",
+          "file": "rust/crates/session/src/shared_plan_entries.rs",
           "function": "touch",
           "category": "postcondition not satisfied"
         }

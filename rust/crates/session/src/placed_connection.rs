@@ -21,6 +21,8 @@ use crate::{
 /// The placement, clocks, and query and transaction ports used by a placed connection.
 #[async_trait]
 pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
+    fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { None }
+
     type Attachment: PlacedWriteHost;
 
     fn catalog(&self) -> &Arc<LocalCatalog<Self::Attachment>>;
@@ -285,6 +287,7 @@ impl<H: PlacedSessionHost> NativeSessionBackend for NativeSessionService<H> {
         action(H::receipt_authority(&database))
     }
 
+    fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { self.node.shared_plans() }
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.node.tracer() }
     fn has_decision_clock(&self) -> bool { self.node.has_decision_clock() }
 

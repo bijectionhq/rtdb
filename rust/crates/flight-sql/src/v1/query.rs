@@ -25,7 +25,7 @@ use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_query::ranked_ivf;
 use rtdb_session::{CustodyScan, QueryView, ScopedLabels, ServingScope};
-use rtdb_session::{PreparedSql, ResultSignaturePolicy, auth::SessionIdentity, cut::{QuerySource, Reads}};
+use rtdb_session::{PreparedSql, ResultSignaturePolicy, SharedPlans, auth::SessionIdentity, cut::{QuerySource, Reads}};
 use rtdb_session::restart::{READ_RESTARTS, after_delivery, restarts_code, restarts_exhausted};
 use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_keys::storage::cache::BufferPool;
@@ -79,6 +79,7 @@ impl PlanCache {
         sql: &str,
         context: &Arc<QueryContext>,
         types: &[LogicalType],
+        plans: Option<&Arc<SharedPlans>>,
     ) -> Result<PreparedSql, Status> {
         {
             let mut cached = self.0.lock().expect("plan cache lock");
@@ -91,7 +92,7 @@ impl PlanCache {
                 return Ok(plan);
             }
         }
-        let prepared = prepare_read(sql, context, types)?;
+        let prepared = prepare_read(sql, context, types, plans)?;
         let mut cached = self.0.lock().expect("plan cache lock");
         if cached.len() == 32 {
             cached.pop_front();
@@ -101,12 +102,12 @@ impl PlanCache {
     }
 }
 
-fn prepare_read(sql: &str, context: &Arc<QueryContext>, types: &[LogicalType]) -> Result<PreparedSql, Status> {
+fn prepare_read(sql: &str, context: &Arc<QueryContext>, types: &[LogicalType], plans: Option<&Arc<SharedPlans>>) -> Result<PreparedSql, Status> {
     let options = rtdb_sql::PrepareOptions {
         parameter_types: types.iter().cloned().enumerate().collect(),
         ..Default::default()
     };
-    let prepared = PreparedSql::prepare(sql, context, options, ResultSignaturePolicy::Dynamic)
+    let prepared = PreparedSql::prepare_with_cache(sql, context, options, ResultSignaturePolicy::Dynamic, plans)
         .map_err(error::anomaly)?;
     if prepared.is_dml() || prepared.selects_read_settings() {
         return Err(error::incorrect(
@@ -494,7 +495,7 @@ impl Service {
         }).transpose()?;
         let types = parameters.as_ref().map_or(&[][..], |params| params.types.as_slice());
         let scope = uuid::Uuid::from_bytes(replica.driver.database_id());
-        let prepared = self.0.v1.plans.prepare(scope, &request.sql, &context, types)?;
+        let prepared = self.0.v1.plans.prepare(scope, &request.sql, &context, types, None)?;
         let (cursor, _) = open_query(prepared, context, parameters.as_ref(), false).await?;
         let page = PageToken { basis: view.cut.basis, clock, offset, request: request_hash };
         let trailer = proto::QueryTrailer {
@@ -706,6 +707,7 @@ impl Service {
             None => (None, None),
         };
         let mut ranked_catalog = None;
+        let mut shared_plans = None;
         let (context, page, cut, scoped_claim, custody_groups, key_generation, custody_contributors, scoped_source_basis, follower_evidence, inflight) = if let Some(read) = &exact_read {
             let (at, _, offset) = applied_at(selection, continuation, read.time)?;
             let At::Exactly(basis) = at else {
@@ -751,6 +753,7 @@ impl Service {
                     let snapshot = rtdb_query::DatabaseSnapshot::new(vec![view.snapshot], Arc::clone(database.storage()), rtdb_query::open_source);
                     self.scoped_wire_context(call, snapshot, clock)?.with_wire_cut(cut, clock.into())
                 } else {
+                    shared_plans = Some(self.0.node.shared_plans());
                     self.wire_context(call, &database, false).await?.with_wire_snapshot_store(view.snapshot, storage, cut, clock.into())
                 }.map_err(error::anomaly)?;
                 (context, clock)
@@ -776,9 +779,9 @@ impl Service {
             }).transpose()?;
             let types = parameters.as_ref().map_or(&[][..], |params| params.types.as_slice());
             let prepared = if workload.is_some() {
-                prepare_read(&request.sql, &context, types)?
+                prepare_read(&request.sql, &context, types, shared_plans)?
             } else {
-                self.0.v1.plans.prepare(scope, &request.sql, &context, types)?
+                self.0.v1.plans.prepare(scope, &request.sql, &context, types, shared_plans)?
             };
             let (cursor, footprint) = open_query(prepared, context, parameters.as_ref(), request.track).await?;
             (cursor, footprint, None)

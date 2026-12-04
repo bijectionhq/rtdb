@@ -622,7 +622,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         } else {
             let context = self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &self.token()).await?;
             let _rewrite_syntax = admit_rewrite_syntax(original.len(), source.len(), &context.memory)?;
-            let prepared = PreparedSql::prepare_postgres_with_syntax_error(source, &context, options.search_path, &oids,
+            let prepared = PreparedSql::prepare_postgres_with_syntax_error(source, &context, options.search_path, &oids, self.session.shared_plans(),
                 |error| extended_syntax_error(source, original, error, &context.memory))?;
             sql_shape(prepared, oids.len())
         };
@@ -645,7 +645,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                     let token = self.token();
                     let _active = self.cancellations.enter(&token);
                     let context = self.session.query_context_with(&token, true).await?;
-                    let shape = Self::copy_out_shape(&query, format, options, &[], &context)?;
+                    let shape = Self::copy_out_shape(&query, format, options, &[], &context, self.session.shared_plans())?;
                     read = Some((context, token));
                     shape
                 }
@@ -661,7 +661,7 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
                 } else {
                     self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &token).await?
                 };
-                let shape = sql_shape(PreparedSql::prepare_postgres_statement(syntax, &context, options.search_path, &[])?, 0);
+                let shape = sql_shape(PreparedSql::prepare_postgres_statement(syntax, &context, options.search_path, &[], self.session.shared_plans())?, 0);
                 if admitting { read = Some((context, token)); }
                 shape
             }
@@ -674,19 +674,19 @@ impl<N: NativeSessionHost> ProtocolSession<N> {
         &mut self, query: &str, format: rtdb_plan::CopyOutFormat, options: rtdb_sql::PrepareOptions, oids: &[i32], settings: Option<PreparationSettings<'_>>,
     ) -> Result<PreparedShape> {
         let context = self.session.prepare_context_with_timezone(settings.map(|settings| settings.timezone), &self.token()).await?;
-        Self::copy_out_shape(query, format, options, oids, &context)
+        Self::copy_out_shape(query, format, options, oids, &context, self.session.shared_plans())
     }
 
     fn copy_out_shape(
         query: &str, format: rtdb_plan::CopyOutFormat, mut options: rtdb_sql::PrepareOptions, oids: &[i32],
-        context: &Arc<QueryContext>,
+        context: &Arc<QueryContext>, plans: Option<&Arc<rtdb_session::SharedPlans>>,
     ) -> Result<PreparedShape> {
         for (index, &oid) in oids.iter().enumerate() {
             if let Some(ty) = PgType::from_oid(oid).and_then(PgType::logical_type) {
                 options.parameter_types.insert(index, ty.maybe());
             }
         }
-        let query = PreparedSql::prepare(query, context, options, ResultSignaturePolicy::Dynamic)?;
+        let query = PreparedSql::prepare_with_cache(query, context, options, ResultSignaturePolicy::Dynamic, plans)?;
         if query.is_dml() { return Err(protocol("COPY TO requires a read query")); }
         let parameter_count = query.parameter_count();
         if oids.len() > parameter_count { return Err(protocol("Too many COPY parameter types")); }

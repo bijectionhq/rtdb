@@ -109,7 +109,7 @@ impl StatementHandle {
                 Source::Sql { text, prepared, .. } => {
                     if text.is_empty() { return Err(Anomaly::incorrect("xtdb.adbc/no-sql", "SQL query not set")); }
                     let context = session.prepare_context_for(&statement.creation_database, &token).await?;
-                    *prepared = Some(PreparedSql::prepare(text, &context, Default::default(), ResultSignaturePolicy::Dynamic)?);
+                    *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), ResultSignaturePolicy::Dynamic, session.shared_plans())?);
                 }
                 Source::Show { prepared, .. } => { session.state().revalidate().await?; *prepared = true; }
                 Source::Set(_) => { session.state().revalidate().await?; }
@@ -174,7 +174,7 @@ impl StatementHandle {
                     if prepared.is_none() {
                         if args.is_some() { return Err(Anomaly::incorrect("xtdb.adbc/bind-without-prepare", "Call prepare before executing with bound arguments")); }
                         let context = session.prepare_context_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(PreparedSql::prepare(text, &context, Default::default(), ResultSignaturePolicy::Dynamic)?);
+                        *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), ResultSignaturePolicy::Dynamic, session.shared_plans())?);
                     }
                     let context = session.query_context_for(&statement.creation_database, &token).await?;
                     let prepared = prepared.as_ref().ok_or_else(not_prepared)?;
@@ -214,7 +214,7 @@ impl StatementHandle {
                     if text.is_empty() { return Err(Anomaly::incorrect("xtdb.adbc/no-sql", "SQL query not set")); }
                     if prepared.is_none() {
                         let context = session.prepare_context_for(&statement.creation_database, &token).await?;
-                        *prepared = Some(PreparedSql::prepare(text, &context, Default::default(), ResultSignaturePolicy::Dynamic)?);
+                        *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), ResultSignaturePolicy::Dynamic, session.shared_plans())?);
                     }
                     let operation = prepared.as_ref().ok_or_else(not_prepared)?.schedule_dml(state.bound.as_ref().map(|bound| bound.arguments.clone()))?;
                     token.run_until_cancelled(session.state_mut().execute_scheduled_operation(operation)).await.ok_or_else(super::cancelled)??;

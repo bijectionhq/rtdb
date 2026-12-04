@@ -5,7 +5,7 @@ The area verifies the shipped decisions it rests on, and [`SharedPlans.lean`](..
 
 ## Verus
 
-The harness imports [`shared_plan_entries.rs`](../../../rust/crates/query/src/shared_plan_entries.rs), which holds the cache's entry operations, and [`lookup_replay.rs`](../../../rust/crates/plan/src/lookup_replay.rs), the loop behind `CatalogLookups::replay`.
+The harness imports [`shared_plan_entries.rs`](../../../rust/crates/session/src/shared_plan_entries.rs), which holds the cache's entry operations, and [`lookup_replay.rs`](../../../rust/crates/plan/src/lookup_replay.rs), the loop behind `CatalogLookups::replay`.
 
 | Function | Checked behaviour |
 | --- | --- |

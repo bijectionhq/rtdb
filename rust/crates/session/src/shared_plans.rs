@@ -6,12 +6,12 @@ use rtdb_plan::{CatalogLookups, SqlNotice};
 use rtdb_sql::{CachedReadSyntax, ParsedStatement};
 use rtdb_types::{Anomaly, LogicalType, MemoryBudget, Result};
 
-use crate::{CatalogSnapshot, PreparedQuery};
+use rtdb_query::{CatalogSnapshot, PreparedQuery};
 use crate::shared_plan_entries::{admit, evict_oldest, find, touch};
 
 /// Everything besides its catalog lookups that planning a SQL statement reads.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SharedPlanKey {
+pub(crate) struct SharedPlanKey {
     pub source: String,
     pub search_path: Vec<String>,
     pub parameter_types: BTreeMap<usize, LogicalType>,
@@ -29,7 +29,7 @@ impl SharedPlanKey {
 }
 
 /// A plan, what its planning read from the catalog, and what binding inferred alongside it.
-pub struct SharedPlan {
+pub(crate) struct SharedPlan {
     pub lookups: Arc<CatalogLookups>,
     pub query: PreparedQuery,
     pub parameter_types: BTreeMap<usize, LogicalType>,
@@ -38,7 +38,7 @@ pub struct SharedPlan {
 }
 
 /// Cumulative counters and current charges for a node's read cache.
-pub struct SharedPlanCacheStats {
+pub(crate) struct SharedPlanCacheStats {
     pub read_preparations: u64,
     pub plan_misses: u64,
     pub syntax_hits: u64,
@@ -66,7 +66,7 @@ impl SharedPlans {
     const ENTRY_BYTES: usize = 512 << 10;
     const SYNTAX_ENTRY_BYTES: usize = 128 << 10;
 
-    pub fn new(memory: &Arc<MemoryBudget>) -> Self {
+    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self {
         let memory = memory.scope_with_limit((memory.limit_bytes() / 64).min(16 << 20));
         let syntax_limit = memory.limit_bytes() / 8;
         let syntax_memory = memory.scope_with_limit(syntax_limit);
@@ -81,12 +81,12 @@ impl SharedPlans {
     }
 
     /// Counts an initial preparation of a shareable read, including requests that miss the plan cache.
-    pub fn record_read_preparation(&self) {
+    pub(crate) fn record_read_preparation(&self) {
         self.read_preparations.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Samples node-wide activity without retaining statement identities.
-    pub fn stats(&self) -> SharedPlanCacheStats {
+    pub(crate) fn stats(&self) -> SharedPlanCacheStats {
         SharedPlanCacheStats {
             read_preparations: self.read_preparations.load(Ordering::Relaxed),
             plan_misses: self.plan_misses.load(Ordering::Relaxed),
@@ -98,7 +98,7 @@ impl SharedPlans {
     }
 
     /// Looks up resolved syntax by complete input, independent of the current binding options.
-    pub fn read_syntax(&self, source: &str) -> Option<Arc<CachedReadSyntax>> {
+    pub(crate) fn read_syntax(&self, source: &str) -> Option<Arc<CachedReadSyntax>> {
         let mut entries = self.syntax.lock();
         let Some(index) = entries.iter().position(|entry| entry.source() == source) else {
             self.syntax_misses.fetch_add(1, Ordering::Relaxed);
@@ -112,13 +112,13 @@ impl SharedPlans {
     }
 
     /// Checks eligibility and the per-entry ceiling before extending the syntax lifetime.
-    pub fn can_keep_read_syntax(&self, parsed: &ParsedStatement<'_>) -> bool {
+    pub(crate) fn can_keep_read_syntax(&self, parsed: &ParsedStatement<'_>) -> bool {
         let limit = Self::SYNTAX_ENTRY_BYTES.min(self.syntax_memory.limit_bytes() / 4);
         parsed.cacheable_read_bytes().is_some_and(|bytes| bytes <= limit)
     }
 
     /// Admits resolved syntax, evicting the least recently used entries from the syntax budget.
-    pub fn remember_read_syntax(&self, parsed: &ParsedStatement<'_>) {
+    pub(crate) fn remember_read_syntax(&self, parsed: &ParsedStatement<'_>) {
         if !self.can_keep_read_syntax(parsed) { return; }
         let mut entries = self.syntax.lock();
         if entries.iter().any(|entry| entry.source() == parsed.source()) { return; }
@@ -139,14 +139,14 @@ impl SharedPlans {
     /// The budget to plan a statement in before `insert`ing it, since a plan's raw expression metadata stays charged to
     /// the budget it was parsed in.
     /// Evicts the least recently used plans until a plan of the largest admitted size fits within the cache's own limit.
-    pub fn entry_budget(&self) -> Arc<MemoryBudget> {
+    pub(crate) fn entry_budget(&self) -> Arc<MemoryBudget> {
         let mut entries = self.entries.lock();
         while self.memory.limit_bytes().saturating_sub(self.memory.used_bytes()) < self.entry_bytes && evict_oldest(&mut entries).is_some() {}
         self.memory.scope_with_limit(self.entry_bytes)
     }
 
     /// Returns a retained plan for this catalog snapshot and propagates catalog lookup errors.
-    pub fn get(&self, key: &SharedPlanKey, catalog: &CatalogSnapshot) -> Result<Option<Arc<SharedPlan>>> {
+    pub(crate) fn get(&self, key: &SharedPlanKey, catalog: &CatalogSnapshot) -> Result<Option<Arc<SharedPlan>>> {
         let plan = {
             let entries = self.entries.lock();
             let Some(index) = find(&entries, key) else {
@@ -168,7 +168,7 @@ impl SharedPlans {
 
     /// Keeps `query`, planned in an `entry_budget`, evicting least recently used plans while the cache is full or its budget is short.
     /// A plan whose metadata exceeds the whole budget is not kept, and the answer is None; sizing errors propagate.
-    pub fn insert(
+    pub(crate) fn insert(
         &self, key: SharedPlanKey, lookups: Arc<CatalogLookups>, query: PreparedQuery,
         parameter_types: BTreeMap<usize, LogicalType>, notices: Vec<SqlNotice>,
     ) -> Result<Option<Arc<SharedPlan>>> {

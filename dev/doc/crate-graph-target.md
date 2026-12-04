@@ -170,6 +170,11 @@ The host reads the sealing store’s retry counters into its metrics registry.
 
 ### Query crates
 
+The serve-band session owns the node’s SQL syntax and prepared-plan cache.
+The passive cache owns the retained memory and counters.
+Prepared statements borrow the cache through a weak reference for rebinding, and query execution receives a plan and a captured context.
+Catalog lookup recording and replay remain passive plan contracts in `rtdb-plan`.
+
 - `rtdb-query-aggregate` owns aggregate result typing, scalar reducers, Arrow reduction layouts, funded grouped accumulators, percentile ranks and the aggregate batch cursor.
   Types are passive values, scalar accumulators are caller-owned transients, and the passive cursor receives expression and spill work from the executor.
   Grouping and joins share batch equality keys, equality hashes and funded hash indexes.

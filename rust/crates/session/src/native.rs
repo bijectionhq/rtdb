@@ -24,6 +24,7 @@ pub trait NativeSessionBackend: SessionService<Self::Capture, Self::Write> + 'st
 
     async fn reopen_settled(&self, database: &str);
     fn with_receipt<R>(&self, action: impl FnOnce(&AwaitAuthority) -> Result<R>) -> Result<R>;
+    fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>>;
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>>;
     fn has_decision_clock(&self) -> bool;
     async fn funded_observation_context(&self, database: &str, basis: &QueryBasis<Self::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>>;
@@ -49,6 +50,8 @@ impl<B: NativeSessionBackend> NativeSession<B> {
     pub async fn reopen_settled(&self) {
         self.service.reopen_settled(self.state.database()).await;
     }
+
+    pub fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { self.service.shared_plans() }
 
     pub fn state(&self) -> &Session<B::Capture, B::Write> { &self.state }
     pub fn state_mut(&mut self) -> &mut Session<B::Capture, B::Write> { &mut self.state }

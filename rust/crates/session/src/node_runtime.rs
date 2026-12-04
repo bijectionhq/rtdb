@@ -99,7 +99,7 @@ pub struct Node {
     run: Arc<NodeRun>,
     pub(crate) runtime: Arc<runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
-    shared_plans: Arc<rtdb_query::SharedPlans>,
+    shared_plans: Arc<crate::SharedPlans>,
     ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,
 }
 
@@ -140,7 +140,7 @@ impl Node {
         let (placement, catalog_driver) = LocalPlacement::channel(
             Arc::clone(&catalog), factory.options.command_capacity, MAXIMUM_PLACED_OPENS, closed,
         );
-        let shared_plans = Arc::new(rtdb_query::SharedPlans::new(&factory.memory));
+        let shared_plans = Arc::new(crate::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(runtime::RuntimeProviders { users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
@@ -190,6 +190,8 @@ impl Node {
     ) -> Result<Arc<QueryContext>> {
         PlacedSessionHost::query_context(self, database, basis, identity, cancellation).await
     }
+
+    pub fn shared_plans(&self) -> &Arc<crate::SharedPlans> { &self.shared_plans }
 
     pub async fn wire_query_context(
         &self, database: &str, identity: &dyn SessionIdentity, linearizable: bool,
@@ -329,6 +331,8 @@ impl crate::NativeSessionHost for Node {
 
 #[async_trait]
 impl PlacedSessionHost for Node {
+    fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { Some(Node::shared_plans(self)) }
+
     type Attachment = Database;
 
     fn catalog(&self) -> &Arc<LocalCatalog<Database>> { Node::catalog(self) }
@@ -359,8 +363,7 @@ impl PlacedSessionHost for Node {
             catalog = catalog.with_runtime(Arc::new(runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
         }
         catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
-        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
-            .with_shared_plans(Arc::clone(&self.shared_plans));
+        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?;
         Ok(context.with_accelerators(Arc::clone(&self.factory.accelerators))
             .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
             .with_query_cpu(held.query_cpu_tracker()))

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_query::SharedPlans;
+use crate::SharedPlans;
 use rtdb_types::{Anomaly, Result};
 use rtdb_cell::LocalCatalog;
 use super::{Database, database::DatabaseFactory};

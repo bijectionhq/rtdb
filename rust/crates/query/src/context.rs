@@ -601,7 +601,6 @@ pub struct QueryContext {
     plaintext: Option<Arc<PlaintextView>>,
     delivery_guard: Option<Arc<dyn QueryDeliveryGuard>>,
     pub(crate) spatial_refinement: bool,
-    shared_plans: Option<Arc<crate::SharedPlans>>,
     label_filter: Option<Arc<crate::LabelFilter>>,
     cell_opener: Option<Arc<dyn crate::CellOpener>>,
 }
@@ -629,7 +628,7 @@ impl QueryContext {
         let sealed = catalog.database_snapshots().any(|(_, database)| database.storage.object_store().local_erasure_custody().is_some());
         let spill_storage = catalog.database(&catalog.default_database)?.storage.spill_storage();
         let spill = Arc::new(SpillRegion::for_storage(options.spill_limit_bytes, sealed, spill_storage));
-        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
+        Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, spatial_refinement: false, label_filter: None, cell_opener: None }))
     }
 
     pub fn with_delivery_owner(mut self: Arc<Self>, owner: Arc<dyn Send + Sync>, deadline: Instant) -> Arc<Self> {
@@ -682,11 +681,6 @@ impl QueryContext {
         self
     }
 
-    pub fn with_shared_plans(mut self: Arc<Self>, plans: Arc<crate::SharedPlans>) -> Arc<Self> {
-        Arc::make_mut(&mut self).shared_plans = Some(plans);
-        self
-    }
-    pub fn shared_plans(&self) -> Option<&Arc<crate::SharedPlans>> { self.shared_plans.as_ref() }
 
     /// Scans opened from this context drop the row versions of `filter`'s governed tables whose label it does not read.
     pub fn with_label_filter(mut self: Arc<Self>, filter: crate::LabelFilter) -> Arc<Self> {

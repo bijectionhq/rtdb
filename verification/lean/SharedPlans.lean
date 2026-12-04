@@ -3,7 +3,7 @@ set_option linter.unusedSectionVars false
 namespace RTDB.SharedPlans
 
 /-!
-The node's shared plan cache (`rust/crates/query/src/shared_plans.rs`).
+The node's shared plan cache (`rust/crates/session/src/shared_plans.rs`).
 
 Planning reads its key (the SQL source and its `PrepareOptions`) and, adaptively, the answers its catalog gives.
 A `Planner` is that computation for one key: each catalog question may depend on the answers before it.

@@ -5,7 +5,8 @@ use rtdb_columnar::{MemoryReservation, OwnedBatch};
 use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, RecordingCatalog, Schema, SqlNotice, Statement};
 use rtdb_observe::TraceValue;
 use rtdb_query_operators::RuntimeSchema;
-use rtdb_query::{PreparedQuery, QueryContext, QueryCursor, SharedPlan, SharedPlanKey};
+use rtdb_query::{PreparedQuery, QueryContext, QueryCursor};
+use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::ScheduledOperation;
@@ -24,7 +25,7 @@ struct PreparedData {
     snapshot_selector: rtdb_plan::QuerySettings,
     result: PreparedResult,
     policy: ResultSignaturePolicy,
-    sharable: bool,
+    shared_plans: Weak<SharedPlans>,
     _reservation: Arc<MemoryReservation>,
     plan: parking_lot::Mutex<Option<CachedPlan>>,
 }
@@ -58,12 +59,19 @@ mod stack_tests {
 }
 
 impl PreparedSql {
-    pub fn prepare(source: &str, context: &Arc<QueryContext>, mut options: PrepareOptions, policy: ResultSignaturePolicy) -> Result<Self> {
+    pub fn prepare(source: &str, context: &Arc<QueryContext>, options: PrepareOptions, policy: ResultSignaturePolicy) -> Result<Self> {
+        Self::prepare_with_cache(source, context, options, policy, None)
+    }
+
+    pub fn prepare_with_cache(
+        source: &str, context: &Arc<QueryContext>, mut options: PrepareOptions, policy: ResultSignaturePolicy,
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
         let source_reservation = admit_source(source, context, &mut options)?;
         let mut syntax = Some(admit_sql_syntax(source, &context.memory)?);
-        with_read_syntax(source, context, || one_statement(source, &context.memory), |parsed| {
+        with_read_syntax(source, context, plans, || one_statement(source, &context.memory), |parsed| {
             match parsed {
-                Ok(parsed) => deep(source, || Self::prepare_parsed(parsed, context, options, &[], policy, false, false, source_reservation)),
+                Ok(parsed) => deep(source, || Self::prepare_parsed(parsed, context, options, &[], policy, false, false, source_reservation, plans)),
                 Err(error) => {
                     drop((syntax.take(), source_reservation));
                     Err(statement_syntax_error(source, error, &context.memory))
@@ -73,20 +81,20 @@ impl PreparedSql {
     }
 
     pub fn prepare_postgres(source: &str, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32]) -> Result<Self> {
-        Self::prepare_postgres_with_syntax_error(source, context, search_path, parameter_oids, |error| error)
+        Self::prepare_postgres_with_syntax_error(source, context, search_path, parameter_oids, None, |error| error)
     }
 
     /// Applies the frontend diagnostic mapper to failures from the surrounding SQL parser.
     /// Operand resolution and binding retain their own diagnostic paths.
     pub fn prepare_postgres_with_syntax_error(
         source: &str, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32],
-        syntax_error: impl FnOnce(Anomaly) -> Anomaly,
+        plans: Option<&Arc<SharedPlans>>, syntax_error: impl FnOnce(Anomaly) -> Anomaly,
     ) -> Result<Self> {
         let parse = || {
             let syntax = rtdb_sql::parse_syntax_in(source, &context.memory).map_err(syntax_error)?;
             exactly_one_statement(syntax.resolve_in(&context.memory)?)
         };
-        with_read_syntax(source, context, parse, |parsed| Self::prepare_postgres_parsed(parsed?, context, search_path, parameter_oids))
+        with_read_syntax(source, context, plans, parse, |parsed| Self::prepare_postgres_parsed(parsed?, context, search_path, parameter_oids, plans))
     }
 
     /// Requires syntax parsed with the same budget as the context.
@@ -96,26 +104,35 @@ impl PreparedSql {
         syntax: StatementSyntaxBatch<'_>, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32],
     ) -> Result<Self> {
         let parsed = exactly_one_statement(syntax.resolve_in(&context.memory)?)?;
-        Self::prepare_postgres_parsed(parsed, context, search_path, parameter_oids)
+        Self::prepare_postgres_parsed(parsed, context, search_path, parameter_oids, None)
     }
 
     /// Resolves and prepares the selected statement in the reached query context.
-    pub fn prepare_postgres_statement(syntax: DeferredStatementSyntax<'_>, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32]) -> Result<Self> {
+    pub fn prepare_postgres_statement(
+        syntax: DeferredStatementSyntax<'_>, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32],
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
         let parsed = syntax.resolve_in(&context.memory)?;
-        Self::prepare_postgres_parsed(parsed, context, search_path, parameter_oids)
+        Self::prepare_postgres_parsed(parsed, context, search_path, parameter_oids, plans)
     }
 
-    fn prepare_postgres_parsed(parsed: ParsedStatement<'_>, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32]) -> Result<Self> {
+    fn prepare_postgres_parsed(
+        parsed: ParsedStatement<'_>, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32],
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
         let source = parsed.source();
-        deep(source, || Self::prepare_postgres_parsed_at(parsed, context, search_path, parameter_oids))
+        deep(source, || Self::prepare_postgres_parsed_at(parsed, context, search_path, parameter_oids, plans))
     }
 
-    fn prepare_postgres_parsed_at(parsed: ParsedStatement<'_>, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32]) -> Result<Self> {
+    fn prepare_postgres_parsed_at(
+        parsed: ParsedStatement<'_>, context: &Arc<QueryContext>, search_path: Vec<String>, parameter_oids: &[i32],
+        plans: Option<&Arc<SharedPlans>>,
+    ) -> Result<Self> {
         let source = parsed.source();
         if parsed.kind() == StatementKind::Dml {
             let mut options = PrepareOptions { search_path, ..Default::default() };
             let source_reservation = admit_source(source, context, &mut options)?;
-            return Self::prepare_parsed(parsed, context, options, &[], ResultSignaturePolicy::PostgreSql, false, parameter_oids.is_empty(), source_reservation);
+            return Self::prepare_parsed(parsed, context, options, &[], ResultSignaturePolicy::PostgreSql, false, parameter_oids.is_empty(), source_reservation, plans);
         }
         let count = parsed.parameter_count();
         let _parameters = context.memory.reserve(count.checked_mul(1024).and_then(|n| n.checked_add(1024)).ok_or_else(size_error)?)?;
@@ -133,19 +150,19 @@ impl PreparedSql {
             }
         }
         let source_reservation = admit_source(source, context, &mut options)?;
-        Self::prepare_parsed(parsed, context, options, &untyped, ResultSignaturePolicy::PostgreSql, dynamic, parameter_oids.is_empty(), source_reservation)
+        Self::prepare_parsed(parsed, context, options, &untyped, ResultSignaturePolicy::PostgreSql, dynamic, parameter_oids.is_empty(), source_reservation, plans)
     }
 
     /// `untyped` parameters are planned and described with their type in `options`, as PostgreSQL describes an
     /// untyped parameter as text, but declare nothing: each execution binds them with its argument's type.
     fn prepare_parsed(
         parsed: ParsedStatement<'_>, context: &Arc<QueryContext>, mut options: PrepareOptions, untyped: &[usize], policy: ResultSignaturePolicy,
-        dynamic_pg: bool, dml_notices: bool, source_reservation: Arc<MemoryReservation>,
+        dynamic_pg: bool, dml_notices: bool, source_reservation: Arc<MemoryReservation>, plans: Option<&Arc<SharedPlans>>,
     ) -> Result<Self> {
         let source = parsed.source();
         let count = parsed.parameter_count();
         let ordered_index_command_tag = parsed.ordered_index_command_tag();
-        let sharable = !parsed.is_explain();
+        let plans = plans.filter(|_| !parsed.is_explain());
         let snapshot_selector = parsed.snapshot_selector()?;
         if options.parameter_types.keys().any(|index| *index >= count) { return Err(parameter_error("Declared parameter lies outside the statement")); }
         let parameter_bytes = options.parameter_types.values().try_fold(count.checked_mul(1024).and_then(|n| n.checked_add(1024)).ok_or_else(size_error)?, |bytes, ty| bytes.checked_add(ty.retained_bytes()?).ok_or_else(size_error))?;
@@ -160,10 +177,10 @@ impl PreparedSql {
                 PreparedResult::Dml { static_source }
             }
             StatementKind::Query => {
-                let shared = if sharable {
-                    if let Some(plans) = context.shared_plans() { plans.record_read_preparation(); }
-                    shared_plan(source, context, &options, |catalog, budget| bind_read(context, || parsed.bind_in(catalog, &options, budget)))?
-                } else { None };
+                if let Some(plans) = plans { plans.record_read_preparation(); }
+                let shared = shared_plan(source, context, &options, plans.map(Arc::as_ref), |catalog, budget| {
+                    bind_read(context, || parsed.bind_in(catalog, &options, budget))
+                })?;
                 let (query, inferred, kept) = match shared {
                     Some(shared) => {
                         notices.clone_from(&shared.notices);
@@ -200,7 +217,7 @@ impl PreparedSql {
         let bytes = bytes.checked_add(snapshot_selector.retained_bytes()?).ok_or_else(size_error)?;
         let reservation = context.memory.reserve(bytes)?;
         drop(source_reservation);
-        Ok(Self(Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, policy, sharable, _reservation: reservation, plan: parking_lot::Mutex::new(cached) })))
+        Ok(Self(Arc::new(PreparedData { source, options, parameters, notices, ordered_index_command_tag, snapshot_selector, result, policy, shared_plans: plans.map_or_else(Weak::new, Arc::downgrade), _reservation: reservation, plan: parking_lot::Mutex::new(cached) })))
     }
 
     pub fn search_path(&self) -> &[String] { &self.0.options.search_path }
@@ -468,9 +485,10 @@ impl PreparedSql {
         }
         let options = self.bound_options(&context.timezone, argument_types, execution);
         let source = self.source();
+        let plans = self.0.shared_plans.upgrade();
         let syntax = std::cell::OnceCell::new();
         let prepare = |catalog: &dyn Catalog, memory: &Arc<MemoryBudget>| {
-            let cached = syntax.get_or_init(|| context.shared_plans().filter(|_| self.0.sharable).and_then(|plans| plans.read_syntax(source)));
+            let cached = syntax.get_or_init(|| plans.as_ref().and_then(|plans| plans.read_syntax(source)));
             let parsed = match cached {
                 Some(syntax) => syntax.parsed_in(memory),
                 None => parse_read(context, || one_statement(source, memory))?,
@@ -478,12 +496,10 @@ impl PreparedSql {
             bind_read(context, || parsed.bind(catalog, &options))
         };
         let mut replanned = false;
-        let shared = if self.0.sharable {
-            shared_plan(source, context, &options, |catalog, memory| {
-                replanned = true;
-                prepare(catalog, memory)
-            })?
-        } else { None };
+        let shared = shared_plan(source, context, &options, plans.as_deref(), |catalog, memory| {
+            replanned = true;
+            prepare(catalog, memory)
+        })?;
         if let Some(shared) = shared {
             if let Some(span) = span.as_mut() {
                 let path = if replanned { "shared_replan" } else { "shared_hit" };
@@ -585,12 +601,12 @@ impl KeptPlan<Arc<SharedPlan>> {
 }
 
 fn with_read_syntax<'input, T>(
-    source: &'input str, context: &QueryContext,
+    source: &'input str, context: &QueryContext, plans: Option<&Arc<SharedPlans>>,
     parse: impl FnOnce() -> Result<ParsedStatement<'input>>,
     prepare: impl for<'a> FnOnce(Result<ParsedStatement<'a>>) -> Result<T>,
 ) -> Result<T> {
     let parse = || parse_read(context, parse);
-    let Some(plans) = context.shared_plans() else { return prepare(parse()); };
+    let Some(plans) = plans else { return prepare(parse()); };
     if let Some(syntax) = plans.read_syntax(source) {
         return prepare(Ok(syntax.parsed_in(&context.memory)));
     }
@@ -620,10 +636,10 @@ fn optimize_read(prepared: PreparedStatement, context: &QueryContext, memory: &A
 /// Returns `Ok(None)` when no cache is present, the statement is not a sharable query, or the plan exceeds the cache's
 /// per-entry budget; every other planning error propagates directly so the caller does not plan a failing query twice.
 fn shared_plan(
-    source: &str, context: &QueryContext, options: &PrepareOptions,
+    source: &str, context: &QueryContext, options: &PrepareOptions, plans: Option<&SharedPlans>,
     prepare: impl FnOnce(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>,
 ) -> Result<Option<Arc<SharedPlan>>> {
-    let Some(plans) = context.shared_plans() else { return Ok(None); };
+    let Some(plans) = plans else { return Ok(None); };
     context.check_cancelled()?;
     let PrepareOptions { search_path, parameter_types, default_timezone, generate_series_end_exclusive } = options;
     let key = SharedPlanKey {
@@ -875,7 +891,7 @@ fn a_bound_plan_matches_exactly_the_options_its_arguments_bind_with() {
 #[cfg(test)]
 #[test]
 fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
-    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions, SharedPlans};
+    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;
 
@@ -885,12 +901,11 @@ fn statements_prepared_in_different_sessions_share_the_nodes_plan() {
     let session = || {
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source))].into_iter().collect(), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), rtdb_types::Timestamp(0), "UTC", QueryOptions::default(), &cancellation).unwrap()
-            .with_shared_plans(Arc::clone(&plans))
     };
     let sql = "SELECT 1 AS one";
     let (first, second) = (session(), session());
-    let a = PreparedSql::prepare(sql, &first, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
-    let b = PreparedSql::prepare(sql, &second, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    let a = PreparedSql::prepare_with_cache(sql, &first, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
+    let b = PreparedSql::prepare_with_cache(sql, &second, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
     let (a, b) = (a.bind(&first, &[], true).unwrap(), b.bind(&second, &[], true).unwrap());
     assert!(Arc::ptr_eq(a.relation(), b.relation()));
     drop((a, b));
@@ -904,7 +919,7 @@ mod shared_plan_tests {
     use rtdb_columnar::read_value;
     use rtdb_fold::PartitionState;
     use rtdb_fold::live::TransactionBuffer;
-    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions, SharedPlans};
+    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_keys::storage::cache::BufferPool;
     use rtdb_types::{Interval, StructFields, TableRef, Timestamp, TransactionKey, TxId};
@@ -916,11 +931,10 @@ mod shared_plan_tests {
         state.apply(&buffer.stage().unwrap()).unwrap();
     }
 
-    fn session(databases: &[(&str, &PartitionState)], default: &str, timezone: &str, plans: &Arc<SharedPlans>) -> Arc<QueryContext> {
+    fn session(databases: &[(&str, &PartitionState)], default: &str, timezone: &str) -> Arc<QueryContext> {
         let snapshots = databases.iter().map(|(name, state)| ((*name).to_owned(), DatabaseSnapshot::new(vec![rtdb_testkit::snapshot::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20, &rtdb_testkit::TestHostClock)), rtdb_query::open_source))).collect::<BTreeMap<_, _>>();
         let catalog = CatalogSnapshot::new(default, snapshots, false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 26), Timestamp(100), timezone, QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap()
-            .with_shared_plans(Arc::clone(plans))
     }
 
     async fn first_value(statement: &PreparedSql, context: &Arc<QueryContext>) -> Value {
@@ -929,13 +943,13 @@ mod shared_plan_tests {
         read_value(page.batch().schema().field(0), page.batch().column(0).as_ref(), 0).unwrap()
     }
 
-    async fn value_of(sql: &str, context: &Arc<QueryContext>, search_path: &[&str]) -> Value {
+    async fn value_of(sql: &str, context: &Arc<QueryContext>, search_path: &[&str], plans: &Arc<SharedPlans>) -> Value {
         let options = PrepareOptions { search_path: search_path.iter().map(|schema| (*schema).to_owned()).collect(), ..Default::default() };
-        first_value(&PreparedSql::prepare(sql, context, options, ResultSignaturePolicy::Dynamic).unwrap(), context).await
+        first_value(&PreparedSql::prepare_with_cache(sql, context, options, ResultSignaturePolicy::Dynamic, Some(plans)).unwrap(), context).await
     }
 
-    fn plan_of(sql: &str, context: &Arc<QueryContext>) -> Arc<rtdb_plan::Relation> {
-        let statement = PreparedSql::prepare(sql, context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+    fn plan_of(sql: &str, context: &Arc<QueryContext>, plans: &Arc<SharedPlans>) -> Arc<rtdb_plan::Relation> {
+        let statement = PreparedSql::prepare_with_cache(sql, context, Default::default(), ResultSignaturePolicy::Dynamic, Some(plans)).unwrap();
         Arc::clone(statement.bind(context, &[], true).unwrap().relation())
     }
 
@@ -974,10 +988,10 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(11), &node);
         let stages: Stages = Arc::default();
-        let at = |timezone| session(&[("xtdb", &state)], "xtdb", timezone, &plans)
+        let at = |timezone| session(&[("xtdb", &state)], "xtdb", timezone)
             .with_tracer(Some(Arc::new(PreparationTracer(Arc::clone(&stages)))), None);
         let utc = at("UTC");
-        let prepare = || PreparedSql::prepare_postgres("SELECT v FROM docs", &utc, vec!["public".into()], &[]).unwrap();
+        let prepare = || PreparedSql::prepare_postgres_with_syntax_error("SELECT v FROM docs", &utc, vec!["public".into()], &[], Some(&plans), |error| error).unwrap();
         let take = || std::mem::take(&mut *stages.lock());
         let stage = |name: &str, path: Option<&str>| (format!("xtdb.query.prepare.{name}"), path.map(str::to_owned));
 
@@ -1002,8 +1016,8 @@ mod shared_plan_tests {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
-        let statement = PreparedSql::prepare("SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let statement = PreparedSql::prepare_with_cache("SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
         let reader = statement.0.plan.lock().as_ref().unwrap().plan.acquire().unwrap();
         assert!(matches!(&reader, KeptPlan::Shared(_)));
         let charge = plans.stats().plan_charged_bytes;
@@ -1024,8 +1038,8 @@ mod shared_plan_tests {
         let source = "/* é */\nSELECT ? AS value; ";
 
         let prepare = |oid| {
-            let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
-            PreparedSql::prepare_postgres(source, &context, vec!["public".into()], &[oid]).unwrap()
+            let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+            PreparedSql::prepare_postgres_with_syntax_error(source, &context, vec!["public".into()], &[oid], Some(&plans), |error| error).unwrap()
         };
         let first = prepare(23);
         let cold = plans.stats();
@@ -1051,20 +1065,35 @@ mod shared_plan_tests {
     }
 
     #[test]
+    fn execution_context_and_prepared_sql_release_the_node_cache_with_its_owner() {
+        let memory = MemoryBudget::new(1 << 26);
+        let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let plans = Arc::new(SharedPlans::new(&memory));
+        let statement = PreparedSql::prepare_with_cache(
+            "SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans),
+        ).unwrap();
+        assert!(memory.used_bytes() > 0);
+        drop(plans);
+        assert_eq!(memory.used_bytes(), 0);
+        assert_eq!(statement.bind(&context, &[], true).unwrap().schema().fields()[0].name, "one");
+    }
+
+    #[test]
     fn syntax_hit_preserves_the_catalog_diagnostic_and_original_source() {
         let memory = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&memory));
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(1), &memory);
-        let initial = session(&[("xtdb", &state), ("other", &state)], "xtdb", "UTC", &plans);
+        let initial = session(&[("xtdb", &state), ("other", &state)], "xtdb", "UTC");
         let source = "/* é */\nSELECT v FROM other.public.docs; ";
-        let prepare = |context| PreparedSql::prepare(source, context, Default::default(), ResultSignaturePolicy::Dynamic);
-        assert_eq!(prepare(&initial).unwrap().source(), source);
+        let prepare = |context, plans| PreparedSql::prepare_with_cache(source, context, Default::default(), ResultSignaturePolicy::Dynamic, plans);
+        assert_eq!(prepare(&initial, Some(&plans)).unwrap().source(), source);
 
-        let missing = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
-        let error = prepare(&missing).err().expect("a disappeared catalog must invalidate the plan");
-        let uncached = session(&[("xtdb", &state)], "xtdb", "UTC", &Arc::new(SharedPlans::new(&MemoryBudget::new(0))));
-        assert_eq!(prepare(&uncached).err().unwrap(), error);
+        let missing = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let error = prepare(&missing, Some(&plans)).err().expect("a disappeared catalog must invalidate the plan");
+        let uncached = session(&[("xtdb", &state)], "xtdb", "UTC");
+        assert_eq!(prepare(&uncached, None).err().unwrap(), error);
         assert_eq!(plans.stats().syntax_hits, 1);
         assert_eq!(plans.stats().plan_misses, 2);
     }
@@ -1074,13 +1103,13 @@ mod shared_plan_tests {
         let node = MemoryBudget::new(1 << 26);
         let plans = Arc::new(SharedPlans::new(&node));
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let source = "SELECT 1 AS one";
-        plan_of(source, &context);
+        plan_of(source, &context, &plans);
         let reader = plans.read_syntax(source).unwrap();
         let charge = plans.stats().syntax_retained_bytes;
         for n in 0..32 {
-            plan_of(&format!("SELECT {n} AS other"), &context);
+            plan_of(&format!("SELECT {n} AS other"), &context, &plans);
             assert!(plans.stats().syntax_retained_bytes <= (1 << 17));
         }
         assert!(plans.read_syntax(source).is_none());
@@ -1101,10 +1130,10 @@ mod shared_plan_tests {
         put(&b, 1, "public", Value::I64(2), &memory);
         let databases = [("a", &a), ("b", &b)];
         let sql = "SELECT v FROM docs";
-        assert_eq!(value_of(sql, &session(&databases, "a", "UTC", &plans), &["public"]).await, Value::I64(1));
-        assert_eq!(value_of(sql, &session(&databases, "b", "UTC", &plans), &["public"]).await, Value::I64(2));
-        let (first, second) = (session(&databases, "a", "UTC", &plans), session(&databases, "a", "UTC", &plans));
-        assert!(Arc::ptr_eq(&plan_of(sql, &first), &plan_of(sql, &second)), "sessions with the same inputs share the plan");
+        assert_eq!(value_of(sql, &session(&databases, "a", "UTC"), &["public"], &plans).await, Value::I64(1));
+        assert_eq!(value_of(sql, &session(&databases, "b", "UTC"), &["public"], &plans).await, Value::I64(2));
+        let (first, second) = (session(&databases, "a", "UTC"), session(&databases, "a", "UTC"));
+        assert!(Arc::ptr_eq(&plan_of(sql, &first, &plans), &plan_of(sql, &second, &plans)), "sessions with the same inputs share the plan");
     }
 
     #[tokio::test]
@@ -1116,8 +1145,8 @@ mod shared_plan_tests {
         put(&state, 2, "alt", Value::I64(2), &memory);
         let databases = [("xtdb", &state)];
         let sql = "SELECT v FROM docs";
-        assert_eq!(value_of(sql, &session(&databases, "xtdb", "UTC", &plans), &["public"]).await, Value::I64(1));
-        assert_eq!(value_of(sql, &session(&databases, "xtdb", "UTC", &plans), &["alt"]).await, Value::I64(2));
+        assert_eq!(value_of(sql, &session(&databases, "xtdb", "UTC"), &["public"], &plans).await, Value::I64(1));
+        assert_eq!(value_of(sql, &session(&databases, "xtdb", "UTC"), &["alt"], &plans).await, Value::I64(2));
     }
 
     #[tokio::test]
@@ -1125,8 +1154,8 @@ mod shared_plan_tests {
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let sql = "SELECT CAST(TIMESTAMP '2020-01-01 00:00:00' AS TIMESTAMP WITH TIME ZONE) AS t";
-        let utc = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), &[]).await;
-        let paris = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "Europe/Paris", &plans), &[]).await;
+        let utc = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), &[], &plans).await;
+        let paris = value_of(sql, &session(&[("xtdb", &state)], "xtdb", "Europe/Paris"), &[], &plans).await;
         assert_ne!(utc, paris);
     }
 
@@ -1136,8 +1165,8 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let typed = |ty| PrepareOptions { parameter_types: BTreeMap::from([(0, ty)]), ..Default::default() };
         let sql = "SELECT $1 AS x";
-        let int = PreparedSql::prepare(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), typed(LogicalType::Scalar(rtdb_types::ScalarType::I32)), ResultSignaturePolicy::Exact).unwrap();
-        let text = PreparedSql::prepare(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), typed(LogicalType::Scalar(rtdb_types::ScalarType::Utf8)), ResultSignaturePolicy::Exact).unwrap();
+        let int = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_types::ScalarType::I32)), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
+        let text = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), typed(LogicalType::Scalar(rtdb_types::ScalarType::Utf8)), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
         assert_ne!(int.prepared_schema().unwrap().fields()[0].data_type, text.prepared_schema().unwrap().fields()[0].data_type);
     }
 
@@ -1148,10 +1177,10 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I32(1), &memory);
         let sql = "SELECT v FROM docs";
-        let before = PreparedSql::prepare(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), Default::default(), ResultSignaturePolicy::Exact).unwrap();
+        let before = PreparedSql::prepare_with_cache(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), Default::default(), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
         put(&state, 2, "public", Value::Utf8("two".into()), &memory);
-        let after = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
-        let replanned = PreparedSql::prepare(sql, &after, Default::default(), ResultSignaturePolicy::Exact).unwrap();
+        let after = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let replanned = PreparedSql::prepare_with_cache(sql, &after, Default::default(), ResultSignaturePolicy::Exact, Some(&plans)).unwrap();
         assert_ne!(before.prepared_schema(), replanned.prepared_schema());
         assert_eq!(first_value(&replanned, &after).await, Value::Utf8("two".into()));
     }
@@ -1172,11 +1201,11 @@ mod shared_plan_tests {
         put(&state, 2, "alt", Value::I64(1), &memory);
         put(&state, 3, "alt", Value::I64(1), &memory);
         let databases = [("xtdb", &state)];
-        let before = session(&databases, "xtdb", "UTC", &plans);
+        let before = session(&databases, "xtdb", "UTC");
         let sql = "SELECT a.v FROM public.docs a JOIN alt.docs b ON a.v = b.v";
         let explain = format!("EXPLAIN {sql}");
         let prepare = |sql: &str, context: &Arc<QueryContext>| {
-            PreparedSql::prepare(sql, context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap()
+            PreparedSql::prepare_with_cache(sql, context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap()
         };
         let query = prepare(sql, &before);
         let explained = prepare(&explain, &before);
@@ -1187,7 +1216,7 @@ mod shared_plan_tests {
 
         put(&state, 4, "public", Value::I64(1), &memory);
         put(&state, 5, "public", Value::I64(1), &memory);
-        let after = session(&databases, "xtdb", "UTC", &plans);
+        let after = session(&databases, "xtdb", "UTC");
         let before_rebind = plans.stats();
         let reused = query.bind(&after, &[], true).unwrap();
         let after_rebind = plans.stats();
@@ -1201,7 +1230,7 @@ mod shared_plan_tests {
         assert_eq!(rebound.relation(), reused.relation());
 
         put(&state, 6, "unrelated", Value::I64(1), &memory);
-        let unrelated = session(&databases, "xtdb", "UTC", &plans);
+        let unrelated = session(&databases, "xtdb", "UTC");
         let unchanged = query.bind(&unrelated, &[], true).unwrap();
         assert!(Arc::ptr_eq(unchanged.relation(), reused.relation()));
     }
@@ -1213,9 +1242,9 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         put(&state, 1, "public", Value::I64(1), &memory);
         let sql = "SELECT v FROM docs";
-        assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), &["alt", "public"]).await, Value::I64(1));
+        assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), &["alt", "public"], &plans).await, Value::I64(1));
         put(&state, 2, "alt", Value::I64(2), &memory);
-        assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), &["alt", "public"]).await, Value::I64(2));
+        assert_eq!(value_of(sql, &session(&[("xtdb", &state)], "xtdb", "UTC"), &["alt", "public"], &plans).await, Value::I64(2));
     }
 
     #[test]
@@ -1223,13 +1252,13 @@ mod shared_plan_tests {
         let node = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&node));
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
-        let explain = PreparedSql::prepare("EXPLAIN SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let explain = PreparedSql::prepare_with_cache("EXPLAIN SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
         explain.bind(&context, &[], true).unwrap();
-        let dml = PreparedSql::prepare("DELETE FROM docs WHERE _id = 1", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        let dml = PreparedSql::prepare_with_cache("DELETE FROM docs WHERE _id = 1", &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
         assert!(dml.bind(&context, &[], true).is_err());
         assert_eq!(node.peak_bytes(), 0);
-        PreparedSql::prepare("SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+        PreparedSql::prepare_with_cache("SELECT 1 AS one", &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
         assert!(node.used_bytes() > 0, "a plain query is shared");
     }
 
@@ -1237,10 +1266,10 @@ mod shared_plan_tests {
     fn inline_xtql_and_over_budget_syntax_can_prepare_without_syntax_retention() {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let large = format!("SELECT 1 AS n /* {} */", "x".repeat(1024));
         for source in [r#"XTQL $$(rel [{:n 1}] [n])$$"#, &large] {
-            let prepared = PreparedSql::prepare(source, &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+            let prepared = PreparedSql::prepare_with_cache(source, &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
             assert_eq!(prepared.prepared_schema().unwrap().fields()[0].name, "n");
             assert_eq!(plans.stats().syntax_retained_bytes, 0);
         }
@@ -1254,12 +1283,12 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let wide = |n: usize| format!("SELECT {} AS c{n}", (0..20).map(|i| format!("{}", i + n)).collect::<Vec<_>>().join(" + "));
         for n in 0..100 {
-            drop(PreparedSql::prepare(&wide(n), &session(&[("xtdb", &state)], "xtdb", "UTC", &plans), Default::default(), ResultSignaturePolicy::Dynamic).unwrap());
+            drop(PreparedSql::prepare_with_cache(&wide(n), &session(&[("xtdb", &state)], "xtdb", "UTC"), Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap());
             assert!(node.used_bytes() <= 16 << 20);
         }
         let latest = wide(1000);
-        let (first, second) = (session(&[("xtdb", &state)], "xtdb", "UTC", &plans), session(&[("xtdb", &state)], "xtdb", "UTC", &plans));
-        assert!(Arc::ptr_eq(&plan_of(&latest, &first), &plan_of(&latest, &second)));
+        let (first, second) = (session(&[("xtdb", &state)], "xtdb", "UTC"), session(&[("xtdb", &state)], "xtdb", "UTC"));
+        assert!(Arc::ptr_eq(&plan_of(&latest, &first, &plans), &plan_of(&latest, &second, &plans)));
         drop((first, second));
         drop(plans);
         assert_eq!(node.used_bytes(), 0);
@@ -1272,12 +1301,12 @@ mod shared_plan_tests {
         let after_eviction = |keep: bool| {
             let node = MemoryBudget::new(1 << 30);
             let plans = Arc::new(SharedPlans::new(&node));
-            let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
-            let statement = PreparedSql::prepare(sql, &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap();
+            let context = session(&[("xtdb", &state)], "xtdb", "UTC");
+            let statement = PreparedSql::prepare_with_cache(sql, &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap();
             drop(statement.bind(&context, &[], true).unwrap());
             let kept = keep.then_some(statement);
             for n in 0..200 {
-                drop(PreparedSql::prepare(&format!("SELECT {n} AS c"), &context, Default::default(), ResultSignaturePolicy::Dynamic).unwrap());
+                drop(PreparedSql::prepare_with_cache(&format!("SELECT {n} AS c"), &context, Default::default(), ResultSignaturePolicy::Dynamic, Some(&plans)).unwrap());
             }
             let used = node.used_bytes();
             if let Some(statement) = &kept {
@@ -1296,7 +1325,7 @@ mod shared_plan_tests {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let cache_memory = MemoryBudget::new(1 << 30);
         let plans = Arc::new(SharedPlans::new(&cache_memory));
-        let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let source = "SELECT 'é';\nPREPARE bad AS XTQL $$(from {:table :docs :db :absent} [v])$$;";
         let mut batch = parse_statement_batch(source, &context.memory).unwrap();
         drop(batch.next_for_execution().unwrap());
@@ -1306,7 +1335,7 @@ mod shared_plan_tests {
         let start = source.find("XTQL").unwrap();
         let end = start + syntax.source().len();
 
-        let Err(error) = PreparedSql::prepare_postgres_statement(syntax, &context, vec!["public".into()], &[])
+        let Err(error) = PreparedSql::prepare_postgres_statement(syntax, &context, vec!["public".into()], &[], Some(&plans))
             else { panic!("expected database resolution to fail"); };
         assert_eq!(error.code, "xtdb/unknown-db");
         assert_eq!(error.context["position"], serde_json::json!(start + 1));
@@ -1321,17 +1350,17 @@ mod shared_plan_tests {
     fn shared_plan_propagates_planning_errors_and_declines_only_on_cache_budget() {
         let state = PartitionState::empty(Default::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
         let plans = Arc::new(SharedPlans::new(&MemoryBudget::new(1 << 30)));
-        let context = session(&[("xtdb", &state)], "xtdb", "UTC", &plans);
+        let context = session(&[("xtdb", &state)], "xtdb", "UTC");
         let source = "SELECT * FROM (SELECT 1) AS a CROSS JOIN (SELECT 2) AS a";
         let options = PrepareOptions::default();
-        let error = super::shared_plan(source, &context, &options, |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
+        let error = super::shared_plan(source, &context, &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
             .err().expect("a binder error must propagate instead of being swallowed and re-planned");
         assert!(!error.is(AnomalyKind::ResourceExhausted));
 
         let tiny_node = MemoryBudget::new(1);
         let tiny_plans = Arc::new(SharedPlans::new(&tiny_node));
-        let tiny_context = session(&[("xtdb", &state)], "xtdb", "UTC", &tiny_plans);
-        let local = PreparedSql::prepare("SELECT regexp_replace('abc', 'a', 'x') AS v", &tiny_context, options, ResultSignaturePolicy::Dynamic).unwrap();
+        let tiny_context = session(&[("xtdb", &state)], "xtdb", "UTC");
+        let local = PreparedSql::prepare_with_cache("SELECT regexp_replace('abc', 'a', 'x') AS v", &tiny_context, options, ResultSignaturePolicy::Dynamic, Some(&tiny_plans)).unwrap();
         assert!(matches!(&local.0.plan.lock().as_ref().unwrap().plan, KeptPlan::Own { .. }));
         assert_eq!(tiny_node.used_bytes(), 0);
         assert_eq!(tiny_plans.stats().syntax_retained_bytes, 0);

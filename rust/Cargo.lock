@@ -6060,7 +6060,6 @@ dependencies = [
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-session",
- "rtdb-sql",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-text",
@@ -6428,6 +6427,7 @@ dependencies = [
 name = "rtdb-sql"
 version = "0.1.0"
 dependencies = [
+ "arrow-schema",
  "chrono",
  "regex",
  "rtdb-columnar",
@@ -6439,6 +6439,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
+ "rtdb-query-functions",
  "rtdb-session",
  "rtdb-store",
  "rtdb-testkit",

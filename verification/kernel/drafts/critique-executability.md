@@ -254,7 +254,7 @@
   - `retired_store_range` and `root_store_tombstone` are "Merged into `reclaim_kernel`", but they include `index/src/branches/store/{page,range,effect_key,replayed_row}.rs` and `tx/src/transact/{store_writer/close_cut,publication}.rs`. That is Store code, which E26 moves out.
 - **D.3 inferences are resolvable.** The README says ten areas are "inferences from area names". The `#[path]` includes settle them:
   - `limit_bounds` → `query/src/limit_bounds.rs`;
-  - `shared_plans` → `plan/src/lookup_replay.rs`, `query/src/shared_plan_entries.rs`;
+  - `shared_plans` → `plan/src/lookup_replay.rs`, `session/src/shared_plan_entries.rs`;
   - `sql_resolution_candidate` → `tx/src/resolver/resolution_candidate.rs`;
   - `maintenance_class` → `replication/src/maintenance_class.rs`;
   - `live_row_address` → `index/src/row_address.rs`;

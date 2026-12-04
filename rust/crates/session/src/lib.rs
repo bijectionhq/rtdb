@@ -80,7 +80,10 @@ pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments};
 mod native;
 pub use native::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES, NativeSession, NativeSessionBackend};
 
+mod shared_plan_entries;
+mod shared_plans;
 mod statement;
+pub use shared_plans::SharedPlans;
 pub use statement::{PreparedSql, ResultSignaturePolicy, prepare_query, prepare_query_at_snapshot};
 
 mod capture_context;
