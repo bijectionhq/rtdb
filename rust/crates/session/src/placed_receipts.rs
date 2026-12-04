@@ -45,7 +45,7 @@ pub enum AwaitAuthority {
 }
 
 impl AwaitAuthority {
-    pub(crate) fn codec(&self) -> Option<&dyn PlacedReceiptCodec> {
+    pub fn codec(&self) -> Option<&dyn PlacedReceiptCodec> {
         match self {
             Self::Live { codec, .. } | Self::Checkpoint { codec, .. } => Some(codec.as_ref()),
             _ => None,
@@ -59,7 +59,7 @@ pub enum ClosedEpochRecovery {
 }
 
 impl ClosedEpochRecovery {
-    pub(crate) async fn confirm(&self) -> Result<ReplicaPosition> {
+    pub async fn confirm(&self) -> Result<ReplicaPosition> {
         match self {
             Self::Opened(position) => Ok(*position),
             Self::ReadIndex(index) => index.confirm().await,
@@ -77,6 +77,6 @@ pub trait PlacedReceiptCodec: Send + Sync {
     fn open_range(&self, token: &str) -> Result<Vec<u8>> { self.open(token) }
 }
 
-pub(crate) fn invalid_token() -> Anomaly {
+pub fn invalid_token() -> Anomaly {
     Anomaly::incorrect("rtdb/invalid-await-token", "Await token does not belong to this database history and principal")
 }

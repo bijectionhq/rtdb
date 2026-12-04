@@ -2,6 +2,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_storage::ObjectStore;
+use rtdb_session::placed_receipts::AwaitAuthority;
 use rtdb_cache::cache::BufferPool;
 use rtdb_resolve::{ResolveContext, SqlResolve};
 use rtdb_tx::TransactionAuthorization;
@@ -39,7 +40,7 @@ pub struct Database {
     application_placement: ApplicationPlacement,
     placement_token: Arc<PlacementToken>,
     pub(crate) custody_provider: crate::serving::custody_release::CustodyProviderSlot,
-    pub(crate) await_authority: crate::AwaitAuthority,
+    pub(crate) await_authority: AwaitAuthority,
     submitted_bytes: AtomicU64,
     query_cpu: Arc<rtdb_query::QueryCpu>,
     fragment_origin: rtdb_query_scan::FragmentOrigin,
@@ -84,7 +85,7 @@ impl Database {
     /// The immutable receipt authority of this live writer attachment.
     pub fn placed_writer_scope(&self) -> Option<rtdb_format::PlacedAttemptScope> {
         match &self.await_authority {
-            crate::AwaitAuthority::Live { codec, .. } => Some(codec.scope()),
+            AwaitAuthority::Live { codec, .. } => Some(codec.scope()),
             _ => None,
         }
     }
@@ -146,7 +147,7 @@ impl DatabaseFactory {
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
             serving: driver, application_placement: placement, placement_token: token,
-            custody_provider: Default::default(), await_authority: crate::AwaitAuthority::SourcePosition,
+            custody_provider: Default::default(), await_authority: AwaitAuthority::SourcePosition,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin, cancellation,
         }))
     }

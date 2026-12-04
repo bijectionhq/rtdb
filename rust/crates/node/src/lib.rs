@@ -26,8 +26,6 @@ pub use kafka_connect::{KafkaConnectSourceFactory, KafkaCredential, KafkaIndexer
 
 pub use session::PlacedQueryCapture;
 pub use sql_write::OpenWrite;
-mod placed_receipts;
-pub use placed_receipts::{AwaitAuthority, ClosedEpochRecovery, PlacedReceiptCodec, ProtectedReadIndex, ReplicaReadIndex};
 pub use catalog::{DatabaseCatalog, PlacementAt, PlacementToken};
 pub use config::*;
 pub use database::{ApplicationPlacement, Database};

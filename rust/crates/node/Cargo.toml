@@ -16,7 +16,6 @@ pg-source = ["dep:rtdb-pg-source"]
 
 [dependencies]
 rtdb-index-reader.workspace = true
-rtdb-trace.workspace = true
 rtdb-index-snapshot.workspace = true
 rtdb-cache.workspace = true
 rtdb-index-artefact.workspace = true

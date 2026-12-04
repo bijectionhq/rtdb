@@ -4,6 +4,7 @@ mod capture;
 pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
 
 pub mod restart;
+pub mod placed_receipts;
 mod store_watch;
 pub use store_watch::{StoreTouches, StoreWatch, StoreWatchResult};
 

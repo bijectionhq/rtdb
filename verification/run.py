@@ -1379,7 +1379,7 @@ def main():
         "rust/crates/pg-source/src/token.rs",
         "rust/crates/directory/src/lib.rs",
         "rust/crates/node/src/node.rs",
-        "rust/crates/node/src/placed_receipts.rs",
+        "rust/crates/session/src/placed_receipts.rs",
         "rust/crates/multi/src/agent.rs",
         "rust/crates/multi/src/control.rs",
         "rust/crates/multi/src/process.rs",

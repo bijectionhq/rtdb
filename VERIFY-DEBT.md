@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): session owns placed receipt authority` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib sql_snapshots` and `cargo check --locked -p rtdb-node -p rtdb-session --all-features --tests`.
+
 - `refactor(erasure): own the page replacement codec` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-erasure --lib page_values::tests; cargo check --locked -p rtdb-erasure --tests.
 - `refactor(session): session owns held query captures` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-node --lib capture_tests`, `cargo test --locked -p rtdb-node --test session`, and `cargo check --locked -p rtdb-session -p rtdb-flight-sql --all-features --tests`.
 - `refactor(fold): consolidate Store writer history` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-fold --lib store_writer && cargo check --locked -p rtdb-flight-sql -p rtdb-index-meta -p rtdb-node -p rtdb-store-api -p rtdb-tx -p rtdb-writer --tests` and the Store writer-fence proof task.

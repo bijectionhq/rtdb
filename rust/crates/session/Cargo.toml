@@ -23,6 +23,7 @@ rtdb-index-store.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
+rtdb-trace.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
 serde.workspace = true

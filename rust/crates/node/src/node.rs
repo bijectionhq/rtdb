@@ -27,8 +27,10 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_session::{CaptureResidency, LogQueryCapture, QueryBasis, QueryCapture, Session, SessionService, is_placed_token};
 
-use crate::{AwaitAuthority, Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, OpenWrite, PlacedQueryCapture, SessionIdentity,
-    catalog::CatalogCommand, database::DatabaseFactory, serving::QueryHead, placed_receipts::invalid_token, statement::prepare_query};
+use rtdb_session::placed_receipts::invalid_token;
+
+use crate::{Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, OpenWrite, PlacedQueryCapture, SessionIdentity,
+    catalog::CatalogCommand, database::DatabaseFactory, serving::QueryHead, statement::prepare_query};
 
 
 #[derive(Clone)]
