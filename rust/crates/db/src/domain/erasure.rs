@@ -208,6 +208,25 @@ impl LineageSuccessors {
     }
 }
 
+/// The successors one database's heads follow, whichever fold metadata they are at.
+pub(crate) struct LineageScope {
+    store: Arc<dyn ObjectStore>,
+    keys: Arc<UnitKeyrings>,
+    database: Uuid,
+}
+
+impl LineageScope {
+    pub(crate) fn new(store: Arc<dyn ObjectStore>, keys: Arc<UnitKeyrings>, database: Uuid) -> Self {
+        Self { store, keys, database }
+    }
+}
+
+impl crate::head::FollowedSuccessors for LineageScope {
+    fn of(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Arc<dyn Successors> {
+        Arc::new(LineageSuccessors::of(Arc::clone(&self.store), Arc::clone(&self.keys), self.database, meta))
+    }
+}
+
 impl std::fmt::Debug for LineageSuccessors {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("LineageSuccessors").field("database", &self.database).field("ancestors", &self.ancestors).finish()

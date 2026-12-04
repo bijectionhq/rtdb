@@ -21,7 +21,8 @@ use uuid::Uuid;
 
 use crate::{
     db_log::{DbLog, Entry, Epoch, db_log_error, log_head_regressed, next, retained_charge},
-    replay::{Catalogs, Committed, LogCoordinates, ReplayError},
+    head::Catalogs,
+    replay::{Committed, LogCoordinates, ReplayError},
 };
 
 mod flush;
@@ -465,7 +466,7 @@ impl MultiDatabase {
         let catalogs = Catalogs {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
-            database: options.database, units: options.units.clone(),
+            successors: Arc::new(crate::domain::LineageScope::new(Arc::clone(&store), Arc::clone(options.units.keys()), options.database)),
             adapter_receipt_retention: options.adapter_receipt_retention,
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));

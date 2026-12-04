@@ -21,7 +21,48 @@ use rtdb_types::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::replay::{Catalogs, ForkPin};
+use rtdb_index::catalog::{PageCache, Successors};
+use rtdb_store::ObjectStore;
+
+/// Where replay reads the catalog root it opens from.
+#[derive(Clone)]
+pub(crate) struct Catalogs {
+    pub(crate) store: Arc<dyn ObjectStore>,
+    pub(crate) cache: Arc<PageCache>,
+    /// The budget the transaction state's decisions charge.
+    pub(crate) memory: Arc<rtdb_types::MemoryBudget>,
+    /// The caps on the fold metadata's maps, which an installed root does not carry.
+    pub(crate) fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
+    /// The key of the database's lineage, which every head it opens derives iids under.
+    pub(crate) lineage_keys: rtdb_types::LineageKeys,
+    /// The successors each head of the database reads its files through.
+    pub(crate) successors: Arc<dyn FollowedSuccessors>,
+    /// How long the transaction state's adapter receipts answer a retry.
+    pub(crate) adapter_receipt_retention: std::time::Duration,
+}
+
+impl Catalogs {
+    /// `head` reading its files through the successors its database follows.
+    pub(crate) fn following(&self, head: HeadState) -> HeadState {
+        let successors = self.successors.of(&head.meta);
+        head.following(successors)
+    }
+}
+
+/// The successors a database's head follows, as of its fold metadata: those scoped to it and to its ancestors.
+/// The erasure band records successors; a head only reads through them.
+pub(crate) trait FollowedSuccessors: Send + Sync {
+    fn of(&self, meta: &FoldMeta) -> Arc<dyn Successors>;
+}
+
+/// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
+/// parent's system time `cap` when the fork is at a cut below the root.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ForkPin {
+    pub(crate) at: u64,
+    pub(crate) root: [u8; 32],
+    pub(crate) cap: Option<Timestamp>,
+}
 
 /// The database id a database's catalog pages are named under.
 pub(crate) fn database_id(database: Uuid) -> DatabaseId {
@@ -276,10 +317,14 @@ mod tests {
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_types::LineageKeys::for_tests(),
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
-            database: uuid::Uuid::from_u128(1),
-            units: rtdb_storage::sealing::unit_store::UnitStore::new(Arc::new(MemoryStore::default()), rtdb_storage::sealing::keyrings::UnitKeyrings::in_memory())
-                .confined_to(rtdb_types::kernel::LineageId(*PARENT.as_bytes())),
+            successors: Arc::new(NoneFollowed),
         }
+    }
+
+    struct NoneFollowed;
+
+    impl FollowedSuccessors for NoneFollowed {
+        fn of(&self, _: &FoldMeta) -> Arc<dyn rtdb_index::catalog::Successors> { Arc::new(rtdb_index::catalog::NoSuccessors) }
     }
 
     fn table() -> TableRef { TableRef::new("public", "docs") }

@@ -2,7 +2,7 @@ use std::{collections::VecDeque, sync::Arc};
 
 use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_index::{
-    catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnpublishedBudget},
+    catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, UnpublishedBudget},
     fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
     head::HeadState,
     store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
@@ -10,7 +10,6 @@ use rtdb_index::{
 };
 use rtdb_query::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
-use rtdb_store::ObjectStore;
 use rtdb_logkeeper::{DbLogError, Lsn};
 use crate::db_log::Epoch;
 use rtdb_tx::transact::{Effect, Receipt, TransactState, TransactionRecord};
@@ -18,6 +17,7 @@ use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublis
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use crate::head::{Catalogs, ForkPin};
 use crate::db_log::{Entry, DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::store_hold::StoreHolds;
 
@@ -69,34 +69,6 @@ impl ReplayError {
         // A state with no records was never seeded from the log.
         let resume = resume.filter(|state| !state.records.is_empty()).map(Box::new);
         Self::Failed { error, resume }
-    }
-}
-
-/// Where replay reads the catalog root it opens from.
-#[derive(Clone)]
-pub(crate) struct Catalogs {
-    pub(crate) store: Arc<dyn ObjectStore>,
-    pub(crate) cache: Arc<PageCache>,
-    /// The budget the transaction state's decisions charge.
-    pub(crate) memory: Arc<rtdb_types::MemoryBudget>,
-    /// The caps on the fold metadata's maps, which an installed root does not carry.
-    pub(crate) fold_meta_limits: rtdb_index::fold_meta::FoldMetaLimits,
-    /// The key of the database's lineage, which every head it opens derives iids under.
-    pub(crate) lineage_keys: rtdb_types::LineageKeys,
-    /// The database these catalogs are read for, which follows the successors scoped to it and to its ancestors.
-    pub(crate) database: uuid::Uuid,
-    /// The units the database's objects are sealed as, confined to its fork family, with the keyrings that record
-    /// their successors; `store` reads through them.
-    pub(crate) units: rtdb_storage::sealing::unit_store::LineageStore,
-    /// How long the transaction state's adapter receipts answer a retry.
-    pub(crate) adapter_receipt_retention: std::time::Duration,
-}
-
-impl Catalogs {
-    /// `head` reading its files through the successors `database` follows.
-    pub(crate) fn following(&self, head: HeadState) -> HeadState {
-        let successors = crate::domain::LineageSuccessors::of(Arc::clone(&self.store), Arc::clone(self.units.keys()), self.database, &head.meta);
-        head.following(Arc::new(successors))
     }
 }
 
@@ -155,15 +127,6 @@ impl PendingCut {
     pub(crate) fn through(&self) -> u64 { self.at - 1 }
 }
 
-
-/// A fork's basis, pinned by content: the catalog root published at `at` and its top-page digest, read as of the
-/// parent's system time `cap` when the fork is at a cut below the root.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ForkPin {
-    pub(crate) at: u64,
-    pub(crate) root: [u8; 32],
-    pub(crate) cap: Option<Timestamp>,
-}
 
 /// A decoded retained record, held only while open chooses its root.
 struct Decoded {

@@ -34,7 +34,7 @@ pub use collection::{Audit, Collected, DisposalProgress, MAX_FORK_FANOUT};
 pub use erasure::ErasureIncident;
 #[cfg(test)]
 pub(crate) use erasure::{ERASURE_INCIDENT, EraseAudit};
-pub(crate) use erasure::LineageSuccessors;
+pub(crate) use erasure::{LineageScope, LineageSuccessors};
 pub use lineage_secrets::{KeyHomeLineageSecrets, lineage_of};
 pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
