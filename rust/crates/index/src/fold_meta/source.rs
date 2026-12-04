@@ -174,15 +174,29 @@ impl FoldMeta {
         if binding.owner != self.head.basis.database_id() {
             return Err(not_owner());
         }
-        if self.running_source().is_some() {
-            return Err(Anomaly::incorrect("rtdb/source-already-bound", "The database already runs an external source"));
+        self.retire_cursor()?;
+        self.source = Some(SourceBinding { rewound: false, bound_at: self.head.basis.position(), ..binding });
+        self.source_cursor = cursor;
+        Ok(())
+    }
+
+    /// Stops the database's source: its cursor joins what earlier bindings read, so a later binding replays below it
+    /// through the erase filter.
+    pub(super) fn unbind_source(&mut self) -> Result<()> {
+        if self.source.as_ref().is_none_or(|binding| binding.owner != self.head.basis.database_id()) {
+            return Err(not_owner());
         }
+        self.retire_cursor()?;
+        self.source = None;
+        Ok(())
+    }
+
+    /// Folds the current cursor into the furthest any binding read, and clears it.
+    fn retire_cursor(&mut self) -> Result<()> {
         let read = [self.source_replay_below.take(), self.source_cursor.take()];
         self.source_replay_below = read.into_iter().flatten().try_fold(None, |furthest: Option<SourceCursor>, cursor| {
             Ok::<_, Anomaly>(Some(match furthest { Some(furthest) => furthest.advanced_by(&cursor)?, None => cursor }))
         })?;
-        self.source = Some(SourceBinding { rewound: false, bound_at: self.head.basis.position(), ..binding });
-        self.source_cursor = cursor;
         Ok(())
     }
 
@@ -278,7 +292,6 @@ mod tests {
     fn the_owner_binds_once_and_advances_its_cursor() -> Result<()> {
         let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
         assert!(bound.running_source().is_some());
-        assert_eq!(bound.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None }).unwrap_err().code, "rtdb/source-already-bound");
         let bound_at = bound.source_binding().unwrap().bound_at;
         assert_eq!(bound_at, 1, "the fold stamps the binding with the record that bound it");
         let advanced = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]), reinstated: Vec::new() })?
@@ -298,6 +311,25 @@ mod tests {
         let rebound = stopped.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: Some(partitions(&[(0, 2)])) })?;
         assert_eq!(rebound.source_cursor(), Some(&partitions(&[(0, 2)])));
         assert_eq!(rebound.source_replay_below(), Some(&partitions(&[(0, 9), (1, 4)])), "the explicit cursor does not lower it");
+        Ok(())
+    }
+
+    #[test]
+    fn a_rebind_of_a_running_source_replaces_it_and_an_unbind_stops_it() -> Result<()> {
+        let bound = meta().apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
+        let bound_at = bound.source_binding().unwrap().bound_at;
+        let read = bound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 4)]), reinstated: Vec::new() })?
+            .advance(Cut { basis: Basis::new(ID, 2), system_time: Timestamp(2) })?;
+        let rebound = read.apply(FoldMetaEffect::BindSource { binding: binding(ID), cursor: None })?;
+        assert_eq!(rebound.source_binding().unwrap().bound_at, 2, "the rebind takes a new bound_at");
+        assert_eq!((rebound.source_cursor(), rebound.source_replay_below()), (None, Some(&partitions(&[(0, 4)]))));
+        assert_eq!(rebound.apply(FoldMetaEffect::AdvanceSource { bound_at, end: partitions(&[(0, 5)]), reinstated: Vec::new() })
+            .unwrap_err().code, "rtdb/source-rebound", "a batch read under the replaced binding is refused");
+
+        let unbound = rebound.apply(FoldMetaEffect::UnbindSource)?;
+        assert!(unbound.running_source().is_none());
+        assert_eq!(unbound.source_replay_below(), Some(&partitions(&[(0, 4)])));
+        assert_eq!(unbound.apply(FoldMetaEffect::UnbindSource).unwrap_err().code, "rtdb/source-not-owner");
         Ok(())
     }
 

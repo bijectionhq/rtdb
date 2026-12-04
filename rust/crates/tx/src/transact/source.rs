@@ -35,6 +35,13 @@ pub(super) fn ingest_key(bound_at: u64, end: &SourceCursor) -> Vec<u8> {
     hash.finalize().to_vec()
 }
 
+fn unbind_key(retry_key: &[u8]) -> Vec<u8> {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb/v1/source-unbind\0");
+    hash.update(retry_key);
+    hash.finalize().to_vec()
+}
+
 fn bind_key(retry_key: &[u8]) -> Vec<u8> {
     let mut hash = Sha256::new();
     hash.update(b"rtdb/v1/source-bind\0");
@@ -57,6 +64,15 @@ impl Transact {
         }
     }
 
+    /// Stops the database's external source; `retry_key` is the lifecycle request's.
+    pub fn unbind_source(retry_key: &[u8]) -> Self {
+        Self {
+            key: unbind_key(retry_key), require: Vec::new(), window: Window::default(), guards: Vec::new(),
+            ops: vec![Op::UnbindSource], otherwise: Vec::new(), requires: Vec::new(),
+            custody_request_digest: None, request_memory: None,
+        }
+    }
+
     /// One ingested batch: its row writes and the cursor they take the source to, read under the binding made at
     /// `bound_at`. The rows and the cursor commit in the one record, or neither does.
     pub fn source_ingest(bound_at: u64, writes: Vec<Op>, end: SourceCursor, reinstated: Vec<Reinstated>) -> Self {
@@ -70,13 +86,13 @@ impl Transact {
     }
 
     pub fn contains_source_command(&self) -> bool {
-        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::BindSource { .. } | Op::AdvanceSource { .. }))
+        self.ops.iter().chain(&self.otherwise).any(|op| matches!(op, Op::BindSource { .. } | Op::AdvanceSource { .. } | Op::UnbindSource))
     }
 
     /// A source command carries nothing but its own operations, under its own key.
     pub(super) fn check_source_command(&self) -> Result<()> {
         let well_formed = match self.ops.as_slice() {
-            [Op::BindSource { .. }] => true,
+            [Op::BindSource { .. } | Op::UnbindSource] => true,
             [writes @ .., Op::AdvanceSource { bound_at, end, .. }] =>
                 self.key == ingest_key(*bound_at, end)
                     && writes.iter().all(|op| matches!(op, Op::Put { .. } | Op::Delete { .. })),

@@ -30,12 +30,8 @@ fn doc_at(position: SourcePosition, id: EntityId, column: &str, text: &str) -> I
     IngestRow {
         position,
         write: SourceWrite::Put {
-            table: table(),
-            row: Row {
-                id, valid: None, custody_group: None, protected_columns: Vec::new(),
-                custody_payload: None,
-                cells: StructFields::from([(column.into(), TxCell::Value(Value::Utf8(text.into())))]),
-            },
+            table: table(), id, doc: StructFields::from([(column.into(), Value::Utf8(text.into()))]),
+            valid_from: Timestamp(0), valid_to: None,
         },
     }
 }
@@ -269,4 +265,33 @@ async fn a_partitioned_log_reset_to_earliest_after_an_erase_reads_the_erased_row
 
     child.ingest(IngestBatch { bound_at, rows: vec![doc(3, 1, "past", "new")], end: at(0, 4) }).await.unwrap();
     assert_eq!(present_at(&child, child.head().cut(), "past").await, 1, "past the high-water mark row 1 is a new upstream write");
+}
+
+#[tokio::test]
+async fn a_restarted_snapshot_reads_under_a_new_binding_and_a_batch_of_the_lost_one_is_refused() {
+    let (_cell, mut writer, bound_at) = bound().await;
+    let lost = pg_rows(snapshot(20, 0), &[1], "lost");
+    writer.ingest(IngestBatch { bound_at, rows: lost, end: pg_at(PgPosition::Snapshot { lsn: 20, batch_seq: 1 }) }).await.unwrap();
+
+    let start = writer.restart_source(bound_at, None).await.unwrap();
+    assert!(start.bound_at > bound_at);
+    assert_eq!(start.cursor, None, "the new binding reads from upstream's start");
+    let stale = pg_rows(snapshot(20, 1), &[2], "lost");
+    let stale = IngestBatch { bound_at, rows: stale, end: pg_at(PgPosition::Snapshot { lsn: 20, batch_seq: 2 }) };
+    assert_eq!(writer.ingest(stale).await.unwrap_err().code, "rtdb/source-rebound");
+
+    let fresh = pg_rows(snapshot(30, 0), &[1, 2], "fresh");
+    writer.ingest(IngestBatch { bound_at: start.bound_at, rows: fresh, end: pg_at(PgPosition::Snapshot { lsn: 30, batch_seq: 1 }) }).await.unwrap();
+    assert_eq!(present_at(&writer, writer.head().cut(), "fresh").await, 2);
+}
+
+#[tokio::test]
+async fn an_unbound_source_takes_no_batch_and_a_retried_unbind_answers_from_its_receipt() {
+    let (_cell, mut writer, bound_at) = bound().await;
+    let first = writer.unbind_source(b"unbind").await.unwrap();
+    assert_eq!(first.outcome, Outcome::Then);
+    assert!(writer.source_start().is_none());
+    assert_eq!(writer.unbind_source(b"unbind").await.unwrap().basis, first.basis);
+    let batch = IngestBatch { bound_at, rows: vec![doc(0, 1, "text", "a")], end: at(0, 1) };
+    assert_eq!(writer.ingest(batch).await.unwrap_err().code, "rtdb/source-not-running");
 }

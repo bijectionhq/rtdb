@@ -1245,6 +1245,20 @@ rule SourceRunsOnlyOnItsOwnersWriter {
         StartSourceIngestFromFoldedCursor(database)
 }
 
+rule RebindReplacesTheRunningSource {
+    -- A rebind, a rebind at an explicit cursor and an unbind are lifecycle API commands, never client SQL; the owning writer turns each into its own BindSource or UnbindSource.
+    -- A BindSource on a database that runs a source replaces the binding under a new bound_at, so a batch read under the old one is refused; an UnbindSource stops the source.
+    -- Either way the replaced binding's cursor joins the furthest cursor any binding read, so a later binding replays below it through the erase filter.
+    -- A driver that cannot resume a snapshot it lost restarts the same way, from upstream's start, rather than resuming against a different snapshot.
+    -- See: index/src/fold_meta/source.rs (bind_source, unbind_source), db/src/multi/ingest.rs (restart_source)
+    when: SourceRebound(database)
+
+    requires: SourceRunsOn(database)
+
+    ensures:
+        RefuseBatchesOfTheReplacedBinding(database)
+}
+
 rule PoolMoveStaysInsideOneDomain {
     -- A pool is bound to one storage domain by the first of its nodes to start, in a create-only `domain/<pool>/domain` register, and a node serving another domain exits rather than join it.
     -- The control plane's pool move compares the two pools' bound domains before it acts, refusing `rtdb.multi/move-domain` when they differ and `rtdb.multi/pool-domain-unknown` while either is unbound.

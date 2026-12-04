@@ -33,7 +33,8 @@ A Kafka binding that reads from the earliest offset, a reset or a compacted topi
 
 The CDC driver reads its snapshot by primary key, in order, under the one snapshot it exported, and numbers its batches in reading order, so a batch's `batch_seq` names the same rows on every read under that snapshot.
 An exported snapshot lives only as long as the session that exported it.
-A driver that loses its session mid-snapshot therefore does not resume at `batch_seq + 1` against a fresh snapshot: it binds again from upstream's start, which takes a new `bound_at`, so no receipt of the old binding answers for a batch of the new one.
+A driver that loses its session mid-snapshot therefore does not resume at `batch_seq + 1` against a fresh snapshot: it binds again from upstream's start through `IngestPort::restart`, which takes a new `bound_at`, so no receipt of the old binding answers for a batch of the new one.
+A driver that starts at a snapshot-phase cursor has lost its session by construction, so it restarts the same way, dropping and re-creating its replication slot.
 A driver that keeps its session resumes at `batch_seq + 1`.
 
 It carries upstream positions only, never row data, so it holds nothing an erase must reach.
@@ -49,15 +50,20 @@ A source runs only on the database whose id equals `owner`.
 `credential` is a reference to a credential wrapped in the key home under the database's lineage, as the S1 rule has every secret stored: the fold never holds the secret itself.
 Only the owner's writer, and the control process polling for it, dereference it; a fork child never does.
 
-The binding is declared through the lifecycle API at create, or by a later control record; it is refused on a database that already has a live binding.
+The binding is declared through the lifecycle API at create, as the create request's optional `SourceSpec`.
+Rebind, rebind at an explicit cursor, and unbind are lifecycle API commands too, never client SQL; the owning writer turns each into its own `BindSource` or `UnbindSource`.
+A `BindSource` on a database that already runs a source replaces the binding.
+`UnbindSource` stops the source; a later binding starts afresh.
+Either way the cursor the replaced binding reached joins `source_replay_below`.
 The fold stamps the binding with `bound_at`, the position of the record that bound it.
 Every batch names the `bound_at` it was read under, so a batch read before a rebind is refused with `rtdb/source-rebound` rather than ingested against the new cursor.
+A binding from upstream's start records `snapshot_until`, which its kind reads at bind time (`SourceFactory::snapshot_until`).
 
 ### One record carries rows and cursor
 
 An ingest batch becomes one transaction whose operations are the batch's `Put`s and `Delete`s followed by one `AdvanceSource`, so its record either lands with both its rows and its cursor, or with neither.
 Its receipt key is derived from `bound_at` and the batch's end, in a receipt namespace of the source's own.
-`BindSource` and `AdvanceSource` are writer-only operations: neither decodes from a client request, and a transaction carrying one carries nothing but its own operations, refused otherwise with `rtdb/source-command`.
+`BindSource`, `UnbindSource` and `AdvanceSource` are writer-only operations: neither decodes from a client request, and a transaction carrying one carries nothing but its own operations, refused otherwise with `rtdb/source-command`.
 
 A redelivered batch can overlap the folded cursor, and after any crash one will.
 The writer trims it to the rows above the cursor, per partition for Kafka and by LSN for CDC, and advances the cursor to the batch's end.
@@ -67,7 +73,7 @@ Refusing an overlap would wedge ingest after every crash, so nothing is refused 
 ### Ingest runs inside the writer
 
 The writer owns one `SourceIngest` per bound database, and only while its `Role` is `Writer(epoch)`.
-`SourceIngest` is an Active Object: its `select` chooses between its driver's run ending and cancellation, and a driver that fails is reopened from the fold's cursor after a backoff.
+`SourceIngest` is an Active Object: its `select` chooses between its driver's run ending and cancellation, and a driver that fails is reopened after a backoff under whichever binding then runs, from the fold's cursor.
 The driver hands each batch to the writer's `WritePipeline` as its own command, `Ingest(batch)`, ordered beside client transactions.
 It is not a client and holds no session, so there is no second writer to fence.
 
@@ -79,7 +85,7 @@ Kafka uses manual partition assignment seeded from the cursor, never consumer-gr
 ### Objects and roles
 
 - `SourceCursor`, `SourceBinding`: passive values inside `FoldMeta`.
-- `IngestPort`: passive, implemented by the writer's `WritePipeline`: `ingest(batch) -> Ingested`, which answers with the cursor upstream may be acknowledged through.
+- `IngestPort`: passive, implemented by the writer's `WritePipeline`: `ingest(batch) -> Ingested`, which answers with the cursor upstream may be acknowledged through, and `restart(bound_at, snapshot_until) -> SourceStart`, which binds the running source again from upstream's start.
 - `SourceIngest`: Active Object, one per bound database, started and stopped by the writer's serving with its job loop, and inside its region.
 - `SourceFactory` and `SourceDriver`, in the writer band (`rtdb-db` today), replace `node/src/config.rs`'s `ExternalSourceFactory`, `ExternalSource` and `ExternalSourceDriver`: a driver's `run` takes a `SourceStart` and an `IngestPort` instead of a `TermHandle`.
   A factory validates a binding's settings before it is folded and opens a driver for a running binding, dereferencing its credential.
@@ -149,7 +155,6 @@ Upstream is acknowledged only below a keeper-acknowledged cursor, so upstream ne
 - `rtdb/source-cursor-kind`: an ingest cursor of a different kind from the folded one, such as an LSN against a partition map.
 - `rtdb/source-credential`: a binding whose credential reference names no key-home entry.
 - `rtdb/source-behind-upstream`: upstream no longer retains from the folded cursor.
-- `rtdb/source-already-bound`: a binding declared on a database that already has a live one.
 - `rtdb/source-not-owner`: an ingest submitted on a database whose binding names another owner.
 - `rtdb/source-not-running`: a batch on a database that runs no source, because none is bound, the binding is another owner's, or a restore rewound it.
 - `rtdb/source-rebound`: a batch read under a binding that a later bind replaced.

@@ -1,5 +1,5 @@
 {
- "format_version": 78,
+ "format_version": 79,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1377,7 +1377,6 @@
    "rtdb/snapshot-token-overlay",
    "rtdb/snapshot-unretained",
    "rtdb/source-admission",
-   "rtdb/source-already-bound",
    "rtdb/source-barrier",
    "rtdb/source-barrier-in-transaction",
    "rtdb/source-command",
@@ -4034,6 +4033,7 @@
    "FoldMetaEffect::SetHistoryWindow",
    "FoldMetaEffect::StoreWriterFence",
    "FoldMetaEffect::StoreWriterHandoff",
+   "FoldMetaEffect::UnbindSource",
    "FoldMetaEffect::Witnessed",
    "ForkAt::as_of",
    "ForkAt::head",
@@ -4167,6 +4167,7 @@
    "Op::StoreAddressCloses",
    "Op::StoreCloses",
    "Op::StoreReadmissionEpochs",
+   "Op::UnbindSource",
    "Operation::Observe",
    "Operation::Predecessor",
    "Operation::ReadCustody",

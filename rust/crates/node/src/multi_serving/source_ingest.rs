@@ -4,7 +4,8 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_db::{IngestBatch, IngestPort, Ingested, MultiDatabase, SourceFactory, WritePipeline};
+use rtdb_db::{IngestBatch, IngestPort, Ingested, MultiDatabase, SourceFactories, SourceStart, WritePipeline, unknown_source_kind};
+use rtdb_index::fold_meta::SourceCursor;
 use rtdb_types::Result;
 use tokio::{sync::Mutex, time::Instant};
 use tokio_util::sync::CancellationToken;
@@ -35,24 +36,27 @@ impl IngestPort for IngestActivity {
         }
         Ok(ingested)
     }
+
+    async fn restart(&self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart> {
+        self.writes.restart(bound_at, snapshot_until).await
+    }
 }
 
 const RETRY_AFTER: Duration = Duration::from_secs(1);
 const RETRY_AT_MOST: Duration = Duration::from_secs(60);
 
-/// Runs the source bound at `bound_at` until `cancellation` fires or the binding is no longer the running one. A driver
-/// that fails is reopened from the database's cursor after a backoff, so what it had read and not ingested is read again.
+/// Runs the database's source until `cancellation` fires or it runs none. A driver that fails or returns is reopened,
+/// after a backoff, under whichever binding then runs and from its cursor, so what it had read and not ingested is
+/// read again, and a rebind, whether a lifecycle command's or a driver's restart, takes the new binding's settings.
 pub(super) async fn run(
-    db_id: Uuid, factory: Arc<dyn SourceFactory>, bound_at: u64, database: Arc<Mutex<MultiDatabase>>,
-    port: Arc<dyn IngestPort>, cancellation: CancellationToken,
+    db_id: Uuid, kinds: SourceFactories, database: Arc<Mutex<MultiDatabase>>, port: Arc<dyn IngestPort>,
+    cancellation: CancellationToken,
 ) {
     let mut backoff = RETRY_AFTER;
     loop {
         let Some((binding, start)) = database.lock().await.source_start() else { return };
-        if start.bound_at != bound_at {
-            return;
-        }
         let run = async {
+            let factory = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
             let driver = factory.open(&binding).await?;
             driver.run(start, Arc::clone(&port), cancellation.child_token()).await
         };

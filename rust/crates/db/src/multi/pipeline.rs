@@ -37,7 +37,7 @@ use rtdb_log::db_log::retained_charge;
 use crate::log_entry::RecordLog;
 
 use super::flush::UploadedCut;
-use super::ingest::{IngestBatch, IngestPort, Ingested};
+use super::ingest::{IngestBatch, IngestPort, Ingested, SourceStart};
 use super::{
     Entry, LogAppend, LogBudget, WriterEpoch, MultiDatabase, Parked, Role, StoreReadTurn, StoreVersionHoldKey, StoreVersionHoldReply,
     StoreVersionHoldRequest, DbLog, Uuid, Writer, missing_receipt, next, no_writer,
@@ -124,6 +124,8 @@ enum Command {
         cursor: Option<SourceCursor>,
         reply: Reply<Receipt>,
     },
+    UnbindSource { retry_key: Vec<u8>, reply: Reply<Receipt> },
+    RestartSource { bound_at: u64, snapshot_until: Option<SourceCursor>, reply: Reply<SourceStart> },
     Ingest(Box<IngestBatch>, Reply<Ingested>),
     PublishDerived(Box<Derived>, Reply<CatalogDecision>),
 }
@@ -261,6 +263,11 @@ impl WritePipeline {
         self.request(|reply| Command::BindSource { retry_key, binding: Box::new(binding), cursor, reply }).await
     }
 
+    /// Stops the database's external source between ordered writes.
+    pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<Receipt> {
+        self.request(|reply| Command::UnbindSource { retry_key, reply }).await
+    }
+
     pub fn start(database: Arc<Mutex<MultiDatabase>>) -> Self {
         let (input, receive) = mpsc::channel(CAPACITY);
         let (control, controls) = mpsc::channel(1);
@@ -396,6 +403,10 @@ impl WritePipeline {
 impl IngestPort for WritePipeline {
     async fn ingest(&self, batch: IngestBatch) -> Result<Ingested> {
         self.request(|reply| Command::Ingest(Box::new(batch), reply)).await
+    }
+
+    async fn restart(&self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart> {
+        self.request(|reply| Command::RestartSource { bound_at, snapshot_until, reply }).await
     }
 }
 
@@ -750,6 +761,14 @@ async fn run(
                 let result = Box::pin(async {
                     database.lock().await.bind_source(&retry_key, *binding, cursor).await
                 }).await;
+                let _ = reply.send(result);
+            }
+            Command::UnbindSource { retry_key, reply } => {
+                let result = Box::pin(async { database.lock().await.unbind_source(&retry_key).await }).await;
+                let _ = reply.send(result);
+            }
+            Command::RestartSource { bound_at, snapshot_until, reply } => {
+                let result = Box::pin(async { database.lock().await.restart_source(bound_at, snapshot_until).await }).await;
                 let _ = reply.send(result);
             }
             Command::Ingest(batch, reply) => {

@@ -109,7 +109,7 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         | FoldMetaEffect::ClaimStoreWriter { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
         FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
-        FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } => false,
+        FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } | FoldMetaEffect::UnbindSource => false,
     }
 }
 

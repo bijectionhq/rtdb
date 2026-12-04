@@ -249,6 +249,10 @@ impl<'a> Candidate<'a> {
                         bound_at: *bound_at, end: end.clone(), reinstated: reinstated.clone(),
                     })?;
                 }
+                Op::UnbindSource => {
+                    self.require_unrestricted()?;
+                    self.push_meta(FoldMetaEffect::UnbindSource)?;
+                }
             }
         }
         self.fold_tallies()

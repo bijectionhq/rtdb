@@ -8,25 +8,35 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_index::fold_meta::{EraseRef, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, source_rebound};
-use rtdb_tx::transact::{Op, Outcome, Receipt, Row, Transact, ValidTime};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Result, TableRef};
+use rtdb_tx::transact::{Cell, Op, Outcome, Receipt, Row, Transact, ValidTime};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Interval, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{MultiDatabase, Role, no_writer};
 use crate::domain::erase_ledger::{self, PredicateResolver};
 
-/// One upstream change, at its upstream position.
+/// One upstream change, at its upstream position. The driver stamps the position on what its indexer mapped the change
+/// to, so that an indexer is a pure mapping and the cursor stays the driver's.
 #[derive(Clone, Debug)]
 pub struct IngestRow {
     pub position: SourcePosition,
     pub write: SourceWrite,
 }
 
-#[derive(Clone, Debug)]
+/// A row an indexer maps an upstream change to. Its valid time is when the fact became true or known upstream, never
+/// a date the row describes, and never the time RTDB ingests it; an open `valid_to` runs to the end of time. A put's
+/// `doc` holds its columns without `_id` or the temporal columns, which it carries apart.
+#[derive(Clone, Debug, PartialEq)]
 pub enum SourceWrite {
-    Put { table: TableRef, row: Row },
-    Delete { table: TableRef, id: EntityId, valid: Option<ValidTime> },
+    Put { table: TableRef, id: EntityId, doc: StructFields<Value>, valid_from: Timestamp, valid_to: Option<Timestamp> },
+    Delete { table: TableRef, id: EntityId, valid_from: Timestamp, valid_to: Option<Timestamp> },
+}
+
+impl SourceWrite {
+    fn valid(valid_from: Timestamp, valid_to: Option<Timestamp>) -> Result<ValidTime> {
+        Ok(ValidTime::Literal(Interval::new(valid_from, valid_to.unwrap_or(Timestamp::MAX))?))
+    }
 }
 
 /// What a driver read since it last ingested, under the binding made at `bound_at`, through `end`.
@@ -52,6 +62,11 @@ pub enum Ingested {
 #[async_trait]
 pub trait IngestPort: Send + Sync {
     async fn ingest(&self, batch: IngestBatch) -> Result<Ingested>;
+
+    /// Binds the source bound at `bound_at` again, from upstream's start, and answers where the new binding starts:
+    /// what a driver does when it cannot resume a snapshot it lost. `snapshot_until` is the new binding's high-water
+    /// mark, as [`SourceFactory::snapshot_until`] reads it.
+    async fn restart(&self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart>;
 }
 
 /// Where a binding starts reading: the binding's record, and the cursor its database holds, `None` from upstream's start.
@@ -77,6 +92,9 @@ pub trait SourceFactory: Send + Sync {
     /// Whether upstream holds anything past `cursor`, `None` for upstream's start, asked of its offsets or high-water
     /// mark alone: it reads no payload.
     async fn upstream_past(&self, binding: &SourceBinding, cursor: Option<&SourceCursor>) -> Result<bool>;
+    /// Where a binding that reads from upstream's start stops reading a snapshot: a partitioned log's high-water offsets
+    /// at bind time; `None` for a source whose positions name their own phase.
+    async fn snapshot_until(&self, binding: &SourceBinding) -> Result<Option<SourceCursor>>;
 }
 
 /// The source kinds a node runs, by [`SourceBinding::kind`].
@@ -134,6 +152,34 @@ impl MultiDatabase {
         self.transact(&Transact::bind_source(retry_key, binding, cursor)).await
     }
 
+    /// Stops the database's external source; `retry_key` is the lifecycle request's.
+    pub async fn unbind_source(&mut self, retry_key: &[u8]) -> Result<Receipt> {
+        self.refresh().await?;
+        if !matches!(self.role(), Role::Writer(_)) {
+            return Err(no_writer());
+        }
+        self.transact(&Transact::unbind_source(retry_key)).await
+    }
+
+    /// Binds the source bound at `bound_at` again from upstream's start, with `snapshot_until` as its high-water mark.
+    /// Refuses `rtdb/source-rebound` when another binding has replaced it since.
+    pub async fn restart_source(&mut self, bound_at: u64, snapshot_until: Option<SourceCursor>) -> Result<SourceStart> {
+        self.refresh().await?;
+        if !matches!(self.role(), Role::Writer(_)) {
+            return Err(no_writer());
+        }
+        let running = self.head().meta.running_source().ok_or_else(not_running)?.clone();
+        if running.bound_at != bound_at {
+            return Err(source_rebound());
+        }
+        let retry_key = [b"rtdb/v1/source-restart\0".as_slice(), &bound_at.to_be_bytes()].concat();
+        let receipt = self.transact(&Transact::bind_source(&retry_key, SourceBinding { snapshot_until, ..running }, None)).await?;
+        if let Outcome::Refused { error } = &receipt.outcome {
+            return Err(error.clone());
+        }
+        Ok(self.source_start().ok_or_else(not_running)?.1)
+    }
+
     /// Ingests `batch`: its rows the cursor admits and its end, in one record. Refuses `rtdb/source-not-running` when
     /// the database runs no source, and `rtdb/source-rebound` when the batch was read under a binding since replaced.
     pub async fn ingest(&mut self, batch: IngestBatch) -> Result<Ingested> {
@@ -165,8 +211,8 @@ impl MultiDatabase {
         let head = self.head();
         let erased = self.ledger_reads.current();
         let filtered = admitted.iter().any(|(phase, row, replayed)| match &row.write {
-            SourceWrite::Put { table, row } => *phase == SourcePhase::Snapshot || *replayed
-                || erased.table(table).and_then(|iids| iids.t_e(head.snapshot.iids(table).of(&row.id))).is_some(),
+            SourceWrite::Put { table, id, .. } => *phase == SourcePhase::Snapshot || *replayed
+                || erased.table(table).and_then(|iids| iids.t_e(head.snapshot.iids(table).of(id))).is_some(),
             SourceWrite::Delete { .. } => false,
         });
         let erases = if filtered { self.lineage_erases().await? } else { Vec::new() };
@@ -174,9 +220,9 @@ impl MultiDatabase {
         let mut writes = Vec::with_capacity(admitted.len());
         for (phase, IngestRow { position, write }, replayed) in admitted {
             writes.push(match write {
-                SourceWrite::Put { table, row } => {
-                    let iid = head.snapshot.iids(&table).of(&row.id);
-                    let removed_by: Vec<&LineageErase> = erases.iter().filter(|erase| erase.removed(&table, &row.id, iid)).collect();
+                SourceWrite::Put { table, id, doc, valid_from, valid_to } => {
+                    let iid = head.snapshot.iids(&table).of(&id);
+                    let removed_by: Vec<&LineageErase> = erases.iter().filter(|erase| erase.removed(&table, &id, iid)).collect();
                     let key = (table.clone(), iid);
                     let skip = match phase {
                         SourcePhase::Snapshot => removed_by.iter().any(|erase| {
@@ -196,9 +242,15 @@ impl MultiDatabase {
                             reinstated.entry(key).or_default().extend(fresh);
                         }
                     }
+                    let row = Row {
+                        id, valid: Some(SourceWrite::valid(valid_from, valid_to)?), custody_group: None,
+                        protected_columns: Vec::new(), custody_payload: None,
+                        cells: doc.into_iter().map(|(name, value)| (name, Cell::Value(value))).collect(),
+                    };
                     Op::Put { table, rows: vec![row], if_absent: false }
                 }
-                SourceWrite::Delete { table, id, valid } => Op::Delete { table, ids: vec![id], valid },
+                SourceWrite::Delete { table, id, valid_from, valid_to } =>
+                    Op::Delete { table, ids: vec![id], valid: Some(SourceWrite::valid(valid_from, valid_to)?) },
             });
         }
         let reinstated = reinstated.into_iter()

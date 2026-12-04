@@ -453,6 +453,9 @@ pub enum Op {
     /// entry naming `table`, whose predicate every database forked from this one resolves against its own rows.
     #[serde(deserialize_with = "reject_native_operation")]
     EraseScope { table: TableRef, permit_digest: Option<[u8; 32]> },
+    /// The writer's stop of the database's external source ([`Transact::unbind_source`]).
+    #[serde(deserialize_with = "reject_native_operation")]
+    UnbindSource,
 }
 
 fn reject_native_operation<'de, D: serde::Deserializer<'de>, T>(_: D) -> std::result::Result<T, D::Error> {

@@ -732,16 +732,15 @@ impl MultiServing {
         if !self.is_writer().await {
             return Err(no_writer());
         }
-        let Some((binding, start)) = self.database.lock().await.source_start() else {
+        let Some((binding, _)) = self.database.lock().await.source_start() else {
             self.stop_source();
             return Ok(false);
         };
-        let factory = kinds.get(&binding.kind).cloned().ok_or_else(|| unknown_source_kind(&binding.kind))?;
+        kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
         let running = RunningSource { cancellation: CancellationToken::new(), activity: IngestActivity::new(Arc::clone(&self.writes)) };
         let port = Arc::clone(&running.activity) as Arc<dyn IngestPort>;
         tokio::spawn(source_ingest::run(
-            Uuid::from_bytes(self.database_id), factory, start.bound_at, Arc::clone(&self.database), port,
-            running.cancellation.clone(),
+            Uuid::from_bytes(self.database_id), kinds.clone(), Arc::clone(&self.database), port, running.cancellation.clone(),
         ));
         if let Some(previous) = self.source.lock().expect("source lock").replace(running) {
             previous.cancellation.cancel();
@@ -755,15 +754,31 @@ impl MultiServing {
         self.source.lock().expect("source lock").as_ref().is_none_or(|running| running.activity.quiet_for(after))
     }
 
-    /// Binds the database's external source at `cursor`, or from upstream's start when `None`, and starts ingesting it.
-    /// The binding's settings are checked by its kind before anything is folded.
+    /// Binds the database's external source at `cursor`, or from upstream's start when `None`, and starts ingesting it;
+    /// a database that already runs one is rebound, and a batch read under the old binding is refused. The binding's
+    /// settings are checked by its kind before anything is folded, and a binding from upstream's start records the
+    /// high-water mark its kind reads, below which it reads a snapshot.
     pub async fn bind_source(
         &self, kinds: &SourceFactories, retry_key: Vec<u8>, binding: SourceBinding, cursor: Option<SourceCursor>,
     ) -> Result<Receipt> {
-        kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?.validate(&binding.settings)?;
-        let receipt = self.writes.bind_source(retry_key, binding, cursor).await?;
+        let kind = kinds.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
+        kind.validate(&binding.settings)?;
+        let snapshot_until = match cursor {
+            None => kind.snapshot_until(&binding).await?,
+            Some(_) => None,
+        };
+        let receipt = self.writes.bind_source(retry_key, SourceBinding { snapshot_until, ..binding }, cursor).await?;
         if receipt.outcome == Outcome::Then {
             self.run_source(kinds).await?;
+        }
+        Ok(receipt)
+    }
+
+    /// Stops the database's external source and its ingest.
+    pub async fn unbind_source(&self, retry_key: Vec<u8>) -> Result<Receipt> {
+        let receipt = self.writes.unbind_source(retry_key).await?;
+        if receipt.outcome == Outcome::Then {
+            self.stop_source();
         }
         Ok(receipt)
     }

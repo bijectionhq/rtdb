@@ -389,6 +389,8 @@ pub enum FoldMetaEffect {
     AdvanceSource { bound_at: u64, end: SourceCursor, reinstated: Vec<Reinstated> },
     /// An entry's header folded a keeper witness whose lower bound on now is `lo`; the pins it passes expire.
     Witnessed { lo: Timestamp },
+    /// Stops the database's external source.
+    UnbindSource,
 }
 
 impl FoldMetaEffect {
@@ -809,6 +811,7 @@ impl FoldMeta {
             }
             FoldMetaEffect::BindSource { binding, cursor } => self.bind_source(binding, cursor)?,
             FoldMetaEffect::AdvanceSource { bound_at, end, reinstated } => self.advance_source(bound_at, end, reinstated)?,
+            FoldMetaEffect::UnbindSource => self.unbind_source()?,
         }
         Ok(())
     }
