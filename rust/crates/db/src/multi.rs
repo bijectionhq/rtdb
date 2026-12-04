@@ -65,7 +65,7 @@ mod timed_store;
 pub use flush::Parked;
 use flush::FlushCut;
 pub(crate) use flush::page_cache;
-pub use pipeline::WritePipeline;
+pub use pipeline::{PlannedPublisher, WritePipeline};
 use pipeline::{Append, AttemptError, Planned, receipt_for};
 pub use reclaim::ReclaimedKeys;
 pub use timed_store::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};

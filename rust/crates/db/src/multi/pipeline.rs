@@ -371,6 +371,12 @@ impl WritePipeline {
 
     /// The applied head, under the same settled append boundary that the log confirms.
     pub async fn confirmed_head(&self) -> Result<HeadState> {
+        Ok(self.planned_head().await?.0)
+    }
+
+    /// The confirmed head, and a publisher of what is built over it, planned against the chain's ledgers as the head's
+    /// masks hold them.
+    pub async fn planned_head(&self) -> Result<(HeadState, PlannedPublisher<'_>)> {
         let cut = self.fresh_cut().await?;
         let _settlement = self.append_settlement.lock().await;
         let mut database = self.database.lock().await;
@@ -378,7 +384,7 @@ impl WritePipeline {
             return Err(no_writer());
         }
         database.confirm_cut(cut).await?;
-        Ok(database.head())
+        Ok((database.head(), self.planned(database.ledger_reads.mark())))
     }
 
     pub async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], turn: Option<&StoreReadTurn>) -> Result<()> {
@@ -423,6 +429,25 @@ impl WritePipeline {
     /// like a flush cut. Every derived publication of a Multi writer comes this way.
     pub async fn publish_job(&self, record: PublishRecord, planned: rtdb_maintenance::jobs::LedgerMark) -> Result<CatalogDecision> {
         self.request(|reply| Command::PublishDerived(Box::new(Derived { record, planned }), reply)).await
+    }
+
+    /// A publisher of what a builder makes over files it read under `planned`.
+    pub fn planned(&self, planned: rtdb_maintenance::jobs::LedgerMark) -> PlannedPublisher<'_> {
+        PlannedPublisher { pipeline: self, planned }
+    }
+}
+
+/// Passive: a builder's derived publications through a writer's pipeline, each planned against the erase ledgers as
+/// `planned` records them, so the writer refuses one an erase overtook while it was built.
+pub struct PlannedPublisher<'a> {
+    pipeline: &'a WritePipeline,
+    planned: rtdb_maintenance::jobs::LedgerMark,
+}
+
+#[async_trait::async_trait]
+impl rtdb_index::DerivedPublisher for PlannedPublisher<'_> {
+    async fn publish_derived(&self, record: PublishRecord) -> Result<CatalogDecision> {
+        self.pipeline.publish_job(record, self.planned.clone()).await
     }
 }
 

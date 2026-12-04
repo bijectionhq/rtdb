@@ -16,7 +16,7 @@ pub use domain::erasure::DISPOSAL_AWAITS_RESOLUTION;
 pub use log_ended::{EndWitness, LogEnded, NOT_ENDED};
 pub use terminal::{TerminalMode, TerminalReply, seal_terminal};
 pub use multi::{
-    AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, EraseSite, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Owing, Parked, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
+    AppliedWatch, FORMAT_GATE_CLOSED, FormatGate, ExactMirrorView, ExactQuorumHeadProbe, ExactQuorumMirror, DEFAULT_ADAPTER_RECEIPT_RETENTION, DEFAULT_ERASE_AUDIT_PAGES, DEFAULT_ERASE_BACKLOG, DEFAULT_ERASE_LEDGER_BYTES, DEFAULT_HISTORY_WINDOW, MAX_HISTORY_WINDOW, EraseSite, MultiDatabase, MultiOptions, Obligation, ObligationReason, ObligationSet, ObligationSink, Owing, Parked, PlannedPublisher, ReclaimedKeys, Role, StoreVersionHold, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest, WritePipeline,
 };
 pub use head::{FormatFloor, InstallRefusal};
 pub use multi::fork::{FORK_UNCHECKPOINTED, ForkOrigin, ForkFrom, ForkPoint, RestorableRange, adopt_child, close_fork_edge};
