@@ -167,6 +167,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Parameter bindings are passive, and a monitor protects each lazily decoded Arrow cell.
   Evaluation receives a session timezone and clock reading with its input.
   Arrow expression projections borrow parameters, a session value and funded batch work from the executor.
+  Builder transients admit scalar columns and can demote them to funded row values.
 - `rtdb-plan` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.
 - `rtdb-query-operators` owns relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.

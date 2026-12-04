@@ -1140,3 +1140,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(scan): inject persisted range page reads` (codex-split-query2): Run `cargo check --locked -p rtdb-index-reader -p rtdb-query --tests`, `cargo test --locked -p rtdb-query --lib scan::tests`, and `cargo test --locked -p rtdb-query --test scan`.
 
 - `refactor(scan): remove the executor edge to the index reader` (codex-split-query2): Run `cargo check --locked -p rtdb-query -p rtdb-index-reader --tests`, `cargo test --locked -p rtdb-query --lib scan::tests`, and `cargo test --locked -p rtdb-query --test scan`.
+
+- `refactor(query): move scalar projection writers beside expression kernels` (codex-split-query2): Run `cargo check --locked -p rtdb-query-functions -p rtdb-query --tests` and `cargo test --locked -p rtdb-query --lib columnar`.

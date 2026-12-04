@@ -14,10 +14,7 @@ use std::{collections::{HashMap, HashSet}, ops::Range, sync::Arc};
 
 use arrow_array::{
     Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray,
-    builder::{
-        BooleanBuilder, Date32Builder, DurationMicrosecondBuilder, Float32Builder, Float64Builder, Int8Builder, Int16Builder,
-        Int32Builder, Int64Builder, StringBuilder, TimestampMicrosecondBuilder,
-    },
+    builder::{BooleanBuilder, Float64Builder},
 };
 use arrow_buffer::BooleanBufferBuilder;
 #[cfg(test)]
@@ -45,6 +42,9 @@ use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
 use crate::invalid;
 use rtdb_query_functions::{calendar::{self, CalendarProjection}, periods, projection, search};
 use rtdb_query_functions::projection::validate_kernel_projection;
+use rtdb_query_functions::projection_values::ProjectionValues;
+#[cfg(test)]
+use rtdb_query_functions::projection_values::ProjectionCells;
 use rtdb_plan::OwnedPage;
 use crate::trace::{OperatorCounter, operator_evidence_enabled};
 #[cfg(test)]
@@ -714,11 +714,11 @@ mod tests {
         ], Expr::Literal(Value::Null)));
         let double_type = LogicalType::Scalar(ScalarType::F64).maybe();
         for expression in [&doubles, &floored] {
-            assert!(matches!(ProjectionValues::new(expression, &double_type, len, None).cells, ProjectionCells::F64(_)));
+            assert!(matches!(ProjectionValues::new(expression, &double_type, len, None).builder(), ProjectionCells::F64(_)));
         }
         let truth = Expr::Unary { op: UnaryOp::IsTrue, expr: Box::new(case(vec![(0, Expr::Literal(Value::Bool(true)))], Expr::Literal(Value::Null))) };
         let bool_type = LogicalType::Scalar(ScalarType::Bool);
-        assert!(matches!(ProjectionValues::new(&truth, &bool_type, len, None).cells, ProjectionCells::Bool(_)));
+        assert!(matches!(ProjectionValues::new(&truth, &bool_type, len, None).builder(), ProjectionCells::Bool(_)));
         let single_nan = f32::from_bits(0x7fc0_0042);
         let singles = case(vec![
             (0, cast("-0.0", ScalarType::F32)),
@@ -727,7 +727,7 @@ mod tests {
         ], Expr::Literal(Value::Null));
         let single_nulls = case(vec![(3, cast("unreached real", ScalarType::F32))], Expr::Literal(Value::Null));
         let single_type = LogicalType::Scalar(ScalarType::F32).maybe();
-        assert!(matches!(ProjectionValues::new(&singles, &single_type, len, None).cells, ProjectionCells::F32(_)));
+        assert!(matches!(ProjectionValues::new(&singles, &single_type, len, None).builder(), ProjectionCells::F32(_)));
         let integers = Expr::Case {
             branches: vec![(
                 Expr::binary(BinaryOp::Eq, selector.clone(), Expr::Literal(Value::I64(0))),
@@ -815,7 +815,7 @@ mod tests {
             ], Expr::Literal(Value::Null));
             let ty = LogicalType::Scalar(scalar.clone()).maybe();
             assert!(matches!(
-                ProjectionValues::new(&expression, &ty, len, None).cells,
+                ProjectionValues::new(&expression, &ty, len, None).builder(),
                 ProjectionCells::Bool(_) | ProjectionCells::I8(_) | ProjectionCells::I16(_) | ProjectionCells::I32(_),
             ));
             let nulls = case(vec![(3, cast("unreached cast", scalar))], Expr::Literal(Value::Null));
@@ -890,7 +890,7 @@ mod tests {
             let mixed = cells.iter().flat_map(|cell| [Value::Null, cell.clone()]).collect::<Vec<_>>();
             for page in [vec![Value::Null; 3], mixed, cells] {
                 let mut values = ProjectionValues::new(&Expr::Literal(Value::Null), &declared, page.len(), None);
-                assert!(!matches!(values.cells, ProjectionCells::Dynamic(_)), "{scalar:?} writes a typed builder");
+                assert!(!matches!(values.builder(), ProjectionCells::Dynamic(_)), "{scalar:?} writes a typed builder");
                 let mut lease = memory.reserve(0).unwrap();
                 for value in page.iter().cloned() { values.push(value, Arc::get_mut(&mut lease).unwrap()).unwrap(); }
                 let typed @ Column::Arrow { .. } = values.finish().unwrap() else { panic!("{scalar:?} stays typed") };
@@ -930,7 +930,7 @@ mod tests {
             let lease = Arc::get_mut(&mut lease).unwrap();
             let declared = LogicalType::Scalar(declared);
             let mut values = ProjectionValues::new(&Expr::Literal(Value::Utf8("a".into())), &declared, page.len(), None);
-            assert!(!matches!(values.cells, ProjectionCells::Dynamic(_)), "{declared:?} writes a typed builder");
+            assert!(!matches!(values.builder(), ProjectionCells::Dynamic(_)), "{declared:?} writes a typed builder");
             for value in page.iter().cloned() { values.push(value, lease).unwrap(); }
             assert_eq!(lease.bytes(), 0, "A demotion returns its transient charge");
             let Column::Values(demoted) = values.finish().unwrap() else { panic!("{page:?} demotes under {declared:?}") };
@@ -1144,7 +1144,7 @@ mod tests {
             ],
             otherwise: Box::new(literal("other")),
         };
-        assert!(matches!(ProjectionValues::new(&expression, &expression.data_type(), len, None).cells, ProjectionCells::Text(_)));
+        assert!(matches!(ProjectionValues::new(&expression, &expression.data_type(), len, None).builder(), ProjectionCells::Text(_)));
         let array = Int64Array::from_iter_values((0..len).map(|row| i64::from(row % 2 == 0)));
         let batch = ColumnBatch::settled(vec![arrow(Arc::new(array), ScalarType::I64)], len, memory.reserve(0).unwrap()).unwrap();
         let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
@@ -1167,7 +1167,7 @@ mod tests {
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert!(matches!(&page.columns[0], Column::Arrow { logical: Some(LogicalType::Null), .. }));
         assert!(matches!(
-            ProjectionValues::new(&literal(&"x".repeat(size_of::<Value>())), &LogicalType::Scalar(ScalarType::Utf8), len, None).cells,
+            ProjectionValues::new(&literal(&"x".repeat(size_of::<Value>())), &LogicalType::Scalar(ScalarType::Utf8), len, None).builder(),
             ProjectionCells::Dynamic(_)
         ));
         let mut cursor = record_projection_cursor(batch(), Schema::default(), vec![reached_error], &memory);
@@ -1205,7 +1205,7 @@ mod tests {
             Column::Selected(text),
         ], len, memory.reserve(0).unwrap()).unwrap();
         assert!(matches!(
-            ProjectionValues::new(&expression, &expression.data_type(), len, Some((&schema, &batch))).cells,
+            ProjectionValues::new(&expression, &expression.data_type(), len, Some((&schema, &batch))).builder(),
             ProjectionCells::Text(_)
         ));
         let mut cursor = record_projection_cursor(batch, schema, vec![expression], &memory);
@@ -1235,7 +1235,7 @@ mod tests {
             Expr::Call { name: name.into(), args, return_type }
         });
         assert!(expressions.iter().all(|expression| matches!(
-            ProjectionValues::new(expression, &expression.data_type(), len, Some((&schema, &batch))).cells, ProjectionCells::Text(_)
+            ProjectionValues::new(expression, &expression.data_type(), len, Some((&schema, &batch))).builder(), ProjectionCells::Text(_)
         )));
         let mut cursor = record_projection_cursor(batch, schema, expressions.into(), &memory);
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -1274,7 +1274,7 @@ mod tests {
             Arc::new((0..len).map(|row| (0, row % 2)).collect()));
         let batch = ColumnBatch::settled(vec![Column::Selected(selected)], len, memory.reserve(0).unwrap()).unwrap();
         assert!(matches!(
-            ProjectionValues::new(&expr, &expr.data_type(), len, Some((&schema, &batch))).cells,
+            ProjectionValues::new(&expr, &expr.data_type(), len, Some((&schema, &batch))).builder(),
             ProjectionCells::Text(_)
         ));
         let mut cursor = record_projection_cursor(batch, schema, vec![expr], &memory);
@@ -3387,7 +3387,7 @@ mod tests {
             args: vec![Expr::Coalesce(vec![Expr::Literal(Value::Null), Expr::Literal(Value::Utf8("é😀".into()))])],
             return_type: LogicalType::Scalar(ScalarType::I32),
         };
-        assert!(matches!(ProjectionValues::new(&length, &length.data_type(), len, None).cells, ProjectionCells::I32(_)));
+        assert!(matches!(ProjectionValues::new(&length, &length.data_type(), len, None).builder(), ProjectionCells::I32(_)));
         let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
         let mut cursor = record_projection_cursor(batch, Schema::default(), vec![length], &memory);
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -3414,10 +3414,10 @@ mod tests {
             call("greatest", vec![Expr::Literal(Value::I64(4)), Expr::Literal(Value::I64(9))]),
             call("least", vec![Expr::Literal(Value::F64(0.5)), Expr::Literal(Value::F64(-1.5))]),
         ];
-        assert!(matches!(ProjectionValues::new(&expressions[0], &expressions[0].data_type(), len, None).cells, ProjectionCells::I32(_)));
-        assert!(matches!(ProjectionValues::new(&expressions[1], &expressions[1].data_type(), len, None).cells, ProjectionCells::I32(_)));
-        assert!(matches!(ProjectionValues::new(&expressions[2], &expressions[2].data_type(), len, None).cells, ProjectionCells::I64(_)));
-        assert!(matches!(ProjectionValues::new(&expressions[3], &expressions[3].data_type(), len, None).cells, ProjectionCells::F64(_)));
+        assert!(matches!(ProjectionValues::new(&expressions[0], &expressions[0].data_type(), len, None).builder(), ProjectionCells::I32(_)));
+        assert!(matches!(ProjectionValues::new(&expressions[1], &expressions[1].data_type(), len, None).builder(), ProjectionCells::I32(_)));
+        assert!(matches!(ProjectionValues::new(&expressions[2], &expressions[2].data_type(), len, None).builder(), ProjectionCells::I64(_)));
+        assert!(matches!(ProjectionValues::new(&expressions[3], &expressions[3].data_type(), len, None).builder(), ProjectionCells::F64(_)));
         let batch = ColumnBatch::settled(vec![], len, memory.reserve(0).unwrap()).unwrap();
         let mut cursor = record_projection_cursor(batch, Schema::default(), expressions, &memory);
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -3447,7 +3447,7 @@ mod tests {
             return_type: LogicalType::Scalar(ScalarType::I32).maybe(),
         });
         assert!(expressions.iter().all(|expression| matches!(
-            ProjectionValues::new(expression, &expression.data_type(), len, None).cells, ProjectionCells::I32(_)
+            ProjectionValues::new(expression, &expression.data_type(), len, None).builder(), ProjectionCells::I32(_)
         )));
         let mut cursor = record_projection_cursor(batch, schema, expressions.into(), &memory);
         let page = cursor.next_batch().await.unwrap().unwrap();
@@ -5206,7 +5206,7 @@ impl BatchCursor for BatchExpressions {
             for row in 0..batch.len {
                 let input = BatchRow { batch: &batch, row, admit_dates: false };
                 let input = rtdb_expr::ExpressionRow::Borrowed(&input);
-                let value = if let ProjectionCells::Text(builder) = &mut values.cells {
+                let value = if let Some(builder) = values.text_builder() {
                     self.execution.evaluate_invocation_row_with_text(&scope, &invocation, input, |text| {
                         let bytes = size_of::<Value>().checked_add(text.len()).ok_or_else(size_error)?;
                         grow_projection_row(lease, bytes)?;
@@ -5260,262 +5260,8 @@ impl BatchCursor for BatchExpressions {
     fn scan_counts(&self) -> Option<rtdb_plan::ScanCounts> { self.input.scan_counts() }
 }
 
-/// A page of row-evaluated cells, written straight into the builder of its declared scalar type until a cell
-/// outside that type demotes the page to owned values.
-struct ProjectionValues {
-    rows: usize,
-    cells: ProjectionCells,
-}
-
-enum ProjectionCells {
-    Dynamic(Vec<Value>),
-    Bool(BooleanBuilder),
-    I8(Int8Builder),
-    I16(Int16Builder),
-    I32(Int32Builder),
-    I64(Int64Builder),
-    F32(Float32Builder),
-    F64(Float64Builder),
-    // `scalar_result_type` tells zones apart by name, so a cell joins the builder only under exactly its zone.
-    Timestamp { builder: TimestampMicrosecondBuilder, timezone: Option<String> },
-    Date(Date32Builder),
-    Duration(DurationMicrosecondBuilder),
-    Text(StringBuilder),
-}
-
-impl ProjectionValues {
-    fn new(expression: &Expr, output: &LogicalType, len: usize, input: Option<(&rtdb_plan::Schema, &ColumnBatch)>) -> Self {
-        use rtdb_types::TimeUnit;
-        if plain_scalar(output) == Some(&ScalarType::Utf8)
-            && let Some(width) = text_result_width(expression, input)
-            && let Some(payload) = len.checked_mul(width).filter(|bytes| *bytes <= i32::MAX as usize)
-            && let Some(value_slots) = len.checked_mul(size_of::<Value>())
-            && len.checked_add(1).and_then(|offsets| offsets.checked_mul(size_of::<i32>()))
-                .and_then(|offsets| offsets.checked_add(payload))
-                .and_then(|bytes| bytes.checked_add(len.div_ceil(8) + 512))
-                .is_some_and(|bound| bound <= value_slots)
-        {
-            return Self { rows: len, cells: ProjectionCells::Text(StringBuilder::with_capacity(len, payload)) };
-        }
-        let cells = match plain_scalar(output) {
-            Some(ScalarType::Bool) => ProjectionCells::Bool(BooleanBuilder::with_capacity(len)),
-            Some(ScalarType::I8) => ProjectionCells::I8(Int8Builder::with_capacity(len)),
-            Some(ScalarType::I16) => ProjectionCells::I16(Int16Builder::with_capacity(len)),
-            Some(ScalarType::I32) => ProjectionCells::I32(Int32Builder::with_capacity(len)),
-            Some(ScalarType::I64) => ProjectionCells::I64(Int64Builder::with_capacity(len)),
-            Some(ScalarType::F32) => ProjectionCells::F32(Float32Builder::with_capacity(len)),
-            Some(ScalarType::F64) => ProjectionCells::F64(Float64Builder::with_capacity(len)),
-            Some(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone }) => ProjectionCells::Timestamp {
-                builder: TimestampMicrosecondBuilder::with_capacity(len).with_timezone_opt(timezone.as_deref()),
-                timezone: timezone.clone(),
-            },
-            Some(ScalarType::DateDay) => ProjectionCells::Date(Date32Builder::with_capacity(len)),
-            Some(ScalarType::Duration(TimeUnit::Microsecond)) => ProjectionCells::Duration(DurationMicrosecondBuilder::with_capacity(len)),
-            _ => ProjectionCells::Dynamic(Vec::with_capacity(len)),
-        };
-        Self { rows: len, cells }
-    }
-
-    fn dynamic(rows: usize) -> Self { Self { rows, cells: ProjectionCells::Dynamic(Vec::with_capacity(rows)) } }
-
-    /// `lease` already holds the page's value slots; a demotion charges it for the builder's buffers only while it
-    /// copies them out.
-    fn push(&mut self, value: Value, lease: &mut MemoryReservation) -> Result<()> {
-        let Some(value) = self.cells.append(value) else { return Ok(()); };
-        self.demote(lease)?.push(value);
-        Ok(())
-    }
-
-    fn demote(&mut self, lease: &mut MemoryReservation) -> Result<&mut Vec<Value>> {
-        use arrow_array::{cast::AsArray, types::{
-            Date32Type, DurationMicrosecondType, Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type,
-            TimestampMicrosecondType,
-        }};
-        use rtdb_types::TimeUnit;
-        let array: ArrayRef = match std::mem::replace(&mut self.cells, ProjectionCells::Dynamic(Vec::new())) {
-            ProjectionCells::Dynamic(values) => {
-                self.cells = ProjectionCells::Dynamic(values);
-                let ProjectionCells::Dynamic(values) = &mut self.cells else { unreachable!() };
-                return Ok(values);
-            }
-            ProjectionCells::Bool(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::I8(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::I16(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::I32(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::I64(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::F32(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::F64(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::Timestamp { mut builder, .. } => Arc::new(builder.finish()),
-            ProjectionCells::Date(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::Duration(mut cells) => Arc::new(cells.finish()),
-            ProjectionCells::Text(mut cells) => Arc::new(cells.finish()),
-        };
-        let retained = lease.bytes();
-        lease.grow_to(retained.checked_add(array.get_array_memory_size()).ok_or_else(size_error)?)?;
-        let mut values = Vec::with_capacity(self.rows);
-        let rows = 0..array.len();
-        let cell = |row: usize, value: Value| if array.is_null(row) { Value::Null } else { value };
-        match array.data_type() {
-            DataType::Boolean => {
-                let cells = array.as_boolean();
-                values.extend(rows.map(|row| cell(row, Value::Bool(cells.value(row)))));
-            }
-            DataType::Int8 => {
-                let cells = array.as_primitive::<Int8Type>();
-                values.extend(rows.map(|row| cell(row, Value::I8(cells.value(row)))));
-            }
-            DataType::Int16 => {
-                let cells = array.as_primitive::<Int16Type>();
-                values.extend(rows.map(|row| cell(row, Value::I16(cells.value(row)))));
-            }
-            DataType::Int32 => {
-                let cells = array.as_primitive::<Int32Type>();
-                values.extend(rows.map(|row| cell(row, Value::I32(cells.value(row)))));
-            }
-            DataType::Int64 => {
-                let cells = array.as_primitive::<Int64Type>();
-                values.extend(rows.map(|row| cell(row, Value::I64(cells.value(row)))));
-            }
-            DataType::Float32 => {
-                let cells = array.as_primitive::<Float32Type>();
-                values.extend(rows.map(|row| cell(row, Value::F32(cells.value(row)))));
-            }
-            DataType::Float64 => {
-                let cells = array.as_primitive::<Float64Type>();
-                values.extend(rows.map(|row| cell(row, Value::F64(cells.value(row)))));
-            }
-            DataType::Timestamp(_, timezone) => {
-                let cells = array.as_primitive::<TimestampMicrosecondType>();
-                values.extend(rows.map(|row| if cells.is_null(row) { Value::Null } else {
-                    Value::Timestamp { value: cells.value(row), unit: TimeUnit::Microsecond, timezone: timezone.as_deref().map(str::to_owned) }
-                }));
-            }
-            DataType::Date32 => {
-                let cells = array.as_primitive::<Date32Type>();
-                values.extend(rows.map(|row| cell(row, Value::DateDay(cells.value(row)))));
-            }
-            DataType::Duration(_) => {
-                let cells = array.as_primitive::<DurationMicrosecondType>();
-                values.extend(rows.map(|row| cell(row, Value::Duration { value: cells.value(row), unit: TimeUnit::Microsecond })));
-            }
-            DataType::Utf8 => {
-                values.extend(array.as_string::<i32>().iter().map(|text| text.map_or(Value::Null, |text| Value::Utf8(text.to_owned()))));
-            }
-            _ => unreachable!("Only the typed projection builders demote"),
-        }
-        drop(array);
-        lease.shrink_to(retained)?;
-        self.cells = ProjectionCells::Dynamic(values);
-        let ProjectionCells::Dynamic(values) = &mut self.cells else { unreachable!() };
-        Ok(values)
-    }
-
-    fn finish(self) -> Result<Column> {
-        match self.cells {
-            ProjectionCells::Dynamic(values) => Ok(Column::Values(values)),
-            ProjectionCells::Bool(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::I8(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::I16(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::I32(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::I64(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::F32(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::F64(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::Timestamp { mut builder, .. } => observed_scalar_column(builder.finish()),
-            ProjectionCells::Date(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::Duration(mut values) => observed_scalar_column(values.finish()),
-            ProjectionCells::Text(mut values) => observed_scalar_column(values.finish()),
-        }
-    }
-}
-
-impl ProjectionCells {
-    /// Writes a cell of the builder's type, or hands back one outside it.
-    fn append(&mut self, value: Value) -> Option<Value> {
-        use rtdb_types::TimeUnit;
-        match (self, value) {
-            (Self::Dynamic(values), value) => values.push(value),
-            (Self::Bool(values), Value::Bool(value)) => values.append_value(value),
-            (Self::Bool(values), Value::Null) => values.append_null(),
-            (Self::I8(values), Value::I8(value)) => values.append_value(value),
-            (Self::I8(values), Value::Null) => values.append_null(),
-            (Self::I16(values), Value::I16(value)) => values.append_value(value),
-            (Self::I16(values), Value::Null) => values.append_null(),
-            (Self::I32(values), Value::I32(value)) => values.append_value(value),
-            (Self::I32(values), Value::Null) => values.append_null(),
-            (Self::I64(values), Value::I64(value)) => values.append_value(value),
-            (Self::I64(values), Value::Null) => values.append_null(),
-            (Self::F32(values), Value::F32(value)) => values.append_value(value),
-            (Self::F32(values), Value::Null) => values.append_null(),
-            (Self::F64(values), Value::F64(value)) => values.append_value(value),
-            (Self::F64(values), Value::Null) => values.append_null(),
-            (Self::Timestamp { builder, timezone }, Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: zone })
-                if zone == *timezone => builder.append_value(value),
-            (Self::Timestamp { builder, .. }, Value::Null) => builder.append_null(),
-            (Self::Date(values), Value::DateDay(value)) => values.append_value(value),
-            (Self::Date(values), Value::Null) => values.append_null(),
-            (Self::Duration(values), Value::Duration { value, unit: TimeUnit::Microsecond }) => values.append_value(value),
-            (Self::Duration(values), Value::Null) => values.append_null(),
-            (Self::Text(values), Value::Utf8(value)) => values.append_value(value),
-            (Self::Text(values), Value::Null) => values.append_null(),
-            (_, value) => return Some(value),
-        }
-        None
-    }
-}
-
 fn grow_projection_row(lease: &mut MemoryReservation, bytes: usize) -> Result<()> {
     lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)
-}
-
-fn text_result_width(expression: &Expr, input: Option<(&rtdb_plan::Schema, &ColumnBatch)>) -> Option<usize> {
-    let child = |value: &Expr| stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || text_result_width(value, input));
-    match expression {
-        Expr::Literal(Value::Null) => Some(0),
-        Expr::Literal(Value::Utf8(text)) => Some(text.len()),
-        Expr::Case { branches, otherwise } | Expr::SimpleCase { branches, otherwise, .. } => {
-            branches.iter().map(|(_, value)| value).chain([otherwise.as_ref()]).try_fold(0, |width, value| {
-                child(value).map(|next| width.max(next))
-            })
-        }
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("nullif") && args.len() == 2 => child(&args[0]),
-        Expr::Call { name, args, .. } if name.eq_ignore_ascii_case("least") || name.eq_ignore_ascii_case("greatest") => {
-            args.iter().try_fold(0, |width, arg| child(arg).map(|next| width.max(next)))
-        }
-        Expr::Column { .. } | Expr::Field { .. } => {
-            let (schema, batch) = input?;
-            let (base, child) = match expression {
-                Expr::Field { expr, name, .. } => (expr.as_ref(), Some(name.as_str())),
-                base => (base, None),
-            };
-            let Expr::Column { id, .. } = base else { return None; };
-            let position = schema.position(*id)?;
-            let width = |array: &ArrayRef, field: &ArrowField, logical: Option<&LogicalType>| {
-                let (array, field, logical) = if let Some(name) = child {
-                    let (_, array, field, logical) = projection::struct_child(array, field, logical?, name)?;
-                    (array, field.as_ref(), Some(logical))
-                } else {
-                    (array, field, logical)
-                };
-                if !field.metadata().is_empty() || field.data_type() != array.data_type() { return None; }
-                if field.data_type() == &DataType::Null && field.is_nullable()
-                    && logical.is_none_or(|ty| *ty == LogicalType::Null)
-                {
-                    return Some(0);
-                }
-                if !logical.is_none_or(|ty| plain_scalar(ty) == Some(&ScalarType::Utf8) && ty.nullable() == field.is_nullable()) { return None; }
-                let array = array.as_any().downcast_ref::<StringArray>()?;
-                Some(array.value_offsets().windows(2).map(|pair| (pair[1] - pair[0]) as usize).max().unwrap_or(0))
-            };
-            match batch.columns.get(position)? {
-                Column::Arrow { array, field, logical } => width(array, field, logical.as_ref()),
-                Column::Selected(selected) => selected.sources.iter().flatten().try_fold(0, |max, (array, field, logical, _)| {
-                    width(array, field, logical.as_ref()).map(|next| max.max(next))
-                }),
-                Column::Values(_) => None,
-            }
-        }
-        _ => None,
-    }
 }
 
 async fn evaluate_score_column(

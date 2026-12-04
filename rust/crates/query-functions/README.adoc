@@ -5,3 +5,4 @@ Bound parameter values retain their Arrow backing through expression evaluation.
 Calendar and period projection receive a budget, timezone and cancellation checks from the caller.
 
 Funded Arrow projections handle text, binary values, records, lists and search expressions with caller-supplied memory and cancellation.
+Scalar projection writers build typed Arrow outputs or demote to funded row values when a type differs.

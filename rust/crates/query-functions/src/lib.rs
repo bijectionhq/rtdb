@@ -47,3 +47,5 @@ pub fn expression_value(
     if let Some(scope) = allocation { scope.reserve(column.bound(row)?)?; }
     column.execution_value(row, admit_dates)
 }
+
+pub mod projection_values;
