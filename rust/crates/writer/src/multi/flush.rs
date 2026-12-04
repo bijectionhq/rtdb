@@ -669,9 +669,9 @@ impl FlushWriter<'_> {
         use rtdb_log::db_log::DropCoveredError;
 
         let database = &*self.database;
-        let seat = database.db_log.seat().ok_or_else(no_writer)?;
-        let result = database.db_log.drop_covered(&coverage, database.drop_limit(), async |segment, end| {
-            database.write_view().keep_segment_evidence(&seat.log, segment, end).await
+        let log = &database.db_log.seat().ok_or_else(no_writer)?.log;
+        let result = database.db_log.drop_covered(&coverage, database.drop_limit(), |segment, end| async move {
+            database.write_view().keep_segment_evidence(log, &segment, end).await
         }).await;
         match result {
             Ok(()) => {}

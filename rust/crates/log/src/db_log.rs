@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use std::fmt;
+use std::{fmt, future::Future};
 
 use bytes::Bytes;
 use logkeeper_contract::{
@@ -428,10 +428,13 @@ impl DbLog {
     /// Drops each fenced tail segment whose every record `coverage` covers, oldest first.
     /// Stops at the first the log still needs: the head's predecessor chain reaching it reaches every newer one too.
     /// Drops no segment that ends above `through` either: a suspended writer's segment whose records it has not read.
-    pub async fn drop_covered(
+    pub async fn drop_covered<Keep>(
         &self, coverage: &logkeeper_contract::Checkpoint, through: Lsn,
-        keep_evidence: impl AsyncFn(&SegmentRef, Lsn) -> Result<()>,
-    ) -> std::result::Result<(), DropCoveredError> {
+        keep_evidence: impl Fn(SegmentRef, Lsn) -> Keep + Send,
+    ) -> std::result::Result<(), DropCoveredError>
+    where
+        Keep: Future<Output = Result<()>> + Send,
+    {
         let seat = self.seated_on().map_err(DropCoveredError::Log)?;
         let stand = seat.stand();
         let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
@@ -441,7 +444,7 @@ impl DbLog {
             if end > coverage.through.min(through) {
                 break;
             }
-            keep_evidence(segment, end).await.map_err(DropCoveredError::Evidence)?;
+            keep_evidence(segment.clone(), end).await.map_err(DropCoveredError::Evidence)?;
             match seat.log.maintenance.drop_segment(segment, coverage).await {
                 Err(WriteError::Definite(Refusal::Needed { .. })) => break,
                 result => result.map_err(|error| DropCoveredError::Log(write_error(error)))?,
