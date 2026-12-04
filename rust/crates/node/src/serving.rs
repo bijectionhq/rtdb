@@ -191,7 +191,7 @@ pub struct StoreWatchResult {
 }
 
 /// The store keys each batch of a feed's page touched, the position the page reads through, and the restore marker
-/// [`FoldMeta::feed_bound`] reports for it.
+/// [`rtdb_index::fold_meta::Lineage::feed_bound`] reports for it.
 pub(crate) struct StoreTouches {
     pub index: StoreWatchIndex,
     pub through: Basis,
@@ -334,7 +334,7 @@ pub(crate) async fn change_page(source: ChangeSource<'_>, request: &Changes) -> 
     if after > head {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
     }
-    let bound = source.head.meta.feed_bound(after, until.unwrap_or(u64::MAX).min(head))?;
+    let bound = source.head.meta.lineage().feed_bound(after, until.unwrap_or(u64::MAX).min(head))?;
     let upper = bound.through;
     let descending = request.order == ChangeOrder::Descending;
     let applied = source.batches(&request.tables, after, upper).await?;
@@ -900,14 +900,14 @@ impl StoreReads for WholeStore<'_> {
     }
 }
 
-/// The store keys each batch of `(after, through]` touched, read through the page [`FoldMeta::feed_bound`] allows: a
+/// The store keys each batch of `(after, through]` touched, read through the page [`rtdb_index::fold_meta::Lineage::feed_bound`] allows: a
 /// page stops at the next restore's cap, and a cursor at a cap gets the restore's marker.
 pub(crate) async fn store_touches(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: batches::Recent<'_>, after: Basis, through: Basis,
 ) -> Result<StoreTouches> {
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
     let bound = if after.position() <= through.position() {
-        head.meta.feed_bound(after.position(), through.position())?
+        head.meta.lineage().feed_bound(after.position(), through.position())?
     } else {
         rtdb_index::fold_meta::FeedBound { restored: None, through: through.position(), stop: None }
     };
@@ -927,7 +927,7 @@ pub(crate) async fn changed_store_keys(
     let through = head.cut().basis;
     let store = BTreeSet::from([rtdb_index::store::store_table()]);
     let upper = changes.through().position().min(through.position());
-    let bound = head.meta.feed_bound(changes.after.position(), upper.max(changes.after.position()))?;
+    let bound = head.meta.lineage().feed_bound(changes.after.position(), upper.max(changes.after.position()))?;
     let restarted;
     let changes = if bound.restored.is_some() && changes.continues() {
         restarted = changes.restarted();

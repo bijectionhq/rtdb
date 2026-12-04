@@ -21,7 +21,7 @@ pub const CHANGE_FEED_COMPACTED: &str = "rtdb/change-feed-compacted";
 const ROW_BYTES: u64 = 64;
 
 /// The batches of `(from, to]`, ascending, from the `rtdb$batches` rows in the files of `head`'s catalog whose position
-/// ranges meet `(from, to]`, bounded and marked by `FoldMeta::feed_bound`: a cursor at a restore's position gets its
+/// ranges meet `(from, to]`, bounded and marked by `Lineage::feed_bound`: a cursor at a restore's position gets its
 /// marker whatever the range selects, and a range stops at the next restore's position.
 /// The rows are held within `bytes`; a range that needs more refuses `Overloaded`, and the caller asks for a shorter one.
 pub(super) async fn changes(
@@ -34,7 +34,7 @@ pub(super) async fn changes(
             .with_context("history-floor", floor.into()));
     }
     if to <= from { return Ok(FileChanges { restored: None, through: from, batches: Vec::new() }); }
-    let bound = head.meta.feed_bound(from.0, to.0)?;
+    let bound = head.meta.lineage().feed_bound(from.0, to.0)?;
     let through = Pos(bound.through);
     let batches = batches(&head, &storage, &memory, from, through, bytes).await?;
     Ok(FileChanges { restored: bound.restored, through, batches })

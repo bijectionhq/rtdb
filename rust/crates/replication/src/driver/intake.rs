@@ -435,7 +435,7 @@ impl ReplicationDriver {
         let request = match request {
             Ok(request)
                 if request.transaction.uses_erasure()
-                    && self.fold.meta().attached_databases().next().is_some() =>
+                    && self.fold.meta().attachments().attached_databases().next().is_some() =>
             {
                 Err(Anomaly::unsupported("rtdb/erasure-secondary-databases", "Native erasure is unsupported while secondary databases are attached"))
             }

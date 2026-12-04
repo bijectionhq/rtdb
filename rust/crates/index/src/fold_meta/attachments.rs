@@ -2,14 +2,21 @@
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
+use rtdb_format::database::proto::DatabaseConfig;
+
 use super::{AttachedConfig, Map};
 
 #[derive(Clone, Debug, Default)]
-pub(super) struct Attachments {
+pub struct Attachments {
     pub(super) databases: Map<String, AttachedConfig>,
 }
 
 impl Attachments {
+    /// The secondary databases attached to this one, by name.
+    pub fn attached_databases(&self) -> impl Iterator<Item = (&str, &DatabaseConfig)> {
+        self.databases.iter().map(|(name, config)| (name.as_str(), &config.0))
+    }
+
     pub(super) fn attach(&mut self, name: String, config: AttachedConfig) -> Result<()> {
         if self.databases.contains_key(&name) {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "xtdb/db-exists", "Database already exists")

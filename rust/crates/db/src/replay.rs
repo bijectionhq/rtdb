@@ -302,7 +302,7 @@ impl Committed {
     /// The fork depth a root states is the one its fold carries: a fork child's fold is one deeper than the parent
     /// root it opened, and every root after it copies the fold's.
     fn require_depth(&self, cold: &crate::multi::roots::ColdRoot) -> Result<()> {
-        if self.transactions.head().meta.fork_depth() != cold.depth() {
+        if self.transactions.head().meta.lineage().fork_depth() != cold.depth() {
             return Err(Anomaly::fault("rtdb/fork-depth-mismatch", "A root's fork depth is not the one its fold carries"));
         }
         Ok(())
@@ -717,7 +717,7 @@ impl Committed {
                 };
                 if self.root.is_some() || Some(self.coordinates.position(lsn)?) != at.checked_add(1)
                     || self.head.0.checked_add(1) != Some(lsn.0)
-                    || self.transactions.head().meta.edge() != Some(expected)
+                    || self.transactions.head().meta.lineage().edge() != Some(expected)
                 {
                     return Err(invalid("A fork child's basis is its first record"));
                 }

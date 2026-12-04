@@ -781,7 +781,7 @@ impl MultiDatabase {
     /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
     pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
         let Some(mark) = self.unrooted.take() else { return Ok(()) };
-        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+        let ancestors = self.state().transactions.head().meta.lineage().ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
             Ok(chain) => chain,
@@ -838,7 +838,7 @@ impl MultiDatabase {
     }
 
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: crate::domain::erase_ledger::AncestorMarks) -> Result<()> {
-        let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.ancestors().iter()
+        let ancestors = self.committed.as_ref().map(|state| state.transactions.head().meta.lineage().ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let marks = self.options.domain_storage.masking_marks();
@@ -1003,7 +1003,7 @@ impl MultiDatabase {
     /// The parent this database succeeds as a declared loss, from the marker its `ForkRoot` set in its fold: it serves
     /// only once the parent's checked `End` names it as its lost successor.
     pub fn lost_parent(&self) -> Option<Uuid> {
-        self.committed.as_ref()?.transactions.head().meta.succeeds_loss().map(Uuid::from_bytes)
+        self.committed.as_ref()?.transactions.head().meta.lineage().succeeds_loss().map(Uuid::from_bytes)
     }
 
     fn install_committed(&mut self, state: Committed) {

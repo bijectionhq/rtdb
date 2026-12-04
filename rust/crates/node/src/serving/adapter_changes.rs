@@ -8,8 +8,8 @@
 //! of a wider requested range with the keys it still holds put again beside it. A label-scoped reader admits only the
 //! touches the rtdb.v1 feed would show it, and custody withholds every touch from it while the database holds custody
 //! groups. A cursor at or inside a restore's undone interval reads the restore's marker, and a page stops at the next
-//! restore's position, as `FoldMeta::feed_bound` decides. A cursor below the retained history reads the floor and the
-//! newest restore whose record lies at or below it, as `FoldMeta::restore_coverage` decides.
+//! restore's position, as `Lineage::feed_bound` decides. A cursor below the retained history reads the floor and the
+//! newest restore whose record lies at or below it, as `Lineage::restore_coverage` decides.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -96,7 +96,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
         }
     };
     let meta = &head.meta;
-    if let FeedRestore::Marker(mark) = meta.feed_restore(after, upper.max(after)) {
+    if let FeedRestore::Marker(mark) = meta.lineage().feed_restore(after, upper.max(after)) {
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
@@ -105,7 +105,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
         Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
         _ => {
             let floor = super::reads::batch_at(head, storage, floor_time).await?.saturating_add(1);
-            let last_restore = match meta.restore_coverage(floor) {
+            let last_restore = match meta.lineage().restore_coverage(floor) {
                 RestoreCoverage::None => None,
                 RestoreCoverage::Last(mark) => Some(ExpiredRestore {
                     cap: mark.position,
@@ -120,7 +120,7 @@ pub(crate) async fn changes(head: &HeadState, storage: &Arc<BufferPool>, request
     if after > seen {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The cursor is past the applied head"));
     }
-    let bound = meta.feed_bound(after, upper.max(after))?;
+    let bound = meta.lineage().feed_bound(after, upper.max(after))?;
     let through = bound.through;
     let through_time = time(through).await?;
 

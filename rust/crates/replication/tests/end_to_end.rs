@@ -24,7 +24,7 @@ use support::{Harness, docs, documents};
 use tokio_util::sync::CancellationToken;
 
 fn attached(meta: &rtdb_index::fold_meta::FoldMeta) -> Vec<String> {
-    meta.attached_databases().map(|(name, _)| name.to_owned()).collect()
+    meta.attachments().attached_databases().map(|(name, _)| name.to_owned()).collect()
 }
 
 #[tokio::test]

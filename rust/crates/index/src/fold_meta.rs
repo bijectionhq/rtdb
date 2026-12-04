@@ -38,7 +38,7 @@ mod store_holds;
 pub use addresses::Addresses;
 pub use store_holds::StoreHeld;
 pub use erasure::{EraseBy, LEGAL_ERASURE_BOUND};
-use erasure::Erasure;
+pub use erasure::Erasure;
 pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
@@ -47,8 +47,8 @@ pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, Resto
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
 use custody::Custody;
-use lineage::Lineage;
-use attachments::Attachments;
+pub use lineage::Lineage;
+pub use attachments::Attachments;
 use definitions::Definitions;
 use format_floor::FormatFloor;
 use source::Source;
@@ -647,19 +647,14 @@ impl FoldMeta {
 
     /// The newest keeper-witnessed lower bound on now this fold holds.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.head.witnessed_lo }
-    pub fn lineage(&self) -> LineageId { self.lineage.id }
-    pub fn edge(&self) -> Option<KernelEdge> { self.lineage.edge.map(Into::into) }
+    pub fn lineage(&self) -> &Lineage { &self.lineage }
+    pub fn attachments(&self) -> &Attachments { &self.attachments }
+    pub fn erasure(&self) -> &Erasure { &self.erasure }
     pub fn changed_catalog(&self) -> Option<Basis> { self.definitions.changed }
 
     pub fn format_floor(&self) -> u32 { self.format_floor.0 }
 
     pub fn history_window(&self) -> Duration { Duration::from_micros(self.retention.window_micros) }
-
-    /// How many forks deep this database is; a fork of it is one deeper.
-    pub fn fork_depth(&self) -> u32 { self.lineage.depth }
-
-    /// The database this one succeeds as a declared loss, if it is a loss successor.
-    pub fn succeeds_loss(&self) -> Option<[u8; 16]> { self.lineage.succeeds_loss }
 
     /// This fold, marked as the successor of `lost`'s declared loss.
     pub fn succeeding_loss(mut self, lost: [u8; 16]) -> Self {
@@ -681,17 +676,6 @@ impl FoldMeta {
         self
     }
 
-    pub fn ancestors(&self) -> &[Ancestor] { &self.lineage.ancestors }
-
-    pub fn fork_caps(&self) -> &[ForkCap] { &self.lineage.caps }
-
-    /// The system time above which the events of a file a cap judges at `capped_at` ([`crate::catalog::TableTries::capped_at`])
-    /// are invisible here: the lowest cap of a fork whose basis root holds the file. `None` for a file of this database
-    /// id's own written since.
-    pub fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp> {
-        self.lineage.caps.iter().filter(|cap| capped_at.0 <= cap.at).map(|cap| cap.system_time).min()
-    }
-
     /// This fold once no file a cap at or below `at` names remains: each such cap is dropped.
     pub fn materialized_through(&self, at: u64) -> Self {
         let mut next = self.clone();
@@ -704,11 +688,6 @@ impl FoldMeta {
         let mut next = self.clone();
         next.format_floor.raise(version);
         next
-    }
-
-    /// The secondary databases attached to this one, by name.
-    pub fn attached_databases(&self) -> impl Iterator<Item = (&str, &DatabaseConfig)> {
-        self.attachments.databases.iter().map(|(name, config)| (name.as_str(), &config.0))
     }
 
     pub fn advance(&self, cut: Cut) -> Result<Self> {
@@ -994,12 +973,12 @@ mod tests {
         let attach = |name: &str| FoldMetaEffect::AttachDatabase { name: name.into(), config: config.clone() };
         let detach = |name: &str| FoldMetaEffect::DetachDatabase { name: name.into() };
         let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply(attach("secondary"))?;
-        assert_eq!(meta.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+        assert_eq!(meta.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
         let duplicate = meta.apply(attach("secondary")).unwrap_err();
         assert_eq!(duplicate.code, "xtdb/db-exists");
         assert_eq!(duplicate.context["db-name"], "secondary");
         let detached = meta.apply(detach("secondary"))?;
-        assert_eq!(detached.attached_databases().count(), 0);
+        assert_eq!(detached.attachments().attached_databases().count(), 0);
         let missing = detached.apply(detach("secondary")).unwrap_err();
         assert_eq!(missing.code, "xtdb/no-such-db");
         assert_eq!(missing.context["db-name"], "secondary");

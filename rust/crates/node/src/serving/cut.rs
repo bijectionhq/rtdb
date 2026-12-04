@@ -41,7 +41,7 @@ pub async fn require_erasures_masked(head: &HeadState, selected: Cut, reads: &Re
     let masks = head.snapshot.lineage_erasures();
     for table in reads.tables(head)? {
         let Some(erase) = head.catalog.last_erase(&table).filter(|erase| erase.0 > selected.basis.position()) else { continue };
-        if masks.hold_erase_at(head.meta.ancestors(), erase.0) { continue; }
+        if masks.hold_erase_at(head.meta.lineage().ancestors(), erase.0) { continue; }
         let mut live = head.live().table_segments(&table);
         if head.catalog.tries(&table).await?.tainted().any(|tainted| tainted)
             || live.try_fold(false, |held, segment| Ok::<_, Anomaly>(held || segment.holds_erase()?))?

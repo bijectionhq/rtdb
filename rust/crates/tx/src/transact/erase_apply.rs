@@ -41,7 +41,7 @@ impl TransactState {
 fn erasure_deadline(meta: &FoldMeta, position: u64) -> Timestamp {
     // A timed erase's receipt follows its record by one position.
     [position, position.saturating_sub(1)].into_iter()
-        .find_map(|at| match meta.erase_by(at) {
+        .find_map(|at| match meta.erasure().erase_by(at) {
             EraseBy::Due(deadline) => Some(deadline),
             EraseBy::Passed | EraseBy::Unknown => None,
         })

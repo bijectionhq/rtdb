@@ -146,7 +146,7 @@ async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_
 async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() {
     let (cell, parent, mut child) = erased_in_a_family().await;
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
-    let rtdb_index::fold_meta::EraseBy::Due(issued) = parent.head().meta.erase_by(position) else {
+    let rtdb_index::fold_meta::EraseBy::Due(issued) = parent.head().meta.erasure().erase_by(position) else {
         panic!("the issuer records its erase's deadline")
     };
     let applied = || async {
@@ -1196,7 +1196,7 @@ async fn armed_erase(cell: &Cell) -> (MultiDatabase, Receipt) {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&put(1, 1, "erased")).await.unwrap();
     let receipt = writer.transact(&erase(2, 1)).await.unwrap();
-    let rtdb_index::fold_meta::EraseBy::Due(deadline) = writer.head().meta.erase_by(receipt.basis.position()) else {
+    let rtdb_index::fold_meta::EraseBy::Due(deadline) = writer.head().meta.erasure().erase_by(receipt.basis.position()) else {
         panic!("the erase records its deadline")
     };
     assert_eq!(receipt.erasure, Some(Erasure::Armed { unreadable_by: deadline }));

@@ -1336,12 +1336,12 @@ async fn with_native_serving_attached_a_flush_freezes_the_folds_attached_databas
 
     fixture.driver.rebase_serving().unwrap();
     let viewed = serving.view.borrow().head.meta.clone();
-    assert_eq!(viewed.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"], "serving reads the fold's metadata");
+    assert_eq!(viewed.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"], "serving reads the fold's metadata");
 
     fixture.driver.start_flush().unwrap();
     let Some(super::Flushing::Writing { cut, .. }) = &fixture.driver.leader.as_ref().unwrap().flushing else { panic!("expected a flush") };
     let restored = fixture.driver.fold.catalog().with_fold_meta(cut.meta()).unwrap().fold_meta().unwrap().unwrap();
-    assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+    assert_eq!(restored.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
     assert_eq!(restored.format_floor(), rtdb_format::FORMAT_VERSION);
     fixture.driver.demote().await.unwrap();
 }
@@ -1353,7 +1353,7 @@ async fn a_committed_attach_enters_the_fold_metadata_that_checks_later_operation
     let (_, _receipt, record) = queued_attach_readback(&mut fixture, &operation, SourcePosition(0)).await;
     finish.send(Ok(())).unwrap();
     tokio::time::timeout(Duration::from_secs(5), fixture.driver.consume(record)).await.unwrap().unwrap();
-    assert_eq!(fixture.driver.fold.meta().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+    assert_eq!(fixture.driver.fold.meta().attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
 
     let unknown = DbOp::DetachDatabase(proto::DetachDatabase { db_name: Some("other".into()) });
     let resolver = fixture.driver.leader.as_mut().unwrap().resolver_mut().unwrap();

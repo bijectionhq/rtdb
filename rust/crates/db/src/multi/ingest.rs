@@ -287,7 +287,7 @@ impl MultiDatabase {
     /// Every erase of the lineage chain's ledgers, read from the ledgers themselves rather than the cached erasures, so
     /// that an erase acknowledged before this ingest filters it.
     async fn lineage_erases(&self) -> Result<Vec<LineageErase>> {
-        let ancestors = self.head().meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let ancestors = self.head().meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let resolver = self.predicate_resolver();
         let (store, domain) = (self.store.as_ref(), self.options.domain.as_str());

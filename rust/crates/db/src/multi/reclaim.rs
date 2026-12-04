@@ -215,7 +215,7 @@ impl MultiDatabase {
     /// The δ_e of the erase at `erase`: its folded legal deadline; one whose deadline has passed is due now. Refuses
     /// where the fold holds none, as for an erase inherited through a fork.
     pub(super) fn erasure_deadline(&self, erase: Pos) -> Result<Timestamp> {
-        match self.state().transactions.head().meta.erase_by(erase.0) {
+        match self.state().transactions.head().meta.erasure().erase_by(erase.0) {
             EraseBy::Passed => Ok(Timestamp::MIN),
             EraseBy::Due(deadline) => Ok(deadline),
             EraseBy::Unknown => Err(rtdb_types::Anomaly::fault(

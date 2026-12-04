@@ -113,7 +113,7 @@ impl ServingScope {
                 // The scope sees no batch a restore undid, so the last raw position of a cursor at a cap can lie inside
                 // the undone interval: the cursor stands at the cap, where it gets the marker.
                 let last = source_cut(head, storage, memory, &self.labels, basis).await?.basis;
-                let cap = head.meta.restores().iter().rev()
+                let cap = head.meta.lineage().restores().iter().rev()
                     .find(|restore| restore.position < last.position() && last.position() < restore.at)
                     .map(|restore| restore.position);
                 Basis::new(last.database_id(), cap.unwrap_or(last.position()))
@@ -121,7 +121,7 @@ impl ServingScope {
             _ => Basis::new(projected_head.database_id(), 0),
         };
         let raw_head = head.cut().basis;
-        let bound = head.meta.feed_bound(raw_after.position(), raw_head.position())?;
+        let bound = head.meta.lineage().feed_bound(raw_after.position(), raw_head.position())?;
         let upper = match bound.stop {
             Some(stop) => {
                 let cap = Cut { basis: Basis::new(raw_head.database_id(), stop.position), system_time: stop.cap };

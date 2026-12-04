@@ -94,7 +94,7 @@ impl InflightBasis {
         let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else {
             masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
         };
-        let own = current.meta.erases_above(self.position);
+        let own = current.meta.erasure().erases_above(self.position);
         (ledgers.is_some() || !own.is_empty()).then_some(Missed { ledgers, own })
     }
 }

@@ -2315,7 +2315,7 @@ mod tests {
         let root = written(&with, &empty, &store).await;
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
         let restored = installed.fold_meta().unwrap().unwrap();
-        assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
+        assert_eq!(restored.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
         assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
     }
 
@@ -2418,7 +2418,7 @@ mod tests {
         assert_eq!(installed.table_catalog().entry(&secret), catalog.table_catalog().entry(&secret));
         let restored = installed.fold_meta().unwrap().unwrap();
         assert_eq!(restored.definition(&secret, restored.head().basis), Some(&definition));
-        assert_eq!(restored.attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secret_database"]);
+        assert_eq!(restored.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secret_database"]);
         assert_eq!(restored.pins().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["secret_pin"]);
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap());
     }

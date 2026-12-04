@@ -358,7 +358,7 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     assert!(matches!(genesis.predecessor, Predecessor::Root { chain, .. } if chain == restored_chain),
         "the wake's genesis continues the extended chain");
     assert_eq!(woken.last_restored().map(|restored| restored.cap), Some(c));
-    let position = woken.head().meta.restores().last().unwrap().position;
+    let position = woken.head().meta.lineage().restores().last().unwrap().position;
     assert_eq!(woken.restore_cap_time(position).await.unwrap(), Some(c), "the cap's batch is the one committed at the restore point");
     assert_eq!(super::visible_docs(&woken).await, 1, "the write after the restore's time reads as never written");
 }
@@ -485,7 +485,7 @@ async fn wake_db(cell: &Cell, handle: &DatabaseLog, id: Uuid) -> MultiDatabase {
     wake(cell, &log, cold).await
 }
 
-fn depth_of(database: &MultiDatabase) -> u32 { database.state().transactions.head().meta.fork_depth() }
+fn depth_of(database: &MultiDatabase) -> u32 { database.state().transactions.head().meta.lineage().fork_depth() }
 
 #[tokio::test]
 async fn a_chain_of_eight_cold_forks_is_born_the_ninth_is_refused_and_each_depth_survives_a_park() {

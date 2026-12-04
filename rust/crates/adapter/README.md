@@ -118,7 +118,7 @@ A recorded refusal returns its original cut and cause, which can carry a differe
 `select_changes` calls the fold's range-selected or first-touch primitive with the snapshot's applied head.
 It lowers the requested ranges and caps the group count at the backend's configured maximum.
 Supply `FeedValue` for selected point effects to encode a reply with `FeedPage::into_wire`.
-`FoldMeta::feed_restore` decides between `ChangeResponse::Restored` and a page from the snapshot's fold.
+`Lineage::feed_restore` decides between `ChangeResponse::Restored` and a page from the snapshot's fold.
 A cursor in `[cap, at)` gets `ChangeResponse::Restored`, and a cursor before the cap gets a page through the cap and no further, so the client sees the intact prefix first.
 Read the history time and cut identity for `FeedPage::inspected_through` from the same authorized snapshot.
 The adapter bounds the in-exchange wait to 30 seconds and asks the backend to observe progress strictly above each pending head.

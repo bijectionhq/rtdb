@@ -163,7 +163,7 @@ impl MultiDatabase {
             }
             let through = head.meta.head().system_time;
             // A restore reads a point and forks nothing: `cold_fork_point` is where the depth is refused.
-            let depth = head.meta.fork_depth().saturating_add(1);
+            let depth = head.meta.lineage().fork_depth().saturating_add(1);
             let window = head.meta.readable_window();
             Ok(ForkPoint { at, root, cap: (time < through).then_some(time), depth, window })
         }).await
@@ -174,7 +174,7 @@ impl MultiDatabase {
     /// file remains.
     pub async fn settle_fork_caps(&mut self) -> Result<bool> {
         Box::pin(async move {
-            let Some(at) = self.state().transactions.head().meta.fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };
+            let Some(at) = self.state().transactions.head().meta.lineage().fork_caps().iter().map(|cap| cap.at).max() else { return Ok(false) };
             let writer_epoch = self.authority()?;
             let catalog = std::sync::Arc::clone(&self.state().transactions.head().catalog);
             if rtdb_maintenance::capped_files_remain(&catalog, at).await? {
@@ -369,7 +369,7 @@ impl MultiDatabase {
 
 /// How many forks deep a child of a database whose fold is `meta` is.
 fn child_depth(meta: &rtdb_index::fold_meta::FoldMeta) -> Result<u32> {
-    meta.fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
+    meta.lineage().fork_depth().checked_add(1).filter(|depth| *depth <= rtdb_index::fold_meta::MAX_FORK_DEPTH)
         .ok_or_else(rtdb_index::fold_meta::fork_too_deep)
 }
 

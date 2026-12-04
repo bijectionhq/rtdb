@@ -213,7 +213,7 @@ fn table_changes(
     }
     let erased = view.head.snapshot.lineage_erasures().table(table)
         .is_some_and(|erased| erased.iter().any(|(_, t_e)| t_e > after));
-    let restored = view.meta().restores().iter().any(|restore| restore.at > since.0);
+    let restored = view.meta().lineage().restores().iter().any(|restore| restore.at > since.0);
     if erased || restored {
         changes.push(Change { at: latest, touch: Touch::Erase(ByteRange::all()) });
     }

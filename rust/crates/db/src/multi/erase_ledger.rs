@@ -30,7 +30,7 @@ impl MultiDatabase {
         let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position).cloned() else {
             return Ok(());
         };
-        let EraseBy::Due(erase_by) = self.state().transactions.head().meta.erase_by(position) else {
+        let EraseBy::Due(erase_by) = self.state().transactions.head().meta.erasure().erase_by(position) else {
             return Err(Anomaly::fault("rtdb.multi/erase-ledger", format!("The erase at {position} has no open legal deadline")));
         };
         let (store, domain, database) = (self.store.as_ref(), self.options.domain.as_str(), self.options.database);

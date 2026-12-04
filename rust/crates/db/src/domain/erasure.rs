@@ -244,7 +244,7 @@ impl LineageSuccessors {
     /// The successors `database` follows, whose ancestors `meta`, its fold metadata, records: a pre-loss sibling fork
     /// of a lost database follows the successors its declared successor's erases scope to it.
     pub(crate) fn of(store: Arc<dyn ObjectStore>, units: UnitStore, database: Uuid, meta: &rtdb_index::fold_meta::FoldMeta) -> Self {
-        let ancestors = meta.ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
+        let ancestors = meta.lineage().ancestors().iter().map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         Self { store, units, database, ancestors, lineage: tokio::sync::OnceCell::new(), read: KeyringRead::Leased }
     }
 
@@ -828,7 +828,7 @@ impl Collector {
                 Some(ColdRoot::Empty { .. }) | None => continue,
             };
             let catalog = BoundedCatalog::install(root, &self.storage.store, self.storage.object_names(database).await?, Arc::clone(&cache)).await?;
-            let recorded: Vec<Uuid> = catalog.fold_meta()?.map(|meta| meta.ancestors().iter()
+            let recorded: Vec<Uuid> = catalog.fold_meta()?.map(|meta| meta.lineage().ancestors().iter()
                 .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
             // A child born on its parent's root reads the parent's fold, whose ancestors are the parent's.
             let ancestors = match born_of {
@@ -872,7 +872,7 @@ impl Collector {
             return self.unresolved_issuer(issuer, positions).await.map(|()| outcomes);
         };
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage()));
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage().id()));
         let marking = self.storage.units.sealing(Arc::clone(&marks),
             super::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
@@ -1044,7 +1044,7 @@ impl Collector {
         let own_meta = members.iter().find(|member| member.database == issuer)
             .and_then(|own| own.catalog.fold_meta().transpose())
             .ok_or_else(|| Anomaly::new(AnomalyCategory::Busy, "rtdb.multi/erase-job", format!("{issuer} has no root to publish through")))??;
-        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage()));
+        let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), own_meta.lineage().id()));
         let sealing = self.storage.units.sealing(Arc::clone(&marks),
             super::tags::EraseUploads::new(Arc::clone(&self.storage.store), issuer) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
         let predicate = self.open_predicate(issuer, position, request).await?;
@@ -1347,7 +1347,7 @@ impl Collector {
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         for member in due {
-            let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage())
+            let lineage = member.catalog.fold_meta()?.map(|meta| meta.lineage().id())
                 .ok_or_else(|| Anomaly::fault("rtdb.multi/erase-job", "A root records no fold metadata"))?;
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units.keys()), lineage));
             let sealing = self.storage.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);

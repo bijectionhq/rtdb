@@ -273,7 +273,7 @@ impl AdapterErase<'_> {
             Outcome::Refused { error } => return Err(error),
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "An erase recorded an outcome other than its effect")),
         }
-        let erase_by = match (self.db.head().meta.erase_by(receipt.basis.position()), receipt.erasure) {
+        let erase_by = match (self.db.head().meta.erasure().erase_by(receipt.basis.position()), receipt.erasure) {
             (EraseBy::Due(deadline), _) | (_, Some(Erasure::Armed { unreadable_by: deadline })) => deadline,
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
@@ -319,7 +319,7 @@ impl AdapterErase<'_> {
     /// Whether this database holds its lineage family's root authority: it has no ancestor, or every ancestor it has
     /// was declared lost and succeeded, through the losses, by this database.
     async fn is_lineage_root(&self, meta: &rtdb_index::fold_meta::FoldMeta) -> Result<bool> {
-        let ancestors: Vec<uuid::Uuid> = meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let ancestors: Vec<uuid::Uuid> = meta.lineage().ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if ancestors.is_empty() { return Ok(true); }
         let lost = crate::domain::loss_links(self.site.store.as_ref(), ancestors.iter().copied()).await?;
         let mut successor = self.site.database;

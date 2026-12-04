@@ -172,7 +172,7 @@ impl MultiDatabase {
         let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
         self.record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.register_roots(writer_epoch, Some(&root_publish)).await?;
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.fork_depth() })
+        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.lineage().fork_depth() })
     }
 }
 

@@ -731,7 +731,7 @@ fn fork_from(at: ForkAt) -> ForkFrom {
 /// restore changed nothing.
 async fn restore_mark(database: &MultiDatabase, before: usize, as_of_micros: i64) -> Result<Option<RestoreMark>> {
     let head = database.head();
-    let restores = head.meta.restores();
+    let restores = head.meta.lineage().restores();
     let Some(newest) = restores.last().filter(|newest| restores.len() > before || newest.cap.0 == as_of_micros) else {
         return Ok(None);
     };
@@ -981,7 +981,7 @@ impl Writer for NodeWriter {
     fn restore_to(&self, as_of_micros: i64) -> Fut<'_, Option<RestoreMark>> {
         Box::pin(async move {
             let mut database = self.serving.database().lock().await;
-            let before = database.head().meta.restores().len();
+            let before = database.head().meta.lineage().restores().len();
             if !database.last_restored().is_some_and(|done| done.cap.0 == as_of_micros) {
                 database.restore_to(Timestamp(as_of_micros), None).await?;
             }

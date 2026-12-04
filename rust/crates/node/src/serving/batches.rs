@@ -84,12 +84,12 @@ pub(crate) fn store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 /// ascending by position, under the read law: no version an erase or a revocation of the lineage hides is read, and a
 /// read from before an erase whose ledger entry its masks do not hold yet refuses `rtdb/erasure-pending`. A read resuming after a batch a
 /// restore undid refuses `rtdb/feed-restored`; a change page bounds `upper` and reports the marker by
-/// `FoldMeta::feed_bound` before it reads.
+/// `Lineage::feed_bound` before it reads.
 pub(crate) async fn read(
     head: &HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, recent: Recent<'_>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
 ) -> Result<Vec<AppliedBatch>> {
-    head.meta.check_feed_resume(after)?;
+    head.meta.lineage().check_feed_resume(after)?;
     let current = head.cut();
     let upper = upper.min(current.basis.position());
     if upper <= after {

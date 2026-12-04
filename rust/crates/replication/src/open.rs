@@ -87,7 +87,7 @@ impl RecoveredPartition {
     /// The secondary databases attached as of the installed root; the driver applies the replayed tail's operations
     /// through `DatabaseEffects` as it reads them.
     pub fn attached_databases(&self) -> Result<std::collections::BTreeMap<String, DatabaseConfig>> {
-        Ok(self.partition.value().head()?.meta.attached_databases()
+        Ok(self.partition.value().head()?.meta.attachments().attached_databases()
             .map(|(name, config)| (name.to_owned(), config.clone())).collect())
     }
 

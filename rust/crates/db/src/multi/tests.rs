@@ -1019,7 +1019,7 @@ async fn a_compaction_planned_right_after_a_restore_publishes() {
     let (mut writer, c, _) = written_past(&cell).await;
     writer.restore_to(c, None).await.unwrap();
     let root = writer.job_root().unwrap();
-    let record = writer.head().meta.restores().last().unwrap().at;
+    let record = writer.head().meta.lineage().restores().last().unwrap().at;
     assert_eq!(root.through, record, "the root published after the restore runs through its record");
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -1185,7 +1185,7 @@ async fn a_capped_fork_child_opens_capped_at_the_parents_last_position_at_or_bef
     let after = parent.transact(&put(2, 2, "after the cut")).await.unwrap();
 
     let child = capped_fork(&cell, &mut parent, cut).await;
-    let caps: Vec<_> = child.head().meta.fork_caps().iter().map(|cap| (cap.position, cap.system_time)).collect();
+    let caps: Vec<_> = child.head().meta.lineage().fork_caps().iter().map(|cap| (cap.position, cap.system_time)).collect();
     assert_eq!(caps, [(after.basis.position() - 1, cut)]);
 }
 
@@ -1202,14 +1202,14 @@ async fn a_fork_at_a_cut_between_two_writes_has_the_first_and_not_the_second_and
     assert!(range.from <= cut && cut < range.through, "the cut is inside the window");
 
     let mut child = capped_fork(&cell, &mut parent, cut).await;
-    assert_eq!(child.head().meta.fork_caps().len(), 1, "the child reads its inherited files under the cap until it rewrites them");
+    assert_eq!(child.head().meta.lineage().fork_caps().len(), 1, "the child reads its inherited files under the cap until it rewrites them");
     assert_eq!(visible_docs(&child).await, 1, "before any compaction the child reads the row written before the cut, and not the one after");
     assert!(child.tx_status(&[1; 16]).await.is_ok() && child.tx_status(&[2; 16]).await.is_err());
     child.transact(&put(3, 3, "the child's own")).await.unwrap();
     assert_eq!(visible_docs(&child).await, 2, "the child writes at once");
     materialize(&cell, CHILD, &mut child, 10).await;
 
-    assert!(child.head().meta.fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
+    assert!(child.head().meta.lineage().fork_caps().is_empty(), "the cap is gone once every inherited file is rewritten");
     assert_eq!(visible_docs(&child).await, 3, "the same rows after compaction, with the one it wrote while materializing");
     assert!(child.tx_status(&[1; 16]).await.is_ok(), "the write before the cut is the child's");
     assert!(child.tx_status(&[2; 16]).await.is_err(), "the write after the cut is not");
@@ -1540,7 +1540,7 @@ async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_w
     child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), point.at).await.unwrap();
     cell.capped_child(GRANDCHILD, CHILD, point.at, point.root, child_cut).await;
     let mut grandchild = cell.writer(GRANDCHILD, 1).await;
-    assert_eq!(grandchild.head().meta.fork_caps().len(), 2);
+    assert_eq!(grandchild.head().meta.lineage().fork_caps().len(), 2);
     materialize(&cell, GRANDCHILD, &mut grandchild, 20).await;
     for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
         assert_eq!(grandchild.tx_status(&[key; 16]).await.is_ok(), kept, "write {key}");

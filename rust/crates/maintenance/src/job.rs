@@ -50,7 +50,7 @@ impl CompactionInput {
                 Edge { name: Name::Obj(meta.object.name), digest: meta.object.digest },
                 Edge { name: Name::Obj(metadata_name), digest },
             ],
-            cap: fold.and_then(|fold| fold.inherited_cap(capped_at)),
+            cap: fold.and_then(|fold| fold.lineage().inherited_cap(capped_at)),
             data_digest,
             custody: CustodyIndex::of_file(descriptor),
         })
@@ -202,7 +202,7 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &Pub
         Anomaly::fault("rtdb.maintenance/publication-table", format!("A rewrite names no registered table: {:?}", refusal.0)))?;
     let tries = catalog.tries(table).await?;
     let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
-    if meta.inherited_cap(tries.capped_at()[index]).is_none() { return Ok(None) }
+    if meta.lineage().inherited_cap(tries.capped_at()[index]).is_none() { return Ok(None) }
     let resealed = record.wire().outputs.first().is_some_and(|output| output.trie_key == tries.descriptors()[index].trie_key);
     if resealed { return Ok(None) }
     Ok(Some(if meta.declares_accelerators(table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
@@ -246,7 +246,7 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
 /// has not materialized its capped image.
 pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bool> {
     let Some(fold) = catalog.fold_meta()? else { return Ok(false) };
-    if !fold.fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
+    if !fold.lineage().fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
         if tries.capped_at().iter().any(|capped_at| capped_at.0 <= at) { return Ok(true); }
@@ -323,11 +323,11 @@ fn cap_rewrites(
     tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
     fold: Option<&FoldMeta>,
 ) -> Result<Vec<CompactionJob>> {
-    let Some(fold) = fold.filter(|fold| !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
+    let Some(fold) = fold.filter(|fold| !fold.lineage().fork_caps().is_empty()) else { return Ok(Vec::new()) };
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
     tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
         .filter(|((meta, _), (_, capped_at))| {
-            meta.level >= 1 && !taken.contains(&meta.object.name) && fold.inherited_cap(**capped_at).is_some()
+            meta.level >= 1 && !taken.contains(&meta.object.name) && fold.lineage().inherited_cap(**capped_at).is_some()
                 && !tainted.contains(&meta.object.name)
         })
         .take(FORK_CAP_REWRITES_PER_PLAN)

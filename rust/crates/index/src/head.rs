@@ -362,7 +362,7 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Optio
 fn scan_tries(tries: &TableTries, meta: &FoldMeta) -> Result<Vec<CatalogTrie>> {
     tries.descriptors().iter().zip(tries.firsts()).zip(tries.capped_at())
         .map(|((descriptor, first), capped_at)| {
-            Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.inherited_cap(*capped_at)))
+            Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.lineage().inherited_cap(*capped_at)))
         })
         .collect()
 }

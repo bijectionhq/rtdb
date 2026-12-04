@@ -199,9 +199,9 @@ mod tests {
         assert_eq!(child.last_store_reading(), parent.last_store_reading());
         assert_eq!(child.format_floor(), 3);
         assert_eq!(child.history_window(), std::time::Duration::from_micros(5));
-        assert_eq!(child.edge(), Some(lineage(3)));
-        assert_eq!(child.lineage(), LineageId(PARENT), "a fork child joins its parent's fork family");
-        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
+        assert_eq!(child.lineage().edge(), Some(lineage(3)));
+        assert_eq!(child.lineage().id(), LineageId(PARENT), "a fork child joins its parent's fork family");
+        assert_eq!(child.lineage().ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
 
         let placed = child.custody_placement_at([5; 16], PLACEMENT, child.head().basis)?.and_then(|entry| entry.occurrence);
         assert_eq!(placed.map(|occurrence| occurrence.written), Some(Basis::new(PARENT, 1)),
@@ -211,7 +211,7 @@ mod tests {
         assert_eq!(child.fork_pins().count(), 0);
         assert_eq!(child.latest_custody_revocation(), None);
         assert!(!child.has_store_writer_fence());
-        assert_eq!(child.attached_databases().count(), 0);
+        assert_eq!(child.attachments().attached_databases().count(), 0);
         assert_eq!(child.changed_catalog(), None);
         Ok(())
     }
@@ -235,7 +235,7 @@ mod tests {
         let mut meta = parent()?;
         for depth in 1..=crate::fold_meta::MAX_FORK_DEPTH {
             meta = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default())?;
-            assert_eq!(meta.fork_depth(), depth);
+            assert_eq!(meta.lineage().fork_depth(), depth);
         }
         let refused = FoldMeta::fork_child(&meta, PARENT, CHILD, 3, None, lineage(3), FoldMetaLimits::default()).unwrap_err();
         assert_eq!(refused.code, "rtdb/fork-depth");
@@ -258,12 +258,12 @@ mod tests {
         assert_eq!(child.head(), Cut { basis: Basis::new(CHILD, 3), system_time: Timestamp(300) }, "the child continues from the root");
         assert_eq!(child.table(&table).map(|definition| definition.generation), Some(1), "a DDL after the cut does not reach the child");
         assert_eq!(child.custody_group_at([6; 16], Timestamp(300)), Some(CustodyGroupAt::Live), "a revocation after the cut does not either");
-        assert_eq!(child.fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
-        assert_eq!(child.inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
-        assert_eq!(child.inherited_cap(Pos(4)), None, "a file the child admits is its own");
-        assert_eq!(child.ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
+        assert_eq!(child.lineage().fork_caps(), [ForkCap { at: 3, position: 1, system_time: Timestamp(150) }]);
+        assert_eq!(child.lineage().inherited_cap(Pos(3)), Some(Timestamp(150)), "a file the root holds is capped at the cut");
+        assert_eq!(child.lineage().inherited_cap(Pos(4)), None, "a file the child admits is its own");
+        assert_eq!(child.lineage().ancestors(), [crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 }]);
         assert_eq!(child.history_window(), parent.history_window());
-        assert_eq!(child.materialized_through(3).fork_caps(), []);
+        assert_eq!(child.materialized_through(3).lineage().fork_caps(), []);
         Ok(())
     }
 
@@ -306,7 +306,7 @@ mod tests {
     #[test]
     fn a_fork_at_the_roots_own_head_caps_nothing() -> Result<()> {
         let child = FoldMeta::fork_child(&parent()?, PARENT, CHILD, 3, Some(timed(3, 300)), lineage(3), FoldMetaLimits::default())?;
-        assert_eq!(child.fork_caps(), []);
+        assert_eq!(child.lineage().fork_caps(), []);
         Ok(())
     }
 
@@ -329,14 +329,14 @@ mod tests {
             .advance(Cut { basis: Basis::new(CHILD, 5), system_time: Timestamp(500) })?;
         let cut = Cut { basis: Basis::new(CHILD, 4), system_time: Timestamp(400) };
         let grandchild = FoldMeta::fork_child(&child, CHILD, GRANDCHILD, 5, Some(cut), lineage(5), FoldMetaLimits::default())?;
-        assert_eq!(grandchild.fork_caps(), [
+        assert_eq!(grandchild.lineage().fork_caps(), [
             ForkCap { at: 3, position: 1, system_time: Timestamp(150) }, ForkCap { at: 5, position: 4, system_time: Timestamp(400) },
         ]);
-        assert_eq!(grandchild.inherited_cap(Pos(2)), Some(Timestamp(150)), "a file from the grandparent keeps the lower cap");
-        assert_eq!(grandchild.inherited_cap(Pos(4)), Some(Timestamp(400)), "a file the child admitted takes the grandchild's");
-        assert_eq!(grandchild.inherited_cap(Pos(6)), None);
-        assert_eq!(grandchild.lineage(), LineageId(PARENT), "every generation of forks shares the founder's lineage");
-        assert_eq!(grandchild.ancestors(), [
+        assert_eq!(grandchild.lineage().inherited_cap(Pos(2)), Some(Timestamp(150)), "a file from the grandparent keeps the lower cap");
+        assert_eq!(grandchild.lineage().inherited_cap(Pos(4)), Some(Timestamp(400)), "a file the child admitted takes the grandchild's");
+        assert_eq!(grandchild.lineage().inherited_cap(Pos(6)), None);
+        assert_eq!(grandchild.lineage().id(), LineageId(PARENT), "every generation of forks shares the founder's lineage");
+        assert_eq!(grandchild.lineage().ancestors(), [
             crate::fold_meta::Ancestor { database_id: CHILD, forked_at: 5 },
             crate::fold_meta::Ancestor { database_id: PARENT, forked_at: 3 },
         ]);

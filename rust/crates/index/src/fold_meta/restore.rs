@@ -147,25 +147,27 @@ impl FoldMeta {
             read_masks: super::super::read::MaskMemo::default(),
         })
     }
+}
 
+impl Lineage {
     /// The restores this fold keeps, oldest first.
-    pub fn restores(&self) -> &[Restore] { &self.lineage.restores }
+    pub fn restores(&self) -> &[Restore] { &self.restores }
 
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
     /// `floor`, of those this fold keeps and the newest it dropped, or [`RestoreCoverage::None`] where it never folded one.
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage {
-        self.lineage.restores.iter().rev().map(Restore::mark).chain(self.lineage.evicted_restore)
+        self.restores.iter().rev().map(Restore::mark).chain(self.evicted_restore)
             .find(|mark| mark.at <= floor)
             .map_or(RestoreCoverage::None, RestoreCoverage::Last)
     }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
-    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_names.get(child).map(String::as_str) }
+    pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
 
     /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch: the
     /// consumer rebuilds from the restore's time, which the refusal carries.
     pub fn check_feed_resume(&self, after: u64) -> Result<()> {
-        match self.lineage.restores.iter().rev().find(|restore| restore.position < after && after < restore.at) {
+        match self.restores.iter().rev().find(|restore| restore.position < after && after < restore.at) {
             Some(restore) => Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/feed-restored",
                 "The database was restored to a time before this position; rebuild from the restore's time")
                 .with_context("cap", restore.cap.0.into())
@@ -180,10 +182,10 @@ impl FoldMeta {
     pub fn feed_restore(&self, after: u64, upper: u64) -> FeedRestore {
         let undone = |restore: &&Restore| restore.position < after && after < restore.at;
         let at_cap = |restore: &&Restore| restore.position == after && after < restore.at;
-        let newest = self.lineage.restores.iter().rev().find(undone).or_else(|| self.lineage.restores.iter().rev().find(at_cap));
+        let newest = self.restores.iter().rev().find(undone).or_else(|| self.restores.iter().rev().find(at_cap));
         match newest {
             Some(restore) => FeedRestore::Marker(restore.mark()),
-            None => FeedRestore::Through(self.lineage.restores.iter().map(|restore| restore.position)
+            None => FeedRestore::Through(self.restores.iter().map(|restore| restore.position)
                 .filter(|position| after < *position).fold(upper, u64::min)),
         }
     }
@@ -201,7 +203,7 @@ impl FoldMeta {
         if let Some(mark) = restored && upper < mark.at {
             return Ok(FeedBound { restored, through: after, stop: None });
         }
-        let next = self.lineage.restores.iter()
+        let next = self.restores.iter()
             .filter(|restore| match restored {
                 Some(mark) => restore.position >= mark.at,
                 None => restore.position > after,
@@ -230,36 +232,36 @@ mod tests {
     #[test]
     fn a_feed_cursor_inside_a_restore_gets_its_marker_and_never_a_page() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        let mark = restored.restores()[0].mark();
+        let mark = restored.lineage().restores()[0].mark();
         for after in 4..10 {
-            assert_eq!(restored.feed_restore(after, 12), FeedRestore::Marker(mark), "a cursor at {after} rebuilds from the cap");
+            assert_eq!(restored.lineage().feed_restore(after, 12), FeedRestore::Marker(mark), "a cursor at {after} rebuilds from the cap");
         }
-        assert_eq!(restored.feed_restore(10, 12), FeedRestore::Through(12), "a cursor at the record has crossed it");
+        assert_eq!(restored.lineage().feed_restore(10, 12), FeedRestore::Through(12), "a cursor at the record has crossed it");
         Ok(())
     }
 
     #[test]
     fn a_feed_page_reports_the_marker_even_with_no_batch_past_the_record_and_never_ends_inside_it() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        let mark = restored.restores()[0].mark();
-        assert_eq!(restored.feed_bound(1, 12)?, FeedBound { restored: None, through: 3, stop: Some(mark) },
+        let mark = restored.lineage().restores()[0].mark();
+        assert_eq!(restored.lineage().feed_bound(1, 12)?, FeedBound { restored: None, through: 3, stop: Some(mark) },
             "a page from below the cap ends at the cap");
-        assert_eq!(restored.feed_bound(3, 12)?, FeedBound { restored: Some(mark), through: 12, stop: None },
+        assert_eq!(restored.lineage().feed_bound(3, 12)?, FeedBound { restored: Some(mark), through: 12, stop: None },
             "a page from the cap carries the marker whatever it selects past the record");
-        assert_eq!(restored.feed_bound(3, 10)?, FeedBound { restored: Some(mark), through: 10, stop: None },
+        assert_eq!(restored.lineage().feed_bound(3, 10)?, FeedBound { restored: Some(mark), through: 10, stop: None },
             "a page from the cap ending exactly at the record still carries the marker");
-        assert_eq!(restored.feed_bound(3, 7)?, FeedBound { restored: Some(mark), through: 3, stop: None },
+        assert_eq!(restored.lineage().feed_bound(3, 7)?, FeedBound { restored: Some(mark), through: 3, stop: None },
             "a page that would end inside the undone interval stays at the cap");
-        assert_eq!(restored.feed_bound(5, 12).unwrap_err().code, "rtdb/feed-restored");
-        assert_eq!(restored.feed_bound(10, 12)?, FeedBound { restored: None, through: 12, stop: None });
+        assert_eq!(restored.lineage().feed_bound(5, 12).unwrap_err().code, "rtdb/feed-restored");
+        assert_eq!(restored.lineage().feed_bound(10, 12)?, FeedBound { restored: None, through: 12, stop: None });
         Ok(())
     }
 
     #[test]
     fn a_feed_cursor_at_or_below_the_cap_reaches_the_marker_before_any_page_past_the_record() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.feed_restore(1, 12), FeedRestore::Through(3), "a cursor below the cap pages through the cap");
-        assert_eq!(restored.feed_restore(3, 12), FeedRestore::Marker(restored.restores()[0].mark()),
+        assert_eq!(restored.lineage().feed_restore(1, 12), FeedRestore::Through(3), "a cursor below the cap pages through the cap");
+        assert_eq!(restored.lineage().feed_restore(3, 12), FeedRestore::Marker(restored.lineage().restores()[0].mark()),
             "a cursor at the cap gets the marker, and resumes after the record without rebuilding");
         Ok(())
     }
@@ -282,19 +284,19 @@ mod tests {
     #[test]
     fn a_restore_caps_every_file_before_its_record_and_keeps_the_fold_monotone() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert_eq!(restored.inherited_cap(rtdb_types::kernel::Pos(10)), Some(Timestamp(300)));
+        assert_eq!(restored.lineage().inherited_cap(rtdb_types::kernel::Pos(10)), Some(Timestamp(300)));
         let kept = Restore { kept: Some(KeptFork { child: [7; 16], name: "orders-before".into() }), ..restore(300) };
         let kept = at(9, 900).restored(kept)?;
         assert_eq!(kept.fork_pin(&[7; 16]).map(|pin| (pin.at, pin.root)), Some((9, [9; 32])),
             "folding the restore pins the undone head for the kept fork in the same record");
-        assert_eq!((kept.restores()[0].kept, kept.kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
+        assert_eq!((kept.lineage().restores()[0].kept, kept.lineage().kept_name(&[7; 16])), (Some([7; 16]), Some("orders-before")));
         assert!(kept.named().kept_names.contains_key(&[7; 16]), "the kept fork's name is named state");
         let mut encoded = Vec::new();
         ciborium::into_writer(&kept, &mut encoded).unwrap();
         assert!(!encoded.windows(13).any(|window| window == b"orders-before"), "the fold metadata holds no kept fork's name");
-        assert_eq!(restored.inherited_cap(rtdb_types::kernel::Pos(11)), None, "a file admitted after the restore is its own");
-        assert_eq!(restored.restores(), &[restore::<[u8; 16]>(300)]);
-        assert_eq!(restored.lineage(), rtdb_types::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
+        assert_eq!(restored.lineage().inherited_cap(rtdb_types::kernel::Pos(11)), None, "a file admitted after the restore is its own");
+        assert_eq!(restored.lineage().restores(), &[restore::<[u8; 16]>(300)]);
+        assert_eq!(restored.lineage().id(), rtdb_types::kernel::LineageId([1; 16]), "a restore in place keeps its fork family");
         assert_eq!(at(9, 900).restored(restore(900)).unwrap_err().code, "rtdb/restore-past-head");
         Ok(())
     }
@@ -302,32 +304,32 @@ mod tests {
     #[test]
     fn a_cursor_below_the_floor_learns_the_newest_restore_at_or_below_it_even_once_the_fold_dropped_it() -> Result<()> {
         let mut meta = FoldMeta::new([1; 16]);
-        assert_eq!(meta.restore_coverage(u64::MAX), RestoreCoverage::None, "a fold that never restored confirms none");
+        assert_eq!(meta.lineage().restore_coverage(u64::MAX), RestoreCoverage::None, "a fold that never restored confirms none");
         let mark = |i: u64| RestoreMark { position: 10 * i + 3, cap: Timestamp(1_000 * i as i64 + 300), at: 10 * i + 10 };
         for i in 0..=MAX_RESTORES as u64 {
             let RestoreMark { position, cap, at } = mark(i);
             meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
                 .restored(Restore { position, cap, at, through: at - 1, root: [9; 32], kept: None })?;
         }
-        assert_eq!(meta.restores().len(), MAX_RESTORES);
-        assert_eq!(meta.restore_coverage(9), RestoreCoverage::None, "no restore's record lies at or below the floor");
-        assert_eq!(meta.restore_coverage(10), RestoreCoverage::Last(mark(0)), "the dropped restore still answers");
-        assert_eq!(meta.restore_coverage(25), RestoreCoverage::Last(mark(1)));
-        assert_eq!(meta.restore_coverage(u64::MAX), RestoreCoverage::Last(mark(MAX_RESTORES as u64)));
+        assert_eq!(meta.lineage().restores().len(), MAX_RESTORES);
+        assert_eq!(meta.lineage().restore_coverage(9), RestoreCoverage::None, "no restore's record lies at or below the floor");
+        assert_eq!(meta.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "the dropped restore still answers");
+        assert_eq!(meta.lineage().restore_coverage(25), RestoreCoverage::Last(mark(1)));
+        assert_eq!(meta.lineage().restore_coverage(u64::MAX), RestoreCoverage::Last(mark(MAX_RESTORES as u64)));
         let mut encoded = Vec::new();
         ciborium::into_writer(&meta, &mut encoded).unwrap();
         let decoded: FoldMeta = ciborium::from_reader(encoded.as_slice()).unwrap();
-        assert_eq!(decoded.restore_coverage(10), RestoreCoverage::Last(mark(0)), "a root carries the dropped restore");
+        assert_eq!(decoded.lineage().restore_coverage(10), RestoreCoverage::Last(mark(0)), "a root carries the dropped restore");
         Ok(())
     }
 
     #[test]
     fn a_feed_past_a_restore_sees_it_and_one_resuming_inside_what_it_undid_is_refused() -> Result<()> {
         let restored = at(9, 900).restored(restore(300))?;
-        assert!(restored.check_feed_resume(3).is_ok());
-        let refused = restored.check_feed_resume(5).unwrap_err();
+        assert!(restored.lineage().check_feed_resume(3).is_ok());
+        let refused = restored.lineage().check_feed_resume(5).unwrap_err();
         assert_eq!(refused.code, "rtdb/feed-restored", "a consumer resuming inside what the restore undid rebuilds from its time");
-        assert!(restored.check_feed_resume(10).is_ok() && restored.check_feed_resume(11).is_ok());
+        assert!(restored.lineage().check_feed_resume(10).is_ok() && restored.lineage().check_feed_resume(11).is_ok());
         Ok(())
     }
 

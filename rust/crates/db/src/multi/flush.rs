@@ -426,7 +426,7 @@ impl MultiDatabase {
     /// log does not yet carry, so that `last_masking` passes every puncture that may have taken a page a cut below read.
     /// One listing per ledger of the chain.
     pub(super) async fn log_punctures(&mut self, writer_epoch: WriterEpoch) -> Result<()> {
-        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+        let ancestors = self.state().transactions.head().meta.lineage().ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = self.options.domain_storage.chain_of(self.options.database, ancestors).await?;
         let (store, domain, database) = (Arc::clone(&self.store), self.options.domain.clone(), self.options.database);
@@ -443,7 +443,7 @@ impl MultiDatabase {
 
     /// Arms each erase job of the lineage chain, so that a pass covers the root that follows the drop.
     async fn rerun_erasures(&self) {
-        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+        let ancestors = self.state().transactions.head().meta.lineage().ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         match self.options.domain_storage.chain_of(self.options.database, ancestors).await {
             Ok(chain) => for issuer in chain {
@@ -486,7 +486,7 @@ impl MultiDatabase {
         let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, t_through, chain, &publication).await?;
         let retires = self.record_retirement(&since, &catalog, previous, &root_publish).await?;
         self.register_roots(writer_epoch, Some(&root_publish)).await?;
-        self.put_root_object(writer_epoch, root_publish.clone(), meta.fork_depth()).await?;
+        self.put_root_object(writer_epoch, root_publish.clone(), meta.lineage().fork_depth()).await?;
         self.refresh_ledgers_now().await?;
         if !self.state().transactions.head().catalog.sketch_drops(&self.ledger_reads.current()).is_empty() {
             return Ok(None);
@@ -595,7 +595,7 @@ impl MultiDatabase {
     pub async fn publish_derived(&mut self, record: PublishRecord, planned: rtdb_maintenance::jobs::LedgerMark) -> Result<Decision> {
         self.refresh().await?;
         let writer_epoch = self.authority()?;
-        let ancestors = self.state().transactions.head().meta.ancestors().iter()
+        let ancestors = self.state().transactions.head().meta.lineage().ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         if self.options.domain_storage.ledger_overtaken(self.options.database, ancestors, &planned).await? {
             return Err(crate::domain::erase_ledger::overtaken_refusal());
@@ -616,7 +616,7 @@ impl MultiDatabase {
             return Err(Anomaly::incorrect("rtdb/horizon-above-holds",
                 "The publication drops versions a hold or the history floor still keeps"));
         }
-        let restored = state.transactions.head().meta.restores().last().map(|restore| restore.at);
+        let restored = state.transactions.head().meta.lineage().restores().last().map(|restore| restore.at);
         if !record.publication().inputs.is_empty() && restored.is_some_and(|at| record.publication().base.0 < at) {
             return Err(Anomaly::incorrect("rtdb/publish-before-restore",
                 "The job was planned before a restore, so it read the restored files uncapped"));

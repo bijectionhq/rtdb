@@ -107,7 +107,7 @@ impl DomainStorage {
     /// `db_id` and every database whose erase reaches it, from the ancestors `catalog`'s fold records and the declared
     /// losses: each ancestor's ledger is read whole, its entries after the fork included, since they still cover `db_id`.
     pub(crate) async fn lineage_chain(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Vec<Uuid>> {
-        let ancestors = catalog.fold_meta()?.map(|meta| meta.ancestors().iter()
+        let ancestors = catalog.fold_meta()?.map(|meta| meta.lineage().ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         self.chain_of(db_id, ancestors).await
     }
@@ -145,7 +145,7 @@ impl DomainStorage {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
-        Ok(Some(meta.lineage()))
+        Ok(Some(meta.lineage().id()))
     }
 
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
@@ -203,7 +203,7 @@ impl DomainStorage {
 
     /// The erases `db_id`'s erasure rewrites of `catalog` mask, from its erase ledger and those of the ancestors it records.
     pub(crate) fn erasures(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<super::erase_ledger::LedgerErasures> {
-        let ancestors = catalog.fold_meta()?.map(|meta| meta.ancestors().to_vec()).unwrap_or_default();
+        let ancestors = catalog.fold_meta()?.map(|meta| meta.lineage().ancestors().to_vec()).unwrap_or_default();
         Ok(super::erase_ledger::LedgerErasures { store: Arc::clone(&self.store), domain: self.domain.as_str().to_owned(), database: db_id, ancestors })
     }
 
@@ -231,7 +231,7 @@ impl DomainStorage {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(Vec::new()); };
         let ledger = self.ledger_mark(db_id, &catalog).await?;
         let Some(value) = self.root_partition(db_id, root, None).await? else { return Ok(Vec::new()); };
-        let publication = self.publication(db_id, root, value.head()?.meta.lineage());
+        let publication = self.publication(db_id, root, value.head()?.meta.lineage().id());
         let mut requests = Vec::new();
         for (kind, builder) in self.artefact_builders(db_id, &publication.store)? {
             let mut jobs = builder.repairs(&value, cancellation).await?;
@@ -253,7 +253,7 @@ impl DomainStorage {
         let base = head.catalog.at();
         let publisher = &db_writer.planned(self.ledger_mark(db_id, &head.catalog).await?);
         let basis = value.snapshot().tx_basis().map_or(i64::MIN, |basis| basis.tx_id.0);
-        let publication = self.publication(db_id, root, head.meta.lineage());
+        let publication = self.publication(db_id, root, head.meta.lineage().id());
         for (kind, builder) in self.artefact_builders(db_id, &publication.store)? {
             let definitions = builder.retained_definitions(&builder.definitions(&value, cancellation).await?);
             for table in value.snapshot().tables() {
