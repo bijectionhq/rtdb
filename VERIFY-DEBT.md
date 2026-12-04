@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `test(simulation): enable the cell scenarios in the test crate` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-simulation --tests` and `cargo test --locked -p rtdb-simulation --test cell`.
 
 - `fix(testkit): declare the moved source port dependency` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit --tests` and `cargo test --locked -p rtdb-testkit --lib cell::tests`.
+- `refactor(query): extract Arrow selection and layout kernels` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-columnar --tests` and `cargo test --locked -p rtdb-query --lib columnar::` and `cargo test --locked -p rtdb-query --lib cursor::tests`.
 
 - `test(cell): move the shared memory cell fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit -p rtdb-cell -p rtdb-multi --tests`, `cargo test --locked -p rtdb-testkit --lib cell::tests`, `cargo test --locked -p rtdb-cell --lib test_logkeeper`, and `cargo test --locked -p rtdb-multi --lib cell_tests`.
 - `refactor(query): extract typed predicate comparisons` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-functions --tests` and `cargo test --locked -p rtdb-query --lib columnar::functions`.

@@ -6,7 +6,8 @@ use arrow_data::{ArrayData, ArrayDataBuilder, BufferSpec, layout};
 use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 
-use super::{IPC_ALIGNMENT, nested_layout};
+use super::IPC_ALIGNMENT;
+use rtdb_query_columnar::nested_layout;
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
     -> Option<(ArrayRef, Arc<MemoryReservation>, usize)> {

@@ -120,7 +120,7 @@ impl ThetaKind {
         if array.is_null(row) || (field.data_type() == &DataType::Null && field.is_nullable()) { return Some(None); }
         if field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY)
             || logical.is_some_and(|logical| {
-                let logical = crate::columnar::float_vector::nonnull(logical);
+                let logical = rtdb_query_columnar::nonnull(logical);
                 !matches!(logical, LogicalType::Scalar(scalar) if Self::scalar(scalar) == Some(self))
             })
         {

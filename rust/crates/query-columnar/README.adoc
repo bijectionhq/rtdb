@@ -1,0 +1,3 @@
+= rtdb-query-columnar
+
+Arrow predicate masks, layout checks and funded float-vector packing and relayout.

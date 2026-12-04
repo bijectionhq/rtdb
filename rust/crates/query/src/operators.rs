@@ -6,7 +6,8 @@ use rtdb_expr::{integer, is_true};
 use rtdb_plan::{ApplyKind, Expr, NamedExpr, Relation, RelationNode, Schema, SetOperator};
 use rtdb_types::{LogicalType, Result, Value};
 
-use crate::columnar::{FilteredUnnestCounts, PredicateSelection};
+use crate::columnar::FilteredUnnestCounts;
+use rtdb_query_columnar::PredicateSelection;
 use crate::compiled::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
 use crate::limit_bounds::{checked_row_count, sort_prefix_len};

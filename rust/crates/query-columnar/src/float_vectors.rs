@@ -7,9 +7,16 @@ use arrow_schema::{DataType, UnionFields};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, FloatComponent, ListKind, ListView, LogicalType, Result, ScalarType, Value};
 
-use super::{Column, size_error};
+use crate::size_error;
 
-pub(super) fn kind(value: &Value) -> Option<ListKind> {
+pub struct PackedFloatColumn {
+    pub array: ArrayRef,
+    pub field: Arc<arrow_schema::Field>,
+    pub logical: LogicalType,
+    pub reservation: Arc<MemoryReservation>,
+}
+
+pub fn float_vector_kind(value: &Value) -> Option<ListKind> {
     let (list, kind) = match value {
         Value::List(list) => (list, ListKind::List),
         Value::FixedSizeList(list) =>
@@ -27,9 +34,9 @@ pub(super) fn kind(value: &Value) -> Option<ListKind> {
     eligible.then_some(kind)
 }
 
-pub(super) fn pack(
+pub fn pack_float_vectors(
     values: &[impl Borrow<Value>], kind: ListKind, memory: &Arc<MemoryBudget>,
-) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+) -> Result<Option<PackedFloatColumn>> {
     let mut logical = LogicalType::Nothing;
     let mut count = 0usize;
     let width = match kind { ListKind::FixedSizeList(width) => Some(width), _ => None };
@@ -122,7 +129,7 @@ pub(super) fn pack(
     let retained = array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?;
     let custody = Arc::get_mut(&mut reservation).expect("the evaluated column owns its array");
     if retained > custody.bytes() { custody.grow_to(retained)?; } else { custody.shrink_to(retained)?; }
-    Ok(Some((Column::Arrow { array, field, logical: Some(logical) }, reservation)))
+    Ok(Some(PackedFloatColumn { array, field, logical, reservation }))
 }
 
 fn dense_child(

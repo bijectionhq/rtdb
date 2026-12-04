@@ -7,7 +7,8 @@ use rtdb_expr::Parameters;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
 use rtdb_types::{LogicalType, Result, Value};
 
-use super::super::{ColumnBatch, PredicateSelection, size_error};
+use super::super::{ColumnBatch, size_error};
+use rtdb_query_columnar::PredicateSelection;
 use super::predicate::Cells;
 use rtdb_query_functions::{self as comparison, Cell, CellKind};
 

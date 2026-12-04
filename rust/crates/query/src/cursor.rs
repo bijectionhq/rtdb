@@ -504,7 +504,7 @@ fn project_parameter_array(
     page: &mut MemoryReservation, schema: &Arc<MemoryReservation>,
 ) -> Result<ArrayRef> {
     if array.nulls().is_none() && array.data_type() != &DataType::Boolean
-        && !crate::columnar::nested_layout(array.data_type())
+        && !rtdb_query_columnar::nested_layout(array.data_type())
     {
         let backing = parameter_projection_backing(array, direct, arguments);
         let retained = page.bytes();
@@ -1112,7 +1112,7 @@ fn emit_result_column<'a>(
         };
         return Ok((array, scratch, funding));
     }
-    if let Some((array, scratch)) = crate::columnar::float_vector::relayout(column, batch.len, layout, memory)? {
+    if let Some((array, scratch)) = column.relayout_floats(batch.len, layout, memory)? {
         return Ok((array, scratch, ResultArrayFunding::Copy));
     }
     // The full writer still determines error order and reports original row positions.
@@ -1630,7 +1630,7 @@ mod tests {
             let input = crate::columnar::ColumnBatch::from_owned(OwnedBatch::new(input, &memory).unwrap()).unwrap();
             let picked = crate::columnar::ColumnBatch::take_rows_with_custody(&[&input], &[(0, 2), (0, 1)], &[0], true, &memory).unwrap();
             let field = to_field("v", &target).unwrap();
-            let typed = crate::columnar::float_vector::relayout(&picked.columns[0], picked.len, &field, &memory).unwrap();
+            let typed = picked.columns[0].relayout_floats(picked.len, &field, &memory).unwrap();
             assert!(typed.is_some());
             drop(typed);
             let schema = Schema::new(vec![rtdb_plan::Field {
@@ -1676,7 +1676,7 @@ mod tests {
         let array = copy_array(&source, &rows).unwrap();
         let column = crate::columnar::Column::Arrow { array, field: source_field, logical: Some(source) };
         let field = to_field("v", &target).unwrap();
-        let (typed, _scratch) = crate::columnar::float_vector::relayout(&column, rows.len(), &field, &memory).unwrap().unwrap();
+        let (typed, _scratch) = column.relayout_floats(rows.len(), &field, &memory).unwrap().unwrap();
         let typed = typed.as_any().downcast_ref::<UnionArray>().unwrap();
         assert_eq!(typed.data_type(), field.data_type());
         assert_eq!(typed.type_ids().as_ref(), &[1, 2, 0]);
@@ -1711,7 +1711,7 @@ mod tests {
         let column = crate::columnar::Column::Arrow { array, field, logical: Some(logical) };
         let declared = to_field("v", &target).unwrap();
         let expected = copy_array(&target, &rows).unwrap();
-        let (typed, custody) = crate::columnar::float_vector::relayout(&column, rows.len(), &declared, &memory).unwrap().unwrap();
+        let (typed, custody) = column.relayout_floats(rows.len(), &declared, &memory).unwrap().unwrap();
         assert_eq!(typed.to_data(), expected.to_data());
         assert_eq!(custody.bytes(), typed.get_array_memory_size());
         drop((typed, custody));
@@ -1753,7 +1753,7 @@ mod tests {
         let column = crate::columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
         let target = LogicalType::list(float.maybe());
         let field = to_field("v", &target).unwrap();
-        let (output, _custody) = crate::columnar::float_vector::relayout(&column, 2, &field, &memory).unwrap().unwrap();
+        let (output, _custody) = column.relayout_floats(2, &field, &memory).unwrap().unwrap();
         let expected = copy_array(&target, &[Value::list(runs[..1].to_vec()), Value::list(runs[1..].to_vec())]).unwrap();
         assert_eq!(output.to_data(), expected.to_data());
     }
@@ -1783,7 +1783,7 @@ mod tests {
         let column = crate::columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
         let target = LogicalType::from_legs([f32_list, set]);
         let field = to_field("v", &target).unwrap();
-        let (output, _custody) = crate::columnar::float_vector::relayout(&column, 2, &field, &memory).unwrap().unwrap();
+        let (output, _custody) = column.relayout_floats(2, &field, &memory).unwrap().unwrap();
         assert_eq!(output.to_data(), copy_array(&target, &[Value::Set(elements), vector]).unwrap().to_data());
     }
 
@@ -1877,7 +1877,7 @@ mod tests {
         let expected = copy_array(&ty, &[rtdb_columnar::read_value(&field, array.as_ref(), 0).unwrap()]).unwrap();
         let column = crate::columnar::Column::Arrow { array, field: Arc::clone(&field), logical: Some(ty) };
         let memory = MemoryBudget::new(1 << 20);
-        let (output, _custody) = crate::columnar::float_vector::relayout(&column, 1, &field, &memory).unwrap().unwrap();
+        let (output, _custody) = column.relayout_floats(1, &field, &memory).unwrap().unwrap();
         let output = output.as_list::<i32>().values().as_union();
         let expected = expected.as_list::<i32>().values().as_union();
         assert_eq!(output.type_ids(), expected.type_ids());

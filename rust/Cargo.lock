@@ -6133,6 +6133,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-accelerate",
+ "rtdb-query-columnar",
  "rtdb-query-cursor",
  "rtdb-query-functions",
  "rtdb-query-operators",
@@ -6168,6 +6169,18 @@ dependencies = [
  "rtdb-plan",
  "rtdb-storage",
  "rtdb-text",
+ "rtdb-types",
+]
+
+[[package]]
+name = "rtdb-query-columnar"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-schema",
+ "arrow-select",
+ "rtdb-columnar",
  "rtdb-types",
 ]
 

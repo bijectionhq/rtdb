@@ -5,7 +5,6 @@ mod binary;
 mod calendar;
 mod concat;
 pub(crate) mod float_vector;
-mod float_vectors;
 pub(crate) mod lists;
 pub(crate) mod functions;
 mod patch;
@@ -18,16 +17,24 @@ pub(crate) mod window;
 use std::{borrow::Borrow, collections::{HashMap, HashSet}, ops::Range, sync::Arc};
 
 use arrow_array::{
-    Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, MapArray, NullArray, StringArray, StructArray, UnionArray,
+    Array, ArrayRef, BooleanArray, FixedSizeListArray, ListArray, NullArray, StringArray, StructArray, UnionArray,
     builder::{
         BooleanBuilder, Date32Builder, DurationMicrosecondBuilder, Float32Builder, Float64Builder, Int8Builder, Int16Builder,
         Int32Builder, Int64Builder, StringBuilder, TimestampMicrosecondBuilder,
     },
 };
-use arrow_buffer::{BooleanBuffer, BooleanBufferBuilder};
+use arrow_buffer::BooleanBufferBuilder;
+#[cfg(test)]
+use arrow_array::MapArray;
+#[cfg(test)]
+use arrow_buffer::BooleanBuffer;
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{CellReadCheck, MemoryBudget, MemoryReservation, copy_selected_cells, read_execution_value, read_execution_value_as};
 use rtdb_index::IndexBatch;
+use rtdb_query_columnar::{
+    PackedFloatColumn, PredicateSelection, can_interleave_layout, compact_arrow_rows,
+    flat, float_vector_kind, nested_layout, pack_float_vectors, scalar_layout,
+};
 use rtdb_plan::{Expr, Field};
 use rtdb_temporal::ResolvedRow;
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Timestamp, Value};
@@ -258,7 +265,7 @@ impl UnnestRows {
 
     fn append_survivors(&mut self, candidates: &Self, selection: &PredicateSelection,
         context: &crate::QueryContext) -> Result<()> {
-        let mut selected = selection.mask.values().set_slices().peekable();
+        let mut selected = selection.mask().values().set_slices().peekable();
         for (index, group) in candidates.groups.iter().enumerate() {
             let group_start = candidates.group_start(index);
             loop {
@@ -436,8 +443,8 @@ impl SelectedColumn {
         let cells = if let Some(rows) = span {
             self.cells.slice(rows.clone())
         } else {
-            let mut cells = Vec::with_capacity(selection.count);
-            cells.extend(selection.mask.values().set_indices().map(|row| {
+            let mut cells = Vec::with_capacity(selection.count());
+            cells.extend(selection.mask().values().set_indices().map(|row| {
                 self.cells.get(row).expect("The column covers the selection")
             }));
             SelectedRows::Picks(Arc::new(cells))
@@ -971,8 +978,8 @@ impl ColumnBatch {
                 };
                 let batch = self.finish_filtered_unnest(&expansion, &window, ordinality, context)?;
                 let selection = admitted_predicate_selection(&batch, predicate, schema, execution, compiled.as_ref(), None).await?;
-                counts.survivors += selection.count as u64;
-                if selection.count == candidate_count && candidates.groups.len() == self.len {
+                counts.survivors += selection.count() as u64;
+                if selection.count() == candidate_count && candidates.groups.len() == self.len {
                     return Ok(Some((batch, counts)));
                 }
                 survivors.append_survivors(&window, &selection, context)?;
@@ -3481,38 +3488,6 @@ fn can_interleave_nested(array: &dyn Array) -> bool {
     can_interleave_layout(array, false)
 }
 
-fn can_interleave_layout(array: &dyn Array, include_fixed_lists_and_maps: bool) -> bool {
-    if flat(array.data_type()) { return true; }
-    if let (DataType::Union(legs, arrow_schema::UnionMode::Dense), Some(union)) =
-        (array.data_type(), array.as_any().downcast_ref::<UnionArray>()) {
-        return legs.iter().all(|(id, _)| can_interleave_layout(union.child(id).as_ref(), include_fixed_lists_and_maps));
-    }
-    if let Some(structs) = array.as_any().downcast_ref::<StructArray>() {
-        return structs.columns().iter().all(|child| can_interleave_layout(child.as_ref(), include_fixed_lists_and_maps));
-    }
-    if let (DataType::List(field), Some(lists)) = (array.data_type(), array.as_any().downcast_ref::<ListArray>()) {
-        return (field.is_nullable() || !lists.values().is_nullable()) && can_interleave_layout(lists.values().as_ref(), include_fixed_lists_and_maps);
-    }
-    if include_fixed_lists_and_maps {
-        if let Some(lists) = array.as_any().downcast_ref::<FixedSizeListArray>() {
-            return can_interleave_layout(lists.values().as_ref(), true);
-        }
-        if let Some(maps) = array.as_any().downcast_ref::<MapArray>() {
-            return can_interleave_layout(maps.entries(), true);
-        }
-    }
-    false
-}
-
-pub(crate) fn flat(data_type: &DataType) -> bool {
-    scalar_layout(data_type) || matches!(data_type, DataType::Union(fields, arrow_schema::UnionMode::Dense) if fields.iter().all(|(_, field)| scalar_layout(field.data_type())))
-}
-
-/// Layouts with no child arrays, whose cells interleave without any validation that could reject them.
-fn scalar_layout(data_type: &DataType) -> bool {
-    data_type.is_primitive() || matches!(data_type, DataType::Boolean | DataType::Utf8 | DataType::LargeUtf8 | DataType::Binary | DataType::LargeBinary | DataType::FixedSizeBinary(_) | DataType::Null)
-}
-
 fn size_error() -> rtdb_types::Anomaly { invalid("column-size", "Column page exceeds addressable memory") }
 
 pub(crate) fn fragment_column(array: ArrayRef, field: Arc<ArrowField>, logical: Option<LogicalType>,
@@ -3523,26 +3498,6 @@ pub(crate) fn fragment_column(array: ArrayRef, field: Arc<ArrowField>, logical: 
     let cells = SelectedRows::Span(0..array.len());
     let sources = Arc::new(vec![Some((array, field, logical, Some(Arc::clone(owner))))]);
     Column::Selected(SelectedColumn { sources, cells })
-}
-
-pub(crate) fn nested_layout(data_type: &DataType) -> bool {
-    matches!(data_type, DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(_, _)
-        | DataType::Map(_, _) | DataType::Union(_, _) | DataType::RunEndEncoded(_, _))
-}
-
-pub(crate) fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iterator<Item = usize> + Clone,
-    memory: &Arc<MemoryBudget>) -> Result<(ArrayRef, Arc<MemoryReservation>)> {
-    let base = field.size().checked_mul(8).and_then(|size| size.checked_add(4096)).ok_or_else(size_error)?;
-    let bound = rows.clone().try_fold(base, |bytes, row| {
-        rtdb_columnar::estimate_copy_cell_bytes(field, array, row)?.checked_mul(4)
-            .and_then(|size| bytes.checked_add(size)).ok_or_else(size_error)
-    })?;
-    let mut reservation = memory.reserve(bound)?;
-    let picks = rows.map(|row| (0, row)).collect::<Vec<_>>();
-    let output = copy_selected_cells(&[array], &picks)?;
-    let lease = Arc::get_mut(&mut reservation).expect("A compact column owns its reservation");
-    lease.shrink_to(output.get_array_memory_size())?;
-    Ok((output, reservation))
 }
 
 /// The scalar a column's cells read as, where its logical type is one scalar, nullable or not: a nullable column's
@@ -4167,7 +4122,7 @@ impl ColumnBatch {
 
     pub(crate) fn select_predicate(self, selection: &PredicateSelection, memory: &Arc<MemoryBudget>) -> Result<Self> {
         selection.validate_len(self.len)?;
-        let selected = selection.count;
+        let selected = selection.count();
         if selected == self.len { return Ok(self); }
         let span = selection.contiguous_span();
         if let Some(rows) = &span
@@ -4181,85 +4136,16 @@ impl ColumnBatch {
         let picks = compact.checked_mul(selected).and_then(|cells| cells.checked_mul(size_of::<(usize, usize)>())).ok_or_else(size_error)?;
         let bytes = distinct_charges(self.page_charges(), memory)?;
         let reservation = memory.reserve(bytes.saturating_add(picks))?;
-        let predicate = arrow_select::filter::FilterBuilder::new(&selection.mask).build();
+        let predicate = arrow_select::filter::FilterBuilder::new(selection.mask()).build();
         let columns = self.columns.into_iter().map(|column| Ok(match column {
             Column::Arrow { array, field, logical } => Column::Arrow {
                 array: predicate.filter(array.as_ref()).map_err(|error| invalid("column-filter", error))?, field, logical,
             },
             Column::Selected(column) => Column::Selected(column.select(selection, span.as_ref())),
-            Column::Values(values) => Column::Values(values.into_iter().zip(selection.mask.values().iter())
+            Column::Values(values) => Column::Values(values.into_iter().zip(selection.mask().values().iter())
                 .filter_map(|(value, keep)| keep.then_some(value)).collect()),
         })).collect::<Result<Vec<_>>>()?;
         Self::settled(columns, selected, reservation)
-    }
-}
-
-pub(crate) struct PredicateSelection {
-    mask: BooleanArray,
-    count: usize,
-    _reservation: Arc<MemoryReservation>,
-}
-
-impl PredicateSelection {
-    fn bitmap_bound(len: usize) -> usize { len.div_ceil(8) + 256 }
-
-    fn settled(mask: BooleanArray, count: usize, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
-        let lease = Arc::get_mut(&mut reservation).expect("The filter bitmap owns its reservation");
-        let bytes = mask.get_array_memory_size();
-        if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
-        Ok(Self { mask, count, _reservation: reservation })
-    }
-
-    fn from_bits(bits: impl ExactSizeIterator<Item = bool>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let reservation = memory.reserve(Self::bitmap_bound(bits.len()))?;
-        let values = bits.collect::<BooleanBuffer>();
-        let count = values.count_set_bits();
-        Self::settled(BooleanArray::new(values, None), count, reservation)
-    }
-
-    pub(crate) fn build(
-        len: usize, memory: &Arc<MemoryBudget>, fill: impl FnOnce(&mut BooleanBufferBuilder) -> Result<()>,
-    ) -> Result<Self> {
-        let reservation = memory.reserve(Self::bitmap_bound(len))?;
-        let mut bits = BooleanBufferBuilder::new(len);
-        fill(&mut bits)?;
-        let values = bits.finish();
-        debug_assert_eq!(values.len(), len);
-        let count = values.count_set_bits();
-        Self::settled(BooleanArray::new(values, None), count, reservation)
-    }
-
-    pub(crate) fn is_empty(&self) -> bool { self.count == 0 }
-
-    pub(crate) fn is_all(&self) -> bool { self.count == self.mask.len() }
-
-    pub(crate) fn validate_len(&self, len: usize) -> Result<()> {
-        if self.mask.len() != len {
-            return Err(invalid("column-filter", "Filter predicate length differs from its batch"));
-        }
-        Ok(())
-    }
-
-    fn from_arrow(mask: BooleanArray, mut reservation: Arc<MemoryReservation>) -> Result<Self> {
-        let count = mask.true_count();
-        let mask = if mask.null_count() == 0 || count == mask.values().count_set_bits() {
-            // Search's builder leaves the value bits clear in null slots.
-            BooleanArray::new(mask.into_parts().0, None)
-        } else {
-            let copy = reservation.budget().reserve(Self::bitmap_bound(mask.len()))?;
-            let values = arrow_select::filter::prep_null_mask_filter(&mask);
-            drop(mask);
-            reservation = copy;
-            values
-        };
-        Self::settled(mask, count, reservation)
-    }
-
-    pub(crate) fn contains(&self, row: usize) -> bool { self.mask.value(row) }
-
-    fn contiguous_span(&self) -> Option<Range<usize>> {
-        let (start, end) = self.mask.values().set_slices().next()?;
-        (end - start == self.count).then_some(start..end)
     }
 }
 
@@ -4351,7 +4237,7 @@ impl BatchCursor for BatchFilter {
                     &batch, predicate, &self.schema, &self.execution, self.compiled[index].as_ref(), admission,
                     self.scalar_fallbacks.as_mut(),
                 ).await?;
-                if selection.count == 0 {
+                if selection.count() == 0 {
                     if self.conjunction { self.prepare_unreached(index + 1)?; }
                     self.observe_stages(index, stages, &started, None)?;
                     continue 'batches;
@@ -4552,11 +4438,11 @@ mod tests {
             let reservation = memory.reserve(predicate.get_array_memory_size()).unwrap();
             let predicate = PredicateSelection::from_arrow(predicate, reservation).unwrap();
 
-            assert_eq!(predicate.mask.iter().collect::<Vec<_>>(), [Some(false), Some(true), Some(false), Some(true)]);
-            assert_eq!(predicate.count, 2);
+            assert_eq!(predicate.mask().iter().collect::<Vec<_>>(), [Some(false), Some(true), Some(false), Some(true)]);
+            assert_eq!(predicate.count(), 2);
             assert_eq!(predicate.contiguous_span(), None);
-            assert_eq!(predicate.mask.values().inner().as_ptr() == input, !null_bit);
-            assert_eq!(memory.used_bytes(), predicate.mask.get_array_memory_size());
+            assert_eq!(predicate.mask().values().inner().as_ptr() == input, !null_bit);
+            assert_eq!(memory.used_bytes(), predicate.mask().get_array_memory_size());
         }
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -9947,22 +9833,23 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
     let cell_type = |value: &Value| {
         if matches!(value, Value::Undefined) { LogicalType::Null } else { value.logical_type() }
     };
-    if let Some(kind) = cells_in.clone().find(|value| !value.is_null()).and_then(float_vectors::kind)
-        && cells_in.clone().all(|value| value.is_null() || float_vectors::kind(value) == Some(kind.clone()))
-        && let Some(packed) = float_vectors::pack(values, kind, memory)?
+    if let Some(kind) = cells_in.clone().find(|value| !value.is_null()).and_then(float_vector_kind)
+        && cells_in.clone().all(|value| value.is_null() || float_vector_kind(value) == Some(kind.clone()))
+        && let Some(packed) = pack_float_vectors(values, kind, memory)?
     {
-        return Ok(packed);
+        let PackedFloatColumn { array, field, logical, reservation } = packed;
+        return Ok((Column::Arrow { array, field, logical: Some(logical) }, reservation));
     }
     let mut start = 0;
     while start < values.len() {
-        if let Some(kind) = float_vectors::kind(values[start].borrow()) {
+        if let Some(kind) = float_vector_kind(values[start].borrow()) {
             let end = start + values[start..].iter().map(Borrow::borrow).take_while(|value| {
-                float_vectors::kind(value) == Some(kind.clone())
+                float_vector_kind(value) == Some(kind.clone())
             }).count();
-            if let Some((Column::Arrow { array, field, logical }, custody)) = float_vectors::pack(&values[start..end], kind, memory)? {
+            if let Some(PackedFloatColumn { array, field, logical, reservation }) = pack_float_vectors(&values[start..end], kind, memory)? {
                 let source = sources.len();
                 cells.extend((0..end - start).map(|row| (source, row)));
-                sources.push(Some((array, field, logical, Some(custody))));
+                sources.push(Some((array, field, Some(logical), Some(reservation))));
                 start = end;
                 continue;
             }
@@ -10841,7 +10728,7 @@ pub(crate) mod projection {
         for item in items {
             let Expr::Column { id, .. } = item else { return None; };
             let Column::Arrow { array, field, logical: Some(logical) } = &batch.columns[schema.position(*id)?] else { return None; };
-            if *logical == LogicalType::Nothing || !super::stable_read_layout(logical, field) || !super::can_interleave_layout(array.as_ref(), true) {
+            if *logical == LogicalType::Nothing || !super::stable_read_layout(logical, field) || !rtdb_query_columnar::can_interleave_layout(array.as_ref(), true) {
                 return None;
             }
             let ty = match logical { LogicalType::Maybe(ty) => ty.as_ref(), logical => logical };
@@ -10874,7 +10761,7 @@ pub(crate) mod projection {
             match field.data_type() {
                 DataType::Null => field.is_nullable(),
                 DataType::Union(fields, arrow_schema::UnionMode::Dense) if field.metadata().is_empty() => fields.iter().all(|(_, child)| {
-                    super::scalar_layout(child.data_type()) && rtdb_columnar::from_field(child).is_ok_and(|ty| {
+                    rtdb_query_columnar::scalar_layout(child.data_type()) && rtdb_columnar::from_field(child).is_ok_and(|ty| {
                         rtdb_columnar::leg_name(&ty).is_ok_and(|name| name == *child.name()) && layout(child, Some(&ty))
                     })
                 }),
@@ -10882,7 +10769,7 @@ pub(crate) mod projection {
                     matches!(child.data_type(), DataType::Float32 | DataType::Float64)
                         || rtdb_types::ListValue::supports_float_union(child.data_type())
                 }
-                data_type => super::scalar_layout(data_type) && super::plain_scalar(logical).is_some_and(super::copyable),
+                data_type => rtdb_query_columnar::scalar_layout(data_type) && super::plain_scalar(logical).is_some_and(super::copyable),
             }
         }
         let mut direct_layout = None;
@@ -10898,7 +10785,7 @@ pub(crate) mod projection {
                     if let Column::Arrow { field, logical, .. } = column {
                         let data_type = field.data_type();
                         let physical_and_scalar = (data_type, logical.as_ref().and_then(super::plain_scalar));
-                        needs_selection |= !super::scalar_layout(data_type) || *direct_layout.get_or_insert(physical_and_scalar) != physical_and_scalar;
+                        needs_selection |= !rtdb_query_columnar::scalar_layout(data_type) || *direct_layout.get_or_insert(physical_and_scalar) != physical_and_scalar;
                     }
                     ProjectionInput::Stored(column, batch.column_reservation(position))
                 }
@@ -10969,7 +10856,7 @@ pub(crate) mod projection {
         let Some(last) = computed.iter().rposition(|arg| matches!(arg, Arg::Cells(_))) else { return Ok(None) };
         // Arguments of one plain scalar layout are interleaved in bulk, a constant as a one-cell array of that layout.
         let layout = computed.iter().find_map(|arg| match arg { Arg::Cells(Column::Arrow { array, logical: Some(logical), .. }) => Some((array.data_type().clone(), super::plain_scalar(logical)?.clone())), _ => None });
-        if let Some((data_type, scalar)) = layout.filter(|(data_type, scalar)| super::copyable(scalar) && super::scalar_layout(data_type) && *data_type != DataType::Null) {
+        if let Some((data_type, scalar)) = layout.filter(|(data_type, scalar)| super::copyable(scalar) && rtdb_query_columnar::scalar_layout(data_type) && *data_type != DataType::Null) {
             let logical = LogicalType::Scalar(scalar);
             let mut arrays: Vec<ArrayRef> = Vec::with_capacity(computed.len());
             for arg in &computed {
@@ -11038,7 +10925,7 @@ pub(crate) mod projection {
             if fields[..index].iter().any(|other| other.name == field.name) { return false; }
             let Some(column) = schema.position(field.id).and_then(|position| batch.columns.get(position)) else { return false; };
             let Column::Arrow { array, field: source, logical: Some(logical) } = column else { return false; };
-            let scalar = super::plain_scalar(logical).is_some() && super::scalar_layout(array.data_type()) && array.data_type() != &DataType::Null;
+            let scalar = super::plain_scalar(logical).is_some() && rtdb_query_columnar::scalar_layout(array.data_type()) && array.data_type() != &DataType::Null;
             let nested = matches!(array.data_type(), DataType::Struct(_) | DataType::List(_) | DataType::FixedSizeList(..))
                 && super::stable_read_layout(logical, source)
                 && rtdb_columnar::to_field(source.name(), logical).is_ok_and(|field| field.data_type() == array.data_type());

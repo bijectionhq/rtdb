@@ -17,7 +17,8 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, TimeUnit, Timestamp, TransactionKey, Value};
 use serde::{Deserialize, Serialize};
 
-use crate::columnar::{Column, ColumnBatch, compact_arrow_rows, fragment_column, nested_layout};
+use crate::columnar::{Column, ColumnBatch, fragment_column};
+use rtdb_query_columnar::{compact_arrow_rows, nested_layout};
 use crate::context::{Execution, OuterRows, QueryContext, cancelled};
 use crate::invalid;
 

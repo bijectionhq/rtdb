@@ -10,7 +10,8 @@ use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileF
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use crate::context::Execution;
-use crate::columnar::{BatchCursor, Column, ColumnBatch, PredicateSelection};
+use crate::columnar::{BatchCursor, Column, ColumnBatch};
+use rtdb_query_columnar::PredicateSelection;
 use rtdb_query_cursor::OwnedRow;
 use crate::runtime_schema::{EmissionMode, EmittedRelation};
 use crate::set_keys::{BatchKeyIndex, KeyColumns};

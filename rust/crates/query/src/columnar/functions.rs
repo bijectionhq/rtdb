@@ -22,12 +22,13 @@ use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic
 use rtdb_java_date::{Instant, ZoneId};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use super::{Column, ColumnBatch, PredicateSelection, SelectedColumn, StoredVector, calendar::{CalendarInput, CalendarType}, float_vector::nonnull,
+use super::{Column, ColumnBatch, SelectedColumn, StoredVector, calendar::{CalendarInput, CalendarType},
     plain_scalar};
 
 mod predicate;
 mod range;
 use predicate::{Cells, Operand};
+use rtdb_query_columnar::{PredicateSelection, nonnull};
 use rtdb_query_functions::{self as comparison, Cell};
 
 /// A batch-length column of one plain scalar type, or of nulls only.

@@ -8,8 +8,9 @@ use rtdb_expr::kernels::{RangeBins, validate_period_bounds};
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use super::{Column, ColumnBatch, calendar::{BinStride, CalendarCell, CalendarOperand, CalendarType}, float_vector::nonnull, owned_projection_bytes, size_error};
+use super::{Column, ColumnBatch, calendar::{BinStride, CalendarCell, CalendarOperand, CalendarType}, owned_projection_bytes, size_error};
 use crate::{QueryContext, parameters::BoundParameters};
+use rtdb_query_columnar::nonnull;
 
 pub(crate) fn is_zoned_micros(ty: &LogicalType) -> bool {
     matches!(nonnull(ty), LogicalType::Scalar(ScalarType::Timestamp {
@@ -403,6 +404,7 @@ mod tests {
 
     use super::{Column, ColumnBatch, bounds, construct, owned_projection_bytes, range_bins};
     use crate::{QueryContext, parameters::BoundParameters};
+use rtdb_query_columnar::nonnull;
 
     fn context(timezone: &str) -> Arc<QueryContext> {
         let memory = MemoryBudget::new(4 << 20);

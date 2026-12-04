@@ -143,6 +143,8 @@ flowchart TB
 
 ### Query crates
 
+- `rtdb-query-columnar` owns arrow predicate masks, layout checks and funded float-vector packing and relayout.
+  Masks and packed vectors are passive values that own their memory charges.
 - `rtdb-query-functions` owns typed SQL predicate comparison kernels.
   Comparable cells and their type descriptors are passive values.
 - `rtdb-query-cursor` owns funded rows and pages with passive cursor contracts and scan counters.

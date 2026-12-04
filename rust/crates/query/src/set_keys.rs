@@ -8,9 +8,10 @@ use rtdb_types::{ListKind, LogicalType, Result, ScalarType, StatsSeed, TimeUnit,
 
 use crate::{
     QueryContext,
-    columnar::{Column, ColumnBatch, float_vector::{FloatVector, nonnull}},
+    columnar::{Column, ColumnBatch},
     invalid,
 };
+use rtdb_query_columnar::{FloatVector, nonnull};
 use rtdb_query_set_keys::combine_cell_hash;
 use rtdb_query_set_keys::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
 use rtdb_query_set_keys::{ScalarColumn, ScalarKey, plain_key_metadata};
@@ -1257,7 +1258,8 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions, columnar::{PredicateSelection, SelectedColumn}};
+    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions, columnar::SelectedColumn};
+    use rtdb_query_columnar::PredicateSelection;
 
     fn context() -> Arc<QueryContext> {
         let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));

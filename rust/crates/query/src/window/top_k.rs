@@ -85,7 +85,7 @@ impl NumericOrderColumn {
     fn bind(schema: &Schema, order: &SortExpr) -> Option<Self> {
         let Expr::Column { id, .. } = &order.expr else { return None; };
         let position = schema.position(*id)?;
-        let float = match crate::columnar::float_vector::nonnull(&schema.fields()[position].data_type) {
+        let float = match rtdb_query_columnar::nonnull(&schema.fields()[position].data_type) {
             LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => true,
             LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64) => false,
             _ => return None,
