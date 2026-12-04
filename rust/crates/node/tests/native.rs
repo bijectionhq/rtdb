@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use futures::FutureExt;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
@@ -1089,7 +1090,7 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     placed.cell.create(db_id).await;
     let reader = Arc::new(MultiServing::new(placed.cell.reader(db_id).await, Arc::clone(&placed.cell.memory)));
     let permit = node.try_reserve_placed_open().unwrap().unwrap();
-    let placement = ApplicationPlacement { installation: db_id, directory_epoch: 1, segment: 0 };
+    let placement = PlacementAt { database: db_id, version: 1, segment: 0 };
     node.attach_multi("ro_db".into(), reader, placement, permit).await.unwrap();
     let mut session = node.session("ro_db", Arc::new(Authority)).unwrap();
     let error = match session.state_mut().execute_tx(vec![put(node, 1, 1)], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };

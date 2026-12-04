@@ -5,7 +5,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransport, Secret};
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::{ApplicationPlacement, Node, NodeOptions, NodeServices};
+use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
@@ -66,7 +67,7 @@ impl Running {
         let (node, driver) = Node::open(NodeOptions::default(), services).await.unwrap();
         let node_task = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
-        let placement = ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 0 };
+        let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), Arc::clone(&multi), placement, permit).await.unwrap();
         let (server, driver) = ServerDriver::bind(config, node.clone(), auth).await.unwrap(); let server_task = tokio::spawn(driver.run());
         Self { node, node_task, server, server_task, multi, clock, _cell: cell }

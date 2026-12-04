@@ -2081,7 +2081,7 @@ mod tests {
         cell.create(database).await;
         let multi = Arc::new(rtdb_session::serving::MultiServing::new(cell.writer(database, 1).await, Arc::clone(&cell.memory)));
         let permit = node.try_reserve_placed_open().unwrap().expect("a fresh placed node has an open slot");
-        let placement = rtdb_node::ApplicationPlacement { installation: database, directory_epoch: 1, segment: 0 };
+        let placement = rtdb_cell::PlacementAt { database, version: 1, segment: 0 };
         node.attach_multi("xtdb".to_owned(), multi, placement, permit).await.unwrap();
         let session = node.session("xtdb", identity).unwrap();
         let startup = Startup { parameters: BTreeMap::new(), gateway_session_state: false, gateway_settings: false, _reservation: node.memory().reserve(0).unwrap() };

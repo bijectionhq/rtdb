@@ -21,7 +21,8 @@ use rtdb_fold::inventory::TrieCatalog;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};
-use rtdb_node::{ApplicationPlacement, Database, Node, NodeOptions, NodeServices, SearchFileFormat, default_artefact_kinds};
+use rtdb_node::{Database, Node, NodeOptions, NodeServices, SearchFileFormat, default_artefact_kinds};
+use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
@@ -181,7 +182,7 @@ impl Placed {
         let writer_node = if epoch % 2 == 1 { 1 } else { 2 };
         let serving = Arc::new(MultiServing::new(self.cell.writer(db_id, writer_node).await, Arc::clone(&self.cell.memory)));
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot is free");
-        let placement = ApplicationPlacement { installation: db_id, directory_epoch: u64::try_from(epoch).unwrap(), segment: 0 };
+        let placement = PlacementAt { database: db_id, version: u64::try_from(epoch).unwrap(), segment: 0 };
         let database = self.node.attach_multi(name.into(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.attached.lock().unwrap().insert(name.into(), Attached { db_id, serving });
         database

@@ -511,7 +511,8 @@ mod writer_scope {
     use super::*;
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
     use rtdb_adapter_server::{NodeChanges, NodeRead, protocol::WRITER_EPOCH_HEADER};
-    use rtdb_node::{ApplicationPlacement, NodeOptions};
+    use rtdb_node::NodeOptions;
+    use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
     use rtdb_store::directory::{Cell, Db, FileStore, Put, Registers, registers::{
         suspension::{Resume, ServingScope, Suspension, SuspensionRecord}, terminal::TerminalCut,
@@ -558,7 +559,7 @@ mod writer_scope {
         running.node.attach_multi(
             "tenant".into(),
             writer,
-            ApplicationPlacement { installation: DATABASE, directory_epoch: epoch, segment: 1 },
+            PlacementAt { database: DATABASE, version: epoch, segment: 1 },
             permit,
         ).await.unwrap();
         (running, epoch)
@@ -666,7 +667,8 @@ mod erase {
     use rtdb_adapter_server::protocol::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
     use rtdb_adapter_server::{AdapterServer, NodeErase};
     use rtdb_flight_sql::FlightConfig;
-    use rtdb_node::{ApplicationPlacement, NodeOptions};
+    use rtdb_node::NodeOptions;
+    use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
     use rtdb_session::cut::{QuerySource, Reads};
     use rtdb_testkit::placed::TestCell;
@@ -760,7 +762,7 @@ mod erase {
         running.node.attach_multi(
             "tenant".into(),
             Arc::clone(&serving),
-            ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 1 },
+            PlacementAt { database: DATABASE, version: 1, segment: 1 },
             permit,
         ).await.unwrap();
 
@@ -854,7 +856,7 @@ mod erase {
         running.node.attach_multi(
             "tenant".into(),
             Arc::clone(&serving),
-            ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 1 },
+            PlacementAt { database: DATABASE, version: 1, segment: 1 },
             permit,
         ).await.unwrap();
         let ids = [1, 2].map(EntityId::Integer);

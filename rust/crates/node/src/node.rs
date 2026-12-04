@@ -4,7 +4,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_cell::{LocalCatalog, LocalCatalogCommand, LocalCatalogDriver, Reopen};
+use rtdb_cell::{LocalCatalog, LocalCatalogCommand, LocalCatalogDriver, PlacementAt, Reopen};
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_plan::CatalogUsers;
@@ -446,7 +446,7 @@ impl Node {
 
     /// Attaches the exact serving database selected by a placed node's host.
     pub async fn attach_multi(
-        &self, name: String, driver: Arc<rtdb_session::serving::MultiServing>, placement: crate::ApplicationPlacement,
+        &self, name: String, driver: Arc<rtdb_session::serving::MultiServing>, placement: PlacementAt,
         permit: PlacedOpenPermit,
     ) -> Result<Arc<Database>> {
         self.ensure_open()?;
@@ -454,10 +454,8 @@ impl Node {
             return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
         }
         let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
-        let token = self.catalog.placement_for(&name, rtdb_cell::PlacementAt {
-            database: placement.installation, version: placement.directory_epoch, segment: placement.segment,
-        });
-        let serving = crate::database::PlacedServingAttachment { driver, placement, token, budget };
+        let token = self.catalog.placement_for(&name, placement);
+        let serving = crate::database::PlacedServingAttachment { driver, token, budget };
         if let Ok(database) = self.catalog.database(&name) {
             return same_serving_attachment(database, &serving);
         }
@@ -500,7 +498,7 @@ impl Node {
 fn same_serving_attachment(
     database: Arc<Database>, requested: &crate::database::PlacedServingAttachment,
 ) -> Result<Arc<Database>> {
-    if database.application_placement() != requested.placement
+    if database.application_placement() != requested.token.at()
         || !std::ptr::addr_eq(database.serving_driver(), requested.driver.as_ref())
     {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, "Another database is attached at this name"));

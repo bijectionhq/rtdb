@@ -45,7 +45,8 @@ use rtdb_store::directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
 use rtdb_log::{DatabaseLog, KeeperWitness, PoolLog, WitnessSource, log_error};
-use rtdb_node::{ApplicationPlacement, Node};
+use rtdb_node::Node;
+use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
 use tokio::sync::Notify;
@@ -654,7 +655,7 @@ impl Agent {
             return Err(loss_undeclared(db));
         }
         let serving = Arc::new(MultiServing::new(database, Arc::clone(self.node.memory())));
-        let placement = ApplicationPlacement { installation: db_id.0, directory_epoch: version.0, segment };
+        let placement = PlacementAt { database: db_id.0, version: version.0, segment };
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         let jobs = Arc::new(Notify::new());
         let planned = serving.database().lock().await.flush_read().job_root().map(|root| (root.through, root.digest));

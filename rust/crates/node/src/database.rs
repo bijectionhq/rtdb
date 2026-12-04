@@ -9,7 +9,7 @@ use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell::{LocalAttachment, PlacementToken};
+use rtdb_cell::{LocalAttachment, PlacementAt, PlacementToken};
 
 use crate::NodeOptions;
 use rtdb_session::serving::{
@@ -17,19 +17,8 @@ use rtdb_session::serving::{
 };
 use rtdb_session::auth::Clock;
 
-/// Cell routing coordinates. The directory epoch identifies the placement
-/// session while the application series acquires its own log writer epoch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ApplicationPlacement {
-    pub installation: uuid::Uuid,
-    pub directory_epoch: u64,
-    /// The segment the head CAS at `directory_epoch` installed.
-    pub segment: u128,
-}
-
 pub(crate) struct PlacedServingAttachment {
     pub driver: Arc<dyn ServingDriver>,
-    pub placement: ApplicationPlacement,
     pub token: Arc<PlacementToken>,
     pub budget: Option<(Arc<MemoryBudget>, Arc<rtdb_query::QueryCpu>)>,
 }
@@ -43,7 +32,6 @@ pub struct Database {
     pub(crate) resolve: Arc<SqlResolve>,
     pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<dyn ServingDriver>,
-    application_placement: ApplicationPlacement,
     placement_token: Arc<PlacementToken>,
     custody_provider: CustodyProviderSlot,
     pub(crate) await_authority: AwaitAuthority,
@@ -54,7 +42,7 @@ pub struct Database {
 }
 
 impl Database {
-    pub fn application_placement(&self) -> ApplicationPlacement { self.application_placement }
+    pub fn application_placement(&self) -> PlacementAt { self.placement_token.at() }
     pub(crate) fn placement_token(&self) -> &Arc<PlacementToken> { &self.placement_token }
     pub fn serving_driver(&self) -> &dyn ServingDriver { self.serving.as_ref() }
 
@@ -183,7 +171,7 @@ pub(crate) struct DatabaseFactory {
 impl DatabaseFactory {
     /// The attachment of `name` that `placed` serves: it reads and resolves through the driver's own files.
     pub(crate) fn open(&self, name: String, placed: PlacedServingAttachment, parent: &CancellationToken) -> Result<Arc<Database>> {
-        let PlacedServingAttachment { driver, placement, token, budget } = placed;
+        let PlacedServingAttachment { driver, token, budget } = placed;
         let storage = driver.files().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "A placed driver serves no files"))?;
         let (memory, query_cpu) = budget.unwrap_or_else(|| (Arc::clone(&self.memory), Arc::new(rtdb_query::QueryCpu::default())));
         let cancellation = parent.child_token();
@@ -201,7 +189,7 @@ impl DatabaseFactory {
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
-            serving: driver, application_placement: placement, placement_token: token,
+            serving: driver, placement_token: token,
             custody_provider: Default::default(), await_authority: AwaitAuthority::SourcePosition,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin, cancellation,
         }))

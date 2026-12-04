@@ -14,7 +14,8 @@ use rtdb_session::auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, H
 use rtdb_columnar::MemoryBudget;
 use rtdb_keys::storage::crypt::tokens::TokenAuthority;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
-use rtdb_node::{ApplicationPlacement, Node, NodeOptions, NodeServices};
+use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::serving::ServingDriver;
 use rtdb_session::auth::Clock;
@@ -134,7 +135,7 @@ impl Running {
         let node = u8::try_from(version).expect("fewer than 256 attachments");
         let serving = Arc::new(MultiServing::new(self.cell.writer(id, node).await, Arc::clone(&self.cell.memory)).with_writer_gate());
         let permit = self.node.try_reserve_placed_open().unwrap().expect("a placed open slot");
-        let placement = ApplicationPlacement { installation: id, directory_epoch: version, segment: u128::from(version) };
+        let placement = PlacementAt { database: id, version, segment: u128::from(version) };
         self.node.attach_multi(name.to_owned(), Arc::clone(&serving), placement, permit).await.unwrap();
         self.names.lock().unwrap().0.get_mut(name).expect("a created name").1 = Some(Placed { id, serving });
     }

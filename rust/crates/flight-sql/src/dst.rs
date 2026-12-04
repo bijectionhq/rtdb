@@ -23,7 +23,8 @@ use rtdb_types::object_keys::ObjectId;
 use logkeeper_contract::{Lsn, WriteError};
 use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 use rtdb_simulation::scheduler::{Effect, Io, Owner};
-use rtdb_node::{ApplicationPlacement, Node, NodeOptions, NodeServices};
+use rtdb_node::{Node, NodeOptions, NodeServices};
+use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::Clock;
 use rtdb_testkit::placed::TestCell;
@@ -319,9 +320,9 @@ impl Mount {
             .attach_multi(
                 DATABASE.to_owned(),
                 mount.multi.clone(),
-                ApplicationPlacement {
-                    installation: database,
-                    directory_epoch: db_writer.placement,
+                PlacementAt {
+                    database,
+                    version: db_writer.placement,
                     segment: 0,
                 },
                 permit,

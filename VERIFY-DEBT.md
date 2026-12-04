@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): share the placed attachment coordinates` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native attachment`, `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, and `cargo check --locked -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-conformance --all-features --tests`.
+
 - `refactor(session): own held SQL delivery` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, `cargo test --locked -p rtdb-node --test native reopen`, and `cargo check --locked -p rtdb-session -p rtdb-node --tests`.
 - `refactor(query-scan): own temporal scan bounds` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query --lib scan::tests::basis` and `cargo test --locked -p rtdb-query --test scan`.
 

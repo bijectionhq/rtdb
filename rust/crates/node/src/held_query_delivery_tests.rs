@@ -21,7 +21,7 @@ impl rtdb_observe::CatalogMetrics for Placed {
 async fn attach(node: &crate::Node, cell: &TestCell, name: &str, db_id: Uuid, version: u64, segment: u128) -> Arc<Database> {
     let serving = Arc::new(MultiServing::new(cell.reader(db_id).await, Arc::clone(&cell.memory)));
     let permit = node.try_reserve_placed_open().unwrap().unwrap();
-    let placement = crate::ApplicationPlacement { installation: db_id, directory_epoch: version, segment };
+    let placement = rtdb_cell::PlacementAt { database: db_id, version, segment };
     node.attach_multi(name.into(), serving, placement, permit).await.unwrap()
 }
 

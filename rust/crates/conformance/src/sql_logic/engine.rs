@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use regex::Regex;
 use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_node::{ApplicationPlacement, NativeSessionService, Node, NodeOptions, NodeServices};
+use rtdb_node::{NativeSessionService, Node, NodeOptions, NodeServices};
+use rtdb_cell::PlacementAt;
 use rtdb_session::serving::MultiServing;
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
@@ -65,7 +66,7 @@ impl Running {
         let (node, driver) = Node::open(options, services).await?;
         let owner = tokio::spawn(driver.run());
         let permit = node.try_reserve_placed_open()?.ok_or_else(|| gap("A fresh node has no placed open slot"))?;
-        let placement = ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 0 };
+        let placement = PlacementAt { database: DATABASE, version: 1, segment: 0 };
         node.attach_multi("xtdb".into(), Arc::clone(&serving), placement, permit).await?;
         Ok(Self { node, owner, serving, _cell: cell })
     }
