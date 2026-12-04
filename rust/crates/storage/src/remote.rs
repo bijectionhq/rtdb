@@ -1,6 +1,5 @@
 use crate::object_store::{ScanFetch, ScanSink};
 use crate::ReservedReads;
-use crate::provider_publication::ProviderPublication;
 use crate::reclaim::{
     Settled,
     deletion::{ConfirmedDeletion, GrantedDeletion},
@@ -11,6 +10,7 @@ use crate::{
     RetainedBytes, StoredObject,
 };
 use async_trait::async_trait;
+use crate::provider_publication::ProviderPublication as _;
 use bytes::Bytes;
 use futures::TryStreamExt;
 use object_store::{
@@ -355,7 +355,7 @@ impl RemoteStore {
 }
 
 #[async_trait]
-impl ProviderPublication for RemoteStore {
+impl crate::provider_publication::ProviderPublication for RemoteStore {
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(S3ObjectNamespace, String)> {
         Some((self.s3_namespace()?.clone(), self.objects.path(key).ok()?.to_string()))
     }
@@ -390,7 +390,7 @@ impl ProviderPublication for RemoteStore {
 #[async_trait]
 impl ObjectStore for RemoteStore {
     fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn ProviderPublication> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
     fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
