@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::transaction::OrderedTransaction;
 use rtdb_tx::transact::{Outcome, Receipt, Transact};
 use rtdb_types::{
     Anomaly, MemoryReservation, Timestamp, applied_cut::Cut,
@@ -13,7 +14,7 @@ pub enum StoreWriterCommand {
 }
 
 impl StoreWriterCommand {
-    pub fn transaction(self, database: [u8; 16], memory: Arc<MemoryReservation>) -> Transact {
+    pub fn transaction(self, database: [u8; 16], memory: Arc<MemoryReservation>) -> OrderedTransaction {
         let mut transaction = match self {
             Self::Close(fence) => Transact::set_store_writer(database, fence),
             Self::Handoff(handoff) => Transact::handoff_store_writer(database, handoff),
@@ -24,7 +25,7 @@ impl StoreWriterCommand {
             }
         };
         transaction.request_memory = Some(memory);
-        transaction
+        transaction.into()
     }
 }
 
@@ -63,7 +64,7 @@ fn store_writer_claim_keeps_the_cutoff_and_request_memory() {
         attempt: [9; 16],
         not_before: Some(Timestamp(41)),
     };
-    let request = command.transaction([1; 16], Arc::clone(&memory));
+    let request = command.transaction([1; 16], Arc::clone(&memory)).into_kernel_request();
     assert_eq!(request.store_writer_reading_floor(), Some(Timestamp(41)));
     assert!(Arc::ptr_eq(request.request_memory.as_ref().unwrap(), &memory));
 }

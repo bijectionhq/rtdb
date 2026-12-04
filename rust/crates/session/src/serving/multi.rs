@@ -14,12 +14,12 @@ use rtdb_cell::{
     database_handle::{AttachmentHealth, DatabaseControl, DatabaseHandle}, read_progress::InflightBasis,
     work_gate::WriterWorkGate,
 };
-use rtdb_cell::read_capture::CapturedHead;
+use rtdb_cell::{read_capture::CapturedHead, transaction::OrderedTransaction};
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_tx::transact::{CustodyWriterFence, Outcome, Receipt, Transact, TrustedCustodyCommand, workload};
+use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand, workload};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
@@ -211,12 +211,12 @@ struct AdmittedRead {
 }
 
 /// The host can route an already authorized write to the node appointed for this database id.
-/// A route that crosses a process boundary carries the request in [`rtdb_tx::transact::peer`]'s encoding, which keeps
+/// A route that crosses a process boundary carries the request in [`OrderedTransaction::encode_peer`], which keeps
 /// the fingerprint the writer decides it under.
 #[async_trait]
 pub trait MultiWriteRoute: Send + Sync {
     async fn forward(
-        &self, database_id: [u8; 16], request: &Transact, admission: MultiWriteAdmission<'_>,
+        &self, database_id: [u8; 16], request: &OrderedTransaction, admission: MultiWriteAdmission<'_>,
     ) -> Result<Option<Receipt>>;
 
     async fn forward_workload(&self, _database_id: [u8; 16], _request: workload::Request)
@@ -459,12 +459,10 @@ impl MultiServing {
     /// Applies the authorized request only while this node is the database's writer.
     /// Peer ingress calls this entry point and cannot submit a second forwarding attempt.
     pub async fn transact_local(
-        &self, request: Transact, scope: Option<ServingScope>,
+        &self, request: OrderedTransaction, scope: Option<ServingScope>,
     ) -> Result<Receipt> {
         self.serve(async {
-            require_ordinary_request(&request)?;
-            if request.uses_custody() || request.uses_erasure() {
-            }
+            request.ordinary()?;
             if let Some(scope) = scope {
                 return self.handle.transact_scoped(request, scope.labels, scope.receipt_namespace).await;
             }
@@ -473,15 +471,13 @@ impl MultiServing {
     }
 
     async fn transact_routed(
-        &self, request: Transact, scope: Option<ServingScope>, cancellation: &CancellationToken,
+        &self, request: OrderedTransaction, scope: Option<ServingScope>, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         if self.route.is_none() {
             return cancellation.run_until_cancelled(self.transact_local(request, scope)).await.ok_or_else(interrupted)?;
         }
         self.serve(async {
-            require_ordinary_request(&request)?;
-            if request.uses_custody() || request.uses_erasure() {
-            }
+            request.ordinary()?;
             cancellation.run_until_cancelled(async {
                 if let Some(route) = &self.route
                     && let Some(receipt) = route.forward(
@@ -508,7 +504,7 @@ impl MultiServing {
         }).await
     }
 
-    pub async fn submit_response_local(&self, request: Transact) -> Result<Receipt> {
+    pub async fn submit_response_local(&self, request: OrderedTransaction) -> Result<Receipt> {
         self.serve(self.handle.submit_response(request)).await
     }
 
@@ -655,14 +651,14 @@ impl Feed for MultiServing {
 impl Writer for MultiServing {
     async fn transact(
         &self,
-        request: Transact,
+        request: OrderedTransaction,
         cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         self.transact_routed(request, None, cancellation).await
     }
 
     async fn transact_at_epoch(
-        &self, request: Transact, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
+        &self, request: OrderedTransaction, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(self.handle.transact_at_epoch(request, epoch, expiry))
@@ -1011,7 +1007,7 @@ impl Custody for MultiServing {
 
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
-            let request = command.into_request()?;
+            let request = command.into_request()?.into();
             cancellation.run_until_cancelled(async {
                 if let Some(route) = &self.route
                     && let Some(receipt) = route.forward(
@@ -1097,7 +1093,7 @@ impl RowVisibility for MultiServing {
         }).await
     }
 
-    async fn transact_scoped(&self, request: Transact, scope: ServingScope,
+    async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
                              cancellation: &CancellationToken) -> Result<Receipt> {
         self.transact_routed(request, Some(scope), cancellation).await
     }
@@ -1126,15 +1122,6 @@ impl RowVisibility for MultiServing {
         }).await
     }
 }
-
-fn require_ordinary_request(request: &Transact) -> Result<()> {
-    if request.contains_response_release() {
-        return Err(rtdb_cell::custody_retirement::release_unavailable());
-    }
-    Ok(())
-}
-
-
 
 fn interrupted() -> Anomaly {
     Anomaly::new(
@@ -1178,7 +1165,7 @@ mod tests {
     use rtdb_query::{
         CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions,
     };
-    use rtdb_tx::transact::{Cell, Op, Outcome, Row, Window};
+    use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};
     use rtdb_types::{EntityId, Interval, StructFields, Value};
     use uuid::Uuid;
 
@@ -1245,11 +1232,11 @@ mod tests {
         cell.create(id).await;
         let cancellation = CancellationToken::new();
         let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         let scratch = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory));
 
         scratch.handle().build_derived(&[], &cancellation).await.unwrap();
-        assert_eq!(scratch.transact(write(2, "two", None), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
+        assert_eq!(scratch.transact(write(2, "two", None).into(), &cancellation).await.unwrap_err().code, "rtdb/no-writer");
         scratch.handle().build_derived(&[], &cancellation).await.unwrap();
     }
 
@@ -1302,7 +1289,7 @@ mod tests {
         let database_id = writer.database_id();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
         let claim = [3; 16];
-        let generation = writer.transact(Transact::claim_store_writer(database_id, fence, claim), &cancellation)
+        let generation = writer.transact(Transact::claim_store_writer(database_id, fence, claim).into(), &cancellation)
             .await.unwrap().basis.position();
         let request = |key, op| Transact {
             key: vec![key; 16], require: vec![], window: Window::default(),
@@ -1317,7 +1304,7 @@ mod tests {
         let read = StoreRead { range: range.clone(), after: None, limit: 1, projection: Projection::Values, filter: None, reverse: false };
         let empty = StoreAppend { writes: vec![], bounds: vec![], derives: vec![], window: Window::default(), alternative: None };
         let append = StoreAppend { writes: vec![StoreWrite { key, value: Some(vec![1]), key_stamp: None, value_stamp: None }], ..empty.clone() };
-        let first = writer.transact(request(4, Op::Store(append)), &cancellation).await.unwrap().basis;
+        let first = writer.transact(request(4, Op::Store(append)).into(), &cancellation).await.unwrap().basis;
         let assigned = follower.assign_follower().await.unwrap();
         let turn = writer.enter_local_store_read(At::Exactly(first), &cancellation).await.unwrap().unwrap();
         let (page, delivery) = assigned.read_store(read, At::Exactly(first), Timestamp(10), &cancellation).await.unwrap();
@@ -1329,7 +1316,7 @@ mod tests {
             policy: FactClosePolicy::decode(br#"{"hold_window_micros":100,"canonical_label":"public","covering_member_tags":[]}"#).unwrap() };
         let closed = writer.transact(request(5, Op::StoreCloses {
             append: empty, closes: vec![StoreClose::Fact(fact), StoreClose::Address(close)],
-        }), &cancellation)
+        }).into(), &cancellation)
             .await.unwrap().basis;
 
         let stale = follower.database().lock().await.follower_head(&assigned.owner).unwrap().cut().basis;
@@ -1371,7 +1358,7 @@ mod tests {
         let database_id = writer.database_id();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
         let claim = [3; 16];
-        let generation = writer.transact(Transact::claim_store_writer(database_id, fence, claim), &cancellation)
+        let generation = writer.transact(Transact::claim_store_writer(database_id, fence, claim).into(), &cancellation)
             .await.unwrap().basis.position();
         let request = |key, op| Transact {
             key: vec![key; 16], require: vec![], window: Window::default(),
@@ -1383,10 +1370,10 @@ mod tests {
         let writes = routes.iter().map(|route| StoreWrite {
             key: [&[0, 16][..], &route.partition, &[17, 1]].concat(), value: Some(vec![1]), key_stamp: None, value_stamp: None,
         }).collect();
-        writer.transact(request(4, Op::Store(StoreAppend { writes, ..empty.clone() })), &cancellation).await.unwrap();
+        writer.transact(request(4, Op::Store(StoreAppend { writes, ..empty.clone() })).into(), &cancellation).await.unwrap();
         let close = StoreAddressClose { family_token: [6; 32], source: routes[0], routes: routes.to_vec(), excluded_epochs: vec![],
             hold_window_micros: 120_000_000 };
-        writer.transact(request(5, Op::StoreAddressCloses { append: empty, closes: vec![close] }), &cancellation)
+        writer.transact(request(5, Op::StoreAddressCloses { append: empty, closes: vec![close] }).into(), &cancellation)
             .await.unwrap();
         routes
     }
@@ -1483,13 +1470,13 @@ mod tests {
             })],
             otherwise: Vec::new(),
         };
-        let first = writer.transact(store_write(1, b"a", b"original"), &cancellation).await.unwrap().basis;
+        let first = writer.transact(store_write(1, b"a", b"original").into(), &cancellation).await.unwrap().basis;
         let assigned = follower.assign_follower().await.unwrap();
-        let floor = writer.transact(store_write(2, b"a", b"replacement"), &cancellation).await.unwrap().basis;
+        let floor = writer.transact(store_write(2, b"a", b"replacement").into(), &cancellation).await.unwrap().basis;
         let database_id = floor.database_id();
         let fence = StoreWriterFence { epoch: 1, writer: Some([2; 16]) };
         let first_attempt = [3; 16];
-        let first_claim = writer.transact(Transact::claim_store_writer(database_id, fence, first_attempt), &cancellation)
+        let first_claim = writer.transact(Transact::claim_store_writer(database_id, fence, first_attempt).into(), &cancellation)
             .await.unwrap().basis;
         let first_writer = StoreWriterClaim { fence, generation: first_claim.position(), claim: first_attempt };
         let guards = || vec![KeyRange { start: b"b".to_vec(), end: Some(b"c".to_vec()) }];
@@ -1547,7 +1534,7 @@ mod tests {
         assert_eq!(expired.code, "rtdb/cursor-expired");
 
         let second_attempt = [4; 16];
-        let second_claim = writer.transact(Transact::claim_store_writer(database_id, fence, second_attempt), &cancellation)
+        let second_claim = writer.transact(Transact::claim_store_writer(database_id, fence, second_attempt).into(), &cancellation)
             .await.unwrap().basis;
         let current_writer = StoreWriterClaim { fence, generation: second_claim.position(), claim: second_attempt };
         assert_eq!(writer.check_local_store_basis(floor, &[], &cancellation, Some(&old_writer_turn)).await.unwrap_err().code,
@@ -1576,7 +1563,7 @@ mod tests {
         write.guards.push(Guard::StoreWriterGeneration {
             database_id, fence, generation: current_writer.generation, claim: current_writer.claim,
         });
-        writer.transact(write, &cancellation).await.unwrap();
+        writer.transact(write.into(), &cancellation).await.unwrap();
         let refusal = writer.publish_store_purge_floor(floor, floor.position(), 0, guards(), current_writer, reserve(), &cancellation)
             .await.unwrap_err();
         assert_eq!(refusal.code, "rtdb.store/purge-guard");
@@ -1690,11 +1677,11 @@ mod tests {
         let driver = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();
         let first = driver
-            .transact(write(1, "one", None), &cancel)
+            .transact(write(1, "one", None).into(), &cancel)
             .await
             .unwrap();
         let second = driver
-            .transact(write(2, "two", Some(Timestamp(20))), &cancel)
+            .transact(write(2, "two", Some(Timestamp(20))).into(), &cancel)
             .await
             .unwrap();
         assert_eq!(second.outcome, Outcome::Then);
@@ -1785,7 +1772,7 @@ mod tests {
         cell.create(id).await;
         let driver = Arc::new(MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory)));
         let cancel = CancellationToken::new();
-        let first = driver.transact(write(1, "one", None), &cancel).await.unwrap();
+        let first = driver.transact(write(1, "one", None).into(), &cancel).await.unwrap();
         let wait = Duration::from_secs(30);
         let request = Changes {
             tables: BTreeSet::new(), after: Some(first.basis), until: None,
@@ -1796,7 +1783,7 @@ mod tests {
             async move { driver.changes(request, &cancel).await }
         });
         tokio::task::yield_now().await;
-        let second = driver.transact(write(2, "two", None), &cancel).await.unwrap();
+        let second = driver.transact(write(2, "two", None).into(), &cancel).await.unwrap();
         let page = tokio::time::timeout(Duration::from_secs(10), waiting).await
             .expect("the page answers when the write applies, not when the wait runs out").unwrap().unwrap();
         assert_eq!(page.groups.len(), 1);
@@ -1820,7 +1807,7 @@ mod tests {
         declared.ops = vec![Op::Declare {
             table: TableRef::new("public", "notes"), change: Declaration::Visibility(Visibility { column: "label".into() }),
         }];
-        assert_eq!(driver.transact(declared, &cancel).await.unwrap().outcome, Outcome::Then);
+        assert_eq!(driver.transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
         let labelled = |key, label, id| {
             let mut submission = write(key, "row", None);
             let Op::Put { rows, .. } = &mut submission.ops[0] else { unreachable!() };
@@ -1833,9 +1820,9 @@ mod tests {
             labels: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
             receipt_namespace: [7; 32], custody_evidence: false, hold: None,
         };
-        let receipt = driver.transact_scoped(labelled(2, 1, 1), scope.clone(), &cancel).await.unwrap();
+        let receipt = driver.transact_scoped(labelled(2, 1, 1).into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(receipt.outcome, Outcome::Then);
-        let raw = driver.transact(labelled(3, 2, 2), &cancel).await.unwrap();
+        let raw = driver.transact(labelled(3, 2, 2).into(), &cancel).await.unwrap();
         let source = QuerySource::new(At::Linearizable, Reads::Unknown);
         let view = driver.query_scoped(source, true, Timestamp(11), &scope, &cancel).await.unwrap();
         assert_eq!(view.cut.basis, receipt.basis);
@@ -1867,7 +1854,7 @@ mod tests {
         transaction.guards = vec![version(3, Version::Present)];
         transaction.otherwise = labelled(5, 1, 4).ops;
 
-        let refused = driver.transact_scoped(transaction.clone(), scope.clone(), &cancel).await.unwrap();
+        let refused = driver.transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(refused.outcome, Outcome::Refused {
             error: Anomaly::new(AnomalyCategory::Conflict, REQUIREMENT_FAILED, "Requirement 2 failed"),
         });
@@ -1875,14 +1862,14 @@ mod tests {
         assert_eq!(refused.system_time, receipt.system_time);
         assert!(driver.changes_scoped(changes(), &scope, &cancel).await.unwrap().groups.is_empty());
         let replayed = Receipt { replayed: true, ..refused };
-        let retry = driver.transact_scoped(transaction.clone(), scope.clone(), &cancel).await.unwrap();
+        let retry = driver.transact_scoped(transaction.clone().into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(retry, replayed);
         assert_eq!(driver.tx_status_scoped(&transaction.key, &scope, &cancel).await.unwrap(), replayed);
         assert_eq!(driver.tx_status(&transaction.key, &cancel).await.unwrap_err().code, "rtdb/unknown-transaction");
 
         transaction.key = vec![5; 16];
         transaction.requires.truncate(2);
-        let selected = driver.transact_scoped(transaction, scope.clone(), &cancel).await.unwrap();
+        let selected = driver.transact_scoped(transaction.into(), scope.clone(), &cancel).await.unwrap();
         assert_eq!(selected.outcome, Outcome::Otherwise { failed: vec![0] });
         let page = driver.changes_scoped(changes(), &scope, &cancel).await.unwrap();
         assert_eq!(page.through, selected.basis);
@@ -1902,7 +1889,7 @@ mod tests {
         cell.create(id).await;
         let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.status() else { panic!("{:?}", writer.status()) };
-        writer.transact(write(1, "one", None), &CancellationToken::new()).await.unwrap();
+        writer.transact(write(1, "one", None).into(), &CancellationToken::new()).await.unwrap();
         let AttachmentHealth::Writing { writer_epoch, unflushed_bytes } = writer.status() else { panic!("{:?}", writer.status()) };
         assert_eq!(Some(writer_epoch), writer.local_writer_epoch().await);
         assert!(unflushed_bytes > before, "a write is unflushed until a cut covers it");
@@ -1914,7 +1901,7 @@ mod tests {
     #[tokio::test]
     async fn a_requested_block_flushes_a_writer_whose_policy_calls_for_a_cut() {
         let (_cell, clock, writer) = clocked_writer().await;
-        writer.transact(write(1, "one", None), &CancellationToken::new()).await.unwrap();
+        writer.transact(write(1, "one", None).into(), &CancellationToken::new()).await.unwrap();
         let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.status() else { panic!("{:?}", writer.status()) };
         clock.fetch_add(61_000_000, Ordering::Relaxed);
         assert!(writer.finish_block().await.unwrap(), "a write past the flush age is cut");
@@ -1939,15 +1926,15 @@ mod tests {
         let (cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
-        let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        let second = writer.transact(write(2, "two", None).into(), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let floor = writer.database().lock().await.history_floor();
         assert!(first.system_time < floor && floor <= second.system_time, "the floor trails the root by the window");
         clock.store(30, Ordering::Relaxed);
-        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+        writer.transact(write(3, "three", None).into(), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);
 
         let view = writer.query(notes_at(At::Exactly(second.basis)), false, now(), &cancellation).await.unwrap();
@@ -1968,11 +1955,11 @@ mod tests {
         let (cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let six_days = i64::try_from(Duration::from_secs(6 * 24 * 60 * 60).as_micros()).unwrap();
         clock.store(first.system_time.0 + six_days, Ordering::Relaxed);
-        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.transact(write(2, "two", None).into(), &cancellation).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         assert!(writer.database().lock().await.history_floor() <= first.system_time);
 
@@ -1987,12 +1974,12 @@ mod tests {
         let (_cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
         let opened = writer.query(notes_at(At::Exactly(first.basis)), false, now(), &cancellation).await.unwrap();
         let page = rtdb_types::read_tokens::PageToken { basis: opened.cut.basis, clock: first.system_time, offset: 1, request: [7; 32] };
         clock.store(20, Ordering::Relaxed);
-        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.transact(write(2, "two", None).into(), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         assert!(writer.database().lock().await.history_floor() > first.system_time);
@@ -2009,15 +1996,15 @@ mod tests {
         let (cell, clock, writer) = clocked_writer().await;
         let now = || Timestamp(clock.load(Ordering::Relaxed));
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
         let mut altered = write(2, "declaration", None);
         altered.ops = vec![Op::Declare {
             table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
         }];
-        assert_eq!(writer.transact(altered, &cancellation).await.unwrap().outcome, Outcome::Then);
+        assert_eq!(writer.transact(altered.into(), &cancellation).await.unwrap().outcome, Outcome::Then);
         clock.store(30, Ordering::Relaxed);
-        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+        writer.transact(write(3, "three", None).into(), &cancellation).await.unwrap();
         clock.store(40, Ordering::Relaxed);
 
         for at in [At::Exactly(first.basis), At::AsOf(first.system_time)] {
@@ -2041,7 +2028,7 @@ mod tests {
     async fn a_quiet_writer_serves_exact_and_at_least_reads_from_its_mirrored_head_and_nothing_else() {
         let (_cell, _clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         let ahead = Basis::new(first.basis.database_id(), first.basis.position() + 1);
         for at in [At::Latest, At::Linearizable, At::AsOf(first.system_time), At::Exactly(ahead), At::AtLeast(ahead)] {
             assert!(writer.handle.mirrored_head(at).await.unwrap().is_none(), "{at:?}");
@@ -2054,13 +2041,13 @@ mod tests {
     async fn both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it() {
         let (cell, clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
-        let second = writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        let second = writer.transact(write(2, "two", None).into(), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(5)).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         clock.store(30, Ordering::Relaxed);
-        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+        writer.transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
         for reply in both_heads(&writer, At::Exactly(first.basis)).await {
             let refused = writer.open_view(reply, &notes_at(At::Exactly(first.basis)), false).await.err().unwrap();
@@ -2076,14 +2063,14 @@ mod tests {
     async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
         let (cell, clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         clock.store(20, Ordering::Relaxed);
         let altered = single(2, Op::Declare {
             table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
         });
-        assert_eq!(writer.transact(altered, &cancellation).await.unwrap().outcome, Outcome::Then);
+        assert_eq!(writer.transact(altered.into(), &cancellation).await.unwrap().outcome, Outcome::Then);
         clock.store(30, Ordering::Relaxed);
-        writer.transact(write(3, "three", None), &cancellation).await.unwrap();
+        writer.transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
         for reply in both_heads(&writer, At::Exactly(first.basis)).await {
             let view = writer.open_view(reply, &notes_at(At::Exactly(first.basis)), false).await.unwrap();
@@ -2138,10 +2125,10 @@ mod tests {
     async fn erased_in_a_flushed_file() -> (TestCell, Uuid, MultiServing, Basis, Basis) {
         let (cell, _clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
-        let written = writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap().basis;
-        writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        let written = writer.transact(note(1, 1, "erased").into(), &cancellation).await.unwrap().basis;
+        writer.transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
-        let erased = writer.transact(erase_note(3, 1), &cancellation).await.unwrap().basis;
+        let erased = writer.transact(erase_note(3, 1).into(), &cancellation).await.unwrap().basis;
         assert!(notes_tainted(&writer).await, "the flushed file still holds the erased row");
         (cell, Uuid::from_u128(1), writer, written, erased)
     }
@@ -2156,7 +2143,7 @@ mod tests {
     #[tokio::test]
     async fn an_exact_read_at_or_after_an_erase_masks_the_row_its_unrewritten_file_still_holds() {
         let (cell, _, writer, _, erased) = erased_in_a_flushed_file().await;
-        let later = writer.transact(note(4, 3, "later"), &CancellationToken::new()).await.unwrap().basis;
+        let later = writer.transact(note(4, 3, "later").into(), &CancellationToken::new()).await.unwrap().basis;
         for basis in [erased, later] {
             for reply in both_heads(&writer, At::Exactly(basis)).await {
                 let view = writer.open_view(reply, &notes_at(At::Exactly(basis)), false).await.unwrap();
@@ -2210,12 +2197,12 @@ mod tests {
         cell.create(id).await;
         let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
-        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
+        writer.transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
         let streaming = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         let basis = InflightBasis::of(&streaming.snapshot);
         writer.check_erased_since(&basis, &cancellation).await.unwrap();
 
-        let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
+        let t_e = writer.transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
         let deadline = rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.check_erased_since(&basis, &cancellation).await.expect("a read finishing within the deadline is served");
@@ -2239,14 +2226,14 @@ mod tests {
         cell.create(id).await;
         let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
-        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
+        writer.transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
         let opened = writer.query(linearizable(), false, Timestamp(10), &cancellation).await.unwrap().snapshot;
         let predecessor = opened.tx_basis().unwrap();
         let own = rtdb_types::TransactionKey { tx_id: rtdb_types::TxId(predecessor.tx_id.0 + 1), system_time: Timestamp(predecessor.system_time.0 + 1) };
         let buffer = rtdb_fold::live::TransactionBuffer::new(opened.engine_read().snapshot().clone(), own, Arc::clone(&cell.memory)).unwrap();
         let basis = InflightBasis::of(&rtdb_fold::read::with_own_writes(opened.engine_read(), &buffer).unwrap());
 
-        let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
+        let t_e = writer.transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
         let deadline = rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT.deadline(t_e);
         witnessed.store(deadline.0, Ordering::Relaxed);
         writer.check_erased_since(&basis, &cancellation).await.expect("a transaction read delivered within the deadline is served");
@@ -2266,10 +2253,10 @@ mod tests {
         cell.create(id).await;
         let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
         let cancellation = CancellationToken::new();
-        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
+        writer.transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
         let streaming = writer.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         let basis = InflightBasis::of(&streaming.snapshot);
-        let t_e = writer.transact(erase_note(2, 1), &cancellation).await.unwrap().system_time;
+        let t_e = writer.transact(erase_note(2, 1).into(), &cancellation).await.unwrap().system_time;
 
         let raised = cell.with_erase_inflight(EraseInflight::new(EraseInflight::MAX, ERASE_REWRITE_BOUND).unwrap());
         let failed_over = MultiServing::new(DatabaseHandle::open(raised.writer(id, 2).await), Arc::clone(&cell.memory));
@@ -2299,9 +2286,9 @@ mod tests {
     async fn a_change_page_shows_no_image_of_an_erased_row() {
         let (_cell, _clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
-        writer.transact(note(1, 1, "pii"), &cancellation).await.unwrap();
-        writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
-        writer.transact(erase_note(3, 1), &cancellation).await.unwrap();
+        writer.transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
+        writer.transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
+        writer.transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
         assert_eq!(imaged_titles(&writer).await.unwrap(), vec![Value::Utf8("kept".into())]);
     }
 
@@ -2317,20 +2304,20 @@ mod tests {
         let (cell, clock, parent) = clocked_writer().await;
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let cancellation = CancellationToken::new();
-        let shared = parent.transact(note(1, 1, "pii"), &cancellation).await.unwrap().basis;
-        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        let shared = parent.transact(note(1, 1, "pii").into(), &cancellation).await.unwrap().basis;
+        parent.transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
-        let own = child.transact(note(3, 3, "own"), &cancellation).await.unwrap().basis;
+        let own = child.transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
 
         clock.store(30, Ordering::Relaxed);
         parent.writes().transact(&erase_note(4, 1)).await.unwrap();
         cell.past_lease();
-        child.transact(note(5, 4, "later"), &cancellation).await.unwrap();
+        child.transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
         child.handle.coalesced_head().await.unwrap();
         for reply in both_heads(&child, At::Exactly(own)).await {
             let view = child.open_view(reply, &notes_at(At::Exactly(own)), false).await.unwrap();
@@ -2356,8 +2343,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
-        parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
-        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        parent.transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
+        parent.transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
@@ -2368,7 +2355,7 @@ mod tests {
         rows[0].custody_group = Some(group);
         rows[0].protected_columns = vec!["secret".into()];
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        child.transact(protected, &cancellation).await.unwrap();
+        child.transact(protected.into(), &cancellation).await.unwrap();
 
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
         parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
@@ -2399,8 +2386,8 @@ mod tests {
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
-        parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
-        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        parent.transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
+        parent.transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
@@ -2411,7 +2398,7 @@ mod tests {
         rows[0].custody_group = Some(group);
         rows[0].protected_columns = vec!["secret".into()];
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        let written = child.transact(protected, &cancellation).await.unwrap().basis;
+        let written = child.transact(protected.into(), &cancellation).await.unwrap().basis;
         let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
         let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert!(titles(view, &cell).await.contains(&Value::Utf8("revoked".into())));
@@ -2433,14 +2420,14 @@ mod tests {
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
-        parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
+        parent.transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         let mut protected = note(2, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
         rows[0].custody_group = Some(group);
         rows[0].protected_columns = vec!["secret".into()];
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        parent.transact(protected, &cancellation).await.unwrap();
-        parent.transact(note(3, 2, "kept"), &cancellation).await.unwrap();
+        parent.transact(protected.into(), &cancellation).await.unwrap();
+        parent.transact(note(3, 2, "kept").into(), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
         let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
         parent.writes().transact(&single(4, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
@@ -2448,7 +2435,7 @@ mod tests {
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await.with_row_custody().unwrap()), Arc::clone(&cell.memory));
-        let own = child.transact(note(5, 3, "own"), &cancellation).await.unwrap().basis;
+        let own = child.transact(note(5, 3, "own").into(), &cancellation).await.unwrap().basis;
 
         for reply in both_heads(&child, At::Exactly(own)).await {
             let view = child.open_view(reply, &notes_at(At::Exactly(own)), false).await.unwrap();
@@ -2467,13 +2454,13 @@ mod tests {
         let cancellation = CancellationToken::new();
         let group = [5; 16];
         writer.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
-        writer.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
+        writer.transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         let mut protected = note(2, 1, "revoked");
         let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
         rows[0].custody_group = Some(group);
         rows[0].protected_columns = vec!["secret".into()];
         rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-        let written = writer.transact(protected, &cancellation).await.unwrap().basis;
+        let written = writer.transact(protected.into(), &cancellation).await.unwrap().basis;
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
         let mut database = writer.database().lock().await;
         let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
@@ -2490,14 +2477,14 @@ mod tests {
         let (cell, clock, parent) = clocked_writer().await;
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let cancellation = CancellationToken::new();
-        parent.transact(note(1, 2, "kept"), &cancellation).await.unwrap();
+        parent.transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
-        child.transact(note(2, 1, "pii"), &cancellation).await.unwrap();
+        child.transact(note(2, 1, "pii").into(), &cancellation).await.unwrap();
         let pii = Value::Utf8("pii".into());
         assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
@@ -2513,14 +2500,14 @@ mod tests {
         let (cell, clock, parent) = clocked_writer().await;
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let cancellation = CancellationToken::new();
-        parent.transact(note(1, 2, "kept"), &cancellation).await.unwrap();
+        parent.transact(note(1, 2, "kept").into(), &cancellation).await.unwrap();
         let mut parent = parent.database().lock().await;
         let (at, root) = parent.forks().retained_root(None).await.unwrap();
         parent.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
         let child = MultiServing::new(DatabaseHandle::open(cell.writer(child_id, 1).await), Arc::clone(&cell.memory));
         clock.store(20, Ordering::Relaxed);
-        let written = child.transact(note(2, 1, "pii"), &cancellation).await.unwrap().basis;
+        let written = child.transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
         let mirrored = child.handle.mirrored_head(At::Exactly(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
         let view = child.open_view(Arc::new(mirrored), &notes_at(At::Exactly(written)), false).await.unwrap();
         assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
@@ -2550,11 +2537,11 @@ mod tests {
         let group = [5; 16];
         if custody {
             parent.database().lock().await.token_authority().custody_vault().create(group).await.unwrap();
-            parent.transact(single(1, Op::CreateCustodyGroup { group }), &cancellation).await.unwrap();
+            parent.transact(single(1, Op::CreateCustodyGroup { group }).into(), &cancellation).await.unwrap();
         } else {
-            parent.transact(note(1, 1, "pii"), &cancellation).await.unwrap();
+            parent.transact(note(1, 1, "pii").into(), &cancellation).await.unwrap();
         }
-        parent.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        parent.transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         let (at, root) = parent.database().lock().await.forks().retained_root(None).await.unwrap();
         parent.database().lock().await.forks().fork(rtdb_types::lineage::LineageDbId(child_id), at).await.unwrap();
         cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold::placed_roots::ForkCut::Head, rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
@@ -2566,9 +2553,9 @@ mod tests {
             rows[0].custody_group = Some(group);
             rows[0].protected_columns = vec!["secret".into()];
             rows[0].cells.insert("secret".into(), Cell::Value(Value::Utf8("sealed".into())));
-            child.transact(protected, &cancellation).await.unwrap();
+            child.transact(protected.into(), &cancellation).await.unwrap();
         }
-        child.transact(note(4, 3, "own"), &cancellation).await.unwrap();
+        child.transact(note(4, 3, "own").into(), &cancellation).await.unwrap();
         let view = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(opened_titles(view, &cell).await.unwrap().len(), 3, "the child leases the keys of every row it reads");
         cell.advance_lease(L_KEY / 2);
@@ -2600,7 +2587,7 @@ mod tests {
         use rtdb_keys::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(false).await;
         let cancellation = CancellationToken::new();
-        parent.transact(erase_note(5, 1), &cancellation).await.unwrap();
+        parent.transact(erase_note(5, 1).into(), &cancellation).await.unwrap();
         let outcome = cell.collector().run_erasures(Uuid::from_u128(1)).await.unwrap().into_values().next().unwrap();
         assert!(outcome.punctured > 0, "the erase punctured the file the child inherits: {outcome:?}");
         cell.advance_lease(L_KEY / 2);
@@ -2678,10 +2665,10 @@ mod tests {
         cell.create(id).await;
         let cancellation = CancellationToken::new();
         let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        writer.transact(note(1, 1, "erased"), &cancellation).await.unwrap();
-        writer.transact(note(2, 2, "kept"), &cancellation).await.unwrap();
+        writer.transact(note(1, 1, "erased").into(), &cancellation).await.unwrap();
+        writer.transact(note(2, 2, "kept").into(), &cancellation).await.unwrap();
         writer.database().lock().await.forks().retained_root(None).await.unwrap();
-        writer.transact(erase_note(3, 1), &cancellation).await.unwrap();
+        writer.transact(erase_note(3, 1).into(), &cancellation).await.unwrap();
         let objects = || async {
             raw.list(Some(&rtdb_types::store::ObjectKey::new("~objects").unwrap())).await.unwrap().into_iter().map(|object| object.key)
                 .collect::<BTreeSet<_>>()
@@ -2747,11 +2734,11 @@ mod tests {
         let declared = single(1, Op::Declare {
             table: TableRef::new("public", "notes"), change: Declaration::Visibility(Visibility { column: "label".into() }),
         });
-        assert_eq!(writer.transact(declared, &cancel).await.unwrap().outcome, Outcome::Then);
+        assert_eq!(writer.transact(declared.into(), &cancel).await.unwrap().outcome, Outcome::Then);
         let mut labelled = write(2, "row", None);
         let Op::Put { rows, .. } = &mut labelled.ops[0] else { unreachable!() };
         rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
-        let raw = writer.transact(labelled, &cancel).await.unwrap();
+        let raw = writer.transact(labelled.into(), &cancel).await.unwrap();
         let scope = ServingScope {
             labels: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
             receipt_namespace: [7; 32], custody_evidence: false, hold: None,
@@ -2774,7 +2761,7 @@ mod tests {
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let writer = MultiServing::new(DatabaseHandle::open(cell.writer(id, 1).await), Arc::clone(&cell.memory));
-        let written = writer.transact(note(1, 1, "one"), &CancellationToken::new()).await.unwrap().basis;
+        let written = writer.transact(note(1, 1, "one").into(), &CancellationToken::new()).await.unwrap().basis;
         let successor = cell.writer(id, 2).await;
         (cell, writer, successor, written)
     }
@@ -2815,10 +2802,10 @@ mod tests {
     async fn an_exact_cut_the_mirror_still_covers_is_served_from_it_however_far_the_clock_has_run_past_the_window() {
         let (cell, clock, writer) = clocked_writer().await;
         let cancellation = CancellationToken::new();
-        let first = writer.transact(write(1, "one", None), &cancellation).await.unwrap();
+        let first = writer.transact(write(1, "one", None).into(), &cancellation).await.unwrap();
         writer.database().lock().await.set_history_window(Duration::from_micros(100)).await.unwrap();
         clock.store(first.system_time.0 + 1_000_000, Ordering::Relaxed);
-        writer.transact(write(2, "two", None), &cancellation).await.unwrap();
+        writer.transact(write(2, "two", None).into(), &cancellation).await.unwrap();
 
         let source = notes_at(At::Exactly(first.basis));
         let (reply, admitted) = writer.mirror_admits(&source).await.unwrap().expect("a quiet writer's mirror serves");
@@ -2849,11 +2836,11 @@ mod tests {
         cell.create(id).await;
         let cancellation = CancellationToken::new();
         let db_writer = serving(cell.writer(id, 1).await);
-        let first = db_writer.transact(note(1, 1, "one"), &cancellation).await.unwrap().basis;
+        let first = db_writer.transact(note(1, 1, "one").into(), &cancellation).await.unwrap().basis;
         let view = db_writer.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, first, "a linearizable read is served while the writer holds");
         let successor = serving(cell.writer(id, 2).await);
-        let second = successor.transact(note(2, 2, "two"), &cancellation).await.unwrap().basis;
+        let second = successor.transact(note(2, 2, "two").into(), &cancellation).await.unwrap().basis;
         (db_writer, successor, second)
     }
 
@@ -2862,8 +2849,8 @@ mod tests {
 
     #[async_trait]
     impl MultiWriteRoute for PeerRoute {
-        async fn forward(&self, _database_id: [u8; 16], request: &Transact, _admission: MultiWriteAdmission<'_>) -> Result<Option<Receipt>> {
-            let received = rtdb_tx::transact::peer::decode(&rtdb_tx::transact::peer::encode(request)?)?;
+        async fn forward(&self, _database_id: [u8; 16], request: &OrderedTransaction, _admission: MultiWriteAdmission<'_>) -> Result<Option<Receipt>> {
+            let received = OrderedTransaction::decode_peer(&request.encode_peer()?)?;
             self.0.transact(received, &CancellationToken::new()).await.map(Some)
         }
     }
@@ -2877,12 +2864,12 @@ mod tests {
         let reader = MultiServing::new(DatabaseHandle::open(cell.reader(id).await), Arc::clone(&cell.memory)).with_write_route(Arc::new(PeerRoute(Arc::clone(&writer))));
         let cancellation = CancellationToken::new();
         let fingerprinted = |title: &str, fingerprint: [u8; 32]| Transact { custody_request_digest: Some(fingerprint), ..note(3, 1, title) };
-        let decided = reader.transact(fingerprinted("first", [5; 32]), &cancellation).await.unwrap();
+        let decided = reader.transact(fingerprinted("first", [5; 32]).into(), &cancellation).await.unwrap();
         assert_eq!(decided.outcome, Outcome::Then);
-        let answered = reader.transact(fingerprinted("resolved again", [5; 32]), &cancellation).await.unwrap();
+        let answered = reader.transact(fingerprinted("resolved again", [5; 32]).into(), &cancellation).await.unwrap();
         assert_eq!((answered.basis, &answered.outcome, answered.replayed), (decided.basis, &Outcome::Then, true),
             "a resend resolved afresh under the same key and fingerprint is answered the decided outcome");
-        let refused = reader.transact(fingerprinted("another", [6; 32]), &cancellation).await.unwrap_err();
+        let refused = reader.transact(fingerprinted("another", [6; 32]).into(), &cancellation).await.unwrap_err();
         assert_eq!(refused.code, "rtdb/idempotency-key", "another fingerprint under the key is refused");
     }
 
@@ -2908,7 +2895,7 @@ mod tests {
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let cancellation = CancellationToken::new();
         let (db_writer, successor, second) = deposed_writer(&cell, Uuid::from_u128(7)).await;
-        let refused = db_writer.transact(note(99, 99, "deposed"), &cancellation).await;
+        let refused = db_writer.transact(note(99, 99, "deposed").into(), &cancellation).await;
         assert!(refused.is_err(), "a deposed writer's write does not commit: {refused:?}");
         let view = successor.query(linearizable(), false, Timestamp(1000), &cancellation).await.unwrap();
         assert_eq!(view.cut.basis, second, "the deposed writer's writes are visible nowhere");

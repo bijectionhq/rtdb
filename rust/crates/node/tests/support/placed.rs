@@ -204,7 +204,7 @@ impl Placed {
             key, require: Vec::new(), window: Window { not_before: None, before: None }, guards: Vec::new(), ops,
             otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: None, request_memory: None,
         };
-        self.serving(name).transact_local(request, None).await.unwrap()
+        self.serving(name).transact_local(request.into(), None).await.unwrap()
     }
 
     /// Puts `documents`, each naming its `_id`, into `public.<table>` of `name`, valid from the transaction on.

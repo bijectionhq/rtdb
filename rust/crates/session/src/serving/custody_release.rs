@@ -339,6 +339,7 @@ pub async fn check_release_cut(
 
 #[cfg(test)]
 mod tests {
+    use rtdb_cell::transaction::OrderedTransaction;
     use rtdb_fold::{HeadState, meta::FoldMeta};
     use rtdb_cell::custody_retirement::{
         OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
@@ -419,7 +420,8 @@ mod tests {
 
     #[async_trait]
     impl Writer for Driver {
-        async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
+        async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<Receipt> {
+            let request = request.into_kernel_request();
             let mut state = self.state.lock().await;
             let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
             let (receipt, _) = apply_test_transaction(&mut state, self.storage.engine_files(), &request, TestClock.now(), &claims).await?;
@@ -459,7 +461,7 @@ mod tests {
             command: TrustedCustodyCommand,
             cancellation: &CancellationToken,
         ) -> Result<Receipt> {
-            self.transact(command.into_request()?, cancellation).await
+            self.transact(command.into_request()?.into(), cancellation).await
         }
 
         async fn check_custody_release_delivery(
@@ -577,7 +579,7 @@ mod tests {
                             protected_columns: Vec::new(),
                         }],
                     }],
-                ),
+                ).into(),
                 &cancellation,
             )
             .await
@@ -615,7 +617,7 @@ mod tests {
                             },
                         },
                     ],
-                ),
+                ).into(),
                 &cancellation,
             )
             .await
@@ -706,7 +708,7 @@ mod tests {
                         group: GROUP,
                         inventory_sha256,
                     }],
-                ),
+                ).into(),
                 &cancellation,
             )
             .await

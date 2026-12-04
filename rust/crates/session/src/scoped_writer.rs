@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_tx::transact::{Outcome, Receipt, Transact};
+use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_types::{MemoryReservation, Result, Timestamp, scoped_hold::ScopedHoldCommand};
-use rtdb_cell::transaction::{native_receipt, native_status, native_transaction};
-use rtdb_types::transaction_api::{NativeReceipt, NativeTxStatus, branches_retired, request};
+use rtdb_cell::transaction::{OrderedTransaction, native_receipt, native_status};
+use rtdb_types::transaction_api::{NativeReceipt, NativeTxStatus, request};
 use tokio_util::sync::CancellationToken;
 
 use crate::{ChangePage, Changes, QueryView, ServingScope, Writer, cut::QuerySource};
@@ -15,15 +15,11 @@ pub enum TransactionWriter<'a> {
 }
 
 /// A native transaction admitted with the reservation for its decoded body.
-pub struct NativeWrite(Transact);
+pub struct NativeWrite(OrderedTransaction);
 
 impl NativeWrite {
     pub fn from_request(request: request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
-        let transaction = native_transaction(request, memory);
-        if transaction.uses_reviewed_custody() {
-            return Err(branches_retired());
-        }
-        Ok(Self(transaction))
+        OrderedTransaction::from_native(request, memory).map(Self)
     }
 }
 
@@ -54,7 +50,7 @@ pub trait RowVisibility: Send + Sync {
     async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
                           scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView>;
 
-    async fn transact_scoped(&self, request: Transact, scope: ServingScope,
+    async fn transact_scoped(&self, request: OrderedTransaction, scope: ServingScope,
                              cancellation: &CancellationToken) -> Result<Receipt>;
 
     async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
@@ -71,8 +67,7 @@ impl dyn RowVisibility + '_ {
         &self, command: ScopedHoldCommand, scope: &ServingScope, memory: Arc<MemoryReservation>,
         cancellation: &CancellationToken,
     ) -> Result<bool> {
-        let mut request = Transact::scoped_hold(command);
-        request.request_memory = Some(memory);
+        let request = OrderedTransaction::scoped_hold(command, memory);
         let receipt = self.transact_scoped(request, scope.clone(), cancellation).await?;
         match receipt.outcome {
             Outcome::Then => Ok(true),

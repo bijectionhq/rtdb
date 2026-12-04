@@ -1,13 +1,15 @@
-use rtdb_tx::transact::{ROW_CUSTODY, Receipt, ScopedTransact, Transact, prepare_custody, workload};
+use rtdb_tx::transact::{ROW_CUSTODY, Receipt, ScopedTransact, prepare_custody, workload};
 use rtdb_types::{
     Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis, store::writer::StoreWriterHandoff,
 };
 
 use super::DatabaseHandle;
+use crate::transaction::OrderedTransaction;
 use crate::store_writer::StoreWriterSettlement;
 
 impl DatabaseHandle {
-    pub async fn transact(&self, mut request: Transact) -> Result<Receipt> {
+    pub async fn transact(&self, request: OrderedTransaction) -> Result<Receipt> {
+        let mut request = request.into_kernel_request();
         if request.uses_custody() && self.features.contains(&ROW_CUSTODY) {
             let head = self.current_head().await?;
             let vault = self.tokens.custody_vault().with_origins(head.fold().meta.custody().origins());
@@ -17,16 +19,17 @@ impl DatabaseHandle {
     }
 
     pub async fn transact_scoped(
-        &self, request: Transact, labels: LabelScope, receipt_namespace: [u8; 32],
+        &self, request: OrderedTransaction, labels: LabelScope, receipt_namespace: [u8; 32],
     ) -> Result<Receipt> {
-        self.writes.transact_scoped(request, labels, receipt_namespace).await
+        self.writes.transact_scoped(request.into_kernel_request(), labels, receipt_namespace).await
     }
 
-    pub async fn transact_at_epoch(&self, request: Transact, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
-        self.writes.transact_at_epoch(request, epoch, expiry).await
+    pub async fn transact_at_epoch(&self, request: OrderedTransaction, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
+        self.writes.transact_at_epoch(request.into_kernel_request(), epoch, expiry).await
     }
 
-    pub async fn submit_response(&self, request: Transact) -> Result<Receipt> {
+    pub async fn submit_response(&self, request: OrderedTransaction) -> Result<Receipt> {
+        let request = request.into_kernel_request();
         if !request.is_response_release() {
             return Err(crate::custody_retirement::release_unavailable());
         }
@@ -74,7 +77,7 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
     cell.create(id).await;
     let handle = DatabaseHandle::open(cell.writer(id, 1).await);
     let key = vec![1; 16];
-    let settled = handle.transact(Transact {
+    let settled = handle.transact(rtdb_tx::transact::Transact {
         key: key.clone(),
         require: vec![],
         window: Default::default(),
@@ -84,7 +87,7 @@ async fn the_placed_handle_reads_back_its_ordered_transaction_receipt() {
         otherwise: vec![],
         custody_request_digest: None,
         request_memory: None,
-    }).await.unwrap();
+    }.into()).await.unwrap();
     let stored = handle.tx_status(&key).await.unwrap();
     assert_eq!(stored.basis, settled.basis);
     assert_eq!(stored.key, key);

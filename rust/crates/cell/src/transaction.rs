@@ -4,7 +4,7 @@ mod native_request;
 pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{Erasure, FundedReceipt, Guard, Op, Outcome, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
-use rtdb_types::{Anomaly, MemoryBudget, Result, rtdb_v1::Claim, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, rtdb_v1::Claim, scoped_hold::ScopedHoldCommand, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
 
 pub fn native_receipt(receipt: Receipt) -> NativeReceipt {
     let outcome = match receipt.outcome {
@@ -71,6 +71,51 @@ pub fn native_appointment_status(receipt: Receipt, owner: Option<[u8; 32]>) -> N
     NativeTxStatus::Appointment { receipt: native_receipt(receipt), evidence }
 }
 
+/// An owned request to the cell's ordered writer.
+#[derive(Clone)]
+pub struct OrderedTransaction(Transact);
+
+impl From<Transact> for OrderedTransaction {
+    fn from(request: Transact) -> Self {
+        Self(request)
+    }
+}
+
+impl OrderedTransaction {
+    pub fn from_native(request: rtdb_types::transaction_api::request::Transact, memory: Arc<MemoryReservation>) -> Result<Self> {
+        let transaction = native_transaction(request, memory);
+        if transaction.uses_reviewed_custody() {
+            return Err(rtdb_types::transaction_api::branches_retired());
+        }
+        Ok(Self(transaction))
+    }
+
+    pub fn scoped_hold(command: ScopedHoldCommand, memory: Arc<MemoryReservation>) -> Self {
+        let mut request = Transact::scoped_hold(command);
+        request.request_memory = Some(memory);
+        Self(request)
+    }
+
+    pub fn ordinary(&self) -> Result<()> {
+        if self.0.contains_response_release() {
+            return Err(crate::custody_retirement::release_unavailable());
+        }
+        Ok(())
+    }
+
+    pub fn encode_peer(&self) -> Result<Vec<u8>> {
+        rtdb_tx::transact::peer::encode(&self.0)
+    }
+
+    pub fn decode_peer(bytes: &[u8]) -> Result<Self> {
+        rtdb_tx::transact::peer::decode(bytes).map(Self)
+    }
+
+    pub fn into_kernel_request(self) -> Transact {
+        self.0
+    }
+}
+
 /// Effects materialized against one admitted read and ready for writer submission.
 pub struct ResolvedEffects(Vec<Op>);
 
@@ -81,14 +126,14 @@ impl From<Vec<Op>> for ResolvedEffects {
 }
 
 impl ResolvedEffects {
-    pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<Transact> {
+    pub fn guarded(self, key: Vec<u8>, claim: Claim, fingerprint: [u8; 32], memory: &Arc<MemoryBudget>) -> Result<OrderedTransaction> {
         let mut request = Transact {
             key, require: Vec::new(), window: Window::default(), guards: vec![Guard::Unchanged(claim)], ops: self.0,
             otherwise: Vec::new(), requires: Vec::new(), custody_request_digest: Some(fingerprint), request_memory: None,
         };
         let bytes = request.canonical_request()?.as_bytes().len();
         request.request_memory = Some(memory.reserve(bytes)?);
-        Ok(request)
+        Ok(request.into())
     }
 }
 

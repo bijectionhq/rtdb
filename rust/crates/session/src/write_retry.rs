@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_types::transaction_api::submission::{BOUNDED_RETRY_METADATA_KEY, SubmitOptions};
 use rtdb_format::transaction_result::{RetainedAnomaly, TransactionResult};
-use rtdb_cell::transaction::ResolvedEffects;
-use rtdb_tx::transact::{Outcome, Receipt, Transact};
+use rtdb_cell::transaction::{OrderedTransaction, ResolvedEffects};
+use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TransactionKey, TxId, Value, rtdb_v1::Claim};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 /// Transactions submitted to the attachment's database, and their receipts.
 #[async_trait]
 pub trait Writer: Send + Sync {
-    async fn transact(&self, request: Transact, cancellation: &CancellationToken) -> Result<Receipt>;
+    async fn transact(&self, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Receipt>;
 
     async fn transact_at_epoch(
         &self, _: Transact, _: u64, _: rtdb_types::Timestamp, _: &CancellationToken,
@@ -149,7 +149,7 @@ async fn recorded(writer: &dyn Writer, key: &[u8], cancellation: &CancellationTo
 
 /// Has `writer` decide `request`, sending it again under the same key while the writer leaves its outcome unknown;
 /// `None` where the writer decided the key for another fingerprint.
-async fn send(writer: &dyn Writer, request: Transact, cancellation: &CancellationToken) -> Result<Option<Receipt>> {
+async fn send(writer: &dyn Writer, request: OrderedTransaction, cancellation: &CancellationToken) -> Result<Option<Receipt>> {
     let mut resends = 0;
     loop {
         match writer.transact(request.clone(), cancellation).await {
@@ -286,7 +286,8 @@ mod tests {
 
     #[async_trait]
     impl Writer for FakeWriter {
-        async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
+        async fn transact(&self, request: OrderedTransaction, _: &CancellationToken) -> Result<Receipt> {
+            let request = request.into_kernel_request();
             let mut writer = self.0.lock().unwrap();
             if writer.down { return Err(unknown_outcome()); }
             let fingerprint = request.custody_request_digest.unwrap();
