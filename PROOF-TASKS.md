@@ -344,7 +344,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: rebind the existing controls for put and delete order, staged counter reads, stamp offsets, and exact replay cuts to the current owners.
 
 ## P27 The release of a declared loss's roots
-- status: written
+- status: written b61605fd27
 - claimed: codex-rtdb 2026-12-04T17:05:24+01:00
 - proof: the loss release uses the nonfinal disposal origin rule, and a marked retry runs deregistration before collection, keeping the pins a child still needs.
 - proof: The released loss enters the disposal sweep only after both its child list and its open edges are empty.
