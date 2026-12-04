@@ -6561,7 +6561,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-storage",
  "rtdb-store",
  "rtdb-text",
  "rtdb-types",
