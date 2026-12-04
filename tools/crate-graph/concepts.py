@@ -22,7 +22,7 @@ MODULES = {
     # keys
     'storage::sealing': 'keys', 'store::keys': 'keys', 'store::token_keys': 'keys', 'format::envelope': 'keys',
     # fold
-    'maintenance::artefact': 'fold', 'maintenance::input': 'fold', 'node::ordered_index': 'fold',
+    'maintenance::artefact': 'fold', 'node::ordered_index': 'fold',
     'types::owned_world': 'fold', 'types::owned_schema': 'fold', 'types::owned_changes': 'fold', 'types::fixed_range': 'fold',
     'storage::cow_pages': 'fold', 'storage::pack': 'fold', 'storage::read_tiers': 'fold', 'storage::publication_batch': 'fold',
     # writer

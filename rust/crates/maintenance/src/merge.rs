@@ -29,7 +29,7 @@ use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, Obj
 use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
-use crate::input::{create_file, download_sized, open_input, read_input_bytes, read_page, try_reserve_input_read};
+use rtdb_storage::input::{create_file, download_sized, open_input, read_input_bytes, read_page, try_reserve_input_read};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
 use compact::step::{MergeStep, needs_same_time_resolution, resolve_same_time};
@@ -925,7 +925,7 @@ impl MergeOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::download;
+    use rtdb_storage::input::download;
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
     use rtdb_types::{Iid, Interval, Value};

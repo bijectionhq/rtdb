@@ -6,7 +6,8 @@ use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_query::ObjectPageStore;
 use rtdb_format::{Retirement, entity_history::forward_owner, keys::{ArtefactId, TableSlug, TrieKey}, log::proto::{ArtefactRecord, SearchRun, SearchRunChange}};
 use rtdb_index::{PartitionValue, Snapshot, StagedDerived, TrieCatalog, catalog::Decision};
-use rtdb_maintenance::{ArtefactDefinition, ArtefactPublisher, HistoryCoverage, HistoryRead, HistoryRow, SnapshotSource, input::download};
+use rtdb_maintenance::{ArtefactDefinition, ArtefactPublisher, HistoryCoverage, HistoryRead, HistoryRow, SnapshotSource};
+use rtdb_storage::input::download;
 use rtdb_storage::{HeldView, IoRegion, ObjectKey};
 use rtdb_types::{kernel::{ObjectName, Pos}, AnomalyCategory, EventHeader, EventOp, Iid, Interval, Result, TableRef, Timestamp};
 use rtdb_types::AnomalyKind;
@@ -760,7 +761,7 @@ impl SearchBuilder {
             (contents, charge, count) = tokio::task::spawn_blocking(move || {
                 let (mut reader, _opening) = open_search_input(input, if documents { &columns } else { &[] }, &memory)?;
                 for page in 0..reader.page_count() {
-                    let batch = rtdb_maintenance::input::read_page(&mut reader, page, &memory)?;
+                    let batch = rtdb_storage::input::read_page(&mut reader, page, &memory)?;
                     let batch = rtdb_format::data::EventBatch::new(batch.batch().clone())?;
                     count = count.checked_add(batch.len() as i64).ok_or_else(|| fault("Search repair row count overflow"))?;
                     record_source(&batch, &columns, analyzer, documents, &mut contents, &mut charge, &token)?;

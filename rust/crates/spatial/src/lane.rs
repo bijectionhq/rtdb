@@ -6,8 +6,9 @@ use rtdb_format::{data::EventBatch, keys::ArtefactOwner, log::proto::ArtefactRec
 use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
 use rtdb_maintenance::{
     ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind,
-    ArtefactSource, input,
+    ArtefactSource,
 };
+use rtdb_storage::input;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;

@@ -4,7 +4,6 @@ mod driver;
 mod entity_history;
 mod erase_mask;
 mod failure;
-pub mod input;
 pub mod gc;
 mod job;
 pub mod jobs;

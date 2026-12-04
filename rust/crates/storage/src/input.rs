@@ -4,12 +4,21 @@ use std::path::Path;
 use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::ipc::{ArrowFile, inspect_file_reserved};
-use rtdb_storage::{ExpectedObject, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
+use crate::{ExpectedObject, ObjectKey, ObjectStore, ReadReservation, RetainedBytes};
 
-pub(crate) fn create_file(path: &Path) -> Result<File> {
-    OpenOptions::new().create_new(true).write(true).read(true).open(path).map_err(crate::invalid)
+// The codes are persisted names, kept from when these reads lived in rtdb-maintenance.
+fn invalid(message: impl std::fmt::Display) -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::incorrect("rtdb.maintenance/invalid-state", message.to_string())
+}
+
+fn closed() -> rtdb_types::Anomaly {
+    rtdb_types::Anomaly::fault("rtdb.maintenance/closed", "Maintenance scope ended")
+}
+
+pub fn create_file(path: &Path) -> Result<File> {
+    OpenOptions::new().create_new(true).write(true).read(true).open(path).map_err(invalid)
 }
 
 pub async fn download(store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path, cancellation: &CancellationToken) -> Result<File> {
@@ -27,7 +36,7 @@ fn reserve_input_read(
 }
 
 /// Funds a retained read if both budgets have room for it, so the caller can take the download path instead.
-pub(crate) fn try_reserve_input_read(
+pub fn try_reserve_input_read(
     store: &dyn ObjectStore, key: &ObjectKey, count: usize, ranges: bool,
     retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<ReadReservation>> {
@@ -42,11 +51,11 @@ pub(crate) fn try_reserve_input_read(
 
 /// Reads `reservation.length()` bytes of `key` from `position`. A read of the whole object that names `sealed`, what
 /// its catalog entry records of its stored bytes, is verified before it is opened, so it may be served by a zone peer.
-pub(crate) async fn read_input_bytes(
+pub async fn read_input_bytes(
     store: &dyn ObjectStore, key: &ObjectKey, position: u64, ranges: bool,
     reservation: ReadReservation, sealed: Option<&ExpectedObject>, cancellation: &CancellationToken,
 ) -> Result<RetainedBytes> {
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    if cancellation.is_cancelled() { return Err(closed()); }
     let bytes = if let Some(expected) = sealed.filter(|_| position == 0) {
         reservation.finish(store.get_expecting_sealed(key, expected).await?)?
     } else if ranges {
@@ -54,28 +63,28 @@ pub(crate) async fn read_input_bytes(
     } else {
         store.get_reserved_object(key, reservation).await?
     };
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    if cancellation.is_cancelled() { return Err(closed()); }
     Ok(bytes)
 }
 
-pub(crate) async fn download_sized(
+pub async fn download_sized(
     store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path,
     size: u64, cancellation: &CancellationToken,
 ) -> Result<File> {
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
+    if cancellation.is_cancelled() { return Err(closed()); }
     let mut file = create_file(path)?;
     let ranges = store.supports_scan_ranges(key);
     let mut position = 0;
     while position < size {
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
+        if cancellation.is_cancelled() { return Err(closed()); }
         let remaining = size - position;
-        let count = usize::try_from(if ranges { remaining.min(1024 * 1024) } else { remaining }).map_err(crate::invalid)?;
+        let count = usize::try_from(if ranges { remaining.min(1024 * 1024) } else { remaining }).map_err(invalid)?;
         let reservation = reserve_input_read(store, key, count, ranges, memory, memory)?;
         let bytes = read_input_bytes(store, key, position, ranges, reservation, None, cancellation).await?;
-        file.write_all(bytes.as_slice()).map_err(crate::invalid)?;
+        file.write_all(bytes.as_slice()).map_err(invalid)?;
         position += count as u64;
     }
-    file.seek(SeekFrom::Start(0)).map_err(crate::invalid)?;
+    file.seek(SeekFrom::Start(0)).map_err(invalid)?;
     Ok(file)
 }
 

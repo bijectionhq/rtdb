@@ -9,8 +9,9 @@ use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
+use rtdb_storage::input::read_page;
 use crate::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource,
-    input::read_page, merge::{PrimaryData, primary_data_budget}};
+    merge::{PrimaryData, primary_data_budget}};
 
 pub struct EntityHistoryArtefacts;
 
