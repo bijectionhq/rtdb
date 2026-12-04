@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_index::PartitionValue;
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactSource, available_artefact_jobs};
+use rtdb_index::artefact::{ArtefactBuilder, available_artefact_jobs};
+use rtdb_index_artefact::ArtefactSource;
 use rtdb_types::{Result, TableRef};
 use tokio_util::sync::CancellationToken;
 

@@ -1,7 +1,7 @@
 use std::{fs::File, io::BufWriter, sync::Arc};
 
 use rtdb_format::entity_history::{HistoryRoot, HistoryWriter, forward_owner};
-use rtdb_index::artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 use super::*;
 

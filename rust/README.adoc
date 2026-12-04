@@ -75,6 +75,8 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-meta` owns the passive fold-metadata product and its sub-folds.
 
+`rtdb-index-artefact` owns the passive artefact job, input and staged-file values.
+
 == Verification gate
 
 The Phase 1 source review must trace a client read, a data-dependent write, replica recovery, compaction retry, CDC restart, and database shutdown through concrete production implementations.

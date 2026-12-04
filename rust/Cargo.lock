@@ -5612,6 +5612,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-format",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -5627,6 +5628,15 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "rtdb-index-artefact"
+version = "0.1.0"
+dependencies = [
+ "rtdb-format",
+ "rtdb-types",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5844,6 +5854,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
  "rtdb-index-meta",
@@ -5971,6 +5982,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -6042,6 +6054,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-io",
  "rtdb-java-date",
  "rtdb-observe",
@@ -6430,6 +6443,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
  "rtdb-index-mask",
@@ -6584,6 +6598,7 @@ dependencies = [
  "rtdb-expr",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
  "rtdb-query",
@@ -6871,6 +6886,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-io",
  "rtdb-index-meta",
@@ -6908,6 +6924,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-mask",
  "rtdb-index-meta",

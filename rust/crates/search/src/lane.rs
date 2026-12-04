@@ -7,8 +7,10 @@ use parking_lot::Mutex;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EncodedEvent, EventBatch, EventRef, PutText}, ipc::ArrowFile, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner};
-use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision, read::Read};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDefinition, ArtefactJob};
+use rtdb_index::{DerivedPublisher, PartitionValue, catalog::Decision, read::Read};
+use rtdb_index_artefact::StagedDerived;
+use rtdb_index::artefact::ArtefactBuilder;
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_types::{Anomaly, EventOp, Result, kernel::{Digest, Pos}};
@@ -235,7 +237,7 @@ impl ArtefactBuilder for SearchBuilder {
 
     async fn wait_for_work(&self) { self.runtime.repairs().reported(&self.database).await }
 
-    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_index::artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
+    async fn build_derived(&self, job: &ArtefactJob, source: rtdb_index_artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let definition = &job.definition;
         let staged = if definition.id.encoding.ends_with("f16w") {
@@ -269,7 +271,7 @@ impl Staged {
 }
 
 impl SearchBuilder {
-    async fn stage(&self, job: &ArtefactJob, source: rtdb_index::artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
+    async fn stage(&self, job: &ArtefactJob, source: rtdb_index_artefact::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Staged> {
         let definition = &job.definition;
         let history = definition.id.encoding.ends_with("f16h");
         let format = definition.id.encoding.rsplit_once('f').and_then(|(_, format)| {
@@ -298,7 +300,7 @@ impl SearchBuilder {
         let identity = artefact_identity(entry.slug.as_str(), &job.owner, &definition.id, definition.version);
         let workdir = tempfile::Builder::new().prefix("rtdb-search-").tempdir().map_err(fault)?;
         let seal = match (&job.owner, source) {
-            (ArtefactOwner::Trie(trie), rtdb_index::artefact::ArtefactSource::Local { .. })
+            (ArtefactOwner::Trie(trie), rtdb_index_artefact::ArtefactSource::Local { .. })
                 if format == crate::file::PACKED_FORMAT_VERSION && trie.level() == 0 => {
                     let view = snapshot.snapshot();
                     view.iter_segments(&definition.table).next().cloned()

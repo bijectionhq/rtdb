@@ -4,8 +4,10 @@ use async_trait::async_trait;
 use geometry::GeometryWork;
 use rtdb_format::{data::EventBatch, ipc::ArrowFileWriter, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
+use rtdb_index::{DerivedPublisher, PartitionValue, catalog::Decision};
+use rtdb_index_artefact::StagedDerived;
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -183,7 +185,7 @@ impl Builder {
                 |schema, limit, memory| ArrowFileWriter::new_bounded_reserved(writer, schema, limit, memory),
                 &cancel,
             )?;
-            Ok((size, root, rtdb_index::derived::staged_file_sha256(&bundle)?))
+            Ok((size, root, rtdb_index_artefact::staged_file_sha256(&bundle)?))
         })
         .await
         .map_err(fault)??;

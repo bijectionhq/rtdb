@@ -1,41 +1,15 @@
 //! Derived files built over tries that are already published: stored under fresh object names, and recorded on their
 //! tries by a derived publication through the log.
 
-use std::path::Path;
-
 use rtdb_format::{Retirement, derived_retirement, log::proto::{ArtefactRecord, publication}};
 use rtdb_types::object_keys::{TrieKey, published_object_key};
 use rtdb_storage::{ObjectKey, ObjectStore, UnitName, allocation::ObjectAllocator};
 use rtdb_format::catalog::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, ObjectName, Pos}};
-use sha2::{Digest as _, Sha256};
+use rtdb_types::{Anomaly, Result, TableRef, kernel::{ObjectName, Pos}};
+use rtdb_index_artefact::StagedDerived;
 
 use crate::{TrieCatalog, TrieObjects, catalog::{Decision, DerivedPublisher}};
-
-pub fn staged_file_sha256(path: &Path) -> Result<Digest> {
-    let invalid_descriptor = |error: std::io::Error| Anomaly::fault("rtdb.format/publication-descriptor", error.to_string());
-    let mut file = std::fs::File::open(path).map_err(invalid_descriptor)?;
-    let mut hasher = Sha256::new();
-    std::io::copy(&mut file, &mut hasher).map_err(invalid_descriptor)?;
-    Ok(hasher.finalize().into())
-}
-
-/// A derived file its builder has written to local disk, with the digest and length of those bytes.
-pub struct StagedDerived<'a> {
-    pub file: &'a Path,
-    pub sha256: Digest,
-    pub length: u64,
-    pub record: ArtefactRecord,
-}
-
-impl<'a> StagedDerived<'a> {
-    pub fn inspect(file: &'a Path, record: ArtefactRecord, length_error: impl FnOnce(std::io::Error) -> Anomaly) -> Result<Self> {
-        let sha256 = staged_file_sha256(file)?;
-        let length = file.metadata().map_err(length_error)?.len();
-        Ok(Self { file, sha256, length, record })
-    }
-}
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
 /// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition
@@ -117,6 +91,9 @@ pub fn any_published(catalog: &TrieCatalog, table: &TableRef, tries: &[TrieKey])
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
+    use rtdb_index_artefact::staged_file_sha256;
     use rtdb_storage::ObjectRead;
     use parking_lot::Mutex;
     use rtdb_format::PublishRecord;

@@ -4,14 +4,16 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{data::EventBatch, entity_history::{self, HistoryWriter}, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
+use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, catalog::Decision};
+use rtdb_index_artefact::StagedDerived;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, TableRef, kernel::Pos};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_index_io::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 pub struct EntityHistoryArtefacts;
 
@@ -43,7 +45,7 @@ impl ArtefactBuilder for EntityHistoryBuilder {
     async fn build_derived(&self, job: &ArtefactJob, source: ArtefactSource<'_>, value: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
         let staged = self.stage(job, source, value, cancellation).await?;
-        let sha256 = rtdb_index::derived::staged_file_sha256(&staged.output)?;
+        let sha256 = rtdb_index_artefact::staged_file_sha256(&staged.output)?;
         let length = staged.record.file_size.and_then(|size| u64::try_from(size).ok()).ok_or_else(|| crate::invalid("Entity history has no size"))?;
         let entry = value.table_catalog().require_entry(&job.definition.table)?;
         rtdb_index::publish_derived_file(self.store.as_ref(), publisher, value.trie_catalog(), entry, base, &job.tries(),

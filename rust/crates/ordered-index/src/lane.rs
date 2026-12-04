@@ -5,10 +5,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_format::log::proto::ArtefactRecord;
-use rtdb_index::{
-    PartitionValue,
-    artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactKind, ArtefactPublisher, SnapshotSource},
-};
+use rtdb_index::{PartitionValue, artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind, ArtefactPublisher, SnapshotSource}};
+use rtdb_index_artefact::ArtefactDefinition;
 use rtdb_types::{Result, StorageEpoch, StorageVersion, Timestamp};
 use tokio_util::sync::CancellationToken;
 

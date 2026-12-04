@@ -5,8 +5,10 @@ use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{data::EventBatch, log::proto::ArtefactRecord};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_index::{DerivedPublisher, PartitionValue, StagedDerived, catalog::Decision};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactDefinition, ArtefactJob, ArtefactKind, ArtefactSource};
+use rtdb_index::{DerivedPublisher, PartitionValue, catalog::Decision};
+use rtdb_index_artefact::StagedDerived;
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
 use tokio_util::sync::CancellationToken;
@@ -95,7 +97,7 @@ impl Builder {
         let (written, sha256) = tokio::task::spawn_blocking(move || {
             let writer = std::fs::File::options().write(true).create_new(true).open(&target).map_err(fault)?;
             let written = write_generation(source, &definition, &memory, &cancel, writer)?;
-            Ok::<_, Anomaly>((written, rtdb_index::derived::staged_file_sha256(&target)?))
+            Ok::<_, Anomaly>((written, rtdb_index_artefact::staged_file_sha256(&target)?))
         }).await.map_err(fault)??;
         if cancellation.is_cancelled() { return Err(kmeans::cancelled()); }
         Ok(Staged {

@@ -12,7 +12,8 @@ use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder};
 use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey};
-use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, StagedDerived, TrieCatalog, TrieState, catalog::Decision};
+use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, TrieCatalog, TrieState, catalog::Decision};
+use rtdb_index_artefact::StagedDerived;
 use rtdb_index_io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
@@ -251,7 +252,7 @@ impl OrderedIndexMaintenance {
         let directory = tempfile::tempdir().map_err(format_error)?;
         let path = directory.path().join("ordered-index.pack");
         let length = tree.pages.write_pack(&path, &manifest)?;
-        let sha256 = rtdb_index::derived::staged_file_sha256(&path)?;
+        let sha256 = rtdb_index_artefact::staged_file_sha256(&path)?;
         let record = pack::record(definition, span, length)?;
         let catalog = value.trie_catalog();
         let anchors = newest_live(catalog, &definition.table);

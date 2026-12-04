@@ -5,7 +5,8 @@ use futures::{FutureExt, StreamExt, future::BoxFuture, stream::FuturesUnordered}
 use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, TrieKey};
 use rtdb_index::{PartitionValue, catalog::Decision};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDefinition, ArtefactJob, ArtefactPublisher, ArtefactSource, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactPublisher, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_storage::{HeldView, IoRegion, ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StorageEpoch, StorageVersion, TableRef};
 use tokio::sync::{Semaphore, mpsc, oneshot};

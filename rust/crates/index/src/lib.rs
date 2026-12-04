@@ -29,7 +29,7 @@ pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollectio
 pub use rtdb_types::CatalogCut;
 pub use snapshot::Snapshot;
 pub use trie_catalog::{CatalogTrie, PublishedObject, RestoringIndexes, Shard, TrieCatalog, TrieObjects, TrieState};
-pub use derived::{StagedDerived, publish_derived_file, publish_derived_run, retire_derived};
+pub use derived::{ publish_derived_file, publish_derived_run, retire_derived};
 pub use catalog::DerivedPublisher;
 pub use rtdb_format::catalog::TableEntry;
 pub use rtdb_format::data::{StoredEvent, StoredOperation};

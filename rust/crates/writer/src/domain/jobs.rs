@@ -19,7 +19,8 @@ use rtdb_index::{
     head::HeadState,
 };
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, LedgerMark, offered_compaction}};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactSource, SnapshotSource, available_artefact_jobs, retired_artefacts};
+use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, SnapshotSource, available_artefact_jobs, retired_artefacts};
+use rtdb_index_artefact::ArtefactSource;
 use rtdb_storage::{HeldView, IoRegion, ObjectStore, sealing::keyrings::PublicationKeys};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{

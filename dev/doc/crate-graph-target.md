@@ -306,6 +306,9 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-artefact` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
+The build contract takes those values when it prepares an artefact against a captured catalog.
+
 `rtdb-index-meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
 The fold addresses rows through the table registry's passive oid lookup.
 A read keeps its typed mask memo with the fold-metadata version it read.
