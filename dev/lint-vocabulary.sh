@@ -186,4 +186,7 @@ if [[ -n $skip_hits ]]; then
   failed=1
 fi
 
+# The crate-graph checks (dev/doc/crate-graph.md §9): a persisted name changes only with a FORMAT_VERSION bump.
+python3 -I -B tools/crate-graph/check.py || failed=1
+
 exit $failed

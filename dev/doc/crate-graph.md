@@ -481,3 +481,26 @@ Open questions this mapping leaves for Phase 3:
 - The public-surface "named outside" count and the dead-item count reason by name, so homonyms keep items alive: both over-approximate use.
 - The §13 mapping is a proposal, written as data in `ideal.py`; the inversion count changes with it.
 - The simulation removes graph edges only; it does not prove the moves compile.
+
+---
+
+## 9. Checks and further analyses
+
+`tools/crate-graph/check.py` runs the checks below over one load of the workspace source, and `dev/lint-vocabulary.sh` runs it before every push.
+Each analysis also runs on its own; the numbers in this section are from the commit that added it.
+
+### 9.1 Persisted names
+
+`persisted.py` extracts the names RTDB writes into durable state or puts on the wire, and `persisted-names.json` is their snapshot.
+It reads serde container `rename`, `tag`, `content` and `rename_all` values, field renames and aliases, and the wire tag of every variant of a serialized enum that is not `untagged`.
+It reads message, field, enum, value and rpc names from the `.proto` files under `rust/` (field and value numbers included), and the tags of Rust-side prost types.
+It reads the leading segment of object-key literals in key builders and matchers, the dotted metric names in `rtdb-metrics` and the files that build `CatalogMetric`s, and every namespaced `rtdb…/code` anomaly code.
+Test code, test-only features (`dst`, `testing`) and the three test crates are skipped.
+At `FORMAT_VERSION` 62 the snapshot holds 4,481 names: 1,450 error codes, 965 serde variant tags, 1,209 proto fields, 329 proto messages, 164 prost tags, 73 metrics and 52 key prefixes among them.
+
+A name is keyed by itself, with its owning type for serde and prost, never by file, so a move does not change the snapshot.
+`persisted.py --check` fails when a snapshot name is gone, because a persisted name changes only with a `FORMAT_VERSION` bump.
+When `rust/crates/format/src/format_floor.rs` carries a higher `FORMAT_VERSION` than the snapshot, the check accepts the change and regenerates the snapshot, which the change then commits.
+New names pass and are printed; `persisted.py --write` records them.
+A name that was never persisted, such as a variant only ever encoded positionally, is dropped with `--write`, and the commit says why.
+The extraction is heuristic: a key prefix is a path-shaped literal in a `format!`, `starts_with`, `strip_prefix`, `ObjectKey::new` or `&str` constant, and a metric is a dotted literal in a metrics file.
