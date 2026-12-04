@@ -1,9 +1,9 @@
 """ideal.py OUT: map every crate to an IDEAL §13 module and list the edges that point the wrong way.
 
 §13 orders eight modules, each depending only on those above it: log, store, keys, fold, writer, erasure, cell,
-edge. Three bands that §13 does not name are added so that every crate has a place: `base` above log (primitives
-with no RTDB concept), `serve` below edge (the node's client protocols and session layer, which assemble the
-modules), and `process` and `test` at the bottom. Within a band, `sub` orders crates that may depend on one
+edge. Additional bands place `base` above log (primitives with no RTDB concept), `serve` below edge (the node's
+client protocols and session layer), and `backend` between `serve` and `process` for the object-store leaves
+that the process plugs in. `process` and `test` are at the bottom. Within a band, `sub` orders crates that may depend on one
 another. An edge A -> B is a band inversion when B's band is below A's, and a sub inversion when the band is the
 same and B's sub is greater. The MAP is the proposal Phase 3 starts from; change it here, not in the report.
 
@@ -14,7 +14,7 @@ import collections, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import graphlib
 
-BANDS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'process', 'test']
+BANDS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'backend', 'process', 'test']
 MAP = {
     # crate: (band, sub, what it is)
     'rtdb-base': ('base', 0, 'foundation errors, timestamps, budgets and scalar helpers'),
@@ -34,9 +34,6 @@ MAP = {
     'rtdb-kafka': ('log', 1, 'Kafka log backend and its client stack: properties, providers, TLS, OAuth, HTTP'),
     'rtdb-directory': ('store', 0, 'conditional-put registers; route/name/member/due content is cell'),
     'rtdb-storage': ('store', 1, 'object store, caches, sealing and byte registers'),
-    'rtdb-s3': ('store', 2, 'S3 backend'),
-    'rtdb-gcs': ('store', 2, 'GCS backend'),
-    'rtdb-azure': ('store', 2, 'Azure backend'),
     'rtdb-crypt': ('keys', 0, 'key generations, envelopes, custody, tokens'),
     'rtdb-fold': ('fold', 0, 'pure fold decisions'),
     'rtdb-trie': ('fold', 0, 'trie config, memory trie, persisted trie'),
@@ -88,6 +85,9 @@ MAP = {
     'rtdb-store-api': ('serve', 2, 'ordered Store protocol'),
     'rtdb-flight-wire': ('serve', 1, 'Flight Arrow IPC and transport status encoding'),
     'rtdb-flight-sql': ('serve', 2, 'Flight SQL server'),
+    'rtdb-azure': ('backend', 0, 'Azure object store'),
+    'rtdb-gcs': ('backend', 0, 'GCS object store'),
+    'rtdb-s3': ('backend', 0, 'S3 object store'),
     'rtdb-server': ('process', 0, 'node process: config, CLI, standalone'),
     'rtdb-multi': ('process', 1, 'Multi processes: agent, control, worker, lifecycle API'),
     'rtdb-ffi': ('process', 1, 'C ABI'),
