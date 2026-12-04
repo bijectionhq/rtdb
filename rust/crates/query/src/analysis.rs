@@ -44,7 +44,7 @@ impl AnalysisNode {
     }
     fn build(relation: &Relation, reservation: &Arc<MemoryReservation>) -> Result<Arc<Self>> {
         let attributes = match relation.node() {
-            RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table) && rtdb_query_system::definition(&scan.table.name.table).is_none() => Attributes::Scan { database: scan.table.name.database.clone(), source: format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table) },
+            RelationNode::Scan(scan) if !crate::inspection::is_inspection(&scan.table.name.table) && rtdb_query_operators::system::definition(&scan.table.name.table).is_none() => Attributes::Scan { database: scan.table.name.database.clone(), source: format!("{}.{}", scan.table.name.table.schema, scan.table.name.table.table) },
             _ => Attributes::None,
         };
         let children = relation.children().iter().map(|child| Self::build(child, reservation)).collect::<Result<_>>()?;

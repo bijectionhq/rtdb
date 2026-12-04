@@ -46,7 +46,7 @@ link:crates/query-columnar/README.adoc[rtdb-query-columnar] — Funded Arrow bat
 link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed vector expression binding and evaluation.
 
 
-link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rewrites, cardinality estimates, join ordering, compiled schemas and funded plan descriptions.
+link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rewrites, cardinality estimates, join ordering, compiled schemas, system-table definitions and funded plan descriptions.
 
 link:crates/query-set-keys/README.adoc[rtdb-query-set-keys] — Batch equality keys, equality hashes and funded hash indexes.
 
@@ -55,7 +55,6 @@ link:crates/query-scan/README.adoc[rtdb-query-scan] — Scan sources, accelerati
 
 link:crates/query-sort/README.adoc[rtdb-query-sort] — Stable batch ordering, prefix selection and spill run merging.
 
-link:crates/query-system/README.adoc[rtdb-query-system] — System-table definitions, catalog bindings and funded Arrow page construction.
 
 `rtdb-types` also owns passive lineage values and rendezvous ranking shared by the cell and cache.
 

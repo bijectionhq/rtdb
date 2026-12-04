@@ -8,7 +8,7 @@ use rtdb_types::{Result, TableRef};
 mod decorrelate_tests;
 
 fn persisted(table: &TableRef) -> bool {
-    !crate::inspection::is_inspection(table) && rtdb_query_system::definition(table).is_none()
+    !crate::inspection::is_inspection(table) && rtdb_query_operators::system::definition(table).is_none()
 }
 
 pub(crate) fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {

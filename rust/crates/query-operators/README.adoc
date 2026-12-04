@@ -5,3 +5,4 @@ The caller supplies table statistics and identifies which tables support MATCH e
 
 Prepared queries use its funded emitted schemas, compiled operator templates and admission caches.
 Plan descriptions share the operator names used for analysis and tracing.
+System-table definitions, catalog bindings and allocation bounds serve planning and emitted schemas.

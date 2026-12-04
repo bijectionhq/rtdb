@@ -164,7 +164,7 @@ fn relation_types_at(relation: &Arc<Relation>, emitter: &Emitter<'_>) -> Result<
         RelationNode::Scan(scan) => {
             let schema = Schema::new(scan.columns.iter().map(|field| match emitter.mode {
                 EmissionMode::ArrowFields => field.clone(),
-                EmissionMode::Execution => field_type(field, rtdb_query_system::runtime_scan_type(&scan.table, field)),
+                EmissionMode::Execution => field_type(field, crate::system::runtime_scan_type(&scan.table, field)),
             }).collect())?;
             for filter in [&scan.valid_time, &scan.system_time] {
                 match filter {

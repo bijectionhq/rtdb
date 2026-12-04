@@ -15,7 +15,7 @@ use rtdb_observe::{CatalogMetric, CatalogRows};
 use rtdb_types::{Anomaly, LogicalType, PgType, Result, ScalarType, TableRef, pg_name_oid, pg_table_oid};
 
 use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::context::{Execution, QueryContext}, crate::invalid};
-use rtdb_query_system::{CatalogColumns, Cell, checked, definition, instant, scale, size_error, type_scratch_bound};
+use rtdb_query_operators::system::{CatalogColumns, Cell, checked, definition, instant, scale, size_error, type_scratch_bound};
 #[cfg(test)]
 use rtdb_query_columnar::Column;
 

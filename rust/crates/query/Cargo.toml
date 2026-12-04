@@ -19,7 +19,6 @@ rtdb-query-operators.workspace = true
 rtdb-query-sort.workspace = true
 rtdb-query-set-keys.workspace = true
 rtdb-query-scan.workspace = true
-rtdb-query-system.workspace = true
 rtdb-java-date.workspace = true
 rtdb-fold.workspace = true
 rtdb-metrics.workspace = true

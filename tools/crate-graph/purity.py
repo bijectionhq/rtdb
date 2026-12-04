@@ -33,7 +33,6 @@ PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-types', 'rtdb-text', 'r
         'rtdb-query-operators',
         'rtdb-query-set-keys',
         'rtdb-query-scan',
-        'rtdb-query-system',
         'rtdb-search', 'rtdb-vector', 'rtdb-spatial', 'rtdb-resolve']
 # The kernel crates of the log, store, keys, fold, writer, erasure and cell bands that are not in PURE (whose clock
 # reads the purity check already counts). The backend leaves (s3, gcs, azure, kafka, pg-source) may read the node's

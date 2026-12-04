@@ -175,6 +175,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Identifier allocation is a passive transient scoped to preparation.
   The same crate owns compiled schemas, operator templates and funded plan descriptions.
   Its passive compilation cache retains reservations across executions.
+  System-table definitions and catalog bindings are passive values, and their Arrow page builders are caller-owned transients.
 - `rtdb-query-set-keys` owns batch equality keys, equality hashes, funded hash indexes and bound join comparisons.
   Keys are passive views, and each passive index owns its admitted buffers.
 - `rtdb-query-scan` owns IID page planning, merge ordering, identity predicate narrowing, page metadata tests and resolved batch projection for scans.
@@ -191,8 +192,6 @@ The host reads the sealing store’s retry counters into its metrics registry.
 - `rtdb-query-sort` owns stable batch ordering, bounded prefix selection and run merging.
   A passive sort retains funded batches and advances its spill runs on the caller’s task through a spill port.
   TimSort and the legacy merge sort order caller-funded position buffers.
-- `rtdb-query-system` owns system-table definitions, catalog bindings, allocation bounds and Arrow page construction.
-  Definitions and bindings are passive values, and page builders are caller-owned transients.
 - `rtdb-query` assembles physical scans over index snapshots and drives prepared queries and cursors.
   The executor chooses page tasks and coordinates visibility, projections and extensions through the injected scan source.
   Range partition assembly still binds file readers directly.

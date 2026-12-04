@@ -6380,7 +6380,6 @@ dependencies = [
  "rtdb-query-scan",
  "rtdb-query-set-keys",
  "rtdb-query-sort",
- "rtdb-query-system",
  "rtdb-session",
  "rtdb-sql",
  "rtdb-store",
@@ -6454,13 +6453,16 @@ dependencies = [
 name = "rtdb-query-operators"
 version = "0.1.0"
 dependencies = [
+ "arrow-array",
+ "arrow-schema",
  "rtdb-columnar",
  "rtdb-expr",
+ "rtdb-format",
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query-aggregate",
+ "rtdb-query-columnar",
  "rtdb-query-functions",
- "rtdb-query-system",
  "rtdb-text",
  "rtdb-types",
  "stacker",
@@ -6525,19 +6527,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-observe",
- "rtdb-plan",
- "rtdb-query-columnar",
- "rtdb-types",
-]
-
-[[package]]
-name = "rtdb-query-system"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-schema",
- "rtdb-columnar",
- "rtdb-format",
  "rtdb-plan",
  "rtdb-query-columnar",
  "rtdb-types",

@@ -181,7 +181,7 @@ pub fn size_error() -> Anomaly { invalid("catalog-size", "Catalog allocation siz
 pub fn type_scratch_bound(ty: &LogicalType) -> Result<usize> { checked(512, scale(ty.retained_bytes()?, 32)?) }
 
 pub fn runtime_scan_type(table: &TableBinding, field: &rtdb_plan::Field) -> LogicalType {
-    if crate::definition(&table.name.table).is_some() && !table.columns.contains_key(&field.name) { LogicalType::Null }
+    if super::definition(&table.name.table).is_some() && !table.columns.contains_key(&field.name) { LogicalType::Null }
     else { rtdb_columnar::execution_type(&field.data_type) }
 }
 

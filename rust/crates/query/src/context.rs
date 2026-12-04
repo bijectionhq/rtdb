@@ -334,11 +334,11 @@ impl CatalogSnapshot {
         let stored = snapshot.partitions.iter().filter(move |_| ordinary).flat_map(Snapshot::table_names)
             .filter(|name| !TableRef::retired_owned_schema(&name.schema))
             .map(|name| (name.schema.as_str(), name.table.as_str()));
-        let system = rtdb_query_system::DEFINITIONS.iter().filter(move |_| ordinary)
+        let system = rtdb_query_operators::system::DEFINITIONS.iter().filter(move |_| ordinary)
             .map(|definition| -> (&'a str, &'a str) { (definition.schema, definition.name) });
         let owned = self.restricted_table.iter()
             .filter(move |(admitted, _)| {
-                admitted.database == database && (rtdb_query_system::definition(&admitted.table).is_some()
+                admitted.database == database && (rtdb_query_operators::system::definition(&admitted.table).is_some()
                     || snapshot.partitions.iter().any(|part| part.contains_table(&admitted.table)))
             })
             .map(|(admitted, _)| (admitted.table.schema.as_str(), admitted.table.table.as_str()));
@@ -356,7 +356,7 @@ impl CatalogSnapshot {
         let overflow = || invalid("catalog-size", "Table metadata allocation exceeds addressable memory");
         let base = [database.len(), table.schema.len(), table.table.len()]
             .into_iter().try_fold(4096usize, |bytes, len| bytes.checked_add(len).ok_or_else(overflow))?;
-        let bytes = if let Some(definition) = rtdb_query_system::definition(table) {
+        let bytes = if let Some(definition) = rtdb_query_operators::system::definition(table) {
             base.checked_add(definition.allocation_bound(database)?).ok_or_else(overflow)?
         } else {
             snapshot.partitions.iter().filter(|part| part.contains_table(table))
@@ -370,7 +370,7 @@ impl CatalogSnapshot {
 
     pub(crate) fn catalog_table_oid(&self, database: &str, table: &TableRef) -> Result<Option<i32>> {
         let mut oid = None;
-        if rtdb_query_system::definition(table).is_none() {
+        if rtdb_query_operators::system::definition(table).is_none() {
             for snapshot in &self.database(database)?.partitions {
                 if snapshot.contains_table(table) { include_table_oid(&mut oid, snapshot, table)?; }
             }
@@ -382,7 +382,7 @@ impl CatalogSnapshot {
     /// Clones of the result share its retained allocation charge.
     pub fn tables_reserved(&self, database: &str, memory: &Arc<MemoryBudget>) -> Result<rtdb_observe::CatalogRows<TableBinding>> {
         let overflow = || invalid("catalog-size", "Table metadata allocation exceeds addressable memory");
-        let mut bytes = rtdb_query_system::allocation_bound(database)?;
+        let mut bytes = rtdb_query_operators::system::allocation_bound(database)?;
         for partition in &self.database(database)?.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(database)?).ok_or_else(overflow)?; }
         let reservation = memory.reserve(bytes)?;
         Ok(rtdb_observe::CatalogRows::new(self.tables(database)?, reservation))
@@ -413,7 +413,7 @@ impl CatalogSnapshot {
         let name = QualifiedTable { database: database.to_owned(), table: table.clone() };
         if !self.permits_table(&name) { return Ok(None); }
         let snapshots = &self.database(database)?.partitions;
-        if let Some(definition) = rtdb_query_system::definition(table) { return Ok(Some(definition.binding(database))); }
+        if let Some(definition) = rtdb_query_operators::system::definition(table) { return Ok(Some(definition.binding(database))); }
         if !snapshots.iter().any(|snapshot| snapshot.contains_table(table)) { return Ok(None); }
         let mut columns: Option<StructFields<LogicalType>> = None;
         let mut oid = None;
@@ -468,7 +468,7 @@ impl CatalogSnapshot {
     /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
     fn lists_relation(&self, database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         let stored = || snapshot.partitions.iter().any(|partition| partition.contains_table(table));
-        let system = rtdb_query_system::definition(table).is_some();
+        let system = rtdb_query_operators::system::definition(table).is_some();
         match &self.restricted_table {
             Some((admitted, _)) => admitted.database == database && admitted.table == *table && (system || stored()),
             None => system || !TableRef::retired_owned_schema(&table.schema) && stored(),
@@ -478,7 +478,7 @@ impl CatalogSnapshot {
     /// The pg_catalog OID of a relation `database` lists.
     fn relation_oid_in(snapshot: &DatabaseSnapshot, table: &TableRef) -> Result<i32> {
         let mut oid = None;
-        if rtdb_query_system::definition(table).is_none() {
+        if rtdb_query_operators::system::definition(table).is_none() {
             for partition in &snapshot.partitions {
                 if partition.contains_table(table) { include_table_oid(&mut oid, partition, table)?; }
             }
@@ -490,7 +490,7 @@ impl CatalogSnapshot {
 impl rtdb_expr::PgCatalogLookup for CatalogSnapshot {
     fn relations(&self, allocation: &rtdb_expr::EvaluationScope, visit: &mut dyn FnMut(i32, &TableRef) -> Result<()>) -> Result<()> {
         for (name, database) in self.database_snapshots() {
-            let mut bytes = rtdb_query_system::allocation_bound(name)?;
+            let mut bytes = rtdb_query_operators::system::allocation_bound(name)?;
             for partition in &database.partitions { bytes = bytes.checked_add(partition.schema_allocation_bound(name)?).ok_or_else(|| invalid("catalog-size", "Relation lookup exceeds addressable memory"))?; }
             allocation.reserve(bytes)?;
             for table in self.tables(name)? { visit(rtdb_types::pg_table_oid(table.oid, &table.name.table), &table.name.table)?; }

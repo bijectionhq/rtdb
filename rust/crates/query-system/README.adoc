@@ -1,3 +1,0 @@
-= rtdb-query-system
-
-System-table definitions, catalog bindings and funded Arrow page construction.

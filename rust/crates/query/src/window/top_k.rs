@@ -151,7 +151,7 @@ fn replayable(mut input: &Relation) -> bool {
                 && scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions())
                     .all(|expr| matches!(expr, Expr::Literal(_)))
                 && !crate::inspection::is_inspection(&scan.table.name.table)
-                && rtdb_query_system::definition(&scan.table.name.table).is_none(),
+                && rtdb_query_operators::system::definition(&scan.table.name.table).is_none(),
             RelationNode::Values { rows } => return literal_rows(rows.iter().flatten()),
             RelationNode::LiteralPages { pages } => return literal_rows(pages.iter().flatten().flatten()),
             RelationNode::ArrowLiteralPages { .. } => return true,
