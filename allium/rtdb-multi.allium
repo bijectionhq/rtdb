@@ -203,6 +203,27 @@ contract DomainCollection {
         -- A reader resolves a file's successor across every page of its data object before it opens any page of it, so a page past the first of an object replaced whole is read through the successor recorded on the first.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
 
+    @invariant PredicateEraseReachesDescendants
+        -- An erase may name its rows by a predicate, a set of typed ranges over the entity ids of one table, as well as by ids; it covers every version at or below t_e of every entity whose id a range holds, in the issuer and in every one of its fork descendants, as an erase by ids does (EraseCoversTheIssuerAndItsDescendants).
+        -- The issuer resolves the predicate at its latest cut to the keyed iids of the entities it holds, and its ledger entry names those iids as any entry does.
+        -- Before the erase transacts, the issuer seals the predicate under a fresh key of its own, the erase's predicate key, held in the key home under the fork family's lineage, and records the sealed predicate create-only with what it resolved, under the request's key.
+        -- The predicate key is named by the issuer and the digest of the request's key, so a retry seals under the same key and finds the record the first attempt made.
+        -- The predicate itself is stored nowhere else: not in a ledger entry, a resolution, a receipt or a log record.
+        -- The ledger entry names the sealed predicate's record, and names the erase's scope: the issuer and every descendant its lineage manifests name when the entry is written, after t_e is fixed.
+        -- Each database the scope names resolves the predicate to the keyed iids of every entity whose id a range holds in some version at or below t_e that it reads, inherited ones included, and that resolution is recorded create-only beside the issuer's entry.
+        -- Its writer resolves at its head in the ledger refresh that first reads the entry, before that refresh's erasures mask any read, flush cut or compaction plan, and records `erase-ledger/resolved/<issuer>/<position>/<database>`.
+        -- A read of the database that finds no writer's resolution recorded resolves the same way for its own reads and records nothing.
+        -- The erase job, which reads no head, resolves each database of the scope from the newest root it walks and records `erase-ledger/resolved/<issuer>/<position>/<database>/<root>`, so a parked database is resolved without waking.
+        -- A resolution is complete when its writer made it, or when the job made it from a root whose cut is at or after t_e: every version at or below t_e that database will ever hold is then in it, since every write the database commits after reading the entry is above t_e.
+        -- What a read masks for a predicate entry of its chain is the union of the iids the entry names and every resolution recorded for it or for a database of its chain, together with its own unrecorded resolution, so a fork child taken before the erase masks its own versions through the entry its ancestor cursor reads, and a fork taken after it masks what it inherited through its ancestors' resolutions.
+        -- Every iid of the union names an entity whose id a range holds, so the union erases nothing the predicate does not name, whichever database's resolution brought it.
+        -- The predicate is decided once: what the union holds of a database's versions at or below t_e depends only on the predicate, t_e and those versions, never on which resolver ran first or when.
+        -- The erase job reaches each database of the scope with the entry's iids and the resolutions recorded for it and its chain, so the replacement of a file only the subtree reads drops every version a range holds at or below t_e.
+        -- Once every database of the scope with a root has a complete resolution and the job has covered every one of them, the job destroys the predicate key, so the sealed predicate no longer opens and no record of the ledger holds a value the predicate named; a destroy is repeated by the next pass until it lands.
+        -- A database of the scope parked before t_e and never woken keeps the key until it wakes, cuts a root after t_e or is disposed; the predicate stays sealed meanwhile.
+        -- A database forked from the scope after the key is destroyed resolves nothing: what it reads at or below t_e it inherited, and its chain's complete resolutions name it.
+        -- The erase's receipt states what it covers: its admission time t_e, its legal deadline, the number of entities the issuer resolved, and the databases of its scope.
+
     @invariant PinsHoldTheirTime
         -- A pin is a folded, named hold on a time in the database's own restorable range, held until it is released or its folded expiry, at most the 35-day maximum window after its time; a database holds a bounded number, and a pin past the quota is refused as busy.
         -- A writer arms a `pin_expiry` timer at each holding pin's expiry before it parks, and on each open; fired, it reaches the writer or wakes the parked database, so a fold past the expiry drops the pin and the next root and collection let its history go.

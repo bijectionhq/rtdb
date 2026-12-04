@@ -19,6 +19,7 @@ use crate::{MultiDatabase, MultiOptions, db_log::DbLog};
 mod collection;
 mod dispatch;
 pub(crate) mod erase_ledger;
+pub(crate) mod erase_predicate;
 pub(crate) mod erasure;
 mod jobs;
 pub(crate) mod lineage;
