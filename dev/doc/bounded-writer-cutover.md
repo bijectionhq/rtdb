@@ -528,6 +528,7 @@ The register of formats:
 | 56 | fold metadata carries the log holds applied and not released (`log_holds`, by id: `from` and an optional `until`), so a root carries them and a writer opened from it keeps every hold; a format 55 root drops them; refused. |
 | 57 | a catalog leaf records, for each file's lifetime, the database id whose catalog admitted it (`producer`), so that a fork or restore cap judges a file another database id admitted by its data-through and one of its own (a cap rewrite included) by its admission; refused. |
 | 58 | a pending flush cut carries its writer's committed seal over its `FlushCut`, in a `CutSeal` log record (field 40) the writer appends once the `FlushCut` commits, so a writer after a failover builds the cut's `Committed` checkpoint from the predecessor's seal; refused. |
+| 59 | the fold prunes a log hold once a folded keeper witness reaches its `until`, and an `Unhold` of a hold no longer held changes nothing; a format 58 reader would fault on an `Unhold` a format 59 writer appended after such a prune, and fold a different hold set; refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

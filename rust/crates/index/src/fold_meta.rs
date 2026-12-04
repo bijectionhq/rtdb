@@ -771,13 +771,14 @@ impl FoldMeta {
             FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
             FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
             FoldMetaEffect::LogHold { id, held, at } => self.hold_log(id, held, at)?,
-            FoldMetaEffect::LogUnhold { id } => self.unhold_log(&id)?,
+            FoldMetaEffect::LogUnhold { id } => self.unhold_log(&id),
             FoldMetaEffect::ForkMaterialized { at } => self.fork_caps.retain(|cap| cap.at > at),
             FoldMetaEffect::Pin { name, time, expires, at, after } => self.apply_pin(name, HeldPin { time, expires, at, after })?,
             FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
             FoldMetaEffect::Witnessed { lo } => {
                 self.witnessed_lo = Some(self.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
                 self.expire_pins();
+                self.expire_log_holds();
             }
         }
         Ok(())

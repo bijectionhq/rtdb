@@ -100,6 +100,23 @@ async fn a_parked_database_wakes_from_its_root_with_every_write() {
 }
 
 #[tokio::test]
+async fn a_park_under_a_hold_refuses_and_keeps_the_log_until_the_unhold() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.hold_log([7; 16], Lsn(1), None).await.unwrap();
+    writer.transact(&put(1, 1, "held")).await.unwrap();
+    let s1 = segment(&handle).await;
+    assert_eq!(writer.park_cold().await.unwrap_err().code, "rtdb/log-held", "a Cold seal would discard the held log");
+    assert!(log.holds_key(s1.id));
+    assert!(handle.read(&s1, Lsn(1), 1).await.is_ok(), "the held position is still readable");
+    assert!(writer.release_log_hold([7; 16]).await.unwrap());
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+}
+
+#[tokio::test]
 async fn an_idle_repark_keeps_the_opened_root_and_its_original_cut() {
     let cell = Cell::new();
     let log = MemoryLog::default();

@@ -742,23 +742,32 @@ impl MultiDatabase {
         let Some(coverage) = super::roots::newest_checkpoint(self.store.as_ref(), self.options.database).await? else {
             return Ok(());
         };
-        if let Some(refusal) = self.trim_refusal(coverage.through).await? {
-            let lower = self.keeper_time().await?.lower.0;
-            let since = *self.drop_held_since.get_or_insert(lower);
-            if !self.drop_hold_lapsed(since, lower) {
-                erasure_incidents::record_segment_drop_held();
-                tracing::warn!(metric = erasure_incidents::SEGMENT_DROP_HELD_TOTAL, code = %refusal.code, through = coverage.through.0,
-                    since, "A hold delays the drop of the covered log segments; the next flush retries it");
-                return Ok(());
-            }
-            erasure_incidents::record_segment_drop_forced();
-            tracing::error!(metric = erasure_incidents::SEGMENT_DROP_FORCED_TOTAL, code = %refusal.code, through = coverage.through.0,
-                since, "A hold outlived W_max or an erase's deadline: the covered log segments drop under it");
+        if self.held_through(coverage.through).await?.is_some() {
+            return Ok(());
         }
         self.require_authority(tenure)?;
         self.stream.drop_covered(&coverage).await.map_err(|error| self.mutation_failed(error))?;
         self.drop_held_since = None;
         self.refresh().await
+    }
+
+    /// What still delays discarding the log through `through`, a covered drop's or a park's: a T2 or T3 refusal, until
+    /// it has delayed a discard for as long as [`Self::drop_hold_lapsed`] allows, after which the discard goes ahead under
+    /// it. Each delay and each forced discard is counted.
+    pub(super) async fn held_through(&mut self, through: Lsn) -> Result<Option<Anomaly>> {
+        let Some(refusal) = self.trim_refusal(through).await? else { return Ok(None) };
+        let lower = self.keeper_time().await?.lower.0;
+        let since = *self.drop_held_since.get_or_insert(lower);
+        if !self.drop_hold_lapsed(since, lower) {
+            erasure_incidents::record_segment_drop_held();
+            tracing::warn!(metric = erasure_incidents::SEGMENT_DROP_HELD_TOTAL, code = %refusal.code, through = through.0,
+                since, "A hold delays discarding the log through this position; the next flush or park retries it");
+            return Ok(Some(refusal));
+        }
+        erasure_incidents::record_segment_drop_forced();
+        tracing::error!(metric = erasure_incidents::SEGMENT_DROP_FORCED_TOTAL, code = %refusal.code, through = through.0,
+            since, "A hold outlived W_max or an erase's deadline: the log through this position is discarded under it");
+        Ok(None)
     }
 
     /// Whether a hold that first delayed a drop at `since` delays it no longer at `lower`: an open erase's

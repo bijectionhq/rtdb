@@ -564,6 +564,8 @@ contract HostedMulti {
         -- An active hold prevents trim from crossing its protected position.
         -- A root carries every log hold applied and not released at its cut, so a writer opened from it holds the same positions as the writer that published it.
         -- A fork child starts with none of its parent's log holds, and an in-place restore keeps them.
+        -- A log hold whose deadline a folded keeper witness has reached is pruned at that fold, never by a node's clock; an unhold of a pruned hold changes nothing.
+        -- A park discards the whole log, so a hold delays it as it delays a covered segment drop, within the same bounds.
         -- Append admission charges the full group against the retained record and byte budgets.
         -- The record budget counts every position still retained by the log, including positions below a clean replay base.
         -- Settlement and checkpoint publication each have reserved log space.

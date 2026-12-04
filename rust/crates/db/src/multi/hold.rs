@@ -169,6 +169,16 @@ mod tests {
         assert!(!holds.blocks(6, i64::MAX));
     }
 
+    #[test]
+    fn a_hold_a_folded_witness_has_expired_no_longer_delays_a_trim_whatever_the_writers_clock() {
+        let mut holds = Folded::new();
+        holds.hold(1, 5, Some(100), 6).unwrap();
+        assert!(holds.blocks(9, 0));
+        holds.0 = holds.0.apply(FoldMetaEffect::Witnessed { lo: Timestamp(100) }).unwrap();
+        assert!(!holds.blocks(9, 0), "the witness pruned the hold, though the writer's own lower bound is behind it");
+        assert!(Holds(&holds.0).ids().is_empty());
+    }
+
     /// A log with a floor, random holds, releases, clock steps and trims. Every
     /// trim the rule accepts leaves each active hold's positions and record retained.
     #[test]
