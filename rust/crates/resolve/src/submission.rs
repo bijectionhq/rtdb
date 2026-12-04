@@ -13,7 +13,7 @@ use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, 
 use rtdb_types::StructFields;
 use rtdb_sql::{PrepareOptions, PreparedDml, StaticMutation, StaticMutationKind, StaticSubmission};
 
-use crate::ScheduledOperation;
+use crate::{ScheduledOperation, WriteOperation};
 use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, TxOp};
 use rtdb_types::transaction_api::submission::SubmitOptions;
 use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
@@ -44,7 +44,7 @@ mod prepared_tests {
     use std::sync::Arc;
 
     fn schedule(statement: &PreparedDml, args: Option<SqlArguments>) -> ScheduledOperation<PreparedDml> {
-        ScheduledOperation::prepared_sql(statement.clone(), args)
+        ScheduledOperation::prepared_sql(statement.clone(), args.map(Into::into))
     }
 
     #[test]
@@ -54,10 +54,17 @@ mod prepared_tests {
         let statement = PreparedDml::new(sql, &memory).unwrap();
         let options = PrepareOptions::default();
         let submit = |args: SqlArguments| {
+            use sha2::{Digest, Sha256};
+
             let expected = prepare_submission(vec![TxOp::Sql { sql: sql.into(), args: Some(args.clone()) }], SubmitOptions::default(), "xtdb", &memory)?;
+            let write = super::WriteOperation::sql(sql.into(), Some(args.clone().into()));
+            let fingerprint = super::submission_fingerprint(&[write], &SubmitOptions::default(), "xtdb", &memory)?;
             let actual = prepare_scheduled_submission([schedule(&statement, Some(args))], SubmitOptions::default(), "xtdb", &memory, &options)?;
-            assert_eq!(actual.encode()?.as_slice(), expected.encode()?.as_slice());
+            let expected_bytes = expected.encode()?;
+            let expected_fingerprint: [u8; 32] = Sha256::digest(expected_bytes.as_slice()).into();
+            assert_eq!(actual.encode()?.as_slice(), expected_bytes.as_slice());
             assert_eq!(actual.body_digest()?, expected.body_digest()?);
+            assert_eq!(fingerprint, expected_fingerprint);
             Ok::<_, Anomaly>(actual)
         };
         let args = |values: &[(&str, i64)]| SqlArguments::from_rows(values.iter().map(|(label, id)| {
@@ -207,7 +214,7 @@ pub fn prepare_scheduled_submission(
 }
 
 /// The digest of the operations as their client sent them, in the encoding a source log records them in.
-pub fn submission_fingerprint(operations: &[TxOp], options: &SubmitOptions, database: &str, memory: &Arc<MemoryBudget>) -> Result<[u8; 32]> {
+pub fn submission_fingerprint(operations: &[WriteOperation], options: &SubmitOptions, database: &str, memory: &Arc<MemoryBudget>) -> Result<[u8; 32]> {
     let source = prepare_scheduled_submission(
         operations.iter().cloned().map(ScheduledOperation::from), options.clone(), database,
         memory, &rtdb_sql::PrepareOptions::default(),

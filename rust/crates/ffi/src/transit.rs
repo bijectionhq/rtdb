@@ -65,7 +65,9 @@ pub(crate) fn transaction(session: &Arc<SessionHandle>, token: &CancellationToke
     let user_metadata = options.remove("metadata").filter(|value| !matches!(value, Value::Null)).map(|value| UserMetadata::new(value, memory)).transpose()?;
     if !options.is_empty() { return Err(crate::invalid("Unknown transaction option")); }
     let operations = list(request.remove("operations").ok_or_else(|| crate::invalid("operations is required"))?)?;
-    let operations = operations.into_values().into_iter().filter_map(|operation| operation_value(operation, memory).transpose()).collect::<Result<Vec<_>>>()?;
+    let operations = operations.into_values().into_iter()
+        .filter_map(|operation| operation_value(operation, memory).map(|value| value.map(Into::into)).transpose())
+        .collect::<Result<Vec<_>>>()?;
     if !request.is_empty() { return Err(crate::invalid("Unknown transaction request field")); }
     let session_handle = Arc::clone(session);
     let token = token.clone();

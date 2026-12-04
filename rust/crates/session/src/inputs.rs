@@ -1,16 +1,16 @@
 use std::sync::Arc;
 
 use rtdb_columnar::{MemoryBudget, OwnedBatch};
-use rtdb_tx::{ArrowDocuments, Documents, SqlArguments, TxOp};
+use rtdb_resolve::{DocumentInput, SqlParameters, WriteOperation};
 use rtdb_types::{LogicalType, Result, StructFields, TableRef, Value};
 
 /// The admitted Arrow arguments of a prepared SQL statement.
 #[derive(Clone)]
-pub struct BoundSqlArguments(SqlArguments);
+pub struct BoundSqlArguments(SqlParameters);
 
 impl BoundSqlArguments {
     pub fn from_canonical_row(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        SqlArguments::from_canonical_arrow_row(batch, memory).map(Self)
+        SqlParameters::from_canonical_arrow_row(batch, memory).map(Self)
     }
 
     pub fn page(&self) -> &OwnedBatch {
@@ -25,17 +25,17 @@ impl BoundSqlArguments {
         self.0.execution_types()
     }
 
-    pub(crate) fn into_arguments(self) -> SqlArguments {
+    pub(crate) fn into_arguments(self) -> SqlParameters {
         self.0
     }
 }
 
 /// Positional arguments admitted from a protocol upload, retaining every Arrow page through submission.
-pub struct UploadedSqlArguments(SqlArguments);
+pub struct UploadedSqlArguments(SqlParameters);
 
 impl UploadedSqlArguments {
     pub fn from_arrow(batch: OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        SqlArguments::from_arrow(batch, memory).map(Self)
+        SqlParameters::from_arrow(batch, memory).map(Self)
     }
 
     pub fn types(&self) -> &[LogicalType] {
@@ -46,36 +46,36 @@ impl UploadedSqlArguments {
         self.0.append(next.0)
     }
 
-    pub(crate) fn arguments(&self) -> &SqlArguments {
+    pub(crate) fn arguments(&self) -> &SqlParameters {
         &self.0
     }
 
-    pub(crate) fn into_arguments(self) -> SqlArguments {
+    pub(crate) fn into_arguments(self) -> SqlParameters {
         self.0
     }
 }
 
 /// A funded batch of documents admitted for a write.
-pub struct IngestDocuments(ArrowDocuments);
+pub struct IngestDocuments(DocumentInput);
 
 impl IngestDocuments {
     pub fn from_arrow(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        ArrowDocuments::from_ingest_batch(batch, memory).map(|documents| documents.map(Self))
+        DocumentInput::from_ingest_batch(batch, memory).map(|documents| documents.map(Self))
     }
 
     pub fn from_flight(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        match ArrowDocuments::from_batch(batch, memory)? {
+        match DocumentInput::from_batch(batch, memory)? {
             Some(documents) => Ok(Some(Self(documents))),
             None => Self::from_arrow(batch, memory),
         }
     }
 
     pub fn from_payload(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        ArrowDocuments::from_owned_payload(batch, memory).map(|documents| documents.map(Self))
+        DocumentInput::from_owned_payload(batch, memory).map(|documents| documents.map(Self))
     }
 
     pub fn coalesce(pages: Vec<Self>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        ArrowDocuments::coalesce_pages(pages.into_iter().map(|page| page.0).collect(), memory).map(Self)
+        DocumentInput::coalesce_pages(pages.into_iter().map(|page| page.0).collect(), memory).map(Self)
     }
 
     pub fn row_count(&self) -> usize {
@@ -84,24 +84,19 @@ impl IngestDocuments {
 }
 
 /// A document write prepared by the session for submission.
-pub struct PutDocuments(TxOp);
+pub struct PutDocuments(WriteOperation);
 
 impl PutDocuments {
     pub fn arrow(table: TableRef, documents: IngestDocuments) -> Self {
-        Self(TxOp::PutArrowDocs { table, documents: documents.0 })
+        Self(WriteOperation::put_arrow(table, documents.0))
     }
 
     pub fn rows(table: TableRef, rows: Vec<StructFields<Value>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self(TxOp::PutDocs {
-            table,
-            documents: Documents::new(rows, memory)?,
-            valid_from: None,
-            valid_to: None,
-        }))
+        WriteOperation::put_rows(table, rows, memory).map(Self)
     }
 }
 
-impl From<PutDocuments> for TxOp {
+impl From<PutDocuments> for WriteOperation {
     fn from(write: PutDocuments) -> Self {
         write.0
     }

@@ -60,7 +60,7 @@ async fn ids(mut cursor: QueryCursor) -> Vec<i64> {
 
 async fn commit(session: &mut NativeSession<NativeSessionService<Node>>, statement: &str) {
     let op = TxOp::Sql { sql: statement.into(), args: None };
-    assert!(session.state_mut().execute_tx(vec![op], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
+    assert!(session.state_mut().execute_tx(vec![op.into()], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
 }
 
 const KEYSET: &str = "SELECT _id FROM orders WHERE customer = 'a' AND (priority > 1 OR (priority = 1 AND _id > 10)) ORDER BY priority, _id LIMIT 2";

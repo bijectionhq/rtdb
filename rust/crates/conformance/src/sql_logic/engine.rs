@@ -102,7 +102,7 @@ impl Engine {
     pub fn new(node: Node) -> Result<Self> { Ok(Self { session: node.session("xtdb", Arc::new(Identity))?, node, state: Bookkeeping::default() }) }
     pub fn valid(&self) -> bool { matches!(self.state, Bookkeeping::Ready { .. }) }
     async fn submit(&mut self, operation: TxOp) -> Result<()> {
-        let result = self.session.state_mut().execute_tx(vec![operation], AutonomousTxOptions::default()).await?;
+        let result = self.session.state_mut().execute_tx(vec![operation.into()], AutonomousTxOptions::default()).await?;
         if result.committed() { Ok(()) } else { Err(result.error().cloned().unwrap_or_else(|| Anomaly::fault("xtdb/tx-aborted", "Transaction aborted"))) }
     }
     pub async fn statement(&mut self, sql: &str, options: &Options) -> Result<(Bookkeeping, &'static str)> {

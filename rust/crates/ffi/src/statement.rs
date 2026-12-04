@@ -216,7 +216,7 @@ impl StatementHandle {
                         let context = session.prepare_context_for(&statement.creation_database, &token).await?;
                         *prepared = Some(PreparedSql::prepare_with_cache(text, &context, Default::default(), ResultSignaturePolicy::Dynamic, session.shared_plans())?);
                     }
-                    let operation = prepared.as_ref().ok_or_else(not_prepared)?.schedule_dml(state.bound.as_ref().map(|bound| bound.arguments.clone()))?;
+                    let operation = prepared.as_ref().ok_or_else(not_prepared)?.schedule_dml(state.bound.as_ref().map(|bound| bound.arguments.clone().into()))?;
                     token.run_until_cancelled(session.state_mut().execute_scheduled_operation(operation)).await.ok_or_else(super::cancelled)??;
                     Ok(-1)
                 }
@@ -243,7 +243,7 @@ impl StatementHandle {
                     match bound.arguments.ingest_named_documents(&bound.names, statement.session.region.memory()) {
                         Ok(Some(documents)) => {
                             let operation = TxOp::PutArrowDocs { table: table.clone(), documents };
-                            token.run_until_cancelled(session.state_mut().execute_operation(operation)).await.ok_or_else(super::cancelled)??;
+                            token.run_until_cancelled(session.state_mut().execute_operation(operation.into())).await.ok_or_else(super::cancelled)??;
                             return Ok(count);
                         }
                         Ok(None) => {}
@@ -263,7 +263,7 @@ impl StatementHandle {
                         }).collect::<Result<StructFields<_>>>()
                     }).collect::<Result<_>>()?;
                     let operation = TxOp::PutDocs { table: table.clone(), documents: Documents::new(rows, statement.session.region.memory())?, valid_from: None, valid_to: None };
-                    token.run_until_cancelled(session.state_mut().execute_operation(operation)).await.ok_or_else(super::cancelled)??;
+                    token.run_until_cancelled(session.state_mut().execute_operation(operation.into())).await.ok_or_else(super::cancelled)??;
                     Ok(count)
                 }
             }

@@ -321,7 +321,7 @@ async fn typed_table_declarations_survive_a_block_without_application_rows() {
         sql: "CREATE TABLE invoices (_id TEXT, body TEXT, effective TIMESTAMPTZ, amount BIGINT, extra)".into(),
         args: None,
     };
-    let committed = session.state_mut().execute_tx(vec![declare], AutonomousTxOptions::default()).await.unwrap();
+    let committed = session.state_mut().execute_tx(vec![declare.into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(committed.committed(), "{:?}", committed.error());
 
     let table = TableRef::new("public", "invoices");
@@ -553,9 +553,9 @@ async fn sql_snapshot_tokens_combine_with_snapshot_time_await_token_and_clock_ti
     let placed = placed().await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let tx1 = session.state_mut().execute_operation(put(node, 1, 10)).await.unwrap().unwrap().tx_key();
-    let tx2 = session.state_mut().execute_operation(put(node, 1, 20)).await.unwrap().unwrap().tx_key();
-    let tx3 = session.state_mut().execute_operation(put(node, 1, 30)).await.unwrap().unwrap().tx_key();
+    let tx1 = session.state_mut().execute_operation(put(node, 1, 10).into()).await.unwrap().unwrap().tx_key();
+    let tx2 = session.state_mut().execute_operation(put(node, 1, 20).into()).await.unwrap().unwrap().tx_key();
+    let tx3 = session.state_mut().execute_operation(put(node, 1, 30).into()).await.unwrap().unwrap().tx_key();
     let tok1 = rtdb_format::basis::encode_time_basis(&rtdb_types::TimeBasis {
         databases: BTreeMap::from([("xtdb".to_owned(), vec![Some(tx1.system_time.into())])]),
     });
@@ -662,11 +662,11 @@ async fn native_sessions_execute_data_dependent_writes_and_keep_historical_reads
         let placed = placed().await;
         let node = &placed.node;
         let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        let first = session.state_mut().execute_tx(vec![put(node, 1, 10)], AutonomousTxOptions::default()).await.unwrap();
+        let first = session.state_mut().execute_tx(vec![put(node, 1, 10).into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(first.committed());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs WHERE _id = 1", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)]]);
         let update = TxOp::Sql { sql: "UPDATE docs SET value = value + ? WHERE _id = 1".into(), args: Some(SqlArguments::from_rows(vec![vec![Value::I64(5)]], node.memory()).unwrap()) };
-        let updated = session.state_mut().execute_tx(vec![update], AutonomousTxOptions::default()).await.unwrap();
+        let updated = session.state_mut().execute_tx(vec![update.into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(updated.committed(), "{:?}", updated.error());
         assert_eq!(rows(session.query_sql("SELECT value FROM docs WHERE _id = 1", vec![]).await.unwrap()).await, vec![vec![Value::I64(15)]]);
         assert_eq!(rows(session.query_sql("SELECT value FROM docs FOR ALL SYSTEM_TIME WHERE _id = 1 ORDER BY _system_from", vec![]).await.unwrap()).await, vec![vec![Value::I64(10)], vec![Value::I64(15)]]);
@@ -721,7 +721,7 @@ async fn control_and_resolver_text_casts_share_captured_relation_names() {
     drop(session.execute_control(&statement, &[], &token).await.unwrap());
     assert_eq!(session.state().parameter("application_name"), Some("pg_class"));
     let statement = TxOp::Sql { sql: "INSERT INTO docs (_id,value) VALUES (1,CAST(CAST('pg_class' AS REGCLASS) AS TEXT))".into(), args: None };
-    let result = session.state_mut().execute_tx(vec![statement], AutonomousTxOptions::default()).await.unwrap();
+    let result = session.state_mut().execute_tx(vec![statement.into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(result.committed(), "{:?}", result.error());
     assert_eq!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await, [vec![Value::Utf8("pg_class".into())]]);
     drop(session); placed.stop().await;
@@ -733,7 +733,7 @@ async fn asynchronous_submission_records_the_writers_settled_outcome_and_await_t
         let placed = placed().await;
         let node = &placed.node;
         let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-        let submitted = session.state_mut().submit_tx(vec![put(node, 1, 42)], AutonomousTxOptions::default()).await.unwrap();
+        let submitted = session.state_mut().submit_tx(vec![put(node, 1, 42).into()], AutonomousTxOptions::default()).await.unwrap();
         assert_eq!(session.state().last_submitted().unwrap().tx_id(), submitted.tx_id);
         assert!(submitted.settled.as_ref().unwrap().committed());
         assert!(session.state().effective_await_token().is_some());
@@ -996,7 +996,7 @@ async fn a_uri_reads_back_as_its_stored_text() {
         let operation = TxOp::PutDocs { table: TableRef::new("public","docs"), documents: Documents::new(vec![StructFields::from([
             ("_id".into(),Value::I64(1)),("uri".into(),Value::Uri(original.into())),
         ])],node.memory()).unwrap(),valid_from: None,valid_to: None };
-        session.state_mut().execute_operation(operation).await.unwrap();
+        session.state_mut().execute_operation(operation.into()).await.unwrap();
         assert_eq!(rows(session.query_sql("SELECT CAST(uri AS VARCHAR) FROM docs",vec![]).await.unwrap()).await,[vec![Value::Utf8(original.into())]]);
         drop(session);
         placed.stop().await;
@@ -1060,12 +1060,12 @@ async fn bijection_at_selects_read_validity_and_refuses_writes_until_cleared() {
     let fixed = rtdb_java_date::parse_sql_timestamp_instant("2027-01-15T00:00:00Z", "UTC").unwrap().as_micros().unwrap();
     assert_eq!(rtdb_expr::timestamp_micros(&result[0][1], "UTC").unwrap(), fixed);
     assert!(session.execute_control(&parse("BEGIN READ WRITE"), &[], &token).await.is_err());
-    let refused = session.state_mut().execute_tx(vec![put(node, 2, 20)], AutonomousTxOptions::default()).await.unwrap_err();
+    let refused = session.state_mut().execute_tx(vec![put(node, 2, 20).into()], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(refused.code, "xtdb/read-only-tx");
 
     session.execute_control(&parse("SET bijection.at = NULL"), &[], &token).await.unwrap();
     assert!(rows(session.query_sql("SELECT value FROM docs", vec![]).await.unwrap()).await.is_empty());
-    assert!(session.state_mut().execute_tx(vec![put(node, 2, 20)], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![put(node, 2, 20).into()], AutonomousTxOptions::default()).await.unwrap().committed());
     drop(session);
     placed.stop().await;
 }
@@ -1094,7 +1094,7 @@ async fn a_write_to_a_database_attached_only_to_read_is_refused_for_want_of_a_wr
     let placement = PlacementAt { database: db_id, version: 1, segment: 0 };
     node.attach_multi("ro_db".into(), reader, placement, permit).await.unwrap();
     let mut session = node.session("ro_db", Arc::new(Authority)).unwrap();
-    let error = match session.state_mut().execute_tx(vec![put(node, 1, 1)], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };
+    let error = match session.state_mut().execute_tx(vec![put(node, 1, 1).into()], AutonomousTxOptions::default()).await { Ok(result) => result.error().cloned().expect("rejected"), Err(error) => error };
     assert!(error.is(rtdb_types::AnomalyKind::NoWriter), "a reader attachment with no route to a writer refuses the write: {error:?}");
     drop(session);
     placed.stop().await;
@@ -1180,7 +1180,7 @@ async fn source_document_slices_fit_the_transaction_budget() {
             TxOp::PutDocs {
                 table: table.clone(), documents: Documents::new(vec![document], node.memory()).unwrap(),
                 valid_from: None, valid_to: None,
-            }
+            }.into()
         }).collect();
         let result = session.state_mut().execute_tx(writes, AutonomousTxOptions::default()).await.unwrap();
         assert!(result.committed(), "{count} operations: {:?}", result.error());
@@ -1238,12 +1238,12 @@ async fn a_put_error_names_its_table_and_a_patch_error_does_not() {
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let inverted = TxOp::PutDocs { table: table.clone(), documents, valid_from: Some(rtdb_types::Timestamp(2_000)), valid_to: Some(rtdb_types::Timestamp(1_000)) };
-    let error = session.state_mut().execute_tx(vec![inverted], AutonomousTxOptions::default()).await.unwrap_err();
+    let error = session.state_mut().execute_tx(vec![inverted.into()], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
     assert_eq!(rtdb_format::transit::from_json_value(&error.context["table"]).unwrap(), rtdb_format::transit::TransitValue::table_ref(&table));
     let TxOp::PutDocs { table, documents, .. } = put(node, 1, 10) else { unreachable!() };
     let patch = TxOp::PatchDocs { table, documents, valid_from: Some(rtdb_types::Timestamp(2_000)), valid_to: Some(rtdb_types::Timestamp(1_000)) };
-    let error = session.state_mut().execute_tx(vec![patch], AutonomousTxOptions::default()).await.unwrap_err();
+    let error = session.state_mut().execute_tx(vec![patch.into()], AutonomousTxOptions::default()).await.unwrap_err();
     assert_eq!(error.code, "xtdb.indexer/invalid-valid-times");
     assert!(!error.context.contains_key("table"), "the reference's patch path adds no table: {:?}", error.context);
     drop(session); placed.stop().await;
@@ -1263,14 +1263,14 @@ async fn a_replayed_patch_preserves_a_null_override_and_fills_both_valid_time_ga
     let put = TxOp::PutDocs {
         table: table.clone(), documents, valid_from: Some(Timestamp(10)), valid_to: Some(Timestamp(20)),
     };
-    assert!(session.state_mut().execute_tx(vec![put], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![put.into()], AutonomousTxOptions::default()).await.unwrap().committed());
     let documents = Documents::new(vec![StructFields::from([
         ("_id".into(), Value::I64(1)), ("retained".into(), Value::Null), ("revised".into(), Value::I64(42)),
     ])], node.memory()).unwrap();
     let patch = TxOp::PatchDocs {
         table, documents, valid_from: Some(Timestamp(5)), valid_to: Some(Timestamp(25)),
     };
-    let result = session.state_mut().execute_tx(vec![patch], AutonomousTxOptions::default()).await.unwrap();
+    let result = session.state_mut().execute_tx(vec![patch.into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(result.committed(), "{:?}", result.error());
     let cursor = session.query_sql("SELECT retained, revised FROM patch_segments FOR ALL VALID_TIME ORDER BY _valid_from", vec![]).await.unwrap();
     assert_eq!(rows(cursor).await, [
@@ -1290,9 +1290,9 @@ async fn a_stored_struct_reads_back_with_its_fields_in_written_order() {
     let data = Value::Struct(StructFields::from([("foo".into(), Value::I64(1)), ("bar".into(), Value::I64(2))]));
     let documents = Documents::new(vec![StructFields::from([("_id".into(), Value::I64(1)), ("data".into(), data.clone())])], node.memory()).unwrap();
     let put = TxOp::PutDocs { table: TableRef::new("public", "docs"), documents, valid_from: None, valid_to: None };
-    assert!(session.state_mut().execute_tx(vec![put], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![put.into()], AutonomousTxOptions::default()).await.unwrap().committed());
     let insert = TxOp::Sql { sql: "INSERT INTO sql_docs (_id, data) VALUES (1, OBJECT(foo: 1, bar: 2))".into(), args: None };
-    assert!(session.state_mut().execute_tx(vec![insert], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![insert.into()], AutonomousTxOptions::default()).await.unwrap().committed());
     for table in ["docs", "sql_docs"] {
         let cursor = session.query_sql(&format!("SELECT data FROM {table}"), vec![]).await.unwrap();
         let Value::Struct(fields) = &rows(cursor).await[0][0] else { panic!("Expected a struct") };
@@ -1398,14 +1398,14 @@ async fn concurrent_transactions_with_one_idempotency_key_commit_once_and_both_r
     let mut first = node.session("xtdb", Arc::new(Authority)).unwrap();
     let mut second = node.session("xtdb", Arc::new(Authority)).unwrap();
     let (a, b) = tokio::join!(
-        first.state_mut().execute_tx(vec![put(node, 1, 10)], metadata()),
-        second.state_mut().execute_tx(vec![put(node, 1, 10)], metadata()),
+        first.state_mut().execute_tx(vec![put(node, 1, 10).into()], metadata()),
+        second.state_mut().execute_tx(vec![put(node, 1, 10).into()], metadata()),
     );
     let (a, b) = (a.unwrap(), b.unwrap());
     assert!(a.committed() && b.committed(), "both callers are told the keyed transaction committed");
     assert_eq!(a.tx_key(), b.tx_key(), "and both are told it is the same transaction");
     assert_eq!(rows(first.query_sql("SELECT COUNT(*) FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(1)]], "only one of them ran");
-    let different = first.state_mut().execute_tx(vec![put(node, 2, 20)], metadata()).await.unwrap();
+    let different = first.state_mut().execute_tx(vec![put(node, 2, 20).into()], metadata()).await.unwrap();
     assert_eq!(different.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-conflict"), "the key cannot name a different transaction");
     assert_eq!(rows(first.query_sql("SELECT COUNT(*) FROM docs", vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);
     drop((first, second));
@@ -1421,7 +1421,7 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
         async move {
             let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
             session.state_mut().set_parameter(rtdb_session::IDEMPOTENCY_KEY_PARAMETER, Some(key.into())).unwrap();
-            for id in ids { assert!(session.state_mut().execute_tx(vec![put(node, id, id)], AutonomousTxOptions::default()).await.unwrap().committed()); }
+            for id in ids { assert!(session.state_mut().execute_tx(vec![put(node, id, id).into()], AutonomousTxOptions::default()).await.unwrap().committed()); }
         }
     };
     command("first", [1, 2]).await;
@@ -1429,7 +1429,7 @@ async fn a_command_resent_under_its_session_key_on_a_new_session_writes_nothing_
     command("second", [5, 6]).await;
     let mut altered = node.session("xtdb", Arc::new(Authority)).unwrap();
     altered.state_mut().set_parameter(rtdb_session::IDEMPOTENCY_KEY_PARAMETER, Some("first".into())).unwrap();
-    let refused = altered.state_mut().execute_tx(vec![put(node, 3, 3)], AutonomousTxOptions::default()).await.unwrap();
+    let refused = altered.state_mut().execute_tx(vec![put(node, 3, 3).into()], AutonomousTxOptions::default()).await.unwrap();
     assert_eq!(refused.error().map(|error| error.code.as_str()), Some("rtdb/idempotency-conflict"), "a resend that changes a transaction is refused");
     drop(altered);
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -1446,10 +1446,10 @@ async fn each_argument_row_of_a_batched_update_reads_what_the_rows_before_it_wro
         let node = &placed.node;
         let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
         let insert = TxOp::Sql { sql: "INSERT INTO docs (_id, value) VALUES (?, ?)".into(), args: Some(SqlArguments::from_rows(vec![vec![Value::I64(1), Value::I64(10)], vec![Value::I64(2), Value::I64(20)]], node.memory()).unwrap()) };
-        assert!(session.state_mut().execute_tx(vec![insert], AutonomousTxOptions::default()).await.unwrap().committed());
+        assert!(session.state_mut().execute_tx(vec![insert.into()], AutonomousTxOptions::default()).await.unwrap().committed());
         let arguments = vec![vec![Value::I64(5), Value::I64(1)], vec![Value::I64(7), Value::I64(2)], vec![Value::I64(100), Value::I64(1)]];
         let update = TxOp::Sql { sql: "UPDATE docs SET added = ?, value = value + 1 WHERE _id = ?".into(), args: Some(SqlArguments::from_rows(arguments, node.memory()).unwrap()) };
-        let updated = session.state_mut().execute_tx(vec![update], AutonomousTxOptions::default()).await.unwrap();
+        let updated = session.state_mut().execute_tx(vec![update.into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(updated.committed(), "{:?}", updated.error());
         assert_eq!(rows(session.query_sql("SELECT _id, value, added FROM docs ORDER BY _id", vec![]).await.unwrap()).await,
             vec![vec![Value::I64(1), Value::I64(12), Value::I64(100)], vec![Value::I64(2), Value::I64(21), Value::I64(7)]]);
@@ -1479,7 +1479,7 @@ async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_diff
             row(3, Value::F64(0.0), Value::Utf8(String::new()), Value::I64(2), instant(-1), Value::DateDay(-1)),
             row(4, Value::Null, Value::Utf8("b".into()), Value::I64(3), instant(i64::MAX - 1), Value::DateDay(0)),
         ];
-        assert!(session.state_mut().execute_tx(vec![put_rows(node, "items", documents, None, None)], AutonomousTxOptions::default()).await.unwrap().committed());
+        assert!(session.state_mut().execute_tx(vec![put_rows(node, "items", documents, None, None).into()], AutonomousTxOptions::default()).await.unwrap().committed());
         for (statement, arguments) in [
             // Only NaN differs from itself; a null equals a null.
             ("UPDATE items SET f = f", vec![]),
@@ -1489,7 +1489,7 @@ async fn a_set_based_update_rewrites_exactly_the_rows_whose_assigned_values_diff
             ("UPDATE items SET n = n + 1", vec![]),
             ("UPDATE items SET f = f * 1.01 WHERE n < 100", vec![]),
         ] {
-            let result = session.state_mut().execute_tx(vec![sql(node, statement, arguments)], AutonomousTxOptions::default()).await.unwrap();
+            let result = session.state_mut().execute_tx(vec![sql(node, statement, arguments).into()], AutonomousTxOptions::default()).await.unwrap();
             assert!(result.committed(), "{statement}: {:?}", result.error());
         }
         let versions = rows(session.query_sql("SELECT _id, COUNT(*) AS versions FROM items FOR ALL SYSTEM_TIME GROUP BY _id ORDER BY _id", vec![]).await.unwrap()).await;
@@ -1517,10 +1517,10 @@ async fn an_updated_row_is_valid_from_the_transaction_time_to_the_end_of_the_ver
         let instant = |time: Timestamp| Value::Timestamp { value: time.0, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
         let row = |id: i64, value: i64| StructFields::from([("_id".into(), Value::I64(id)), ("v".into(), Value::I64(value))]);
         let (start, end) = (Timestamp(500), Timestamp(10_000_000_000));
-        let bounded = session.state_mut().execute_tx(vec![put_rows(node, "spans", vec![row(1, 10)], Some(start), Some(end))], AutonomousTxOptions::default()).await.unwrap();
-        let open = session.state_mut().execute_tx(vec![put_rows(node, "spans", vec![row(2, 20)], None, None)], AutonomousTxOptions::default()).await.unwrap();
+        let bounded = session.state_mut().execute_tx(vec![put_rows(node, "spans", vec![row(1, 10)], Some(start), Some(end)).into()], AutonomousTxOptions::default()).await.unwrap();
+        let open = session.state_mut().execute_tx(vec![put_rows(node, "spans", vec![row(2, 20)], None, None).into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(bounded.committed() && open.committed());
-        let updated = session.state_mut().execute_tx(vec![sql(node, "UPDATE spans SET v = v + 1", vec![])], AutonomousTxOptions::default()).await.unwrap();
+        let updated = session.state_mut().execute_tx(vec![sql(node, "UPDATE spans SET v = v + 1", vec![]).into()], AutonomousTxOptions::default()).await.unwrap();
         assert!(updated.committed(), "{:?}", updated.error());
         let now = updated.tx_key().system_time;
         let history = rows(session.query_sql("SELECT _id, v, _valid_from, _valid_to FROM spans FOR ALL VALID_TIME ORDER BY _id, _valid_from", vec![]).await.unwrap()).await;
@@ -1554,7 +1554,7 @@ impl OrderedIndexReads {
 
 async fn index_sql(session: &mut NativeSession<NativeSessionService<Node>>, statement: &str) -> rtdb_types::Timestamp {
     let result = session.state_mut().execute_tx(
-        vec![TxOp::Sql { sql: statement.into(), args: None }], AutonomousTxOptions::default(),
+        vec![TxOp::Sql { sql: statement.into(), args: None }.into()], AutonomousTxOptions::default(),
     ).await.unwrap();
     assert!(result.committed(), "{statement}: {result:?}");
     result.tx_key().system_time
@@ -1794,7 +1794,7 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
                 vec![row(1, -1), row(2, 0), row(3, 0), row(4, 2)],
                 None,
                 None,
-            )],
+            ).into()],
             AutonomousTxOptions::default(),
         )
         .await
@@ -1806,7 +1806,7 @@ async fn ordered_index_pages_zoned_instants_at_head_and_at_a_retained_system_tim
     let revised = session
         .state_mut()
         .execute_tx(
-            vec![put_rows(node, "orders", vec![row(1, 3)], None, None)],
+            vec![put_rows(node, "orders", vec![row(1, 3)], None, None).into()],
             AutonomousTxOptions::default(),
         )
         .await
@@ -1872,7 +1872,7 @@ async fn ordered_float_keys_sort_signed_zeros_and_keep_nan_out_of_comparisons() 
         ("_id".into(), Value::I64(id)), ("amount".into(), Value::F64(amount)),
     ])).collect();
     let commit = session.state_mut().execute_tx(
-        vec![put_rows(node, "orders", input, None, None)],
+        vec![put_rows(node, "orders", input, None, None).into()],
         AutonomousTxOptions::default(),
     ).await.unwrap();
     assert!(commit.committed());
@@ -1943,7 +1943,7 @@ async fn ordered_index_gathers_projected_table_columns_at_the_original_basis() {
         ("payload".into(), Value::Utf8(if id % 3 == 0 { "skip" } else { "keep" }.into())),
     ])).collect();
     let commit = session.state_mut().execute_tx(
-        vec![put_rows(node, "orders", input, None, None)],
+        vec![put_rows(node, "orders", input, None, None).into()],
         AutonomousTxOptions::default(),
     ).await.unwrap();
     assert!(commit.committed());
@@ -2051,7 +2051,7 @@ async fn ordered_index_retires_erased_keys_and_a_dropped_and_recreated_index_ser
         ["INSERT INTO orders RECORDS {_id: 1, customer: 'erased-in-revision'}",
          "ERASE FROM orders WHERE _id = 1",
          "INSERT INTO orders RECORDS {_id: 1, customer: 'z-reinserted'}"]
-            .into_iter().map(|sql| TxOp::Sql { sql: sql.into(), args: None }).collect(),
+            .into_iter().map(|sql| TxOp::Sql { sql: sql.into(), args: None }.into()).collect(),
         AutonomousTxOptions::default(),
     ).await.unwrap();
     assert!(erasure.committed());

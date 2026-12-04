@@ -9,3 +9,5 @@ pub use resolver::{IDEMPOTENCY_GUARD_RESULT, HISTORICAL_KEYED_TRANSACTION_SQL, R
 pub use submission::{prepare_scheduled_submission, prepare_submission, prepare_submission_with_sql_options, submission_fingerprint};
 
 pub use scheduled_operation::{ScheduledOperation, ScheduledWrite};
+mod submission_input;
+pub use submission_input::{DocumentInput, SqlParameters, WriteOperation};

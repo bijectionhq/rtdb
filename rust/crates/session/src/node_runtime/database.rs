@@ -133,7 +133,7 @@ impl crate::PlacedWriteHost for Database {
 
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
-    fn fingerprint(&self, operations: &[rtdb_tx::TxOp], options: &rtdb_types::transaction_api::submission::SubmitOptions) -> Result<[u8; 32]> {
+    fn fingerprint(&self, operations: &[rtdb_resolve::WriteOperation], options: &rtdb_types::transaction_api::submission::SubmitOptions) -> Result<[u8; 32]> {
         rtdb_resolve::submission_fingerprint(operations, options, self.name(), &self.memory)
     }
 

@@ -666,7 +666,7 @@ pub unsafe extern "C" fn rtdb_v1_session_query_ra_arrow(session: u64, operation:
         let session_handle = Arc::clone(&session);
         let query_token = token.clone();
         let (cursor, _bound) = session.region.run(move || async move {
-            let cursor = session_handle.state.lock().await.query_ra_arrow(&source, &bound.names, &bound.arguments, &query_token).await?;
+            let cursor = session_handle.state.lock().await.query_ra_arrow(&source, &bound.names, &bound.arguments.clone().into(), &query_token).await?;
             Ok((cursor, bound))
         })?;
         *out = handles::insert(Handle::Cursor(statement::CursorHandle::new(Arc::clone(&session.region), cursor, token)?))?;

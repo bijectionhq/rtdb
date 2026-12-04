@@ -134,7 +134,7 @@ async fn search_index_definitions_are_documents_as_of_their_transaction() {
     let placed = placed(options(), services()).await;
     let node = &placed.node;
     let mut session = node.session("xtdb", Arc::new(Authority)).unwrap();
-    let created = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_text ON docs (title, body)")], AutonomousTxOptions::default()).await.unwrap();
+    let created = session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_text ON docs (title, body)").into()], AutonomousTxOptions::default()).await.unwrap();
     assert!(created.committed());
     let definitions = "SELECT _id, schema_name, table_name, columns, analyzer FROM xt.search_indexes";
     assert_eq!(rows(session.query_sql(definitions, vec![]).await.unwrap()).await, [vec![
@@ -143,24 +143,24 @@ async fn search_index_definitions_are_documents_as_of_their_transaction() {
     ]]);
     let version = rows(session.query_sql("SELECT version FROM xt.search_indexes", vec![]).await.unwrap()).await;
     assert_eq!(version, [vec![Value::I64(created.tx_key().tx_id.0)]], "the version is the defining transaction");
-    assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX IF NOT EXISTS docs_text ON docs (body) WITH (history = false)")], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX IF NOT EXISTS docs_text ON docs (body) WITH (history = false)").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     assert_eq!(rows(session.query_sql("SELECT version FROM xt.search_indexes", vec![]).await.unwrap()).await, version);
-    assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_text")], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_text").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     assert!(rows(session.query_sql(definitions, vec![]).await.unwrap()).await.is_empty());
     let created_at = Value::Timestamp { value: created.tx_key().system_time.0, unit: rtdb_types::TimeUnit::Microsecond, timezone: Some("UTC".into()) };
     let before_drop = "SELECT _id FROM xt.search_indexes FOR SYSTEM_TIME AS OF ?";
     assert_eq!(rows(session.query_sql(before_drop, vec![created_at]).await.unwrap()).await, [vec![Value::Utf8("docs_text".into())]]);
-    assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_now ON docs (body) WITH (history = false)")], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_now ON docs (body) WITH (history = false)").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     let histories = rows(session.query_sql("SELECT _id, history FROM xt.search_indexes", vec![]).await.unwrap()).await;
     assert_eq!(histories, [vec![Value::Utf8("docs_now".into()), Value::Bool(false)]]);
-    assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_stemmed ON docs (body) WITH (analyzer = 'english_stop', history = false)")], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![sql("CREATE SEARCH INDEX docs_stemmed ON docs (body) WITH (analyzer = 'english_stop', history = false)").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     let analyzers = rows(session.query_sql("SELECT _id, analyzer, history FROM xt.search_indexes WHERE _id = 'docs_stemmed'", vec![]).await.unwrap()).await;
     assert_eq!(analyzers, [vec![Value::Utf8("docs_stemmed".into()), Value::Utf8("english_stop".into()), Value::Bool(false)]]);
     for invalid in ["CREATE SEARCH INDEX docs_text ON docs ()",
         "CREATE SEARCH INDEX docs_text ON docs (body) WITH (analyzer = 'klingon')", "CREATE SEARCH INDEX docs_text ON docs (body) WITH (analyzer = english)",
         "CREATE SEARCH INDEX docs_text ON docs (body) WITH (analyzer = 'english', analyzer = 'french')", "CREATE SEARCH INDEX docs_text ON docs (_id)", "CREATE SEARCH INDEX docs_text ON docs (body, body)", "DROP SEARCH INDEX",
         "CREATE SEARCH INDEX docs_text ON docs (body) WITH (depth = false)", "CREATE SEARCH INDEX docs_text ON docs (body) WITH (history = maybe)", "CREATE SEARCH INDEX docs_text ON docs (body) WITH (history = false) extra"] {
-        assert!(session.state_mut().execute_tx(vec![sql(invalid)], AutonomousTxOptions::default()).await.map(|result| !result.committed()).unwrap_or(true), "{invalid}");
+        assert!(session.state_mut().execute_tx(vec![sql(invalid).into()], AutonomousTxOptions::default()).await.map(|result| !result.committed()).unwrap_or(true), "{invalid}");
     }
     drop(session);
     placed.stop().await;
@@ -315,7 +315,7 @@ async fn search_scores_agree_across_plans_and_ignore_unselected_documents() {
     assert_eq!(rows(session.query_sql(&indexed, vec![]).await.unwrap()).await, expected);
     assert_eq!(rows(session.query_sql(&residual, vec![]).await.unwrap()).await, expected);
     assert!(session.state_mut().execute_tx(
-        vec![sql("DROP SEARCH INDEX docs_body")], AutonomousTxOptions::default(),
+        vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default(),
     ).await.unwrap().committed());
     assert_eq!(rows(session.query_sql(&indexed, vec![]).await.unwrap()).await, expected);
     drop(session);
@@ -399,7 +399,7 @@ async fn a_dropped_index_leaves_no_search_file_and_no_record_behind() {
     store.put(&stray, b"uploaded by a builder that failed before publishing".to_vec().into()).await.unwrap();
     placed.compact_all("xtdb").await;
     assert!(artefacts().await.contains(&stray), "the lane looks again only when the table's definitions change");
-    assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_body")], AutonomousTxOptions::default()).await.unwrap().committed());
+    assert!(session.state_mut().execute_tx(vec![sql("DROP SEARCH INDEX docs_body").into()], AutonomousTxOptions::default()).await.unwrap().committed());
     placed.compact_all("xtdb").await;
     assert_eq!(artefacts().await, Vec::new(), "the recorded files and the one left unpublished are deleted");
     let docs = TableRef::new("public", "docs");

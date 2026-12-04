@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::{NativeSession, NativeSessionBackend};
-use rtdb_tx::TxOp;
+use rtdb_resolve::WriteOperation;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, TransactionKey};
 use rtdb_types::{EntityId, RangeRelation};
 use rtdb_format::PlacedAttemptScope;
@@ -45,11 +45,8 @@ pub struct DurableRange {
 impl DurableRange {
     pub fn requires_live_root(&self) -> bool { self.scoped }
 
-    pub fn operation(self) -> TxOp {
-        TxOp::CheckDurableRange {
-            relation: self.relation, basis: self.basis, scope: self.scope, frontier: self.frontier, until: self.until,
-            region: self.region,
-        }
+    pub fn operation(self) -> WriteOperation {
+        WriteOperation::durable_range(self.relation, self.basis, self.scope, self.frontier, self.until, self.region)
     }
 }
 

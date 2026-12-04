@@ -73,6 +73,7 @@ mod connection_host;
 pub use connection_host::NativeSessionHost;
 
 mod inputs;
+pub use rtdb_resolve::WriteOperation;
 pub use inputs::{BoundSqlArguments, IngestDocuments, PutDocuments, UploadedSqlArguments};
 
 mod native;

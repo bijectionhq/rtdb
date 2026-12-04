@@ -83,7 +83,7 @@ async fn observe_node(running: &Running, clock: &FixtureClock, fixture: &Fixture
     let mut session = running.session()?;
     let put = TxOp::PutDocs { table: table.clone(), documents: Documents::new(documents, running.node.memory())?,
         valid_from: None, valid_to: None };
-    let put = session.state_mut().execute_tx(vec![put], AutonomousTxOptions::default()).await?;
+    let put = session.state_mut().execute_tx(vec![put.into()], AutonomousTxOptions::default()).await?;
     if !put.committed() || put.tx_key().system_time != put_time {
         return Err("erase fixture put did not commit at its fixture clock reading".into());
     }
@@ -95,7 +95,7 @@ async fn observe_node(running: &Running, clock: &FixtureClock, fixture: &Fixture
 
     clock.0.store(erase_time.0, Ordering::SeqCst);
     let erase = TxOp::EraseDocs { table: table.clone(), ids: EntityIds::new(vec![erased], running.node.memory())? };
-    let erase = session.state_mut().execute_tx(vec![erase], AutonomousTxOptions::default()).await?;
+    let erase = session.state_mut().execute_tx(vec![erase.into()], AutonomousTxOptions::default()).await?;
     if !erase.committed() || erase.tx_key().system_time != erase_time {
         return Err("erase fixture erase did not commit at its fixture clock reading".into());
     }

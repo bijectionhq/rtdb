@@ -45,7 +45,6 @@ rtdb-format.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true
-rtdb-tx.workspace = true
 rtdb-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -55,6 +54,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-tx.workspace = true
 rtdb-fold.workspace = true
 rtdb-keys.workspace = true
 rtdb-writer.workspace = true

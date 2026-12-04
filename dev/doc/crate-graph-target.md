@@ -157,6 +157,7 @@ The edge obtains ingress candidates, local name resolution and peer membership d
 
 **Owns.** Connections, authentication and session state, transaction state and reads through acquired database handles.
 The session uses the cell for database lookup, attachment and lifecycle.
+The session gives `rtdb-resolve` buffered SQL and document writes for resolution against a captured view.
 The session owns the prepared-statement cache, keyed by statement text, and the memory the cache retains.
 Prepared statements keep a weak reference to the cache for rebinding and hand the executor a plan and captured context.
 Catalog lookup recording and replay remain plan contracts in `rtdb-plan`.
@@ -249,6 +250,4 @@ These additional dev-dependencies exercise concrete implementations from a highe
 
 The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges.json` and `graph.txt`).
 
-| Kind | From | To | Fixing lane | Reason |
-| --- | --- | --- | --- | --- |
-| normal | `rtdb-session` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and observation behind the cell-issued handle. |
+The dependency allowlist is empty.

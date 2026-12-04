@@ -1293,7 +1293,7 @@ fn show_latest_submitted_after_async_submit_does_not_await_a_future_token() {
         let catalog = native.catalog();
         session.region.run(move || async move {
             let mut session = session_handle.state.lock().await;
-            session.state_mut().submit_tx(vec![rtdb_tx::TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }], Default::default()).await?;
+            session.state_mut().submit_tx(vec![rtdb_tx::TxOp::Sql { sql: "INSERT INTO docs (_id) VALUES (1)".into(), args: None }.into()], Default::default()).await?;
             let future = rtdb_format::basis::encode_tx_basis(&rtdb_types::TxBasis { databases: std::collections::BTreeMap::from([(catalog, vec![rtdb_types::TxId(i64::MAX)])]) });
             session.state_mut().set_await_token(Some(future))
         }).unwrap();

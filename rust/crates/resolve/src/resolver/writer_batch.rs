@@ -58,7 +58,7 @@ impl WriterBatch {
     }
 
     pub async fn apply(&mut self, operation: ScheduledOperation<PreparedDml>) -> Result<()> {
-        let operation = operation.into_operation();
+        let operation: TxOp = operation.into_operation().into();
         if !matches!(operation, TxOp::Sql { .. } | TxOp::SqlBytes { .. } | TxOp::InsertDocs { .. } | TxOp::PutDocs { .. }
             | TxOp::PutArrowDocs { .. } | TxOp::WriteArrowDocs { .. } | TxOp::PatchDocs { .. } | TxOp::DeleteDocs { .. }
             | TxOp::EraseDocs { .. })

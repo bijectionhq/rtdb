@@ -59,7 +59,7 @@ impl Fixture {
     }
     async fn commit(&mut self, sql: &str, rows: Vec<Vec<Value>>) -> Result<()> {
         let args = if rows.is_empty() { None } else { Some(SqlArguments::from_rows(rows, self.placed.node.memory())?) };
-        let result = self.session.state_mut().execute_tx(vec![TxOp::Sql { sql: sql.into(), args }], AutonomousTxOptions::default()).await?;
+        let result = self.session.state_mut().execute_tx(vec![TxOp::Sql { sql: sql.into(), args }.into()], AutonomousTxOptions::default()).await?;
         assert!(result.committed(), "{sql}: {result:?}");
         Ok(())
     }

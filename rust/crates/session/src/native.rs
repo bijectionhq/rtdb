@@ -120,7 +120,7 @@ impl<B: NativeSessionBackend> NativeSession<B> {
         query.execute_pages(context, arguments.into_values().collect()).await
     }
 
-    pub async fn query_ra_arrow(&mut self, source: &str, names: &[String], arguments: &rtdb_tx::SqlArguments, cancellation: &CancellationToken) -> Result<QueryCursor> {
+    pub async fn query_ra_arrow(&mut self, source: &str, names: &[String], arguments: &rtdb_resolve::SqlParameters, cancellation: &CancellationToken) -> Result<QueryCursor> {
         let batch = arguments.single_arrow_page().filter(|batch| batch.batch().num_rows() == 1)
             .ok_or_else(|| Anomaly::incorrect("rtdb.query/parameter-row", "Logical relation arguments require one Arrow row"))?;
         let database = self.state.database().to_owned();
