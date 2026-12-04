@@ -417,3 +417,175 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
     assert_eq!(*route.creates.lock().unwrap(), [("xtdb".to_owned(), "ledger".to_owned())]);
     running.stop().await;
 }
+
+#[cfg(feature = "dst")]
+mod erase {
+    use std::sync::Arc;
+
+    use futures::{TryStreamExt, stream};
+    use prost::Message;
+    use rtdb_adapter::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
+    use rtdb_flight_sql::{FlightConfig, NodeErase};
+    use rtdb_node::{ApplicationPlacement, Membership, MultiServing, NodeOptions, TestCell, serving::{QuerySource, cut::Reads}};
+    use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
+    use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::At};
+    use tokio_util::sync::CancellationToken;
+    use uuid::Uuid;
+
+    use super::super::{Client, Running};
+    use super::adapter_request;
+
+    const DATABASE: Uuid = Uuid::from_u128(0x5254_4442_4552_4153);
+
+    fn table(name: &str) -> TableRef {
+        TableRef::new("public", name)
+    }
+
+    fn request(key: u8, ops: Vec<Op>) -> Transact {
+        Transact {
+            custody_request_digest: None,
+            request_memory: None,
+            key: vec![key; 16],
+            require: vec![],
+            window: Window::default(),
+            guards: vec![],
+            ops,
+            otherwise: vec![],
+            requires: vec![],
+        }
+    }
+
+    fn put(name: &str, ids: &[EntityId]) -> Op {
+        let rows = ids.iter().map(|id| Row {
+            id: id.clone(),
+            valid: None,
+            custody_group: None,
+            protected_columns: Vec::new(),
+            custody_payload: None,
+            cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("held".into())))]),
+        }).collect();
+        Op::Put { table: table(name), rows, if_absent: false }
+    }
+
+    fn erasable(name: &str) -> Op {
+        Op::Declare { table: table(name), change: Declaration::Erasable }
+    }
+
+    fn erase(retry: u8, name: &str, selector: erase_request::Selector) -> proto::EraseRequest {
+        proto::EraseRequest {
+            table: Some(proto::Table { schema: "public".into(), name: name.into() }),
+            retry_key: vec![retry; 16].into(),
+            permit_digest: vec![7; 32].into(),
+            selector: Some(selector),
+            scope: proto::EraseReach::IssuerAndDescendants.into(),
+            database_id: DATABASE.as_bytes().to_vec().into(),
+        }
+    }
+
+    async fn send(client: &mut Client, request: proto::EraseRequest) -> erase_reply::Outcome {
+        let frames = adapter_request("rtdb.adapter.v1.erase", [request]);
+        let response: Vec<_> = client.client.do_exchange(client.request(stream::iter(frames))).await.unwrap()
+            .into_inner().try_collect().await.unwrap();
+        let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
+        proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap()
+    }
+
+    /// The ids of `ids` that read in `name` at `at` through the node's served driver, and how many rows `name` holds.
+    async fn visible(running: &Running, name: &str, at: At, ids: &[EntityId]) -> (Vec<EntityId>, u64) {
+        let database = running.node.catalog().database("tenant").unwrap();
+        let driver = database.serving_driver().unwrap();
+        let files = driver.files().unwrap();
+        let source = QuerySource::new(at, Reads::Tables(vec![table(name)]));
+        let view = driver.query(source, false, Timestamp(10), &CancellationToken::new()).await.unwrap();
+        let (rows, total) = rtdb_node::serving::visible_rows(&view, &files, &table(name), ids).await.unwrap();
+        (rows.into_iter().map(|(id, _)| id).collect(), total)
+    }
+
+    #[tokio::test]
+    async fn an_adapter_erase_over_flight_leaves_typed_and_string_ids_absent_at_every_cut_and_the_audit_finds_none() {
+        let running = Running::start_with_options(
+            Some("secret"),
+            FlightConfig { adapter_erase: Some(Arc::new(NodeErase)), ..Default::default() },
+            &[],
+            None,
+            NodeOptions { membership: Membership::Placed, ..NodeOptions::default() },
+        ).await;
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let serving = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)));
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi(
+            "tenant".into(),
+            Arc::clone(&serving),
+            ApplicationPlacement { installation: DATABASE, directory_epoch: 1 },
+            permit,
+        ).await.unwrap();
+
+        let integers = [1, 2, 3].map(EntityId::Integer);
+        let strings = ["sa", "sb", "sc"].map(|id| EntityId::String(id.into()));
+        let (integer_kept, string_kept) = (EntityId::Integer(4), EntityId::String("z".into()));
+        let written = serving.database().lock().await.transact(&request(1, vec![
+            put("ints", &[&integers[..], &[integer_kept.clone()]].concat()),
+            put("strs", &[&strings[..], &[string_kept.clone()]].concat()),
+            erasable("ints"),
+            erasable("strs"),
+        ])).await.unwrap();
+
+        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let ids = integers.iter().map(|id| {
+            let EntityId::Integer(id) = id else { unreachable!() };
+            proto::EraseId { id: Some(erase_id::Id::Integer(*id)) }
+        }).collect();
+        let erase_ints = erase(9, "ints", erase_request::Selector::Keys(proto::EraseKeys { keys: vec![], ids }));
+        let erase_ints_cut = match send(&mut client, erase_ints).await {
+            erase_reply::Outcome::Recorded(recorded) => {
+                assert_eq!((recorded.resolved, recorded.unmatched.len()), (3, 0), "{recorded:?}");
+                recorded.cut.unwrap()
+            }
+            refused => panic!("an erase of integer ids by typed key is recorded: {refused:?}"),
+        };
+
+        let range = |start: &[u8], end: &[u8]| proto::ByteRange { start: start.to_vec().into(), end: Some(end.to_vec().into()) };
+        let predicate = |ranges| erase_request::Selector::Predicate(proto::ErasePredicate { ranges });
+        match send(&mut client, erase(10, "ints", predicate(vec![range(b"", &[0xff])]))).await {
+            erase_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unsupported(unsupported)), .. }) =>
+                assert_eq!(unsupported.feature, rtdb_query::UNORDERED_ID),
+            other => panic!("a predicate over integer ids refuses as unordered: {other:?}"),
+        }
+
+        let erase_strs_cut = match send(&mut client, erase(11, "strs", predicate(vec![range(b"s", b"t")]))).await {
+            erase_reply::Outcome::Recorded(recorded) => {
+                assert_eq!((recorded.resolved, recorded.unmatched.len()), (3, 0), "{recorded:?}");
+                recorded.cut.unwrap()
+            }
+            refused => panic!("a predicate over string ids is recorded: {refused:?}"),
+        };
+        assert!(erase_strs_cut.position > erase_ints_cut.position);
+
+        let check = async |when: &str| {
+            let basis = |position| rtdb_types::rtdb_v1::Basis::new(*DATABASE.as_bytes(), position);
+            for at in [
+                At::Exactly(written.basis),
+                At::Exactly(basis(erase_ints_cut.position)),
+                At::Exactly(basis(erase_strs_cut.position)),
+                At::Latest,
+            ] {
+                for (name, erased, kept) in [("ints", &integers, &integer_kept), ("strs", &strings, &string_kept)] {
+                    let probe = [&erased[..], &[kept.clone()]].concat();
+                    assert_eq!(visible(&running, name, at, &probe).await, (vec![kept.clone()], 1), "{when}: {name} at {at:?}");
+                }
+            }
+        };
+        check("before the erase job").await;
+
+        serving.database().lock().await.retained_root(None).await.unwrap();
+        let outcomes = cell.storage().run_erasures(DATABASE).await.unwrap();
+        assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+        for outcome in outcomes.values() {
+            assert!(outcome.audit == Some(Default::default()), "{outcome:?}");
+        }
+        check("after the erase job").await;
+
+        running.stop().await;
+    }
+}
