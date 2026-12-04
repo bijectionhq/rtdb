@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
-use rtdb_cell::read_capture::DatabaseRead;
+use rtdb_cell::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::scoped_hold::ScopedHold;
 use rtdb_cell::visibility::{check_hold, event_visible, label_columns, open_hold, require_custody};
@@ -50,7 +50,7 @@ impl ServingScope {
     }
 
     pub async fn open_hold(
-        &self, head: &HeadState, storage: &DatabaseFiles, id: [u8; 16], now: impl FnOnce() -> Timestamp,
+        &self, head: &CapturedHead, storage: &DatabaseFiles, id: [u8; 16], now: impl FnOnce() -> Timestamp,
     ) -> Result<ScopedHold> {
         open_hold(head, storage, &self.labels, self.receipt_namespace, id, now).await
     }

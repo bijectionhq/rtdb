@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_cell::read_tokens::ReadTokens;
-use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
@@ -160,7 +160,7 @@ pub trait StoreSurface: Send + Sync {
 /// The ordered custody catalog: its current head, original receipts, and trusted releases.
 #[async_trait]
 pub trait Custody: Send + Sync {
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState>;
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead>;
 
     fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<rtdb_types::MemoryBudget>)>;
 

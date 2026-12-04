@@ -8,7 +8,7 @@ use rtdb_tx::transact::{
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use crate::{custody_retirement::release_unavailable, read_files::DatabaseFiles};
+use crate::{custody_retirement::release_unavailable, read_capture::CapturedHead, read_files::DatabaseFiles};
 
 /// Reads original custody settlements from the admitted head and its file capability.
 pub struct SettlementRead<'a> {
@@ -20,9 +20,9 @@ pub struct SettlementRead<'a> {
 
 impl<'a> SettlementRead<'a> {
     pub fn new(
-        head: &'a HeadState, files: &'a DatabaseFiles, memory: &'a Arc<MemoryBudget>, cancellation: &'a CancellationToken,
+        head: &'a CapturedHead, files: &'a DatabaseFiles, memory: &'a Arc<MemoryBudget>, cancellation: &'a CancellationToken,
     ) -> Self {
-        Self { head, files, memory, cancellation }
+        Self { head: head.fold(), files, memory, cancellation }
     }
 
     pub async fn writer_matches(&self, writer: &CustodyWriterFence, now: Timestamp) -> Result<bool> {

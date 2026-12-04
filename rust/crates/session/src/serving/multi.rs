@@ -1005,8 +1005,8 @@ impl StoreSurface for MultiServing {
 
 #[async_trait]
 impl Custody for MultiServing {
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<HeadState> {
-        self.custody_head(cancellation).await
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<rtdb_cell::read_capture::CapturedHead> {
+        self.custody_head(cancellation).await.map(Into::into)
     }
 
     fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<MemoryBudget>)> {
@@ -1035,7 +1035,7 @@ impl Custody for MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 self.tokens.custody_keys().check_release(&head, groups).await?;
-                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
+                crate::serving::custody_release::check_release_cut(self, &head.into(), writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }

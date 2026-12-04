@@ -1,9 +1,8 @@
 use crate::CustodyContributors;
 use async_trait::async_trait;
-use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_cell::custody_reads::settlement::SettlementRead;
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
-use rtdb_fold::meta::{FoldMeta};
 use rtdb_tx::transact::{CustodyWriterFence, Outcome, Receipt, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
@@ -59,8 +58,8 @@ impl ResponseRelease<'_> {
         registration: CustodyReleaseRegistration,
     ) -> Result<CustodyReleaseRegistration> {
         let head = self.current(registration.authority).await?;
-        head.meta.check_custody_release_input(registration)?;
-        require_live_group(&head.meta, registration)?;
+        head.check_custody_release_input(registration)?;
+        head.require_live_custody_group(registration.group)?;
         registration.require_live_time(self.clock.now())?;
         Ok(registration)
     }
@@ -90,7 +89,6 @@ impl ResponseRelease<'_> {
         let prior = self
             .current(registration.authority)
             .await?
-            .meta
             .custody_release_phase(registration)?;
         if prior == Some(CustodyReleasePhase::Cancelled) {
             return Ok(CustodyReleasePhase::Cancelled);
@@ -108,7 +106,6 @@ impl ResponseRelease<'_> {
         if let Some(terminal) = self
             .current(registration.authority)
             .await?
-            .meta
             .custody_release_phase(registration)?
             .filter(|phase| phase.terminal())
         {
@@ -124,7 +121,6 @@ impl ResponseRelease<'_> {
             Err(error) if error.code == "rtdb/custody-release" => self
                 .current(registration.authority)
                 .await?
-                .meta
                 .custody_release_phase(registration)?
                 .filter(|phase| phase.terminal())
                 .ok_or(error),
@@ -140,18 +136,7 @@ impl ResponseRelease<'_> {
         inventory_sha256: [u8; 32],
     ) -> Result<bool> {
         let head = self.current(authority).await?;
-        let inventory = head
-            .meta
-            .custody_inventory(group)
-            .ok_or_else(release_unavailable)?;
-        if inventory.revoked_at != Some(revoked_at) || inventory.sha256 != inventory_sha256 {
-            return Err(Anomaly::new(
-                AnomalyCategory::Conflict,
-                "rtdb/custody-inventory-changed",
-                "Drain requires the exact ordered revocation inventory",
-            ));
-        }
-        Ok(head.meta.custody().releases_drained(group))
+        head.custody_releases_drained(group, revoked_at, inventory_sha256)
     }
 
     pub async fn check_all(
@@ -217,8 +202,8 @@ impl ResponseRelease<'_> {
         }
         let (head, writer) = self.current_with_writer(first.authority).await?;
         for &registration in registrations {
-            require_live_group(&head.meta, registration)?;
-            match head.meta.custody_release_phase(registration)? {
+            head.require_live_custody_group(registration.group)?;
+            match head.custody_release_phase(registration)? {
                 Some(CustodyReleasePhase::Promoted) => (),
                 Some(CustodyReleasePhase::Private) if !promoted => (),
                 _ => return Err(release_unavailable()),
@@ -232,7 +217,7 @@ impl ResponseRelease<'_> {
         Ok(writer)
     }
 
-    async fn current(&self, authority: CustodyCarrierAuthority) -> Result<HeadState> {
+    async fn current(&self, authority: CustodyCarrierAuthority) -> Result<CapturedHead> {
         self.current_with_writer(authority)
             .await
             .map(|(head, _)| head)
@@ -241,7 +226,7 @@ impl ResponseRelease<'_> {
     async fn current_with_writer(
         &self,
         authority: CustodyCarrierAuthority,
-    ) -> Result<(HeadState, CustodyWriterFence)> {
+    ) -> Result<(CapturedHead, CustodyWriterFence)> {
         self.require_authority(authority)?;
         let writer = self.original.writer_fence(self.cancellation).await?;
         let custody = self.custody()?;
@@ -322,14 +307,14 @@ impl ResponseRelease<'_> {
 }
 
 fn custody_read<'a>(
-    custody: &'a dyn Custody, head: &'a HeadState, cancellation: &'a CancellationToken,
+    custody: &'a dyn Custody, head: &'a CapturedHead, cancellation: &'a CancellationToken,
 ) -> Result<SettlementRead<'a>> {
     let (storage, memory) = custody.custody_read_resources().ok_or_else(release_unavailable)?;
     Ok(SettlementRead::new(head, storage, memory, cancellation))
 }
 
 async fn writer_matches(
-    custody: &dyn Custody, head: &HeadState, writer: &CustodyWriterFence, now: Timestamp,
+    custody: &dyn Custody, head: &CapturedHead, writer: &CustodyWriterFence, now: Timestamp,
     cancellation: &CancellationToken,
 ) -> Result<bool> {
     custody_read(custody, head, cancellation)?.writer_matches(writer, now).await
@@ -337,7 +322,7 @@ async fn writer_matches(
 
 pub async fn check_release_cut(
     custody: &dyn Custody,
-    head: &HeadState,
+    head: &CapturedHead,
     writer: &CustodyWriterFence,
     groups: &BTreeSet<CustodyGroupId>,
     now: Timestamp,
@@ -347,23 +332,14 @@ pub async fn check_release_cut(
         return Err(release_unavailable());
     }
     for &group in groups {
-        if !head.meta.custody().group_live(group)? {
-            return Err(rtdb_types::custody_release::erased_under_view());
-        }
+        head.require_live_custody_group(group)?;
     }
     Ok(())
 }
 
-fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration) -> Result<()> {
-    if meta.custody().group_live(registration.group)? {
-        Ok(())
-    } else {
-        Err(rtdb_types::custody_release::erased_under_view())
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use rtdb_fold::{HeadState, meta::FoldMeta};
     use rtdb_cell::custody_retirement::{
         OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
         RegisteredCustodyResponse, original_writer_commitment,
@@ -474,8 +450,8 @@ mod tests {
             Some((&self.storage, &self.memory))
         }
 
-        async fn current_custody(&self, _: &CancellationToken) -> Result<HeadState> {
-            Ok(self.state.lock().await.head().clone())
+        async fn current_custody(&self, _: &CancellationToken) -> Result<CapturedHead> {
+            Ok(self.state.lock().await.head().clone().into())
         }
 
         async fn submit_custody_release(
@@ -645,7 +621,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(placed.outcome, Outcome::Then);
-        let head = driver.current_custody(&cancellation).await.unwrap();
+        let head = driver.state.lock().await.head().clone();
         let occurrence = head
             .meta
             .custody().placements(head.cut().basis)
@@ -758,9 +734,7 @@ mod tests {
         assert!(release.dispose(registration).await.is_err());
         assert!(
             !driver
-                .current_custody(&cancellation)
-                .await
-                .unwrap()
+                .state.lock().await.head()
                 .meta
                 .custody().releases_drained(GROUP)
         );
@@ -790,9 +764,7 @@ mod tests {
         );
         assert!(
             driver
-                .current_custody(&cancellation)
-                .await
-                .unwrap()
+                .state.lock().await.head()
                 .meta
                 .custody().releases_drained(GROUP)
         );

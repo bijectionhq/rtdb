@@ -724,7 +724,7 @@ impl Service {
                             .collect::<Result<Vec<_>, _>>()?
                     } else {
                         let head = release.custody().map_err(error::anomaly)?.current_custody(&call.cancellation).await.map_err(error::anomaly)?;
-                        head.meta.custody().promoted_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
+                        head.promoted_registrations(authority, part, &read.contributors).map_err(error::anomaly)?
                     };
                     if registrations.iter().any(|registration| registration.expires_at > latest_cutoff) {
                         return Err(unavailable());
@@ -828,15 +828,15 @@ async fn encode_occurrence(
 ) -> Result<proto::CustodyReadContributor, Status> {
     let (table, id) = evidence.target_row().await.map_err(|_| unavailable())?;
     let ConfirmedCustodyOccurrence { group, original, occurrence, receipt, .. } = evidence;
-    let valid = occurrence.target.valid;
+    let valid = occurrence.valid();
     Ok(proto::CustodyReadContributor {
-        group: group.to_vec(), original: original.to_vec(), occurrence: occurrence.commitment(group).to_vec(),
+        group: group.to_vec(), original: original.to_vec(), occurrence: occurrence.commitment().to_vec(),
         receipt_key: receipt.key, written_basis: Some(receipt.basis.into()), system_time_micros: receipt.system_time.0,
         table: format!("{}.{}", table.schema, table.table), row_id: id.handle_bytes(),
         valid_from_micros: valid.lower().0, valid_to_micros: valid.upper().0,
-        carrier_sha256: occurrence.carrier_sha256.to_vec(), branch: Default::default(), ordinal: occurrence.ordinal,
-        placement_id: occurrence.placement_id.to_vec(), reservation_sha256: occurrence.reservation.map(|digest| digest.to_vec()),
-        link_sha256: occurrence.link_sha256.map(|digest| digest.to_vec()),
+        carrier_sha256: occurrence.carrier_sha256().to_vec(), branch: Default::default(), ordinal: occurrence.ordinal(),
+        placement_id: occurrence.placement_id().to_vec(), reservation_sha256: occurrence.reservation().map(|digest| digest.to_vec()),
+        link_sha256: occurrence.link_sha256().map(|digest| digest.to_vec()),
     })
 }
 

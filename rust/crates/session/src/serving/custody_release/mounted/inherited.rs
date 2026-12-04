@@ -103,7 +103,6 @@ impl<A: CustodyAttachment> MountedResponseRelease<'_, A> {
             if let Some(phase) = release
                 .current(authority)
                 .await?
-                .meta
                 .custody_release_phase(registration)?
                 .filter(|phase| phase.terminal())
             {
@@ -141,7 +140,6 @@ impl<A: CustodyAttachment> MountedResponseRelease<'_, A> {
                 && release
                     .current(authority)
                     .await?
-                    .meta
                     .custody_release_phase(registration)?
                     != Some(terminal)
             {

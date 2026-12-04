@@ -19,6 +19,18 @@ impl From<HeadState> for CapturedHead {
 }
 
 impl CapturedHead {
+    pub(crate) fn fold(&self) -> &HeadState {
+        &self.0
+    }
+
+    pub fn cut(&self) -> Cut {
+        self.0.cut()
+    }
+
+    pub async fn exact(&self, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
+        exact(&self.0, storage, basis).await
+    }
+
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.0.snapshot.tables()
     }

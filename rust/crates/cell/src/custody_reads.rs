@@ -1,3 +1,5 @@
+mod inventory;
+pub use inventory::HeldOccurrence;
 pub mod settlement;
 
 use std::{collections::BTreeSet, sync::Arc};

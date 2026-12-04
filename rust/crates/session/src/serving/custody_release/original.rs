@@ -81,7 +81,7 @@ impl<'a> AttachedCustodyCarrierLog<'a> {
             .await?;
         self.confirm_receipt(&observed.receipt, &receipt)?;
         let head = custody.current_custody(cancellation).await?;
-        head.meta.check_custody_carrier_receipt(
+        head.check_custody_carrier_receipt(
             registration,
             observed.receipt.basis,
             &observed.receipt.key,

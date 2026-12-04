@@ -1591,3 +1591,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): admit scoped holds and label visibility` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib only_a_declared_label_in_the_read_scope_is_visible`, `cargo test --locked -p rtdb-session --lib scoped` and `cargo test --locked -p rtdb-query --lib label_scope`.
 
 - `refactor(cell): admit ordered range reads` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib a_key_reads_its_newest_version_at_the_cut_and_is_absent_once_erased_or_deleted`, `cargo test --locked -p rtdb-session --lib an_exact_adapter_read_proves_a_cold_restore_marker` and `cargo test --locked -p rtdb-session --lib a_scan_opening_more_than_its_admission_refuses_overloaded`.
+
+- `refactor(cell): hold custody inventory behind the captured head` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib response_terminal_recovers_after_fence_lost_reply_and_registry_removal` and `cargo test --locked -p rtdb-flight-sql --lib scoped_occurrence_wire_keeps_the_projected_basis_and_exact_inventory_bytes`.

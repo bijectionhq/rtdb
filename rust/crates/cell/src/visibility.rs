@@ -2,12 +2,13 @@ use rtdb_fold::{HeadState, meta::{Visibility, scoped_publication_version}, persi
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, applied_cut::Cut, rtdb_v1::{Basis, LabelScope}, scoped_hold::ScopedHold};
 
-use crate::read_files::DatabaseFiles;
+use crate::{read_capture::CapturedHead, read_files::DatabaseFiles};
 
 pub async fn open_hold(
-    head: &HeadState, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
+    captured: &CapturedHead, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
     id: [u8; 16], now: impl FnOnce() -> Timestamp,
 ) -> Result<ScopedHold> {
+    let head = captured.fold();
     let held = head.meta.retention().scoped_hold(id, receipt_namespace).ok_or_else(|| {
         Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
     })?;

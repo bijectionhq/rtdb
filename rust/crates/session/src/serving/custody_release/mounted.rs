@@ -413,7 +413,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
         let attestation = self.while_mounted(async {
             let (head, writer) = release.current_with_writer(authority).await?;
             let observed_at = head.cut().basis.position();
-            let Some(store_writer) = head.meta.store().writers().writer_claim_at(observed_at) else { return Ok(None); };
+            let Some(store_writer) = head.store_writer_claim_at(observed_at) else { return Ok(None); };
             let Some(native) = custody_read(release.custody()?, &head, self.cancellation)?.native_readiness(&close, observed_at, partition).await? else { return Ok(None); };
             drop(head);
             let request = ClosureSurvivorRequest { authority, presenter_written: writer.written.to_bytes(),
@@ -421,7 +421,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
             if !request.matches_presenter(authority) { return Ok(None); }
             let Some(attestation) = installed.observations.closure_survivors(&request, self.cancellation).await? else { return Ok(None); };
             let (head, after) = release.current_with_writer(authority).await?;
-            let exact = head.meta.store().writers().writer_claim_at(head.cut().basis.position()) == Some(store_writer)
+            let exact = head.store_writer_claim_at(head.cut().basis.position()) == Some(store_writer)
                 && custody_read(release.custody()?, &head, self.cancellation)?.native_readiness(&request.close, observed_at, request.partition).await?.as_ref() == Some(&request.native);
             Ok(confirms_survivor_readiness(writer == after, exact, attestation.matches(&request)).then_some(attestation))
         }).await?;
@@ -634,8 +634,8 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
                     return Err(release_unavailable());
                 }
                 release.require_live_registration(registration).await?;
-                require_live_group(&head.meta, registration)?;
-                match head.meta.custody_release_phase(registration)? {
+                head.require_live_custody_group(registration.group)?;
+                match head.custody_release_phase(registration)? {
                     None | Some(CustodyReleasePhase::Private) => pending.push(registration),
                     Some(CustodyReleasePhase::Promoted) => (),
                     _ => return Err(release_unavailable()),
