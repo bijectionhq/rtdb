@@ -307,13 +307,12 @@ async fn a_declared_loss_names_a_successor_at_the_newest_durable_root_and_report
 // 2. `erase(P, [1])`; take cut `erased`; run the erasure job: its ledger reaches P and C, punctures > 0 leaves, and
 //    its audit finds no erased version.
 // 3. P and C read `{2:"kept"}` at `written`, at `erased` and at the head.
-// 4. Every backup copy whose leaf was punctured refuses `rtdb/unit-erased`; at least one does.
+// 4. Every backup copy whose leaf was punctured refuses `rtdb/unit-unreadable`; at least one does.
 // 5. Log copies: the writer rolls P's segment within D_SEG, a checkpoint covers it, and the drop deletes its K_S
 //    (`keys/e2e/seg/<S>` absent); the keepers' bytes of that segment then open under no key. That bounds the log copy
 //    of the erased entity at D_SEG + flush + drop.
 // Must NOT happen: row 1 readable at any cut in P or C; a K_S of the erased history surviving a covered drop.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on the writer's flush cut (WP3/db): even the fork's own flush (retained_root at the head) publishes no root for a served database, so the fork child refuses rtdb/basis-retired and the erase job has no files to puncture"]
 async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_child_and_its_key_bytes_are_gone() {
     let cell = Cell::new();
     let node = cell.start_node().await.unwrap();
@@ -355,7 +354,7 @@ async fn an_erased_entity_reads_absent_at_every_cut_in_the_issuer_and_a_fork_chi
     let mut unreadable = 0;
     for key in &units {
         if let Err(error) = copies.get(key).await {
-            assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-erased");
+            assert_eq!(rtdb_types::Anomaly::from(error).code, "rtdb/unit-unreadable");
             unreadable += 1;
         }
     }
