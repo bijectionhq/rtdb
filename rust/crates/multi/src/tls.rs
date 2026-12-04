@@ -34,7 +34,10 @@ pub fn from_pem_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustl
 
 pub fn pool_identity(certificate: &[u8], private_key: &[u8]) -> Result<rustls::ServerConfig> {
     let provider = rustls::crypto::aws_lc_rs::default_provider();
-    pem_server(certificate, private_key, Some(Arc::new(ClientKeyProof(provider.signature_verification_algorithms))))
+    let mut tls = pem_server(certificate, private_key, Some(Arc::new(ClientKeyProof(provider.signature_verification_algorithms))))?;
+    tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+    tls.send_tls13_tickets = 0;
+    Ok(tls)
 }
 
 #[derive(Debug)]

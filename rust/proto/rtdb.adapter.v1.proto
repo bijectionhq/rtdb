@@ -4,7 +4,7 @@ package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
 // by submit, read, changes, hold, handoff, erase, heads, serving_scope,
-// confirm_scopes, pool_watch, create, drop, fork, attach,
+// confirm_scopes, pool_watch, subscribe, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, edit_deadline, suspend,
 // read_suspension or resume. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
@@ -49,6 +49,8 @@ package rtdb.adapter.v1;
 // available reply. Requests without replies have unknown outcomes to clients.
 // All other commands send one request and half-close.
 // A streamed read can return multiple reply batches in that exchange.
+// Subscribe returns a stream of events for one database over a pool
+// connection. It opens no writer and stores no subscriber state durably.
 // Successful empty responses and all domain refusals use empty record batches
 // when they carry no rows. Invalid framing and transport errors use RPC status.
 
@@ -921,6 +923,7 @@ message DeadlineEdited {
 }
 
 message EditDeadlineReply {
+  bytes database_id = 100;
   oneof outcome {
     DeadlineEdited edited = 1;
     Refusal refusal = 2;
@@ -1402,6 +1405,50 @@ message ConfirmScopesRequest {
 // One result, with its database_id, per input id in input order.
 message ConfirmScopesReply {
   repeated ServingScopeReply scopes = 1;
+}
+
+message SubscribeRequest {
+  bytes database_id = 1;
+  // Exclusive starting cut. Its database id must match database_id.
+  Cut from = 2;
+  // Echo the last resume cursor after processing the corresponding event.
+  bytes resume_cursor = 3;
+}
+
+message SubscriptionEvent {
+  bytes database_id = 1;
+  // Present after the final event in a resumable feed page.
+  bytes resume_cursor = 2;
+  oneof event {
+    SubscriptionChanged changed = 3;
+    SubscriptionRescoped rescoped = 4;
+    SubscriptionEnded ended = 5;
+    SubscriptionRescan rescan = 6;
+  }
+}
+
+message SubscriptionChanged {
+  Cut through = 1;
+  SealEvidence sealed = 2;
+}
+
+message SubscriptionRescoped {
+  // A new writer epoch in the same pool, if known.
+  ServingScope scope = 1;
+  // The destination of a pool move, when its writer epoch is not yet known.
+  string pool = 2;
+  bytes successor_database_id = 3;
+}
+
+message SubscriptionEnded {
+  Cut through = 1;
+  // The replacement database if termination names one.
+  bytes successor_database_id = 2;
+}
+
+message SubscriptionRescan {
+  // The feed window or a history discontinuity prevents resume at this cut.
+  Refusal refusal = 1;
 }
 
 // rtdb.adapter.v1.suspend. Parks the database and records, before it

@@ -94,6 +94,12 @@ impl Source {
 
 impl PoolWatch {
     pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
+        self.poll_interval(node, principal, request, None).await
+    }
+
+    async fn poll_interval(
+        &self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest, database: Option<Db>,
+    ) -> Reply<proto::PoolWatchPage> {
         if request.pool != self.pool.as_str() {
             return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch on another pool".into() }));
         }
@@ -114,8 +120,12 @@ impl PoolWatch {
             }
             None => proto::PoolWatchPosition::default(),
         };
-        let mut sources = self.sources(node, &log, &ranges, &prior).await?;
         let mut states: BTreeMap<_, _> = request.databases.into_iter().map(|cursor| (cursor.database_id.clone(), cursor)).collect();
+        let selection = database.map(|db| {
+            let state = states.get(db.0.as_bytes().as_slice());
+            (db, state)
+        });
+        let mut sources = self.sources(node, &log, &ranges, &prior, selection).await?;
         let mut changes = BTreeMap::new();
         let mut traversed = 0;
         let mut offset = (prior.next_source as usize).checked_rem(sources.len()).unwrap_or_default();
@@ -125,7 +135,11 @@ impl PoolWatch {
                 let index = (offset + step) % sources.len();
                 let source = &mut sources[index];
                 let Some(entry) = source.entries.front() else { continue };
-                let result = self.apply(&log, grant, &ranges, entry, &mut states, &mut changes).await?;
+                let result = if database.is_some_and(|db| db.0 != rtdb_types::log_address::database(entry.address())) {
+                    true
+                } else {
+                    self.apply(&log, grant, &ranges, entry, &mut states, &mut changes).await?
+                };
                 if result {
                     source.advance(entry.sequence());
                     progressed = true;
@@ -149,17 +163,37 @@ impl PoolWatch {
         Ok(proto::PoolWatchPage { changes: changes.into_values().collect(), position: Some(position), pool_lifecycle: Vec::new() })
     }
 
-    async fn sources(&self, node: &NodeHeads, log: &PoolWatchLog, ranges: &[FeedInterval], prior: &proto::PoolWatchPosition) -> Reply<Vec<Source>> {
+    async fn sources(
+        &self, node: &NodeHeads, log: &PoolWatchLog, ranges: &[FeedInterval], prior: &proto::PoolWatchPosition,
+        selection: Option<(Db, Option<&proto::PoolWatchDatabaseCursor>)>,
+    ) -> Reply<Vec<Source>> {
         let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
         let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(|error| match error {
             HeadFeedError::Retired => expired(),
             HeadFeedError::Refused(error) => refusal(&log_error(error)),
         })?;
-        let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
-        let keepers: BTreeSet<_> = node.logs.watch_keepers(now).await.map_err(|error| refusal(&error))?.into_iter().map(|keeper| keeper.0).collect();
-        if prior.keeper_streams.iter().any(|cursor| u128_of(&cursor.keeper_id).is_none_or(|id| !keepers.contains(&id))) {
-            return Err(expired());
-        }
+        let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
+            let mut keepers = BTreeSet::new();
+            let address = rtdb_types::log_address::db_ref(log.scope(), db.0);
+            if let Some(cursor) = cursor && let Some(Head::Hot { genesis, .. }) = cursor_head(log, &address, cursor)? {
+                keepers.extend(genesis.members.iter().map(|member| member.keeper.0));
+            }
+            for change in heads.iter().flat_map(|page| &page.entries).filter(|change| change.db == address) {
+                if let Some(observed) = &change.head && let Head::Hot { genesis, .. } = &observed.head.value {
+                    if !log.verify_head(&address, observed) { return Err(incomplete()); }
+                    keepers.extend(genesis.members.iter().map(|member| member.keeper.0));
+                }
+            }
+            keepers
+        } else {
+            let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
+            let keepers: BTreeSet<_> = node.logs.watch_keepers(now).await.map_err(|error| refusal(&error))?
+                .into_iter().map(|keeper| keeper.0).collect();
+            if prior.keeper_streams.iter().any(|cursor| u128_of(&cursor.keeper_id).is_none_or(|id| !keepers.contains(&id))) {
+                return Err(expired());
+            }
+            keepers
+        };
         let mut sources: Vec<_> = heads.into_iter().map(|page| Source {
             position: Position::Head(proto::HeadFeedCursor { shard: page.shard, sequence: page.after, through: page.through }),
             entries: page.entries.into_iter().map(Entry::Head).collect(),
@@ -555,3 +589,5 @@ fn u128_of(bytes: &[u8]) -> Option<u128> {
 
 fn incomplete() -> Reason { Reason::IncompleteHistory(Empty {}) }
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
+
+mod subscription;

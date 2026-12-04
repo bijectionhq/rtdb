@@ -165,13 +165,31 @@ impl HeadsBackend for BoundHeads {
         watch.poll(&self.heads, &self.principal, request).await
     }
 
+    async fn subscribe(&self, request: proto::SubscribeRequest) -> Result<rtdb_adapter_server::protocol::Subscription> {
+        if self.writer_epoch.is_some() {
+            return Err(Anomaly::incorrect("rtdb.adapter/subscription-epoch", "Subscriptions bind a feed grant"));
+        }
+        let watch = self.heads.pool_watch.get().ok_or_else(|| Anomaly::new(
+            rtdb_types::AnomalyCategory::Unavailable, "rtdb.adapter/subscription-feed", "The pool change feed is unavailable",
+        ))?;
+        watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request).await
+    }
+
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
         let grant = self.principal.workload_grant();
-        let name = grant.map(|grant| grant.database());
-        let (db, pool) = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
-        if grant.is_some_and(|grant| !grant.admits_scope_confirmation(&database_id, pool.as_str())) {
-            return Err(Reason::Unauthorized(Empty {}));
-        }
+        let (db, pool) = if grant.is_some_and(|grant| grant.is_feed_grant()) {
+            let db = Db(uuid::Uuid::from_slice(&database_id).map_err(|_| Reason::Unauthorized(Empty {}))?);
+            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            watch.confirm_interval(&self.heads, &self.principal, db).await.map_err(|error| refusal(&error))?;
+            (db, watch.serving_pool().clone())
+        } else {
+            let name = grant.map(|grant| grant.database());
+            let (db, pool) = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
+            if grant.is_some_and(|grant| !grant.admits_scope_confirmation(&database_id, pool.as_str())) {
+                return Err(Reason::Unauthorized(Empty {}));
+            }
+            (db, pool)
+        };
         let log = self.heads.logs.of(&pool).map_err(|error| refusal(&error))?.database(db.0);
         let (head, epoch) = match log.head_with_epoch().await {
             Ok(head) => head,

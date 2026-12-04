@@ -46,7 +46,6 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::edge::{Control, Edge, PoolSide, WindowSide};
 use rtdb_cell::decide::{Outcome, check_window};
-use rtdb_cell::rank::{self, Candidate, K};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::admin::{Reply, Request};
 use rtdb_cell::wire::{Act, Acted};
@@ -65,7 +64,6 @@ pub const ACT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The control process: routes, and acts sent to the pools' nodes.
 pub struct ControlPlane {
-    clock: &'static dyn rtdb_types::HostClock,
     control: Control,
     edge: Edge,
     dialer: Dialer,
@@ -77,7 +75,6 @@ impl ControlPlane {
         Arc::new(Self {
             control: Control { registers: registers.clone(), cell: cell.clone() },
             edge: Edge::new(registers, cell, EDGE_TTL, None, clock),
-            clock,
             dialer,
         })
     }
@@ -268,22 +265,19 @@ impl ControlPlane {
         })
     }
 
-    /// Sends `act` to a node of `pool`: the ranked candidates for `db` (or for the act's name when it has none), then
-    /// the writer a `Redirect` names. `Elsewhere` is answered as is; the caller decides whether to follow the pool.
-    async fn act(&self, pool: &Pool, db: Option<Db>, act: &Act) -> Result<Acted> {
-        let key = db.map_or_else(|| act.name().to_owned(), |db| db.to_string());
-        let ranked = rank::rank(self.registers(), pool, &key, K, self.clock.unix_millis(), None).await?;
-        let mut targets: Vec<Candidate> = ranked.into_iter().take(CANDIDATES).collect();
+    /// Sends an act to a pool candidate and follows a writer redirect by its member alias.
+    async fn act(&self, pool: &Pool, _db: Option<Db>, act: &Act) -> Result<Acted> {
+        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str()).await?.into_iter().take(CANDIDATES).collect();
         targets.reverse();
         let request = peer::Request::Act(act.clone());
         let mut failure = None;
         let mut hops = 0;
         while let Some(target) = targets.pop() {
-            let answer = match self.dialer.request(&target.record.addr, &request).await {
+            let answer = match self.dialer.request(&target, &request).await {
                 Ok((answer, _, answered)) if answered.scope.pool() == pool.as_str() => answer,
                 Ok(_) => {
                     failure = Some(Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/peer-identity",
-                        format!("{} is not a node of {pool}", target.record.addr)));
+                        format!("{target} is not a node of {pool}")));
                     continue;
                 }
                 Err(error) => {
@@ -296,7 +290,7 @@ impl ControlPlane {
                     Outcome::Redirect { writer } if hops < HOPS => {
                         hops += 1;
                         match self.edge.writer(pool, writer).await? {
-                            Some(writer) => targets.push(writer),
+                            Some(writer) => targets.push(writer.record.addr),
                             None => failure = Some(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/writer-unlisted",
                                 format!("{}'s writer advertises no member record yet; retry", act.name()))),
                         }
@@ -317,6 +311,7 @@ impl ControlPlane {
                 _ => failure = Some(Anomaly::fault("rtdb.multi/act-answer", "A node answered a lifecycle act with something else")),
             }
         }
+        self.edge.forget_pool(pool.as_str());
         Err(failure.unwrap_or_else(|| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/no-node", format!("No node of {pool} took {}'s act", act.name()))
         }))

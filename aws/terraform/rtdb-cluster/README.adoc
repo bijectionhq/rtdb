@@ -51,17 +51,18 @@ The services run the `rtdb-multi` image, built with the `aws` feature (link:../.
 * Per cell: an ingress service, the edge, behind a public Network Load Balancer with TCP passthrough (pgwire on 5432, and Flight on 443 unless `ingress.flight` is false), scaled by CPU.
 
 The edge is a stateless layer-4 splice (IDEAL §9).
-It reads the SNI of each client's TLS ClientHello without terminating it, and splices the TCP stream to port 6432 of a node that serves the database the SNI's first label names.
-It holds no certificate and no TLS key, and never parses pgwire or Flight SQL.
-Each node terminates client TLS itself, with the certificate and key in `multi.client_tls`: a SAN per pool hostname, or a wildcard for the cell's hostname.
-A node that does not serve the database closes the connection before it answers, and the edge tries the next ranked node or closes the client, which reconnects.
-When a database moves, its node ends the client's connection, and the client reconnects.
+It reads the pool in the first SNI label of the client's TLS ClientHello and splices the TCP stream to port 6432 of a member of that pool.
+The edge holds no TLS identity and never parses a database protocol.
+The node terminates client TLS using the certificate and key in `multi.client_tls`, with a SAN per pool hostname or a wildcard for the cell's hostname.
+Flight clients reuse one HTTP/2 connection per pool and name the database and serving scope on each exchange.
+If a node refuses the ClientHello, the edge tries the next pool candidate.
 pgwire clients connect with direct TLS (`sslnegotiation=direct`, libpq 17 or later); a client that opens with an `SSLRequest` is refused.
 
 There is no reconcile service: draft 4 deletes the reconciler.
 A pool's nodes run its timers (`due/<pool>/`) themselves, by rank.
 The `head/<pool>/<hh>/<db>` register decides who writes a database; its conditional put is the only authority decision.
-Ingress resolves `route/<cell>/<name>` to a pool, `name/<pool>/<name>` to a database, and ranks the pool's members.
+Ingress ranks members of the pool named in SNI.
+The receiving node resolves each Flight request's database inside that pool.
 Workers create and read objects but never delete them; only nodes collect.
 
 === Identity

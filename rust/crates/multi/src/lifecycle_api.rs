@@ -428,6 +428,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::EditDeadline => proto::EditDeadlineReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::DeadlineEdited(edited)) => proto::edit_deadline_reply::Outcome::Edited(edited.clone()),
                 Ok(_) => proto::edit_deadline_reply::Outcome::Refusal(refusal(&unavailable())),

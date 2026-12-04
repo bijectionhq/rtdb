@@ -102,6 +102,7 @@ impl<D: AdapterAttachment> Debug for AdapterServer<D> {
 impl<D: AdapterAttachment> FlightExchange<D, Principal, DeliveryGrant, DeliveryCutoff> for AdapterServer<D> {
     fn enabled(&self) -> bool {
         self.read.is_some() || self.submit.is_some() || self.erase.is_some() || self.hold.is_some()
+            || self.changes.is_some() || self.handoff.is_some() || self.heads.is_some() || self.lifecycle.is_some()
     }
 
     fn authenticates_each_request(&self) -> bool { self.ingress.is_some() }
@@ -763,6 +764,7 @@ fn cursor_expired(floor: proto::Cut, last_restore: Option<rtdb_session::ExpiredR
 struct AdmittedChanges<D: AdapterAttachment> {
     call: AdapterCall<D>,
     route: Arc<dyn AdapterChangesRoute<D>>,
+    pool: bool,
 }
 
 #[async_trait::async_trait]
@@ -770,6 +772,9 @@ impl<D: AdapterAttachment> ChangesBackend for AdmittedChanges<D> {
     fn clock(&self) -> &dyn rtdb_types::HostClock { self.call.clock }
 
     async fn changes(&self, request: &ChangesRequest, wait: Wait) -> Outcome<ChangePoll> {
+        if self.pool && request.wait_millis != 0 {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "subscribe".into() }));
+        }
         self.call.bound_scope().await?;
         let page = self.route.changes(&self.call, request, wait).await;
         self.call.bound_scope().await?;
@@ -939,6 +944,9 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             .flight_descriptor
             .as_ref()
             .and_then(Verb::from_descriptor);
+        if call.origin().relayed && !matches!(verb, Some(Verb::Submit | Verb::Erase | Verb::Hold | Verb::Handoff)) {
+            return Err(call.error(Status::permission_denied("The peer relay serves only writer exchanges")));
+        }
         let principal = call.principal().clone();
         let scoped = principal.workload_grant().is_some();
         let serving_admission = match verb {
@@ -953,15 +961,17 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
                 ).await.map_err(|error| call.error(status(error)))?)
             }
-            Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_serving_grant) => None,
-            Some(Verb::PoolWatch) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_feed_grant) => None,
+            Some(Verb::PoolWatch | Verb::Subscribe) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_feed_grant) => None,
+            Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(|grant| {
+                grant.is_serving_grant() || grant.is_feed_grant()
+            }) => None,
             _ if scoped => return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
             _ => None,
         };
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
-        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes)) {
+        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe)) {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }
         let route = match verb {
@@ -1343,7 +1353,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let bound = route.database_id(&admitted).ok_or_else(|| {
             call.error(Status::unavailable("The adapter attachment names no database"))
         })?;
-        let backend = AdmittedChanges { call: admitted, route };
+        let backend = AdmittedChanges { call: admitted, route, pool: self.ingress.is_some() };
         let frames =
             changes_exchange(bound, backend, first, requests).map_err(|error| call.error(error))?;
         self.unary_response(call, database, frames)

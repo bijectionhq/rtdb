@@ -147,8 +147,7 @@ resource "aws_lb_target_group" "multi_ingress" {
   tags = var.tags
 }
 
-# TCP pass-through: the NLB terminates no TLS, and neither does ingress; the node that serves the database the SNI
-# names terminates it with the cell's client certificate.
+# TCP passthrough to the pool node that presents the pool certificate.
 resource "aws_lb_listener" "multi_ingress" {
   for_each          = local.multi_ingress_listeners
   load_balancer_arn = aws_lb.multi_ingress[0].arn

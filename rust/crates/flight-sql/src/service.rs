@@ -539,6 +539,9 @@ impl Service {
             // An enrolled Store bearer retains only the right to close its
             // own exact session after the original credential loses access.
             let store_close = matches!(kind, CallKind::SessionClose) && bearer.is_some() && session.store_release.is_some();
+            if store_close && let Some(grant) = session.caller.principal.workload_grant() {
+                grant.check_client_certificate(transport.and_then(|transport| transport.client_certificate)).map_err(status)?;
+            }
             if !store_close {
                 let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
                 if let Err(error) = verified {

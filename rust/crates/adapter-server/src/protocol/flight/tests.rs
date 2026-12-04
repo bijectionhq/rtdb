@@ -2112,3 +2112,51 @@ async fn an_exact_seal_in_a_submit_exchange_always_inlines_its_genesis() {
     let seals = applied_seals(SealedSubmits::new(1), proto::SealKind::Exact).await;
     assert!(seals.iter().all(|seal| seal.as_ref().is_ok_and(|seal| !seal.genesis.is_empty())), "{seals:?}");
 }
+
+struct TestSubscription;
+
+#[async_trait::async_trait]
+impl HeadsBackend for TestSubscription {
+    async fn heads(&self, _: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
+        unreachable!("a subscription uses the feed")
+    }
+
+    async fn serving_scope(&self, _: Bytes) -> Outcome<proto::ServingScope> {
+        unreachable!("a subscription uses the feed")
+    }
+
+    async fn pool_watch(&self, _: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> {
+        unreachable!("a subscription uses the server-side stream")
+    }
+
+    async fn subscribe(&self, request: proto::SubscribeRequest) -> rtdb_types::Result<Subscription> {
+        let from = request.from.unwrap();
+        let event = proto::SubscriptionEvent {
+            database_id: request.database_id,
+            resume_cursor: Bytes::from_static(b"next"),
+            event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
+                through: Some(proto::Cut { position: from.position + 1, ..from }), sealed: None,
+            })),
+        };
+        Ok(stream::iter([Ok(event)]).boxed())
+    }
+}
+
+#[tokio::test]
+async fn a_subscription_names_its_database_and_resumes_after_the_requested_cut() {
+    let database_id = head_query(3).database_id;
+    let request = proto::SubscribeRequest {
+        database_id: database_id.clone(),
+        from: Some(proto::Cut { database_id: database_id.clone(), position: 11, time_micros: None }),
+        resume_cursor: Bytes::new(),
+    };
+    let mut output = heads_exchange(
+        TestSubscription, schema("rtdb.adapter.v1.subscribe"), stream::iter([frame(request, Rows::empty())]),
+    ).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::SubscriptionEvent = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.database_id, database_id);
+    assert_eq!(reply.resume_cursor, Bytes::from_static(b"next"));
+    let Some(proto::subscription_event::Event::Changed(changed)) = reply.event else { panic!("expected a changed cut") };
+    assert_eq!(changed.through.unwrap().position, 12);
+}

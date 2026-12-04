@@ -1,0 +1,290 @@
+use std::{collections::VecDeque, time::Duration};
+
+use prost::Message;
+use rtdb_adapter_server::protocol::Subscription;
+use rtdb_types::feed_key::{self, MAX_FEED_KEY};
+use rtdb_types::AnomalyCategory;
+
+use super::*;
+
+use proto::{pool_watch_ended::Cause, pool_watch_head::Head as WatchedHead, subscription_event::Event};
+
+#[derive(Clone, PartialEq, Message)]
+struct Resume {
+    #[prost(message, optional, tag = "1")]
+    position: Option<proto::PoolWatchPosition>,
+    #[prost(message, optional, tag = "2")]
+    database: Option<proto::PoolWatchDatabaseCursor>,
+}
+
+struct Subscriber {
+    node: Arc<NodeHeads>,
+    principal: Arc<Principal>,
+    database: Db,
+    database_id: Bytes,
+    interval: proto::FeedKeyInterval,
+    from: u64,
+    resume: Resume,
+    scope: Option<proto::ServingScope>,
+    pending: VecDeque<proto::SubscriptionEvent>,
+    ended: bool,
+}
+
+impl PoolWatch {
+    pub(in crate::heads) fn serving_pool(&self) -> &Pool { &self.pool }
+
+    pub(in crate::heads) async fn confirm_interval(
+        &self, node: &NodeHeads, principal: &Principal, db: Db,
+    ) -> Result<FeedInterval> {
+        let forbidden = || denied("The feed grant does not admit this database");
+        let grant = principal.workload_grant().ok_or_else(forbidden)?;
+        let named = node.registers.named_records().named(&node.cell, db).await?
+            .ok_or_else(forbidden)?;
+        let key = feed_key::at_birth(&named.value.feed_key, db.0);
+        let interval = database_interval(key);
+        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), std::slice::from_ref(&interval), (&self.clock).now())?;
+        Ok(interval)
+    }
+
+    pub(in crate::heads) async fn subscribe(
+        &self, node: Arc<NodeHeads>, principal: Arc<Principal>, request: proto::SubscribeRequest,
+    ) -> Result<Subscription> {
+        let id = uuid::Uuid::from_slice(&request.database_id)
+            .map_err(|_| invalid("Invalid subscription database id"))?;
+        let from = request.from.as_ref().map(|cut| cut.position)
+            .ok_or_else(|| invalid("Missing subscription starting cut"))?;
+        let interval = self.confirm_interval(&node, &principal, Db(id)).await?;
+        let resume = Resume::decode(request.resume_cursor).map_err(|_| invalid("Invalid subscription cursor"))?;
+        if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
+            || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
+        {
+            return Err(invalid("The subscription cursor does not match the starting cut"));
+        }
+        let scope = resume.database.as_ref().and_then(|cursor| cursor.head.as_ref()).and_then(|head| head.scope.clone());
+        let subscriber = Subscriber {
+            node, principal, database: Db(id), database_id: request.database_id, interval: store_interval(interval), from, resume, scope,
+            pending: VecDeque::new(), ended: false,
+        };
+        Ok(futures::stream::try_unfold(subscriber, |mut subscriber| async move {
+            subscriber.next().await.map(|event| event.map(|event| (event, subscriber)))
+        }).boxed())
+    }
+}
+
+fn database_interval(start: Vec<u8>) -> FeedInterval {
+    let end = if start.len() < MAX_FEED_KEY {
+        let mut end = start.clone();
+        end.push(0);
+        Some(end)
+    } else {
+        start.iter().rposition(|byte| *byte < u8::MAX).map(|index| {
+            let mut end = start[..=index].to_vec();
+            end[index] += 1;
+            end
+        })
+    };
+    FeedInterval { start, end }
+}
+
+fn store_interval(interval: FeedInterval) -> proto::FeedKeyInterval {
+    proto::FeedKeyInterval { start: interval.start.into(), end: interval.end.map(Into::into) }
+}
+
+impl Subscriber {
+    async fn next(&mut self) -> Result<Option<proto::SubscriptionEvent>> {
+        let node = Arc::clone(&self.node);
+        let watch = node.pool_watch.get().ok_or_else(|| feed_unavailable("The pool change feed is unavailable"))?;
+        loop {
+            let grant = self.principal.workload_grant().ok_or_else(|| denied("Subscribe requires a feed grant"))?;
+            grant.admit_feed_change(&self.interval.start, (&watch.clock).now())?;
+            if let Some(event) = self.pending.pop_front() {
+                return Ok(Some(event));
+            }
+            if self.ended {
+                return Ok(None);
+            }
+
+            let request = proto::PoolWatchRequest {
+                pool: watch.pool.as_str().to_owned(),
+                intervals: vec![self.interval.clone()],
+                position: self.resume.position.clone(),
+                databases: self.resume.database.iter().cloned().collect(),
+            };
+            let page = match watch.poll_interval(&node, &self.principal, request, Some(self.database)).await {
+                Ok(page) => page,
+                Err(Reason::CursorExpired(expired)) => {
+                    self.rescan(Reason::CursorExpired(expired));
+                    continue;
+                }
+                Err(Reason::CutRetired(retired)) => {
+                    self.rescan(Reason::CutRetired(retired));
+                    continue;
+                }
+                Err(Reason::IncompleteHistory(incomplete)) => {
+                    self.rescan(Reason::IncompleteHistory(incomplete));
+                    continue;
+                }
+                Err(Reason::Forbidden(_) | Reason::Unauthorized(_)) => return Err(denied("The feed grant expired")),
+                Err(_) => return Err(feed_unavailable("The pool change feed could not answer")),
+            };
+            let at_tail = self.resume.position == page.position;
+            self.resume.position = page.position;
+            if let Some(change) = page.changes.into_iter().find(|change| change.database_id == self.database_id) {
+                let cursor = change.cursor.clone();
+                self.changed(change);
+                self.resume.database = cursor;
+                if let Some(last) = self.pending.back_mut() {
+                    last.resume_cursor = self.resume.encode_to_vec().into();
+                }
+            }
+            if self.pending.is_empty() && at_tail {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        }
+    }
+
+    fn emit(&mut self, event: Event) {
+        self.pending.push_back(proto::SubscriptionEvent {
+            database_id: self.database_id.clone(),
+            resume_cursor: Bytes::new(),
+            event: Some(event),
+        });
+    }
+
+    fn rescan(&mut self, reason: Reason) {
+        self.ended = true;
+        self.emit(Event::Rescan(proto::SubscriptionRescan {
+            refusal: Some(proto::Refusal { reason: Some(reason), recorded_cut: None }),
+        }));
+    }
+
+    fn changed(&mut self, change: proto::PoolWatchChange) {
+        use proto::pool_watch_lifecycle::Kind;
+
+        for event in change.lifecycle {
+            if event.kind() == Kind::Restored {
+                self.rescan(Reason::IncompleteHistory(Empty {}));
+                return;
+            }
+            let Some(head) = event.head else { continue };
+            if let Some(WatchedHead::Ended(ended)) = head.head {
+                self.ended = true;
+                match ended.cause {
+                    Some(Cause::Moved(destination)) => self.emit(Event::Rescoped(proto::SubscriptionRescoped {
+                        scope: None, pool: destination.pool, successor_database_id: destination.database_id,
+                    })),
+                    cause => {
+                        let successor = match cause {
+                            Some(Cause::Lost(loss)) => loss.successor.map(|destination| destination.database_id).unwrap_or_default(),
+                            _ => Bytes::new(),
+                        };
+                        self.emit(Event::Ended(proto::SubscriptionEnded { through: head.cut, successor_database_id: successor }));
+                    }
+                }
+                return;
+            }
+            if let Some(scope) = head.scope
+                && head.cut.as_ref().is_some_and(|cut| cut.position >= self.from)
+            {
+                self.rescope(scope);
+            }
+        }
+        if let Some(scope) = change.scope {
+            self.rescope(scope);
+        }
+        if let Some(through) = change.committed.filter(|cut| cut.position > self.from) {
+            self.from = through.position;
+            let sealed = change.cursor.and_then(|cursor| cursor.last).filter(|evidence| {
+                decode(evidence, None).is_ok_and(|(_, seal)| seal.is_some_and(|seal| {
+                    seal.holds(Lsn(through.position)) && seal.commit.0 >= through.position
+                }))
+            });
+            self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed }));
+        }
+    }
+
+    fn rescope(&mut self, scope: proto::ServingScope) {
+        if self.scope.as_ref().is_some_and(|prior| prior != &scope) {
+            self.emit(Event::Rescoped(proto::SubscriptionRescoped {
+                scope: Some(scope.clone()), pool: String::new(), successor_database_id: Bytes::new(),
+            }));
+        }
+        self.scope = Some(scope);
+    }
+}
+
+fn invalid(message: &str) -> Anomaly { Anomaly::incorrect("rtdb.adapter/subscription-cursor", message) }
+fn denied(message: &str) -> Anomaly { Anomaly::new(AnomalyCategory::Forbidden, "rtdb.auth/workload-grant", message) }
+fn feed_unavailable(message: &str) -> Anomaly {
+    Anomaly::new(AnomalyCategory::Unavailable, "rtdb.adapter/subscription-feed", message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_subscription_allows_an_idle_database_to_park() {
+        use rtdb_cell::decide::Outcome;
+        use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node};
+
+        struct TestLogs(rtdb_log::PoolLog);
+        impl Logs for TestLogs {
+            fn of(&self, _: &Pool) -> Result<rtdb_log::PoolLog> { Ok(self.0.clone()) }
+        }
+
+        let registers = rtdb_testkit::cell::registers();
+        let storage = Arc::new(FakeStorage::default());
+        let pool = Pool::new("pool");
+        let host = node(&registers, &storage, vec![(pool.clone(), SharedLog::default().as_writer(key(1)))], "host", key(1));
+        let Outcome::Created { db } = host.lifecycle.create("orders", rtdb_fold::meta::DEFAULT_HISTORY_WINDOW).await.unwrap()
+            else { panic!("expected birth") };
+        assert!(matches!(host.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { .. }));
+        let database_id = Bytes::copy_from_slice(db.0.as_bytes());
+        let scope = host.lifecycle.serving_scope(db).await.unwrap();
+        let wire_scope = proto::ServingScope::placed(
+            proto::ScopeRef { database_id: database_id.clone(), writer_epoch: scope.r#ref.writer_epoch },
+            pool.as_str(), host.lifecycle.cell().as_str(),
+        );
+        let mut subscriber = Subscriber {
+            node: NodeHeads::new(registers, Arc::new(TestLogs(host.log.clone())), host.lifecycle.cell().clone()),
+            principal: crate::heads::tests::reader(&["orders"]).await,
+            database: db, database_id: database_id.clone(), interval: store_interval(database_interval(database_id.to_vec())),
+            from: 0, resume: Resume::default(), scope: Some(wire_scope.clone()), pending: VecDeque::new(), ended: false,
+        };
+
+        host.lifecycle.park(db).await.unwrap();
+        let parked = host.db(db).head().await.unwrap();
+        assert!(matches!(parked.value, Head::Cold { .. }));
+        assert!(host.lifecycle.version(db).is_none());
+        subscriber.changed(proto::PoolWatchChange {
+            database_id: database_id.clone(),
+            committed: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),
+            scope: Some(wire_scope),
+            ..Default::default()
+        });
+        assert!(!subscriber.ended);
+        assert!(subscriber.pending.is_empty());
+
+        subscriber.changed(proto::PoolWatchChange {
+            database_id: database_id.clone(),
+            committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: None }),
+            ..Default::default()
+        });
+        let event = subscriber.pending.pop_front().unwrap();
+        assert_eq!(event.database_id, database_id);
+        assert!(matches!(event.event, Some(Event::Changed(_))));
+    }
+
+    #[test]
+    fn subscription_range_contains_one_possible_birth_key() {
+        let interval = database_interval(b"orders".to_vec());
+        assert!(interval.contains(b"orders"));
+        assert!(!interval.contains(b"orders-1"));
+        assert!(!interval.contains(b"order"));
+        let interval = database_interval(vec![255; MAX_FEED_KEY]);
+        assert!(interval.valid());
+        assert!(interval.contains(&vec![255; MAX_FEED_KEY]));
+        assert!(!interval.contains(&vec![255; MAX_FEED_KEY - 1]));
+    }
+}

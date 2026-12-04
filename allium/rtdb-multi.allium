@@ -623,6 +623,14 @@ contract HostedMulti {
         -- Every database reply carries the requested database id, including a refusal.
         -- One scope-confirmation request reads up to 1024 distinct databases and returns their current scopes or individual refusals in input order without opening a writer.
 
+    @invariant PoolSubscriptions
+        -- A subscriber presents a feed grant and a cut for one database.
+        -- Its pool feed interval comes from the immutable birth key.
+        -- The server sends Changed, Rescoped, Ended and Rescan events with the database id.
+        -- A resume cursor carries the consumed source positions and the database evidence needed to continue within the feed window.
+        -- A retired cursor or a discontinuity requires a rescan.
+        -- Subscribers create no durable state and have no writer tenancy guard, so a database with only subscribers can park.
+
     @invariant CertificatesNameWhoNotWhat
         -- A process certificate names exactly `{node, cell, pool}` and never a role or a database; the issuer takes the cell and pool from the caller's task role and the node from its task id.
         -- A pool's nodes and workers hold certificates of that pool, and the cell's control process and operator tooling hold certificates of the reserved pool `control`, in which no database lives.

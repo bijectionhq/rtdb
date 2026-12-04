@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `feat(adapter): stream database subscriptions from the pool feed` (pool-ingress): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib a_subscription`, `cargo test --locked -p rtdb-host --features hosted --lib subscription`, and `cargo test --locked -p rtdb-host --features hosted --test edge_ingress`.
+
 - `refactor(cell): keep query residency on the captured head` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-session --lib capture_tests`, `cargo test --locked -p rtdb-query --test scan a_statement_reads_the_partitions_its_residency_makes_resident_for_its_scanned_tables` and `cargo check --locked -p rtdb-ffi --tests`.
 
 - `refactor(cell): pass admitted database reads to the query engine` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-query --test scan a_statement_reads_the_partitions_its_residency_makes_resident_for_its_scanned_tables`, `cargo test --locked -p rtdb-session --lib capture` and `cargo check --locked -p rtdb-flight-sql -p rtdb-ffi -p rtdb-e2e --all-features --tests`.

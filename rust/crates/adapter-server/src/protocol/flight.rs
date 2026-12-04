@@ -51,6 +51,7 @@ pub enum Verb {
     PoolWatch,
     ServingScope,
     ConfirmScopes,
+    Subscribe,
     Create,
     Drop,
     Fork,
@@ -92,6 +93,7 @@ impl Verb {
             b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
             b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
             b"rtdb.adapter.v1.confirm_scopes" => Some(Self::ConfirmScopes),
+            b"rtdb.adapter.v1.subscribe" => Some(Self::Subscribe),
             b"rtdb.adapter.v1.create" => Some(Self::Create),
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
@@ -320,6 +322,8 @@ pub enum SuspensionRead {
     Suspended(proto::SuspensionReceipt),
 }
 
+pub type Subscription = BoxStream<'static, rtdb_types::Result<proto::SubscriptionEvent>>;
+
 /// The batched head read, served with no database route: each database is authorized and answered on its own, and none
 /// is woken.
 #[async_trait::async_trait]
@@ -328,6 +332,9 @@ pub trait HeadsBackend: Send + Sync + 'static {
     /// own entry; a refusal of the whole read is for the read itself, such as `Unavailable`.
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>>;
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope>;
+    async fn subscribe(&self, _request: proto::SubscribeRequest) -> rtdb_types::Result<Subscription> {
+        Err(rtdb_types::Anomaly::unsupported("rtdb.adapter/subscribe", "This listener has no subscription source"))
+    }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage>;
 }
 
@@ -335,6 +342,9 @@ pub trait HeadsBackend: Send + Sync + 'static {
 impl HeadsBackend for Box<dyn HeadsBackend> {
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> { (**self).heads(queries).await }
     async fn serving_scope(&self, database_id: Bytes) -> Outcome<proto::ServingScope> { (**self).serving_scope(database_id).await }
+    async fn subscribe(&self, request: proto::SubscribeRequest) -> rtdb_types::Result<Subscription> {
+        (**self).subscribe(request).await
+    }
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Outcome<proto::PoolWatchPage> { (**self).pool_watch(request).await }
 }
 
@@ -477,6 +487,9 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
+    if verb == Verb::Subscribe {
+        return Ok(subscription_frames(backend, requests));
+    }
     if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes) {
         return Err(Status::unimplemented("expected an adapter directory read"));
     }
@@ -511,13 +524,39 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes | Verb::Subscribe => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
             unary(bound, &backend, verb, frame, &options).await
         })),
     }
+}
+
+fn subscription_frames(
+    backend: impl HeadsBackend,
+    requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
+) -> BoxStream<'static, Result<FlightData, Status>> {
+    try_stream! {
+        let options = IpcWriteOptions::default();
+        let request: proto::SubscribeRequest = decode_control(one_request(Box::pin(requests)).await?)?;
+        let database_id = request.database_id.clone();
+        if database_id.len() != 16
+            || request.from.as_ref().is_none_or(|cut| cut.database_id != database_id)
+            || request.resume_cursor.len() > 64 << 10
+        {
+            Err(Status::invalid_argument("Subscribe requires a starting cut for its database and a bounded cursor"))?;
+        }
+        let mut events = backend.subscribe(request).await.map_err(rtdb_native_api::flight::error::status)?;
+        yield SchemaAsIpc::new(&SCHEMA, &options).into();
+        while let Some(event) = events.next().await {
+            let event = event.map_err(rtdb_native_api::flight::error::status)?;
+            if event.database_id != database_id || event.event.is_none() {
+                Err(Status::internal("The subscription returned an event for another database"))?;
+            }
+            yield encode_frame(event, Rows::empty(), &options)?;
+        }
+    }.boxed()
 }
 
 /// One request in, the reply schema and one reply out.
@@ -1156,7 +1195,7 @@ async fn lifecycle(
                 Ok(_) => return Err(Status::internal("adapter edit_deadline answered another database or slot")),
                 Err(reason) => Outcome::Refusal(refusal(reason)),
             };
-            encode_frame(proto::EditDeadlineReply { outcome: Some(outcome) }, Rows::empty(), options)
+            encode_frame(proto::EditDeadlineReply { database_id, outcome: Some(outcome) }, Rows::empty(), options)
         }
         Verb::BindSource => {
             use proto::bind_source_reply::Outcome;

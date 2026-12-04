@@ -13,16 +13,20 @@ Counters occupy a separate signed i64 column.
 | --- | --- | --- |
 | `submit` | Append, validation-only Append, and bounded Append | 1 per submitted batch, including guards and alternatives |
 | `read` | Read and Rank | 1 per bounded page or complete streamed selection |
-| `changes` | Watch and ChangedKeys | 1 per page, including key ranges, first-touch projection, and bounded long-poll |
+| `changes` | ChangedKeys | 1 per page, including key ranges and first-touch projection |
+| `subscribe` | Watch | 1 stream per database, driven by the pool change feed |
 | `hold` | VersionHold and its renewal operations | 1 to create, then 0 renewals |
 | `handoff` | FenceWriter, ClaimWriter, HandoffWriter, and ReadWriterHandoff | 1 per handoff, including the adopted cut |
 | `erase` | Erase as a submit mutation | 1 per erase |
 | `heads` | none | 1 per batch of up to 1024 databases, waking none |
 | `create`, `drop`, `fork`, `restore`, `bind_source`, `unbind_source`, `suspend`, `resume` | none | 1 per lifecycle action |
 | `read_suspension` | none | 1 per scope, waking none |
-| `serving_scope` | none | 1 directory scope per database, waking none |
+| `serving_scope`, `confirm_scopes` | none | 1 directory read for one or up to 1024 databases, waking none |
 
-Every request names its database by its 16-byte database id; the server never infers it from the connection's name or SNI.
+A client process uses one multiplexed HTTP/2 connection per pool, named by SNI.
+Each database exchange supplies its credentials, database name, and 16-byte database id.
+Version 8 grants bind to the client TLS certificate and writer operations carry the applicable writer epoch.
+Replies and subscription events include the database id.
 A request built for a database that reaches a name now bound to another is refused `Gone{REBOUND}`, rescoped to the database the name now names.
 An in-place restore keeps the database id, so a client sees a restore only as the changes marker, never as `Gone`.
 `Gone` means the database was dropped, moved to another pool (rescoped to that pool), declared lost (rescoped to its successor), or rebound.

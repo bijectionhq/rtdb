@@ -92,7 +92,7 @@ impl HttpTransport for NoHttp {
 }
 
 /// A principal that may read the databases named in `grants` and no others.
-async fn reader(grants: &[&str]) -> Arc<Principal> {
+pub(super) async fn reader(grants: &[&str]) -> Arc<Principal> {
     let auth = Authenticator::open(AuthConfig::UserList {
         users: [("reader".into(), PasswordHash::bcrypt("secret").unwrap())].into(),
         rules: vec![MethodRule::any(Method::Password)],

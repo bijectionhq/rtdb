@@ -36,3 +36,17 @@ A range keeps its last 8,192 entries. The entry and its authority CAS are recove
 If a requested sequence falls before that horizon or a source detects a gap, the exchange returns definite `CursorExpired` with no database floor.
 Reconcile the affected interval from trusted per-database evidence and establish a new source position before resuming.
 An empty page can advance source positions when it crosses filtered entries. Record its position even when it contains no changes.
+
+The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).
+
+
+## Per-database subscriptions
+
+On the same pool HTTP/2 connection, use `rtdb.adapter.v1.subscribe` with the database id and exclusive starting cut.
+The subscription reuses the pool feed and requires a version 8 feed grant that covers the database's birth key.
+It follows the birth key's head shard and the keepers named by the database's segment evidence.
+After a database parks and the subscriber catches up, only the head shard is needed until a writer opens a new segment.
+Each event includes its database id.
+Changed reports a committed cut, Rescoped reports new serving coordinates, Ended reports termination, and Rescan reports that the stream cannot continue from its cursor.
+Keep the latest resume cursor after processing the event and supply it on reconnection with the last processed cut.
+The server retains no durable subscriber state and a subscription leaves an idle database eligible to park.

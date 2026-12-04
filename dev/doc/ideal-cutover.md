@@ -225,6 +225,14 @@ The writer holds the database only while a writer exchange is in flight.
 A database reply carries the requested database id even when it reports a refusal.
 Scope confirmation can resolve up to 1024 database ids from their durable heads without waking them.
 
+
+A Subscribe exchange takes a database id, an exclusive starting cut and an optional resume cursor.
+The authenticated pool feed supplies changes for the database's immutable feed key.
+Changed reports the new committed cut, Rescoped reports new serving coordinates, and Ended closes the subscription when the database terminates.
+Rescan asks the client to confirm a new starting cut when the feed window or a history discontinuity prevents resume.
+A client persists the cursor after processing the corresponding event.
+An open subscription owns no database residency or durable subscriber record.
+
 ## Named database deadlines
 
 A database can allocate four slot names, with one active deadline per name.
