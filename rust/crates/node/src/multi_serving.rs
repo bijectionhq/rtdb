@@ -970,33 +970,16 @@ impl Feed for MultiServing {
         cancellation: &CancellationToken,
     ) -> Result<ChangePage> {
         self.serve(async {
-            if request.limit == 0 {
-                return Err(Anomaly::incorrect(
-                    "rtdb/change-limit",
-                    "Changes requires a positive group limit",
-                ));
-            }
-            cancellation
-                .run_until_cancelled(async {
-                    let start = self.runtime_now();
-                    let mut applied = self.database.lock().await.watch_applied();
-                    loop {
-                        applied.mark_seen();
-                        let head = self.current_head().await?;
-                        let mut page = change_page(self.change_source(&head), &request).await?;
-                        if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
-                            scan.open_changes(&mut page).await?;
-                        }
-                        drop(head);
-                        let remaining = request.wait.saturating_sub(self.runtime_now().saturating_duration_since(start));
-                        if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
-                            return Ok(page);
-                        }
-                        applied.changed(self.runtime_now() + remaining).await?;
-                    }
-                })
-                .await
-                .ok_or_else(interrupted)?
+            request.require_limit()?;
+            let request = &request;
+            request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
+                let head = self.current_head().await?;
+                let mut page = change_page(self.change_source(&head), request).await?;
+                if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
+                    scan.open_changes(&mut page).await?;
+                }
+                Ok(page)
+            }).await
         }).await
     }
 }
@@ -1443,24 +1426,15 @@ impl RowVisibility for MultiServing {
     async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
                             cancellation: &CancellationToken) -> Result<ChangePage> {
         self.serve(async {
-            cancellation.run_until_cancelled(async {
-                let start = self.runtime_now();
-                let mut applied = self.database.lock().await.watch_applied();
-                loop {
-                    applied.mark_seen();
-                    let head = self.current_head().await?;
-                    let mut page = scope.changes(self.change_source(&head), &request).await?;
-                    if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
-                        scan.open_changes(&mut page).await?;
-                    }
-                    drop(head);
-                    let remaining = request.wait.saturating_sub(self.runtime_now().saturating_duration_since(start));
-                    if !page.groups.is_empty() || page.restored.is_some() || request.until.is_some() && page.complete || remaining.is_zero() {
-                        return Ok(page);
-                    }
-                    applied.changed(self.runtime_now() + remaining).await?;
+            let request = &request;
+            request.poll_attachment(self.watch_applied(), || self.runtime_now(), cancellation, interrupted, || async move {
+                let head = self.current_head().await?;
+                let mut page = scope.changes(self.change_source(&head), request).await?;
+                if let Some(scan) = CustodyScan::at(&head, self.tokens.custody_vault()) {
+                    scan.open_changes(&mut page).await?;
                 }
-            }).await.ok_or_else(interrupted)?
+                Ok(page)
+            }).await
         }).await
     }
 }

@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_format::data::{StoredEvent, StoredOperation};
@@ -49,6 +49,36 @@ pub struct Changes {
 
 impl Changes {
     pub fn read_tables(&self) -> Vec<TableRef> { self.tables.iter().cloned().collect() }
+
+    pub fn require_limit(&self) -> Result<()> {
+        if self.limit == 0 {
+            return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
+        }
+        Ok(())
+    }
+
+    /// Reads one held page per observed applied position until the request can answer or its wait expires.
+    pub async fn poll_attachment<Page>(
+        &self, watch: impl Future<Output = AppliedWatch>, now: impl Fn() -> Instant,
+        cancellation: &CancellationToken, interrupted: impl FnOnce() -> Anomaly, mut read: impl FnMut() -> Page,
+    ) -> Result<ChangePage>
+    where
+        Page: Future<Output = Result<ChangePage>>,
+    {
+        cancellation.run_until_cancelled(async {
+            let start = now();
+            let mut applied = watch.await;
+            loop {
+                applied.mark_seen();
+                let page = read().await?;
+                let remaining = self.wait.saturating_sub(now().saturating_duration_since(start));
+                if !page.groups.is_empty() || page.restored.is_some() || self.until.is_some() && page.complete || remaining.is_zero() {
+                    return Ok(page);
+                }
+                applied.changed(now() + remaining).await?;
+            }
+        }).await.ok_or_else(interrupted)?
+    }
 
     pub async fn poll_workload<W: WorkloadFeed + ?Sized, Admitted, E>(
         &self, workload: Option<&W>, clock: &dyn rtdb_types::HostClock, cancellation: &CancellationToken,
@@ -247,9 +277,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
         }
         Ok(basis.position())
     };
-    if request.limit == 0 {
-        return Err(Anomaly::incorrect("rtdb/change-limit", "Changes requires a positive group limit"));
-    }
+    request.require_limit()?;
     let after = request.after.map(position).transpose()?.unwrap_or(0);
     if after < source.floor {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired", "The changes cursor is below the retained floor"));
