@@ -12,7 +12,7 @@ use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_query_fragment::{FragmentDepth, FragmentOrigin, ScanFragment, ScanFragmenter};
+use rtdb_query_scan::{FragmentDepth, FragmentOrigin, ScanFragment, ScanFragmenter};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::transact::Outcome;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
@@ -288,7 +288,7 @@ async fn a_fragment_carries_the_predicates_its_reader_evaluates_alike_and_no_oth
     assert!(!filtered.scan.predicates.is_empty(), "a literal filter travels with the fragment");
     let mut unfiltered = filtered.clone();
     unfiltered.scan.predicates.clear();
-    let read = |fragment: rtdb_query_fragment::ScanFragment| { let node = node.clone(); async move { node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap().len() } };
+    let read = |fragment: rtdb_query_scan::ScanFragment| { let node = node.clone(); async move { node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap().len() } };
     assert!(read(filtered).await < read(unfiltered).await, "and the reader returns only the rows that pass it");
     let _ = rows(session.query_sql("SELECT _id FROM orders WHERE _id > ?", vec![Value::I64(500)]).await.unwrap()).await;
     assert!(fragmenter.last.lock().as_ref().unwrap().scan.predicates.is_empty(), "a filter on a parameter stays with the coordinator");

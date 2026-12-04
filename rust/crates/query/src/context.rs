@@ -177,8 +177,8 @@ pub struct CatalogSnapshot {
     restricted_table: Option<(QualifiedTable, Option<CandidateIids>)>,
     pub(crate) runtime: Option<Arc<dyn CatalogRuntime>>,
     pub(crate) ordered_indexes: Option<Arc<dyn OrderedIndexInventory>>,
-    pub(crate) fragmenter: Option<Arc<dyn rtdb_query_fragment::ScanFragmenter>>,
-    pub(crate) fragment_origin: Option<rtdb_query_fragment::FragmentOrigin>,
+    pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
+    pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
     read_lease: Option<Arc<rtdb_storage::ReadLease>>,
     read_view: Arc<async_lock::OnceCell<Arc<rtdb_storage::HeldView>>>,
     delivery_owner: Option<(Arc<dyn Send + Sync>, Instant)>,
@@ -227,7 +227,7 @@ impl CatalogSnapshot {
         self
     }
     /// Splits this catalog's scans into fragments wherever `fragmenter` asks.
-    pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn rtdb_query_fragment::ScanFragmenter>>, origin: Option<rtdb_query_fragment::FragmentOrigin>) -> Self {
+    pub fn with_fragmenter(mut self, fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>, origin: Option<rtdb_query_scan::FragmentOrigin>) -> Self {
         self.fragmenter = fragmenter;
         self.fragment_origin = origin;
         self

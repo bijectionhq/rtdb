@@ -1,3 +1,4 @@
+mod fragment;
 mod heap_key;
 mod identity;
 mod page_metadata;
@@ -12,3 +13,5 @@ pub use projection::{gather, gather_with_funded_columns, history_column, resolve
 
 mod source;
 pub use source::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointPages, PointRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
+
+pub use fragment::{FragmentBytes, FragmentDepth, FragmentDispatch, FragmentOrigin, FragmentReply, ScanFragment, ScanFragmenter, TriePrefix, decode_batches, decode_batches_observed, encode_batch};

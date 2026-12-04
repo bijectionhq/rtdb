@@ -6347,9 +6347,9 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query",
  "rtdb-query-accelerate",
- "rtdb-query-fragment",
  "rtdb-query-functions",
  "rtdb-query-operators",
+ "rtdb-query-scan",
  "rtdb-reclaim",
  "rtdb-resolve",
  "rtdb-search",
@@ -6587,7 +6587,6 @@ dependencies = [
  "rtdb-query-aggregate",
  "rtdb-query-columnar",
  "rtdb-query-cursor",
- "rtdb-query-fragment",
  "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
@@ -6677,27 +6676,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-query-fragment"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-data",
- "arrow-ipc",
- "arrow-schema",
- "async-trait",
- "bytes",
- "futures",
- "rtdb-columnar",
- "rtdb-format",
- "rtdb-plan",
- "rtdb-query-columnar",
- "rtdb-types",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "rtdb-query-functions"
 version = "0.1.0"
 dependencies = [
@@ -6740,8 +6718,12 @@ name = "rtdb-query-scan"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-ipc",
  "arrow-schema",
  "async-trait",
+ "bytes",
  "futures",
  "parking_lot",
  "rtdb-columnar",
@@ -6756,6 +6738,8 @@ dependencies = [
  "rtdb-text",
  "rtdb-trie",
  "rtdb-types",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -5995,11 +5995,11 @@ fn fragment_frames_keep_source_layouts_and_selection_order() {
         logical: Some(union_type),
     };
     let batch = ColumnBatch::settled(vec![ids, selected, union], cells.len(), memory.reserve(256).unwrap()).unwrap();
-    let mut wire = rtdb_query_fragment::FragmentBytes::new(&memory).unwrap();
+    let mut wire = rtdb_query_scan::FragmentBytes::new(&memory).unwrap();
 
-    rtdb_query_fragment::encode_batch(&batch, &memory, &mut wire).unwrap();
+    rtdb_query_scan::encode_batch(&batch, &memory, &mut wire).unwrap();
     assert!(wire.as_slice().len() < width * 2);
-    let frames = rtdb_query_fragment::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
+    let frames = rtdb_query_scan::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
 
     assert_eq!(frames.iter().map(|frame| frame.len).collect::<Vec<_>>(), [2, 1, 1, 1]);
     for frame in &frames {
@@ -6040,10 +6040,10 @@ fn a_fragment_splits_repeated_positions_at_the_run_end_width() {
         cells: SelectedRows::Picks(Arc::new(vec![(0, 0); len])),
     });
     let batch = ColumnBatch::settled(vec![selected], len, memory.reserve(256).unwrap()).unwrap();
-    let mut wire = rtdb_query_fragment::FragmentBytes::new(&memory).unwrap();
+    let mut wire = rtdb_query_scan::FragmentBytes::new(&memory).unwrap();
 
-    rtdb_query_fragment::encode_batch(&batch, &memory, &mut wire).unwrap();
-    let frames = rtdb_query_fragment::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
+    rtdb_query_scan::encode_batch(&batch, &memory, &mut wire).unwrap();
+    let frames = rtdb_query_scan::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
 
     assert_eq!(frames.len(), 2);
     assert_eq!(frames.iter().map(|frame| frame.len).sum::<usize>(), len);
@@ -6070,9 +6070,9 @@ fn fragment_refiltering_retains_the_decoded_arrow_array() {
     let array = rtdb_columnar::build_array(&ty, &values).unwrap();
     let column = Column::Arrow { array, field, logical: Some(ty) };
     let page = ColumnBatch::settled(vec![column], 2, memory.reserve(256).unwrap()).unwrap();
-    let mut wire = rtdb_query_fragment::FragmentBytes::new(&memory).unwrap();
-    rtdb_query_fragment::encode_batch(&page, &memory, &mut wire).unwrap();
-    let mut decoded = rtdb_query_fragment::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
+    let mut wire = rtdb_query_scan::FragmentBytes::new(&memory).unwrap();
+    rtdb_query_scan::encode_batch(&page, &memory, &mut wire).unwrap();
+    let mut decoded = rtdb_query_scan::decode_batches(wire.into_ipc_buffer(), &memory).unwrap();
     let page = decoded.pop().unwrap();
     let Column::Selected(column) = &page.columns[0] else { panic!("Expected a selection over the decoded array") };
     let source = Arc::as_ptr(&column.source(0).unwrap().unwrap().0.0);

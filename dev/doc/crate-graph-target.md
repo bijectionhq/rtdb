@@ -161,9 +161,6 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Batches and selections are passive values that share their charges with retained views.
   Batch operators receive budget and cancellation checks from the caller.
   Borrowed scalar and ordered Arrow keys serve both sorting and equality indexes.
-- `rtdb-query-fragment` owns delegated scan requests, IID prefixes, dispatch ports and funded Arrow IPC frames.
-  The wire values are passive and frame writers are caller-owned transients.
-  The executor opens fragment scans at the admitted basis and the node supplies dispatch.
 - `rtdb-query-functions` owns typed vector expression binding, funded parameter bindings, calendar and period kernels, and evaluation.
   Bound kernels and comparable cells are passive values.
   Parameter bindings are passive, and a monitor protects each lazily decoded Arrow cell.
@@ -184,6 +181,8 @@ The host reads the sealing store’s retry counters into its metrics registry.
 - `rtdb-query-scan` owns IID page planning, merge ordering, identity predicate narrowing, page metadata tests and resolved batch projection for scans.
   The scan task plan and queue are passive, caller-owned transients.
   Its passive scan-source port reads primary point events and shares admitted decoded pages between point and range reads.
+  Delegated requests and IID prefixes are passive values, and the funded Arrow IPC frame writer is caller-owned.
+  The executor opens fragment scans at the admitted basis and the node supplies dispatch.
 - `rtdb-index-reader` implements the scan-source port over its funded page reader and buffer pool.
   The node and other capture owners supply it when constructing a database snapshot for execution.
 - `rtdb-query-sort` owns stable batch ordering, bounded prefix selection and run merging.

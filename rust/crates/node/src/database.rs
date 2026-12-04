@@ -42,7 +42,7 @@ pub struct Database {
     pub(crate) await_authority: crate::AwaitAuthority,
     submitted_bytes: AtomicU64,
     query_cpu: Arc<rtdb_query::QueryCpu>,
-    fragment_origin: rtdb_query_fragment::FragmentOrigin,
+    fragment_origin: rtdb_query_scan::FragmentOrigin,
     cancellation: CancellationToken,
 }
 
@@ -88,7 +88,7 @@ impl Database {
             _ => None,
         }
     }
-    pub fn fragment_origin(&self) -> &rtdb_query_fragment::FragmentOrigin { &self.fragment_origin }
+    pub fn fragment_origin(&self) -> &rtdb_query_scan::FragmentOrigin { &self.fragment_origin }
     pub fn cache_bytes(&self) -> u64 { self.storage.pool_retained_bytes() as u64 }
     pub fn observe_query_cpu(&self) -> Option<u64> { self.query_cpu.observe() }
     pub(crate) fn query_cpu_tracker(&self) -> Option<Arc<rtdb_query::QueryCpu>> {
@@ -141,7 +141,7 @@ impl DatabaseFactory {
             scan_accelerators: Arc::clone(&self.accelerators),
             cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
             execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() }));
-        let fragment_origin = rtdb_query_fragment::FragmentOrigin { database: driver.database_id() };
+        let fragment_origin = rtdb_query_scan::FragmentOrigin { database: driver.database_id() };
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         Ok(Arc::new(Database {
             attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,

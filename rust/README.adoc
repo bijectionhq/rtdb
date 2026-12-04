@@ -42,7 +42,6 @@ link:crates/query-aggregate/README.adoc[rtdb-query-aggregate] — Aggregate resu
 
 link:crates/query-columnar/README.adoc[rtdb-query-columnar] — Funded Arrow batches, selected rows, layouts and float-vector packing.
 
-link:crates/query-fragment/README.adoc[rtdb-query-fragment] — Delegated scan requests, dispatch ports and funded Arrow IPC framing.
 
 link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed vector expression binding and evaluation.
 
@@ -54,7 +53,7 @@ link:crates/query-set-keys/README.adoc[rtdb-query-set-keys] — Batch equality k
 
 link:crates/query-accelerate/README.adoc[rtdb-query-accelerate] — Candidate IID selections and passive search and ordered scan ports.
 
-link:crates/query-scan/README.adoc[rtdb-query-scan] — IID page planning, merge ordering and identity predicate narrowing for scans.
+link:crates/query-scan/README.adoc[rtdb-query-scan] — IID page planning, merge ordering, scan sources and funded fragment frames.
 
 link:crates/query-sort/README.adoc[rtdb-query-sort] — Stable batch ordering, prefix selection and spill run merging.
 
