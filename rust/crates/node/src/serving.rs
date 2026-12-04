@@ -8,7 +8,7 @@ use rtdb_index::head::HeadState;
 use rtdb_index::store::{KeyRange, StorePage, StoreRead, sizes::StorageSizes};
 use rtdb_index::meta::Cut;
 use rtdb_fold::store_writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_session::{AdapterReader, ChangePage, Changes, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
+use rtdb_session::{AdapterReader, Feed, StoreWatch, StoreWatchResult, WorkloadFeed, WorkloadReadCut, Writer};
 use rtdb_index::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, Transact, TrustedCustodyCommand, workload};
@@ -29,7 +29,7 @@ pub mod custody_release;
 mod reads;
 pub mod ranked_ivf;
 pub use custody::{ConfirmedCustodyOccurrence, CustodyInventory};
-use rtdb_session::{QueryHead, QueryView, ServingScope};
+use rtdb_session::{QueryHead, QueryView, RowVisibility};
 
 /// A scope that names the whole database, the only read scope since in-database branches retired.
 pub fn claim_scope(basis: Basis) -> ClaimScope {
@@ -258,43 +258,6 @@ pub trait Health: Send + Sync {
     /// Runs a flush cut on this node's writer if policy calls for one, and reports whether one published; a follower
     /// has none to run.
     async fn finish_block(&self) -> Result<bool>;
-}
-
-pub enum TransactionWriter<'a> {
-    Unscoped(&'a dyn Writer),
-    Scoped { visibility: &'a dyn RowVisibility, scope: ServingScope },
-}
-
-impl TransactionWriter<'_> {
-    pub async fn transact(self, request: Transact, cancellation: &CancellationToken) -> Result<Receipt> {
-        match self {
-            Self::Unscoped(writer) => writer.transact(request, cancellation).await,
-            Self::Scoped { visibility, scope } => visibility.transact_scoped(request, scope, cancellation).await,
-        }
-    }
-
-    pub async fn tx_status(self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
-        match self {
-            Self::Unscoped(writer) => writer.tx_status(key, cancellation).await,
-            Self::Scoped { visibility, scope } => visibility.tx_status_scoped(key, &scope, cancellation).await,
-        }
-    }
-}
-
-/// Reads and writes under a caller's row-visibility labels.
-#[async_trait]
-pub trait RowVisibility: Send + Sync {
-    async fn query_scoped(&self, source: QuerySource, track: bool, now: Timestamp,
-                          scope: &ServingScope, cancellation: &CancellationToken) -> Result<QueryView>;
-
-    async fn transact_scoped(&self, request: Transact, scope: ServingScope,
-                             cancellation: &CancellationToken) -> Result<Receipt>;
-
-    async fn tx_status_scoped(&self, key: &[u8], scope: &ServingScope,
-                              cancellation: &CancellationToken) -> Result<Receipt>;
-
-    async fn changes_scoped(&self, request: Changes, scope: &ServingScope,
-                            cancellation: &CancellationToken) -> Result<ChangePage>;
 }
 
 /// Ranked IVF reads, served by an attachment whose catalog publishes ranked index files.

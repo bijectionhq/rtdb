@@ -25,11 +25,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{
-    Adapter, AttachmentHealth, Custody, Health, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
+    Adapter, AttachmentHealth, Custody, Health, Lifecycle, Workload, ServingDriver, TimedStore, StoreReadTurn, StoreSurface,
     TimedStoreAppend, TimedStoreReceipt,
     claim_scope,
 };
-use rtdb_session::{CustodyScan, QueryHead, QueryView, ServingScope, cut::{self, QuerySource}, require_unlabelled_store};
+use rtdb_session::{CustodyScan, QueryHead, QueryView, RowVisibility, ServingScope, cut::{self, QuerySource}, require_unlabelled_store};
 
 use crate::{Database, DatabaseCatalog};
 

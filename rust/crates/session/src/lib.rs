@@ -2,6 +2,9 @@
 
 pub mod cut;
 
+mod scoped_writer;
+pub use scoped_writer::{RowVisibility, TransactionWriter};
+
 mod query_view;
 pub use query_view::{QueryHead, QueryView};
 
