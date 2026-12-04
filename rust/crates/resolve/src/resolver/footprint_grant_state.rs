@@ -17,7 +17,8 @@ use rtdb_tx::footprint_grant::{
     self, GrantWriter, GrantProposalVerdict, TransferVerdict,
     WaiterEntry, WriterKind,
 };
-use rtdb_tx::{FootprintGrantOp, FootprintGrantOptions};
+use rtdb_tx::FootprintGrantOp;
+use rtdb_types::transaction_api::FootprintGrantOptions;
 
 use super::{
     interval, overflow, positioned_control::{ControlCell, control_record},

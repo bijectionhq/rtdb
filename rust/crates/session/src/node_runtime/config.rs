@@ -8,7 +8,7 @@ pub struct NodeOptions {
     pub command_capacity: usize,
     pub query: QueryOptions,
     /// The resolver's durable footprint grant settings, such as the default optimistic conflict limit.
-    pub footprint_grants: rtdb_tx::FootprintGrantOptions,
+    pub footprint_grants: rtdb_types::transaction_api::FootprintGrantOptions,
     /// Whether scans consult the node's accelerators; results are the same either way.
     pub scan_acceleration: bool,
 }
@@ -21,7 +21,7 @@ impl NodeOptions {
 impl Default for NodeOptions {
     fn default() -> Self {
         Self { default_timezone: Self::DEFAULT_TIMEZONE.into(), execution_memory_bytes: 512 * 1024 * 1024,
-            command_capacity: 64, query: QueryOptions::default(), footprint_grants: rtdb_tx::FootprintGrantOptions::default(),
+            command_capacity: 64, query: QueryOptions::default(), footprint_grants: rtdb_types::transaction_api::FootprintGrantOptions::default(),
             scan_acceleration: true }
     }
 }

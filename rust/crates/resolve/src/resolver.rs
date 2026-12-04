@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use rtdb_tx::bounded_retry::is_bounded_receipts_table;
 use rtdb_tx::replay_submission::is_replay_table;
 use rtdb_types::transaction_api::TransactionAuthorization;
+use rtdb_types::transaction_api::FootprintGrantOptions;
 use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, RECEIPT_WINDOW_MICROS, tx_id};
 use rtdb_tx::resolved_tx::{ResolvedInput, ResolvedTx};
 use rtdb_tx::source_failure::{self, SourceFailure};
@@ -31,7 +32,7 @@ use rtdb_tx::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, Wri
 #[cfg(test)]
 use rtdb_tx::TxResolver;
 use rtdb_tx::{
-    ArrowDocumentWrite, ArrowDocuments, FootprintGrantOptions, SubmitOptions, TransactionResult, TxOp, overflow,
+    ArrowDocumentWrite, ArrowDocuments, SubmitOptions, TransactionResult, TxOp, overflow,
     source::{Operation, SourceGuard, SourceTransaction, decode_arguments, is_reserved_write_schema, table_name},
 };
 

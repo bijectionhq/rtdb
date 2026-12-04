@@ -527,7 +527,7 @@ fn scan_tie_order_is_not_configurable() {
 fn the_optimistic_conflict_limit_reaches_the_resolver_options() {
     let default = decode("").unwrap();
     assert_eq!(default.indexer.optimistic_conflict_limit.get(), 3);
-    assert_eq!(default.node_options(1 << 20).unwrap().footprint_grants, rtdb_tx::FootprintGrantOptions::default());
+    assert_eq!(default.node_options(1 << 20).unwrap().footprint_grants, rtdb_types::transaction_api::FootprintGrantOptions::default());
     for limit in ["0", "-1", "256", "many"] {
         assert!(decode(&format!("indexer: {{optimisticConflictLimit: {limit}}}")).is_err(), "{limit}");
     }

@@ -1615,3 +1615,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(session): take the event history setting from process assembly` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-node --test search logical_postings_survive_compaction_while_pinned_history_keeps_its_payload` and `cargo test --locked -p rtdb-node --test search an_index_without_history_answers_past_queries_as_scanning_does_with_no_historical_file`.
 
 - `refactor(session): remove the direct fold dependency` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib redeeming_caps_the_current_catalog_at_the_issued_times_whenever_it_is_redeemed` and `cargo test --locked -p rtdb-session --lib a_plain_token_is_xtdbs_time_basis_and_needs_no_server_state`.
+
+- `refactor(types): share footprint grant settings` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-host --test config the_optimistic_conflict_limit_reaches_the_resolver_options` and `cargo test --locked -p rtdb-resolve --lib footprint_grant_state`.

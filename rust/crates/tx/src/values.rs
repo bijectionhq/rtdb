@@ -1440,22 +1440,6 @@ pub struct FundedClockSlot {
 #[derive(Clone, Copy, Debug)]
 pub enum ArrowDocumentWrite { Put, Insert, Patch }
 
-/// The resolver's durable footprint grant settings, configured from the node configuration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FootprintGrantOptions {
-    /// The optimistic conflicts a work key may absorb before its durable debit is exhausted, where its
-    /// `DebitOnConflict` operation names no limit of its own.
-    pub optimistic_conflict_limit: std::num::NonZeroU8,
-}
-
-impl FootprintGrantOptions {
-    pub const DEFAULT_OPTIMISTIC_CONFLICT_LIMIT: std::num::NonZeroU8 = std::num::NonZeroU8::new(3).unwrap();
-}
-
-impl Default for FootprintGrantOptions {
-    fn default() -> Self { Self { optimistic_conflict_limit: Self::DEFAULT_OPTIMISTIC_CONFLICT_LIMIT } }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum FootprintGrantOp {
