@@ -3,7 +3,8 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
-use rtdb_crypt::{LocalKeyService, StorageDomain};
+use rtdb_crypt::StorageDomain;
+use crate::local_key_service::LocalKeyService;
 use crate::{keyrings::ManualClock, log_cell::LogCell};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::{ByReachability, Collector};

@@ -3,7 +3,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
-use rtdb_crypt::{LocalKeyService, StorageDomain};
+use rtdb_crypt::StorageDomain;
+use rtdb_testkit::local_key_service::LocalKeyService;
 use rtdb_testkit::log_cell::LogCell;
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::ByReachability;

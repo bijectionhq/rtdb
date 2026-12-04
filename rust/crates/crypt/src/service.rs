@@ -1,10 +1,9 @@
-use std::{collections::BTreeMap, marker::PhantomData, sync::Arc};
+use std::{future::Future, marker::PhantomData, pin::Pin, sync::Arc};
 
 use async_trait::async_trait;
-use parking_lot::Mutex;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::{ErasureProfile, RetirementGrant}};
 
-use crate::{DataKey, ServiceGeneration, aead, invalid_envelope, key_state};
+use crate::{DataKey, ServiceGeneration, aead, invalid_envelope};
 
 /// What a key service guarantees (SPEC P5 `qualification()`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,6 +110,8 @@ pub(crate) trait RetirementBackend: KeyService {
     async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed>;
 }
 
+type RetirementFuture<'a> = Pin<Box<dyn Future<Output = Result<Destroyed>> + Send + 'a>>;
+
 /// The retirement capability the opener keeps before sharing the key service with readers and writers.
 ///
 /// ```compile_fail
@@ -121,131 +122,38 @@ pub(crate) trait RetirementBackend: KeyService {
 /// }
 /// ```
 pub struct KeyRetirement<G> {
-    backend: Arc<dyn RetirementBackend>,
+    service: Arc<dyn KeyService>,
+    destroy_key: Box<dyn Fn(ServiceGeneration) -> RetirementFuture<'static> + Send + Sync>,
     grant: PhantomData<fn(&G)>,
 }
 
 impl<G: RetirementGrant> KeyRetirement<G> {
     pub(crate) fn for_service<S: RetirementBackend + 'static>(service: S) -> (Arc<S>, Self) {
+        Self::for_provider(service, |service, generation| service.destroy_key(generation))
+    }
+
+    /// Opens a provider and separates its grant-checked retirement capability before sharing the service.
+    pub fn for_provider<S: KeyService + 'static>(
+        service: S,
+        destroy: for<'a> fn(&'a S, ServiceGeneration) -> RetirementFuture<'a>,
+    ) -> (Arc<S>, Self) {
         let service = Arc::new(service);
-        let backend: Arc<dyn RetirementBackend> = service.clone();
-        (service, Self { backend, grant: PhantomData })
+        let provider = Arc::clone(&service);
+        let destroy_key = Box::new(move |generation| {
+            let provider = Arc::clone(&provider);
+            let result: RetirementFuture<'static> = Box::pin(async move { destroy(&provider, generation).await });
+            result
+        });
+        let retirement = Self { service: service.clone(), destroy_key, grant: PhantomData };
+        (service, retirement)
     }
 
     pub async fn destroy(&self, grant: &G) -> Result<Destroyed> {
-        self.backend.destroy_key(grant.condemned_key()).await
+        (self.destroy_key)(grant.condemned_key()).await
     }
 
     pub(crate) fn belongs_to(&self, service: &dyn KeyService) -> bool {
-        let backend: &dyn KeyService = self.backend.as_ref();
-        std::ptr::addr_eq(service, backend)
-    }
-}
-
-enum Slot {
-    Live(DataKey),
-    Destroyed,
-}
-
-fn slot_state(slot: Option<&Slot>) -> key_state::KeyState {
-    match slot {
-        None => key_state::KeyState::Absent,
-        Some(Slot::Live(_)) => key_state::KeyState::Live,
-        Some(Slot::Destroyed) => key_state::KeyState::Destroyed,
-    }
-}
-
-#[derive(Default)]
-pub struct LocalKeyService {
-    keys: Mutex<BTreeMap<ServiceGeneration, Slot>>,
-}
-
-impl LocalKeyService {
-    pub fn with_retirement<G: RetirementGrant>(self) -> (Arc<Self>, KeyRetirement<G>) {
-        KeyRetirement::for_service(self)
-    }
-
-    fn with_key<T>(
-        &self,
-        generation: ServiceGeneration,
-        operation: impl FnOnce(&DataKey) -> std::result::Result<T, KeyFailure>,
-    ) -> std::result::Result<T, KeyFailure> {
-        match self.keys.lock().get(&generation) {
-            Some(Slot::Live(key)) => operation(key),
-            Some(Slot::Destroyed) => Err(KeyFailure::Destroyed),
-            None => Err(KeyFailure::Unknown),
-        }
-    }
-}
-
-#[async_trait]
-impl KeyService for LocalKeyService {
-    fn max_wrapped_key_bytes(&self) -> Option<usize> {
-        wrapped_data_key_size()
-    }
-
-    fn qualification(&self) -> Qualification {
-        Qualification {
-            durable: false,
-            irreversible_destroy: true,
-            replica_in_step: false,
-        }
-    }
-
-    async fn create(&self, generation: ServiceGeneration) -> Result<()> {
-        let mut keys = self.keys.lock();
-        match key_state::create(slot_state(keys.get(&generation))) {
-            key_state::CreateKey::Provision => {
-                keys.insert(generation, Slot::Live(aead::random_key()?));
-                Ok(())
-            }
-            key_state::CreateKey::AlreadyLive => Ok(()),
-            key_state::CreateKey::RefuseDestroyed => Err(KeyFailure::Destroyed.into()),
-        }
-    }
-
-    async fn wrap(
-        &self,
-        generation: ServiceGeneration,
-        key: &DataKey,
-        context: &[u8],
-    ) -> Result<Vec<u8>> {
-        self.with_key(generation, |master| {
-            aead::seal(master, context, &**key).map_err(KeyFailure::Unavailable)
-        })
-        .map_err(Into::into)
-    }
-
-    async fn unwrap(
-        &self,
-        generation: ServiceGeneration,
-        wrapped: &[u8],
-        context: &[u8],
-    ) -> std::result::Result<DataKey, KeyFailure> {
-        self.with_key(generation, |master| {
-            unwrap_wrapped_key(master, wrapped, context)
-        })
-    }
-
-    async fn destroyed(&self, generation: ServiceGeneration) -> Result<bool> {
-        Ok(matches!(
-            self.keys.lock().get(&generation),
-            Some(Slot::Destroyed)
-        ))
-    }
-}
-
-#[async_trait]
-impl RetirementBackend for LocalKeyService {
-    async fn destroy_key(&self, generation: ServiceGeneration) -> Result<Destroyed> {
-        let mut keys = self.keys.lock();
-        match key_state::destroy(slot_state(keys.get(&generation))) {
-            key_state::DestroyKey::WriteTombstone => {
-                keys.insert(generation, Slot::Destroyed);
-            }
-            key_state::DestroyKey::AlreadyDestroyed => (),
-        }
-        Ok(Destroyed { generation })
+        std::ptr::addr_eq(service, self.service.as_ref())
     }
 }
 
@@ -273,6 +181,7 @@ pub fn unwrap_wrapped_key(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local_key_service::LocalKeyService;
 
     #[test]
     fn erasure_qualification_cannot_waive_database_key_durability() {

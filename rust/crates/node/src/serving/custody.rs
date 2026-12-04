@@ -249,7 +249,8 @@ fn payload_error(error: serde_json::Error) -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_crypt::{KeyRetirement, LocalKeyService, ServiceGeneration};
+    use rtdb_crypt::{KeyRetirement, ServiceGeneration};
+    use rtdb_testkit::local_key_service::LocalKeyService;
     use rtdb_reclaim::erase::CondemnedKey;
     use sha2::{Digest, Sha256};
     use rtdb_tx::transact::{Cell, CustodyPlacement, Op, Row, Transact, Window};

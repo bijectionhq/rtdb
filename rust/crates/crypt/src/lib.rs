@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+pub use aead::random_key;
 pub use custody::{CustodyKeys, CustodyVault};
 pub use envelope::{
     ServicePlaintext, open_in_generation, open_with_service,
@@ -27,7 +28,7 @@ pub use bucket::{
 };
 pub use rtdb_types::kernel::{KeyName as ServiceGeneration, ObjectName};
 pub use service::{
-    Destroyed, ErasureRequirement, KeyFailure, KeyRetirement, KeyService, LocalKeyService,
+    Destroyed, ErasureRequirement, KeyFailure, KeyRetirement, KeyService,
     Qualification, qualify_key_service, unwrap_wrapped_key, wrap_with_key,
     wrapped_data_key_size,
 };
@@ -242,3 +243,9 @@ mod record_tests;
 mod tests;
 
 pub mod source_credentials;
+
+#[cfg(test)]
+extern crate self as rtdb_crypt;
+#[cfg(test)]
+#[path = "../../testkit/src/local_key_service.rs"]
+mod local_key_service;

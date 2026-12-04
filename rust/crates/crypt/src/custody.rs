@@ -187,7 +187,7 @@ fn open_value(key: &[u8; 32], group: [u8; 16], binding: [u8; 32], envelope: &[u8
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::LocalKeyService;
+    use crate::local_key_service::LocalKeyService;
 
     const PARENT: [u8; 16] = [1; 16];
     const CHILD: [u8; 16] = [2; 16];
