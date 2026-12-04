@@ -12,7 +12,7 @@ use crate::KeyWork;
 use rtdb_query_columnar::{FloatVector, nonnull};
 use crate::combine_cell_hash;
 use crate::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
-use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
+use rtdb_query_columnar::{ScalarColumn, ScalarKey, plain_key_metadata};
 
 #[derive(Clone, Copy)]
 struct ArrowKey<'a> {

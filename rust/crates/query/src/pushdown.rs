@@ -7,7 +7,7 @@ use rtdb_columnar::EntityIdRef;
 use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
 use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::Execution, crate::invalid, rtdb_query_set_keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
 use rtdb_query_columnar::nonnull;
-use rtdb_query_set_keys::ScalarKey;
+use rtdb_query_columnar::ScalarKey;
 
 struct IidEntries {
     values: BTreeSet<Iid>,

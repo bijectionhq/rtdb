@@ -40,3 +40,7 @@ impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
     fn memory(&self) -> &std::sync::Arc<rtdb_columnar::MemoryBudget> { (**self).memory() }
     fn check_cancelled(&self) -> rtdb_types::Result<()> { (**self).check_cancelled() }
 }
+
+mod scalar_key;
+pub mod ordered_keys;
+pub use scalar_key::{ScalarColumn, ScalarKey, plain_key_metadata};

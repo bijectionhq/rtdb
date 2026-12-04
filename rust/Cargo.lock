@@ -6690,6 +6690,7 @@ dependencies = [
  "arrow-select",
  "async-trait",
  "rtdb-columnar",
+ "rtdb-expr",
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query-cursor",
@@ -6837,7 +6838,6 @@ dependencies = [
  "rtdb-query-columnar",
  "rtdb-query-functions",
  "rtdb-query-operators",
- "rtdb-query-set-keys",
  "rtdb-types",
 ]
 

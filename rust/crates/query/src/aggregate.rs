@@ -32,7 +32,7 @@ use rtdb_query_aggregate::{decimal128_value, vector_float};
 use rtdb_query_cursor::EmissionMode;
 use rtdb_query_prepare::{EmittedRelation};
 use rtdb_query_set_keys::{BatchKeyIndex, KeyColumns};
-use rtdb_query_set_keys::ordered::NativeKeyKind;
+use rtdb_query_columnar::ordered_keys::NativeKeyKind;
 use crate::invalid;
 
 struct AggregateScalars;
@@ -854,7 +854,7 @@ impl CollectionVectors {
 
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
         output: &rtdb_plan::Field, execution: &Execution) -> Result<(Column, Arc<rtdb_columnar::MemoryReservation>)> {
-        use rtdb_query_set_keys::ScalarKey;
+        use rtdb_query_columnar::ScalarKey;
         let context = &execution.context;
         let memory = &context.memory;
         let bytes = groups.checked_mul(2 * std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(512))
@@ -1092,7 +1092,7 @@ impl CollectionOrder {
 
     async fn sort(self, input: CollectionVectors, groups: usize, order: &[rtdb_plan::SortExpr], execution: &Execution) -> Result<CollectionVectors> {
         use rtdb_query_sort::BatchSort;
-        use rtdb_query_set_keys::ScalarKey;
+        use rtdb_query_columnar::ScalarKey;
         let context = &execution.context;
         let memory = &context.memory;
         let group = self.positions.len();

@@ -8,7 +8,7 @@ use rtdb_query_operators::{legacy_sort, select_prefix, sort_size_error, timsort}
 use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
-use rtdb_query_set_keys::{ScalarColumn, ScalarKey, ordered::{ByteKey, BytePrefix, Key as NativeKey, NativeKeyKind, NativeOrder}};
+use rtdb_query_columnar::{ScalarColumn, ScalarKey, ordered_keys::{ByteKey, BytePrefix, Key as NativeKey, NativeKeyKind, NativeOrder}};
 
 use super::{
     BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork, invalid, orders_consistently,

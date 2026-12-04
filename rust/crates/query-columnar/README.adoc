@@ -1,3 +1,5 @@
 = rtdb-query-columnar
 
 Funded Arrow batches, selected rows, layouts and float-vector packing.
+
+Borrowed scalar and ordered Arrow keys support equality indexes and stable sorting.

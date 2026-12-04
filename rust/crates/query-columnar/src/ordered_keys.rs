@@ -7,7 +7,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_plan::{Schema, SortExpr};
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
-use rtdb_query_columnar::{Column, ColumnBatch};
+use crate::{Column, ColumnBatch};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum NativeKeyKind {
@@ -592,7 +592,7 @@ fn byte_prefix_orders_zero_padding_and_leaves_equal_truncated_prefixes_to_the_ta
 
 #[test]
 fn borrowed_sort_keys_follow_selected_arrow_positions_and_missing_sources() {
-    use rtdb_query_columnar::SelectedColumn;
+    use crate::SelectedColumn;
     use arrow_array::StringArray;
     use std::sync::Arc;
 

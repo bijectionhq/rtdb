@@ -1725,7 +1725,7 @@ impl rtdb_query_columnar::BatchCursor for BatchApply {
 }
 
 async fn apply_batch_mark(cursor: &mut rtdb_query_columnar::BoxBatchCursor, mut next: Option<rtdb_query_columnar::ColumnBatch>, execution: &Execution) -> Result<Option<bool>> {
-    use rtdb_query_set_keys::ScalarKey;
+    use rtdb_query_columnar::ScalarKey;
     let context = &execution.context;
     let mut mark = Some(false);
     while let Some(page) = next {

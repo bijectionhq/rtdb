@@ -160,6 +160,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
 - `rtdb-query-columnar` owns funded Arrow batches, selected rows, layouts and float-vector packing.
   Batches and selections are passive values that share their charges with retained views.
   Batch operators receive budget and cancellation checks from the caller.
+  Borrowed scalar and ordered Arrow keys serve both sorting and equality indexes.
 - `rtdb-query-explain` owns funded logical plan descriptions and the operator names shared with analysis and tracing.
   A published description is a passive value and its renderer builds it using caller-owned transients.
 - `rtdb-query-fragment` owns delegated scan requests, IID prefixes, dispatch ports and funded Arrow IPC frames.
@@ -178,7 +179,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   The planner calls passive ports for statistics and the set of tables whose scans evaluate MATCH.
   Identifier allocation is a passive transient scoped to preparation.
   Sorting and prefix selection operate on caller-funded index buffers.
-- `rtdb-query-set-keys` owns scalar, batch and ordered keys, equality hashes and funded hash indexes.
+- `rtdb-query-set-keys` owns batch equality keys, equality hashes and funded hash indexes.
   Keys are passive views, and each passive index owns its admitted buffers.
 - `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.

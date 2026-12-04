@@ -1,6 +1,6 @@
 use rtdb_types::{LogicalType, Value};
 
-use crate::ScalarKey;
+use rtdb_query_columnar::ScalarKey;
 #[cfg(test)]
 use {crate::hash_values, rtdb_expr::null_eq_in_timezone, rtdb_types::Result, std::sync::Arc};
 
