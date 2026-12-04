@@ -4,14 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_cell::{LocalCatalog, LocalCatalogCommand, LocalCatalogDriver, PlacementAt, Reopen};
+use rtdb_cell::{LocalCatalog, LocalCatalogDriver, LocalPlacement, PlacedOpenPermit, PlacementAt, Reopen};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::At};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::{
@@ -95,13 +94,11 @@ impl NodeRun {
 #[derive(Clone)]
 pub struct Node {
     runtime_clock: &'static dyn rtdb_types::HostClock,
-    catalog: Arc<LocalCatalog<Database>>,
     factory: Arc<DatabaseFactory>,
-    commands: mpsc::Sender<LocalCatalogCommand<Database, PlacedServingAttachment>>,
+    placement: Arc<LocalPlacement<Database, PlacedServingAttachment>>,
     run: Arc<NodeRun>,
     pub(crate) runtime: Arc<runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
-    placement_slots: Arc<Semaphore>,
     shared_plans: Arc<rtdb_query::SharedPlans>,
     ordered_inventory: fn() -> Arc<dyn rtdb_query::OrderedIndexInventory>,
 }
@@ -111,14 +108,12 @@ pub struct NodeDriver {
     catalog: LocalCatalogDriver<Database, PlacedServingAttachment>,
 }
 
-pub struct PlacedOpenPermit(OwnedSemaphorePermit);
-
 const MAXIMUM_PLACED_OPENS: usize = 8;
 impl Node {
     /// The provider observes current catalog generations and keeps no node or database alive between samples.
     pub fn metrics_provider(&self) -> Result<Arc<dyn CatalogMetrics>> {
         Ok(Arc::new(metrics::NodeMetrics::new(
-            Arc::downgrade(&self.catalog), Arc::downgrade(&self.factory), Arc::downgrade(&self.shared_plans), Arc::clone(self.memory()),
+            Arc::downgrade(self.catalog()), Arc::downgrade(&self.factory), Arc::downgrade(&self.shared_plans), Arc::clone(self.memory()),
         )?))
     }
     pub fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.factory.execution_observer.clone() }
@@ -142,16 +137,17 @@ impl Node {
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
             accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), options });
-        let (commands, catalog_driver) = LocalCatalogDriver::channel(Arc::clone(&catalog), factory.options.command_capacity);
-        let placement_slots = Arc::new(Semaphore::new(MAXIMUM_PLACED_OPENS));
+        let (placement, catalog_driver) = LocalPlacement::channel(
+            Arc::clone(&catalog), factory.options.command_capacity, MAXIMUM_PLACED_OPENS, closed,
+        );
         let shared_plans = Arc::new(rtdb_query::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(runtime::RuntimeProviders { users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
-        let node = Self { runtime_clock: services.runtime_clock, catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots, shared_plans, ordered_inventory: assembly.ordered_inventory };
+        let node = Self { runtime_clock: services.runtime_clock, factory, placement: Arc::new(placement), run, runtime, scan_fragmenter, shared_plans, ordered_inventory: assembly.ordered_inventory };
         Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
-    pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { &self.catalog }
+    pub fn catalog(&self) -> &Arc<LocalCatalog<Database>> { self.placement.catalog() }
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.factory.memory }
     /// The budget a query or a result stream reserves from, as the node's query options shape it.
     pub fn query_memory(&self) -> Arc<MemoryBudget> { Arc::clone(&self.factory.query_memory) }
@@ -219,7 +215,7 @@ impl Node {
     pub async fn scan_fragment_retained(&self, fragment: &rtdb_query_scan::ScanFragment, catch_up: Duration,
         cancellation: &CancellationToken) -> Result<rtdb_query_columnar::FragmentBytes> {
         self.ensure_open()?;
-        let database = self.catalog.database(fragment.database())?;
+        let database = self.catalog().database(fragment.database())?;
         if fragment.origin.as_ref() != Some(database.fragment_origin()) {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.node/fragment-origin", "The node's attachment under this name is another database"));
         }
@@ -244,48 +240,35 @@ impl Node {
         permit: PlacedOpenPermit,
     ) -> Result<Arc<Database>> {
         self.ensure_open()?;
-        if !Arc::ptr_eq(&self.placement_slots, permit.0.semaphore()) {
-            return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
-        }
-        let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
-        let token = self.catalog.placement_for(&name, placement);
-        let serving = database::PlacedServingAttachment { driver, token, budget };
-        if let Ok(database) = self.catalog.database(&name) {
-            return same_serving_attachment(database, &serving);
-        }
-        let (completion, result) = oneshot::channel();
-        self.commands.send(LocalCatalogCommand::Attach { name, request: serving, slot: permit.0, completion }).await.map_err(|_| closed())?;
-        result.await.map_err(|_| closed())?
+        self.placement.attach(name, permit, |name| {
+            let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
+            let token = self.catalog().placement_for(name, placement);
+            PlacedServingAttachment { driver, token, budget }
+        }, same_serving_attachment).await
     }
 
     /// Reserves one placed open before starting replay. Returns `None` while every slot is in use.
     pub fn try_reserve_placed_open(&self) -> Result<Option<PlacedOpenPermit>> {
         self.ensure_open()?;
-        match Arc::clone(&self.placement_slots).try_acquire_owned() {
-            Ok(slot) => Ok(Some(PlacedOpenPermit(slot))),
-            Err(tokio::sync::TryAcquireError::NoPermits) => Ok(None),
-            Err(tokio::sync::TryAcquireError::Closed) => Err(closed()),
-        }
+        self.placement.try_reserve_open()
     }
 
     /// Starts a reopen of the placed database `name`: until the guard drops, the attachment that replaces its current one
     /// continues the current one's placement, and a command that finds no attachment, or whose attachment the reopen
     /// is tearing down, waits up to [`REOPEN_WAIT`] for the replacement rather than being told the node no longer
     /// holds the database.
-    pub fn reopen(&self, name: &str) -> Reopen<Database> { self.catalog.reopen(name) }
+    pub fn reopen(&self, name: &str) -> Reopen<Database> { self.catalog().reopen(name) }
 
     /// Waits up to [`REOPEN_WAIT`] for a reopen of `name` ([`Node::reopen`]) to attach the replacement: a connection
     /// that arrives while the reopen has no attachment at the name opens on the replacement.
     pub async fn reopen_settled(&self, name: &str) {
-        self.catalog.reopen_settled(name, self.runtime_now() + REOPEN_WAIT).await;
+        self.catalog().reopen_settled(name, self.runtime_now() + REOPEN_WAIT).await;
     }
 
     /// Stops serving a database this node holds: its attachment leaves the catalog and is cancelled.
     pub async fn detach_local(&self, name: String) -> Result<()> {
         self.ensure_open()?;
-        let (completion, result) = oneshot::channel();
-        self.commands.send(LocalCatalogCommand::Detach { name, completion }).await.map_err(|_| closed())?;
-        result.await.map_err(|_| closed())?
+        self.placement.detach(name).await
     }
 }
 
@@ -329,7 +312,7 @@ impl crate::NativeSessionHost for Node {
     type Capture = QueryCapture<Database, QueryHead>;
     type Backend = NativeSessionService<Self>;
 
-    fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog.database(database) }
+    fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog().database(database) }
 
     fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
         self.session(database, identity)

@@ -20,7 +20,7 @@ The surviving row, Store and adapter feeds use the session's serving capabilitie
 
 | Responsibility | Owner |
 | --- | --- |
-| Attachment command loop, reopen guard, placement coordinates and membership | `rtdb-cell` |
+| Attachment command port, open reservations, command loop, reopen guard, placement coordinates and membership | `rtdb-cell` |
 | Connection state, auth, prepared statements, transaction capture, SQL write admission and retry | `rtdb-session`, with preparation in `rtdb-sql` and resolution in `rtdb-resolve` |
 | Placed runtime, attachment capabilities, query admission and observer inputs | `rtdb-session`, with the cell catalog and the configured query runtime injected at startup |
 | Placed serving and follower reads, row changes, Store watches and adapter changes | `rtdb-session`, with persisted inputs and Store rules in `rtdb-fold` and execution in `rtdb-query` |

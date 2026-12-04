@@ -1,5 +1,5 @@
 mod driver;
-pub use driver::{LocalCatalogCommand, LocalCatalogDriver};
+pub use driver::{LocalCatalogDriver, LocalPlacement, PlacedOpenPermit};
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 

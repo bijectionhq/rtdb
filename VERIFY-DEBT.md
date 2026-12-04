@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(cell): own the placed attachment command port` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native attachment`, `cargo test --locked -p rtdb-node --test native reopen`, and `cargo check --locked -p rtdb-cell -p rtdb-session -p rtdb-host --all-features --tests`.
+
 - `refactor(host): own the node process assembly` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, `cargo check --locked -p rtdb-host -p rtdb-flight-sql -p rtdb-pgwire -p rtdb-conformance -p rtdb-e2e --all-features --tests`, and the default Multi `--build-info` release smoke.
 
 - `fix(adapter): keep the surviving cut’s exact evidence on rewind` (wave3-scope): built: no. Run `cargo test --locked -p rtdb-writer --lib a_parked_database_restores`, `cargo test --locked -p rtdb-adapter-server restore_tests`, `cargo test --locked -p rtdb-host restore` and `cargo test --locked -p rtdb-format format_106_predates_exact_evidence`.

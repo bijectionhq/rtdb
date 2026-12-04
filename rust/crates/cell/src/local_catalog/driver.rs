@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result};
-use tokio::sync::{OwnedSemaphorePermit, mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, TryAcquireError, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use super::{LocalAttachment, LocalCatalog};
 
-pub enum LocalCatalogCommand<A, R> {
+enum LocalCatalogCommand<A, R> {
     Attach {
         name: String,
         request: R,
@@ -16,6 +16,60 @@ pub enum LocalCatalogCommand<A, R> {
     Detach { name: String, completion: oneshot::Sender<Result<()>> },
 }
 
+/// A reservation for one replay and attachment on its issuing cell.
+pub struct PlacedOpenPermit(OwnedSemaphorePermit);
+
+/// The command port for changing a cell's hosted attachments.
+pub struct LocalPlacement<A: LocalAttachment, R> {
+    catalog: Arc<LocalCatalog<A>>,
+    commands: mpsc::Sender<LocalCatalogCommand<A, R>>,
+    slots: Arc<Semaphore>,
+    closed: fn() -> Anomaly,
+}
+
+impl<A: LocalAttachment, R> LocalPlacement<A, R> {
+    pub fn channel(
+        catalog: Arc<LocalCatalog<A>>, capacity: usize, open_limit: usize, closed: fn() -> Anomaly,
+    ) -> (Self, LocalCatalogDriver<A, R>) {
+        let (sender, commands) = mpsc::channel(capacity);
+        let port = Self { catalog: Arc::clone(&catalog), commands: sender, slots: Arc::new(Semaphore::new(open_limit)), closed };
+        (port, LocalCatalogDriver { catalog, commands })
+    }
+
+    pub fn catalog(&self) -> &Arc<LocalCatalog<A>> { &self.catalog }
+
+    pub fn try_reserve_open(&self) -> Result<Option<PlacedOpenPermit>> {
+        match Arc::clone(&self.slots).try_acquire_owned() {
+            Ok(slot) => Ok(Some(PlacedOpenPermit(slot))),
+            Err(TryAcquireError::NoPermits) => Ok(None),
+            Err(TryAcquireError::Closed) => Err((self.closed)()),
+        }
+    }
+
+    pub async fn attach(
+        &self, name: String, permit: PlacedOpenPermit,
+        prepare: impl FnOnce(&str) -> R,
+        confirm_existing: impl FnOnce(Arc<A>, &R) -> Result<Arc<A>>,
+    ) -> Result<Arc<A>> {
+        if !Arc::ptr_eq(&self.slots, permit.0.semaphore()) {
+            return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
+        }
+        let request = prepare(&name);
+        if let Ok(database) = self.catalog.database(&name) {
+            return confirm_existing(database, &request);
+        }
+        let (completion, result) = oneshot::channel();
+        self.commands.send(LocalCatalogCommand::Attach { name, request, slot: permit.0, completion }).await.map_err(|_| (self.closed)())?;
+        result.await.map_err(|_| (self.closed)())?
+    }
+
+    pub async fn detach(&self, name: String) -> Result<()> {
+        let (completion, result) = oneshot::channel();
+        self.commands.send(LocalCatalogCommand::Detach { name, completion }).await.map_err(|_| (self.closed)())?;
+        result.await.map_err(|_| (self.closed)())?
+    }
+}
+
 /// Applies the commands that change a cell's local attachments.
 pub struct LocalCatalogDriver<A: LocalAttachment, R> {
     catalog: Arc<LocalCatalog<A>>,
@@ -23,11 +77,6 @@ pub struct LocalCatalogDriver<A: LocalAttachment, R> {
 }
 
 impl<A: LocalAttachment, R> LocalCatalogDriver<A, R> {
-    pub fn channel(catalog: Arc<LocalCatalog<A>>, capacity: usize) -> (mpsc::Sender<LocalCatalogCommand<A, R>>, Self) {
-        let (sender, commands) = mpsc::channel(capacity);
-        (sender, Self { catalog, commands })
-    }
-
     pub async fn run(
         &mut self, cancellation: &CancellationToken,
         open: impl Fn(String, R) -> Result<Arc<A>>,
