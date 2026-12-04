@@ -443,8 +443,8 @@ impl Storage for FakeStorage {
         ok(())
     }
 
-    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> {
-        self.disposed.lock().push(db);
+    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>> {
+        self.disposed.lock().push(Db(ended.db()));
         ok(None)
     }
 

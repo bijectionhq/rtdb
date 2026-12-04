@@ -24,7 +24,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, MultiDatabase, SourceFactories, Won,
+    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, SourceFactories, Won,
     unknown_source_kind,
 };
 use rtdb_directory::{Db, MemberKey, MemberRecord, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
@@ -644,16 +644,16 @@ impl Agent {
         }
     }
 
-    /// Disposal of an ended database by reachability, as its `dispose` timer asks. `Some(at)`: files remain, fire again
-    /// at `at` (milliseconds).
-    pub async fn dispose_until(&self, db_id: LineageDbId) -> Result<Option<Millis>> {
-        match self.databases.dispose(db_id).await {
+    /// Disposal by reachability of the database whose log `ended`, as its `dispose` timer asks. `Some(at)`: files
+    /// remain, fire again at `at` (milliseconds).
+    pub async fn dispose_until(&self, ended: LogEnded) -> Result<Option<Millis>> {
+        match self.databases.dispose(ended).await {
             Ok(()) => {}
             // Only the disposal waits; the erase's other obligations run on their own timers.
             Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION => return Ok(Some(now_ms() + 30_000)),
             Err(error) => return Err(error),
         }
-        match Collector::over(&self.databases.storage()).collect_disposed(db_id.0).await {
+        match Collector::over(&self.databases.storage()).collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
             Err(error) if error.code == "rtdb/not-disposed" => Ok(Some(now_ms() + 30_000)),
@@ -856,8 +856,8 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> {
-        Box::pin(async move { self.agent()?.dispose_until(LineageDbId(db.0)).await })
+    fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> {
+        Box::pin(async move { self.agent()?.dispose_until(ended).await })
     }
 
     fn collect(&self, db: Db) -> Fut<'_, ()> {

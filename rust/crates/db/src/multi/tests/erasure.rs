@@ -246,7 +246,7 @@ async fn a_patch_is_collected_once_no_reachable_file_names_it() {
     collect_all(&cell).await;
     assert!(patches(&cell, DATABASE).await > 0, "a successor of a reachable file keeps its patch");
 
-    Collector::over(&cell.storage).dispose(CHILD).await.unwrap();
+    Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.unwrap();
     parent.reclaim_keys().await.expect("the pass that releases the disposed child's fork pin");
     drain(&cell, DATABASE, &mut parent, 10).await;
     parent.retained_root(None).await.unwrap();
@@ -823,7 +823,7 @@ async fn an_erase_punctures_what_an_ended_ancestor_holds_that_only_its_subtree_r
     parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
     cell.child(DATABASE, at, root).await;
     drop(parent);
-    Collector::over(&cell.storage).dispose(DATABASE).await.unwrap();
+    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
 
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(3_000);
@@ -857,7 +857,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     let erase_by = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
     drop(parent);
     drop(child);
-    Collector::over(&cell.storage).dispose(DATABASE).await.unwrap();
+    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
 
     match Collector::over(&cell.storage).collect_disposed(DATABASE).await.unwrap() {
         crate::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
@@ -1491,7 +1491,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     assert!(opened().get(&record).await.is_ok(), "the copy opens while the database lives");
     drop(writer);
 
-    Collector::over(&cell.storage).dispose(DATABASE).await.unwrap();
+    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
     assert_eq!(Collector::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
     assert!(opened().get(&record).await.is_err(), "the disposal punctured the record with the erase ledger");
 }
@@ -1700,15 +1700,16 @@ async fn resolved(cell: &Cell, position: u64, database: Uuid, t_e: Timestamp) ->
 async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_leaves_it_undisposed() {
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
+    let ended = cell.end(CHILD).await;
     let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
     let position = erased.basis.position();
-    assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the ended child never refreshed its ledgers");
+    assert!(!resolved(&cell, position, CHILD, erased.system_time).await, "the child ended before the erase and never refreshed its ledgers");
 
     let vault = cell.storage.collector().predicate_vault(DATABASE);
     let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
     vault.revoke(key).await.unwrap();
     cell.time_witnesses.sign(&[(3_000, 3_001)]);
-    let refused = Collector::over(&cell.storage).dispose(CHILD).await.unwrap_err();
+    let refused = Collector::over(&cell.storage).dispose(ended).await.unwrap_err();
     assert_eq!((refused.code.as_str(), refused.category), (crate::DISPOSAL_AWAITS_RESOLUTION, rtdb_types::AnomalyCategory::Busy));
     assert!(!cell.storage.disposed(CHILD).await.unwrap(), "a disposal that cannot resolve leaves the child undisposed");
 }
@@ -1717,11 +1718,12 @@ async fn a_disposal_that_cannot_resolve_a_childs_predicate_erase_is_refused_and_
 async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_key_is_destroyed() {
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
+    let ended = cell.end(CHILD).await;
     let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
     let position = erased.basis.position();
     assert!(!resolved(&cell, position, CHILD, erased.system_time).await);
 
-    Collector::over(&cell.storage).dispose(CHILD).await.unwrap();
+    Collector::over(&cell.storage).dispose(ended).await.unwrap();
     assert!(resolved(&cell, position, CHILD, erased.system_time).await, "the disposal resolved the child from the root its ended log is held at");
     parent.retained_root(None).await.unwrap();
     cell.storage.collector().run_erasures(DATABASE).await.unwrap();
@@ -1733,6 +1735,7 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     use rtdb_maintenance::gc::erasure_incidents;
     let (cell, mut parent, child, _) = a_family_whose_parent_holds_no_row_in_range().await;
     drop(child);
+    let ended = cell.end(CHILD).await;
     let erased = parent.erase_rows(predicate_erase(9, b"s", b"t")).await.unwrap();
     let key = crate::domain::erase_predicate::key_id(DATABASE, crate::domain::erase_predicate::request_digest(&[9; 16]));
     cell.storage.collector().predicate_vault(DATABASE).revoke(key).await.unwrap();
@@ -1741,10 +1744,10 @@ async fn a_disposal_waiting_on_a_stuck_resolution_raises_an_incident_within_the_
     let paging_from = erased.erase_by.0 - margin;
     cell.time_witnesses.sign(&[(paging_from - 2, paging_from - 1)]);
     let before = erasure_incidents::disposal_unresolved();
-    assert_eq!(Collector::over(&cell.storage).dispose(CHILD).await.unwrap_err().code, crate::DISPOSAL_AWAITS_RESOLUTION);
+    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::DISPOSAL_AWAITS_RESOLUTION);
     assert_eq!(erasure_incidents::disposal_unresolved(), before, "a deferral clear of the margin waits without paging");
     cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
-    assert_eq!(Collector::over(&cell.storage).dispose(CHILD).await.unwrap_err().code, crate::DISPOSAL_AWAITS_RESOLUTION);
+    assert_eq!(Collector::over(&cell.storage).dispose(ended).await.unwrap_err().code, crate::DISPOSAL_AWAITS_RESOLUTION);
     assert!(erasure_incidents::disposal_unresolved() > before, "a deferral within the margin of the deadline pages");
 }
 
@@ -2092,7 +2095,7 @@ async fn a_disposed_issuer_with_a_fork_child() -> Cell {
     parent.transact(&erase(2, 1)).await.unwrap();
     parent.retained_root(None).await.unwrap();
     drop(parent);
-    Collector::over(&cell.storage).dispose(DATABASE).await.unwrap();
+    Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
     cell
 }
 

@@ -241,8 +241,8 @@ pub trait Storage: Send + Sync {
     fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut>;
     /// Closes the fork edge `parent → child` once the child's head and name settled it, or the fork was abandoned.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
-    /// Disposal of an ended database by reachability. `Some(at)`: files remain, try again at `at`.
-    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
+    /// Disposal by reachability of the database whose log `ended`. `Some(at)`: files remain, try again at `at`.
+    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>>;
     /// `collect`: storage's collection pass for `db`, `Collector::collect_db`. Needs no writer.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// `source`: where upstream stands against the cursor in `db`'s newest root, asked of upstream's offsets or

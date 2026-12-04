@@ -138,17 +138,18 @@ impl Collector {
         Self { storage: storage.clone() }
     }
 
-    /// Marks `db_id` disposed, records everything its roots reached as retired, and runs its first disposal pass;
-    /// repeatable. The caller ends the log. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
-    /// until `db_id` has resolved every predicate erase whose scope names it, which it records first.
-    /// `db_id`'s own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
-    /// roots, keeps every page of `db_id` the child can name: a pin whose child is neither disposed nor registered stays
+    /// Marks the database whose log `ended` disposed, records everything its roots reached as retired, and runs its first
+    /// disposal pass; repeatable. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
+    /// until it has resolved every predicate erase whose scope names it, which it records first.
+    /// Its own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
+    /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
     /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
     /// `dispose` item's later passes do (`collect_disposed`).
-    pub async fn dispose(&self, db_id: Uuid) -> Result<()> {
+    pub async fn dispose(&self, ended: crate::LogEnded) -> Result<()> {
+        let db_id = ended.db();
         let store = self.storage.store.as_ref();
         if !super::disposed(store, db_id).await? {
-            self.resolve_before_disposal(db_id).await?;
+            self.resolve_before_disposal(ended).await?;
         }
         super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
         self.seal_disposal(db_id).await?;

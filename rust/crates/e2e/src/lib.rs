@@ -562,7 +562,7 @@ struct DomainDatabases {
 impl WriterDatabases for DomainDatabases {
     async fn writer_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.writer_database(db_id.0).await }
     async fn reader_database(&self, db_id: LineageDbId) -> Result<MultiDatabase> { self.storage.reader_database(db_id.0).await }
-    async fn dispose(&self, db_id: LineageDbId) -> Result<()> { Collector::over(&self.storage).dispose(db_id.0).await }
+    async fn dispose(&self, ended: rtdb_db::LogEnded) -> Result<()> { Collector::over(&self.storage).dispose(ended).await }
     async fn newest_root(&self, db_id: LineageDbId) -> Result<Option<ColdImage>> { self.storage.newest_root(db_id.0).await }
     fn storage(&self) -> &DomainStorage { &self.storage }
     fn workers(&self) -> Option<Arc<MemberWorkers>> { Some(Arc::clone(&self.workers)) }

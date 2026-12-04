@@ -866,13 +866,14 @@ impl Collector {
         Ok(iids)
     }
 
-    /// Records, before `database` is disposed, its resolution of every predicate erase of its chain whose scope names it
-    /// and that it has not completely resolved, so that the predicate key is never destroyed past a database no
-    /// resolution covers. Its log has ended, so the root its head is held at holds every version it will ever hold, and
-    /// a resolution from it is complete; with no root it holds nothing. Refuses [`DISPOSAL_AWAITS_RESOLUTION`] while one
-    /// cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
+    /// Records, before the database whose log `ended` is disposed, its resolution of every predicate erase of its chain
+    /// whose scope names it and that it has not completely resolved, so that the predicate key is never destroyed past a
+    /// database no resolution covers. Its log has ended, so the root its head is held at holds every version it will
+    /// ever hold, and a resolution from it is complete; with no root it holds nothing. Refuses
+    /// [`DISPOSAL_AWAITS_RESOLUTION`] while one cannot be resolved, raising [`ErasureIncident::DisposalUnresolved`] once that erase's deadline is within
     /// [`DISPOSAL_RESOLUTION_MARGIN`].
-    pub(crate) async fn resolve_before_disposal(&self, database: Uuid) -> Result<()> {
+    pub(crate) async fn resolve_before_disposal(&self, ended: crate::LogEnded) -> Result<()> {
+        let database = ended.db();
         let store = self.storage.store.as_ref();
         let domain = self.storage.domain.as_str();
         let mut issuer = database;

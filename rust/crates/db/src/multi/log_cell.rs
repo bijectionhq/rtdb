@@ -30,6 +30,9 @@ use crate::{DomainStorage, replay::Committed};
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;
 
+/// The node [`LogCell::end`] parks an awake database through.
+const ENDING_NODE: u8 = 250;
+
 /// Passive: one cell's head register and the storage domain its databases live in, as the cell's nodes act on them.
 /// Node `n` writes under the key `[n; 32]`.
 #[derive(Clone)]
@@ -108,6 +111,22 @@ impl LogCell {
         super::roots::put_birth_root(self.store.as_ref(), child, &cold).await?;
         adopt_child(&self.handle(OBSERVER), DbId(child), cold.root.clone(), basis).await.map_err(log_anomaly)?;
         Ok(cold)
+    }
+
+    /// Ends `db_id`'s log as a drop does, parking it first through a writer of node `ENDING_NODE` while it is awake, and
+    /// answers the witness its disposal takes; once ended, the witness of that end.
+    pub async fn end(&self, db_id: Uuid) -> Result<crate::LogEnded> {
+        let mut current = self.head(db_id).await?;
+        if let Head::Hot { .. } = current.head {
+            let mut writer = self.writer(db_id, ENDING_NODE).await?;
+            writer.park().await?;
+            current = self.head(db_id).await?;
+        }
+        if let Head::Cold { .. } = current.head {
+            let end = Next::End { root: None, successor: None, lost: false, evidence: None, durable: None };
+            current = self.handle(OBSERVER).seal(DbId(db_id), current.version, end).await.map_err(log_anomaly)?;
+        }
+        crate::LogEnded::checked(db_id, &current.head)
     }
 
     /// Where `db` lives in this cell, as Logkeeper names it.

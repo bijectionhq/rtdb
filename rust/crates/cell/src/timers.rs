@@ -154,7 +154,7 @@ pub trait Requests: Send + Sync {
     /// `unbound` or `fork`: end `db`'s head unless `name` binds it.
     fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome>;
     /// `dispose`: storage's disposal by reachability. `Some(at)`: files remain, fire again at `at`.
-    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>>;
+    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>>;
     /// `erasure`: `db`'s erase job over itself and every descendant, touching only domain storage and keyrings.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// `fork_edge`: close the edge `parent → child` and release the hold it took.
@@ -185,7 +185,7 @@ impl Requests for LocalRequests {
         Box::pin(async move { self.lifecycle.end_unbound(db, name.as_deref()).await })
     }
 
-    fn dispose(&self, db: Db) -> Fut<'_, Option<Millis>> { self.storage.dispose(db) }
+    fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>> { self.storage.dispose(ended) }
 
     fn collect(&self, db: Db) -> Fut<'_, ()> { self.storage.collect(db) }
 
@@ -320,8 +320,8 @@ impl Runner {
                 let db = subject()?;
                 // Disposal cannot be undone: only a checked `End` of a drop disposes. A refused head leaves the marker.
                 match self.head(db).await? {
-                    Some(Head::End { successor: None, lost: false, .. }) => {
-                        if let Some(at) = self.requests.dispose(db).await? {
+                    Some(head @ Head::End { successor: None, lost: false, .. }) => {
+                        if let Some(at) = self.requests.dispose(rtdb_db::LogEnded::checked(db.0, &head)?).await? {
                             self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                         }
                     }
