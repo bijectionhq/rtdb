@@ -24,7 +24,7 @@ pub struct CompactionInput {
 }
 
 impl CompactionInput {
-    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, admitted: Pos, fold: Option<&FoldMeta>) -> Result<Self> {
+    fn from_descriptor(meta: &FileMeta, descriptor: &publication::File, (admitted, capped_at): (Pos, Pos), fold: Option<&FoldMeta>) -> Result<Self> {
         let metadata = descriptor.metadata.as_ref()
             .ok_or_else(|| crate::invalid("A compaction input must name its metadata object"))?;
         let metadata_name: ObjectName = metadata.name.clone()
@@ -43,7 +43,7 @@ impl CompactionInput {
                 Edge { name: Name::Obj(meta.object.name), digest: meta.object.digest },
                 Edge { name: Name::Obj(metadata_name), digest },
             ],
-            cap: fold.and_then(|fold| fold.inherited_cap(admitted)),
+            cap: fold.and_then(|fold| fold.inherited_cap(capped_at)),
         })
     }
 
@@ -177,7 +177,7 @@ pub async fn cap_rewrite(catalog: &BoundedCatalog, meta: &FoldMeta, record: &Pub
         Anomaly::fault("rtdb.maintenance/publication-table", format!("A rewrite names no registered table: {:?}", refusal.0)))?;
     let tries = catalog.tries(table).await?;
     let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(None) };
-    if meta.inherited_cap(tries.admitted()[index]).is_none() { return Ok(None) }
+    if meta.inherited_cap(tries.capped_at()[index]).is_none() { return Ok(None) }
     let resealed = record.wire().outputs.first().is_some_and(|output| output.trie_key == tries.descriptors()[index].trie_key);
     if resealed { return Ok(None) }
     Ok(Some(if meta.declares_accelerators(table) { CapRewrite::Indexed } else { CapRewrite::Unindexed }))
@@ -220,11 +220,12 @@ pub async fn available_jobs_erasing(catalog: &BoundedCatalog, erasures: &Arc<dyn
 /// The job that rewrites file `index` of `tries` alone, without the versions `erase` drops: the replacement an erase's
 /// successor names. Its output keeps the file's trie key at the next epoch, as an erasure rewrite's does.
 pub fn successor_job(tries: &TableTries, index: usize, base: Pos, fold: Option<&FoldMeta>, erase: ScopedErase) -> Result<SuccessorJob> {
-    let (Some(meta), Some(descriptor), Some(admitted)) = (tries.files().get(index), tries.descriptors().get(index), tries.admitted().get(index))
+    let (Some(meta), Some(descriptor), Some(admitted), Some(capped_at)) =
+        (tries.files().get(index), tries.descriptors().get(index), tries.admitted().get(index), tries.capped_at().get(index))
     else {
         return Err(crate::invalid("A successor job names a file its table does not hold"));
     };
-    let input = CompactionInput::from_descriptor(meta, descriptor, *admitted, fold)?;
+    let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold)?;
     let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
     Ok(SuccessorJob(CompactionJob {
         table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -266,7 +267,7 @@ pub async fn capped_files_remain(catalog: &BoundedCatalog, at: u64) -> Result<bo
     if !fold.fork_caps().iter().any(|cap| cap.at <= at) { return Ok(false); }
     for table in catalog.tables() {
         let tries = catalog.tries(table).await?;
-        if tries.admitted().iter().any(|admitted| admitted.0 <= at) { return Ok(true); }
+        if tries.capped_at().iter().any(|capped_at| capped_at.0 <= at) { return Ok(true); }
     }
     Ok(false)
 }
@@ -311,11 +312,11 @@ fn masked_jobs(
         if job.names().any(|name| tainted.contains(&name)) { job.erasure = Some(mask.clone()); }
     }
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
-    let alone = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted())
+    let alone = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
         .filter(|((meta, _), _)| tainted.contains(&meta.object.name) && meta.level >= 1 && !taken.contains(&meta.object.name))
         .take(ERASURE_REWRITES_PER_PLAN);
-    for ((meta, descriptor), admitted) in alone {
-        let input = CompactionInput::from_descriptor(meta, descriptor, *admitted, fold)?;
+    for ((meta, descriptor), (admitted, capped_at)) in alone {
+        let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold)?;
         let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
         jobs.push(CompactionJob {
             table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -340,14 +341,14 @@ fn cap_rewrites(
 ) -> Result<Vec<CompactionJob>> {
     let Some(fold) = fold.filter(|fold| !fold.fork_caps().is_empty()) else { return Ok(Vec::new()) };
     let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
-    tries.files().iter().zip(tries.descriptors()).zip(tries.admitted())
-        .filter(|((meta, _), admitted)| {
-            meta.level >= 1 && !taken.contains(&meta.object.name) && fold.inherited_cap(**admitted).is_some()
+    tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at()))
+        .filter(|((meta, _), (_, capped_at))| {
+            meta.level >= 1 && !taken.contains(&meta.object.name) && fold.inherited_cap(**capped_at).is_some()
                 && !tainted.contains(&meta.object.name)
         })
         .take(FORK_CAP_REWRITES_PER_PLAN)
-        .map(|((meta, descriptor), admitted)| {
-            let input = CompactionInput::from_descriptor(meta, descriptor, *admitted, Some(fold))?;
+        .map(|((meta, descriptor), (admitted, capped_at))| {
+            let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), Some(fold))?;
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -363,9 +364,9 @@ fn oldest_tainted(tries: &TableTries) -> Option<Pos> {
 
 fn merge_jobs(tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, masked: bool, fold: Option<&FoldMeta>) -> Result<Vec<CompactionJob>> {
     let table = tries.table();
-    let mut files = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted()).zip(tries.tainted())
+    let mut files = tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at())).zip(tries.tainted())
         .filter(|(_, tainted)| masked || !*tainted)
-        .map(|(((meta, descriptor), admitted), _)| CompactionInput::from_descriptor(meta, descriptor, *admitted, fold))
+        .map(|(((meta, descriptor), (admitted, capped_at)), _)| CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold))
         .collect::<Result<Vec<_>>>()?;
     files.sort_by_key(|file| file.meta.object.name);
     let mut jobs = Vec::new();

@@ -1522,6 +1522,79 @@ async fn a_fork_at_the_earliest_restorable_time_serves_store_reads_there() {
 }
 
 #[tokio::test]
+async fn a_grandchild_capped_inside_its_parents_range_reads_each_ancestors_rows_at_or_below_their_caps_before_any_rewrite() {
+    const GRANDCHILD: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "under the child's cap")).await.unwrap();
+    parent.flush().await.unwrap();
+    let cut = parent.head().cut().system_time;
+    cell.at(20);
+    parent.transact(&put(2, 2, "above the child's cap")).await.unwrap();
+    let mut child = capped_fork(&cell, &mut parent, cut).await;
+    cell.at(30);
+    child.transact(&put(3, 3, "under the grandchild's cap")).await.unwrap();
+    child.flush().await.unwrap();
+    let child_cut = child.head().cut().system_time;
+    cell.at(40);
+    child.transact(&put(4, 4, "above the grandchild's cap")).await.unwrap();
+
+    let point = child.fork_point(child_cut).await.unwrap();
+    child.fork(rtdb_lineage::LineageDbId(GRANDCHILD), point.at).await.unwrap();
+    cell.capped_child(GRANDCHILD, CHILD, point.at, point.root, child_cut).await;
+    let mut grandchild = cell.writer(GRANDCHILD, 1).await;
+    assert_eq!(visible_docs(&grandchild).await, 2);
+    for (key, kept) in [(1, true), (2, false), (3, true), (4, false)] {
+        assert_eq!(grandchild.tx_status(&[key; 16]).await.is_ok(), kept, "write {key}");
+    }
+}
+
+#[tokio::test]
+async fn a_write_between_a_flush_cut_and_its_publish_is_read_by_a_fork_capped_above_it_and_not_by_one_born_at_the_cut() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "under the cut")).await.unwrap();
+    let tenure = parent.authority().unwrap();
+    let upload = parent.begin_cut(tenure, super::flush::Trigger::Park).await.unwrap().expect("the row is due");
+    cell.at(20);
+    parent.transact(&put(2, 2, "between the cut and its publish")).await.unwrap();
+    let uploaded = upload.upload().await.unwrap();
+    parent.finish_cut(tenure, uploaded).await.unwrap().expect("the cut publishes");
+    let (_, at, root) = parent.newest_retained_publish(None).unwrap();
+    parent.fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    let mut at_cut = cell.writer(CHILD, 1).await;
+    assert_eq!(visible_docs(&at_cut).await, 1, "the child born on the cut's root reads only the row under it");
+    assert!(at_cut.tx_status(&[2; 16]).await.is_err(), "the write between the cut and its publish is not the child's");
+
+    cell.at(30);
+    parent.transact(&put(3, 3, "above the later cap")).await.unwrap();
+    let mut above = capped_fork_as(&cell, &mut parent, Timestamp(20), SIBLING).await;
+    assert_eq!(visible_docs(&above).await, 2, "a fork capped above the write reads it");
+    assert!(above.tx_status(&[2; 16]).await.is_ok() && above.tx_status(&[3; 16]).await.is_err());
+}
+
+#[tokio::test]
+async fn a_capped_fork_keeps_an_inherited_file_straddling_its_cap_and_reads_only_its_rows_at_or_below_the_cap() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "under the cap")).await.unwrap();
+    cell.at(20);
+    parent.transact(&put(2, 2, "at the cap")).await.unwrap();
+    cell.at(30);
+    parent.transact(&put(3, 3, "above the cap")).await.unwrap();
+
+    let child = capped_fork(&cell, &mut parent, Timestamp(20)).await;
+    let head = child.head().make_resident(&[table()]).await.unwrap();
+    let files = head.snapshot.trie_entries(&table()).into_iter().map(|trie| trie.fork_cap).collect::<Vec<_>>();
+    assert_eq!(files, [Some(Timestamp(20))], "the one file holding all three rows is kept under the cap");
+    assert_eq!(visible_docs(&child).await, 2, "and only its rows at or below the cap are read");
+}
+
+#[tokio::test]
 async fn a_grandchild_of_a_capped_child_keeps_both_caps_until_it_has_rewritten_what_it_inherits() {
     const GRANDCHILD: Uuid = Uuid::from_u128(0x323456789abcdef0123456789abcdef0);
     let cell = Cell::new();

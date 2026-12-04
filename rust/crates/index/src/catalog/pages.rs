@@ -369,30 +369,44 @@ pub struct TableTries {
     firsts: Vec<Pos>,
     /// The position each of `files` was admitted at, in the same order.
     admitted: Vec<Pos>,
+    /// The position a fork or restore cap judges each of `files` at, in the same order.
+    capped_at: Vec<Pos>,
     last_erase: Option<Pos>,
 }
 
 impl TableTries {
-    fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Pos>) -> Self {
+    /// `own` is the database id of the catalog reading: a file another database id wrote is inherited, and a cap judges
+    /// it by its data-through, the cut its trie key names, since the log position its `Publish` landed at lies above
+    /// the parent root's cut, where the child's own positions also run. A file of its own is judged by its admission.
+    fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Pos>, own: DatabaseId) -> Self {
         let live = || body.into_iter().flat_map(|body| body.cat.live_files());
         let life = |file: &LiveFile| body.and_then(|body| body.cat.life_of(&file.meta().object.name));
+        let admitted = |file: &LiveFile| life(file).map_or(Pos(0), |life| life.admitted);
+        let capped_at = |file: &LiveFile| if file.meta().object.name.database_id == own { admitted(file) } else {
+            file.descriptor().trie_key.as_deref().and_then(|key| key.parse::<rtdb_format::keys::TrieKey>().ok())
+                .map_or(Pos(0), |key| key.through())
+        };
         Self { table: table.clone(), files: live().map(|file| file.meta().clone()).collect(),
             descriptors: live().map(|file| Arc::clone(file.descriptor())).collect(),
             firsts: live().map(|file| life(file).map_or(Pos(0), |life| life.first)).collect(),
-            admitted: live().map(|file| life(file).map_or(Pos(0), |life| life.admitted)).collect(),
+            admitted: live().map(admitted).collect(),
+            capped_at: live().map(capped_at).collect(),
             last_erase }
     }
     /// The view through `successors`: each file's descriptor as the reading database opens it, and no file an erase
     /// emptied. The catalog's own names stay in [`TableTries::files`].
     async fn follow(self, successors: &dyn super::Successors) -> Result<Self> {
-        let Self { table, files, descriptors, firsts, admitted, last_erase } = self;
-        let mut followed = Self { table, files: Vec::new(), descriptors: Vec::new(), firsts: Vec::new(), admitted: Vec::new(), last_erase };
-        for (((file, descriptor), first), admitted) in files.into_iter().zip(descriptors).zip(firsts).zip(admitted) {
+        let Self { table, files, descriptors, firsts, admitted, capped_at, last_erase } = self;
+        let mut followed = Self {
+            table, files: Vec::new(), descriptors: Vec::new(), firsts: Vec::new(), admitted: Vec::new(), capped_at: Vec::new(), last_erase,
+        };
+        for ((((file, descriptor), first), admitted), capped_at) in files.into_iter().zip(descriptors).zip(firsts).zip(admitted).zip(capped_at) {
             if let Some(descriptor) = successors.follow(&descriptor).await? {
                 followed.files.push(file);
                 followed.descriptors.push(descriptor);
                 followed.firsts.push(first);
                 followed.admitted.push(admitted);
+                followed.capped_at.push(capped_at);
             }
         }
         Ok(followed)
@@ -410,6 +424,9 @@ impl TableTries {
     }
     /// The position each of [`TableTries::files`] was admitted at, in the same order.
     pub fn admitted(&self) -> &[Pos] { &self.admitted }
+    /// The position a fork or restore cap judges each of [`TableTries::files`] at, in the same order: an inherited
+    /// file's data-through, or the admission of one this catalog's database id wrote.
+    pub fn capped_at(&self) -> &[Pos] { &self.capped_at }
     /// The table's latest erase, the witness a publication consuming a tainted file names.
     pub fn last_erase(&self) -> Option<Pos> { self.last_erase }
 }
@@ -584,8 +601,10 @@ impl BoundedCatalog {
     /// untouched keeps naming the stored page of the image it was forked from.
     /// So the child's first `write_delta`, from this image, writes only the pages changed since the fork and its top page.
     /// The image must be one whose pages are all stored, as an installed one's are.
-    pub fn reincarnate(&self, child: DatabaseId) -> Self {
-        Self { database_id: child, next_page: 0, ..self.clone() }
+    /// The child's own positions run from `basis` up, so the image stands at `basis`: the `Publish` records above the
+    /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
+    pub fn reincarnate(&self, child: DatabaseId, basis: Pos) -> Self {
+        Self { database_id: child, next_page: 0, at: basis, ..self.clone() }
     }
 
     /// A new name for a page whose bytes are unchanged.
@@ -1078,12 +1097,12 @@ impl BoundedCatalog {
 
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
-        let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, None))); };
+        let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, None, self.database_id))); };
         let body = match self.resident(table) {
             Ok(Some(body)) => body,
             _ => self.load(table).await?,
         };
-        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase).follow(self.successors.as_ref()).await?))
+        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase, self.database_id).follow(self.successors.as_ref()).await?))
     }
 
     /// Whether `decide` and `step` can fold an event of `table` without loading its leaves first.
@@ -1097,10 +1116,10 @@ impl BoundedCatalog {
     /// only for a table it does not hold: every other view goes through [`Self::tries`], and no sync path ever shows a
     /// descriptor an erase replaced.
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
-        let Some(slot) = self.tables.get(table) else { return Some(Arc::new(TableTries::of(table, None, None))); };
+        let Some(slot) = self.tables.get(table) else { return Some(Arc::new(TableTries::of(table, None, None, self.database_id))); };
         if !self.successors.none_apply() { return None; }
         let body = self.resident(table).ok().flatten()?;
-        Some(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase)))
+        Some(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase, self.database_id)))
     }
 
     /// The pages named since `since`, ending with the top page named for the transaction cut `through` an `RootPublish`
@@ -2143,7 +2162,7 @@ mod tests {
 
         let child = DatabaseId([4; 32]);
         let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        let forked = installed.reincarnate(child);
+        let forked = installed.reincarnate(child, Pos(2));
         installed.tries(&table()).await.unwrap();
         let unchanged = forked.write_delta(&forked, Pos(2)).unwrap();
         assert_eq!(unchanged.pages.iter().map(|(name, _)| *name).collect::<Vec<_>>(), [root_name(child, Pos(2))],

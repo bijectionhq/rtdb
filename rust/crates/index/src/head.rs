@@ -345,9 +345,9 @@ fn absorbed(live: &LiveIndex, catalog: &BoundedCatalog, hi: Pos) -> Result<Optio
 
 /// The files of `tries` as a scan reads them, each fork ancestor's under the cap `meta` records for it.
 fn scan_tries(tries: &TableTries, meta: &FoldMeta) -> Result<Vec<CatalogTrie>> {
-    tries.descriptors().iter().zip(tries.firsts()).zip(tries.admitted())
-        .map(|((descriptor, first), admitted)| {
-            Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.inherited_cap(*admitted)))
+    tries.descriptors().iter().zip(tries.firsts()).zip(tries.capped_at())
+        .map(|((descriptor, first), capped_at)| {
+            Ok(CatalogTrie::published(descriptor)?.with_first(*first).with_fork_cap(meta.inherited_cap(*capped_at)))
         })
         .collect()
 }

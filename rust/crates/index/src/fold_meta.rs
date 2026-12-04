@@ -643,10 +643,11 @@ impl FoldMeta {
 
     pub fn fork_caps(&self) -> &[ForkCap] { &self.fork_caps }
 
-    /// The system time above which the events of a file the catalog admitted at `admitted` are invisible here: the
-    /// lowest cap of a fork whose basis root holds the file. `None` for a file of this database id's own.
-    pub fn inherited_cap(&self, admitted: Pos) -> Option<Timestamp> {
-        self.fork_caps.iter().filter(|cap| admitted.0 <= cap.at).map(|cap| cap.system_time).min()
+    /// The system time above which the events of a file a cap judges at `capped_at` ([`crate::catalog::TableTries::capped_at`])
+    /// are invisible here: the lowest cap of a fork whose basis root holds the file. `None` for a file of this database
+    /// id's own written since.
+    pub fn inherited_cap(&self, capped_at: Pos) -> Option<Timestamp> {
+        self.fork_caps.iter().filter(|cap| capped_at.0 <= cap.at).map(|cap| cap.system_time).min()
     }
 
     /// This fold once no file a cap at or below `at` names remains: each such cap is dropped.

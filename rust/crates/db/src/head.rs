@@ -147,7 +147,7 @@ pub(crate) async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, catalo
         Some(time) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.at, time, catalogs).await?),
         None => None,
     };
-    let catalog = catalog.reincarnate(database_id(database))
+    let catalog = catalog.reincarnate(database_id(database), Pos(pin.at))
         .with_published(parent_meta.head().system_time, parent_meta.readable_window(), None);
     let tx_id = i64::try_from(pin.at).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: KernelCut { database_id: database_id(parent), through: Pos(pin.at) }, evidence: pin.root };
