@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(crate-graph): clean writer split dependency edges` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-cell --lib; cargo test --locked -p rtdb-storage --lib; cargo check --locked -p rtdb-host --features multi,azure,gcs,kafka-connect,pg-source; cargo check --locked -p rtdb-multi.
+
 - `refactor(store): put remote ledger CAS behind a byte exchange` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-storage --features remote remote_ledger`.
 
 - `refactor(log): own bounded scans of suspended segments` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-log -p rtdb-tx -p rtdb-writer --tests and cargo test --locked -p rtdb-writer --lib tests::suspension.
