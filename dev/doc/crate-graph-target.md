@@ -205,7 +205,9 @@ Its field groups give the cut, and the cut is the `rtdb-db` dissolution of [crat
 
 `flight-sql::Service` (141 methods) and `tx::OpenTransaction` (141) each sit at a protocol or resolution boundary and absorb what belongs behind it.
 A protocol service decodes, calls the session and encodes; everything else moves to the session or the writer.
-Functions with ten or more parameters (`storage::read`, `index::apply`, `tx::resolve_store`, `search::open`) are missing a value type: a `ReadRequest`, an `ApplyInput` or a `ResolveContext` that the callers build once.
+Functions with many parameters are missing a value type that the callers build once.
+The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` for the epoch-index backfill, `StoreResolve` for `tx::resolve_store`, `RankedQuery` for `PartitionRankSource::open`, `TrieInput` and `RunDocuments` for the logical search lane, and `FileSpec` and `TreeExtras` for the search file writers.
+About a hundred functions across the workspace still take eight or more, most of them in `tx`'s resolvers and `search`'s ranking; each takes its value type as it is next changed.
 
 ### `rtdb-types`' domain records move with their owners
 
