@@ -56,6 +56,15 @@ impl Speak for UsedType { fn speak(&self) -> u32 { 1 } }
 
 pub fn speaks() -> u32 { UsedType.speak() }
 
+fn visible_after_ghost_parameter(seed: u32) -> u32 { seed + 1 }
+
+#[no_mangle]
+pub fn ghost_parameter_user(
+    seed: u32, #[cfg(verus_keep_ghost)] evidence: Ghost<Seq<(u32, u32)>>,
+) -> u32 {
+    visible_after_ghost_parameter(seed)
+}
+
 // A macro whose only use is a column-0 invocation that generates items.
 macro_rules! toplevel_macro { ($n:ident) => { pub fn $n() {} }; }
 

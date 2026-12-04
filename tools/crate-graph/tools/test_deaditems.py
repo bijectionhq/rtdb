@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixture test for deaditems.py: python3 -I test_deaditems.py (prints PASS or FAIL)."""
-import hashlib, json, os, subprocess, sys, tempfile
+import hashlib, json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 here = os.path.dirname(os.path.abspath(__file__)); F = os.path.join(here, 'deadmods_fixture')
 def pkg(n, targets, deps):
@@ -36,6 +36,16 @@ with tempfile.TemporaryDirectory(prefix='deaditems-fixture-') as directory:
                'locator': {'item': 'alpha::items::json_proved'}, 'consumers': {'areas': ['v']}}
     (tmp / 'bindings.json').write_text(json.dumps([binding]))
     indexed = run(tmp, '--proof-bindings', str(tmp / 'bindings.json'))
+    workspace = tmp / 'rust'
+    shutil.copytree(Path(F) / 'crates', workspace / 'crates')
+    shutil.copytree(Path(F) / 'tools', workspace / 'tools')
+    area = tmp / 'verification/verus/registered/area.json'
+    area.parent.mkdir(parents=True)
+    area.write_text(json.dumps({
+        'required_functions': {'proof::subject::json_proved': 'rust/' + relative},
+    }))
+    (tmp / 'meta.json').write_text(json.dumps(meta).replace(F, str(workspace)))
+    declared = run(tmp)
 
 # A legacy Rust path and an arbitrary JSON function field do not bind a definition.
 # A resolver row supplies proof reach only. Format and attribute uses still supply production reach.
@@ -46,6 +56,8 @@ ok = (items(default, 'dead') == want
       and not items(default, 'proof_only')
       and items(indexed, 'dead') == want - {'json_proved'}
       and items(indexed, 'test_only') == {'test_used'}
-      and items(indexed, 'proof_only') == {'json_proved'})
-print('PASS' if ok else f'FAIL\n{default}\n{indexed}')
+      and items(indexed, 'proof_only') == {'json_proved'}
+      and items(declared, 'dead') == want - {'json_proved'}
+      and items(declared, 'proof_only') == {'json_proved'})
+print('PASS' if ok else f'FAIL\n{default}\n{indexed}\n{declared}')
 sys.exit(0 if ok else 1)

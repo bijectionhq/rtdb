@@ -12,8 +12,8 @@ Model
   type is not a use of it), and `pub use` re-export lines (a re-export is not a use).
 - Production, test and proof roots are traversed independently. Uses inside an item only
   contribute to the reach of roots that reach that item.
-- Production and test references are source heuristics. Proof dependencies come from the exact
-  declarations in the resolver inventory. Reviewed sources and legacy includes are diagnostics.
+- Production and test references are source heuristics. Registered Verus functions and exact
+  declarations in the resolver inventory establish proof reach. Reviewed sources and legacy includes are diagnostics.
   Unresolved ghost occurrences never establish production or proof reach.
 - Always live: main, #[test]/#[bench] fns, #[no_mangle]/#[export_name]/#[wasm_bindgen]/#[ctor] items,
   #[proc_macro*] fns and items in vendored or skipped packages.
@@ -27,7 +27,7 @@ from collections import defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from deadmods import (binding_index, collect_tree, declared_proof_inputs, ghost_spans,
-                      literal_source_edges, mask_spans, proof_source, strip)  # noqa: E402
+                      literal_source_edges, mask_spans, proof_source, registered_proof_functions, strip)  # noqa: E402
 
 IDENT = r'[A-Za-z_][A-Za-z0-9_]*'
 ITEM_START = re.compile(rf'^(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:default|async|const|unsafe|extern\s*(?:"[^"]*")?)\s+)*'
@@ -107,6 +107,7 @@ def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindin
     pk = {p['id']: p for p in meta['packages']}
     root = meta.get('workspace_root', '')
     bindings, binding_issues = binding_index(root, proof_bindings)
+    registered_proofs = registered_proof_functions(root)
     declared_inputs, input_issues = declared_proof_inputs(root)
     binding_issues.extend(input_issues)
     skip = [os.path.normpath(os.path.join(root, d)) + os.sep for d in skip_dirs]
@@ -254,6 +255,8 @@ def analyze(meta, skip_dirs=(), only=(), min_lines=0, api_roots=(), proof_bindin
         it['bindings'] = rows
         attached.update(row['contract'] for row in rows)
         if any(row['role'] == 'verified' and row['consumers'].get('areas') for row in rows):
+            proof_roots.add(key)
+        if it['name'] in registered_proofs.get(os.path.realpath(it['file']), ()):
             proof_roots.add(key)
         for f, pos, ctx, in_head in occ[it['name']]:
             if in_head and it['kind'] != 'trait': continue

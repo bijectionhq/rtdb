@@ -21,10 +21,10 @@ Model
     #[ctor] / inventory::submit! / linkme. Literal Rust includes are edges from their callers.
   Test roots (test targets, benches, examples, #[cfg(test)] modules) are traversed separately, so a
   module reachable only from tests is reported TEST-ONLY rather than LIVE.
-- Resolved verification bindings supply a separate proof reach. Reviewed source inputs and
+- Registered Verus functions and resolved verification bindings supply a separate proof reach. Reviewed source inputs and
   legacy harness includes are reported separately. Neither can supply production reach.
 - A crate ROOT is live when a live node references the crate (any path through it).
-Orphans: .rs files under a package's src/ that no mod declaration, #[path] or include reaches.
+Orphans: .rs files under a package's src/ with no production or registered proof mount.
 
 The analysis over-approximates liveness on purpose (names, not types): it can miss dead code, it
 should not call live code dead. Trait-object/generic dispatch is covered by the impl edges; method
@@ -32,6 +32,7 @@ calls on values are covered because the type's module must be live for a value t
 """
 import hashlib, json, os, re, sys
 from collections import defaultdict
+from pathlib import Path
 
 # ---------------------------------------------------------------- lexer
 PATH_ATTR = re.compile(r'#\s*\[\s*path\s*=\s*"([^"]+)"\s*\]')
@@ -71,7 +72,9 @@ def strip_raw(src):
             i += 2 if c == 'b' else 1
             nl = 0
             while i < n and src[i] != '"':
-                if src[i] == '\\': i += 1
+                if src[i] == '\\':
+                    i += 1
+                    if i < n and src[i] == '\n': nl += 1
                 elif src[i] == '\n': nl += 1
                 i += 1
             out.append('""' + '\n' * nl)
@@ -128,6 +131,17 @@ def ghost_spans(text):
         body = match.end()
         while attr := re.match(r'\s*#\s*\[[^\]]*\]', text[body:]):
             body += attr.end()
+        if text[:match.start()].rstrip().endswith(('(', ',')):
+            depth = 0
+            for end in range(body, len(text)):
+                token = text[end]
+                if depth == 0 and token in ',)]':
+                    yield match.start(), end
+                    break
+                depth += (token in '([{<') - (token in ')]}>')
+            else:
+                yield match.start(), len(text)
+            continue
         semi, brace = text.find(';', body), text.find('{', body)
         if semi >= 0 and (brace < 0 or semi < brace):
             yield match.start(), semi + 1
@@ -170,6 +184,26 @@ def literal_source_edges(raw, file):
 def proof_source(root, file):
     relative = os.path.relpath(file, root)
     return relative == 'verification' or relative.startswith('verification' + os.sep)
+
+
+def registered_proof_functions(workspace_root):
+    """Production definitions named by a registered Verus area's requirements or controls."""
+    workspace = Path(workspace_root).resolve()
+    repo = workspace.parent if workspace.name == 'rust' else workspace
+    functions = defaultdict(set)
+    for path in sorted(repo.glob('verification/verus/*/area.json')):
+        with path.open(encoding='utf-8') as stream:
+            area = json.load(stream)
+        bindings = [(file, name.rsplit('::', 1)[-1]) for name, file in area.get('required_functions', {}).items()]
+        bindings.extend((expectation['file'], expectation['function'])
+                        for control in area.get('controls', {}).values()
+                        for expectation in control.get('expect', [])
+                        if 'file' in expectation and 'function' in expectation)
+        for file, name in bindings:
+            source = (repo / file).resolve()
+            if source.is_relative_to(workspace) and source.is_file():
+                functions[str(source)].add(name)
+    return functions
 
 def declared_proof_inputs(root):
     """Read declared model and review inputs as diagnostics, never as reach."""
@@ -620,6 +654,8 @@ def analyze(meta, extra_roots=(), api_roots=(), skip_dirs=(), proof_bindings=Non
     production_includes = defaultdict(set)
     proof_roots = set()
     module_bindings = defaultdict(list)
+    registered_proofs = registered_proof_functions(root_dir)
+    proof_roots.update(node for file, node in owner.items() if os.path.realpath(file) in registered_proofs)
     for file, rows in bindings.items():
         if file not in owner: continue
         node = owner[file]
@@ -697,7 +733,7 @@ def analyze(meta, extra_roots=(), api_roots=(), skip_dirs=(), proof_bindings=Non
                 fp = os.path.join(r, fn)
                 if fn.endswith('.rs') and fp not in reached and fp not in owner and not any(fp == os.path.normpath(x) for x in ()):
                     orphans.append(fp)
-    orphans = [f for f in orphans if not production_includes.get(f, set()) & live]
+    orphans = [f for f in orphans if os.path.realpath(f) not in registered_proofs and not production_includes.get(f, set()) & live]
 
     report = {'dead': [], 'test_only': [], 'proof_only': [], 'orphans': sorted(orphans),
               'legacy_proof_includes': legacy, 'reverse_proof_inputs': reverse,
