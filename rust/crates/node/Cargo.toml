@@ -9,7 +9,6 @@ publish.workspace = true
 [features]
 default = ["search"]
 checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-storage/checkpoint-bench"]
-dst = ["rtdb-db/dst"]
 search = ["dep:rtdb-search"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]

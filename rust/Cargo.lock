@@ -5437,6 +5437,7 @@ dependencies = [
  "rtdb-auth",
  "rtdb-columnar",
  "rtdb-crypt",
+ "rtdb-db",
  "rtdb-directory",
  "rtdb-expr",
  "rtdb-flight-sql",
