@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(node): remove the retired quarantine test declaration` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-node --all-features --tests`.
 
 - `refactor(session): session reads held Store pages and feeds` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node --all-features --tests` and `cargo test --locked -p rtdb-node --lib store`.
+- `refactor(fold): finish the writer fence source move` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-fold --lib store_writer; verification/run.py for hosted_same_incarnation_writer_replacement and store_append_application.
 
 - `test(session): snapshot token fixtures follow the session` (codex-nodeslim): built: no. Run `cargo test --locked -p rtdb-session --lib sql_snapshots`.
 

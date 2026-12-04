@@ -719,7 +719,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Rebind the custody and envelope primitives under storage
 
-- status: todo
+- status: done
 - Move `rust/crates/crypt/src/aad.rs` and `rust/crates/crypt/src/key_state.rs` into `rust/crates/keys/src/storage/crypt/` with their harness bindings.
 - In `verification/verus/envelope/proof.rs` and `verification/verus/envelope/area.json`, replace `rust/crates/crypt/src/aad.rs` with `rust/crates/keys/src/storage/crypt/aad.rs`.
 - In `verification/verus/key_state/proof.rs` and `verification/verus/key_state/area.json`, replace `rust/crates/crypt/src/key_state.rs` with `rust/crates/keys/src/storage/crypt/key_state.rs`.

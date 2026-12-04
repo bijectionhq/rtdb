@@ -185,8 +185,8 @@ rust/crates/fold/src/store/watch/key_index.rs	retained_watch_keys	verus	move	r-w
 rust/crates/fold/src/store/watch/positions.rs	retained_watch_keys	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/fold/src/store/watch/positions.rs	retained_watch_positions	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/fold/src/store/watch/scan.rs	retained_watch_enumeration	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
-rust/crates/index-writer/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
-rust/crates/index-writer/src/writer_fence.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/fold/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active
+rust/crates/fold/src/writer_fence.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/fold/src/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/fold/src/visibility/winner.rs	hosted_held_visible_rows	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_held_visible_rows	inferred	active
 rust/crates/fold/src/visibility/winner.rs	hosted_same_incarnation_writer_replacement	verus	keep	r-w9-retire-docs	active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	active

@@ -4,7 +4,7 @@
 mod publication;
 #[path = "../../../rust/crates/tx/src/transact/store_writer/close_cut.rs"]
 mod close_cut;
-#[path = "../../../rust/crates/index-writer/src/writer_fence.rs"]
+#[path = "../../../rust/crates/fold/src/writer_fence.rs"]
 mod writer_fence;
 #[path = "../../../rust/crates/fold/src/store/page.rs"]
 mod page;

@@ -118,14 +118,14 @@
       "defect": "Stale fence: ignore writer generation equality in FoldMeta::require_store_writer (writer_fence.rs).",
       "mutate": [
         {
-          "file": "rust/crates/index-writer/src/writer_fence.rs",
+          "file": "rust/crates/fold/src/writer_fence.rs",
           "find": "            if cur.epoch != req.epoch || req.generation != cur.generation {",
           "replace": "            if cur.epoch != req.epoch {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index-writer/src/writer_fence.rs",
+          "file": "rust/crates/fold/src/writer_fence.rs",
           "function": "admits_store_writer",
           "category": "postcondition not satisfied"
         }
@@ -136,14 +136,14 @@
       "defect": "Stale fence: skip 16-byte writer claim equality in FoldMeta::require_store_writer (writer_fence.rs).",
       "mutate": [
         {
-          "file": "rust/crates/index-writer/src/writer_fence.rs",
+          "file": "rust/crates/fold/src/writer_fence.rs",
           "find": "            eq_bytes_16(&cur_claim, &req.claim)",
           "replace": "            true"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/index-writer/src/writer_fence.rs",
+          "file": "rust/crates/fold/src/writer_fence.rs",
           "function": "admits_store_writer",
           "category": "postcondition not satisfied"
         }
