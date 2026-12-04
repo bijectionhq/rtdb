@@ -15,9 +15,9 @@ pub(crate) fn seals_prefix(db: Uuid) -> String {
 }
 
 /// The seals of what `record_key` retires, beside it under `collection/punctures/`.
-fn seals_key(record_key: &ObjectKey) -> Result<ObjectKey> {
+fn seals_record(record_key: &ObjectKey) -> Result<Passthrough> {
     let name = record_key.as_str().strip_prefix(RETIRED).ok_or_else(malformed)?;
-    Ok(ObjectKey::new(format!("{PUNCTURES}{name}"))?)
+    Ok(Passthrough::collection(&format!("punctures{name}"))?)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,24 +45,25 @@ fn decode_seals(bytes: &[u8]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
 pub(crate) async fn seals(
     store: &dyn ObjectStore, record_key: &ObjectKey, read: impl std::future::Future<Output = Result<Vec<(ObjectKey, UnitSeal)>>>,
 ) -> Result<Vec<(ObjectKey, UnitSeal)>> {
-    let key = seals_key(record_key)?;
-    match store.get_fresh(&key).await {
+    let record = seals_record(record_key)?;
+    let key = record.key();
+    match store.get_fresh(key).await {
         Ok(bytes) => return decode_seals(&bytes),
         Err(StorageError::MissingObject(_)) => {}
         Err(error) => return Err(error.into()),
     }
     let seals = read.await?;
-    match store.put(&key, encode_seals(&seals)?).await {
-        Ok(()) => Ok(seals),
+    match record.write(store, encode_seals(&seals)?).await {
+        Ok(_) => Ok(seals),
         // A concurrent pass wrote them first, perhaps after a deletion this pass's read missed: theirs stand.
-        Err(StorageError::ConflictingObject(_)) => decode_seals(&store.get_fresh(&key).await?),
+        Err(StorageError::ConflictingObject(_)) => decode_seals(&store.get_fresh(key).await?),
         Err(error) => Err(error.into()),
     }
 }
 
 /// Removes the seals beside `record_key`, once their punctures are done and before the record goes.
 pub(crate) async fn remove_seals(store: &dyn ObjectStore, record_key: &ObjectKey) -> Result<()> {
-    super::delete_missing_ok(store, &seals_key(record_key)?).await
+    super::delete_missing_ok(store, seals_record(record_key)?.key()).await
 }
 
 fn encode_seals(seals: &[(ObjectKey, UnitSeal)]) -> Result<Bytes> {

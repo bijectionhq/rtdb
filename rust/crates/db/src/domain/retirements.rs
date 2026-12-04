@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use rtdb_storage::Error as StorageError;
+use rtdb_storage::{Error as StorageError, sealing::Passthrough};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -66,9 +66,9 @@ fn prefix(db: Uuid) -> String {
 /// The prefix of `db`'s records, which its disposal sweeps once its records are settled.
 pub(crate) fn records_prefix(db: Uuid) -> String { prefix(db) }
 
-fn record_key(db: Uuid, at: u64, root: [u8; 32]) -> Result<ObjectKey> {
+fn record_object(db: Uuid, at: u64, root: [u8; 32]) -> Result<Passthrough> {
     let root: String = root[..8].iter().map(|byte| format!("{byte:02x}")).collect();
-    Ok(ObjectKey::new(format!("{}/{at:020}-{root}", prefix(db)))?)
+    Ok(Passthrough::collection(&format!("retired/{}/{at:020}-{root}", db.simple()))?)
 }
 
 pub(crate) fn malformed() -> Anomaly { Anomaly::fault("rtdb/retirement-record", "A retirement record is malformed") }
@@ -78,8 +78,8 @@ pub(crate) fn malformed() -> Anomaly { Anomaly::fault("rtdb/retirement-record", 
 pub(crate) async fn record(store: &dyn ObjectStore, db: Uuid, retirement: &Retirement) -> Result<()> {
     if retirement.is_empty() { return Ok(()); }
     let bytes = serde_json::to_vec(retirement).map_err(|_| malformed())?;
-    match store.put(&record_key(db, retirement.at, retirement.root)?, Bytes::from(bytes)).await {
-        Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(()),
+    match record_object(db, retirement.at, retirement.root)?.write(store, Bytes::from(bytes)).await {
+        Ok(_) | Err(StorageError::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }

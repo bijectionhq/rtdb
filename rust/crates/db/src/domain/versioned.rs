@@ -2,12 +2,13 @@
 //! creating the next revision is the compare-and-swap.
 
 use bytes::Bytes;
-use rtdb_storage::Error as StorageError;
+use rtdb_storage::{Error as StorageError, sealing::{Passthrough, Register}};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 
 pub(crate) struct Versioned {
-    base: String,
+    register: Register,
+    name: String,
 }
 
 /// One read of a versioned value; only it can be replaced.
@@ -17,16 +18,21 @@ pub(crate) struct Observed {
 }
 
 impl Versioned {
-    pub(crate) fn new(base: impl Into<String>) -> Self {
-        Self { base: base.into() }
+    /// The value `name` of `register`, its revisions under `<register>/<name>/`.
+    pub(crate) fn new(register: Register, name: impl Into<String>) -> Self {
+        Self { register, name: name.into() }
+    }
+
+    fn revision(&self, revision: u64) -> Result<Passthrough> {
+        Ok(Passthrough::register_revision(self.register, &format!("{}/{revision:016x}", self.name))?)
     }
 
     fn key(&self, revision: u64) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{}/{revision:016x}", self.base))?)
+        Ok(self.revision(revision)?.key().clone())
     }
 
     async fn revisions(&self, store: &dyn ObjectStore) -> Result<Vec<u64>> {
-        let mut revisions: Vec<u64> = store.list(Some(&ObjectKey::new(self.base.clone())?)).await?.iter()
+        let mut revisions: Vec<u64> = store.list(Some(&ObjectKey::new(format!("{}/{}", self.register.root(), self.name))?)).await?.iter()
             .filter_map(|object| object.key.as_str().rsplit('/').next().and_then(|name| u64::from_str_radix(name, 16).ok()))
             .collect();
         revisions.sort_unstable();
@@ -50,8 +56,8 @@ impl Versioned {
     pub(crate) async fn swap(&self, store: &dyn ObjectStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
         let revision = observed.revision.checked_add(1)
             .ok_or_else(|| Anomaly::fault("rtdb/versioned-object", "A versioned object exhausted its revisions"))?;
-        match store.put(&self.key(revision)?, bytes).await {
-            Ok(()) => {}
+        match self.revision(revision)?.write(store, bytes).await {
+            Ok(_) => {}
             Err(StorageError::ConflictingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         }

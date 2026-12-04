@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_crypt::KeyService;
 use rtdb_directory::Registers;
-use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{keyrings::{LeaseClock, UnitKeyrings}, unit_store::UnitStore}};
+use rtdb_storage::{read_tiers::ReadTiers, cache::BufferPool, sealing::{Passthrough, keyrings::{LeaseClock, UnitKeyrings}, unit_store::UnitStore}};
 use rtdb_store::{DatabaseKeys, ObjectKey, ObjectStore};
 use rtdb_types::{Result, Timestamp};
 use tokio::net::TcpListener;
@@ -426,7 +426,7 @@ impl Collector {
     /// `dispose` item's later passes do (`collect_disposed`).
     pub async fn dispose(&self, db_id: Uuid) -> Result<()> {
         let store = self.storage.store.as_ref();
-        store.put(&tombstone(db_id)?, bytes::Bytes::new()).await?;
+        tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
         self.seal_disposal(db_id).await?;
         self.collect_disposed(db_id).await?;
         Ok(())
@@ -492,12 +492,12 @@ pub(crate) async fn loss_links(store: &dyn ObjectStore, seeds: impl IntoIterator
     Ok(links)
 }
 
-fn tombstone(db_id: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("disposed/{}", db_id.simple()))?)
+fn tombstone(db_id: Uuid) -> Result<Passthrough> {
+    Ok(Passthrough::tombstone(db_id)?)
 }
 
 pub(crate) async fn disposed(store: &dyn ObjectStore, db_id: Uuid) -> Result<bool> {
-    match store.get_fresh(&tombstone(db_id)?).await {
+    match store.get_fresh(tombstone(db_id)?.key()).await {
         Ok(_) => Ok(true),
         Err(rtdb_storage::Error::MissingObject(_)) => Ok(false),
         Err(error) => Err(error.into()),

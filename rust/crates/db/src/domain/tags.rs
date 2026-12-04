@@ -15,7 +15,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use async_trait::async_trait;
 use bytes::Bytes;
-use rtdb_storage::{Error as StorageError, sealing::unit_store::UploadTag};
+use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UploadTag}};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, kernel::{KeyringId, LineageId}};
 use uuid::Uuid;
@@ -84,14 +84,14 @@ impl TagWriter {
     }
 }
 
-fn tag_key(database: Uuid, db_writer: TagWriter, ring: Option<KeyringId>, key: &ObjectKey) -> std::result::Result<ObjectKey, StorageError> {
+fn tag_key(database: Uuid, db_writer: TagWriter, ring: Option<KeyringId>, key: &ObjectKey) -> std::result::Result<Passthrough, StorageError> {
     let ring = ring.map_or_else(|| UNSEALED.to_owned(), |ring| format!("{}.{}", hex(&ring.lineage.0), hex(&ring.keyring)));
-    ObjectKey::new(format!("{TAGS}/{}/{}/{ring}/{}", database.simple(), db_writer.segment(), key.as_str()))
+    Passthrough::upload_tag(&format!("{}/{}/{ring}/{}", database.simple(), db_writer.segment(), key.as_str()))
 }
 
-async fn put_tag(store: &dyn ObjectStore, key: &ObjectKey) -> std::result::Result<(), StorageError> {
-    match store.put(key, Bytes::new()).await {
-        Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(()),
+async fn put_tag(store: &dyn ObjectStore, tag: &Passthrough) -> std::result::Result<(), StorageError> {
+    match tag.write(store, Bytes::new()).await {
+        Ok(_) | Err(StorageError::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error),
     }
 }
@@ -130,7 +130,7 @@ impl EraseUploads {
         let uploaded = std::mem::take(&mut *self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for (key, ring) in uploaded {
             put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::EraseNamed, Some(ring), &key)?).await?;
-            super::versioned::delete_missing_ok(self.store.as_ref(), &tag_key(self.issuer, TagWriter::ErasePending, Some(ring), &key)?).await?;
+            super::versioned::delete_missing_ok(self.store.as_ref(), tag_key(self.issuer, TagWriter::ErasePending, Some(ring), &key)?.key()).await?;
         }
         Ok(())
     }

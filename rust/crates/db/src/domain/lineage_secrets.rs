@@ -11,17 +11,19 @@ use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
 use keyhome::LineageSecrets as KeyHomeSecrets;
-use rtdb_storage::Error as StorageError;
+use rtdb_storage::{Error as StorageError, sealing::Passthrough};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
 use uuid::Uuid;
 
 use crate::ColdRoot;
 
-const FAMILY: &str = "family";
+fn record(database: Uuid) -> Result<Passthrough> {
+    Ok(Passthrough::birth_record(database)?)
+}
 
 fn record_key(database: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{FAMILY}/{}", database.simple()))?)
+    Ok(record(database)?.key().clone())
 }
 
 /// Records `database`'s place in its fork family from the root it is born on, before that root or its head is
@@ -39,8 +41,8 @@ pub(crate) async fn record_birth(store: &dyn ObjectStore, database: Uuid, root: 
 }
 
 pub(crate) async fn write_birth(store: &dyn ObjectStore, database: Uuid, parent: Uuid) -> Result<()> {
-    match store.put(&record_key(database)?, Bytes::copy_from_slice(parent.as_bytes())).await {
-        Ok(()) => Ok(()),
+    match record(database)?.write(store, Bytes::copy_from_slice(parent.as_bytes())).await {
+        Ok(_) => Ok(()),
         Err(StorageError::ConflictingObject(_)) => Err(Anomaly::fault("rtdb/birth-record",
             format!("{database} was already born into another fork family"))),
         Err(error) => Err(error.into()),

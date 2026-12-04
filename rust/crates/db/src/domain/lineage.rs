@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rtdb_storage::sealing::Register;
 use rtdb_store::ObjectStore;
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -24,7 +25,6 @@ use super::versioned::{Versioned, framed, unframed};
 /// lineage a collection pass reads. A pass that finds more refuses, and deletes nothing.
 pub const MAX_FORK_FANOUT: usize = 256;
 
-const LINEAGE: &str = "lineage";
 /// The manifest format; a node refuses a manifest of another (L8).
 const FORMAT: u8 = 1;
 
@@ -81,14 +81,10 @@ impl Lineage {
 }
 
 fn manifest(database: Uuid) -> Versioned {
-    Versioned::new(manifest_prefix(database))
+    Versioned::new(Register::Lineage, database.simple().to_string())
 }
 
 /// The object prefix `database`'s manifest lives under, which its disposal sweeps once it has no child left.
-pub(crate) fn manifest_prefix(database: Uuid) -> String {
-    format!("{LINEAGE}/{}", database.simple())
-}
-
 fn malformed() -> Anomaly { Anomaly::fault("rtdb/lineage-manifest", "A lineage manifest is malformed") }
 
 fn decode(bytes: Option<&bytes::Bytes>) -> Result<Lineage> {

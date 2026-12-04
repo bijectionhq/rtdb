@@ -6,6 +6,7 @@
 //! position: such a root names them, or a later publication has retired them, and a retired file never reappears.
 //! If the append never landed, the root proves nothing names them.
 
+use rtdb_storage::sealing::Register;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -13,7 +14,6 @@ use uuid::Uuid;
 
 use super::versioned::{Versioned, framed, unframed};
 
-const UNROOTED: &str = "unrooted";
 /// The manifest format; a node refuses a manifest of another (L8).
 const FORMAT: u8 = 1;
 
@@ -25,12 +25,12 @@ pub(crate) struct Unrooted {
 }
 
 fn manifest(database: Uuid) -> Versioned {
-    Versioned::new(manifest_prefix(database))
+    Versioned::new(Register::Unrooted, database.simple().to_string())
 }
 
 /// The object prefix `database`'s unrooted publications live under, which its disposal sweeps.
 pub(crate) fn manifest_prefix(database: Uuid) -> String {
-    format!("{UNROOTED}/{}", database.simple())
+    format!("{}/{}", Register::Unrooted.root(), database.simple())
 }
 
 fn malformed() -> Anomaly { Anomaly::fault("rtdb/unrooted-manifest", "An unrooted-publication manifest is malformed") }

@@ -7,7 +7,7 @@
 //! finds the revocation explaining it: it destroys the key in the key home, then deletes the record.
 
 use bytes::Bytes;
-use rtdb_storage::Error as StorageError;
+use rtdb_storage::{Error as StorageError, sealing::Passthrough};
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result, Timestamp};
 use uuid::Uuid;
@@ -26,8 +26,12 @@ pub(crate) struct OwedDestroy {
 }
 
 impl OwedDestroy {
+    fn record(&self) -> Result<Passthrough> {
+        Ok(Passthrough::collection(&format!("custody-due/{}/{}/{}", self.lineage.simple(), self.origin.simple(), hex(&self.group)))?)
+    }
+
     fn key(&self) -> Result<ObjectKey> {
-        Ok(ObjectKey::new(format!("{DUE}/{}/{}/{}", self.lineage.simple(), self.origin.simple(), hex(&self.group)))?)
+        Ok(self.record()?.key().clone())
     }
 
     fn parse(lineage: Uuid, key: &ObjectKey) -> Result<Self> {
@@ -56,8 +60,8 @@ pub(crate) struct Owed {
 /// Records `owed`. A repeat keeps the first.
 pub(crate) async fn owe(store: &dyn ObjectStore, owed: Owed) -> Result<()> {
     let body = [owed.revocation.to_be_bytes(), owed.deadline.0.to_be_bytes()].concat();
-    match store.put(&owed.destroy.key()?, framed(FORMAT, &body)).await {
-        Ok(()) | Err(StorageError::ConflictingObject(_)) => Ok(()),
+    match owed.destroy.record()?.write(store, framed(FORMAT, &body)).await {
+        Ok(_) | Err(StorageError::ConflictingObject(_)) => Ok(()),
         Err(error) => Err(error.into()),
     }
 }

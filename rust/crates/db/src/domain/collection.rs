@@ -26,7 +26,7 @@ use bytes::Bytes;
 use futures::StreamExt;
 use rtdb_index::catalog::BoundedCatalog;
 use rtdb_store::{ObjectKey, ObjectStore};
-use rtdb_storage::Error as StorageError;
+use rtdb_storage::{Error as StorageError, sealing::Passthrough};
 use rtdb_types::{Anomaly, LineageKeys, LineageSecrets, ObjectNameKey, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use uuid::Uuid;
 
@@ -93,8 +93,8 @@ struct Swept {
 
 pub(crate) fn micros(duration: Duration) -> i64 { i64::try_from(duration.as_micros()).unwrap_or(i64::MAX) }
 
-fn disposal_sealed(db_id: Uuid) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("collection/disposal-sealed/{}", db_id.simple()))?)
+fn disposal_sealed(db_id: Uuid) -> Result<Passthrough> {
+    Ok(Passthrough::collection(&format!("disposal-sealed/{}", db_id.simple()))?)
 }
 
 /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
@@ -609,7 +609,7 @@ impl Collector {
     pub(crate) async fn seal_disposal(&self, db_id: Uuid) -> Result<()> {
         let store = self.storage.store.as_ref();
         let sealed = disposal_sealed(db_id)?;
-        match store.get_fresh(&sealed).await {
+        match store.get_fresh(sealed.key()).await {
             Ok(_) => return Ok(()),
             Err(StorageError::MissingObject(_)) => {}
             Err(error) => return Err(error.into()),
@@ -617,7 +617,8 @@ impl Collector {
         if !retirements::pending(store, db_id).await?.iter().any(|(_, record)| record.at == retirements::DISPOSED_AT) {
             self.write_disposal_record(db_id).await?;
         }
-        Ok(store.put(&sealed, Bytes::new()).await?)
+        sealed.write(store, Bytes::new()).await?;
+        Ok(())
     }
 
     async fn write_disposal_record(&self, db_id: Uuid) -> Result<()> {

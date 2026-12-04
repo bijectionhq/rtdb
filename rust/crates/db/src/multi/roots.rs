@@ -22,6 +22,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 use rtdb_format::db_log::Record;
 use rtdb_index::fold_meta::MAX_HISTORY_WINDOW;
 use rtdb_lineage::Digest;
+use rtdb_storage::sealing::Passthrough;
 use rtdb_store::{ObjectKey, ObjectStore};
 use rtdb_logkeeper::{
     Lsn,
@@ -413,7 +414,11 @@ pub(crate) fn roots_prefix_key(db: Uuid) -> Result<ObjectKey> {
 
 /// The root object's name: `through` in twenty decimal digits, so names sort as positions do.
 pub(crate) fn root_key(db: Uuid, through: Lsn) -> Result<ObjectKey> {
-    Ok(ObjectKey::new(format!("{}/{:020}", roots_prefix(db), through.0))?)
+    Ok(root_object(db, through)?.key().clone())
+}
+
+fn root_object(db: Uuid, through: Lsn) -> Result<Passthrough> {
+    Ok(Passthrough::root_object(db, &format!("{:020}", through.0))?)
 }
 
 /// Writes `root` as `db`'s root object at its `through`, on `checkpoint`, the `Committed` checkpoint its writer took
@@ -452,9 +457,9 @@ pub(crate) async fn put_cold_if_missing(store: &dyn ObjectStore, db: Uuid, epoch
 }
 
 async fn put_object(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
-    let key = root_key(db, image.through)?;
-    crate::domain::tags::tag(store, db, epoch, &key).await?;
-    store.put(&key, image.object().encode()?).await?;
+    let root = root_object(db, image.through)?;
+    crate::domain::tags::tag(store, db, epoch, root.key()).await?;
+    root.write(store, image.object().encode()?).await?;
     Ok(())
 }
 
@@ -480,7 +485,7 @@ pub async fn put_birth_root(store: &dyn ObjectStore, child: Uuid, cold: &ColdIma
         (None, ColdRoot::Fork(fork)) => crate::domain::record_child(store, fork.parent, child, crate::domain::Birth::Fork).await?,
         (None, _) => {}
     }
-    store.put(&root_key(child, Lsn(0))?, cold.object().encode()?).await?;
+    root_object(child, Lsn(0))?.write(store, cold.object().encode()?).await?;
     Ok(())
 }
 

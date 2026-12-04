@@ -7,13 +7,13 @@ use std::collections::BTreeSet;
 use bytes::Bytes;
 use rtdb_index::catalog::root_name;
 use rtdb_log::db_log::Epoch;
+use rtdb_storage::sealing::Register;
 use rtdb_store::ObjectStore;
 use rtdb_types::{Anomaly, Result, kernel::{ObjectRef, Pos}};
 use uuid::Uuid;
 
 use super::versioned::{Versioned, framed, unframed};
 
-const ROOTS: &str = "roots";
 /// The root registry's format; a node refuses a registry of another (L8).
 const REGISTRY_FORMAT: u8 = 1;
 
@@ -40,7 +40,7 @@ pub(crate) struct Registry {
 }
 
 pub(crate) fn registry(db_id: Uuid) -> Versioned {
-    Versioned::new(format!("{ROOTS}/{}", db_id.simple()))
+    Versioned::new(Register::Roots, db_id.simple().to_string())
 }
 
 /// Replaces `db_id`'s registered roots, unless a writer under a later writer epoch registered first: `roots` are published, and
