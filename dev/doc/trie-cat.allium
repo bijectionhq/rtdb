@@ -273,8 +273,6 @@ entity TrieCatalog {
     --   cause exactly as it does in addTries.
     -- refresh: install the catalog image a newer published root names (rule FollowerRefreshes).
     -- deleteTries(tries): remove garbage entries from the catalog after file deletion.
-    -- withArtefacts(table, entries): record artefacts on their tries' entries (rule AddArtefact).
-    -- withoutArtefacts(table, entries): remove artefact records from their tries' entries (rule RemoveArtefact).
     -- retired_as_of(table): when the table's relation was retired (rule RetireTable), or null.
     -- holds(table, trie_key): whether any shard of the table holds the trie, as live, nascent or garbage.
     -- is_live(table, trie_key): whether the table holds the trie in a live shard list.
@@ -285,7 +283,6 @@ entity TrieCatalog {
     -- group_members(table, group): the entries the catalog holds for the group's members, live, nascent or garbage; a member it does not hold is left out.
     -- group_has_obsolete_member(table, trie_key): the trie's partition group has an original member that is garbage or absent from the catalog.
     -- group_artefact_prefix(table, group): tables/<slug>/artefacts/<group>, under which every artefact of the group lives.
-    -- recorded_artefact_key(table, trie_key, record): artefact_key under the trie's prefix for a trie-scoped record, and under its group's prefix for a group-scoped one.
     tries: Map<TableRef, Map<Shard, ShardState>>
 }
 
@@ -561,66 +558,14 @@ rule FollowerRefreshes {
 }
 
 ------------------------------------------------------------
--- Rules: Artefacts
-------------------------------------------------------------
-
-rule AddArtefact {
-    -- A source request to adopt a new logical search allocation requires the allocation's staging intent.
-    -- A source request for an active run identity reaches catalog validation after its staging intent has been collected.
-    -- Intent admission for a source message has a bounded deadline.
-    -- An unresolved storage failure leaves the source position unapplied.
-    -- Replica replay applies the previously admitted publication in order.
-    -- A logical-search publication can install term-directory evidence together with its change to a definition generation's active runs.
-    -- The directory update compares the held root and the identities of the active runs before changing either.
-    -- A legacy change to the active runs invalidates the directory for that generation.
-    -- A recorded entity history authenticates event headers and their Arrow locations within its primary trie.
-    -- A history reader authenticates the selected range before decoding Arrow from its retained bytes.
-    -- The history and its optional field witnesses are released with that trie's derived files.
-    -- Records an artefact on its trie's entry, on applying an artefacts-added record (db.allium: LeaderAppliesOwnArtefactsAdded, HandleReplicaMessage).
-    -- A trie keeps the first record for each (kind, definition id, definition version).
-    -- A live trie can replace its group-scoped record with its own after an original member becomes obsolete.
-    -- Later group records leave the replacement in place.
-    -- A singleton record on a live trie can be replaced by a pack record naming that trie.
-    -- A live member of a pack with an obsolete member can receive a replacement singleton.
-    -- pack_has_obsolete_member holds when any of the receipt's original members is absent or garbage in the table catalog.
-    -- The record is part of the trie's TrieDetails, so the catalog leaf page that holds the trie carries it, and installing a root restores it.
-    when: AddArtefact(table, trie_key, record)
-    requires: trie_catalog.holds(table, trie_key)
-
-    let existing = trie_catalog.artefacts(table, trie_key).filter(r => r.kind = record.kind and r.definition_ordinal = record.definition_ordinal and r.encoding = record.encoding and r.definition_version = record.definition_version)
-
-    ensures:
-        if not existing.any(r => true):
-            trie_catalog.artefacts(table, trie_key) = trie_catalog.artefacts(table, trie_key) + [record]
-        if record.scope = :trie
-           and existing.any(r => r.scope = :part_group)
-           and group_has_obsolete_member(table, trie_key)
-           and trie_catalog.is_live(table, trie_key):
-            trie_catalog.artefacts(table, trie_key) = trie_catalog.artefacts(table, trie_key).filter(r => not (r.kind = record.kind and r.definition_ordinal = record.definition_ordinal and r.encoding = record.encoding and r.definition_version = record.definition_version)) + [record]
-        if trie_catalog.is_live(table, trie_key)
-           and ((record.scope = :pack and existing.any(r => r.scope = :trie))
-                or (record.scope = :trie and existing.any(r => r.scope = :pack and pack_has_obsolete_member(table, r)))):
-            trie_catalog.artefacts(table, trie_key) = trie_catalog.artefacts(table, trie_key).filter(r => not (r.kind = record.kind and r.definition_ordinal = record.definition_ordinal and r.encoding = record.encoding and r.definition_version = record.definition_version)) + [record]
-}
-
-rule RemoveArtefact {
-    -- Releasing an abandoned logical search allocation records its first settlement position and retains its exact run receipt.
-    -- A later ordered prune removes the tombstone whose run receipt and settlement position match the request.
-    -- The per-table checkpoint preserves the settlement position together with the tombstone until that prune applies.
-    -- Removes an artefact's record from its trie's entry, on applying an artefacts-removed record (db.allium: LeaderAppliesOwnArtefactsRemoved, HandleReplicaMessage).
-    -- A record matches on kind, definition id and definition version; with none matching, or no such trie, nothing changes.
-    when: RemoveArtefact(table, trie_key, record)
-
-    ensures:
-        trie_catalog.artefacts(table, trie_key) = trie_catalog.artefacts(table, trie_key).filter(r => not (r.kind = record.kind and r.definition_ordinal = record.definition_ordinal and r.encoding = record.encoding and r.definition_version = record.definition_version))
-}
-
-------------------------------------------------------------
 -- Rules: Derived publication
 --
 -- A builder of derived files (search runs, entity histories, spatial and vector files, ordered-index packs) does not write the catalog.
--- It submits a derived `PublishRecord` to the database's writer, which appends it only when the catalog decides it applies, and every node folds it on replay.
--- Publication and retirement are both derived from that one record: there is no separate artefacts-removed record in the native model.
+-- It submits a derived `PublishRecord` to the database's writer, which appends it only when the catalog decides it applies, and every node folds it on replay (db.allium: WriterPublishesDerived, FoldPublish).
+-- Publication and retirement are both carried by that one record.
+-- A recorded entity history authenticates event headers and their Arrow locations within its primary trie.
+-- A history reader authenticates the selected range before decoding Arrow from its retained bytes.
+-- The history and its optional field witnesses are released with that trie's derived files.
 -- See: index/src/catalog/publish.rs (TableCat::decide_derived, TableCat::derive), format/src/publication.rs (Retirement)
 ------------------------------------------------------------
 

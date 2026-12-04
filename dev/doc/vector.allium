@@ -1,7 +1,7 @@
 -- allium: 3
 -- Opt-in approximate nearest-neighbour search over a table's vector column.
 -- Table events and capture follow db.allium and allium/live-index.allium.
--- Generations are artefacts of kind `vector`: trie-cat.allium records them on trie entries, db.allium carries ArtefactsAdded through the leader, and gc.allium deletes them with their owner.
+-- Generations are artefacts of kind `vector`: trie-cat.allium records them on trie entries, the database's writer appends them as derived publications (db.allium: WriterPublishesDerived), and gc.allium reclaims them once no retained root names them.
 -- See rust/crates/vector, rust/crates/index/src/artefact.rs, rust/crates/maintenance/src/artefact.rs and rust/crates/query/src/accelerate.rs.
 
 entity VectorIndexDefinition {
@@ -66,7 +66,7 @@ entity ProbePlan {
 -- Training and IPC scratch are scoped to the partition and stream that use them.
 -- The directory admits retained rows and centroids as they accumulate.
 -- The artefact record carries the directory's location and digest, and a reader checks every directory and cluster byte it uses against them.
--- The artefact lane builds generations for the tries `wants` admits and publishes them with ArtefactsAdded.
+-- The artefact lane builds generations for the tries `wants` admits and publishes each as a derived publication through its database's writer.
 -- Compaction output gets its own generation; an erased version is absent from compacted tries and so from their generations.
 -- A generation whose trie becomes garbage, or whose definition is retired, is deleted through the trie deletion grant like every other artefact.
 --

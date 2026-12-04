@@ -36,7 +36,7 @@
 -- Row count, token count, and term frequencies use only runs whose temporal visibility is exact at that cut.
 -- Public SQL search definitions remain scoped to the public catalog.
 --
--- The core knows a search file only as an artefact of kind `search`: trie-cat.allium records artefacts on trie entries, db.allium carries ArtefactsAdded through the leader, and gc.allium deletes artefacts with their owner.
+-- The core knows a search file only as an artefact of kind `search`: trie-cat.allium records artefacts on trie entries, the database's writer appends them as derived publications (db.allium: WriterPublishesDerived), and gc.allium reclaims them once no retained root names them.
 -- This spec owns what an artefact of kind `search` holds, which definitions and jobs produce them, and how a query reads them.
 --
 -- See: rust/crates/search, rust/crates/text, rust/crates/index/src/artefact.rs, rust/crates/maintenance/src/artefact.rs, rust/crates/query/src/accelerate.rs; plan: fts-implementation.adoc
@@ -282,15 +282,15 @@ rule SearchJobRuns {
 
     ensures:
         BuildAndUploadSearchFile(job)
-        db/ArtefactsAdded(table: job.table, entries: search_entries(job)) appended to database.source_log
+        db/PublishDerived(search_publication(job), planned_mark(job))
 }
 
 rule RetireSearchFiles {
     -- A search file is retired once its logical definition or analyzer version leaves force.
     -- A reader retains files in every supported format for the same definition version.
     -- A retired definition is one neither in force nor made after the snapshot's basis, so a definition newer than the snapshot is never retired.
-    -- The lane appends ArtefactsRemoved for the retired records on the table's live tries, and once it is applied deletes their objects.
-    -- It deletes as well every unrecorded object of kind `search` under a live trie for a retired definition: one a builder uploaded and failed to record.
+    -- The lane publishes the retirement of the retired definition versions from the table's live tries as a derived publication through its writer, and collection reclaims their objects once no retained root names them.
+    -- It deletes every unrecorded object of kind `search` under the table's artefact prefix for a retired definition: one a builder uploaded and failed to record.
     -- While a definition is in force, such an object needs no sweep: its job stays available, and the next builder writes the same bytes under the same key and records them.
     -- The lane looks at every table when it starts, at a table whenever its definitions in force change, and again at a table whose last look, or one of whose jobs, failed; it looks only while no job of its own is running.
     -- GC collects an artefact under a retired trie or under a group with no remaining members.
@@ -300,13 +300,12 @@ rule RetireSearchFiles {
     -- Collection orders abandonment of a completed upload once the source cut is installed and the staging owner has drained.
     -- An ordered upload receipt for a rejected replacement is itself eligible for retirement.
     -- Collection releases a retired run superseded at or before the garbage-as-of horizon once the latest recovery checkpoint no longer needs it.
-    -- Every node's lane retires on its own, so a removal may be appended more than once, and a second changes nothing.
-    -- A builder on another node may still record an object a retiring lane deleted; its own lane retires that record at its next look.
+    -- A retirement already folded is decided `AlreadyApplied`, so the writer appends it once.
     when: DefinitionsInForceChanged(table)
 
     ensures:
-        db/ArtefactsRemoved(table: table, entries: retired_records(table)) appended to database.source_log
-        RetiredSearchFilesDeleted(table)
+        db/PublishDerived(retirement_publication(table), planned_mark(table))
+        StraySearchFilesDeleted(table)
 }
 
 rule RepairUnreadableSearchFile {
@@ -315,7 +314,7 @@ rule RepairUnreadableSearchFile {
     -- The lane drops its cached copies and reads the object afresh. If the object is missing it builds it; if its bytes are still unreadable it deletes it and builds it again; if it cannot be fetched the job fails and is retried.
     -- Rebuilding the original file reproduces its bytes and leaves its records in place.
     -- If the group build finds an original member's data file missing and the catalog has superseded or collected that member, the lane builds a file for each remaining live member that still needs one.
-    -- A single ArtefactsAdded message replaces the shared records after the new files have been uploaded.
+    -- A single derived publication records the new files after they have been uploaded.
     -- A report is dropped when no live member still records that search file or the definition has left force.
     -- A damaged format 16 run with readable source inputs is repaired by ordered publication of a new immutable run over the same extents.
     -- A native repair can read the retained accepted log up to the pinned checkpoint boundary.
@@ -696,13 +695,14 @@ surface FullTextSearch {
 }
 
 -- Black box helpers used in rule expressions:
---   search_entries(job)                — the file's record on its trie or on every member of its group
+--   search_publication(job)            — the derived publication adding the file to its trie, or to every member of its group, and retiring the files of its definition version it rebuilds (index/src/derived.rs)
+--   planned_mark(job)                  — the newest entry of each erase ledger of the lineage chain when the job or retirement was planned (db.allium: WriterPublishesDerived)
 --   search_candidates(scan, predicate)  — steps 1–4 of the query plan
 --   BuildAndUploadSearchFile(job)       — tokenise the data file's rows and upload the bundled index under the owner's artefact key
 --   EachCandidateCutByItsEntitysLaterEvents(scan) — CutByLaterEvents' subtraction, before narrowing and ranking
 --   EachResolvedRowMatchedFromItsSearchFileOrValue(scan, predicate) — MatchEvaluatedByTheScan's evaluation, in the scan, before its filter
---   retired_records(table)               — the records RetireSearchFiles retires (index/src/artefact.rs: retired_artefacts)
---   RetiredSearchFilesDeleted(table)     — delete the retired records' objects, and list the table's artefact objects to delete the unrecorded ones RetireSearchFiles names (stray_artefacts)
+--   retirement_publication(table)      — the derived publication retiring the definition versions that left force (index/src/artefact.rs: retired_artefacts)
+--   StraySearchFilesDeleted(table)     — list the table's artefact objects and delete the unrecorded ones RetireSearchFiles names (stray_artefacts)
 
 ------------------------------------------------------------
 -- Open Questions
