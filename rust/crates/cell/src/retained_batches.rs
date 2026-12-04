@@ -46,6 +46,39 @@ pub fn batch_store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
     touches
 }
 
+/// Restore boundaries from the same head that supplies a change page.
+pub struct FeedHistory<'a>(&'a HeadState);
+
+impl<'a> FeedHistory<'a> {
+    pub fn from_head(head: &'a HeadState) -> Self {
+        Self(head)
+    }
+
+    pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_types::applied_cut::FeedBound> {
+        self.0.meta.lineage().feed_bound(after, upper)
+    }
+
+    pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
+        match self.0.meta.lineage().feed_restore(after, upper) {
+            rtdb_fold::meta::FeedRestore::Marker(mark) => Some(mark),
+            rtdb_fold::meta::FeedRestore::Through(_) => None,
+        }
+    }
+
+    pub fn coverage(&self, floor: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
+        match self.0.meta.lineage().restore_coverage(floor) {
+            rtdb_fold::meta::RestoreCoverage::Last(mark) => Some(mark),
+            rtdb_fold::meta::RestoreCoverage::None => None,
+        }
+    }
+
+    pub fn restore_cap(&self, position: u64) -> Option<u64> {
+        self.0.meta.lineage().restores().iter().rev()
+            .find(|restore| restore.position < position && position < restore.at)
+            .map(|restore| restore.position)
+    }
+}
+
 /// The batches of `(after, upper]` that wrote to `tables`, or to any table outside `rtdb` when `tables` is empty,
 /// ascending by position, under the read law: no version an erase or a revocation of the lineage hides is read, and a
 /// read from before an erase whose ledger entry its masks do not hold yet refuses `rtdb/erasure-pending`. A read resuming after a batch a

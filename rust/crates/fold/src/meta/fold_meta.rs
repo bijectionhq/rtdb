@@ -38,7 +38,7 @@ pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
-pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
+pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use custody::{CustodyGroupAt, CustodyInventory};
 pub use custody::Custody;

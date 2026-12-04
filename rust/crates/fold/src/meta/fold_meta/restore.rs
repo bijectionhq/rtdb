@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use rtdb_types::applied_cut::{RestoreMark, RestoreScopeChange};
+use rtdb_types::applied_cut::{FeedBound, RestoreMark, RestoreScopeChange};
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -64,16 +64,6 @@ pub enum FeedRestore {
     /// No restore lies under the cursor: a page reads through this position, which stops at the next restore's
     /// `position` so that its marker comes before any batch past its record.
     Through(u64),
-}
-
-/// What one change-feed page over `(after, upper]` reports of the restores: the marker it delivers ahead of any
-/// batch, and the position it reads through. A page stops at the next restore's `position`, recorded as `stop`, so
-/// that the next page from there reports that restore before reading past its record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FeedBound {
-    pub restored: Option<RestoreMark>,
-    pub through: u64,
-    pub stop: Option<RestoreMark>,
 }
 
 impl<K> Restore<K> {

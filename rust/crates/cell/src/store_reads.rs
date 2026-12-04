@@ -115,7 +115,7 @@ pub async fn store_touches(
     let bound = if after.position() <= through.position() {
         head.meta.lineage().feed_bound(after.position(), through.position())?
     } else {
-        rtdb_fold::meta::FeedBound { restored: None, through: through.position(), stop: None }
+        rtdb_types::applied_cut::FeedBound { restored: None, through: through.position(), stop: None }
     };
     let batches = read_applied_batches(head, storage, memory, &store, after.position(), bound.through).await?;
     Ok(store_touches_from_batches(&batches, Basis::new(through.database_id(), bound.through), bound.restored))

@@ -7,7 +7,7 @@ use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_fold::head::HeadState;
 use rtdb_cell::read_files::DatabaseFiles;
-use rtdb_cell::retained_batches::{AppliedBatch, read_applied_batches};
+use rtdb_cell::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
 use crate::StatementRead;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, MemoryBudget, Result, StructFields, TableRef, Timestamp, Value, rtdb_v1::Basis};
 use tokio::time::Instant;
@@ -305,7 +305,7 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
     if after > head {
         return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/change-basis-ahead", "The requested basis has not applied"));
     }
-    let bound = source.head.meta.lineage().feed_bound(after, until.unwrap_or(u64::MAX).min(head))?;
+    let bound = FeedHistory::from_head(source.head).bound(after, until.unwrap_or(u64::MAX).min(head))?;
     let upper = bound.through;
     let descending = request.order == ChangeOrder::Descending;
     let applied = source.batches(&request.tables, after, upper).await?;

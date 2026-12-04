@@ -17,6 +17,16 @@ pub struct RestoreMark {
     pub at: u64,
 }
 
+/// What one change-feed page over `(after, upper]` reports of the restores: the marker it delivers ahead of any
+/// batch, and the position it reads through. A page stops at the next restore's `position`, recorded as `stop`, so
+/// that the next page from there reports that restore before reading past its record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeedBound {
+    pub restored: Option<RestoreMark>,
+    pub through: u64,
+    pub stop: Option<RestoreMark>,
+}
+
 /// The scope and surviving cut authenticated by a scoped restore record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreScopeChange {

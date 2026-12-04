@@ -1,3 +1,4 @@
+use rtdb_cell::retained_batches::FeedHistory;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
@@ -114,21 +115,20 @@ impl ServingScope {
             return Err(Anomaly::incorrect("rtdb/change-range", "The change interval is inverted"));
         }
         let upper = until.unwrap_or(u64::MAX).min(projected_head.position());
+        let history = FeedHistory::from_head(head);
         let raw_after = match request.after {
             Some(basis) if after > projected_head.position() => Basis::new(basis.database_id(), head.cut().basis.position()),
             Some(basis) => {
                 // The scope sees no batch a restore undid, so the last raw position of a cursor at a cap can lie inside
                 // the undone interval: the cursor stands at the cap, where it gets the marker.
                 let last = storage.source_cut(head, memory, &self.labels, basis).await?.basis;
-                let cap = head.meta.lineage().restores().iter().rev()
-                    .find(|restore| restore.position < last.position() && last.position() < restore.at)
-                    .map(|restore| restore.position);
+                let cap = history.restore_cap(last.position());
                 Basis::new(last.database_id(), cap.unwrap_or(last.position()))
             }
             _ => Basis::new(projected_head.database_id(), 0),
         };
         let raw_head = head.cut().basis;
-        let bound = head.meta.lineage().feed_bound(raw_after.position(), raw_head.position())?;
+        let bound = history.bound(raw_after.position(), raw_head.position())?;
         let upper = match bound.stop {
             Some(stop) => {
                 let cap = Cut { basis: Basis::new(raw_head.database_id(), stop.position), system_time: stop.cap };

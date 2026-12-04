@@ -15,7 +15,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
-use rtdb_fold::meta::{FeedRestore, RestoreCoverage};
+use rtdb_cell::retained_batches::FeedHistory;
 use rtdb_fold::erase_mask::EraseMark;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
@@ -96,8 +96,8 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
             position => storage.batch_time(head, position).await,
         }
     };
-    let meta = &head.meta;
-    if let FeedRestore::Marker(mark) = meta.lineage().feed_restore(after, upper.max(after)) {
+    let history = FeedHistory::from_head(head);
+    if let Some(mark) = history.restore(after, upper.max(after)) {
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
@@ -106,9 +106,9 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
         Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
         _ => {
             let floor = storage.batch_at(head, floor_time).await?.saturating_add(1);
-            let last_restore = match meta.lineage().restore_coverage(floor) {
-                RestoreCoverage::None => None,
-                RestoreCoverage::Last(mark) => Some(ExpiredRestore {
+            let last_restore = match history.coverage(floor) {
+                None => None,
+                Some(mark) => Some(ExpiredRestore {
                     cap: mark.position,
                     at: mark.at,
                     cap_time: if mark.position == 0 { None } else { time(mark.position).await.ok() },
@@ -121,7 +121,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
     if after > seen {
         return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The cursor is past the applied head"));
     }
-    let bound = meta.lineage().feed_bound(after, upper.max(after))?;
+    let bound = history.bound(after, upper.max(after))?;
     let through = bound.through;
     let through_time = time(through).await?;
 
