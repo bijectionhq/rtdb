@@ -745,7 +745,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Rebind the temporal proof sources under fold
 
-- status: written
+- status: written 036559588a
 - claimed: codex-rtdb 2026-12-04T20:14:45+0100
 - proof: The five unchanged proof sources and their Verus controls follow bitemporal resolution into Fold.
 - Move `basis_step.rs`, `ceiling_step.rs`, `event_step.rs`, `order_step.rs` and `repr/steps.rs` from `rust/crates/temporal/src/` to `rust/crates/fold/src/temporal/` as their bindings move.
