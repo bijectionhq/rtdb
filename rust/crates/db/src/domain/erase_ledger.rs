@@ -60,9 +60,9 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 6] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 7] {
     [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
-        format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer),
+        format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer), selections(domain, issuer),
         format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer)]
 }
 
@@ -126,6 +126,34 @@ pub(crate) async fn claim_selector(store: &dyn ObjectStore, domain: &str, issuer
         Err(rtdb_storage::Error::ConflictingObject(_)) if store.get(&object).await?.as_ref() == digest => Ok(()),
         Err(rtdb_storage::Error::ConflictingObject(_)) => Err(Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
             "rtdb/idempotency-key", "The key belongs to an erase of other rows")),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Where `issuer` records what the erase request under `key` resolved to, beside its selector claim.
+fn selection_key(domain: &str, issuer: Uuid, key: &[u8]) -> Result<ObjectKey> {
+    use sha2::{Digest as _, Sha256};
+    Ok(ObjectKey::new(format!("{}/{}", selections(domain, issuer), super::tags::hex(&Sha256::digest(key))))?)
+}
+
+fn selections(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/selections/{}", issuer.simple())
+}
+
+/// Records `selection` for the erase request under `key` through `sealing`, create-only: a racing attempt's record
+/// stands.
+pub(crate) async fn record_selection(sealing: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8], selection: Bytes) -> Result<()> {
+    match sealing.put(&selection_key(domain, issuer, key)?, selection).await {
+        Ok(()) | Err(rtdb_storage::Error::ConflictingObject(_)) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// What the erase request under `key` resolved to, or `None` while nothing is recorded.
+pub(crate) async fn selection(store: &dyn ObjectStore, domain: &str, issuer: Uuid, key: &[u8]) -> Result<Option<Bytes>> {
+    match store.get(&selection_key(domain, issuer, key)?).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(rtdb_storage::Error::MissingObject(_)) => Ok(None),
         Err(error) => Err(error.into()),
     }
 }

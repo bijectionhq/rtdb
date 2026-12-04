@@ -323,6 +323,8 @@ impl EraseBackend for TestBackend {
         Ok(proto::EraseRecorded {
             cut: Some(cut(position)),
             erase_by_micros: 51 + 1_000,
+            resolved: 1,
+            unmatched: Vec::new(),
         })
     }
 }
@@ -1547,6 +1549,7 @@ fn erase_request(retry_key: &'static [u8]) -> proto::EraseRequest {
         permit_digest: Bytes::from_static(&[7; 32]),
         selector: Some(proto::erase_request::Selector::Keys(proto::EraseKeys {
             keys: vec![Bytes::from_static(b"subject")],
+            ids: Vec::new(),
         })),
         scope: proto::EraseReach::IssuerAndDescendants.into(),
     }

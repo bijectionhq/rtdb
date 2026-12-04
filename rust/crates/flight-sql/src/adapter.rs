@@ -163,7 +163,11 @@ impl AdapterEraseRoute for NodeErase {
         let table = request.table.as_ref().ok_or(Reason::UnknownTable(proto::Empty {}))?;
         let permit_digest = request.permit_digest.as_ref().try_into().map_err(|_| Reason::Unavailable(proto::Empty {}))?;
         let selector = match &request.selector {
-            Some(Selector::Keys(keys)) => rtdb_node::EraseSelector::Keys(keys.keys.iter().map(|key| key.to_vec()).collect()),
+            Some(Selector::Keys(keys)) => rtdb_node::EraseSelector::Keys(
+                keys.keys.iter().map(|key| rtdb_node::EraseKey::Bytes(key.to_vec()))
+                    .chain(keys.ids.iter().map(erase_id).collect::<Result<Vec<_>, _>>()?.into_iter().map(rtdb_node::EraseKey::Id))
+                    .collect(),
+            ),
             Some(Selector::Predicate(predicate)) => rtdb_node::EraseSelector::Predicate(
                 predicate.ranges.iter().map(|range| (range.start.to_vec(), range.end.as_ref().map(|end| end.to_vec()))).collect(),
             ),
@@ -194,8 +198,41 @@ impl AdapterEraseRoute for NodeErase {
                 time_micros: Some(erased.system_time.0),
             }),
             erase_by_micros: erased.erase_by.0,
+            resolved: erased.resolved,
+            unmatched: erased.unmatched.into_iter().map(unmatched_key).collect(),
         })
     }
+}
+
+/// The entity id `id` names, refusing `InvalidPredicate` for one with no id or a uuid not of 16 bytes.
+fn erase_id(id: &proto::EraseId) -> Result<rtdb_types::EntityId, Reason> {
+    use proto::erase_id::Id;
+    use rtdb_types::EntityId;
+    Ok(match id.id.as_ref().ok_or(Reason::InvalidPredicate(proto::Empty {}))? {
+        Id::Integer(integer) => EntityId::Integer(*integer),
+        Id::String(string) => EntityId::String(string.clone()),
+        Id::Uuid(uuid) => EntityId::Uuid(uuid.as_ref().try_into().map_err(|_| Reason::InvalidPredicate(proto::Empty {}))?),
+        Id::Keyword(keyword) => EntityId::Keyword(rtdb_types::Keyword::from_name(keyword)),
+        Id::Binary(binary) => EntityId::Binary(binary.to_vec()),
+    })
+}
+
+fn unmatched_key(key: rtdb_node::EraseKey) -> proto::UnmatchedKey {
+    use proto::{erase_id::Id, unmatched_key::Key};
+    use rtdb_types::EntityId;
+    let key = match key {
+        rtdb_node::EraseKey::Bytes(bytes) => Key::Bytes(bytes.into()),
+        rtdb_node::EraseKey::Id(id) => Key::Id(proto::EraseId {
+            id: Some(match id {
+                EntityId::Integer(integer) => Id::Integer(integer),
+                EntityId::String(string) => Id::String(string),
+                EntityId::Uuid(uuid) => Id::Uuid(uuid.to_vec().into()),
+                EntityId::Keyword(keyword) => Id::Keyword(keyword.as_str().to_owned()),
+                EntityId::Binary(binary) => Id::Binary(binary.into()),
+            }),
+        }),
+    };
+    proto::UnmatchedKey { key: Some(key) }
 }
 
 /// The adapter's lifecycle actions, which name no admitted database: the route hands each authenticated principal a

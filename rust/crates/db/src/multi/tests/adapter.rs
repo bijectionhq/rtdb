@@ -205,7 +205,7 @@ async fn an_erased_byte_table_key_reads_absent() {
     writer.transact(&request(2, Op::Declare { table: bytes_table(), change: rtdb_tx::transact::Declaration::Erasable })).await.unwrap();
     writer.erase_rows(crate::EraseRows {
         table: bytes_table(), key: vec![9; 16], permit_digest: [7; 32],
-        selector: crate::EraseSelector::Keys(vec![b"subject".to_vec()]), reach: crate::EraseReach::IssuerAndDescendants,
+        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]), reach: crate::EraseReach::IssuerAndDescendants,
     }).await.unwrap();
 
     let absent = submission(&cell, &writer, 3, vec![Guard::Absent(key(b"subject"))], vec![put_value(b"other", b"x")]);

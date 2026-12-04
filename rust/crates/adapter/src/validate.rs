@@ -409,10 +409,16 @@ pub(super) fn erase(request: &proto::EraseRequest) -> Result<(), Status> {
         "unknown adapter erase scope",
     )?;
     match &request.selector {
-        Some(Selector::Keys(keys)) => require(
-            !keys.keys.is_empty(),
-            "adapter erase requires at least one key",
-        ),
+        Some(Selector::Keys(keys)) => {
+            require(
+                !keys.keys.is_empty() || !keys.ids.is_empty(),
+                "adapter erase requires at least one key",
+            )?;
+            require(
+                keys.ids.iter().all(erase_id),
+                "adapter erase id is empty or malformed",
+            )
+        }
         Some(Selector::Predicate(_)) => Ok(()),
         None => Err(Status::invalid_argument("missing adapter erase selector")),
     }
@@ -433,6 +439,15 @@ pub(super) fn erase_predicate(request: &proto::EraseRequest) -> Result<(), proto
             Err(proto::refusal::Reason::InvalidPredicate(proto::Empty {}))
         }
         _ => Ok(()),
+    }
+}
+
+fn erase_id(id: &proto::EraseId) -> bool {
+    use proto::erase_id::Id;
+    match &id.id {
+        Some(Id::Uuid(uuid)) => uuid.len() == 16,
+        Some(Id::Integer(_) | Id::String(_) | Id::Keyword(_) | Id::Binary(_)) => true,
+        None => false,
     }
 }
 

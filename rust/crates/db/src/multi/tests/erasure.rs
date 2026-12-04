@@ -1204,3 +1204,76 @@ async fn an_adapter_erase_over_ids_with_no_byte_order_refuses_rather_than_matchi
         assert_eq!(visible_docs(&writer).await, 4, "{kind}: nothing was erased");
     }
 }
+
+fn keys_erase(key: u8, keys: Vec<crate::EraseKey>) -> crate::EraseRows {
+    crate::EraseRows { selector: crate::EraseSelector::Keys(keys), ..adapter_erase(key, crate::EraseReach::IssuerAndDescendants) }
+}
+
+#[tokio::test]
+async fn an_adapter_erase_by_typed_id_erases_every_id_type_reports_what_it_resolved_and_the_audit_finds_none() {
+    for (kind, matching, kept) in ids_of_every_type() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        writer.transact(&put_ids(1, &[matching.clone(), vec![kept]].concat())).await.unwrap();
+        writer.transact(&erasable(2)).await.unwrap();
+        writer.retained_root(None).await.unwrap();
+        let absent = crate::EraseKey::Id(EntityId::String("never put".into()));
+        let keys = matching.iter().cloned().map(crate::EraseKey::Id).chain([absent.clone()]).collect();
+
+        let erased = writer.erase_rows(keys_erase(9, keys)).await.unwrap();
+        assert_eq!((erased.resolved, erased.unmatched.clone()), (matching.len() as u64, vec![absent]), "{kind}");
+        assert_eq!(visible_docs(&writer).await, 1, "{kind}: every resolved row reads absent");
+        writer.retained_root(None).await.unwrap();
+        let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+        assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{kind}: {outcome:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_retry_of_an_adapter_erase_reports_the_counts_its_first_attempt_resolved() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_ids(1, &[EntityId::Integer(1), EntityId::Integer(2)])).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    let keys = vec![crate::EraseKey::Id(EntityId::Integer(1)), crate::EraseKey::Id(EntityId::Integer(3))];
+
+    let first = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
+    writer.transact(&put_ids(3, &[EntityId::Integer(3)])).await.unwrap();
+    let retried = writer.erase_rows(keys_erase(9, keys)).await.unwrap();
+    assert_eq!((first.resolved, first.unmatched.len()), (1, 1));
+    assert_eq!(retried, first, "the retry reports what the first attempt resolved, not what the keys name now");
+}
+
+#[tokio::test]
+async fn an_adapter_erase_whose_keys_name_nothing_reports_none_resolved_transacts_nothing_and_answers_its_retry_alike() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put_ids(1, &[EntityId::Integer(1)])).await.unwrap();
+    writer.transact(&erasable(2)).await.unwrap();
+    let keys = vec![crate::EraseKey::Id(EntityId::Integer(7)), crate::EraseKey::Id(EntityId::Integer(8))];
+    let position = writer.head().cut().basis.position();
+
+    let erased = writer.erase_rows(keys_erase(9, keys.clone())).await.unwrap();
+    assert_eq!((erased.resolved, erased.unmatched.clone()), (0, keys.clone()));
+    assert_eq!(writer.head().cut().basis.position(), position, "no erase was transacted");
+    assert!(crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap().is_empty());
+    assert_eq!(writer.erase_rows(keys_erase(9, keys)).await.unwrap(), erased, "a retry answers alike");
+    assert_eq!(visible_docs(&writer).await, 1);
+}
+
+#[tokio::test]
+async fn a_whole_table_read_of_binary_ids_finds_the_table_written_and_refuses_a_visibility_declared_late() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    put_adapter_key(&mut writer, 1, b"subject").await;
+    let declared = request(2, Op::Declare {
+        table: table(), change: rtdb_tx::transact::Declaration::Visibility(rtdb_index::fold_meta::Visibility { column: "label".into() }),
+    });
+    let receipt = writer.transact(&declared).await.unwrap();
+    assert!(matches!(&receipt.outcome, rtdb_tx::transact::Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"),
+        "a table holding binary ids is not read as empty: {receipt:?}");
+}

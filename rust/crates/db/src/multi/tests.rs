@@ -3593,7 +3593,7 @@ fn adapter_erase(key: u8, reach: crate::EraseReach) -> crate::EraseRows {
         table: table(),
         key: vec![key; 16],
         permit_digest: [7; 32],
-        selector: crate::EraseSelector::Keys(vec![b"subject".to_vec()]),
+        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"subject".to_vec())]),
         reach,
     }
 }
@@ -3723,7 +3723,7 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
 
     let other = writer.erase_rows(predicate(9, b"u")).await.unwrap_err();
     assert_eq!((other.category, other.code.as_str()), (AnomalyCategory::Conflict, "rtdb/idempotency-key"), "another predicate");
-    let keys = crate::EraseRows { selector: crate::EraseSelector::Keys(vec![b"s".to_vec()]), ..adapter_erase(9, IssuerAndDescendants) };
+    let keys = crate::EraseRows { selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(b"s".to_vec())]), ..adapter_erase(9, IssuerAndDescendants) };
     let other = writer.erase_rows(keys).await.unwrap_err();
     assert_eq!(other.code, "rtdb/idempotency-key", "keys under the predicate's key");
 }
@@ -3735,17 +3735,23 @@ async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_th
     cell.create(DATABASE).await;
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.options.erase_backlog = 1;
-    put_adapter_key(&mut writer, 1, b"subject").await;
+    put_adapter_key(&mut writer, 1, b"one").await;
+    put_adapter_key(&mut writer, 6, b"two").await;
+    put_adapter_key(&mut writer, 7, b"three").await;
     writer.transact(&erasable(2)).await.unwrap();
-    writer.erase_rows(adapter_erase(3, IssuerAndDescendants)).await.unwrap();
-    writer.erase_rows(adapter_erase(4, IssuerAndDescendants)).await.unwrap();
-    let error = writer.erase_rows(adapter_erase(5, IssuerAndDescendants)).await.unwrap_err();
+    let erase = |retry, key: &[u8]| crate::EraseRows {
+        selector: crate::EraseSelector::Keys(vec![crate::EraseKey::Bytes(key.to_vec())]),
+        ..adapter_erase(retry, IssuerAndDescendants)
+    };
+    writer.erase_rows(erase(3, b"one")).await.unwrap();
+    writer.erase_rows(erase(4, b"two")).await.unwrap();
+    let error = writer.erase_rows(erase(5, b"three")).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, rtdb_types::OverloadCause::Erase.code()),
         "two erases wait for their erase job, above a backlog of one");
 
     writer.retained_root(None).await.unwrap();
     cell.storage.run_erasures(DATABASE).await.unwrap();
-    writer.erase_rows(adapter_erase(5, IssuerAndDescendants)).await.expect("the erase job covered the waiting erases");
+    writer.erase_rows(erase(5, b"three")).await.expect("the erase job covered the waiting erases");
 }
 
 #[tokio::test]

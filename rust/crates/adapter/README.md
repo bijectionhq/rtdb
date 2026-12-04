@@ -49,8 +49,12 @@ A repeated hold with the same hold id and cursor returns the cut of its original
 The same hold id with another cursor refuses `HoldConflict`.
 
 Erase is its own command and never a submit mutation.
-It names its rows by entity key or by byte ranges of key, never by iid.
-An identical retry under the same principal-scoped retry key returns the original cut and `erase_by`.
+It names its rows by entity key, by typed entity id, or by byte ranges of key, never by iid.
+A key names the entity whose binary or string id it spells; an integer, uuid or keyword id is named by a typed id, an exact match.
+A key or a byte range over a table holding an integer, uuid or keyword id refuses `Unsupported{feature: "rtdb/unordered-id"}`, since such an id has no byte order, rather than matching nothing.
+The reply carries `resolved`, the number of entities the selector resolved to, and `unmatched`, the keys and ids that named no entity, which are not erased.
+An erase that resolves no entity commits nothing: its cut is the one it resolved at and its `erase_by` that cut's time.
+An identical retry under the same principal-scoped retry key returns the original cut, `erase_by`, `resolved` and `unmatched`.
 The permit digest is stored in the erase record for audit and is not judged.
 The table must have been declared erasable; otherwise the erase refuses `NotErasable`, and an undefined table refuses `UnknownTable`.
 `ISSUER_AND_DESCENDANTS` erases in the issuing database and, through erasure notices, in every database forked from it.

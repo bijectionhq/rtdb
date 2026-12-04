@@ -11,6 +11,9 @@
 //! The digest of each request's selector is recorded create-only under its key before the erase is, so a retry or a
 //! racing request naming another predicate, or keys, under that key is refused as a conflict rather than answered
 //! with the receipt.
+//! What the selector resolved to is recorded create-only beside it before the erase transacts: the ids it names and
+//! the keys that named nothing. A retry erases and answers from that record, so it reports what the first attempt
+//! resolved; one that resolved nothing transacts no erase at all.
 
 use std::collections::BTreeSet;
 
@@ -28,8 +31,15 @@ use super::MultiDatabase;
 /// Which rows an erase names: entity keys, or the keys present in byte ranges at the latest cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EraseSelector {
-    Keys(Vec<Vec<u8>>),
+    Keys(Vec<EraseKey>),
     Predicate(Vec<(Vec<u8>, Option<Vec<u8>>)>),
+}
+
+/// One key an erase names: an adapter key, naming the entity whose binary or string id it spells, or a typed id.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub enum EraseKey {
+    Bytes(Vec<u8>),
+    Id(EntityId),
 }
 
 /// Which databases an erase reaches: the issuer and the databases forked from it, or its whole lineage family.
@@ -49,12 +59,25 @@ pub struct EraseRows {
     pub reach: EraseReach,
 }
 
-/// A recorded erase: its own cut, at its admission time, and its legal deadline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A recorded erase: its own cut, at its admission time, and its legal deadline, with the number of entities its
+/// selector resolved to and the keys that named none.
+/// One that resolved nothing transacted no erase: its cut is the one it resolved at, and its deadline that cut's time.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ErasedRows {
     pub basis: Basis,
     pub system_time: Timestamp,
     pub erase_by: Timestamp,
+    pub resolved: u64,
+    pub unmatched: Vec<EraseKey>,
+}
+
+/// What an erase request's selector resolved to, recorded under its key before the erase transacts.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+struct Selection {
+    ids: Vec<EntityId>,
+    unmatched: Vec<EraseKey>,
+    basis: Basis,
+    system_time: Timestamp,
 }
 
 impl MultiDatabase {
@@ -83,29 +106,43 @@ impl MultiDatabase {
         }
         self.require_erase_backlog().await?;
         self.record_selector(&key, &table, &selector).await?;
-        if let Some(receipt) = self.recorded_receipt(&key).await? {
-            return self.erased(receipt);
-        }
-        let ids = match selector {
-            EraseSelector::Keys(keys) => self.ids_of(&table, keys).await?,
-            EraseSelector::Predicate(ranges) => self.keys_in(&table, ranges).await?,
+        let selection = match self.recorded_selection(&key).await? {
+            Some(selection) => selection,
+            None => {
+                let cut = head.cut();
+                let (ids, unmatched) = match selector {
+                    EraseSelector::Keys(keys) => self.ids_of(&table, keys).await?,
+                    EraseSelector::Predicate(ranges) => (self.keys_in(&table, ranges).await?, Vec::new()),
+                };
+                let selection = Selection { ids, unmatched, basis: cut.basis, system_time: cut.system_time };
+                self.record_selection(&key, &selection).await?
+            }
         };
-        let receipt = self.transact(&Transact {
-            key,
-            require: vec![],
-            window: Window::default(),
-            guards: vec![],
-            ops: vec![Op::Erase { table, ids, permit_digest: Some(permit_digest) }],
-            otherwise: vec![],
-            requires: vec![],
-            custody_request_digest: None,
-            request_memory: None,
-        }).await?;
-        self.erased(receipt)
+        if selection.ids.is_empty() {
+            return Ok(ErasedRows {
+                basis: selection.basis, system_time: selection.system_time, erase_by: selection.system_time, resolved: 0,
+                unmatched: selection.unmatched,
+            });
+        }
+        let receipt = match self.recorded_receipt(&key).await? {
+            Some(receipt) => receipt,
+            None => self.transact(&Transact {
+                key,
+                require: vec![],
+                window: Window::default(),
+                guards: vec![],
+                ops: vec![Op::Erase { table, ids: selection.ids.clone(), permit_digest: Some(permit_digest) }],
+                otherwise: vec![],
+                requires: vec![],
+                custody_request_digest: None,
+                request_memory: None,
+            }).await?,
+        };
+        self.erased(receipt, selection)
     }
 
-    /// What a recorded erase's receipt reports to the adapter.
-    fn erased(&self, receipt: rtdb_tx::transact::Receipt) -> Result<ErasedRows> {
+    /// What a recorded erase's receipt reports to the adapter, with what its selector resolved to.
+    fn erased(&self, receipt: rtdb_tx::transact::Receipt, selection: Selection) -> Result<ErasedRows> {
         match receipt.outcome {
             Outcome::Then => {}
             Outcome::Refused { error } => return Err(error),
@@ -115,7 +152,10 @@ impl MultiDatabase {
             (EraseBy::Due(deadline), _) | (_, Some(Erasure::Armed { unreadable_by: deadline })) => deadline,
             _ => return Err(Anomaly::fault("rtdb/erase-outcome", "A recorded erase has no legal deadline")),
         };
-        Ok(ErasedRows { basis: receipt.basis, system_time: receipt.system_time, erase_by })
+        Ok(ErasedRows {
+            basis: receipt.basis, system_time: receipt.system_time, erase_by, resolved: selection.ids.len() as u64,
+            unmatched: selection.unmatched,
+        })
     }
 }
 
@@ -170,6 +210,25 @@ impl MultiDatabase {
         Ok(publication.keys.publish().await?)
     }
 
+    /// What the erase request under `key` resolved to, where a first attempt recorded it.
+    async fn recorded_selection(&self, key: &[u8]) -> Result<Option<Selection>> {
+        crate::domain::erase_ledger::selection(self.store.as_ref(), &self.options.domain, self.options.database, key).await?
+            .map(|bytes| ciborium::from_reader(bytes.as_ref()).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string())))
+            .transpose()
+    }
+
+    /// Records `selection` under `key` create-only, and answers the one recorded: a racing attempt's, where it won.
+    async fn record_selection(&self, key: &[u8], selection: &Selection) -> Result<Selection> {
+        let mut bytes = Vec::new();
+        ciborium::into_writer(selection, &mut bytes).map_err(|error| Anomaly::fault("rtdb/erase-selection", error.to_string()))?;
+        let publication = self.publications().publication();
+        crate::domain::erase_ledger::record_selection(publication.store.as_ref(), &self.options.domain, self.options.database, key, bytes.into())
+            .await?;
+        publication.keys.publish().await?;
+        self.recorded_selection(key).await?
+            .ok_or_else(|| Anomaly::fault("rtdb/erase-selection", "An erase's recorded selection does not read back"))
+    }
+
     /// The receipt recorded under `key`, or `None` while none is.
     async fn recorded_receipt(&mut self, key: &[u8]) -> Result<Option<rtdb_tx::transact::Receipt>> {
         match self.tx_status(key).await {
@@ -179,25 +238,38 @@ impl MultiDatabase {
         }
     }
 
-    /// The entity each of `keys` names in `table`, under the id it was put with: a string id's bytes name the string
-    /// id, and a key no entity holds names the binary id. Refuses [`rtdb_query::UNORDERED_ID`] where the
-    /// table holds an id no key can name.
-    async fn ids_of(&self, table: &TableRef, keys: Vec<Vec<u8>>) -> Result<Vec<EntityId>> {
+    /// The entity each of `keys` names in `table`, under the id it was put with, and the keys that name none.
+    /// An adapter key names the entity whose binary or string id it spells, read through its exact range, which refuses
+    /// [`rtdb_query::UNORDERED_ID`] where the table holds an id no byte key can name; a typed id names its own entity.
+    async fn ids_of(&self, table: &TableRef, keys: Vec<EraseKey>) -> Result<(Vec<EntityId>, Vec<EraseKey>)> {
         let head = self.head();
-        let exact = |key: &Vec<u8>| (key.clone(), [key.as_slice(), &[0]].concat());
-        let reads: BTreeSet<ReadKey> = keys.iter().map(exact)
-            .map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo, hi })
-            .collect();
+        let iids = head.snapshot.lineage_keys().table(table);
+        let exact = |key: &[u8]| (key.to_vec(), [key, &[0]].concat());
+        let reads: BTreeSet<ReadKey> = keys.iter().map(|key| match key {
+            EraseKey::Bytes(key) => {
+                let (lo, hi) = exact(key);
+                ReadKey::Range { table: table.clone(), lo, hi }
+            }
+            EraseKey::Id(id) => ReadKey::Point { table: table.clone(), iid: iids.of(id) },
+        }).collect();
         let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: PREDICATE_READ_BYTES, l0_files_per_table: u32::MAX })?
             .admit(0, 0)?;
         let read = rtdb_query::prefetch(&head, &self.buffers, &reads, head.cut(), &mut admission).await?;
-        keys.into_iter().map(|key| {
-            let (lo, hi) = exact(&key);
-            match read.range(table, &lo, &hi)?.first() {
-                Some((_, events)) => entity_id(events),
-                None => Ok(EntityId::Binary(key)),
+        let (mut ids, mut unmatched) = (BTreeSet::new(), Vec::new());
+        for key in keys {
+            let events = match &key {
+                EraseKey::Bytes(bytes) => {
+                    let (lo, hi) = exact(bytes);
+                    read.range(table, &lo, &hi)?.first().map(|(_, events)| events.as_slice()).unwrap_or_default()
+                }
+                EraseKey::Id(id) => read.point(table, iids.of(id))?,
+            };
+            match events.iter().any(|event| matches!(event.operation, StoredOperation::Put(_))) {
+                true => { ids.insert(entity_id(events)?); }
+                false => unmatched.push(key),
             }
-        }).collect()
+        }
+        Ok((ids.into_iter().collect(), unmatched))
     }
 
     /// The entity keys `ranges` hold at the latest cut: each key whose `_id` lies in a range and whose newest version
@@ -244,7 +316,17 @@ fn selector_digest(table: &TableRef, selector: &EraseSelector) -> [u8; 32] {
     match selector {
         EraseSelector::Keys(keys) => {
             field(b"keys");
-            for key in keys { field(key); }
+            for key in keys {
+                match key {
+                    EraseKey::Bytes(key) => field(key),
+                    EraseKey::Id(id) => {
+                        let mut encoded = Vec::new();
+                        ciborium::into_writer(id, &mut encoded).expect("an entity id encodes");
+                        field(b"id");
+                        field(&encoded);
+                    }
+                }
+            }
         }
         EraseSelector::Predicate(ranges) => {
             field(b"predicate");

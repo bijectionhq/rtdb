@@ -383,17 +383,45 @@ enum EraseReach {
   ERASE_REACH_FAMILY = 1;
 }
 
+// An entity's id as it was written, for an entity a byte key cannot name.
+message EraseId {
+  oneof id {
+    sint64 integer = 1;
+    string string = 2;
+    // 16 bytes.
+    bytes uuid = 3;
+    string keyword = 4;
+    bytes binary = 5;
+  }
+}
+
 message EraseKeys {
-  // Nonempty entity keys in the request's table. RTDB derives each key's
-  // keyed iid; no iid crosses the wire.
+  // Entity keys in the request's table. A key names the entity whose binary
+  // or string id it spells. RTDB derives each entity's keyed iid; no iid
+  // crosses the wire. A table holding an integer, uuid or keyword id is
+  // refused Unsupported{feature: "rtdb/unordered-id"} for a key, since no key
+  // names such an id: name those by `ids`.
   repeated bytes keys = 1;
+  // Entity ids in the request's table, each naming the entity written under
+  // that exact id. `keys` and `ids` together are nonempty.
+  repeated EraseId ids = 2;
 }
 
 message ErasePredicate {
   // Nonempty half-open ranges in the request's table. They resolve to the
   // keys present at the latest cut when the erase is admitted. Empty or
-  // reversed ranges are refused InvalidPredicate.
+  // reversed ranges are refused InvalidPredicate. A table holding an integer,
+  // uuid or keyword id has no key order, and is refused
+  // Unsupported{feature: "rtdb/unordered-id"}.
   repeated ByteRange ranges = 1;
+}
+
+// A key or id of an EraseKeys selector that named no entity.
+message UnmatchedKey {
+  oneof key {
+    bytes bytes = 1;
+    EraseId id = 2;
+  }
 }
 
 // rtdb.adapter.v1.erase. Unary; the request carries no rows.
@@ -403,7 +431,8 @@ message ErasePredicate {
 message EraseRequest {
   Table table = 1;
   // 16 to 64 bytes, scoped to the authenticated principal. An identical retry
-  // under the same key returns the original recorded cut and erase_by.
+  // under the same key returns the original recorded cut, erase_by, resolved
+  // count and unmatched keys.
   bytes retry_key = 2;
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 3;
@@ -416,10 +445,19 @@ message EraseRequest {
 }
 
 message EraseRecorded {
-  // The erase's own commit position and its admission time.
+  // The erase's own commit position and its admission time. An erase whose
+  // selector resolved no entity commits nothing: its cut is the one it
+  // resolved at.
   Cut cut = 1;
-  // The legal deadline by which every covered version is unreadable.
+  // The legal deadline by which every covered version is unreadable; for an
+  // erase that resolved no entity, its cut's time.
   sint64 erase_by_micros = 2;
+  // How many entities of the request's table the selector resolved to and the
+  // erase names. An identical retry reports the first attempt's count.
+  uint64 resolved = 3;
+  // The selector's keys and ids that named no entity, in request order. None
+  // is erased, and an identical retry reports the first attempt's list.
+  repeated UnmatchedKey unmatched = 4;
 }
 
 message EraseReply {
