@@ -361,6 +361,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(cell): the keepers pool has only its own doc comment` (codex-myclippy): built: no. Cargo check/test filters: none (doc comment only). Run `cargo clippy --locked -p rtdb-cell --lib -- -D warnings`.
 - `tidy(cell): sweep timers use a conditional reclaim` (codex-myclippy): built: no. Run `cargo check --locked -p rtdb-cell --tests`, `cargo test --locked -p rtdb-cell --lib sweep` and `cargo clippy --locked -p rtdb-cell --tests -- -D warnings`.
+- `tidy(multi): lost-answer counters use a compare-exchange loop` (codex-myclippy): built: no. Run `cargo check --locked -p rtdb-multi --tests`, `cargo test --locked -p rtdb-multi --lib lifecycle_api::cell_tests` and `cargo clippy --locked -p rtdb-multi --tests -- -D warnings`.
 
 ## Regressions
 

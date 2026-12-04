@@ -27,6 +27,17 @@ use prost::Message;
 use rtdb_flight_sql::rtdb::admin::v1 as admin;
 use rtdb_cell::peer::NodeRef;
 
+fn take_lost_answer(remaining: &AtomicUsize) -> bool {
+    let mut count = remaining.load(Ordering::SeqCst);
+    while let Some(next) = count.checked_sub(1) {
+        match remaining.compare_exchange_weak(count, next, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(observed) => count = observed,
+        }
+    }
+    false
+}
+
 /// The control process's acts, run on one node of the pool. `fail_after_acting` answers `Unavailable` after that many
 /// acts ran, as a control process that crashed before recording does; `seal_fault` injects a [`SealFault`] into each
 /// loss seal.
@@ -70,9 +81,7 @@ impl Acts for Local {
                 self.node.lifecycle.end_unbound(*successor, Some(name)).await?;
             }
             let acted = wire::run(&self.node.lifecycle, act.clone()).await?;
-            #[allow(deprecated)] // Rust 1.94.1 exposes this operation as `fetch_update`.
-            let lost_answer = self.fail_after_acting.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok()
-                || fault == SealFault::LoseAnswer as u8;
+            let lost_answer = take_lost_answer(&self.fail_after_acting) || fault == SealFault::LoseAnswer as u8;
             if lost_answer {
                 return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
             }
@@ -275,9 +284,7 @@ impl Acts for Routed {
                 at = next;
                 acted = wire::run(&self.nodes[at].lifecycle, act.clone()).await?;
             }
-            #[allow(deprecated)] // Rust 1.94.1 exposes this operation as `fetch_update`.
-            let lost = self.lose_answers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok();
-            if lost {
+            if take_lost_answer(&self.lose_answers) {
                 return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
             }
             Ok(acted)
