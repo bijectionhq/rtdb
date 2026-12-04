@@ -29,6 +29,7 @@
 | P24 in-writer roll | `log/src/{seat_writer,db_log}.rs`, `db/src/multi/{seat,fork,fresh,park,adapter_submit}.rs`, and the Logkeeper revision pinned by `rust/Cargo.lock` | `RTDB.Writer.SeatRoll`, `shells/seat-roll.json`, and `dependencies/logkeeper-seat-roll.json` |
 | P25 replay, recovered writer admission and receipt identity after classic removal | `db/src/{head,replay}.rs`, `db/src/multi/{seat,flush,pipeline}.rs`, `index/src/catalog/pages/{root,read}.rs`, and `log/src/db_log/replay_order.rs` | `RTDB.Recovery.MultiBindings`, `shells/multi-replay.json`, and the restored `fold` area |
 | P26 ordinary Store order, exact replay and held effects | `tx/src/transact/{store_resolve,candidate,state,db_writer}.rs`, `index/src/{store,visibility}.rs`, `db/src/replay.rs`, and `node/src/serving.rs` | The ordinary Store selection, bound, stamp and held Lean source projections and `verification/lean/ordered_effect_composition.py` |
+| P30 recorded drop deadline and disposal judgement when the record can be read | `cell/src/{lifecycle/drop,lifecycle/create,timers}.rs`, `directory/src/registers/dropped.rs`, `multi/src/{lifecycle_api,agent}.rs`, and `db/src/domain/{collector,erasure}.rs` | `RTDB.Serve.DropDeadline` and `shells/drop-deadline.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -192,3 +193,7 @@ The ordinary stamp uses the raw writer sample and log position while the effects
 The replay checks follow the accepted effect vector through decoding, staged application and the exact database cut.
 The Store view filters versions at that cut under the binary key, returning the winning put when present and an empty result when a tombstone wins.
 The BranchIndex and mixed original receipt scripts load the historical RTDB sources cited for those proofs, and the supplier and publication lemmas used as composition premises also read their original source revisions.
+
+P30 binds the create-only drop deadline before the terminal seal and the lifecycle reply and erasure proof to that record.
+The disposal proof covers all unfinished outcomes once the recorded deadline is read, the widened upper bound, the missing-witness case, and the unchanged result returned by the pass.
+A failed deadline read currently skips the judgement and remains open under P30.

@@ -20,6 +20,7 @@ import RTDB.Writer.Handoff
 import RTDB.Writer.Outcome
 import RTDB.Writer.Kafka
 import RTDB.Multi.Activation
+import RTDB.Serve.DropDeadline
 import RTDB.Serve.Lease
 import RTDB.Serve.Placement
 import RTDB.Liveness.Default

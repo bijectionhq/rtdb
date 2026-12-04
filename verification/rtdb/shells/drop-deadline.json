@@ -1,0 +1,74 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/drop.rs"
+      ],
+      "require": {
+        "the awake operator and API drop records the deadline before the terminal seal": "self\\.record_drop\\(db\\)\\.await\\?;\\s+let\\s+parked\\s+=\\s+self\\.park_locked\\(db\\)\\.await\\?;\\s+let\\s+Head::Cold\\s+\\{\\s+through,\\s+\\.\\.\\s+\\}\\s+=\\s+parked\\.value\\s+else\\s+\\{[\\s\\S]*?ended\\(self\\.seal\\(db,\\s+parked\\.version,\\s+decide::end\\(through\\)\\)\\.await\\?\\)\\?;",
+        "a parked drop records the deadline before its terminal seal": "self\\.record_drop\\(db\\)\\.await\\?;\\s+ended\\(self\\.seal\\(db,\\s+version,\\s+decide::end\\(current\\.value\\.recorded\\(\\)\\)\\)\\.await\\?\\)\\?;",
+        "dropping a terminal decision records the deadline before enabling disposal": "if\\s+!memo\\.is_empty\\(\\)\\)\\s+=>\\s+\\{\\s+self\\.record_drop\\(db\\)\\.await\\?;\\s+self\\.registers\\.terminals\\(\\)\\.drop_terminal\\(\\&self\\.options\\.cell,\\s+db\\)\\.await\\?;",
+        "the drop records a checked keeper lower bound plus the legal erasure bound": "let\\s+nonce\\s+=\\s+fresh_nonce\\(\\);\\s+let\\s+witnessed\\s+=\\s+self\\.own\\.clock\\.witness\\(\\&self\\.own\\.scope,\\s+nonce\\)\\.await\\.map_err\\(log_error\\)\\?;\\s+let\\s+time\\s+=\\s+witnessed\\.check\\(\\&self\\.own\\.scope\\.cell,\\s+\\&nonce,\\s+self\\.own\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(\\|error\\|\\s+\\{[\\s\\S]*?let\\s+bound\\s+=\\s+i64::try_from\\(rtdb_db::LEGAL_ERASURE_BOUND\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let\\s+record\\s+=\\s+DropRecord\\s+\\{\\s+unreadable_by_micros:\\s+time\\.lo\\.saturating_add\\(bound\\)\\s+\\};\\s+self\\.registers\\.drops\\(\\)\\.record_drop\\(\\&self\\.options\\.pool,\\s+db,\\s+\\&record\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/create.rs"
+      ],
+      "require": {
+        "an unbound timer records the deadline before ending the head": "Unbound::End\\s+\\{\\s+version,\\s+through\\s+\\}\\s+=>\\s+\\{\\s+self\\.record_drop\\(db\\)\\.await\\?;\\s+match\\s+self\\.seal\\(db,\\s+version,\\s+decide::end\\(through\\)\\)\\.await\\?\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/directory/src/registers/dropped.rs"
+      ],
+      "require": {
+        "the per-pool drop CAS preserves and returns its first record": "Ok\\(format!\\(\"dropped/\\{pool\\}/\\{db\\}\"\\)\\)[\\s\\S]*?let\\s+key\\s+=\\s+Self::drop_key\\(pool,\\s+db\\)\\?;\\s+match\\s+cas\\(self\\.store,\\s+\\&key,\\s+None,\\s+record\\)\\.await\\?\\s+\\{\\s+Put::Applied\\(_\\)\\s+=>\\s+Ok\\(\\*record\\),\\s+Put::Conflict\\s+=>\\s+read::<DropRecord>\\(self\\.store,\\s+\\&key\\)\\.await\\?\\.map\\(\\|recorded\\|\\s+recorded\\.value\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/lifecycle_api.rs"
+      ],
+      "require": {
+        "both successful drop admission and a gone retry read the deadline record": "if\\s+again\\s+\\&\\&\\s+cause\\s+==\\s+GoneCause::Dropped\\s+as\\s+i32\\s+\\{\\s+let\\s+Some\\(pool\\)\\s+=\\s+self\\.routed_pool\\(db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(Err\\(unavailable\\(\\)\\)\\)\\s+\\};\\s+return\\s+Ok\\(Ok\\(self\\.dropped\\(\\&pool,\\s+db\\)\\.await\\?\\)\\);[\\s\\S]*?Ok\\(_\\)\\s+=>\\s+\\{\\s+forget_fork_decision\\(self\\.registers\\(\\),\\s+self\\.cell\\(\\),\\s+resolved\\.db\\)\\.await\\?;\\s+Ok\\(self\\.dropped\\(\\&resolved\\.pool,\\s+resolved\\.db\\)\\.await\\?\\)",
+        "the drop reply and the encoded erasure proof return the recorded deadline": "let\\s+record\\s+=\\s+self\\.registers\\(\\)\\.drops\\(\\)\\.dropped\\(pool,\\s+db\\)\\.await\\?\\.ok_or_else\\(\\|\\|\\s+\\{[\\s\\S]*?Ok\\(Done::Dropped\\(proto::Dropped\\s+\\{\\s+database_id:\\s+wire\\(db\\),\\s+unreadable_by_micros:\\s+record\\.unreadable_by_micros\\s+\\}\\)\\)[\\s\\S]*?admin::ErasureProof\\s+\\{\\s+deployment,\\s+proof:\\s+dropped\\.encode_to_vec\\(\\),\\s+unreadable_by_micros:\\s+dropped\\.unreadable_by_micros\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/timers.rs"
+      ],
+      "require": {
+        "a disposal timer acts on the checked drop with no database wake": "let\\s+ended\\s+=\\s+rtdb_db::LogEnded::read\\(\\&self\\.registers,\\s+\\&self\\.cell\\(\\),\\s+db\\.0,\\s+\\&head\\)\\.await\\?;\\s+if\\s+let\\s+Some\\(at\\)\\s+=\\s+self\\.requests\\.dispose\\(ended\\)\\.await\\?\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/agent.rs"
+      ],
+      "require": {
+        "the disposal pass judges every unfinished result and returns the same result": "let\\s+step\\s+=\\s+self\\.dispose_step\\(ended\\)\\.await;\\s+if\\s+!matches!\\(step,\\s+Ok\\(None\\)\\)\\s+\\{\\s+self\\.page_unfinished_drop\\(ended\\.db\\(\\)\\)\\.await;\\s+\\}\\s+step",
+        "disposal paging reads the recorded deadline by database and pool": "match\\s+self\\.registers\\.drops\\(\\)\\.dropped\\(\\&self\\.pool,\\s+Db\\(db\\)\\)\\.await\\s+\\{\\s+Ok\\(Some\\(record\\)\\)\\s+=>\\s+\\{\\s+Collector::over\\(\\&self\\.databases\\.storage\\(\\)\\)\\.page_unfinished_drop\\(db,\\s+Timestamp\\(record\\.unreadable_by_micros\\)\\)\\.await;",
+        "the dispose request carries the checked witness to the agent pass": "Box::pin\\(async\\s+move\\s+\\{\\s+self\\.agent\\(\\)\\?\\.dispose_until\\(ended\\)\\.await\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/collector.rs"
+      ],
+      "require": {
+        "the disposal collector raises its incident only inside the paging margin": "let\\s+late\\s+=\\s+super::erasure::within_margin\\(\\&self\\.storage,\\s+unreadable_by\\)\\.await;\\s+if\\s+late\\s+\\{\\s+super::erasure::ErasureIncident::DropUnreadableLate\\s+\\{\\s+database,\\s+unreadable_by\\s+\\}\\.raise\\(\\);\\s+\\}\\s+late"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/domain/erasure.rs"
+      ],
+      "require": {
+        "the paging margin uses the widened upper bound and pages without a witness": "let\\s+margin\\s+=\\s+i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+match\\s+storage\\.collection_witnesses\\.as_ref\\(\\)\\.or\\(storage\\.time_witnesses\\.as_ref\\(\\)\\)\\s+\\{\\s+Some\\(witnesses\\)\\s+=>\\s+witnesses\\.bounded_time\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\s+>=\\s+paging_from\\),\\s+None\\s+=>\\s+true,\\s+\\}"
+      }
+    }
+  ]
+}

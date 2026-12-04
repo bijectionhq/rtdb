@@ -125,6 +125,53 @@ class ShellTests(unittest.TestCase):
             ("Ok(assigned)", renewal.replace("self.keyrings.fresh(object, assigned.seal).await?", "(*assigned.keyring).clone()")),
         )
 
+    def test_drop_cannot_seal_before_recording_its_deadline(self):
+        record = "self.record_drop(db).await?;"
+        parked = "ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;"
+        self.check_rejected_replacements(
+            "drop-deadline", "a parked drop records the deadline before its terminal seal",
+            f"{record}\n                {parked}", (f"{parked}\n                {record}",),
+        )
+        self.check_rejected_replacements(
+            "drop-deadline", "the awake operator and API drop records the deadline before the terminal seal",
+            f"{record}\n                let parked = self.park_locked(db).await?;",
+            ("let parked = self.park_locked(db).await?;",),
+        )
+        self.check_rejected_replacements(
+            "drop-deadline", "an unbound timer records the deadline before ending the head",
+            f"{record}\n                match self.seal(db, version, decide::end(through)).await? {{",
+            ("match self.seal(db, version, decide::end(through)).await? {",),
+        )
+
+    def test_drop_record_cannot_replace_the_first_deadline(self):
+        conflict = "Put::Conflict => read::<DropRecord>(self.store, &key).await?.map(|recorded| recorded.value)"
+        self.check_rejected_replacements(
+            "drop-deadline", "the per-pool drop CAS preserves and returns its first record",
+            conflict, (conflict.replace("recorded.value", "*record"),),
+        )
+
+    def test_drop_reply_cannot_recompute_its_deadline(self):
+        deadline = "unreadable_by_micros: record.unreadable_by_micros }))"
+        self.check_rejected_replacements(
+            "drop-deadline", "the drop reply and the encoded erasure proof return the recorded deadline",
+            deadline, (deadline.replace("record.unreadable_by_micros", "retry_deadline"),),
+        )
+
+    def test_drop_paging_covers_every_unfinished_disposal_outcome(self):
+        condition = "if !matches!(step, Ok(None)) { self.page_unfinished_drop(ended.db()).await; }"
+        self.check_rejected_replacements(
+            "drop-deadline", "the disposal pass judges every unfinished result and returns the same result",
+            condition, (condition.replace("!matches!(step, Ok(None))", "matches!(step, Ok(Some(_)))"),
+                        condition.replace("!matches!(step, Ok(None))", "matches!(step, Ok(None))")),
+        )
+
+    def test_drop_paging_uses_the_keeper_margin(self):
+        gate = "if late { super::erasure::ErasureIncident::DropUnreadableLate { database, unreadable_by }.raise(); }"
+        self.check_rejected_replacements(
+            "drop-deadline", "the disposal collector raises its incident only inside the paging margin",
+            gate, (gate.replace("if late", "if !late"), ""),
+        )
+
     def test_feed_rejects_a_page_from_another_head(self):
         read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
         self.check_rejected_replacements(
