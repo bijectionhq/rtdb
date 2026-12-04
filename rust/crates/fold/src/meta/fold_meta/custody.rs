@@ -9,13 +9,12 @@ use super::{Addresses, Cut, FoldMeta, Map, custody_placement::{CustodyOccurrence
 
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
 
-/// The database's custody groups, the newest revocation among them and every placement an occurrence or reservation
-/// has used.
+/// The database's custody groups, their newest revocation and the high-water mark for new placement IDs.
 #[derive(Clone, Debug, Default)]
 pub struct Custody {
     pub(super) groups: Map<CustodyGroupId, Arc<CustodyGroup>>,
     pub(super) latest_revocation: Option<Basis>,
-    pub(super) used_placements: imbl::OrdSet<CustodyPlacementId>,
+    pub(super) placement_floor: CustodyPlacementId,
 }
 
 /// A custody group as a read at one system time sees it.
@@ -144,8 +143,7 @@ impl CustodyGroup {
     }
 
     /// This group without the placements made after the cut `(position, time)`: an original or a reservation placed
-    /// after it is gone, and a reservation activated after it is pending again. The placement ids stay used, so the
-    /// fold that holds this group places afresh rather than reuse one.
+    /// after it is gone, and a reservation activated after it is pending again. The placement high-water mark survives the cut.
     fn placed_as_of(mut self, position: u64, time: Timestamp) -> Self {
         let after = |basis: Basis, at: Option<Timestamp>| basis.position() > position || at.is_some_and(|at| at > time);
         self.original = self.original.filter(|original| !after(original.written, Some(original.written_at)));

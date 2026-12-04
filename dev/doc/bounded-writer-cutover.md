@@ -600,6 +600,7 @@ The register of formats:
 | 129 | Lifecycle retry receipts use format 3 under their pool and retry deadlines use the pool timer namespace. Readers refuse older receipt envelopes. |
 | 130 | Terminal register format 3 retains the original pool and name beside the decision. Readers refuse format 129 stores and terminal registers written with format 2. |
 | 131 | The format-1 pool grant root register records the root set version, each root activation version, and a unique CAS write id. The pool head feed adds a versioned RootsRotated entry on its pool control shard. Readers refuse unknown register and rotation event formats, and writer formats below 131. |
+| 132 | Fold metadata requires the ordered custody placement high-water mark. Older metadata missing the counter is refused. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 3) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

@@ -315,9 +315,6 @@ impl From<ForkEdge> for KernelEdge {
 pub struct FoldMetaLimits {
     pub tables: usize,
     pub definitions_per_table: usize,
-    pub custody_groups: usize,
-    pub custody_placements: usize,
-    pub custody_releases_per_group: usize,
     pub scoped_holds: usize,
     pub pins: usize,
 }
@@ -325,8 +322,7 @@ pub struct FoldMetaLimits {
 impl Default for FoldMetaLimits {
     fn default() -> Self {
         Self {
-            tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
-            custody_releases_per_group: 4096, scoped_holds: 256,
+            tables: 16_384, definitions_per_table: 256, scoped_holds: 256,
             pins: 64,
         }
     }
@@ -510,8 +506,7 @@ struct FoldMetaWire {
     custody: Map<CustodyGroupId, Arc<custody::CustodyGroup>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     latest_custody_revocation: Option<Basis>,
-    #[serde(default, skip_serializing_if = "imbl::OrdSet::is_empty")]
-    used_custody_placements: imbl::OrdSet<CustodyPlacementId>,
+    placement_floor: CustodyPlacementId,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
     #[serde(default, skip_serializing_if = "is_first_format")]
@@ -551,15 +546,15 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, .. } = meta;
-        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog }
+        let FoldMeta { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, .. }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, definitions: Definitions { changed: changed_catalog, .. }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, fork_pins, window_micros: history_window_micros, .. }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, .. } = meta;
+        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog }
     }
 }
 
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
-        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
-        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, limits: Default::default(), read_masks: Default::default() }
+        let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, placement_floor, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
+        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writers: store_writer_fences }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, placement_floor }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, limits: Default::default(), read_masks: Default::default() }
     }
 }
 
@@ -756,9 +751,6 @@ impl FoldMeta {
         let limits = &self.limits;
         let full = [
             ("tables", self.definitions.tables.len() > limits.tables),
-            ("custody-groups", self.custody.groups.len() > limits.custody_groups),
-            ("custody-placements", self.custody.used_placements.len() > limits.custody_placements),
-            ("custody-releases", self.custody.groups.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
             ("scoped-holds", self.retention.scoped.len() > limits.scoped_holds),
             ("pins", self.retention.pins.len() > limits.pins),
         ];
@@ -862,6 +854,19 @@ impl FoldMeta {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fold_metadata_without_the_placement_floor_is_refused() {
+        let meta = super::FoldMeta::new([1; 16]);
+        let mut bytes = Vec::new();
+        ciborium::into_writer(&meta, &mut bytes).unwrap();
+        let mut wire: ciborium::Value = ciborium::from_reader(bytes.as_slice()).unwrap();
+        let ciborium::Value::Map(fields) = &mut wire else { panic!("fold metadata encodes a map") };
+        fields.retain(|(key, _)| key.as_text() != Some("placement_floor"));
+        bytes.clear();
+        ciborium::into_writer(&wire, &mut bytes).unwrap();
+        assert!(ciborium::from_reader::<super::FoldMeta, _>(bytes.as_slice()).is_err());
+    }
+
     use super::*;
     use rtdb_types::{EntityId, LogicalType};
 

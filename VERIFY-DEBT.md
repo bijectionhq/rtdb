@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(custody): retain a placement high-water mark` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-fold certified_placement_ids`, `cargo test --locked -p rtdb-fold fold_metadata_without_the_placement_floor`, and `cargo check --locked -p rtdb-native-api`.
+
 - `refactor(multi): remove lineage unwrap pacing from activation` (idle-constants): built: no. Run `cargo test --locked -p rtdb-multi --features multi,s3 --lib agent::admission::tests` and `cargo test --locked -p rtdb-multi --features multi,s3 --lib request_counts_follow_the_owning_attachment`.
 
 - `fix(keys): wrap hosted lineage keys under pool KEKs` (idle-constants): built: no. Run `cargo test --locked -p rtdb-keys --lib pool_lineage`, `cargo test --locked -p rtdb-format --lib format_floor` and `cargo check --locked -p rtdb-multi --features multi,s3`.

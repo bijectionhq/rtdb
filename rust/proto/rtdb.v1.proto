@@ -507,6 +507,8 @@ message ReserveCustodyPlacement {
   bytes group = 1;
   bytes original_occurrence_sha256 = 2;
   bytes source_occurrence_sha256 = 3;
+  // The destination and link are distinct unsigned 128-bit big-endian IDs.
+  // Both must exceed the database's greatest previously admitted placement ID.
   bytes destination = 4;
   bytes link = 5;
   CustodyPlacementTarget target = 6;
@@ -518,6 +520,8 @@ message PlaceCustodyRow {
   string branch = 1;
   string table = 2;
   Row row = 3;
+  // An original or derived placement advances the same database-wide ID sequence.
+  // An activation of a prior reservation uses the destination already reserved.
   bytes placement_id = 4;
   // A prior ordered reservation. Mutually exclusive with derived_reservation.
   optional bytes reservation_sha256 = 5;

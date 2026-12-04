@@ -28,9 +28,9 @@ impl FoldMeta {
     /// parent's cut the child forks at, at or below `at`, or the root itself when `None`.
     ///
     /// The child carries what describes the rows it inherits: (1) table definitions and custody groups as they stood
-    /// at the cut's system time, the custody placements used, the store history floor and last store reading, the
+    /// at the cut's system time, the custody placement high-water mark, the store history floor and last store reading, the
     /// format floor and the history window, and its lineage, so the child joins the parent's fork family.
-    /// The placements, the store floor and reading and the format floor are not versioned, so the child takes the
+    /// The placement high-water mark, the store floor and reading and the format floor are not versioned, so the child takes the
     /// root's: each only refuses more than the cut's would have.
     /// It starts fresh with what belongs to the parent's database id or writer epoch: (2) its head, fork edge, store-writer
     /// fences, custody transfers, scoped, Store and log holds, fork pins and its erases' deadlines.
@@ -69,7 +69,7 @@ impl FoldMeta {
             custody: Custody {
                 groups: custody, // (1)
                 latest_revocation: _, // (2)
-                used_placements: used_custody_placements, // (1)
+                placement_floor, // (1)
             },
             retention: Retention {
                 scoped: _, // (2)
@@ -118,7 +118,7 @@ impl FoldMeta {
             lineage: Lineage { id: *lineage, depth: fork_depth, caps: fork_caps, ..fresh.lineage.clone() },
             store: StoreFence { history_floor: *store_history_floor, last_reading: *last_store_reading, ..StoreFence::default() },
             definitions: Definitions { tables: definitions, changed: None },
-            custody: Custody { groups: custody, used_placements: used_custody_placements.clone(), ..Custody::default() },
+            custody: Custody { groups: custody, placement_floor: *placement_floor, ..Custody::default() },
             format_floor: FormatFloor(*format_floor),
             retention: Retention { window_micros: *history_window_micros, ..Retention::default() },
             source: source.clone(),

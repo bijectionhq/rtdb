@@ -308,3 +308,12 @@ Compaction rewrites inherited current files even for a fork taken at the head.
 The materialized fold closes its active parent edge and resets fork depth to zero.
 The child rewrites inherited catalog pages under its own database ID and preserves the original birth evidence for retained cuts.
 Each birth record names the family's key directly.
+
+
+## Custody placement IDs
+
+New custody placement IDs are unsigned big-endian integers and must exceed the database's greatest admitted placement ID.
+Reserving a placement advances that mark to the greater of its destination and link IDs.
+Once the custody record is certified, the checkpoint needs only the greatest admitted ID for replay rejection.
+An activation uses its exact reservation without advancing the counter.
+Forks and restores preserve the counter when selecting earlier custody state.

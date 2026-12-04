@@ -2491,6 +2491,9 @@ value FoldMeta {
     -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
     -- Its name-bearing part, the table definitions, the pin names and the names of restores' kept forks, is stored in the root's schema page (CatalogRoot).
     -- Custody placements, custody reservations and scoped holds name their row by its table's catalog oid and its keyed iid, never by its id or its table's name.
+    -- Each database admits new custody placement and link IDs above the greatest ID already admitted.
+    -- A certified custody operation advances the fold's placement counter to the greatest ID it admits.
+    -- Activating an existing reservation uses its reserved ID without advancing the counter.
     -- A custody commitment binds the row by its iid alone.
     -- The rest is stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
     -- Either way the top page's digest covers it, so the Fold digest an RootPublish names binds it.
@@ -2760,7 +2763,7 @@ rule ForkReincarnatesCatalog {
     -- A child refuses a pinned root whose format floor is above what its node reads, or whose fold metadata runs past the fork cut.
     -- A fork at a parent system time c below the root's head, with the root's history floor at or below c and its first batch at or above the Store history floor at or before c, is capped at c: `Forked` carries the cap, and the child resolves it to the parent's last batch at or before c by its batch times.
     -- Its definitions and custody groups are those set by c, and each group holds exactly the custody placements made at or before c: an original or reservation placed after c is invisible to the child, and a reservation activated after c is pending in it, so the child places its own going forward.
-    -- The placement ids used, the Store history floor and last reading, and the format floor are not versioned, so it takes the root's: an id used after c stays refused in the child.
+    -- The child takes the root's placement counter, Store history floor, last Store reading and format floor.
     -- Every file the child's catalog admitted at or before the root's position is an ancestor's, and its events above the cap belong to no state of the child; the child's own files are never capped, and a grandchild holds every cap above it.
     -- A capped child reads and writes from its first record: every read of an inherited file skips its assertions above the cap as it resolves them, its erases apart, so an as-of read in the child at any time in (c, the fork moment] returns the state at c.
     -- Shared file pages stay as the parent cached them; the cap applies in resolution, never to a page.

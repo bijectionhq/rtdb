@@ -279,16 +279,14 @@ impl Custody {
         if let Some(prior) = record.reservations.get(&reservation.destination) {
             return if &prior.reservation == reservation { Ok(false) } else { Err(placement_conflict()) };
         }
-        if reservation.destination == [0; 16]
-            || reservation.link == [0; 16]
+        if reservation.destination <= self.placement_floor
+            || reservation.link <= self.placement_floor
             || reservation.destination == reservation.link
             || reservation.review_sha256 == [0; 32]
             || reservation.carrier_sha256 == [0; 32]
             || reservation.link_sha256 == [0; 32]
             || record.original.as_ref().map(|original| original.commitment(group)) != Some(reservation.original)
             || record.occurrence(group, reservation.source).is_none()
-            || self.used_placements.contains(&reservation.destination)
-            || self.used_placements.contains(&reservation.link)
         {
             return Err(placement_conflict());
         }
@@ -299,7 +297,7 @@ impl Custody {
         let record = self.live(group)?;
         match occurrence.reservation {
             None if record.original.is_none() && occurrence.link_sha256.is_none()
-                && !self.used_placements.contains(&occurrence.placement_id) => Ok(()),
+                && occurrence.placement_id > self.placement_floor => Ok(()),
             Some(commitment) => {
                 let pending = record.reservations.get(&occurrence.placement_id).ok_or_else(placement_conflict)?;
                 let reservation = &pending.reservation;
@@ -327,8 +325,7 @@ impl Custody {
     }
 
     fn record_reservation(&mut self, group: CustodyGroupId, reservation: CustodyReservation, occurrence: Option<CustodyOccurrence>, at: Basis) {
-        self.used_placements.insert(reservation.destination);
-        self.used_placements.insert(reservation.link);
+        self.placement_floor = reservation.destination.max(reservation.link);
         let record = Arc::make_mut(self.groups.get_mut(&group).expect("checked custody group"));
         record.reservations.insert(reservation.destination, ReservedPlacement { at, reservation, occurrence });
     }
@@ -390,7 +387,7 @@ impl Custody {
             let reservation = record.reservations.get_mut(&occurrence.placement_id).expect("checked custody reservation");
             reservation.occurrence = Some(occurrence);
         } else {
-            self.used_placements.insert(occurrence.placement_id);
+            self.placement_floor = occurrence.placement_id;
             record.original = Some(occurrence);
         }
         Ok(())
@@ -412,6 +409,41 @@ mod tests {
     use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
     use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
     use crate::table_catalog::TableCatalog;
+
+    #[test]
+    fn certified_placement_ids_cannot_be_replayed_in_another_group() -> Result<()> {
+        let own = [1; 16];
+        let first = [2; 16];
+        let second = [3; 16];
+        let head = Cut { basis: Basis::new(own, 1), system_time: Timestamp(1) };
+        let mut custody = Custody::default();
+        custody.create_group(first, head)?;
+        custody.create_group(second, head)?;
+        let occurrence = |placement: u128| CustodyOccurrence {
+            placement_id: placement.to_be_bytes(),
+            target: CustodyAddress { table: 1, iid: Iid([4; 16]), valid: Interval::ALL },
+            written: head.basis, written_at: head.system_time, receipt_key: vec![5; 16], ordinal: 1,
+            carrier_sha256: [6; 32], envelope_sha256: [7; 32], reservation: None, link_sha256: None,
+        };
+        let original = occurrence(10);
+        let commitment = original.commitment(first);
+        custody.activate(first, original, None, head)?;
+        let reservation = CustodyReservation {
+            original: commitment, source: commitment, destination: 12_u128.to_be_bytes(), link: 11_u128.to_be_bytes(),
+            target: occurrence(12).target.with_valid(Interval::ALL.into()),
+            review_sha256: [8; 32], carrier_sha256: [9; 32], link_sha256: [10; 32],
+        };
+        custody.reserve(first, reservation.clone(), Basis::new(own, 2))?;
+        assert!(!custody.check_reservation(first, &reservation)?);
+        assert_eq!(custody.placement_floor, 12_u128.to_be_bytes());
+        custody.revoke_group(first, Cut { basis: Basis::new(own, 3), system_time: Timestamp(3) })?;
+        for replay in [10, 11, 12] {
+            assert_eq!(custody.activate(second, occurrence(replay), None, head).unwrap_err().code, "rtdb/custody-placement");
+        }
+        custody.activate(second, occurrence(13), None, head)?;
+        assert_eq!(custody.placement_floor, 13_u128.to_be_bytes());
+        Ok(())
+    }
 
     #[test]
     fn a_placed_row_is_found_by_the_keyed_iid_its_occurrence_folded() -> Result<()> {
