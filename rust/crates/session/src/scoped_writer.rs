@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use rtdb_tx::transact::{Outcome, Receipt};
+use rtdb_tx::transact::Receipt;
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{MemoryReservation, Result, Timestamp, scoped_hold::ScopedHoldCommand};
 use rtdb_cell::transaction::{OrderedTransaction, native_receipt, native_status};
 use rtdb_types::transaction_api::{NativeReceipt, NativeTxStatus, request};

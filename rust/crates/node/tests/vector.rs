@@ -13,7 +13,7 @@ use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::TxOp;
-use rtdb_tx::transact::Outcome;
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]

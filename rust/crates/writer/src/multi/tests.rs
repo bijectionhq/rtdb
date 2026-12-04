@@ -5,7 +5,8 @@ use std::{collections::BTreeSet, sync::atomic::Ordering};
 
 use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_tx::transact::{Cell as TxCell, Erasure, Op, Receipt, Row, Transact, Window};
+use rtdb_tx::transact::{Cell as TxCell, Op, Receipt, Row, Transact, Window};
+use rtdb_types::transaction_api::settlement::Erasure;
 use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
 use sha2::{Digest, Sha256};
 
@@ -1621,7 +1622,7 @@ async fn a_follower_opened_from_the_root_cut_after_a_definition_folds_it_once() 
     writer.writes().transact(&put(1, 1, "flushed")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let declared = writer.writes().transact(&ttl(2, 1_000_000)).await.unwrap();
-    assert!(matches!(declared.outcome, rtdb_tx::transact::Outcome::Then), "{declared:?}");
+    assert!(matches!(declared.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{declared:?}");
     assert!(!writer.head().live().last_writes().is_empty(), "the definition writes its receipt and catalog rows");
     let (at, _) = writer.forks().retained_root(None).await.unwrap();
     let (_, newest) = writer.state().root_publishes.clone().unwrap();
@@ -2335,7 +2336,7 @@ async fn narrowing_the_window_raises_the_floor_and_evicts_and_widening_never_low
     let narrow = writer.history_floor();
     assert!(narrow > wide, "narrowing the window raises the floor");
     let evicting = writer.writes().transact(&ttl(4, 4_000_000)).await.unwrap();
-    assert!(matches!(evicting.outcome, rtdb_tx::transact::Outcome::Then), "{evicting:?}");
+    assert!(matches!(evicting.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{evicting:?}");
     assert_eq!(writer.head().meta.definitions().definition_at(&table(), narrow).and_then(|definition| definition.ttl_micros), Some(2_000_000),
         "the definition in force at the raised floor is kept");
 
@@ -3637,7 +3638,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
     for round in 1..=5u64 {
         key += 1;
         let declared = writer.writes().transact(&ttl(key, round * 1_000_000)).await.unwrap();
-        assert!(matches!(declared.outcome, rtdb_tx::transact::Outcome::Then), "{declared:?}");
+        assert!(matches!(declared.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{declared:?}");
         // The roots after each definition raise the folded floor past it, so the next definition may evict its predecessor.
         for _ in 0..2 {
             key += 1;
@@ -3656,7 +3657,7 @@ async fn writer_and_follower_evict_the_same_definitions_from_the_folded_floor_wh
         "a follower opened from the newest root folds the same image and the same definitions");
 
     let evicting = writer.writes().transact(&ttl(key + 1, 6_000_000)).await.unwrap();
-    assert!(matches!(evicting.outcome, rtdb_tx::transact::Outcome::Then), "{evicting:?}");
+    assert!(matches!(evicting.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{evicting:?}");
     cell.at(1_000_000_000_000);
     let error = writer.writes().transact(&ttl(key + 2, 7_000_000)).await.unwrap_err();
     assert_eq!((error.category, error.code.as_str()), (AnomalyCategory::Busy, "rtdb/definition-history-full"),
@@ -4277,7 +4278,7 @@ async fn booked(cell: &Cell, writer: &mut MultiDatabase) -> rtdb_tx::transact::F
     cell.logs.log().lock().unwrap().set_time(1_000_010);
     let booking = writer.writes().transact_funded_serial(&funded(2), None, [3; 32], FundingCommand::Book { predecessor, booking: [7; 16] }, None)
         .await.unwrap();
-    assert!(matches!(booking.outcome, rtdb_tx::transact::Outcome::Then), "{booking:?}");
+    assert!(matches!(booking.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{booking:?}");
     assert!(booking.decision_clock.is_some_and(|offer| offer.before() == Timestamp(OFFER_CUTOFF)));
     cell.at(IN_OFFER.0);
     FundingCommand::Consume { booking: [7; 16] }
@@ -4295,7 +4296,7 @@ async fn a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutof
     cell.logs.log().lock().unwrap().set_time(IN_OFFER.1);
     let head = writer.state().head;
     let receipt = writer.writes().transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
-    assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
+    assert!(matches!(receipt.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{receipt:?}");
     assert_eq!(writer.state().head, Lsn(head.0 + 2), "the original and its terminal");
     assert_eq!(writer.writes().tx_status(&[2; 16]).await.unwrap().basis, receipt.basis, "the receipt publishes at the terminal");
 }
@@ -4311,7 +4312,7 @@ async fn a_funded_original_durable_too_late_is_refused_and_not_booked() {
     cell.time_witnesses.sign(&[IN_OFFER]);
     cell.logs.log().lock().unwrap().set_time(OFFER_CUTOFF);
     let receipt = writer.writes().transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
-    let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
+    let rtdb_types::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
     assert_eq!(error.code, rtdb_types::transaction_api::LATE_DURABILITY);
 
     let again = writer.writes().transact_funded_serial(&funded(2), None, [3; 32], consume, None).await.unwrap();
@@ -4333,7 +4334,7 @@ async fn a_funded_original_left_pending_by_a_crash_is_refused_by_the_next_term()
 
     let mut successor = cell.writer(DATABASE, 2).await;
     let receipt = successor.writes().tx_status(&[2; 16]).await.unwrap();
-    let rtdb_tx::transact::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
+    let rtdb_types::transaction_api::settlement::Outcome::Refused { error } = &receipt.outcome else { panic!("{receipt:?}") };
     assert_eq!(error.code, rtdb_types::transaction_api::LATE_DURABILITY);
 }
 
@@ -4351,15 +4352,15 @@ async fn multiple_points_keep_distinct_histories_across_live_and_persisted_pages
     for id in 1..=10 {
         cell.reach(100 + id);
         let receipt = writer.writes().transact(&put(id as u8, id, "persisted")).await.unwrap();
-        assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
+        assert!(matches!(receipt.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{receipt:?}");
     }
     writer.flush_writer().flush().await.unwrap().expect("the first versions are persisted");
     cell.reach(111);
     let updated = writer.writes().transact(&put(11, 1, "updated")).await.unwrap();
-    assert!(matches!(updated.outcome, rtdb_tx::transact::Outcome::Then), "{updated:?}");
+    assert!(matches!(updated.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{updated:?}");
     cell.reach(112);
     let inserted = writer.writes().transact(&put(12, 11, "live")).await.unwrap();
-    assert!(matches!(inserted.outcome, rtdb_tx::transact::Outcome::Then), "{inserted:?}");
+    assert!(matches!(inserted.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{inserted:?}");
 
     let table = table();
     let head = writer.head();

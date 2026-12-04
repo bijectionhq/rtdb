@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use rtdb_cell::read_files::DatabaseFiles;
-use rtdb_tx::transact::{Outcome, Receipt};
+use rtdb_tx::transact::Receipt;
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::{custody_reads::HeldOccurrence, read_capture::CapturedHead};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, rtdb_v1::Basis};

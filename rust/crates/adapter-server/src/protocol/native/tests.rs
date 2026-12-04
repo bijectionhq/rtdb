@@ -159,7 +159,8 @@ fn adapter_native_submit_is_fenced_when_the_predecessor_left_the_bound_log() {
 
 #[test]
 fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
-    use rtdb_tx::transact::{Outcome as TxOutcome, Receipt};
+    use rtdb_tx::transact::Receipt;
+    use rtdb_types::transaction_api::settlement::Outcome as TxOutcome;
     use rtdb_types::rtdb_v1::Basis;
 
     let digest = [7; 32];

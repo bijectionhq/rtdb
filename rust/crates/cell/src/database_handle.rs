@@ -8,9 +8,10 @@ use std::{sync::Arc, time::Duration};
 use rtdb_fold::exact_mirror::ExactQuorumMirror;
 use crate::read_capture::CapturedHead;
 use rtdb_keys::storage::{cache::BufferPool, crypt::tokens::TokenAuthority};
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_tx::{
     external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind},
-    transact::{Outcome, Receipt},
+    transact::Receipt,
 };
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, HostClock, Result, rtdb_v1::At, source::{SourceBinding, SourceCursor}};
 use rtdb_writer::{

@@ -1,6 +1,7 @@
 use rtdb_types::source::CredentialRef;
 use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
-use rtdb_tx::{external_source::{IngestBatch, IngestRow, SourceStart, SourceWrite}, transact::Outcome};
+use rtdb_tx::external_source::{IngestBatch, IngestRow, SourceStart, SourceWrite};
+use rtdb_types::transaction_api::settlement::Outcome;
 use super::*;
 
 rtdb_testkit::replay_source_fixture!();

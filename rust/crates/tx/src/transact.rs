@@ -11,6 +11,7 @@ use rtdb_types::store::append::{StoreBound, StoreDenial, StoreDenialCheck, Store
 use rtdb_fold::store::{DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND, StoreStamp, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, closure_fence::is_contribution_key, closure_fence::owns_address_key, resolve_derives_capturing, resolve_derives_with_maintenance, stamp_writes};
 use rtdb_fold::meta::store_rows::store_table;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
+use rtdb_types::transaction_api::settlement::{Erasure, Outcome};
 use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, Interval, LogicalType, Result, StructFields, TableRef,
     TimeUnit, TimedLogCutoff, Timestamp, Value,
@@ -600,15 +601,6 @@ pub enum Declaration {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Outcome {
-    Then,
-    Otherwise { failed: Vec<usize> },
-    Refused { error: Anomaly },
-    StoreDenied,
-    StoreWriterClosed { epoch: u64, final_cut: Cut, previous: Option<StoreWriterClaim> },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
     pub key: Vec<u8>,
     pub basis: Basis,
@@ -624,12 +616,6 @@ pub struct Receipt {
     /// An adapter submission's outcome beyond its cut; its record restores it from the submit frame it carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub adapter: Option<rtdb_types::adapter::Evidence>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Erasure {
-    Pending,
-    Armed { unreadable_by: Timestamp },
 }
 
 pub const LINEARIZABLE: &str = "linearizable";

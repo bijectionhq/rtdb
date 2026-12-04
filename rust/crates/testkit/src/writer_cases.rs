@@ -224,7 +224,7 @@ macro_rules! writer_case_helpers {
                     ..request(100 + u8::try_from(n).unwrap(), Op::Store(append))
                 };
                 let receipt = writer.writes().transact(&store).await.unwrap();
-                assert!(matches!(receipt.outcome, rtdb_tx::transact::Outcome::Then), "{receipt:?}");
+                assert!(matches!(receipt.outcome, rtdb_types::transaction_api::settlement::Outcome::Then), "{receipt:?}");
             }
         }
 

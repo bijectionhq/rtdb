@@ -1501,7 +1501,7 @@ async fn a_whole_table_read_of_binary_ids_finds_the_table_written_and_refuses_a_
         table: table(), change: rtdb_tx::transact::Declaration::Visibility(rtdb_fold::meta::Visibility { column: "label".into() }),
     });
     let receipt = writer.writes().transact(&declared).await.unwrap();
-    assert!(matches!(&receipt.outcome, rtdb_tx::transact::Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"),
+    assert!(matches!(&receipt.outcome, rtdb_types::transaction_api::settlement::Outcome::Refused { error } if error.code == "rtdb/visibility-declaration"),
         "a table holding binary ids is not read as empty: {receipt:?}");
 }
 

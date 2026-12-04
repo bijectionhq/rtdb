@@ -14,7 +14,8 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{SqlArguments, TxOp};
-use rtdb_tx::transact::{Cell, Op, Outcome, Row, ValidTime, ValidTimeBound};
+use rtdb_tx::transact::{Cell, Op, Row, ValidTime, ValidTimeBound};
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{EntityId, Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]

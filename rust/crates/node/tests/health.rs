@@ -10,7 +10,7 @@ use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_tx::transact::Outcome;
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{Result, StructFields, Timestamp, Value};
 
 #[path = "support/placed.rs"]

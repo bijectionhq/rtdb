@@ -8,7 +8,8 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_types::transaction_api::TransactionAuthorization;
-use rtdb_tx::transact::{Op, Outcome, ValidTime, ValidTimeBound};
+use rtdb_tx::transact::{Op, ValidTime, ValidTimeBound};
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]

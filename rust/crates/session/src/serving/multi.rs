@@ -1165,7 +1165,8 @@ mod tests {
     use rtdb_query::{
         CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions,
     };
-    use rtdb_tx::transact::{Cell, Op, Outcome, Row, Transact, Window};
+    use rtdb_tx::transact::{Cell, Op, Row, Transact, Window};
+    use rtdb_types::transaction_api::settlement::Outcome;
     use rtdb_types::{EntityId, Interval, StructFields, Value};
     use uuid::Uuid;
 

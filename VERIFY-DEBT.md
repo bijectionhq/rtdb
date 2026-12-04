@@ -1640,3 +1640,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): guard resolved session effects for ordering` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib an_unknown_outcome_is_sent_again_under_the_same_key_and_answered_from_it` and `cargo test --locked -p rtdb-session --lib a_conflict_on_a_transaction_its_client_read_is_refused_40001_at_once_and_counted`.
 
 - `refactor(cell): carry ordered requests through the serving ports` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib the_placed_handle_reads_back_its_ordered_transaction_receipt`, `cargo test --locked -p rtdb-session --lib store_close_fences_delivery_until_the_writer_tick_scans_every_route` and `cargo test --locked -p rtdb-session --lib response_terminal_recovers_after_fence_lost_reply_and_registry_removal`.
+
+- `refactor(types): own ordered transaction outcomes` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib ordered_outcomes_keep_their_receipt_representation` and `cargo test --locked -p rtdb-cell --lib native_receipt_keeps_an_armed_erase_deadline_and_the_applied_basis`.

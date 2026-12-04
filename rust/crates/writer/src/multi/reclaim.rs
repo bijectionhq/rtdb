@@ -9,7 +9,8 @@ use rtdb_store::directory::obligations::{Obligation, ObligationReason, Obligatio
 use rtdb_store::directory::registers::masking_mark::MaskingMark;
 use rtdb_format::db_log::Record;
 use rtdb_fold::meta::EraseBy;
-use rtdb_tx::transact::{Erasure, Op, Receipt, ScopedTransact, Transact, Window};
+use rtdb_tx::transact::{Op, Receipt, ScopedTransact, Transact, Window};
+use rtdb_types::transaction_api::settlement::Erasure;
 use rtdb_types::{Result, Timestamp, kernel::Pos};
 
 use super::{erasure::{ErasureView, ErasureWork}, erasure_pending};

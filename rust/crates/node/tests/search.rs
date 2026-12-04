@@ -12,7 +12,8 @@ use rtdb_query::QueryCursor;
 use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
 use rtdb_fold::meta::{RankedIndexDefinition, RankedIndexKind};
-use rtdb_tx::transact::{Cell, Declaration, Op, Outcome, Receipt, Row, ValidTime};
+use rtdb_tx::transact::{Cell, Declaration, Op, Receipt, Row, ValidTime};
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{EntityId, Interval, Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]

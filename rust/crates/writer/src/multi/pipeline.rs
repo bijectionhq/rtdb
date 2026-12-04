@@ -16,9 +16,9 @@ use rtdb_log::db_log::Epoch;
 use rtdb_keys::storage::crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::Record};
 use rtdb_tx::transact::{
-    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Erasure, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact,
-    Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
+    COUNT_RANGE_CONSTRAINT, ClosureRoute, Decision, Effect, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, Terminal, Transact, Lookup, TransactPipeline, TransactState, TransactionRecord, TxKey, prepare_custody, read_until, workload,
 };
+use rtdb_types::transaction_api::settlement::Erasure;
 use rtdb_fold::{PartitionValue, head::HeadState};
 use rtdb_fold::artefact_contracts::{ArtefactBuilder, ArtefactSource};
 use rtdb_types::store::read::KeyRange;
@@ -1296,7 +1296,7 @@ fn trace_store_receipt(database: &MultiDatabase, request: &Transact, result: &Re
         "log_position": database.state().coordinates.lsn(position).ok().map(|lsn| lsn.0),
         "replayed": receipt.replayed,
         "refusal_code": match &receipt.outcome {
-            rtdb_tx::transact::Outcome::Refused { error } => Some(error.code.as_str()),
+            rtdb_types::transaction_api::settlement::Outcome::Refused { error } => Some(error.code.as_str()),
             _ => None,
         },
         "system_time_micros": receipt.system_time.0,

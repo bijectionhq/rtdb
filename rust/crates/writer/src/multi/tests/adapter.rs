@@ -2,7 +2,8 @@ use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, Reads, Sealed};
 use rtdb_fold::placed_roots::recovery::Won;
 use rtdb_types::adapter::{self, Branch, Evidence, Guard, Key, Refusal};
-use rtdb_tx::transact::{Outcome, Receipt};
+use rtdb_tx::transact::Receipt;
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::ADAPTER_FENCED;
 
 use super::*;

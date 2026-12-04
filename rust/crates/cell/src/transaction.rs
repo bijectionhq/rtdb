@@ -3,7 +3,8 @@ use std::sync::Arc;
 mod native_request;
 pub use native_request::native_transaction;
 
-use rtdb_tx::transact::{Erasure, FundedReceipt, Guard, Op, Outcome, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
+use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};
+use rtdb_types::transaction_api::settlement::{Erasure, Outcome};
 use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result, rtdb_v1::Claim, scoped_hold::ScopedHoldCommand, transaction_api::{AppointmentEvidence, DecisionClockEvidence, NativeOutcome, NativeReceipt, NativeTxStatus}};
 
 pub fn native_receipt(receipt: Receipt) -> NativeReceipt {

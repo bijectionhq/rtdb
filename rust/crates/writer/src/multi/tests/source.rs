@@ -2,7 +2,7 @@
 
 use rtdb_types::source::CredentialRef;
 use rtdb_types::source::{PgPosition, SourceBinding, SourceCursor, SourcePosition};
-use rtdb_tx::transact::Outcome;
+use rtdb_types::transaction_api::settlement::Outcome;
 
 use super::*;
 use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};

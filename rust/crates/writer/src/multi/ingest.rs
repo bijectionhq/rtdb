@@ -10,7 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold::meta::{EraseRef, Reinstated, SourcePhase, source_rebound};
 use rtdb_types::source::{SourceBinding, SourceCursor, SourcePosition};
 use rtdb_tx::external_source::{IngestBatch, IngestRow, Ingested, SourceStart, SourceWrite};
-use rtdb_tx::transact::{Cell, Op, Outcome, Receipt, Row, Transact, ValidTime};
+use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime};
+use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, ErasePredicate, Iid, Interval, Result, TableRef, Timestamp};
 use uuid::Uuid;
 
