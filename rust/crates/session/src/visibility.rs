@@ -4,7 +4,8 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::{head::HeadState, read::Read};
 use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::{ScopedHold, Visibility};
+use rtdb_types::scoped_hold::ScopedHold;
+use rtdb_fold::meta::{Visibility, scoped_publication_version};
 use rtdb_fold::persisted::{projected, source_cut, visible_to_labels};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_query::LabelFilter;
@@ -215,7 +216,7 @@ async fn scoped_hold_publication(
         return Ok(None);
     };
     let reads = point_histories(head, storage, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
-    Ok(hold.publication_version(reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
+    Ok(scoped_publication_version(hold, reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
 }
 
 /// A version is visible iff its table declares a label column and the label is in the read scope.

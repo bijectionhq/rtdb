@@ -1449,3 +1449,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(types): own Store version hold requests and replies` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib store_drain_request_reports_its_held_basis` and `cargo check --locked -p rtdb-flight-sql -p rtdb-writer --all-features --tests`.
 
 - `refactor(types): own custody response contract values` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib response_registration_expires_at_its_exclusive_cutoff` and `cargo check --locked -p rtdb-flight-sql -p rtdb-cell -p rtdb-tx --all-features --tests`.
+
+- `refactor(types): own scoped hold requests and receipts` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib scoped_hold_release_retains_its_serialized_owner` and `cargo test --locked -p rtdb-fold --lib a_hold_view_finds_its_publication`.

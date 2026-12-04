@@ -43,6 +43,7 @@ pub mod readset;
 pub mod rtdb_v1;
 pub mod applied_cut;
 pub mod custody_release;
+pub mod scoped_hold;
 pub mod read_tokens;
 mod frame_digest;
 pub use frame_digest::{FRAME_DIGEST_LEN, frame_digest};

@@ -1,6 +1,9 @@
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, kernel::LabelScope, rtdb_v1::Basis};
+use rtdb_types::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, kernel::LabelScope, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
+use rtdb_types::{EntityId, TableRef};
 
 use super::{Addresses, FoldMeta, Visibility, retention::Retention};
 use rtdb_format::protected_row::written_basis;
@@ -10,60 +13,27 @@ const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_SCOPE_HOLDS: usize = 32;
 const MAX_HOLD_MICROS: i64 = 3_600_000_000;
 
-/// A projected hold on a publication row: as fold metadata holds it, the row's [`PublicationAddress`]; as a request
-/// names it, a [`PublicationRow`].
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScopedHold<P = PublicationAddress> {
-    pub id: [u8; 16],
-    pub owner: [u8; 32],
-    pub basis: Basis,
-    pub valid_at: Timestamp,
-    pub expires_at: Timestamp,
-    pub publication: P,
-    pub publication_written: Basis,
+fn scoped_hold_address(hold: &HoldRequest, addresses: &Addresses<'_>) -> Result<ScopedHold> {
+    let PublicationRow { table, id } = &hold.publication;
+    Ok(ScopedHold {
+        id: hold.id, owner: hold.owner, basis: hold.basis, valid_at: hold.valid_at, expires_at: hold.expires_at,
+        publication: PublicationAddress { table: addresses.oid(table)?, iid: addresses.iid(table, id) },
+        publication_written: hold.publication_written,
+    })
 }
 
-/// The publication row a hold request names.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PublicationRow {
-    pub table: TableRef,
-    pub id: EntityId,
-}
-
-/// The publication row as fold metadata holds it: its table's catalog oid and its keyed iid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PublicationAddress {
-    pub table: u32,
-    pub iid: Iid,
-}
-
-pub type HoldRequest = ScopedHold<PublicationRow>;
-
-impl HoldRequest {
-    pub fn address(&self, addresses: &Addresses<'_>) -> Result<ScopedHold> {
-        let PublicationRow { table, id } = &self.publication;
-        Ok(ScopedHold {
-            id: self.id, owner: self.owner, basis: self.basis, valid_at: self.valid_at, expires_at: self.expires_at,
-            publication: PublicationAddress { table: addresses.oid(table)?, iid: addresses.iid(table, id) },
-            publication_written: self.publication_written,
-        })
-    }
-}
-
-impl<P> ScopedHold<P> {
-    /// The publication's version among `events`, its row's events newest first, as `labels` reads it at system time
-    /// `at` under the table's `visibility`.
-    pub fn publication_version<'e>(
-        &self, events: &'e [StoredEvent], at: Timestamp, visibility: &Visibility, labels: &LabelScope,
-    ) -> Option<&'e StoredEvent> {
-        let version = events.iter()
-            .filter(|event| event.system_from <= at)
-            .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-            .find(|event| event.valid_time.contains(self.valid_at))?;
-        match &version.operation {
-            StoredOperation::Put(cells) if visibility.label(cells).is_some_and(|label| labels.read.contains(label)) => Some(version),
-            _ => None,
-        }
+/// The publication's version among `events`, its row's events newest first, as `labels` reads it at system time
+/// `at` under the table's `visibility`.
+pub fn scoped_publication_version<'e, P>(
+    hold: &ScopedHold<P>, events: &'e [StoredEvent], at: Timestamp, visibility: &Visibility, labels: &LabelScope,
+) -> Option<&'e StoredEvent> {
+    let version = events.iter()
+        .filter(|event| event.system_from <= at)
+        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+        .find(|event| event.valid_time.contains(hold.valid_at))?;
+    match &version.operation {
+        StoredOperation::Put(cells) if visibility.label(cells).is_some_and(|label| labels.read.contains(label)) => Some(version),
+        _ => None,
     }
 }
 
@@ -74,31 +44,9 @@ pub(super) struct HeldScope {
     floor: Timestamp,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ScopedHoldCommand {
-    Retain(HoldRequest),
-    Release { id: [u8; 16], owner: [u8; 32] },
-}
-
-impl ScopedHoldCommand {
-    pub fn id(&self) -> [u8; 16] {
-        match self {
-            Self::Retain(hold) => hold.id,
-            Self::Release { id, .. } => *id,
-        }
-    }
-
-    pub fn owner(&self) -> [u8; 32] {
-        match self {
-            Self::Retain(hold) => hold.owner,
-            Self::Release { owner, .. } => *owner,
-        }
-    }
-}
-
 impl FoldMeta {
     /// `publication` is the hold's publication row as the writer's label scope sees it at the hold's basis and valid
-    /// time ([`ScopedHold::publication_version`]).
+    /// time ([`scoped_publication_version`]).
     pub fn open_scoped_hold(
         &self, id: [u8; 16], owner: [u8; 32], now: Timestamp, publication: Option<&StoredEvent>,
     ) -> Result<&ScopedHold> {
@@ -135,7 +83,7 @@ impl FoldMeta {
                 if live_count >= MAX_DATABASE_HOLDS || scope_count >= MAX_SCOPE_HOLDS {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/scoped-hold-quota", "The projected retention quota is full"));
                 }
-                self.check_scoped_publication(&hold.address(addresses)?, publication)
+                self.check_scoped_publication(&scoped_hold_address(hold, addresses)?, publication)
             }
             ScopedHoldCommand::Release { id, owner } => self.retention.scoped.get(&(*owner, *id)).map(|_| ()).ok_or_else(unavailable),
         }
@@ -180,7 +128,7 @@ impl Retention {
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
-                let hold = hold.address(addresses.ok_or_else(super::unaddressed)?)?;
+                let hold = scoped_hold_address(&hold, addresses.ok_or_else(super::unaddressed)?)?;
                 self.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor });
             }
             ScopedHoldCommand::Release { id, owner } => {

@@ -57,7 +57,10 @@ pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use source::{
     EraseRef, PgPosition, Reinstated, SourceBinding, SourceCursor, SourcePhase, SourcePosition, rebound as source_rebound,
 };
-pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
+pub use scoped_hold::scoped_publication_version;
+use rtdb_types::scoped_hold::ScopedHoldCommand;
+#[cfg(test)]
+use rtdb_types::scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold};
 use scoped_hold::HeldScope;
 pub use store_fence::StoreFence;
 use rtdb_types::applied_cut::{Cut, RestoreMark};
