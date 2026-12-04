@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+tokio-util.workspace = true
+rtdb-index-live.workspace = true
 async-trait.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-format.workspace = true

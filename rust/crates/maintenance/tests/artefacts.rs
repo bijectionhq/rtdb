@@ -13,7 +13,8 @@ use rtdb_index_catalog::TableCatalog;
 use rtdb_format::PublishRecord;
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::ArtefactDriver;
-use rtdb_index::artefact::{ArtefactBuilder, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
+use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};
+use rtdb_index::{artefact::available_artefact_jobs, artefact::retired_artefacts, artefact::stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
 use rtdb_store::ObjectKey;
 use rtdb_storage::{ObjectStore, catalog_authority::CatalogAuthority};
@@ -66,7 +67,7 @@ fn headed(value: PartitionValue) -> Arc<PartitionState> {
 /// Records each artefact on its tries itself, standing in for the catalog folding its publication.
 struct Builder { state: Arc<PartitionState>, built: Mutex<Vec<ArtefactJob>> }
 #[async_trait]
-impl ArtefactBuilder for Builder {
+impl ArtefactBuilder<PartitionValue> for Builder {
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
     async fn build_derived(&self, job: &ArtefactJob, _: rtdb_index_artefact::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
         _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> {
@@ -85,7 +86,7 @@ impl DerivedPublisher for Applying {
 async fn building_all_records_every_available_artefact_once() {
     let state = headed(PartitionValue::loaded(catalog(), TableCatalog::default().with_seeded_table(table(), Vec::new()).unwrap(), None, TrieConfig::default(), rtdb_testkit::keys::lineage_keys()));
     let builder = Arc::new(Builder { state: state.clone(), built: Mutex::new(Vec::new()) });
-    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource>, builder.clone(), Arc::new(Applying), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 2, 4, false).unwrap();
+    let (driver, handle) = ArtefactDriver::new(state.clone() as Arc<dyn SnapshotSource<PartitionValue>>, builder.clone(), Arc::new(Applying), (StorageVersion(7), StorageEpoch(0)), "search", Arc::new(rtdb_testkit::memory_store::MemoryStore::default()), 2, 4, false).unwrap();
     let cancellation = CancellationToken::new();
     let running = tokio::spawn(driver.run(cancellation.clone()));
     handle.build_all().await.unwrap();
@@ -108,7 +109,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     struct HeldBuild { started: Notify, finish: Notify }
 
     #[async_trait]
-    impl ArtefactBuilder for HeldBuild {
+    impl ArtefactBuilder<PartitionValue> for HeldBuild {
         async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
             Ok(vec![definition("body")])
         }
@@ -235,7 +236,7 @@ fn a_group_stray_is_an_unrecorded_group_object_of_a_retired_definition_with_a_li
 
 struct Deciding(Decision);
 #[async_trait]
-impl ArtefactBuilder for Deciding {
+impl ArtefactBuilder<PartitionValue> for Deciding {
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> { Ok(vec![definition("body")]) }
     async fn build_derived(&self, _: &ArtefactJob, _: rtdb_index_artefact::ArtefactSource<'_>, _: &Arc<PartitionValue>, _: Pos,
         _: &dyn DerivedPublisher, _: &CancellationToken) -> Result<Decision> { Ok(self.0.clone()) }

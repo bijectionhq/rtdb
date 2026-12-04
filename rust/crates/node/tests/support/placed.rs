@@ -13,7 +13,10 @@ use std::{
 use async_trait::async_trait;
 use rtdb_writer::{DomainId, JobDispatcher, WorkerDirectory};
 use rtdb_identity::NodeId;
-use rtdb_index::{HeadState, artefact::ArtefactKind};
+use rtdb_index::HeadState;
+
+use rtdb_index::PartitionValue;
+use rtdb_index_artefact::ArtefactKind;
 use rtdb_index_inventory::TrieCatalog;
 use rtdb_index_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};
@@ -129,7 +132,7 @@ impl Placed {
     /// [`Self::start_with`], whose cell's writers build `artefact_kinds`: pass the kinds of the search runtime the node's
     /// services read with, so the writer publishes what the node's queries read.
     pub async fn start_building(
-        options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
+        options: NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>,
     ) -> Self {
         let placed = Self::open(&options, services, clock, artefact_kinds).await;
         placed.attach("xtdb").await;
@@ -142,7 +145,7 @@ impl Placed {
         Self::open(&Self::options(), Self::services(clock.clone(), local), clock, default_artefact_kinds(SearchFileFormat::default())).await
     }
 
-    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind>>) -> Self {
+    async fn open(options: &NodeOptions, services: NodeServices, clock: Arc<TestClock>, artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>) -> Self {
         let (node, driver) = Node::open(options.clone(), services).await.unwrap();
         let cell = TestCell::building(
             Arc::new(MemoryStore::default()),

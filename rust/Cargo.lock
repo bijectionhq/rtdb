@@ -5791,8 +5791,10 @@ dependencies = [
  "async-trait",
  "rtdb-format",
  "rtdb-index-catalog",
+ "rtdb-index-live",
  "rtdb-types",
  "sha2 0.10.9",
+ "tokio-util",
 ]
 
 [[package]]
@@ -7147,6 +7149,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-identity",
  "rtdb-index",
+ "rtdb-index-artefact",
  "rtdb-index-catalog",
  "rtdb-index-live",
  "rtdb-index-meta",

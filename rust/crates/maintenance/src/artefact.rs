@@ -6,7 +6,8 @@ use rtdb_format::log::proto::ArtefactRecord;
 use rtdb_types::object_keys::{ArtefactId, TrieKey};
 use rtdb_index::PartitionValue;
 use rtdb_index_catalog::Decision;
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactPublisher, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
+use rtdb_index_artefact::{ArtefactBuilder, ArtefactPublisher, SnapshotSource};
+use rtdb_index::{artefact::available_artefact_jobs, artefact::retired_artefacts, artefact::stray_artefacts};
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_store::ObjectKey;
@@ -32,8 +33,8 @@ async fn retire_derived(publisher: &dyn ArtefactPublisher, entry: &rtdb_types::c
 /// Builds `job` over the snapshot's published tries and records it as a derived publication.
 /// A job whose input was superseded meanwhile is no longer wanted: the next look plans it on the trie that replaced it.
 /// Nor is one over data an erase has since tainted: the next look plans it on the erasure rewrite's output.
-async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder, store: &dyn ObjectStore,
-    snapshots: &dyn SnapshotSource, publisher: &dyn rtdb_index_artefact::DerivedPublisher, cancellation: &CancellationToken,
+async fn build_published(job: &ArtefactJob, builder: &dyn ArtefactBuilder<PartitionValue>, store: &dyn ObjectStore,
+    snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn rtdb_index_artefact::DerivedPublisher, cancellation: &CancellationToken,
 ) -> Result<()> {
     let snapshot = snapshots.snapshot();
     let base = snapshot.head()?.catalog.at();
@@ -61,8 +62,8 @@ impl ArtefactHandle {
 }
 
 pub struct ArtefactDriver {
-    snapshots: Arc<dyn SnapshotSource>,
-    builder: Arc<dyn ArtefactBuilder>,
+    snapshots: Arc<dyn SnapshotSource<PartitionValue>>,
+    builder: Arc<dyn ArtefactBuilder<PartitionValue>>,
     publisher: Arc<dyn ArtefactPublisher>,
     observer: Arc<dyn CompactionObserver>,
     storage: (StorageVersion, StorageEpoch),
@@ -78,7 +79,7 @@ struct Retirement { kind: String, store: Arc<dyn ObjectStore>, publisher: Arc<dy
 
 impl Retirement {
     /// Retires the artefacts of every table whose definitions changed since the last look or that is to be looked at again, or of every table on the first look.
-    async fn retire(&mut self, snapshot: &PartitionValue, definitions: &[ArtefactDefinition], builder: &dyn ArtefactBuilder) {
+    async fn retire(&mut self, snapshot: &PartitionValue, definitions: &[ArtefactDefinition], builder: &dyn ArtefactBuilder<PartitionValue>) {
         let mut current: BTreeMap<TableRef, BTreeSet<(ArtefactId, i64)>> = BTreeMap::new();
         for definition in definitions { current.entry(definition.table.clone()).or_default().insert((definition.id.clone(), definition.version)); }
         let base = match snapshot.head() { Ok(head) => head.catalog.at(), Err(_) => return };
@@ -112,7 +113,7 @@ impl Retirement {
 
 impl ArtefactDriver {
     /// `kind` names the builder's artefacts under `store`, where the lane deletes those whose definitions are retired.
-    pub fn new(snapshots: Arc<dyn SnapshotSource>, builder: Arc<dyn ArtefactBuilder>, publisher: Arc<dyn ArtefactPublisher>, storage: (StorageVersion, StorageEpoch),
+    pub fn new(snapshots: Arc<dyn SnapshotSource<PartitionValue>>, builder: Arc<dyn ArtefactBuilder<PartitionValue>>, publisher: Arc<dyn ArtefactPublisher>, storage: (StorageVersion, StorageEpoch),
         kind: &str, store: Arc<dyn ObjectStore>, parallelism: usize, request_capacity: usize, automatic: bool) -> Result<(Self, ArtefactHandle)> {
         if parallelism == 0 || request_capacity == 0 { return Err(crate::invalid("Artefact lane concurrency and request capacity must be positive")); }
         let (signals, signal_receiver) = mpsc::channel(1);

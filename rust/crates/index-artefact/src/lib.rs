@@ -8,3 +8,7 @@ pub use staging_io::{ArtefactStager, StagingDirectory, StagingFile, stage_blocki
 mod publication;
 
 pub use publication::{DerivedCatalog, DerivedInput, DerivedPublisher};
+
+mod build;
+
+pub use build::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, ArtefactView, SnapshotSource, refusals};

@@ -30,7 +30,7 @@ use rtdb_storage::{HeldView, IoRegion, LocalFile, ObjectStore, ReadReservation, 
 use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode};
-use rtdb_index::artefact::SnapshotSource;
+use rtdb_index_artefact::SnapshotSource;
 use rtdb_index_io::{create_file, download_sized, open_input, read_input_bytes, read_page, try_reserve_input_read};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
@@ -54,13 +54,13 @@ impl Default for MergeConfig {
 #[derive(Clone)]
 pub struct SegmentCompactor {
     store: Arc<dyn ObjectStore>,
-    snapshots: Arc<dyn SnapshotSource>,
+    snapshots: Arc<dyn SnapshotSource<PartitionValue>>,
     memory: Arc<MemoryBudget>,
     config: MergeConfig,
 }
 
 impl SegmentCompactor {
-    pub fn new(store: Arc<dyn ObjectStore>, snapshots: Arc<dyn SnapshotSource>, memory: Arc<MemoryBudget>,
+    pub fn new(store: Arc<dyn ObjectStore>, snapshots: Arc<dyn SnapshotSource<PartitionValue>>, memory: Arc<MemoryBudget>,
         config: MergeConfig) -> Result<Self> {
         if config.page_size == 0 || config.temporary_byte_limit == 0 { return Err(crate::invalid("Compaction page size and temporary byte limit must be positive")); }
         Ok(Self { store, snapshots, memory, config })

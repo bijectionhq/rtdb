@@ -6,6 +6,8 @@ pub use funded_mutation_clock::{FundedMutationClock, MAX_FUNDED_MUTATION_CLOCK_T
 mod durable_range;
 pub use durable_range::{DurableRange, MAX_DURABLE_RANGE_BYTES};
 
+
+use rtdb_index::PartitionValue;
 use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
@@ -43,7 +45,7 @@ pub struct NodeServices {
     pub scan_fragmenter: Option<Arc<dyn rtdb_query_fragment::ScanFragmenter>>,
     /// The kinds of derived artefact the node's databases build; resolved writes record their events' origins when one reads
     /// entity history.
-    pub artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>>,
     /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>>,
 }
@@ -59,11 +61,11 @@ pub enum SearchFileFormat {
 
 /// The derived artefacts a node builds by default: search in `format`, spatial, vector and ordered indexes, and entity
 /// history when any of them reads it.
-pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> {
-    let mut kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>> = default_search(format).artefact_kinds.into_iter().chain([
-        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
-        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
-        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+pub fn default_artefact_kinds(format: SearchFileFormat) -> Vec<Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>> {
+    let mut kinds: Vec<Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>> = default_search(format).artefact_kinds.into_iter().chain([
+        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_ordered_index::OrderedIndexArtefacts) as Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>,
     ]).collect();
     if kinds.iter().any(|kind| kind.enables_event_history()) {
         kinds.push(Arc::new(rtdb_maintenance::EntityHistoryArtefacts));
@@ -84,7 +86,7 @@ fn default_search(_format: SearchFileFormat) -> SearchServices {
     }
     #[cfg(not(feature = "search"))] { SearchServices { artefact_kinds: Vec::new(), scan_accelerators: Vec::new() } }
 }
-struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
+struct SearchServices { artefact_kinds: Vec<Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>>, scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>> }
 impl NodeServices {
     pub fn local(authorization: Arc<dyn TransactionAuthorization>, users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, runtime_clock: &'static dyn rtdb_types::HostClock) -> Self {
         Self::local_with_search_format(authorization, users, metrics, SearchFileFormat::default(), runtime_clock)
@@ -96,8 +98,8 @@ impl NodeServices {
         Self { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
             decision_clock: None, scan_fragmenter: None,
             artefact_kinds: search.artefact_kinds.into_iter().chain([
-                Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
-                Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index::artefact::ArtefactKind>,
+                Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>,
+                Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_index_io::LocalArtefactStager)) as Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>,
             ]).collect(),
             scan_accelerators: search.scan_accelerators.into_iter()
                 .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::ScanAccelerator>]).collect() }

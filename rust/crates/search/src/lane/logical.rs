@@ -12,7 +12,7 @@ use rtdb_index_inventory::TrieCatalog;
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::{StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
-use rtdb_index::artefact::{ArtefactPublisher, SnapshotSource};
+use rtdb_index_artefact::{ArtefactPublisher, SnapshotSource};
 use rtdb_index_artefact::ArtefactDefinition;
 use rtdb_index_io::download;
 use rtdb_storage::{HeldView, IoRegion};
@@ -550,7 +550,7 @@ impl SearchBuilder {
 
     /// Rebuilds the term directory over the active runs and publishes it on a copy of one of them, retiring the run it
     /// copies in the same record: a directory travels only on a run's record.
-    async fn repair_term_directory(&self, index: &LogicalIndex, columns: &[String], snapshots: &dyn SnapshotSource, publisher: &dyn ArtefactPublisher,
+    async fn repair_term_directory(&self, index: &LogicalIndex, columns: &[String], snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn ArtefactPublisher,
         cancellation: &CancellationToken) -> Result<()> {
         let planned = snapshots.snapshot();
         let snapshot = planned.snapshot();
@@ -575,7 +575,7 @@ impl SearchBuilder {
         Ok(())
     }
 
-    pub(super) async fn refresh_logical(&self, snapshots: &dyn SnapshotSource, publisher: &dyn ArtefactPublisher,
+    pub(super) async fn refresh_logical(&self, snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn ArtefactPublisher,
         cancellation: &CancellationToken) -> Result<()> {
         let definitions = self.search_definitions(&snapshots.snapshot(), cancellation).await?;
         let can_stage = definitions.iter().any(LogicalIndex::supports) && self.can_stage_logical().await?;
@@ -651,7 +651,7 @@ impl SearchBuilder {
         Ok(())
     }
 
-    async fn merge_logical_runs(&self, index: &LogicalIndex, columns: &[String], snapshots: &dyn SnapshotSource,
+    async fn merge_logical_runs(&self, index: &LogicalIndex, columns: &[String], snapshots: &dyn SnapshotSource<PartitionValue>,
         publisher: &dyn ArtefactPublisher, cancellation: &CancellationToken) -> Result<()> {
         let limit = (self.memory.limit_bytes() / 8).min(128 << 20) as i64;
         loop {
@@ -689,7 +689,7 @@ impl SearchBuilder {
         }
     }
 
-    async fn scrub_logical(&self, index: &LogicalIndex, columns: &[String], snapshots: &dyn SnapshotSource,
+    async fn scrub_logical(&self, index: &LogicalIndex, columns: &[String], snapshots: &dyn SnapshotSource<PartitionValue>,
         publisher: &dyn ArtefactPublisher, cancellation: &CancellationToken) -> Result<()> {
         let snapshot = snapshots.snapshot().snapshot();
         let Some(entry) = snapshot.table_entry(&index.table) else { return Ok(()); };
@@ -766,7 +766,7 @@ impl SearchBuilder {
         Ok((contents, charge, count))
     }
 
-    async fn repair_logical(&self, snapshots: &dyn SnapshotSource, publisher: &dyn ArtefactPublisher,
+    async fn repair_logical(&self, snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn ArtefactPublisher,
         definitions: &[SearchDefinition], cancellation: &CancellationToken) -> Result<()> {
         let captured = snapshots.snapshot().snapshot();
         let mut repairs: std::collections::BTreeSet<_> = self.runtime.repairs().runs(&self.database).into_iter().collect();
@@ -1434,7 +1434,7 @@ mod tests {
         assert_eq!(builder.unmergeable.lock().len(), 1);
         assert!(published.records.lock().is_empty());
 
-        use rtdb_index::artefact::ArtefactBuilder;
+        use rtdb_index_artefact::ArtefactBuilder;
         builder.maintain_independent(&published.partition, &published, TEST_STORAGE, &CancellationToken::new()).await.unwrap();
 
         assert!(index.records(&published.partition.value().snapshot()).is_empty());

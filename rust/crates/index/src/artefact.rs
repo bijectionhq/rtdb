@@ -1,79 +1,23 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_types::object_keys::{ArtefactId, ArtefactOwner, ArtefactPack, TableSlug, TrieKey};
 use rtdb_store::ObjectKey;
-use rtdb_types::{Anomaly, Result, StorageEpoch, StorageVersion, TableRef};
-use tokio_util::sync::CancellationToken;
+use rtdb_types::TableRef;
 
-use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
+use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactView, SnapshotSource};
 
 use crate::{PartitionState, PartitionValue};
 use rtdb_index_inventory::{TrieCatalog, TrieState};
 
-pub trait SnapshotSource: Send + Sync {
-    fn snapshot(&self) -> Arc<PartitionValue>;
+impl ArtefactView for PartitionValue {
+    type Read = crate::read::Read;
+    type Database = ArtefactDatabase;
 }
 
-impl SnapshotSource for PartitionState {
+impl SnapshotSource<PartitionValue> for PartitionState {
     fn snapshot(&self) -> Arc<PartitionValue> { self.value() }
-}
-
-#[async_trait]
-pub trait ArtefactBuilder: Send + Sync {
-    fn builds_live_pages(&self) -> bool { false }
-
-    fn prepares_serving_search(&self) -> bool { false }
-
-    async fn prepare_serving_search(&self, _read: crate::read::Read, _cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::ServingSearch>> { Ok(None) }
-
-    fn logs_search_deltas(&self) -> bool { false }
-
-    async fn prepare_search_delta(&self, _read: crate::read::Read, _write: std::sync::Arc<rtdb_index_live::StagedWrite>,
-        _cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::PreparedSearchDelta>> { Ok(None) }
-
-    async fn install_search_delta(&self, read: crate::read::Read, _write: &rtdb_index_live::StagedWrite, _delta: Option<rtdb_index_live::SearchDelta>,
-        cancellation: &CancellationToken) -> Result<Option<rtdb_index_live::ServingSearch>> {
-        self.prepare_serving_search(read, cancellation).await
-    }
-
-    fn retire_with_owner(&self, _record: &ArtefactRecord) -> bool { false }
-
-    async fn build_live_pages(&self, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
-
-    async fn maintain_independent(&self, _snapshots: &dyn SnapshotSource, _publisher: &dyn ArtefactPublisher,
-        _storage: (StorageVersion, StorageEpoch), _cancellation: &CancellationToken) -> Result<()> { Ok(()) }
-
-    /// The definitions in force as of the snapshot; jobs are a function of these and the snapshot's catalog.
-    async fn definitions(&self, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<ArtefactDefinition>>;
-    /// Includes compatible formats that remain readable while only the active format receives new build jobs.
-    fn retained_definitions(&self, definitions: &[ArtefactDefinition]) -> Vec<ArtefactDefinition> { definitions.to_vec() }
-    /// Builds `job` over tries published with object names, stores the file under a fresh object, and records it on its
-    /// tries through `publisher` as a derived publication planned against the catalog at `base`.
-    async fn build_derived(&self, _job: &ArtefactJob, _source: ArtefactSource<'_>, _snapshot: &Arc<PartitionValue>, _base: rtdb_types::kernel::Pos,
-        _publisher: &dyn rtdb_index_artefact::DerivedPublisher, _cancellation: &CancellationToken) -> Result<rtdb_index_catalog::Decision> {
-        Err(Anomaly::unsupported("rtdb.maintenance/derived-build", "This artefact kind builds no derived file over a published trie"))
-    }
-    /// Jobs for artefacts already recorded whose files need building again, taken ahead of the snapshot's ordinary jobs.
-    async fn repairs(&self, _snapshot: &Arc<PartitionValue>, _cancellation: &CancellationToken) -> Result<Vec<ArtefactJob>> { Ok(Vec::new()) }
-    /// Completes when the builder has work the lane would otherwise wait for a block to find.
-    async fn wait_for_work(&self) { std::future::pending::<()>().await }
-}
-
-/// Process-wide counts of refused artefact builds.
-pub mod refusals {
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    /// Ordered-index rebuilds refused because the table's live data exceeds the rebuild budget; the table is read
-    /// without the index meanwhile.
-    pub const ORDERED_INDEX_REBUILD_REFUSED_TOTAL: &str = "rtdb_ordered_index_rebuild_refused_total";
-
-    static ORDERED_INDEX_REBUILD_REFUSED: AtomicU64 = AtomicU64::new(0);
-
-    pub fn ordered_index_rebuild_refused() -> u64 { ORDERED_INDEX_REBUILD_REFUSED.load(Ordering::Relaxed) }
-    pub fn record_ordered_index_rebuild_refused() { ORDERED_INDEX_REBUILD_REFUSED.fetch_add(1, Ordering::Relaxed); }
 }
 
 /// What a kind of artefact is handed to build one database's artefacts.
@@ -85,17 +29,6 @@ pub struct ArtefactDatabase {
     pub history: Option<Arc<dyn crate::table_history::TableHistorySource>>,
     pub clock: Arc<dyn Fn() -> rtdb_types::Timestamp + Send + Sync>,
 }
-
-/// A kind of artefact a node can build, such as search files; it opens one builder per database.
-pub trait ArtefactKind: Send + Sync {
-    fn name(&self) -> &str;
-    fn enables_event_history(&self) -> bool { false }
-    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>>;
-}
-
-/// Where the lane records the files it builds: every derived publication goes through the writer's catalog.
-pub trait ArtefactPublisher: rtdb_index_artefact::DerivedPublisher {}
-impl<T: rtdb_index_artefact::DerivedPublisher + ?Sized> ArtefactPublisher for T {}
 
 /// Whether a definition wants an artefact on a trie: above level 0, other than a level-1 current trie below the file size target, which is rewritten within a block or two, and historical only for a historical definition.
 pub fn wants(definition: &ArtefactDefinition, trie: &TrieKey, size: i64, file_size_target: i64) -> bool {

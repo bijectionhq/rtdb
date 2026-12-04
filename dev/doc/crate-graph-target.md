@@ -391,6 +391,7 @@ Builders submit derived publications through the passive port in `rtdb-index-art
 
 `rtdb-index-artefact` owns the passive artefact definitions, jobs, input descriptions and staged-file measurements.
 The build contract takes those values when it prepares an artefact against a captured catalog.
+The composed partition supplies its read and database types through the artefact view port.
 
 `rtdb-index-meta` owns the passive applied cut and the fold-metadata product with its lineage, custody, retention, erasure, definitions, source and Store sub-folds.
 The fold addresses rows through the table registry's passive oid lookup.
@@ -429,7 +430,7 @@ The composed head supplies the passive output-sketch reader, which uses the publ
 The snapshot cap and read admission share the fold's history-window refusal.
 
 `rtdb-index` owns the installed `HeadState` and the read that composes it with the requested cut.
-The artefact builder and its snapshot source use that read composition.
+The composed partition supplies its snapshots to artefact builders.
 
 ## Sequencing
 

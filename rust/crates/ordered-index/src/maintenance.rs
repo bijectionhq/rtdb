@@ -216,8 +216,8 @@ impl OrderedIndexMaintenance {
         }
         let live = live_tries(catalog, &definition.table);
         if let Err(refusal) = admit_rebuild(&live, &self.memory) {
-            rtdb_index::artefact::refusals::record_ordered_index_rebuild_refused();
-            tracing::warn!(metric = rtdb_index::artefact::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
+            rtdb_index_artefact::refusals::record_ordered_index_rebuild_refused();
+            tracing::warn!(metric = rtdb_index_artefact::refusals::ORDERED_INDEX_REBUILD_REFUSED_TOTAL,
                 table = %definition.table.schema_and_table(), index = %definition.name, bytes = refusal.bytes, budget = refusal.budget,
                 "Ordered index rebuild refused: its table's live data exceeds the rebuild budget, so the table is read without the index");
             return Ok(());

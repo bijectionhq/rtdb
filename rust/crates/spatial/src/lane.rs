@@ -8,7 +8,8 @@ use rtdb_index::PartitionValue;
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
+use rtdb_index_artefact::{ArtefactBuilder, ArtefactKind};
+use rtdb_index::artefact::ArtefactDatabase;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
@@ -22,12 +23,12 @@ impl SpatialArtefacts {
     pub fn new(stager: &'static dyn ArtefactStager) -> Self { Self(stager) }
 }
 
-impl ArtefactKind for SpatialArtefacts {
+impl ArtefactKind<PartitionValue> for SpatialArtefacts {
     fn name(&self) -> &str {
         definition::KIND
     }
 
-    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
+    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(Builder { database, stager: self.0 }))
     }
 }
@@ -58,7 +59,7 @@ impl Builder {
 }
 
 #[async_trait]
-impl ArtefactBuilder for Builder {
+impl ArtefactBuilder<PartitionValue> for Builder {
     async fn definitions(
         &self,
         snapshot: &Arc<PartitionValue>,

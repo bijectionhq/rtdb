@@ -16,14 +16,15 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_index_io::read_page;
 use crate::merge::{PrimaryData, primary_data_budget};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
+use rtdb_index_artefact::{ArtefactBuilder, ArtefactKind};
+use rtdb_index::artefact::ArtefactDatabase;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
 pub struct EntityHistoryArtefacts;
 
-impl ArtefactKind for EntityHistoryArtefacts {
+impl ArtefactKind<PartitionValue> for EntityHistoryArtefacts {
     fn name(&self) -> &str { rtdb_types::object_keys::ENTITY_HISTORY_KIND }
-    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
+    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(EntityHistoryBuilder { store: database.store, memory: database.memory }))
     }
 }
@@ -39,7 +40,7 @@ fn definition(table: TableRef) -> ArtefactDefinition {
 }
 
 #[async_trait]
-impl ArtefactBuilder for EntityHistoryBuilder {
+impl ArtefactBuilder<PartitionValue> for EntityHistoryBuilder {
     fn retire_with_owner(&self, _: &ArtefactRecord) -> bool { true }
 
     async fn definitions(&self, value: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {

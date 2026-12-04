@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_format::log::proto::ArtefactRecord;
-use rtdb_index::{PartitionValue, artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind, ArtefactPublisher, SnapshotSource}};
+use rtdb_index::{PartitionValue, artefact::ArtefactDatabase};
+use rtdb_index_artefact::{ArtefactBuilder, ArtefactKind, ArtefactPublisher, SnapshotSource};
 use rtdb_index_artefact::ArtefactDefinition;
 use rtdb_types::{Result, StorageEpoch, StorageVersion, Timestamp};
 use tokio_util::sync::CancellationToken;
@@ -17,10 +18,10 @@ use super::OrderedIndexMaintenance;
 /// The ordered-index artefact kind: install it in a domain's kinds to maintain its databases' ordered indexes.
 pub struct OrderedIndexArtefacts;
 
-impl ArtefactKind for OrderedIndexArtefacts {
+impl ArtefactKind<PartitionValue> for OrderedIndexArtefacts {
     fn name(&self) -> &str { ORDERED_INDEX_ARTEFACT_KIND }
 
-    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
+    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         Ok(Arc::new(OrderedIndexBuilder {
             maintenance: OrderedIndexMaintenance::new(database.name, database.store, database.storage, database.memory),
             clock: database.clock,
@@ -36,14 +37,14 @@ struct OrderedIndexBuilder {
 }
 
 #[async_trait]
-impl ArtefactBuilder for OrderedIndexBuilder {
+impl ArtefactBuilder<PartitionValue> for OrderedIndexBuilder {
     fn retire_with_owner(&self, record: &ArtefactRecord) -> bool { record.kind() == ORDERED_INDEX_ARTEFACT_KIND }
 
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
         Ok(Vec::new())
     }
 
-    async fn maintain_independent(&self, snapshots: &dyn SnapshotSource, publisher: &dyn ArtefactPublisher,
+    async fn maintain_independent(&self, snapshots: &dyn SnapshotSource<PartitionValue>, publisher: &dyn ArtefactPublisher,
         _storage: (StorageVersion, StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         let value = snapshots.snapshot();
         self.maintenance.refresh(&value, publisher, || (self.clock)(), cancellation).await

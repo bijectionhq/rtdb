@@ -20,7 +20,8 @@ use rtdb_index_live::LiveIndex;
 use rtdb_index_catalog::Decision;
 use rtdb_index_mask::LedgerMark;
 use rtdb_maintenance::{CompactionExecutor, MergeConfig, ScopedErase, SegmentCompactor, available_jobs_erasing, jobs::{JobBuilder, JobKind, JobRequest, JobRoot, offered_compaction}};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, SnapshotSource, available_artefact_jobs, retired_artefacts};
+use rtdb_index_artefact::{ArtefactBuilder, SnapshotSource};
+use rtdb_index::{artefact::ArtefactDatabase, artefact::available_artefact_jobs, artefact::retired_artefacts};
 use rtdb_index_artefact::ArtefactSource;
 use rtdb_storage::{HeldView, IoRegion, ObjectStore};
 use rtdb_keys::keyrings::PublicationKeys;
@@ -44,7 +45,7 @@ struct JobPublication {
 
 /// A fixed partition: the files of the root a job was planned at.
 pub(super) struct AtRoot(pub(super) Arc<PartitionValue>);
-impl SnapshotSource for AtRoot {
+impl SnapshotSource<PartitionValue> for AtRoot {
     fn snapshot(&self) -> Arc<PartitionValue> { Arc::clone(&self.0) }
 }
 
@@ -222,7 +223,7 @@ impl DomainStorage {
 
     /// One builder of each artefact kind the domain registers, for database `db_id`, sealing what it builds through
     /// `store`.
-    fn artefact_builders(&self, db_id: Uuid, store: &Arc<dyn ObjectStore>) -> Result<Vec<(String, Arc<dyn ArtefactBuilder>)>> {
+    fn artefact_builders(&self, db_id: Uuid, store: &Arc<dyn ObjectStore>) -> Result<Vec<(String, Arc<dyn ArtefactBuilder<PartitionValue>>)>> {
         self.options.artefact_kinds.iter().map(|kind| {
             let builder = kind.builder(ArtefactDatabase {
                 name: db_id.to_string(), store: Arc::clone(store), storage: Arc::clone(&self.buffers),

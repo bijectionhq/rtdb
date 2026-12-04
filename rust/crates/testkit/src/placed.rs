@@ -8,7 +8,9 @@ use crate::local_key_service::LocalKeyService;
 use crate::{keyrings::ManualClock, log_cell::LogCell};
 use rtdb_writer::{DomainOptions, DomainStorage, MultiDatabase};
 use rtdb_erasure::{ByReachability, Collector};
-use rtdb_index::artefact::ArtefactKind;
+
+use rtdb_index::PartitionValue;
+use rtdb_index_artefact::ArtefactKind;
 use rtdb_index_catalog::Limits;
 use rtdb_cache::cache::BufferPool;
 use rtdb_keys::keyrings::L_KEY;
@@ -62,7 +64,7 @@ impl TestCell {
     /// [`Self::over`], whose writers' job passes also build `artefact_kinds`.
     pub fn building(
         store: Arc<dyn ObjectStore>, clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, time_witnesses: Arc<dyn WitnessSource>,
-        artefact_kinds: Vec<Arc<dyn ArtefactKind>>,
+        artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>>,
     ) -> Self {
         let memory = MemoryBudget::new(64 << 20);
         let options = DomainOptions {

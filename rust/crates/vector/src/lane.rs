@@ -9,7 +9,8 @@ use rtdb_index::PartitionValue;
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking};
-use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind};
+use rtdb_index_artefact::{ArtefactBuilder, ArtefactKind};
+use rtdb_index::artefact::ArtefactDatabase;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{Digest, Pos}};
@@ -25,10 +26,10 @@ impl VectorArtefacts {
     pub fn new(stager: &'static dyn ArtefactStager) -> Self { Self(stager) }
 }
 
-impl ArtefactKind for VectorArtefacts {
+impl ArtefactKind<PartitionValue> for VectorArtefacts {
     fn name(&self) -> &str { definition::KIND }
 
-    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> { Ok(Arc::new(Builder { database, stager: self.0 })) }
+    fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> { Ok(Arc::new(Builder { database, stager: self.0 })) }
 }
 
 struct Builder {
@@ -51,7 +52,7 @@ impl Builder {
 }
 
 #[async_trait]
-impl ArtefactBuilder for Builder {
+impl ArtefactBuilder<PartitionValue> for Builder {
     async fn definitions(&self, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
         let definitions = self.read_definitions(snapshot, cancellation).await?;
         Ok(definitions.iter().flat_map(Definitions::rows).map(|definition| definition.artefact()).collect())

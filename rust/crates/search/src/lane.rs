@@ -11,7 +11,7 @@ use rtdb_index::{PartitionValue, read::Read};
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::{ArtefactStager, StagedDerived, StagingDirectory, stage_blocking, staged_reader_sha256};
-use rtdb_index::artefact::ArtefactBuilder;
+use rtdb_index_artefact::ArtefactBuilder;
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob};
 use rtdb_query::DatabaseSnapshot;
 use rtdb_store::ObjectKey;
@@ -43,10 +43,10 @@ impl SearchArtefacts {
     pub fn with_runtime(runtime: Arc<crate::SearchRuntime>) -> Self { Self { runtime } }
 }
 
-impl rtdb_index::artefact::ArtefactKind for SearchArtefacts {
+impl rtdb_index_artefact::ArtefactKind<PartitionValue> for SearchArtefacts {
     fn name(&self) -> &str { KIND }
     fn enables_event_history(&self) -> bool { self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION }
-    fn builder(&self, database: rtdb_index::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
+    fn builder(&self, database: rtdb_index::artefact::ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder<PartitionValue>>> {
         let clock = Arc::clone(&database.clock);
         Ok(Arc::new(SearchBuilder::new(database.name, database.store, database.storage, database.memory, Arc::new(move || clock().into()), Arc::clone(&self.runtime)).with_history(database.history)))
     }
@@ -91,7 +91,7 @@ impl SearchBuilder {
 }
 
 #[async_trait]
-impl ArtefactBuilder for SearchBuilder {
+impl ArtefactBuilder<PartitionValue> for SearchBuilder {
     fn builds_live_pages(&self) -> bool { true }
 
     fn prepares_serving_search(&self) -> bool { self.runtime.write_format() >= crate::file::PACKED_FORMAT_VERSION }
@@ -157,7 +157,7 @@ impl ArtefactBuilder for SearchBuilder {
         }
     }
 
-    async fn maintain_independent(&self, snapshots: &dyn rtdb_index::artefact::SnapshotSource, publisher: &dyn rtdb_index::artefact::ArtefactPublisher,
+    async fn maintain_independent(&self, snapshots: &dyn rtdb_index_artefact::SnapshotSource<PartitionValue>, publisher: &dyn rtdb_index_artefact::ArtefactPublisher,
         _storage: (rtdb_types::StorageVersion, rtdb_types::StorageEpoch), cancellation: &CancellationToken) -> Result<()> {
         if self.runtime.write_format() == crate::file::LOGICAL_FORMAT_VERSION {
             let before = snapshots.snapshot();

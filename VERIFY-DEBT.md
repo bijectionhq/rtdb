@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(fold): recover a placed root outside the writer seat` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib multi::tests::seated; cargo check --locked -p rtdb-host --features hosted.
 - `fix(verification): point storage checks at the extracted crates` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-store-remote --test remote_lifetime publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes`.
+- `refactor(index-artefact): builders receive their read and database types` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-maintenance --test artefacts && cargo check --locked -p rtdb-index-artefact -p rtdb-node -p rtdb-ordered-index -p rtdb-search -p rtdb-spatial -p rtdb-testkit -p rtdb-vector -p rtdb-writer --tests`.
 
 - `tidy(crate-graph): clean writer split dependency edges` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-cell --lib; cargo test --locked -p rtdb-storage --lib; cargo check --locked -p rtdb-host --features multi,azure,gcs,kafka-connect,pg-source; cargo check --locked -p rtdb-multi.
 - `refactor(index-footprint): erase locators read sketches through a catalog port` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-footprint tests:: && cargo check --locked -p rtdb-erasure -p rtdb-index-pages -p rtdb-writer --tests`.

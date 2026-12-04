@@ -3,6 +3,8 @@
 //! The store a `DomainStorage` is given is rooted at `data/<domain>/`. Every object key under it already names the
 //! database id that wrote it, so a fork child reads its parent's objects in place.
 
+
+use rtdb_index::PartitionValue;
 use rtdb_store::ObjectStore as _;
 use std::{sync::Arc, time::Duration};
 
@@ -54,7 +56,7 @@ pub struct DomainOptions {
     /// How long a control plane waits before another pass over a disposal still in progress.
     pub disposal_pace: Duration,
     /// The derived artefacts the domain's jobs build, one builder per database.
-    pub artefact_kinds: Vec<Arc<dyn rtdb_index::artefact::ArtefactKind>>,
+    pub artefact_kinds: Vec<Arc<dyn rtdb_index_artefact::ArtefactKind<PartitionValue>>>,
     pub search_audit: Arc<dyn rtdb_index_io::SearchAudit>,
     /// The node's or worker's disk cache, which the domain's units are read through as stored, and through which the
     /// zone's peers it consults; `None` reads every object from the provider.
