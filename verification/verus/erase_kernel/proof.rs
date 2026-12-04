@@ -1,8 +1,8 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/erasure/src/custody_retirement/epoch_retirement/retired_cut.rs"]
+#[path = "../../../rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs"]
 mod retired_cut;
-#[path = "../../../rust/crates/erasure/src/custody_retirement/epoch_retirement/page.rs"]
+#[path = "../../../rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs"]
 mod retirement_page;
 #[path = "../../../rust/crates/tx/src/transact/address_close/scan/page.rs"]
 mod marker_scan_page;
@@ -18,7 +18,7 @@ mod epoch_index_backfill;
 mod production;
 #[path = "../../../rust/crates/fold/src/store/closure_fence/admission.rs"]
 mod closure_floor;
-#[path = "../../../rust/crates/erasure/src/custody_retirement/survivor_readiness/admission.rs"]
+#[path = "../../../rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs"]
 mod survivor_readiness;
 #[path = "../../../rust/crates/tx/src/transact/address_close/settlement/admission.rs"]
 mod settlement_admission;

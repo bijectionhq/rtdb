@@ -23,7 +23,7 @@ pub use mounted::{
 };
 use original::AttachedCustodyCarrierLog;
 
-use rtdb_erasure::custody_retirement::{CarrierObservation, release_unavailable};
+use rtdb_cell::custody_retirement::{CarrierObservation, release_unavailable};
 pub(crate) use rtdb_fold::meta::{CustodyCarrierAuthority, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponseAdmission, CustodyResponsePart};
 
 /// The installed adapter binds the original source to the exact database attachment and verifies
@@ -369,7 +369,7 @@ fn require_live_group(meta: &FoldMeta, registration: CustodyReleaseRegistration)
 
 #[cfg(test)]
 mod tests {
-    use rtdb_erasure::custody_retirement::{
+    use rtdb_cell::custody_retirement::{
         OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
         RegisteredCustodyResponse, original_writer_commitment,
     };

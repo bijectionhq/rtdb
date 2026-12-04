@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::*;
-use rtdb_erasure::custody_retirement::{
+use rtdb_cell::custody_retirement::{
     ClosureSurvivorAttestation, ClosureSurvivorRequest, DerivativeEnrollmentSeal,
     EpochEvidenceSource, EpochRetirement, EpochRetirementFrame, FactRetirementFrame, FactRetirementScan,
     InheritedContributor, InheritedFamily, InheritedFamilyPoint, OriginalCarrierObservations, OriginalWriterPoint,
@@ -768,7 +768,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_erasure::custody_retirement::RegisteredCustodyResponse;
+    use rtdb_cell::custody_retirement::RegisteredCustodyResponse;
     use std::num::NonZeroU64;
 
     use super::*;

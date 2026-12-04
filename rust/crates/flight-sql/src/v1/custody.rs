@@ -16,7 +16,7 @@ use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::custody_release::{
     CustodyProviderInstallation, CustodyProviderMount, CustodyResponseOwner, MountedEpochRetirement, MountedFactRetirement,
 };
-use rtdb_erasure::custody_retirement::{
+use rtdb_cell::custody_retirement::{
     ClosureSurvivorAttestation, DerivativeEnrollmentSeal, EpochRetirementFrame, FactRetirementFrame,
     OriginalReceipt, PredecessorEnrollmentSeal, RetiredEpochSource, RetiredFactCloseRequest,
 };

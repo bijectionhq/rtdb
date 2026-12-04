@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_erasure::custody_retirement::{
+use rtdb_cell::custody_retirement::{
     CarrierObservation, OriginalCarrierObservations, OriginalCarrierReceipt, OriginalReceipt, OriginalWriterPoint,
     original_writer_commitment,
 };

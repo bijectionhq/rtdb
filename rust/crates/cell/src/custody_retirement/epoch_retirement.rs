@@ -1,6 +1,6 @@
 use std::{mem::size_of, sync::Arc};
 
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation};
 use rtdb_tx::transact::{ClosureRoute, EpochCloseRetirementRequest, EpochRetirementProfile, FactCloseRetirementRequest, OriginalEpochClose};
 use rtdb_types::{Result, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};

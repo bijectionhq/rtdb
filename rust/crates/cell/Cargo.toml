@@ -17,6 +17,7 @@ logkeeper-contract.workspace = true
 logkeeper-net.workspace = true
 logkeeper-proto.workspace = true
 rtdb-writer.workspace = true
+rtdb-tx.workspace = true
 rtdb-store.workspace = true
 rtdb-identity.workspace = true
 rtdb-log.workspace = true
@@ -26,6 +27,7 @@ bytes.workspace = true
 parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tokio-rustls = "=0.26.6"
 tokio-util.workspace = true

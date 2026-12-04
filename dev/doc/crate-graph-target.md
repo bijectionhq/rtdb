@@ -122,6 +122,7 @@ Within this layer, the execution crates are `rtdb-plan`, `rtdb-expr`, `rtdb-quer
 **Crates.** `rtdb-cell`, `rtdb-edge`.
 
 **Owns.** The cell owns database lifecycle, names, routes, members and timers.
+The cell admits custody inspections and confirms derivative retirement against the authority of the original carrier.
 The edge serves ingress and peer relay using the cell's routing contract.
 
 **Forbidden knowledge.** Keep session and transaction state, client protocol translation and query execution out of control-plane policy.
@@ -229,7 +230,6 @@ The `path` row gives the source file and the file it mounts.
 | dev | `rtdb-writer` | `rtdb-metrics` | `cut-wiring` | The test creates a concrete recorder directly. Supply it from a shared test fixture. |
 | normal | `rtdb-conformance` | `rtdb-testkit` | `cut-wiring` | Move fixture reuse behind a dev-dependency. |
 | normal | `rtdb-edge` | `rtdb-store` | `cut-wiring` | Resolve routes and membership through the cell port. |
-| normal | `rtdb-flight-sql` | `rtdb-erasure` | `cut-wiring` | Send erasure through the cell lifecycle port. |
 | normal | `rtdb-flight-sql` | `rtdb-expr` | `cut-wiring` | Move scalar evaluation and normalization behind the request port. |
 | normal | `rtdb-flight-sql` | `rtdb-fold` | `cut-wiring` | Get index and catalog state through session or cell ports. |
 | normal | `rtdb-flight-sql` | `rtdb-keys` | `cut-wiring` | Get custody and delivery through session or cell ports. |
@@ -255,7 +255,6 @@ The `path` row gives the source file and the file it mounts.
 | normal | `rtdb-query-operators` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-reclaim` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-search` | `rtdb-sql` | `cut-query` | Bind the stored index query above the plug-in and pass a plan. |
-| normal | `rtdb-session` | `rtdb-erasure` | `cut-wiring` | Delegate erasure and custody lifecycle to the cell. |
 | normal | `rtdb-session` | `rtdb-fold` | `cut-wiring` | Capture the read view through a database handle from the cell. |
 | normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | Delegate storage and custody access to the cell-owned database handle. |
 | normal | `rtdb-session` | `rtdb-log` | `cut-wiring` | Get log evidence and witnessed cuts through the cell-owned database handle. |

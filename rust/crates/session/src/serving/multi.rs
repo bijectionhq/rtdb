@@ -588,7 +588,7 @@ impl MultiServing {
     pub async fn submit_response_local(&self, request: Transact) -> Result<Receipt> {
         self.serve(async {
             if !request.is_response_release() {
-                return Err(rtdb_erasure::custody_retirement::release_unavailable());
+                return Err(rtdb_cell::custody_retirement::release_unavailable());
             }
             self.writes.transact(request).await
         }).await
@@ -1362,7 +1362,7 @@ impl RowVisibility for MultiServing {
 
 fn require_ordinary_request(request: &Transact) -> Result<()> {
     if request.contains_response_release() {
-        return Err(rtdb_erasure::custody_retirement::release_unavailable());
+        return Err(rtdb_cell::custody_retirement::release_unavailable());
     }
     Ok(())
 }

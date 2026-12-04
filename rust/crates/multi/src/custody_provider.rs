@@ -5,7 +5,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_format::config::{Yaml, YamlFields};
 use rtdb_fold::meta::{CustodyCarrierAuthority, CustodyReleaseRegistration, CustodyResponsePart};
 use rtdb_session::serving::custody_release::CustodyProviderInstallation;
-use rtdb_erasure::custody_retirement::{
+use rtdb_cell::custody_retirement::{
     CarrierObservation, ClosureSurvivorAttestation, ClosureSurvivorRequest,
     EpochDerivativePage, EpochDerivativePageRequest,
     FactDerivativePage, FactDerivativePageRequest,

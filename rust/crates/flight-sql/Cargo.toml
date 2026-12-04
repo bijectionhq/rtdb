@@ -26,7 +26,6 @@ rtdb-query.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-expr.workspace = true
 rtdb-sql.workspace = true
-rtdb-erasure.workspace = true
 rtdb-keys.workspace = true
 rtdb-tx.workspace = true
 arrow-array.workspace = true

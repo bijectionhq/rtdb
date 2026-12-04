@@ -204,9 +204,9 @@ rust/crates/multi/src/replay_deadline.rs	replay_deadline	verus	merge	eg-multi-ag
 rust/crates/node/src/node/owned_changes/group.rs	owned_change_group	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/session/src/native/transaction_evidence.rs	hosted_transaction_evidence	verus	retire	eg-multi-serve	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/ordered-index/src/replay_coverage.rs	ordered_replay	verus	keep	eg-multi-serve	RTDB.Recovery / RTDB.Multi	design	active
-rust/crates/erasure/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase custody retirement page (cc39406a02)	design	active
-rust/crates/erasure/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase	inferred	active
-rust/crates/erasure/src/custody_retirement/survivor_readiness/admission.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	active
+rust/crates/cell/src/custody_retirement/epoch_retirement/page.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase custody retirement page (cc39406a02)	design	active
+rust/crates/cell/src/custody_retirement/epoch_retirement/retired_cut.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase	inferred	active
+rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs	erase_kernel	verus	keep	eg-multi-serve	RTDB.Erase mounted survivor readiness admission (0b22cb0dcc)	design	active
 rust/crates/fold/src/store/store_watch_window.rs	retained_change_history	verus	retire	eg-multi-serve	retained_store_watch keeps the live input	design	retired
 rust/crates/fold/src/store/store_watch_window.rs	retained_store_watch	verus	move	eg-multi-serve	Bijection Store adapter	design	active
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active

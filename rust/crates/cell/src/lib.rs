@@ -31,6 +31,7 @@
 #![recursion_limit = "256"]
 
 pub mod admin;
+pub mod custody_retirement;
 pub mod databases;
 pub mod decide;
 pub mod due;
