@@ -63,7 +63,7 @@ async fn a_killed_writers_acknowledged_write_is_served_by_the_node_that_fails_it
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on WP5 (multi cell plane): rtdb_multi::agent NodeWriter::park_cold calls MultiServing::shutdown_writer, which withdraws the writer, before MultiDatabase::park_cold, so every park of a served database refuses rtdb/no-writer"]
+#[ignore = "waits on db park (rtdb-db multi/park.rs): park_cold fences its own segment, then root_at still writes under the fenced tenure and refuses rtdb/writer-fenced (Fenced { current: Epoch(3), tenure: Writer })"]
 async fn a_parked_database_wakes_on_another_node_with_every_write() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();

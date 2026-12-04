@@ -805,7 +805,6 @@ impl Writer for NodeWriter {
 
     fn park_cold(&self) -> Fut<'_, Vec<Owed>> {
         Box::pin(async move {
-            self.serving.shutdown_writer().await?;
             let parked = self.serving.database().lock().await.park_cold().await?;
             let due = owed(parked.due.clone());
             *self.parked.lock() = Some(parked);
@@ -816,7 +815,10 @@ impl Writer for NodeWriter {
     fn seal_parked(&self) -> Fut<'_, Versioned> {
         Box::pin(async move {
             let parked = self.parked.lock().take().ok_or_else(|| Anomaly::fault("rtdb.multi/park", "seal_parked before park_cold"))?;
-            self.serving.database().lock().await.seal_parked(parked).await
+            let sealed = self.serving.database().lock().await.seal_parked(parked).await?;
+            // The writer is withdrawn only once the Cold head is sealed: a park that fails leaves it serving.
+            self.serving.shutdown_writer().await?;
+            Ok(sealed)
         })
     }
 
