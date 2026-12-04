@@ -1979,7 +1979,7 @@ TLC exhausted 50 distinct states with three possible provider versions, one writ
 The model reaches both a lost-reply confirmation and a retry of identical bytes with a different version.
 Four controls fail at their named invariants.
 They substitute a later HEAD result for the write acknowledgement or for the verified read, omit the attempt check, or match retirement by key.
-Apalache independently checked the baseline through six transitions and found the later-HEAD counterexample.
+The historical symbolic check covered the baseline through six transitions and found the later-HEAD counterexample. link:https://github.com/bijectionhq/rtdb/blob/b9ea7373fcdfe36790edc8657004f8cfb61aa477/verification/cases/tla-PublicationVersion.json[Historical case configuration]
 The model assumes authenticated provider responses and distinct non-null version IDs at one physical key. link:https://github.com/bijectionhq/rtdb/blob/4e53c43e215b03f771d684cea8820d8f8201f8b0/verification/tla/PublicationVersion.tla[Historical model and controls]
 
 The model evidence is in `/private/tmp/rtdb-formal.QMjPSJsX/publication-version-model-ayvhb1fb/`.
@@ -2354,7 +2354,7 @@ TLC explored 16 reachable states for one checkpoint pack and verified storage pr
 The staged-data and cached-index controls violated this property.
 The separate requirement for presence at submission failed when collection could occur between a valid observation and submission.
 With a hold through submission, TLC checked all 12 reachable states and reached a successful submission.
-Apalache independently checked both passing invariants through seven transitions and found the submission counterexample in the comparison without a hold.
+The historical symbolic check covered both invariants through seven transitions and found a submission counterexample when collection could run between observation and submission. link:https://github.com/bijectionhq/rtdb/blob/8900df7d50e2126c8975bdfac1f6979a62758b29/verification/cases/tla-CheckpointPackEvidence.json[Historical case configuration]
 The model records are under `/private/tmp/rtdb-formal.QMjPSJsX/checkpoint-pack-evidence-models-8h89mb9v/`. link:https://github.com/bijectionhq/rtdb/blob/949e4e6552fc43281268c76d50b8116e073dec71/verification/tla/CheckpointPackEvidence.tla[Historical model and controls]
 The combined Verus rerun checked all 36 area baselines and 181 controls after rebasing onto `5f4843201`.
 The packed-checkpoint and active-loglet TLC cases and all three packed-checkpoint Apalache cases also completed on this tree.
@@ -2388,7 +2388,7 @@ A fork whose reference moves to an owned copy checks that copy's index and binds
 
 TLC checked all 44 states with one pack, a cold or cached index, and one change to absence, another version at the same path, or a fork copy.
 It rejected five weakened rules and reached both a cold read and a checked read of the copy.
-Apalache checked coherence through six transitions and independently found the mixed-member and stale-copy-index counterexamples.
+The historical symbolic check covered coherence through six transitions and found the mixed-member and stale-copy-index counterexamples. link:https://github.com/bijectionhq/rtdb/blob/76f019a57e7a4e4540f305547f417cafb4c55723/verification/cases/tla-PackPublicationObservation.json[Historical case configuration]
 The model records are under `/private/tmp/rtdb-formal.QMjPSJsX/pack-publication-models-2xow2f23/`. link:https://github.com/bijectionhq/rtdb/blob/d9eb3a115eab6b1817866bbaec4adcba59fccc93/verification/tla/PackPublicationObservation.tla[Historical model and controls]
 Lean 4.36.0 proved one-step preservation and preservation over arbitrary finite schedules in the abstract versioned read, over an arbitrary provider identity type.
 Three controls fail at the preservation law when the trailer, index or member check is dropped.

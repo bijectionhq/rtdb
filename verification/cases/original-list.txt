@@ -9,9 +9,6 @@ apalache-checkpoint-copy-infer-body-receipt
 apalache-checkpoint-copy-trust-only-version-token
 apalache-checkpoint-discovery
 apalache-checkpoint-discovery-fail-fast
-apalache-checkpoint-pack-evidence
-apalache-checkpoint-pack-evidence-collection-between-check-and-submit
-apalache-checkpoint-pack-evidence-with-hold
 apalache-checkpoint-replay-closure
 apalache-checkpoint-replay-closure-omit-artefact
 apalache-checkpoint-replay-closure-trust-copy-path
@@ -31,13 +28,8 @@ apalache-installed-checkpoint-ignores-nascent
 apalache-lineage-retirement-admission
 apalache-lineage-retirement-open-gate-alone
 apalache-monotone-reference-manifest
-apalache-pack-publication-observation
-apalache-pack-publication-reuse-after-copy
-apalache-pack-publication-trust-member
 apalache-physical-owners-accept-one-owner
 apalache-physical-owners-separate-admission
-apalache-publication-version
-apalache-publication-version-head-after-read
 apalache-published-checkpoint
 apalache-published-checkpoint-forget-retry-anchor
 apalache-receipted-checkpoint-handoff-gap
