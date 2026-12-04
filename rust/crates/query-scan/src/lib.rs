@@ -44,3 +44,6 @@ pub use scores::{CandidateScores, LiveSearchTerms, SnapshotRow};
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
+
+mod scan_parts;
+pub use scan_parts::{ScanPart, ScanParts};

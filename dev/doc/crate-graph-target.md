@@ -200,6 +200,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   The scan file advances funded prefetches and decodes projected pages on the caller’s task.
   Delegated requests and IID prefixes are passive values, and the funded Arrow IPC frame writer is caller-owned.
   The executor opens fragment scans at the admitted basis and the node supplies dispatch.
+  A passive scan cursor drains local partitions and dispatched fragments in scan order and accounts for their work.
   The scan contract owns candidate IID selections and passive search and ordered scan ports.
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
   The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.

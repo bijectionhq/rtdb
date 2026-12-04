@@ -1,5 +1,5 @@
 use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, PartitionWork,
-    IidProbe, PageSource, ProjectionEvidence, RankProjection, ScanMatch, projects_archive_history, projects_retained_metadata, live_match};
+    IidProbe, PageSource, RankProjection, ScanMatch, projects_archive_history, projects_retained_metadata, live_match};
 
 pub(crate) mod basis;
 pub(crate) mod erase_gate;
@@ -54,7 +54,7 @@ use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, rtdb_query_operators::expressions::{BatchFilter, admitted_predicate_selection}};
-use rtdb_query_scan::{FragmentDispatch, ScanFragment, ScanFragmenter};
+use rtdb_query_scan::{ScanFragment, ScanPart, ScanParts};
 use rtdb_query_operators::{Admission, Predicates};
 use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, invalid};
 use rtdb_plan::{OwnedPage, PageBuilder};
@@ -167,63 +167,6 @@ pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtd
     vec![ClaimRegion::Table(table.clone())]
 }
 
-/// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
-enum Part { Local(PartitionScan<Execution>), Fragment(Fragment), Resolved(Option<rtdb_query_columnar::ColumnBatch>) }
-
-/// A fragment dispatched to the node it belongs to, read here instead when that node is this one or does not answer.
-struct Fragment { request: Arc<ScanFragment>, fallback: PartitionScan<Execution>, state: FragmentState }
-enum FragmentState {
-    Pending,
-    Dispatched(FragmentDispatch),
-    Remote { batches: VecDeque<rtdb_query_columnar::ColumnBatch>, evidence: Option<ProjectionEvidence> },
-    Local,
-    Failed,
-}
-
-impl Fragment {
-    fn dispatch(&mut self, fragmenter: &Arc<dyn ScanFragmenter>, memory: &Arc<MemoryBudget>) {
-        if !matches!(self.state, FragmentState::Pending) { return; }
-        let (peer, request) = (Arc::clone(fragmenter), Arc::clone(&self.request));
-        let memory = Arc::clone(memory);
-        let work = rtdb_keys::storage::IoRegion::inherit_reading(async move { peer.dispatch_reply(&request, &memory).await });
-        let work = Box::pin(rtdb_columnar::arrow_flow::traced(work));
-        self.state = FragmentState::Dispatched(fragmenter.start(work));
-    }
-    async fn next_batch(&mut self, memory: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        if matches!(self.state, FragmentState::Dispatched(_)) {
-            let FragmentState::Dispatched(dispatch) = std::mem::replace(&mut self.state, FragmentState::Failed) else { unreachable!() };
-            self.state = Self::answered(dispatch, memory, self.fallback.evidence.is_some()).await?;
-        }
-        match &mut self.state {
-            FragmentState::Remote { batches, .. } => Ok(batches.pop_front()),
-            FragmentState::Pending | FragmentState::Local => self.fallback.next_batch().await,
-            FragmentState::Dispatched(_) => Err(invalid("fragment-state", "A dispatched fragment was not awaited")),
-            FragmentState::Failed => Err(invalid("fragment-state", "A failed fragment has no further rows")),
-        }
-    }
-    async fn answered(dispatch: FragmentDispatch, memory: &Arc<MemoryBudget>, observe: bool) -> Result<FragmentState> {
-        let bytes = match dispatch.await {
-            Ok(Some(reply)) => reply.await,
-            Ok(None) => return Ok(FragmentState::Local),
-            Err(error) => Err(error),
-        };
-        match bytes {
-            Ok(bytes) => {
-                let bytes = bytes.into_ipc_buffer();
-                let mut evidence = observe.then(ProjectionEvidence::default);
-                let batches = match &mut evidence {
-                    Some(evidence) => rtdb_query_columnar::decode_batches_observed(bytes, memory, |batch| evidence.decoded(batch))?,
-                    None => rtdb_query_columnar::decode_batches(bytes, memory)?,
-                };
-                Ok(FragmentState::Remote { batches: batches.into(), evidence })
-            }
-            Err(error) if matches!(error.code.as_str(), "rtdb/erased-under-view" | "rtdb/basis-retired") => Err(error),
-            Err(error) if error.category == rtdb_types::AnomalyCategory::Unavailable => Ok(FragmentState::Local),
-            Err(error) => Err(error),
-        }
-    }
-}
-
 /// The bytes of persisted tries the snapshot's database holds across its tables.
 fn persisted_bytes(snapshot: &Snapshot) -> u64 {
     let catalog = snapshot.trie_catalog();
@@ -233,15 +176,11 @@ fn persisted_bytes(snapshot: &Snapshot) -> u64 {
 
 /// `fragmenter` is held until the first pull dispatches the fragments.
 pub(crate) struct ScanCursor {
-    parts: VecDeque<Part>,
-    fragmenter: Option<Arc<dyn ScanFragmenter>>,
-    completed: ScanCounts,
-    completed_evidence: Option<ProjectionEvidence>,
+    parts: ScanParts<Execution>,
     database: String,
     source: String,
     /// The files the scanned partitions read under a fork's cap, whose accelerators stand aside until they are rewritten.
     restoring_indexes: u64,
-    memory: Arc<MemoryBudget>,
     join_iid_evidence: Option<rtdb_query_operators::pushdown::JoinIidEvidence>,
     _reservation: Arc<MemoryReservation>,
 }
@@ -400,7 +339,7 @@ impl ScanCursor {
                     && bounds.valid_time.is_point() && bounds.system_time.is_point()
                     && let Some(iids) = scan.iids.as_ref().filter(|iids| (1..=128).contains(&iids.len())) {
                     if let Some(batch) = verifier.point_batch(scan, bounds, database, iids).await? {
-                        if let Some(batch) = batch { parts.push_back(Part::Resolved(Some(batch))); }
+                        if let Some(batch) = batch { parts.push_back(ScanPart::Resolved(Some(batch))); }
                         return Ok((parts, *verifier.counts.lock()));
                     }
                 }
@@ -447,7 +386,7 @@ impl ScanCursor {
                     let score = ranking.as_ref().map(|rank| rank.output);
                     match retained_ranked_batch(scan, score, iids, scores, &execution.context.memory) {
                         Ok(Some(batch)) => {
-                            parts.push_back(Part::Resolved(Some(batch)));
+                            parts.push_back(ScanPart::Resolved(Some(batch)));
                             return Ok::<_, Anomaly>((parts, verified_counts));
                         }
                         Ok(None) => {}
@@ -505,9 +444,9 @@ impl ScanCursor {
                         let fallback = partition(Some(prefix.range()), Vec::new());
                         let origin = execution.context.catalog.fragment_origin.clone();
                         let request = Arc::new(ScanFragment::of(scan, prefix, basis, origin, bounds, &execution.context.timezone));
-                        parts.push_back(Part::Fragment(Fragment { request, fallback, state: FragmentState::Pending }));
+                        parts.push_back(ScanPart::fragment(request, fallback));
                     },
-                    None => parts.push_back(Part::Local(partition(None, matches))),
+                    None => parts.push_back(ScanPart::Local(partition(None, matches))),
                 }
                 Ok::<_, Anomaly>((parts, verified_counts))
             }.await?;
@@ -518,8 +457,8 @@ impl ScanCursor {
             database_partitions.iter().filter(|partition| partition.trie_catalog().fork_capped())
                 .map(|partition| partition.trie_catalog().restoring_indexes().remaining() as u64).sum()
         } else { 0 };
-        Ok(Self { parts, fragmenter, completed: verified_counts, completed_evidence: None, database: name, source, restoring_indexes,
-            memory: Arc::clone(&execution.context.memory), join_iid_evidence, _reservation: reservation })
+        let parts = ScanParts::new(parts, fragmenter, verified_counts, Arc::clone(&execution.context.memory));
+        Ok(Self { parts, database: name, source, restoring_indexes, join_iid_evidence, _reservation: reservation })
     }
 }
 
@@ -549,60 +488,31 @@ pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragme
 
 impl ScanCursor {
     pub(crate) fn filtered(mut self, predicates: &Predicates, execution: Execution) -> Result<BoxBatchCursor> {
-        if !self.parts.is_empty()
-            && self.parts.iter().all(|part| matches!(part, Part::Local(partition) if partition.can_filter_before_gather()))
-            && let ([predicate], [compiled]) = (predicates.stages.as_ref(), predicates.compiled.as_ref())
-            && let Some(filter) = ScanFilter::new(&predicates.schema, predicate, compiled.is_some(), &self.memory)?
+        if let ([predicate], [compiled]) = (predicates.stages.as_ref(), predicates.compiled.as_ref())
+            && self.parts.try_filter(|memory| ScanFilter::new(&predicates.schema, predicate, compiled.is_some(), memory))?
         {
-            let filter = Arc::new(filter);
-            for part in &mut self.parts {
-                if let Part::Local(partition) = part {
-                    partition.set_filter(Arc::clone(&filter));
-                }
-            }
             return Ok(Box::new(self));
         }
         Ok(Box::new(BatchFilter::admitted(Box::new(self), predicates, execution.expressions())))
     }
 
-    pub(crate) async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
-        // Every fragment is dispatched at the first pull, so the nodes they belong to read them side by side.
-        if let Some(fragmenter) = self.fragmenter.take() {
-            for part in &mut self.parts { if let Part::Fragment(fragment) = part { fragment.dispatch(&fragmenter, &self.memory); } }
-        }
-        while let Some(part) = self.parts.front_mut() {
-            let batch = match part { Part::Local(partition) => partition.next_batch().await?, Part::Fragment(fragment) => fragment.next_batch(&self.memory).await?,
-                Part::Resolved(batch) => batch.take() };
-            if let Some(batch) = batch { return Ok(Some(batch)); }
-            self.completed.add(part.counts());
-            if let Some(evidence) = part.evidence() {
-                self.completed_evidence.get_or_insert_default().add(evidence);
-            }
-            self.parts.pop_front();
-        }
-        Ok(None)
+    pub(crate) async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
+        self.parts.next_batch().await
     }
 }
 
 #[cfg(test)]
 impl ScanCursor {
     async fn next_page(&mut self) -> Result<Option<OwnedPage>> {
-        self.next_batch().await?.map(|batch| batch.rows(&self.memory)).transpose()
+        self.next_batch().await?.map(|batch| batch.rows(self.parts.memory())).transpose()
     }
 
-    fn front_partition(&self) -> Option<&PartitionScan<Execution>> { self.parts.front().and_then(|part| match part { Part::Local(partition) => Some(partition), Part::Fragment(fragment) => Some(&fragment.fallback), Part::Resolved(_) => None }) }
-    fn front_partition_mut(&mut self) -> Option<&mut PartitionScan<Execution>> { self.parts.front_mut().and_then(|part| match part { Part::Local(partition) => Some(partition), Part::Fragment(fragment) => Some(&mut fragment.fallback), Part::Resolved(_) => None }) }
-}
+    fn front_partition(&self) -> Option<&PartitionScan<Execution>> {
+        self.parts.front().and_then(ScanPart::partition)
+    }
 
-impl Part {
-    fn counts(&self) -> ScanCounts { match self { Self::Local(partition) => partition.counts, Self::Fragment(fragment) => fragment.fallback.counts, Self::Resolved(_) => ScanCounts::default() } }
-    fn evidence(&self) -> Option<ProjectionEvidence> {
-        match self {
-            Self::Local(partition) => partition.evidence,
-            Self::Fragment(Fragment { state: FragmentState::Remote { evidence, .. }, .. }) => *evidence,
-            Self::Fragment(fragment) => fragment.fallback.evidence,
-            Self::Resolved(_) => None,
-        }
+    fn front_partition_mut(&mut self) -> Option<&mut PartitionScan<Execution>> {
+        self.parts.front_mut().and_then(ScanPart::partition_mut)
     }
 }
 
@@ -1399,12 +1309,7 @@ impl BatchCursor for ScanCursor {
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         use rtdb_query_operators::trace::OperatorCounter;
-        let mut counts = self.completed;
-        let mut evidence = self.completed_evidence;
-        for part in &self.parts {
-            counts.add(part.counts());
-            if let Some(part) = part.evidence() { evidence.get_or_insert_default().add(part); }
-        }
+        let (counts, evidence) = self.parts.counters();
         span.attribute("scan_db", rtdb_observe::TraceValue::Text(&self.database));
         span.attribute("scan_source", rtdb_observe::TraceValue::Text(&self.source));
         if self.restoring_indexes != 0 {
@@ -1427,8 +1332,7 @@ impl BatchCursor for ScanCursor {
         }
     }
     fn scan_counts(&self) -> Option<ScanCounts> {
-        let mut counts = self.completed; for part in &self.parts { counts.add(part.counts()); }
-        Some(counts)
+        Some(self.parts.counters().0)
     }
 }
 
@@ -2507,7 +2411,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         scan.system_time = TemporalFilter::Default;
         execution.context = execution.context.clone().with_accelerators(Arc::from([Arc::new(Point { trie, version }) as Arc<dyn ScanAccelerator>]));
         let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
-        assert!(matches!(cursor.parts.front(), Some(Part::Resolved(_))));
+        assert!(matches!(cursor.parts.front(), Some(ScanPart::Resolved(_))));
         let page = cursor.next_batch().await.unwrap().unwrap();
         assert_eq!(page.len, 1);
         assert_eq!(page.columns[0].value(0).unwrap(), Value::I64(2));
