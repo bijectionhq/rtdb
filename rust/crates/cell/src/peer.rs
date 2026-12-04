@@ -47,8 +47,6 @@ pub fn parse_db_id(text: &str) -> Result<LineageDbId> {
         .map_err(|_| Anomaly::incorrect("rtdb.multi/database_id", format!("{text} is not a database id")))
 }
 
-/// The database's log stream id, as storage's scratch openings and disposal name it.
-
 /// The pool name the cell's keepers run under: Logkeeper's, never a data pool.
 pub const KEEPERS_POOL: &str = "keepers";
 

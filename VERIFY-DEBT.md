@@ -349,6 +349,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `dev(proofs): P29 states the HEADS-v1 exact seal, the reseal rule and the custody seals of terminal seals and forks` (eg-s6/headsv1): built: no; text only.
 - `docs(crate-graph): drop fix 12 slice 6 after classic writer deletion` (codex-cg): built: no. Cargo check and test filters: none (documentation only).
 
+- `tidy(cell): the keepers pool has only its own doc comment` (codex-myclippy): built: no. Cargo check/test filters: none (doc comment only). Run `cargo clippy --locked -p rtdb-cell --lib -- -D warnings`.
 
 ## Regressions
 
