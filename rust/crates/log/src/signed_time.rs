@@ -12,11 +12,27 @@ pub struct SignedTime {
     pub upper: Timestamp,
 }
 
+/// A keeper-witnessed interval the true time lies within, answering no challenge (Logkeeper's `Clock::bounded_time`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoundedTime {
+    pub lower: Timestamp,
+    pub upper: Timestamp,
+}
+
 /// The keepers' signed time, each witness over the challenge its caller names; the decision clock and timed admission
 /// share the one implementation.
 #[async_trait::async_trait]
 pub trait WitnessSource: Send + Sync {
     async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime>;
+
+    /// A bound on now for a caller that proves nothing about when it asked: it may reuse an interval the keepers
+    /// witnessed within Logkeeper's `witness_reuse`, widened at both ends for the time since. The default answers a
+    /// fresh challenge.
+    async fn bounded_time(&self) -> Result<BoundedTime> {
+        let challenge = challenge()?;
+        let time = answered(challenge, self.time_witness(challenge).await?)?;
+        Ok(BoundedTime { lower: time.lower, upper: time.upper })
+    }
 }
 
 /// The interval the keepers witnessed at one database's newest append: the least and greatest of its acking quorum's
@@ -119,6 +135,13 @@ impl WitnessSource for KeeperWitness {
         let time = witnessed.check(&self.scope.cell, &challenge, self.verifier.as_ref()).map_err(unwitnessed)?;
         Ok(SignedTime { challenge, lower: Timestamp(time.lo), upper: Timestamp(time.hi) })
     }
+
+    /// The log verified the answers of the round it reuses when it took them; there is no challenge to check them
+    /// against here.
+    async fn bounded_time(&self) -> Result<BoundedTime> {
+        let witnessed = self.clock.bounded_time(&self.scope).await.map_err(unwitnessed)?;
+        Ok(BoundedTime { lower: Timestamp(witnessed.time.lo), upper: Timestamp(witnessed.time.hi) })
+    }
 }
 
 /// A database's [`KeeperWitness`], once it is seated on a log: before then it refuses every challenge.
@@ -138,6 +161,12 @@ impl WitnessSource for SeatedKeeperWitness {
             .ok_or_else(|| unwitnessed("no seat"))?;
         keepers.time_witness(challenge).await
     }
+
+    async fn bounded_time(&self) -> Result<BoundedTime> {
+        let keepers = self.0.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+            .ok_or_else(|| unwitnessed("no seat"))?;
+        keepers.bounded_time().await
+    }
 }
 
 fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
@@ -148,10 +177,18 @@ fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
 /// A witness over a freshly drawn challenge, so its interval was signed after this call began: a witness answering an
 /// older challenge could put the upper bound of a post-acknowledgement witness before the acknowledgement.
 pub async fn fresh(time_witnesses: &dyn WitnessSource) -> Result<SignedTime> {
+    let challenge = challenge()?;
+    answered(challenge, time_witnesses.time_witness(challenge).await?)
+}
+
+fn challenge() -> Result<[u8; 32]> {
     let mut challenge = [0; 32];
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut challenge)
         .map_err(|_| Anomaly::fault("rtdb.clock/challenge", "Could not draw a witness challenge"))?;
-    let time_witness = time_witnesses.time_witness(challenge).await?;
+    Ok(challenge)
+}
+
+fn answered(challenge: [u8; 32], time_witness: SignedTime) -> Result<SignedTime> {
     if time_witness.challenge != challenge || time_witness.lower > time_witness.upper {
         return Err(Anomaly::fault("rtdb.clock/unanswered-challenge", "The witness does not answer the drawn challenge"));
     }
@@ -195,5 +232,22 @@ mod tests {
         assert!(time.beacon_due(std::time::Duration::ZERO));
         time.committed(Lsn(7), Lsn(7));
         assert!(!time.beacon_due(std::time::Duration::ZERO));
+    }
+
+    /// Answers every challenge with `[1_000, 1_200]`, or with another challenge than the one asked.
+    struct Echo { answers: bool }
+
+    #[async_trait::async_trait]
+    impl WitnessSource for Echo {
+        async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+            let challenge = if self.answers { challenge } else { [0xFF; 32] };
+            Ok(SignedTime { challenge, lower: Timestamp(1_000), upper: Timestamp(1_200) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_source_with_no_reused_time_bounds_now_by_a_fresh_challenge_it_answered() {
+        assert_eq!(Echo { answers: true }.bounded_time().await.unwrap(), BoundedTime { lower: Timestamp(1_000), upper: Timestamp(1_200) });
+        assert!(Echo { answers: false }.bounded_time().await.is_err(), "an answer to another challenge bounds nothing");
     }
 }

@@ -24,7 +24,7 @@ Workers can read any database's published pages within the pool.
 A node that cannot read the selected head format refuses installation. [Neighbourhood format gate](https://github.com/bijectionhq/rtdb/commit/4ae54a2b594fc7931f38ab68058b01be47d537a8) · [Worker read-format check](https://github.com/bijectionhq/rtdb/commit/69216710d16e8f89bb0dbfa2e3312e89e524b4a9)
 
 **Pin expiry.** A new pin deadline schedules a collection pass.
-Collection judges retention against the greater of the folded and freshly obtained keeper-witnessed lower bounds.
+Collection judges retention against the greater of the folded and a newly asked keeper-witnessed lower bound (Logkeeper's `bounded_time`, reused within `witness_reuse` and widened down).
 A failed witness round leaves the folded bound in force, and collection can proceed while the database stays parked.
 Upstream Logkeeper's write-free witness binds the challenge, cell, keeper and zone to each signed clock sample and verifies replies from a quorum of distinct zones.
 A later keeper revision preserves its last signed sample across restart, clamps backward readings and refuses a forward jump above its allowed step. [Write-free keeper witness](https://github.com/bijectionhq/logkeeper/commit/06678a901957e2f762e3f56547fe21ac05350863) · [Monotone signed samples](https://github.com/bijectionhq/logkeeper/commit/c212294ed8855b0dfb1604a9e20619a288404e55)

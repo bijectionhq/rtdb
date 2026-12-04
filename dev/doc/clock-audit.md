@@ -93,6 +93,8 @@ Status:
 
 No read decides an expiry, a deadline, a pin or hold lifetime, or a condemned-past-deadline judgement.
 Those are judged by a keeper witness: pins by `FoldMeta::live_pins(witnessed)` (`db/src/domain/collection/root_objects.rs`), condemned files by `condemned_kept` (`db/src/domain/collection.rs`), punctures by `judge_punctures`, and Store holds by the keepers' `upper` (`store_hold.rs`).
+Those that need only a bound on now ask Logkeeper's `Clock::bounded_time`, which may reuse an interval within `witness_reuse`, widened at both ends: `witnessed_lower`, `judge_punctures` and the erasure and disposal `within_margin`.
+Those whose answer is checked against their own challenge ask a fresh `Clock::witness`: the decision clock, `check_erased_since` and the pin-expiry timer.
 Disposal is paced by `options.clock` (`next_disposal_pass`) and decided by reachability.
 The certificate checks are the only decisions on a clock, and they read the injected identity clock.
 

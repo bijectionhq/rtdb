@@ -31,6 +31,7 @@ use rtdb_index::catalog::{BoundedCatalog, Successors, pages::read::reachable_pag
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UnitStore}};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
+use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}, versioned::delete_missing_ok};
@@ -392,12 +393,13 @@ impl Reclamation<'_> {
         Ok(collected)
     }
 
-    /// A keeper-witnessed lower bound on now over a fresh challenge, from a query round of this collector's own, which
-    /// judges whether `db`'s history pins have expired without waking it. `None` where no witness source is wired or
-    /// the round fails: only the database's folded witness judges its pins then, which retires late, never early.
+    /// A keeper-witnessed lower bound on now, reused within Logkeeper's `witness_reuse` and widened down for the time
+    /// since, which judges whether `db`'s history pins have expired without waking it. `None` where no witness source
+    /// is wired or the round fails: only the database's folded witness judges its pins then, which retires late, never
+    /// early.
     async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
         let witnesses = self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref())?;
-        match rtdb_log::signed_time::fresh(witnesses.as_ref()).await {
+        match witnesses.bounded_time().await {
             Ok(witnessed) => Some(witnessed.lower),
             Err(error) => {
                 tracing::debug!(database = %db, code = %error.code, "No keeper witness for collection; pins are judged by the folded one");

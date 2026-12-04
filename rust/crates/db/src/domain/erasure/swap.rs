@@ -14,6 +14,7 @@ use rtdb_storage::{
     },
 };
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, Value, kernel::{KeyringId, UnitSeal}};
+use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
 
 use super::{
@@ -202,16 +203,17 @@ impl<'a> EraseSwap<'a> {
     }
 
     /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness
-    /// judged. Each is late where a keeper-witnessed lower bound on now, over a fresh challenge drawn after it landed,
-    /// is past `erase_by − L_KEY`. With no witness this pass's landing is recorded unjudged, never judged on the node's
-    /// clock, and a later pass that gets one judges it.
+    /// judged. Each is late where a keeper-witnessed lower bound on now, asked after it landed, is past
+    /// `erase_by − L_KEY`: a reused interval is widened down for the time since, so it bounds now all the same. With no
+    /// witness this pass's landing is recorded unjudged, never judged on the node's clock, and a later pass that gets
+    /// one judges it.
     pub(super) async fn judge_punctures(
         &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
     ) -> Result<()> {
         let unjudged = erase_progress::unjudged(self.storage.store.as_ref(), domain, issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
         let witnessed = match self.storage.collection_witnesses.as_ref().or(self.storage.time_witnesses.as_ref()) {
-            Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await,
+            Some(witnesses) => witnesses.bounded_time().await,
             None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
         };
         match witnessed {

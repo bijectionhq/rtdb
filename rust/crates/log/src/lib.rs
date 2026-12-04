@@ -17,4 +17,4 @@ pub use db_log::{DbLogError, DbLogResult, Epoch, Page, QuorumHead, SEGMENT_EXPIR
 pub use limits::{LogId, LogLimits, ROLL_LEAD, roll_lead};
 pub use refusal::{FENCE_CERTIFICATE, LOG_UNKNOWN, ROOT_UNSETTLED, fence_refused, log_error, write_error};
 pub use seat_writer::{SeatWriter, Stand};
-pub use signed_time::{FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};
+pub use signed_time::{BoundedTime, FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};

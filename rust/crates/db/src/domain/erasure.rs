@@ -34,6 +34,7 @@ use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp,
     kernel::{ObjectName, UnitSeal},
 };
+use rtdb_log::WitnessSource as _;
 use uuid::Uuid;
 
 use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
@@ -441,13 +442,14 @@ fn data_key(file: &publication::File, slug: &TableSlug) -> Result<Option<ObjectK
     Ok(Some(CatalogTrie::published(file)?.data_key(slug)?))
 }
 
-/// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a fresh keeper witness. Unwitnessed, it
-/// cannot tell it is clear of the margin, so it pages rather than wait silently.
+/// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a keeper-witnessed bound on now, reused
+/// within Logkeeper's `witness_reuse`. Unwitnessed, it cannot tell it is clear of the margin, so it pages rather than
+/// wait silently.
 pub(super) async fn within_margin(storage: &super::DomainStorage, erase_by: Timestamp) -> bool {
     let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
     let paging_from = Timestamp(erase_by.0.saturating_sub(margin));
     match storage.collection_witnesses.as_ref().or(storage.time_witnesses.as_ref()) {
-        Some(witnesses) => rtdb_log::signed_time::fresh(witnesses.as_ref()).await.map_or(true, |now| now.upper >= paging_from),
+        Some(witnesses) => witnesses.bounded_time().await.map_or(true, |now| now.upper >= paging_from),
         None => true,
     }
 }

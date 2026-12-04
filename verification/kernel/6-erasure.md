@@ -162,7 +162,7 @@ A reader follows the successor scoped to itself or its nearest ancestor across e
 ### 4.4 Deadline
 
 Every puncture must land by `erase_by − L_KEY`.
-The job does not schedule against it; it judges each landing by the lower bound of a fresh keeper witness drawn after the landing, never by the node's clock (`judge_punctures`).
+The job does not schedule against it; it judges each landing by the lower bound of a keeper-witnessed bound on now asked after the landing (Logkeeper's `bounded_time`, whose reused interval is widened down for the time since), never by the node's clock (`judge_punctures`).
 A pass with no witness records the landing unjudged, counts `rtdb_erasure_puncture_unjudged_total`, and the next pass that gets a witness judges it.
 Collection judges a kept file an erase condemned against that erase's `erase_by` the same way (`condemned_until`; GC `DisposalPass`).
 

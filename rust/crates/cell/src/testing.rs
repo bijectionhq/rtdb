@@ -806,6 +806,13 @@ impl Clock for Hooked {
             Clock::witness(&*self.inner, scope, nonce).await
         })
     }
+
+    fn bounded_time<'a>(&'a self, scope: &'a Scope) -> BoxFuture<'a, ReadResult<Witnessed>> {
+        Box::pin(async move {
+            if let Some(refusal) = self.hooks.refusal(LogCall::Witness) { return Err(refusal) }
+            Clock::bounded_time(&*self.inner, scope).await
+        })
+    }
 }
 
 /// The fence certificate a `Cold` or `End` head's `Sealed` checkpoint carries, if any.
