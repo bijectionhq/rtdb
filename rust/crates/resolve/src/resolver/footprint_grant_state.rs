@@ -863,7 +863,7 @@ mod tests {
         use tokio_util::sync::CancellationToken;
 
         struct AllowRoles;
-        impl super::super::TransactionAuthorization for AllowRoles {
+        impl rtdb_tx::TransactionAuthorization for AllowRoles {
             fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) }
         }
 

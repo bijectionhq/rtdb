@@ -12,7 +12,7 @@ use rtdb_session::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySe
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_resolve::TransactionAuthorization;
+use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::{Documents, SqlArguments, TxOp};
 use rtdb_types::{EntityId, Result, TableRef, Timestamp, TxBasis, TxId, Value};
 use tokio::sync::Semaphore;

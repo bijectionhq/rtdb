@@ -3536,7 +3536,7 @@ mod tests {
     }
 
     struct Placed;
-    impl rtdb_resolve::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
+    impl rtdb_tx::TransactionAuthorization for Placed { fn check_role_membership(&self, _: &str, _: Option<&str>) -> Result<()> { Ok(()) } }
     impl rtdb_maintenance::CollectionObserver for Placed { fn table_failed(&self, _: Option<&rtdb_types::TableRef>, _: &Anomaly) {} }
     impl rtdb_plan::CatalogUsers for Placed {
         fn users(&self) -> Result<rtdb_observe::CatalogRows<rtdb_plan::CatalogUser>> { Ok(rtdb_observe::CatalogRows::new(Vec::new(), Arc::new(()))) }

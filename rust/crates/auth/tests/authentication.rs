@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use rtdb_auth::*;
 use rtdb_columnar::MemoryBudget;
 use rtdb_auth::{SessionIdentity, SystemClock};
-use rtdb_resolve::TransactionAuthorization;
+use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, Result, Timestamp};
 
 struct NoHttp;

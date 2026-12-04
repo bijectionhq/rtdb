@@ -18,7 +18,7 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_tx::bounded_retry::is_bounded_receipts_table;
 use rtdb_tx::replay_submission::is_replay_table;
-use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, RECEIPT_WINDOW_MICROS, tx_id};
+use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, RECEIPT_WINDOW_MICROS, TransactionAuthorization, tx_id};
 use rtdb_tx::resolved_tx::{ResolvedInput, ResolvedTx};
 use rtdb_tx::source_failure::{self, SourceFailure};
 use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
@@ -56,11 +56,6 @@ use retention::TransactionReceipts;
 mod footprint;
 
 pub const IDEMPOTENCY_GUARD_RESULT: &str = "rtdb/idempotency-guard";
-
-pub trait TransactionAuthorization: Send + Sync {
-    /// Rejects an absent principal or a principal without the reference superuser authority.
-    fn check_role_membership(&self, database: &str, principal: Option<&str>) -> Result<()>;
-}
 
 #[derive(Clone)]
 pub struct ResolveContext {

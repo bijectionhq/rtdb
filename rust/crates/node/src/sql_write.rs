@@ -10,6 +10,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_index::catalog::pressure::Admission;
 use rtdb_tx::transact::{CustodyGroupId, Guard, Op, Outcome, Receipt, Transact, Window, session_ops, unnamed_entities};
 use rtdb_resolve::{ScheduledOperation, SqlResolve, WriterBatch};
+use rtdb_tx::ScheduledWrite;
 use rtdb_tx::{BOUNDED_RETRY_METADATA_KEY, RetainedAnomaly, SubmitOptions, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timestamp, TransactionKey, TxId, Value, rtdb_v1::{At, Claim, ClaimEvidence}};
 use sha2::{Digest, Sha256};
@@ -87,6 +88,8 @@ impl OpenWrite {
 
 #[async_trait]
 impl TransactionWrite<QueryCapture> for OpenWrite {
+    type Operation = ScheduledOperation;
+
     async fn apply(&mut self, operation: ScheduledOperation) -> Result<()> {
         OpenWrite::apply(self, operation).await
     }

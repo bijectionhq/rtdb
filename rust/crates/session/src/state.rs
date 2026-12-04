@@ -7,8 +7,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::basis::{decode_tx_basis, encode_tx_basis};
 use rtdb_plan::AccessMode;
 use rtdb_java_date::Instant;
-use rtdb_resolve::ScheduledOperation;
-use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionResult, TxOp, UserMetadata};
+use rtdb_tx::{ScheduledWrite, SubmitOptions, SubmittedTx, TransactionResult, TxOp, UserMetadata};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
 use crate::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReplaySubmissionPermit, TransactionSettings, TransactionStatus};
 use tokio_util::sync::CancellationToken;
@@ -25,7 +24,9 @@ pub trait SessionCapture: Clone + Send + Sync + 'static {
 /// An open transaction held by the session until it commits or rolls back.
 #[async_trait]
 pub trait TransactionWrite<C: SessionCapture>: Send + Sync + 'static {
-    async fn apply(&mut self, operation: ScheduledOperation) -> Result<()>;
+    type Operation: ScheduledWrite;
+
+    async fn apply(&mut self, operation: Self::Operation) -> Result<()>;
     fn read_basis(&mut self, timezone: String) -> Result<QueryBasis<C>>;
     fn prepare_basis(&self, timezone: String) -> Result<QueryBasis<C>>;
 }
@@ -58,20 +59,20 @@ pub trait SessionService<C: SessionCapture, W: TransactionWrite<C>>: Send + Sync
         Ok(None)
     }
     /// Commits a transaction [`Self::open_transaction`] opened, whose statements were `operations`.
-    async fn commit_transaction(&self, _database: &str, _open: W, _operations: Vec<ScheduledOperation>, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn commit_transaction(&self, _database: &str, _open: W, _operations: Vec<W::Operation>, _options: SubmitOptions, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
         Err(Anomaly::fault("rtdb.node/open-transaction", "This session service opens no transaction"))
     }
     async fn submit_replay(&self, _database: &str, _operations: Vec<TxOp>, _options: SubmitOptions, _permit: ReplaySubmissionPermit, _cancellation: &CancellationToken) -> Result<SubmittedTx> {
         Err(Anomaly::unsupported("rtdb.node/private-replay-unsupported", "This session service cannot submit a private replay"))
     }
-    async fn submit_scheduled(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, permit: Option<ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
-        let operations = operations.into_iter().map(ScheduledOperation::into_operation).collect();
+    async fn submit_scheduled(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, permit: Option<ReplaySubmissionPermit>, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+        let operations = operations.into_iter().map(ScheduledWrite::into_operation).collect();
         match permit {
             Some(permit) => self.submit_replay(database, operations, options, permit, cancellation).await,
             None => self.submit(database, operations, options, cancellation).await,
         }
     }
-    async fn submit_scheduled_async(&self, database: &str, operations: Vec<ScheduledOperation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
+    async fn submit_scheduled_async(&self, database: &str, operations: Vec<W::Operation>, options: SubmitOptions, cancellation: &CancellationToken) -> Result<SubmittedTx> {
         self.submit_scheduled(database, operations, options, None, cancellation).await
     }
     async fn await_transaction(&self, database: &str, tx_id: TxId, cancellation: &CancellationToken) -> Result<TransactionResult>;
@@ -135,11 +136,13 @@ impl SessionParametersHandle {
         self.0.upgrade().is_some_and(|parameters| Arc::ptr_eq(&parameters, &session.parameters))
     }
 }
-struct BufferedOperation { operation: ScheduledOperation, _reservation: Arc<MemoryReservation> }
-#[derive(Default)]
-struct DmlBuffer { operations: Vec<BufferedOperation> }
-impl DmlBuffer {
-    fn append(&mut self, operation: ScheduledOperation, memory: &Arc<MemoryBudget>) -> Result<()> {
+struct BufferedOperation<O> { operation: O, _reservation: Arc<MemoryReservation> }
+struct DmlBuffer<O> { operations: Vec<BufferedOperation<O>> }
+impl<O> Default for DmlBuffer<O> {
+    fn default() -> Self { Self { operations: Vec::new() } }
+}
+impl<O: ScheduledWrite> DmlBuffer<O> {
+    fn append(&mut self, operation: O, memory: &Arc<MemoryBudget>) -> Result<()> {
         let bytes = match operation.operation() {
             TxOp::FundedControl(control) => control.retained_bytes()?,
             TxOp::FundedDeadline { .. } | TxOp::FundedClockSlot { .. } => 0,
@@ -148,7 +151,7 @@ impl DmlBuffer {
                 relation.name().len() + region.as_ref().map_or(0, |region| region.retained_bytes()),
             TxOp::Sql { sql, .. } | TxOp::SqlBytes { sql, .. } => sql.capacity(),
             TxOp::InsertDocs { table, .. } | TxOp::PutDocs { table, .. } | TxOp::PutArrowDocs { table, .. } | TxOp::WriteArrowDocs { table, .. } | TxOp::PatchDocs { table, .. } | TxOp::DeleteDocs { table, .. } | TxOp::EraseDocs { table, .. } => table.schema.capacity().checked_add(table.table.capacity()).ok_or_else(allocation_overflow)?,
-        }.checked_add(std::mem::size_of::<BufferedOperation>() * 2 + 128).ok_or_else(allocation_overflow)?;
+        }.checked_add(std::mem::size_of::<BufferedOperation<O>>() * 2 + 128).ok_or_else(allocation_overflow)?;
         let reservation = memory.reserve(bytes)?;
         let operation = match self.operations.last_mut() {
             Some(entry) => entry.operation.append_sql(operation)?,
@@ -162,20 +165,20 @@ impl DmlBuffer {
     fn is_empty(&self) -> bool { self.operations.is_empty() }
 }
 
-enum Phase<C, W> {
+enum Phase<C: SessionCapture, W: TransactionWrite<C>> {
     Pending(Option<ReadOptions>),
     Reading { basis: RetainedBasis<C>, await_token: Option<RetainedText> },
     /// `open` holds the statements' resolution where the service resolves them as they run.
-    Writing { buffer: DmlBuffer, options: WriteOptions, open: Option<W> },
+    Writing { buffer: DmlBuffer<W::Operation>, options: WriteOptions, open: Option<W> },
 }
 
-struct Transaction<C, W> {
+struct Transaction<C: SessionCapture, W: TransactionWrite<C>> {
     phase: Phase<C, W>,
     failed: bool,
     timezone: RetainedText,
     session_timezone: RetainedText,
 }
-impl<C, W> Transaction<C, W> {
+impl<C: SessionCapture, W: TransactionWrite<C>> Transaction<C, W> {
     fn new(phase: Phase<C, W>, timezone: &RetainedText) -> Self { Self { phase, failed: false, timezone: timezone.clone(), session_timezone: timezone.clone() } }
     fn await_token(&self) -> Option<&str> {
         match &self.phase {
@@ -189,7 +192,7 @@ impl<C, W> Transaction<C, W> {
     }
 }
 
-enum Lifecycle<C, W> { Open(Option<Transaction<C, W>>), Closed }
+enum Lifecycle<C: SessionCapture, W: TransactionWrite<C>> { Open(Option<Transaction<C, W>>), Closed }
 
 struct RetainedBasis<C> { basis: QueryBasis<C>, _reservation: Arc<MemoryReservation> }
 impl<C: Clone> RetainedBasis<C> {
@@ -598,7 +601,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
     pub async fn execute_operation(&mut self, operation: TxOp) -> Result<Option<TransactionResult>> {
         self.execute_scheduled_operation(operation.into()).await
     }
-    pub async fn execute_scheduled_operation(&mut self, operation: ScheduledOperation) -> Result<Option<TransactionResult>> {
+    pub async fn execute_scheduled_operation(&mut self, operation: W::Operation) -> Result<Option<TransactionResult>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
         self.require_open_world()?;
@@ -622,7 +625,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
             return Err(Anomaly::fault("rtdb.node/transaction-state", "A write transaction stopped writing"));
         };
         if let Some(open) = open
-            && let Err(error) = open.apply(ScheduledOperation::from(operation.operation().clone())).await
+            && let Err(error) = open.apply(W::Operation::from(operation.operation().clone())).await
         {
             tx.failed = true;
             return Err(error);
@@ -655,7 +658,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         };
         open.read_basis(timezone)
     }
-    async fn submit_to(&mut self, database: String, operations: Vec<ScheduledOperation>, mut options: SubmitOptions, mode: CommitMode, submission: Submission, open: Option<W>) -> Result<CommitResult> {
+    async fn submit_to(&mut self, database: String, operations: Vec<W::Operation>, mut options: SubmitOptions, mode: CommitMode, submission: Submission, open: Option<W>) -> Result<CommitResult> {
         let observer = self.service.execution_observer();
         let _sample = rtdb_plan::ExecutionSample::new(observer.clone(), match mode { CommitMode::Async => rtdb_observe::ExecutionTimer::TxSubmit, CommitMode::Sync => rtdb_observe::ExecutionTimer::TxExecute });
         self.revalidate().await?;
@@ -722,7 +725,7 @@ impl<C: SessionCapture, W: TransactionWrite<C>> Session<C, W> {
         if self.transaction().is_some() { return Err(Anomaly::incorrect("xtdb/tx-already-in-progress", "Cannot submit a transaction while another is in progress on this connection - commit or roll back first")); }
         let timezone = rtdb_expr::normalize_timezone(options.default_timezone.as_deref().unwrap_or(&self.timezone))?;
         let database = options.database.unwrap_or_else(|| self.database.to_string());
-        let operations = operations.into_iter().map(ScheduledOperation::from).collect();
+        let operations = operations.into_iter().map(W::Operation::from).collect();
         rtdb_types::boxed_with(self, |this| this.submit_to(database, operations,
             SubmitOptions { default_tz: timezone, system_time: options.system_time, user: None, user_metadata: options.user_metadata }, mode, Submission::Ordinary, None)).await
     }

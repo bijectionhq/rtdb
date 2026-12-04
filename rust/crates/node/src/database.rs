@@ -2,7 +2,8 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_storage::{ObjectStore, cache::BufferPool};
-use rtdb_resolve::{ResolveContext, SqlResolve, TransactionAuthorization};
+use rtdb_resolve::{ResolveContext, SqlResolve};
+use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 

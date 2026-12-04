@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_resolve::TransactionAuthorization;
+use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::transact::Outcome;
 use rtdb_types::{Result, StructFields, Timestamp, Value};
 

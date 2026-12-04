@@ -22,7 +22,6 @@ rtdb-query.workspace = true
 rtdb-sql.workspace = true
 rtdb-expr.workspace = true
 rtdb-tx.workspace = true
-rtdb-resolve.workspace = true
 sqlparser.workspace = true
 regex.workspace = true
 uuid.workspace = true

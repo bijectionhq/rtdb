@@ -14,7 +14,6 @@ rtdb-format.workspace = true
 rtdb-java-date.workspace = true
 rtdb-observe.workspace = true
 rtdb-plan.workspace = true
-rtdb-resolve.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
 serde.workspace = true
