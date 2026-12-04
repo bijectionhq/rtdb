@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Adapter, Custody, Feed, Lifecycle, RowVisibility, Workload, Writer, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Adapter, AttachmentHealth, Custody, Feed, Health, Lifecycle, RowVisibility, Workload, Writer, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -883,6 +883,8 @@ impl ServingDriver for MultiServing {
 
     fn timed_store(&self) -> Option<&dyn TimedStore> { Some(self) }
 
+    fn health(&self) -> Option<&dyn Health> { Some(self) }
+
     async fn query(
         &self, source: QuerySource, track: bool, now: Timestamp, cancellation: &CancellationToken,
     ) -> Result<QueryView> {
@@ -938,6 +940,25 @@ impl ServingDriver for MultiServing {
             let deadline = started + rtdb_storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
             Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer))))
         }).await.ok_or_else(interrupted)?
+    }
+}
+
+#[async_trait]
+impl Health for MultiServing {
+    fn status(&self) -> AttachmentHealth {
+        let Ok(database) = self.database.try_lock() else { return AttachmentHealth::Busy };
+        if let Some(failure) = database.failure() { return AttachmentHealth::Failed(failure.clone()) }
+        match database.role() {
+            Role::Writer(epoch) => AttachmentHealth::Writing { writer_epoch: epoch.0, unflushed_bytes: database.unflushed_bytes() },
+            Role::Follower => AttachmentHealth::Following,
+        }
+    }
+
+    async fn finish_block(&self) -> Result<bool> {
+        self.serve(async {
+            if !self.is_writer().await { return Ok(false) }
+            Ok(self.writes.flush().await?.is_some())
+        }).await
     }
 }
 
@@ -2178,6 +2199,33 @@ mod tests {
 
     fn notes_at(at: At) -> QuerySource {
         QuerySource::new(at, Reads::Tables(vec![TableRef::new("public", "notes")]))
+    }
+
+    #[tokio::test]
+    async fn a_writer_reports_its_epoch_and_unflushed_bytes_and_a_reader_reports_that_it_follows() {
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let id = Uuid::from_u128(1);
+        cell.create(id).await;
+        let writer = MultiServing::new(cell.writer(id, 1).await, Arc::clone(&cell.memory));
+        let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.status() else { panic!("{:?}", writer.status()) };
+        writer.transact(write(1, "one", None), &CancellationToken::new()).await.unwrap();
+        let AttachmentHealth::Writing { writer_epoch, unflushed_bytes } = writer.status() else { panic!("{:?}", writer.status()) };
+        assert_eq!(Some(writer_epoch), writer.local_writer_epoch().await);
+        assert!(unflushed_bytes > before, "a write is unflushed until a cut covers it");
+        let reader = MultiServing::new(cell.reader(id).await, Arc::clone(&cell.memory));
+        assert_eq!(reader.status(), AttachmentHealth::Following);
+        assert!(!reader.finish_block().await.unwrap(), "a follower has no flush to run");
+    }
+
+    #[tokio::test]
+    async fn a_requested_block_flushes_a_writer_whose_policy_calls_for_a_cut() {
+        let (_cell, clock, writer) = clocked_writer().await;
+        writer.transact(write(1, "one", None), &CancellationToken::new()).await.unwrap();
+        let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.status() else { panic!("{:?}", writer.status()) };
+        clock.fetch_add(61_000_000, Ordering::Relaxed);
+        assert!(writer.finish_block().await.unwrap(), "a write past the flush age is cut");
+        let AttachmentHealth::Writing { unflushed_bytes, .. } = writer.status() else { panic!("{:?}", writer.status()) };
+        assert!(unflushed_bytes < before, "the cut absorbs the write");
     }
 
     async fn clocked_writer() -> (TestCell, Arc<AtomicI64>, MultiServing) {

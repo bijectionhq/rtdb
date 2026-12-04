@@ -1019,6 +1019,11 @@ impl MultiDatabase {
         self.db_log.number()
     }
 
+    /// Why this database refuses to catch up again, once its log moved backwards; nothing rebuilds a rewound log.
+    pub fn failure(&self) -> Option<&Anomaly> {
+        self.regressed.as_ref()
+    }
+
     pub fn retained_floor(&self) -> Option<Lsn> {
         self.committed.as_ref().map(|state| state.floor)
     }

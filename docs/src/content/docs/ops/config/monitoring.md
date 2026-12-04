@@ -26,11 +26,13 @@ The XTDB container images and Helm charts set it to 8080.
 
 The following routes are exposed by the Healthz Server and can be used to monitor the node's status:
 
-- `/healthz/started`: Indicates whether the node has completed startup and has caught up on indexing.
-    - Caught up means that, for each critical database, the node has read everything its replica log held when the node started — transactions submitted but not yet indexed by the cluster's leader don't hold it back.
+- `/healthz/started`: Indicates whether the node has completed startup.
+    - A node starts with no database attached, and attaches each database only once it has recovered, so a started node has nothing to catch up on.
     - Recommended for [**startup probes**](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/#startup-probe).
-    - We recommend configuring a generous initial timeout, as it waits for indexing to stabilize.
 - `/healthz/alive`: Confirms the application is running without critical errors.
+    - A critical database that refuses to catch up, as after its log moved backwards, answers `503`.
+    - The response carries `X-XTDB-Databases-Checked`, `X-XTDB-Databases-Unhealthy`, `X-XTDB-Databases-Writing` (the databases this node writes) and `X-XTDB-Unflushed-Bytes` (the bytes those writers hold outside a flushed block).
+    - The probe never waits on work in progress, such as a block upload.
     - Suitable for [**liveness probes**](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/#liveness-probe).
 - `/healthz/ready`: Signals that the node is ready to process requests.
     - Suitable for [**readiness probes**](https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/#readiness-probe).

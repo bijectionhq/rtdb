@@ -36,7 +36,7 @@ impl HealthDriver {
     pub async fn bind(config: HealthConfig, node: Node, metrics: Arc<dyn CatalogMetrics>, parent: &CancellationToken) -> Result<(HealthHandle, Self)> {
         if config.maximum_connections == 0 || config.header_timeout.is_zero() { return Err(Anomaly::incorrect("rtdb.health/invalid-config", "Health connection capacity and header timeout must be positive")); }
         let memory = Arc::clone(node.memory());
-        let checks = HealthChecks::new(node)?;
+        let checks = HealthChecks::new(node);
         let listener = TcpListener::bind(config.address).await.map_err(io_error)?;
         let address = listener.local_addr().map_err(io_error)?;
         let cancellation = parent.child_token();

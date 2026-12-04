@@ -707,6 +707,30 @@ pub trait Workload: Send + Sync {
     async fn watch_applied(&self) -> AppliedWatch;
 }
 
+/// What an attachment's database reports to the node's health checks.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AttachmentHealth {
+    /// This node writes the database under `writer_epoch`, with `unflushed_bytes` not yet in a flushed root.
+    Writing { writer_epoch: u64, unflushed_bytes: u64 },
+    /// This node only reads the database.
+    Following,
+    /// Work that holds the database, such as a flush upload, is in progress.
+    Busy,
+    /// The database refuses to catch up again.
+    Failed(Anomaly),
+}
+
+/// The attachment's liveness, flush lag and failure, and the flush an operator asks for.
+#[async_trait]
+pub trait Health: Send + Sync {
+    /// Answers without waiting on work in progress, so a probe never queues behind a flush.
+    fn status(&self) -> AttachmentHealth;
+
+    /// Runs a flush cut on this node's writer if policy calls for one, and reports whether one published; a follower
+    /// has none to run.
+    async fn finish_block(&self) -> Result<bool>;
+}
+
 /// Transactions submitted to the attachment's database, and their receipts.
 #[async_trait]
 pub trait Writer: Send + Sync {
@@ -804,6 +828,8 @@ pub trait ServingDriver: Send + Sync {
     fn workload(&self) -> Option<&dyn Workload> { None }
 
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { None }
+
+    fn health(&self) -> Option<&dyn Health> { None }
 
     async fn check_custody_delivery(&self, groups: &BTreeSet<CustodyGroupId>, _cancellation: &CancellationToken) -> Result<()> {
         if groups.is_empty() { return Ok(()); }
