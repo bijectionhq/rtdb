@@ -361,7 +361,8 @@ impl SearchBuilder {
                 }
                 crate::file::FORMAT_VERSION => {
                     let mut file = std::fs::File::open(output).map_err(fault)?;
-                    crate::file::encode_catalog_stats(&sections, Some(&crate::file::FooterLocator::read(&mut file)?))
+                    let length = file.metadata().map_err(fault)?.len();
+                    crate::file::encode_catalog_stats(&sections, Some(&crate::file::FooterLocator::read(&mut file, length)?))
                 }
                 _ => crate::file::encode_catalog_stats(&sections, None),
             }

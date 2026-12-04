@@ -327,7 +327,8 @@ pub(crate) struct EncodedTreeLocator {
 #[cfg(test)]
 impl EncodedTreeLocator {
     pub fn read(input: &mut File, format: i32) -> Result<Self> {
-        let locator = FooterLocator::read(input)?;
+        let length = input.metadata().map_err(fault)?.len();
+        let locator = FooterLocator::read(input, length)?;
         let footer_len = locator.length - locator.start - 10;
         input.seek(SeekFrom::Start(locator.start as u64)).map_err(fault)?;
         let mut footer = vec![0; footer_len];

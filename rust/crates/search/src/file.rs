@@ -1409,9 +1409,7 @@ mod tests {
         }).collect();
         rows.sort_unstable_by_key(|row| row.iid);
         let bytes = build_search_file(&columns, &rows, "remote").unwrap();
-        let mut on_disk = tempfile::tempfile().unwrap();
-        std::io::Write::write_all(&mut on_disk, &bytes).unwrap();
-        let locator = FooterLocator::read(&mut on_disk).unwrap();
+        let locator = FooterLocator::read(&mut std::io::Cursor::new(&bytes), bytes.len() as u64).unwrap();
         let stats = encode_catalog_stats(&[], Some(&locator)).unwrap();
         assert_eq!(decode_footer_locator(&stats), Some(locator.clone()));
         assert_eq!(decode_sections(&stats), Some(vec![]));

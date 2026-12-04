@@ -507,8 +507,8 @@ pub(crate) struct FooterLocator {
 }
 
 impl FooterLocator {
-    pub fn read(input: &mut std::fs::File) -> Result<Self> {
-        let length = usize::try_from(input.metadata().map_err(fault)?.len()).map_err(fault)?;
+    pub fn read(input: &mut (impl Read + Seek), length: u64) -> Result<Self> {
+        let length = usize::try_from(length).map_err(fault)?;
         let tail = length.checked_sub(10).ok_or_else(|| corrupt("Search file has no Arrow footer"))?;
         input.seek(SeekFrom::Start(tail as u64)).map_err(fault)?;
         let mut trailer = [0; 10];
