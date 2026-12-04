@@ -413,7 +413,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `dev/doc/tx.allium`, `dev/doc/db.allium` and `allium/live-index.allium`.
 
 ## P32 A disposal's tombstone goes last, and only once nothing reads it
-- status: written
+- status: written 4484a38340
 - claimed: codex-rtdb 2026-12-04T17:14:18+01:00
 - proof: the tombstone witnesses an earlier retirement record, a present child link or pin prevents forgetting, and the absence and ended-head decisions preserve a finished disposal.
 - question: a child disposal can stop after `lineage::remove` but before `forget_child`.
