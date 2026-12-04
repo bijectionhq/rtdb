@@ -6267,7 +6267,6 @@ dependencies = [
  "ctr",
  "futures",
  "parking_lot",
- "ring",
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-fold",

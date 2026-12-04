@@ -2,4 +2,3 @@
 # check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.
 purity	rust/crates/query/src/context.rs	runtime	2
 purity	rust/crates/query/src/scan.rs	runtime	2
-purity	rust/crates/query/src/spill.rs	fs	2

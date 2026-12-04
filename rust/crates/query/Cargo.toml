@@ -26,7 +26,6 @@ rtdb-metrics.workspace = true
 rtdb-observe.workspace = true
 aes = "0.8"
 ctr = "0.9"
-ring = "0.17"
 stacker.workspace = true
 async-lock = "3.5"
 async-stream.workspace = true
@@ -55,12 +54,12 @@ futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tempfile.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 rtdb-session.workspace = true
 rtdb-testkit.workspace = true
 bytes.workspace = true

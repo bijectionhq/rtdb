@@ -301,6 +301,10 @@ impl ScanTiming {
 }
 
 impl BufferPool {
+    pub fn spill_storage(&self) -> &'static dyn crate::spill::SpillStorage {
+        &crate::spill::LocalSpillStorage
+    }
+
     pub fn new(store: Arc<dyn ObjectStore>, byte_limit: usize) -> Self {
         Self::with_budget(store, CacheBudget::new(byte_limit))
     }

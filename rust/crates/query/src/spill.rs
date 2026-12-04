@@ -1,4 +1,3 @@
-use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
@@ -16,7 +15,7 @@ use rtdb_format::ipc::RecordSpans;
 use rtdb_types::Result;
 #[cfg(test)]
 use rtdb_types::AnomalyKind;
-use tempfile::{NamedTempFile, TempDir, TempPath};
+use rtdb_storage::spill::{OpenSpill, SpillDirectory, SpillStorage};
 use tokio_util::sync::CancellationToken;
 
 use {rtdb_query_columnar::ColumnBatch, crate::context::{QueryContext, cancelled}, crate::fragment::{FragmentBytes, decode_batches, encode_batch}, crate::invalid};
@@ -43,13 +42,6 @@ type SpillCipher = ctr::Ctr128BE<aes::Aes128>;
 struct SpillKey([u8; 16]);
 
 impl SpillKey {
-    fn generate() -> Result<Self> {
-        use ring::rand::SecureRandom;
-        let mut key = [0; 16];
-        ring::rand::SystemRandom::new().fill(&mut key).map_err(|_| io_error("The system random source refused a spill key"))?;
-        Ok(Self(key))
-    }
-
     /// The cipher positioned at byte `offset` of the file.
     fn cipher_at(&self, offset: u64) -> std::io::Result<SpillCipher> {
         let mut cipher = SpillCipher::new_from_slices(&self.0, &[0; 16]).map_err(|_| std::io::Error::other("The spill key has the wrong length"))?;
@@ -64,7 +56,7 @@ fn keystream_exhausted() -> std::io::Error { std::io::Error::other("The spill fi
 const SEAL_CHUNK_BYTES: usize = 4 << 10;
 
 /// A spill file as its writer sees it: the bytes it writes reach the disk encrypted when the file has a key.
-struct SpillSink { file: File, cipher: Option<(SpillKey, SpillCipher)> }
+struct SpillSink { file: Box<dyn Write + Send + Sync>, cipher: Option<(SpillKey, SpillCipher)> }
 
 impl Write for SpillSink {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -82,7 +74,7 @@ impl Write for SpillSink {
 }
 
 /// A spill file as one of its readers sees it, decrypting what it reads when the file has a key.
-struct SpillSource { file: File, cipher: Option<(SpillKey, SpillCipher)> }
+struct SpillSource { file: Box<dyn rtdb_storage::spill::SpillReader>, cipher: Option<(SpillKey, SpillCipher)> }
 
 impl Read for SpillSource {
     fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
@@ -101,19 +93,20 @@ impl Seek for SpillSource {
 }
 
 /// A query's spill files, in a directory created by the first of them: most queries never spill.
-pub(crate) struct SpillRegion { directory: std::sync::OnceLock<TempDir>, limit: u64, sealing: SpillSealing, retained: AtomicU64, peak: AtomicU64 }
+pub(crate) struct SpillRegion { storage: &'static dyn SpillStorage, directory: std::sync::OnceLock<Box<dyn SpillDirectory>>, limit: u64, sealing: SpillSealing, retained: AtomicU64, peak: AtomicU64 }
 impl SpillRegion {
-    /// Spill files that hold their rows as written.
-    pub fn new(limit: u64) -> Result<Self> { Ok(Self::with_sealing(limit, SpillSealing::Plain)) }
-    /// Spill files each encrypted under a key only this region's memory holds; see [`SpillSealing::Sealed`].
-    pub fn sealed(limit: u64) -> Result<Self> { Ok(Self::with_sealing(limit, SpillSealing::Sealed)) }
-    fn with_sealing(limit: u64, sealing: SpillSealing) -> Self {
-        Self { directory: std::sync::OnceLock::new(), limit, sealing, retained: AtomicU64::new(0), peak: AtomicU64::new(0) }
+    pub fn for_storage(limit: u64, sealed: bool, storage: &'static dyn SpillStorage) -> Self {
+        let sealing = if sealed { SpillSealing::Sealed } else { SpillSealing::Plain };
+        Self { storage, directory: std::sync::OnceLock::new(), limit, sealing, retained: AtomicU64::new(0), peak: AtomicU64::new(0) }
     }
-    fn directory(&self) -> Result<&std::path::Path> {
-        if let Some(directory) = self.directory.get() { return Ok(directory.path()); }
-        let created = TempDir::new().map_err(io_error)?;
-        Ok(self.directory.get_or_init(|| created).path())
+    #[cfg(test)]
+    pub fn new(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, false, &rtdb_storage::spill::LocalSpillStorage)) }
+    #[cfg(test)]
+    pub fn sealed(limit: u64) -> Result<Self> { Ok(Self::for_storage(limit, true, &rtdb_storage::spill::LocalSpillStorage)) }
+    fn directory(&self) -> Result<&dyn SpillDirectory> {
+        if let Some(directory) = self.directory.get() { return Ok(directory.as_ref()); }
+        let created = self.storage.directory().map_err(io_error)?;
+        Ok(self.directory.get_or_init(|| created).as_ref())
     }
     pub fn retained_bytes(&self) -> u64 { self.retained.load(Ordering::Acquire) }
     pub fn peak_bytes(&self) -> u64 { self.peak.load(Ordering::Relaxed) }
@@ -124,11 +117,11 @@ impl SpillRegion {
         Ok(())
     }
     pub fn create(self: &Arc<Self>) -> Result<SpillWriter> {
-        let key = match self.sealing { SpillSealing::Plain => None, SpillSealing::Sealed => Some(SpillKey::generate()?) };
-        let (file, path) = NamedTempFile::new_in(self.directory()?).map_err(io_error)?.into_parts();
+        let key = match self.sealing { SpillSealing::Plain => None, SpillSealing::Sealed => Some(SpillKey(self.storage.key().map_err(io_error)?)) };
+        let OpenSpill { writer: file, file: handle } = self.directory()?.create().map_err(io_error)?;
         let cipher = key.map(|key| key.cipher_at(0).map(|cipher| (key, cipher))).transpose().map_err(io_error)?;
         let sink = SpillSink { file, cipher };
-        Ok(SpillWriter { file: BufWriter::with_capacity(WRITER_BUFFER_BYTES, sink), position: 0, retained: Arc::new(SpillFile { path, key, region: Arc::clone(self), bytes: AtomicU64::new(0) }) })
+        Ok(SpillWriter { file: BufWriter::with_capacity(WRITER_BUFFER_BYTES, sink), position: 0, retained: Arc::new(SpillFile { handle, key, region: Arc::clone(self), bytes: AtomicU64::new(0) }) })
     }
 }
 
@@ -138,7 +131,7 @@ fn spill_limit(message: &str) -> rtdb_types::Anomaly {
     invalid("spill-limit", message).with_kind(rtdb_types::AnomalyKind::ConfigurationLimitExceeded)
 }
 
-pub(crate) struct SpillFile { path: TempPath, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
+pub(crate) struct SpillFile { handle: Box<dyn rtdb_storage::spill::SpillFile>, key: Option<SpillKey>, region: Arc<SpillRegion>, bytes: AtomicU64 }
 impl Drop for SpillFile {
     fn drop(&mut self) { self.region.retained.fetch_sub(self.bytes.load(Ordering::Relaxed), Ordering::AcqRel); }
 }
@@ -148,7 +141,7 @@ impl SpillFile {
     }
 
     fn open_reader(self: &Arc<Self>, memory: Arc<MemoryBudget>, cancellation: [CancellationToken; 2]) -> Result<SpillReader> {
-        let file = File::open(&self.path).map_err(io_error)?;
+        let file = self.handle.open().map_err(io_error)?;
         let cipher = self.key.map(|key| key.cipher_at(0).map(|cipher| (key, cipher))).transpose().map_err(io_error)?;
         Ok(SpillReader { file: BufReader::new(SpillSource { file, cipher }), retained: Arc::clone(self), memory, cancellation })
     }
@@ -463,7 +456,7 @@ fn cancelled_spill_body_stops_before_the_next_chunk() {
 
 #[cfg(test)]
 #[test]
-fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_file() -> Result<()> {
+fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_quota() -> Result<()> {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions};
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_storage::{cache::BufferPool};
@@ -481,7 +474,6 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_file()
         writer.write_frame(b"first")?;
         writer.write_frame(&[0])?;
         let file = writer.finish()?;
-        let path = file.path.to_path_buf();
         let mut reader = file.reader(&execution)?;
         let (bytes, charge) = reader.read_frame(1)?.unwrap();
         assert_eq!(bytes.as_slice(), b"first");
@@ -494,7 +486,6 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_file()
         assert_eq!(context.spill_bytes(), 22);
 
         drop((reader, file));
-        assert!(!path.exists());
         assert_eq!(context.spill_bytes(), 0);
         drop((bytes, charge));
         assert_eq!(memory.used_bytes(), 0);
@@ -971,7 +962,8 @@ fn sealed_spill_files_hold_no_readable_rows_and_replay_from_any_offset() {
         writer.write_frame(&secret).unwrap();
         writer.write_frame(&long).unwrap();
         let file = writer.finish().unwrap();
-        let raw = std::fs::read(&*file.path).unwrap();
+        let mut raw = Vec::new();
+        file.handle.open().unwrap().read_to_end(&mut raw).unwrap();
         assert_eq!(raw.len() as u64, spill.retained_bytes(), "sealing keeps every frame's length");
         assert_eq!(raw.windows(secret.len()).any(|window| window == secret.as_slice()), readable);
         if !readable { ciphertexts.push(raw); }

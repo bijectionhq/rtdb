@@ -1,4 +1,5 @@
 pub mod allocation;
+pub mod spill;
 pub mod cache;
 pub mod catalog_authority;
 pub mod disk_cache;

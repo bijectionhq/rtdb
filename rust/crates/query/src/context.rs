@@ -596,11 +596,9 @@ impl QueryContext {
             return Err(invalid("invalid-options", "Batch rows and sort bytes must be positive"));
         }
         // Under local erasure custody no readable copy of an erased row may outlive the query, so its spill files are sealed.
-        let spill = Arc::new(if catalog.database_snapshots().any(|(_, database)| database.storage.object_store().local_erasure_custody().is_some()) {
-            SpillRegion::sealed(options.spill_limit_bytes)?
-        } else {
-            SpillRegion::new(options.spill_limit_bytes)?
-        });
+        let sealed = catalog.database_snapshots().any(|(_, database)| database.storage.object_store().local_erasure_custody().is_some());
+        let spill_storage = catalog.database(&catalog.default_database)?.storage.spill_storage();
+        let spill = Arc::new(SpillRegion::for_storage(options.spill_limit_bytes, sealed, spill_storage));
         Ok(Arc::new(Self { catalog, memory, current_time: current_time.into(), timezone: timezone.into(), options, cancellation: parent_cancellation.child_token(), owner_cancellation: owner_cancellation.child_token(), spill, tracing: QueryTracing::default(), operator_root: None, read_basis: None, snapshot_admission: None, snapshot_tokens: None, accelerators: Arc::from(Vec::new()), query_cpu: None, claim_reads: None, plaintext: None, delivery_guard: None, spatial_refinement: false, shared_plans: None, label_filter: None, cell_opener: None }))
     }
 
