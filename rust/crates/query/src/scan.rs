@@ -1008,7 +1008,17 @@ pub(crate) async fn trie_events_in(
     let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
     for page in pages.into_keys() {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
+        // Range nominations need an identity column, so read its authenticated
+        // buffers directly when the page projection can avoid whole frames.
+        let (batch, _charge) = if let Some(columns) = put_columns
+            && file.prefers_projected_ranges(page, columns)
+            && let Some(decoded) = file.project_scan_ranges(page, PageProjection::PutColumns(columns), memory).await?
+        {
+            file.storage.record_batch_requested();
+            decoded
+        } else {
+            file.decode_event_page(page, memory, projection, true).await?
+        };
         let events = EventBatch::new(batch)?;
         let iids = events.iids()?;
         for row in 0..events.len() {

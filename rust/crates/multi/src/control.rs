@@ -113,6 +113,8 @@ pub enum Request {
     SetTier { name: String, tier: Tier },
     /// O7: `name`'s readable floor and restorable range. A parked database wakes to answer.
     RestorePoints { name: String },
+    /// Read the current database bound by a name without waking it.
+    Resolve { name: String },
 }
 
 /// The answer to an admin request.
@@ -132,6 +134,8 @@ pub enum Reply {
     RestorePoints { name: String, points: RestorePoints },
     /// The name no longer binds a database.
     Gone,
+    /// The name and its database, when it has a current binding.
+    Resolved { name: String, db: Option<Db> },
 }
 
 /// The control process: routes, and acts sent to the pools' nodes.
@@ -252,6 +256,15 @@ impl ControlPlane {
                     Outcome::Gone => Ok(Reply::Gone),
                     other => Err(unexpected(&other)),
                 }
+            }
+            Request::Resolve { name } => {
+                rtdb_lineage::validate_deployment_name(&name)?;
+                let route = self.registers().route(&self.control.cell, &name).await?;
+                let db = match route {
+                    Some(route) => self.bound(&route.value.pool, &name).await?,
+                    None => None,
+                };
+                Ok(Reply::Resolved { name, db })
             }
             Request::RestorePoints { name } => {
                 let pool = self.edge.route(&name).await?;

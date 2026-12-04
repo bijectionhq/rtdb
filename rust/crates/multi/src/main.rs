@@ -37,12 +37,12 @@ Usage: rtdb-multi --build-info\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --log HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--peer-cache-port PORT] [--control ADDR] [--local]\n\
+                  [--peer-cache-port PORT] [--control ADDR] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
                   [--cache PATH] [--peer-cache-port PORT] [--local]\n\
        rtdb-multi ingress --cell CELL --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
-       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER]\n\
+       rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi admin IDENTITY --control ADDR --request JSON\n\
        rtdb-multi release IDENTITY --node ADDR --db-id UUID [--to NODE-ID]\n\
        rtdb-multi drain IDENTITY --node ADDR\n\n\
@@ -56,7 +56,7 @@ keepers' writer silence q.\n\
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (tier, window_secs), drop, fork\n\
 (tier, window_secs), restore (keep_undone), move (to_pool), declare_loss (keepers, terminated, statement, confirmed),\n\
 route, set_history_window (window_secs, at most 1 day free or 35 days standard), set_tier (tier: free or standard)\n\
-or restore_points; see `control::Request`.\n\
+resolve or restore_points; see `control::Request`.\n\
 The control process also serves the adapter's lifecycle actions for nodes, each only for its own pool: a node's\n\
 create places its database in that pool, and an operator's in --lifecycle-pool (without one, refused), at\n\
 --lifecycle-tier (free or standard, default standard).\n\
@@ -66,6 +66,8 @@ no certificate: it reads the SNI of each client's ClientHello and splices the TC
 (--node-client-port). pgwire clients use direct TLS (sslnegotiation=direct); Flight SQL clients use ALPN h2.\n\
 A node or worker with a disk cache serves it to its zone's nodes and workers on --peer-cache-port (default 3003, on\n\
 the IP of --peer or --listen; 0 picks a free port) unless the configuration sets peerCache.enabled: false.\n";
+
+const LOCAL_PROCESS_PROTOCOL: u32 = 1;
 
 const IDENTITY_FLAGS: &[&str] = &["trust", "identity-url", "certificate", "private-key"];
 
@@ -90,16 +92,30 @@ fn main() -> std::process::ExitCode {
 async fn run(arguments: Vec<String>) -> Result<()> {
     let Some(command) = arguments.first().cloned() else { return Err(usage("A command is required".into())) };
     if command == "--build-info" {
-        println!("rtdb-multi {}", env!("CARGO_PKG_VERSION"));
-        return Ok(());
+        #[derive(serde::Serialize)]
+        struct BuildInfo {
+            #[serde(flatten)]
+            provenance: rtdb_types::BuildInfo,
+            local_process_protocol: u32,
+        }
+        return print(&BuildInfo {
+            provenance: rtdb_types::compiled_build_info(),
+            local_process_protocol: LOCAL_PROCESS_PROTOCOL,
+        });
     }
     let arguments = Arguments::parse(&command, &arguments[1..])?;
+    if arguments.present("local") && matches!(command.as_str(), "node" | "control") {
+        use rtdb_server::logging::{LogConfig, LogOutput, install, process_environment};
+        install(LogConfig::from_environment(process_environment())?, LogOutput::Stderr)?;
+    }
     match command.as_str() {
         "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
         "node" => node(&arguments).await,
         "worker" => worker(&arguments).await,
         "ingress" => ingress(&arguments).await,
         "control" => {
+            let ready = local_ready_file(&arguments)?;
+            if arguments.present("local") { local_process_arguments(&arguments, "listen")?; }
             let (identity, _standing, _renewal) = identity(&arguments).await?;
             let registers = registers(arguments.required("registers")?).await?;
             let tier = match arguments.optional("lifecycle-tier") {
@@ -112,7 +128,15 @@ async fn run(arguments: Vec<String>) -> Result<()> {
                 tier,
                 ..Default::default()
             };
-            process::run_control(identity, registers, arguments.address("listen")?, lifecycle, cancel_on_signal()).await
+            let cancellation = process_cancellation(&arguments)?;
+            let listener = tokio::net::TcpListener::bind(arguments.address("listen")?).await.map_err(io)?;
+            if let Some(path) = ready {
+                publish_ready(path, &serde_json::json!({
+                    "format": LOCAL_PROCESS_PROTOCOL,
+                    "control": listener.local_addr().map_err(io)?,
+                }))?;
+            }
+            rtdb_multi::control::run_control(identity, registers, listener, lifecycle, cancellation).await
         }
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
@@ -131,7 +155,9 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
 async fn node(arguments: &Arguments) -> Result<()> {
+    let ready = local_ready_file(arguments)?;
     let configuration = configuration(arguments, "peer")?;
+    let cancellation = process_cancellation(arguments)?;
     let (identity, standing, renewal) = identity(arguments).await?;
     let registers = registers(arguments.required("registers")?).await?;
     let limits = LogLimits {
@@ -172,6 +198,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         },
         park_after: match arguments.optional("park-after") {
             Some(_) => Some(Duration::from_secs(arguments.required_number("park-after")?)).filter(|after| !after.is_zero()),
+            None if arguments.present("local") => None,
             None => defaults.park_after,
         },
         member_ttl: seconds(arguments, "member-ttl", defaults.member_ttl)?,
@@ -187,6 +214,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let peer = arguments.address("peer")?;
     let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_multi::ingress::NODE_CLIENT_PORT)?);
+    let local_registers = ready.map(|_| registers.clone());
     let running = process::start_node(NodeSettings {
         identity, registers, logs, standing, configuration,
         allocation_limit_bytes, memory,
@@ -197,11 +225,53 @@ async fn node(arguments: &Arguments) -> Result<()> {
         local_compaction: !arguments.present("no-local-compaction"),
         agent,
     }).await?;
+    if let (Some(path), Some(registers)) = (ready, local_registers) {
+        let ready = publish_local_node(path, &running, &registers, &cancellation).await;
+        if let Err(error) = ready {
+            let _ = running.kill().await;
+            return Err(error);
+        }
+    }
     let exit = running.exit();
     tokio::select! {
-        _ = shutdown_signal() => running.shutdown().await,
+        _ = cancellation.cancelled() => running.shutdown().await,
         _ = exit.cancelled() => running.kill().await,
     }
+}
+
+async fn publish_local_node(
+    path: &Path,
+    running: &process::RunningNode,
+    registers: &rtdb_directory::Registers,
+    cancellation: &CancellationToken,
+) -> Result<()> {
+    let node = rtdb_directory::NodeId::new(running.agent.node_id());
+    let peer = running.peer_address.to_string();
+    let joined = async {
+        loop {
+            let member = registers.member_by_node(running.agent.pool(), &node).await?;
+            if member.is_some_and(|(_, record)| record.addr == peer && !record.draining) {
+                return Ok::<(), Anomaly>(());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let stopped = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/local-membership",
+        "The local node did not publish its current peer address");
+    let exit = running.exit();
+    tokio::select! {
+        joined = tokio::time::timeout(Duration::from_secs(30), joined) =>
+            joined.map_err(|_| stopped())??,
+        _ = cancellation.cancelled() => return Err(stopped()),
+        _ = exit.cancelled() => return Err(stopped()),
+    }
+    publish_ready(path, &serde_json::json!({
+            "format": LOCAL_PROCESS_PROTOCOL,
+            "peer": running.peer_address,
+            "pgwire": running.client_address,
+            "flight": running.server.addresses().flight_sql,
+            "node": running.agent.node_id(),
+    }))
 }
 
 async fn worker(arguments: &Arguments) -> Result<()> {
@@ -412,6 +482,49 @@ fn local_process_arguments(arguments: &Arguments, bind_flag: &str) -> Result<()>
     Ok(())
 }
 
+fn local_ready_file(arguments: &Arguments) -> Result<Option<&Path>> {
+    if (arguments.present("ready-file") || arguments.present("parent-stdin")) && !arguments.present("local") {
+        return Err(usage("--ready-file and --parent-stdin require --local".into()));
+    }
+    if arguments.optional("parent-stdin").is_some() {
+        return Err(usage("--parent-stdin takes no value".into()));
+    }
+    if !arguments.present("ready-file") { return Ok(None); }
+    let ready = Path::new(arguments.required("ready-file")?);
+    if !ready.is_absolute() {
+        return Err(usage("--ready-file requires an absolute path".into()));
+    }
+    Ok(Some(ready))
+}
+
+/// The CLI supplies a private session directory and accepts the receipt only
+/// after it can decode the complete JSON object.
+fn publish_ready(path: &Path, ready: &serde_json::Value) -> Result<()> {
+    use std::io::Write;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(path).map_err(io)?;
+    serde_json::to_writer(&file, ready).map_err(|error| io(std::io::Error::other(error)))?;
+    (&file).write_all(b"\n").map_err(io)
+}
+
+fn process_cancellation(arguments: &Arguments) -> Result<CancellationToken> {
+    let stop = cancel_on_signal();
+    if arguments.present("parent-stdin") {
+        let parent = stop.clone();
+        std::thread::Builder::new().name("rtdb-parent-stdin".into()).spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            parent.cancel();
+        }).map_err(io)?;
+    }
+    Ok(stop)
+}
+
 fn seconds(arguments: &Arguments, name: &str, default: Duration) -> Result<Duration> {
     Ok(arguments.optional(name).map(|_| arguments.required_number(name).map(Duration::from_secs)).transpose()?.unwrap_or(default))
 }
@@ -449,14 +562,14 @@ impl Arguments {
                 "log", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
-                "tls-certificate", "tls-private-key", "client-port", "control", "local",
+                "tls-certificate", "tls-private-key", "client-port", "control", "local", "ready-file", "parent-stdin",
             ],
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port", "local"],
             "ingress" => &[
                 "cell", "registers", "listen", "flight-listen", "node-client-port", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",
             ],
-            "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier"],
+            "control" => &["registers", "listen", "lifecycle-pool", "lifecycle-tier", "local", "ready-file", "parent-stdin"],
             "admin" => &["control", "request"],
             "release" => &["node", "db-id", "to"],
             "drain" => &["node"],

@@ -63,6 +63,7 @@ pub struct RunningNode {
     pub server: ServerHandle,
     pub agent: Arc<Agent>,
     pub peer_address: SocketAddr,
+    pub client_address: SocketAddr,
     cancellation: CancellationToken,
     tasks: JoinSet<Result<()>>,
 }
@@ -110,6 +111,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     let peer = TcpListener::bind(settings.peer).await.map_err(io)?;
     let client = TcpListener::bind(settings.client).await.map_err(io)?;
     let peer_address = peer.local_addr().map_err(io)?;
+    let client_address = client.local_addr().map_err(io)?;
     let addr = advertised(peer_address, settings.advertise_host.as_deref())?;
     let cancellation = CancellationToken::new();
     let mut tasks = JoinSet::new();
@@ -137,7 +139,7 @@ pub async fn start_node(mut settings: NodeSettings) -> Result<RunningNode> {
     tasks.spawn(crate::front::serve(client, front, cancellation.clone()));
     let handler = Arc::new(NodeHandler { agent: Arc::clone(&agent), registers: settings.registers });
     tasks.spawn(crate::peer::serve(peer, settings.identity, handler, cancellation.clone()));
-    Ok(RunningNode { server, agent, peer_address, cancellation, tasks })
+    Ok(RunningNode { server, agent, peer_address, client_address, cancellation, tasks })
 }
 
 impl RunningNode {
@@ -187,15 +189,6 @@ pub async fn run_ingress(settings: IngressSettings, cancellation: CancellationTo
         if let Ok(Err(error)) = result { failure.get_or_insert(error); }
     }
     failure.map_or(Ok(()), Err)
-}
-
-/// Runs the control process until cancelled (`control::run_control`).
-pub async fn run_control(
-    identity: NodeIdentity, registers: rtdb_directory::Registers, listen: SocketAddr, lifecycle: crate::lifecycle_api::LifecycleOptions,
-    cancellation: CancellationToken,
-) -> Result<()> {
-    let listener = TcpListener::bind(listen).await.map_err(io)?;
-    crate::control::run_control(identity, registers, listener, lifecycle, cancellation).await
 }
 
 pub fn advertised(bound: SocketAddr, host: Option<&str>) -> Result<String> {
