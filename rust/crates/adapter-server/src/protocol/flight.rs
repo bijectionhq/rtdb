@@ -50,6 +50,7 @@ pub enum Verb {
     Heads,
     PoolWatch,
     ServingScope,
+    ConfirmScopes,
     Create,
     Drop,
     Fork,
@@ -89,6 +90,7 @@ impl Verb {
             b"rtdb.adapter.v1.heads" => Some(Self::Heads),
             b"rtdb.adapter.v1.pool_watch" => Some(Self::PoolWatch),
             b"rtdb.adapter.v1.serving_scope" => Some(Self::ServingScope),
+            b"rtdb.adapter.v1.confirm_scopes" => Some(Self::ConfirmScopes),
             b"rtdb.adapter.v1.create" => Some(Self::Create),
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
@@ -467,12 +469,13 @@ pub fn heads_exchange(
     requests: impl Stream<Item = Result<FlightData, Status>> + Send + 'static,
 ) -> Result<BoxStream<'static, Result<FlightData, Status>>, Status> {
     let verb = Verb::from_frame(&first)?;
-    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::ServingScope) {
+    if !matches!(verb, Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes) {
         return Err(Status::unimplemented("expected an adapter directory read"));
     }
     Ok(unary_frames(requests, move |frame, options| async move {
         match verb {
             Verb::ServingScope => serving_scope(&backend, frame, &options).await,
+            Verb::ConfirmScopes => confirm_scopes(&backend, frame, &options).await,
             Verb::PoolWatch => pool_watch(&backend, frame, &options).await,
             _ => heads(&backend, frame, &options).await,
         }
@@ -500,7 +503,7 @@ pub fn exchange(
         verb if verb.is_lifecycle() => Err(Status::unimplemented(
             "adapter lifecycle commands are served by the control plane",
         )),
-        Verb::Heads | Verb::PoolWatch | Verb::ServingScope => Err(Status::unimplemented(
+        Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes => Err(Status::unimplemented(
             "adapter directory reads are served without a database route",
         )),
         verb => Ok(unary_frames(requests, move |frame, options| async move {
@@ -587,7 +590,7 @@ fn submit_frames(
                     | Reason::NotWriter(_)
                     | Reason::Redirect(_)), ..
             }));
-            yield encode_frame(proto::SubmitReply { outcome: Some(outcome) }, Rows::empty(), &options)?;
+            yield encode_frame(proto::SubmitReply { database_id: database, outcome: Some(outcome) }, Rows::empty(), &options)?;
             if end_session {
                 break;
             }
@@ -653,7 +656,10 @@ where
         let require_cut_evidence = seal_kind.is_some();
         let require_row_origins = request.require_row_origins;
         let preparation_estimate = request.preparation_estimate;
-        let encode = |outcome, rows| encode_frame(proto::ReadReply { outcome: Some(outcome) }, rows, options);
+        let database_id = expected_database.clone().unwrap_or_else(|| bound.to_wire());
+        let encode = |outcome, rows| encode_frame(proto::ReadReply {
+            database_id: database_id.clone(), outcome: Some(outcome),
+        }, rows, options);
         let admitted = match expected_database.as_deref() {
             Some(database) => bound.admit(database),
             None => Ok(()),
@@ -728,7 +734,7 @@ async fn unary(
         Verb::Handoff => handoff(bound, backend, frame, options).await,
         Verb::Erase => erase(bound, backend, frame, options).await,
         Verb::Read | Verb::Submit => unreachable!("read and submit have streamed replies"),
-        Verb::Heads | Verb::PoolWatch | Verb::ServingScope => unreachable!("directory reads are served by heads_exchange"),
+        Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes => unreachable!("directory reads are served by heads_exchange"),
         Verb::Create | Verb::Drop | Verb::Fork | Verb::Attach | Verb::Restore | Verb::SealTerminal | Verb::BindSource | Verb::UnbindSource
         | Verb::Suspend | Verb::ReadSuspension | Verb::Resume => {
             unreachable!("lifecycle commands are served by lifecycle_exchange")
@@ -784,6 +790,7 @@ async fn changes(
     };
     encode_frame(
         proto::ChangesReply {
+            database_id: request.database_id,
             outcome: Some(outcome),
         },
         rows,
@@ -800,6 +807,7 @@ async fn handoff(
     use proto::handoff_reply::Outcome;
     let request: proto::HandoffRequest = decode_control(frame)?;
     validate::handoff(&request)?;
+    let database_id = request.database_id.clone();
     let predecessor = request.from_epoch;
     let handed_off = match bound.admit(&request.database_id) {
         Ok(()) => backend.handoff(request).await,
@@ -821,6 +829,7 @@ async fn handoff(
     };
     encode_frame(
         proto::HandoffReply {
+            database_id,
             outcome: Some(outcome),
         },
         Rows::empty(),
@@ -836,6 +845,7 @@ async fn hold(
 ) -> Result<FlightData, Status> {
     use proto::hold_reply::Outcome;
     let request = decode_control::<proto::HoldRequest>(frame)?;
+    let database_id = request.database_id.clone();
     let admitted = match request.until_micros {
         None => Err(proto::refusal::Reason::OutOfWindow(
             proto::refusal::OutOfWindow {
@@ -865,6 +875,7 @@ async fn hold(
     };
     encode_frame(
         proto::HoldReply {
+            database_id,
             outcome: Some(outcome),
         },
         Rows::empty(),
@@ -881,6 +892,7 @@ async fn erase(
     use proto::erase_reply::Outcome;
     let request: proto::EraseRequest = decode_control(frame)?;
     validate::erase(&request)?;
+    let database_id = request.database_id.clone();
     let admitted = validate::erase_predicate(&request).and_then(|()| bound.admit(&request.database_id));
     let outcome = match admitted {
         Ok(()) => match backend.erase(request).await {
@@ -894,6 +906,7 @@ async fn erase(
     };
     encode_frame(
         proto::EraseReply {
+            database_id,
             outcome: Some(outcome),
         },
         Rows::empty(),
@@ -933,6 +946,7 @@ async fn serving_scope(
     use proto::serving_scope_reply::Outcome;
     let request: proto::ServingScopeRequest = decode_control(frame)?;
     validate::serving_scope_request(&request)?;
+    let database_id = request.database_id.clone();
     let outcome = match backend.serving_scope(request.database_id.clone()).await {
         Ok(scope) => {
             validate::serving_scope_reply(Some(&scope), &request.database_id)?;
@@ -940,7 +954,37 @@ async fn serving_scope(
         }
         Err(reason) => Outcome::Refusal(refusal(reason)),
     };
-    encode_frame(proto::ServingScopeReply { outcome: Some(outcome) }, Rows::empty(), options)
+    encode_frame(proto::ServingScopeReply { database_id, outcome: Some(outcome) }, Rows::empty(), options)
+}
+
+async fn confirm_scopes(
+    backend: &impl HeadsBackend, frame: FlightData, options: &IpcWriteOptions,
+) -> Result<FlightData, Status> {
+    use proto::serving_scope_reply::Outcome;
+
+    let request: proto::ConfirmScopesRequest = decode_control(frame)?;
+    if !(1..=1024).contains(&request.database_ids.len())
+        || request.database_ids.iter().any(|id| id.len() != 16)
+        || request.database_ids.iter().collect::<std::collections::HashSet<_>>().len() != request.database_ids.len()
+    {
+        return Err(Status::invalid_argument("Confirm scopes requires 1 to 1024 distinct database ids"));
+    }
+    let scopes = futures::stream::iter(request.database_ids)
+        .map(|database_id| async move {
+            let outcome = match backend.serving_scope(database_id.clone()).await {
+                Ok(scope) => {
+                    validate::serving_scope_reply(Some(&scope), &database_id)?;
+                    Outcome::Scope(scope)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            Ok(proto::ServingScopeReply { database_id, outcome: Some(outcome) })
+        })
+        .buffered(32)
+        .collect::<Vec<Result<_, Status>>>()
+        .await
+        .into_iter().collect::<Result<_, _>>()?;
+    encode_frame(proto::ConfirmScopesReply { scopes }, Rows::empty(), options)
 }
 
 async fn pool_watch(
@@ -982,6 +1026,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::CreateReply {
+                    database_id: ids.0,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1004,6 +1049,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::DropReply {
+                    database_id: database,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1024,6 +1070,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::ForkReply {
+                    database_id: child,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1045,7 +1092,7 @@ async fn lifecycle(
                 }
                 Err(reason) => Outcome::Refusal(refusal(reason)),
             };
-            encode_frame(proto::AttachReply { outcome: Some(outcome) }, Rows::empty(), options)
+            encode_frame(proto::AttachReply { database_id: child, outcome: Some(outcome) }, Rows::empty(), options)
         }
         Verb::Restore => {
             use proto::restore_reply::Outcome;
@@ -1063,6 +1110,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::RestoreReply {
+                    database_id: scope.database_id,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1083,6 +1131,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::SealTerminalReply {
+                    database_id: asked.database_id,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1105,6 +1154,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::BindSourceReply {
+                    database_id: database,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1127,6 +1177,7 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::UnbindSourceReply {
+                    database_id: database,
                     outcome: Some(outcome),
                 },
                 Rows::empty(),
@@ -1138,6 +1189,7 @@ async fn lifecycle(
             let request: proto::SuspendRequest = decode_control(frame)?;
             validate::suspend(&request)?;
             let asked = request.clone();
+            let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
             let result = match backend.suspend(request).await {
                 Ok(receipt) => {
                     validate::suspension_receipt(&receipt, asked.scope.as_ref(), Some(asked.retry_key.as_ref()))?;
@@ -1145,13 +1197,14 @@ async fn lifecycle(
                 }
                 Err(reason) => Answer::Refusal(refusal(reason)),
             };
-            encode_frame(proto::SuspendReply { result: Some(result) }, Rows::empty(), options)
+            encode_frame(proto::SuspendReply { database_id, result: Some(result) }, Rows::empty(), options)
         }
         Verb::ReadSuspension => {
             use proto::read_suspension_reply::State;
             let request: proto::ReadSuspensionRequest = decode_control(frame)?;
             validate::read_suspension(&request)?;
             let scope = request.scope.clone();
+            let database_id = scope.as_ref().expect("validated scope").database_id.clone();
             let state = match backend.read_suspension(request).await {
                 Ok(SuspensionRead::Suspended(receipt)) => {
                     validate::suspension_receipt(&receipt, scope.as_ref(), None)?;
@@ -1163,13 +1216,14 @@ async fn lifecycle(
                 }
                 Err(reason) => State::Refusal(refusal(reason)),
             };
-            encode_frame(proto::ReadSuspensionReply { state: Some(state) }, Rows::empty(), options)
+            encode_frame(proto::ReadSuspensionReply { database_id, state: Some(state) }, Rows::empty(), options)
         }
         Verb::Resume => {
             use proto::resume_reply::Result as Answer;
             let request: proto::ResumeRequest = decode_control(frame)?;
             validate::resume(&request)?;
             let asked = request.clone();
+            let database_id = asked.scope.as_ref().expect("validated scope").database_id.clone();
             let result = match backend.resume(request).await {
                 Ok(receipt) => {
                     validate::resumption_receipt(&receipt, &asked)?;
@@ -1177,7 +1231,7 @@ async fn lifecycle(
                 }
                 Err(reason) => Answer::Refusal(refusal(reason)),
             };
-            encode_frame(proto::ResumeReply { result: Some(result) }, Rows::empty(), options)
+            encode_frame(proto::ResumeReply { database_id, result: Some(result) }, Rows::empty(), options)
         }
         _ => unreachable!("lifecycle_exchange admits only lifecycle commands"),
     }
@@ -1265,9 +1319,9 @@ fn decode_control<M: Message + Default>(frame: FlightData) -> Result<M, Status> 
     Ok(control)
 }
 
-pub(crate) fn read_refusal_frame(reason: proto::refusal::Reason) -> Result<FlightData, Status> {
+pub(crate) fn read_refusal_frame(database: DatabaseId, reason: proto::refusal::Reason) -> Result<FlightData, Status> {
     let outcome = proto::read_reply::Outcome::Refusal(refusal(reason));
-    encode_frame(proto::ReadReply { outcome: Some(outcome) }, Rows::empty(), &IpcWriteOptions::default())
+    encode_frame(proto::ReadReply { database_id: database.to_wire(), outcome: Some(outcome) }, Rows::empty(), &IpcWriteOptions::default())
 }
 
 fn encode_frame(

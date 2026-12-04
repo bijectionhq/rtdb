@@ -274,6 +274,7 @@ async fn adapter_read_egress_keeps_the_view_after_the_terminal_reply() {
 struct OrderedSubmit {
     bindings: AtomicUsize,
     submissions: Mutex<Vec<i64>>,
+    seal_kinds: Mutex<Vec<proto::SealKind>>,
 }
 
 #[async_trait::async_trait]
@@ -300,6 +301,7 @@ impl AdapterSubmitRoute<Database> for OrderedSubmit {
         assert_eq!(writer.epoch, Epoch(9));
         let time = request.requested_micros.unwrap();
         self.submissions.lock().unwrap().push(time);
+        self.seal_kinds.lock().unwrap().push(request.seal_evidence());
         Ok(SubmitResult::Validated(proto::Validated {
             cut: Some(proto::Cut {
                 database_id: writer.database.to_wire(),
@@ -450,6 +452,7 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
         async move {
             let reply: Vec<_> = client.do_exchange(request).await.unwrap().into_inner().try_collect().await.unwrap();
             let reply = proto::ReadReply::decode(reply[1].app_metadata.clone()).unwrap();
+            assert_eq!(reply.database_id.as_ref(), &[id; 16]);
             let Some(proto::read_reply::Outcome::Refusal(refused)) = reply.outcome else { panic!("expected local read") };
             let Some(proto::refusal::Reason::LogRegressed(regressed)) = refused.reason else { panic!("expected local cut") };
             assert_eq!(regressed.head.unwrap().database_id.as_ref(), &[id; 16]);
@@ -457,12 +460,15 @@ async fn pool_exchanges_route_many_databases_locally_and_relay_the_write() {
     });
     futures::future::join_all(reads).await;
     let write = request("tenant", adapter_request("rtdb.adapter.v1.submit", [proto::SubmitRequest {
-        database_id: TENANT.to_wire(), retry_key: Bytes::from(vec![9; 16]), requested_micros: Some(51), ..Default::default()
+        database_id: TENANT.to_wire(), retry_key: Bytes::from(vec![9; 16]), requested_micros: Some(51),
+        seal_evidence: proto::SealKind::Exact as i32, ..Default::default()
     }]));
     let reply: Vec<_> = client.do_exchange(write).await.unwrap().into_inner().try_collect().await.unwrap();
     let reply = proto::SubmitReply::decode(reply[1].app_metadata.clone()).unwrap();
     assert!(matches!(reply.outcome, Some(proto::submit_reply::Outcome::Validated(_))));
+    assert_eq!(reply.database_id, TENANT.to_wire());
     assert_eq!(*submit.submissions.lock().unwrap(), [51]);
+    assert_eq!(*submit.seal_kinds.lock().unwrap(), [proto::SealKind::Exact]);
     assert_eq!(receiver.server.status().sessions, 0);
     drop(client);
     receiver.stop().await;

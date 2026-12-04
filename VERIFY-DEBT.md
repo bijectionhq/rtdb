@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(cell): pass admitted database reads to the query engine` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-query --test scan a_statement_reads_the_partitions_its_residency_makes_resident_for_its_scanned_tables`, `cargo test --locked -p rtdb-session --lib capture` and `cargo check --locked -p rtdb-flight-sql -p rtdb-ffi -p rtdb-e2e --all-features --tests`.
+- `feat(adapter): identify replies and confirm scopes in batches` (pool-ingress): built: no. Run `cargo test --locked -p rtdb-adapter-server --lib confirm_scopes` and `cargo test --locked -p rtdb-flight-sql --test flight pool_exchanges`.
 
 - `refactor(resolve): own queued SQL submission plans` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-resolve --lib prepared_patch_binds_current_options_and_coalesced_positional_types` and `cargo test --locked -p rtdb-session --lib statement`.
 

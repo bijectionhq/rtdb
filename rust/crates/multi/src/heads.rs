@@ -166,7 +166,12 @@ impl HeadsBackend for BoundHeads {
     }
 
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
-        let (db, pool) = self.heads.resolve(&self.principal, &database_id, None).await.map_err(|error| refusal(&error))??;
+        let grant = self.principal.workload_grant();
+        let name = grant.map(|grant| grant.database());
+        let (db, pool) = self.heads.resolve(&self.principal, &database_id, name).await.map_err(|error| refusal(&error))??;
+        if grant.is_some_and(|grant| !grant.admits_scope_confirmation(&database_id, pool.as_str())) {
+            return Err(Reason::Unauthorized(Empty {}));
+        }
         let log = self.heads.logs.of(&pool).map_err(|error| refusal(&error))?.database(db.0);
         let (head, epoch) = match log.head_with_epoch().await {
             Ok(head) => head,

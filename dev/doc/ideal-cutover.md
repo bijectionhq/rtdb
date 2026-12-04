@@ -206,3 +206,15 @@ The writer accumulates frame digests during append and recovery.
 The submit receipt's folded position identifies its original seal in the keeper's log or the pack, with no separate receipt object or receipt sweep.
 The existing root registry publishes the fold's history floor for watch admission and collection.
 Collection removes each pack once its end passes below the floor and removes every pack on disposal.
+
+
+## Pool adapter ingress
+
+A pool hostname is `<pool>.<cell domain>`.
+Each client process uses one multiplexed HTTP/2 connection to a pool and supplies credentials, database name, database id and the applicable writer epoch with each exchange.
+The edge reads the ClientHello to pick a pool and splices the original TLS stream to a member.
+That member verifies the client's certificate thumbprint against its version 8 grant and serves reads from a local cell handle.
+It relays writer exchanges over authenticated peer transport, preserving both the original certificate binding and the request's seal-evidence selection.
+The writer holds the database only while a writer exchange is in flight.
+A database reply carries the requested database id even when it reports a refusal.
+Scope confirmation can resolve up to 1024 database ids from their durable heads without waking them.

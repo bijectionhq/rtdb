@@ -121,8 +121,8 @@
         "rust/crates/adapter-server/src/adapter.rs"
       ],
       "require": {
-        "Directory reads go directly to their evidence route": "if\\s+matches!\\(verb,\\s*Some\\(Verb::Heads\\s*\\|\\s*Verb::PoolWatch\\s*\\|\\s*Verb::ServingScope\\)\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*writer_epoch,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
-        "reads check the writer scope before delivery": "reading\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+read\\s*=\\s*match\\s+route\\.read\\(&reading,\\s*request\\)\\.await[\\s\\S]*?if\\s+delivery\\.is_some\\(\\)\\s*&&\\s*let\\s+Err\\(reason\\)\\s*=\\s*admitted\\.bound_scope\\(\\)\\.await\\s*\\{\\s*yield\\s+retain_frame\\(read_refusal_frame\\(reason\\)\\?[\\s\\S]*?return;[\\s\\S]*?yield\\s+retain_frame\\(first,",
+        "Directory reads go directly to their evidence route": "if\\s+matches!\\(verb,\\s*Some\\(Verb::Heads\\s*\\|\\s*Verb::PoolWatch\\s*\\|\\s*Verb::ServingScope\\s*\\|\\s*Verb::ConfirmScopes\\)\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*writer_epoch,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
+        "reads check the writer scope before delivery": "reading\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+read\\s*=\\s*match\\s+route\\.read\\(&reading,\\s*request\\)\\.await[\\s\\S]*?if\\s+delivery\\.is_some\\(\\)\\s*&&\\s*let\\s+Err\\(reason\\)\\s*=\\s*admitted\\.bound_scope\\(\\)\\.await\\s*\\{\\s*yield\\s+retain_frame\\(read_refusal_frame\\(bound,\\s*reason\\)\\?[\\s\\S]*?return;[\\s\\S]*?yield\\s+retain_frame\\(first,",
         "changes check the writer scope before polling": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*let\\s+page\\s*=\\s*self\\.route\\.changes\\(&self\\.call,\\s*request,\\s*wait\\)\\.await;\\s*self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s*page",
         "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase\\(\\&self\\.call,\\s+request\\)\\.await"
       }

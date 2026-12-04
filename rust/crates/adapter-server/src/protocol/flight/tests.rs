@@ -1994,6 +1994,26 @@ async fn a_serving_scope_exchange_names_its_own_database() {
 }
 
 #[tokio::test]
+async fn confirm_scopes_answers_each_database_in_order_and_bounds_the_batch() {
+    let ids = (0u128..1024).map(|id| Bytes::copy_from_slice(&id.to_be_bytes())).collect::<Vec<_>>();
+    let exchange = |database_ids| heads_exchange(
+        ParkedHeads, schema("rtdb.adapter.v1.confirm_scopes"),
+        stream::iter([frame(proto::ConfirmScopesRequest { database_ids }, Rows::empty())]),
+    ).unwrap();
+    let mut replies = exchange(ids.clone());
+    check_schema(&replies.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::ConfirmScopesReply = decode_control(replies.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.scopes.into_iter().map(|scope| scope.database_id).collect::<Vec<_>>(), ids);
+    assert!(replies.next().await.is_none());
+
+    let mut oversized = ids.clone();
+    oversized.push(Bytes::copy_from_slice(&1024u128.to_be_bytes()));
+    let mut replies = exchange(oversized);
+    check_schema(&replies.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(replies.next().await.unwrap().unwrap_err().code(), tonic::Code::InvalidArgument);
+}
+
+#[tokio::test]
 async fn a_heads_exchange_needs_no_database_route() {
     use proto::heads_reply::Outcome;
 

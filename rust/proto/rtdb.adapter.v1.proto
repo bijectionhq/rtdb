@@ -3,7 +3,8 @@ syntax = "proto3";
 package rtdb.adapter.v1;
 
 // Flight DoExchange commands are the UTF-8 bytes "rtdb.adapter.v1." followed
-// by submit, read, changes, hold, handoff, erase, heads, create, drop, fork,
+// by submit, read, changes, hold, handoff, erase, heads, serving_scope,
+// confirm_scopes, pool_watch, create, drop, fork, attach,
 // restore, seal_terminal, bind_source, unbind_source, suspend,
 // read_suspension or resume. The first request FlightData is
 // the IPC schema and carries the command descriptor. The response starts
@@ -13,17 +14,23 @@ package rtdb.adapter.v1;
 // for zero rows. Its app_metadata encodes the request or reply message for
 // the command. Row indices are zero-based in the accompanying batch. Null
 // values and null counters denote missing data; empty Binary is a value.
-// The authenticated Flight route selects the database and principal.
-// Every request naming a database carries its 16-byte database id explicitly;
-// the route's name or SNI never stands in for it. A request built for one
-// database that reaches a name now bound to another is refused Gone, with the
-// rescope naming the database the name binds now.
+// A client process multiplexes its adapter requests over one HTTP/2
+// connection per pool. The first SNI label names the pool. The edge splices
+// the TLS stream to a pool node, which presents the pool certificate.
+// Each request authenticates separately. Database exchanges carry the
+// current name in x-xtdb-database and the 16-byte database id in the body.
+// Each reply to a database exchange echoes the request's database id.
+// A request reaching a rebound name is refused Gone, with its rescope.
 //
 // Managed Read, Changes and Submit require a version 8 workload serving
 // grant and exactly one decimal x-rtdb-writer-epoch header. Read and Changes
 // require the read operation, and Submit requires the submit operation.
 // Every request, including a retry, must match the grant's pool, database id
 // and writer epoch. Other calls bound to a ScopeRef carry the same header.
+// Version 8 cnf.x5t#S256 names the DER client TLS leaf certificate by its
+// unpadded base64url SHA-256 digest. The certificate must match on every call.
+// The receiving node serves reads locally and relays writer exchanges to
+// the database's writer, preserving the requested seal evidence.
 // The named epoch must match the current writer epoch, including when a read
 // serves a retained cut, a range batch, a changes page or a head confirmation.
 // A retired epoch is refused Gone. Any other mismatch is refused WriterEpochStale.
@@ -304,6 +311,7 @@ message Validated {
 }
 
 message SubmitReply {
+  bytes database_id = 100;
   oneof outcome {
     Applied applied = 1;
     Validated validated = 2;
@@ -442,6 +450,7 @@ message ReadPage {
 }
 
 message ReadReply {
+  bytes database_id = 100;
   oneof outcome {
     ReadPage page = 1;
     Refusal refusal = 2;
@@ -513,6 +522,7 @@ message ChangePage {
 }
 
 message ChangesReply {
+  bytes database_id = 100;
   oneof outcome {
     ChangePage page = 1;
     Refusal refusal = 2;
@@ -557,6 +567,7 @@ message HoldRequest {
 }
 
 message HoldReply {
+  bytes database_id = 100;
   oneof outcome {
     Cut recorded = 1;
     Refusal refusal = 2;
@@ -577,6 +588,7 @@ message Handoff {
 }
 
 message HandoffReply {
+  bytes database_id = 100;
   oneof outcome {
     Handoff handed_off = 1;
     Refusal refusal = 2;
@@ -693,6 +705,7 @@ message EraseRecorded {
 }
 
 message EraseReply {
+  bytes database_id = 100;
   oneof outcome {
     EraseRecorded recorded = 1;
     Refusal refusal = 2;
@@ -900,6 +913,7 @@ message Created {
 }
 
 message CreateReply {
+  bytes database_id = 100;
   oneof outcome {
     Created created = 1;
     Refusal refusal = 2;
@@ -935,6 +949,7 @@ message Dropped {
 }
 
 message DropReply {
+  bytes database_id = 100;
   oneof outcome {
     Dropped dropped = 1;
     Refusal refusal = 2;
@@ -983,6 +998,7 @@ message Forked {
 }
 
 message ForkReply {
+  bytes database_id = 100;
   oneof outcome {
     Forked forked = 1;
     Refusal refusal = 2;
@@ -999,6 +1015,7 @@ message AttachRequest {
 }
 
 message AttachReply {
+  bytes database_id = 100;
   oneof outcome {
     Created attached = 1;
     Refusal refusal = 2;
@@ -1057,6 +1074,7 @@ message RestoreCutEvidence {
 }
 
 message RestoreReply {
+  bytes database_id = 100;
   oneof outcome {
     RestoreDone restored = 1;
     Refusal refusal = 2;
@@ -1143,6 +1161,7 @@ message FenceBacked {
 }
 
 message SealTerminalReply {
+  bytes database_id = 100;
   oneof outcome {
     TerminalSealed sealed = 1;
     Refusal refusal = 2;
@@ -1170,6 +1189,7 @@ message SourceBound {
 }
 
 message BindSourceReply {
+  bytes database_id = 100;
   oneof outcome {
     SourceBound bound = 1;
     Refusal refusal = 2;
@@ -1190,6 +1210,7 @@ message SourceUnbound {
 }
 
 message UnbindSourceReply {
+  bytes database_id = 100;
   oneof outcome {
     SourceUnbound unbound = 1;
     Refusal refusal = 2;
@@ -1219,10 +1240,21 @@ message ServingScopeRequest {
 }
 
 message ServingScopeReply {
+  bytes database_id = 100;
   oneof outcome {
     ServingScope scope = 1;
     Refusal refusal = 2;
   }
+}
+
+// Confirm up to 1024 distinct serving scopes without opening any database.
+message ConfirmScopesRequest {
+  repeated bytes database_ids = 1;
+}
+
+// One result, with its database_id, per input id in input order.
+message ConfirmScopesReply {
+  repeated ServingScopeReply scopes = 1;
 }
 
 // rtdb.adapter.v1.suspend. Parks the database and records, before it
@@ -1261,6 +1293,7 @@ message SuspensionReceipt {
 }
 
 message SuspendReply {
+  bytes database_id = 100;
   oneof result {
     SuspensionReceipt suspended = 1;
     Refusal refusal = 2;
@@ -1276,6 +1309,7 @@ message ReadSuspensionRequest {
 }
 
 message ReadSuspensionReply {
+  bytes database_id = 100;
   oneof state {
     ServingScope running = 1;
     SuspensionReceipt suspended = 2;
@@ -1311,6 +1345,7 @@ message ResumptionReceipt {
 }
 
 message ResumeReply {
+  bytes database_id = 100;
   oneof result {
     ResumptionReceipt resumed = 1;
     Refusal refusal = 2;

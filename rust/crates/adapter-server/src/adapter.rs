@@ -953,13 +953,14 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                     &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
                 ).await.map_err(|error| call.error(status(error)))?)
             }
+            Some(Verb::ConfirmScopes) if principal.workload_grant().is_some_and(VerifiedWorkloadGrant::is_serving_grant) => None,
             _ if scoped => return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
             _ => None,
         };
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
-        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::ServingScope)) {
+        if matches!(verb, Some(Verb::Heads | Verb::PoolWatch | Verb::ServingScope | Verb::ConfirmScopes)) {
             return self.adapter_heads_exchange(call, writer_epoch, first, requests).await;
         }
         let route = match verb {
@@ -1128,7 +1129,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
         let stream: Output<FlightData> = Box::pin(async_stream::try_stream! {
             yield retain_frame(schema, call.memory(), 1)?;
             if delivery.is_some() && let Err(reason) = admitted.bound_scope().await {
-                yield retain_frame(read_refusal_frame(reason)?, call.memory(), 1)?;
+                yield retain_frame(read_refusal_frame(bound, reason)?, call.memory(), 1)?;
                 return;
             }
             if delivery.is_some() || admitted.writer_epoch.is_none() {
@@ -1142,7 +1143,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
                 let view = delivery.as_ref().ok_or_else(|| Status::internal("Adapter read continued after a refusal"))?;
                 let grant = read_grant(call.as_ref(), view.as_ref()).await;
                 if let Err(reason) = admitted.bound_scope().await {
-                    yield retain_frame(read_refusal_frame(reason)?, call.memory(), 1)?;
+                    yield retain_frame(read_refusal_frame(bound, reason)?, call.memory(), 1)?;
                     return;
                 }
                 database.check(call.as_ref())?;
@@ -1473,7 +1474,7 @@ mod tests {
         let error = Anomaly::new(rtdb_types::AnomalyCategory::NotFound, rtdb_types::CUT_UNSEALABLE, "Unwritten cut")
             .with_context("position", cut.position.into());
         let wire_reason = |reason| {
-            let frame = read_refusal_frame(reason).unwrap();
+            let frame = read_refusal_frame(database, reason).unwrap();
             let reply = proto::ReadReply::decode(frame.app_metadata).unwrap();
             let Some(proto::read_reply::Outcome::Refusal(refused)) = reply.outcome else { panic!("expected refusal") };
             refused.reason.unwrap()

@@ -370,6 +370,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
     let refusal = |reason: &Reason| proto::Refusal { reason: Some(reason.clone()), recorded_cut: None };
     match verb {
         Verb::Create | Verb::CreateDeployment => proto::CreateReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::Created(created)) => proto::create_reply::Outcome::Created(created.clone()),
                 Ok(_) => proto::create_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -377,6 +378,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::Drop | Verb::DeleteDeployment => proto::DropReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::Dropped(dropped)) => proto::drop_reply::Outcome::Dropped(dropped.clone()),
                 Ok(_) => proto::drop_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -384,6 +386,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::Fork => proto::ForkReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::Forked(forked)) => proto::fork_reply::Outcome::Forked(forked.clone()),
                 Ok(_) => proto::fork_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -391,6 +394,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::Attach => proto::AttachReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::Created(created)) => proto::attach_reply::Outcome::Attached(created.clone()),
                 Ok(_) => proto::attach_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -398,6 +402,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::Restore => proto::RestoreReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::Restored(done)) => proto::restore_reply::Outcome::Restored(done.clone()),
                 Ok(_) => proto::restore_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -405,6 +410,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::BindSource => proto::BindSourceReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::SourceBound(bound)) => proto::bind_source_reply::Outcome::Bound(bound.clone()),
                 Ok(_) => proto::bind_source_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -412,6 +418,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::UnbindSource => proto::UnbindSourceReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::SourceUnbound(unbound)) => proto::unbind_source_reply::Outcome::Unbound(unbound.clone()),
                 Ok(_) => proto::unbind_source_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -419,6 +426,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::SealTerminal => proto::SealTerminalReply {
+            database_id: Bytes::new(),
             outcome: Some(match reply {
                 Ok(Done::TerminalSealed(sealed)) => proto::seal_terminal_reply::Outcome::Sealed(sealed.clone()),
                 Ok(_) => proto::seal_terminal_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -426,6 +434,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::Suspend => proto::SuspendReply {
+            database_id: Bytes::new(),
             result: Some(match reply {
                 Ok(Done::Suspended(receipt)) => proto::suspend_reply::Result::Suspended(receipt.clone()),
                 Ok(_) => proto::suspend_reply::Result::Refusal(refusal(&unavailable())),
@@ -434,6 +443,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
         }.encode_to_vec(),
         // The adapter answers `running` with the scope its request asked.
         Verb::ReadSuspension => proto::ReadSuspensionReply {
+            database_id: Bytes::new(),
             state: Some(match reply {
                 Ok(Done::SuspensionRead(SuspensionRead::Suspended(receipt))) => proto::read_suspension_reply::State::Suspended(receipt.clone()),
                 Ok(Done::SuspensionRead(SuspensionRead::Running(scope))) => proto::read_suspension_reply::State::Running(scope.clone()),
@@ -442,6 +452,7 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
             }),
         }.encode_to_vec(),
         Verb::Resume => proto::ResumeReply {
+            database_id: Bytes::new(),
             result: Some(match reply {
                 Ok(Done::Resumed(receipt)) => proto::resume_reply::Result::Resumed(receipt.clone()),
                 Ok(_) => proto::resume_reply::Result::Refusal(refusal(&unavailable())),

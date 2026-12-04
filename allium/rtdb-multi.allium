@@ -616,6 +616,8 @@ contract HostedMulti {
         -- The writer verifies the grant and the requested writer epoch before executing the operation, including requested seal evidence.
         -- A writer exchange holds its database in use until the exchange ends.
         -- Idle parking and writer-exchange admission exclude each other within one tenancy.
+        -- Every database reply carries the requested database id, including a refusal.
+        -- One scope-confirmation request reads up to 1024 distinct databases and returns their current scopes or individual refusals in input order without opening a writer.
 
     @invariant CertificatesNameWhoNotWhat
         -- A process certificate names exactly `{node, cell, pool}` and never a role or a database; the issuer takes the cell and pool from the caller's task role and the node from its task id.

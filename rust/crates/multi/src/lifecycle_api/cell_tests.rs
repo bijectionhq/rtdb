@@ -752,6 +752,7 @@ async fn a_drop_rejects_an_oversized_caller_label_before_ending_the_database() {
 #[test]
 fn a_drop_retry_reply_without_the_caller_label_is_refused() {
     let reply = proto::DropReply {
+        database_id: Bytes::new(),
         outcome: Some(proto::drop_reply::Outcome::Dropped(proto::Dropped {
             database_id: Bytes::new(), unreadable_by_micros: 10, caller_label: None,
         })),
