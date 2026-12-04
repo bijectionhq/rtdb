@@ -8,7 +8,8 @@ use rtdb_types::HostClock;
 #[cfg(feature = "checkpoint-bench")]
 use tokio::sync::{Semaphore, SemaphorePermit};
 
-use crate::{AppleSync, pack::{PackWriter, write_buffered_pack}, segments::{SegmentFile, Segments}, sync_file};
+use rtdb_storage::{AppleSync, pack::{PackWriter, write_buffered_pack}, sync_file};
+use crate::segments::{SegmentFile, Segments};
 use rtdb_store::{Error, ObjectKey, Result};
 
 use super::{Directory, StagedObject};
@@ -128,7 +129,7 @@ pub(super) fn publish(
     let scratch = root.path.join(".tmp");
     // Each segment's bytes and name reach the device with ordinary syncs; one full flush at the end settles them all.
     let ordinary = if policy == AppleSync::Full { AppleSync::Fsync } else { policy };
-    let mut written: Vec<(PathBuf, crate::pack::PackIndex)> = Vec::with_capacity(groups.len());
+    let mut written: Vec<(PathBuf, rtdb_storage::pack::PackIndex)> = Vec::with_capacity(groups.len());
     let segment_directory = measure(clock, &mut timing.directory_setup_ns, || Directory::open(directory.clone()))?;
     let result = (|| {
         for (position, group) in groups.into_iter().enumerate() {
@@ -154,11 +155,11 @@ pub(super) fn publish(
                 Ok::<_, Error>((upload, index))
             })?;
             // A segment's contents must reach the device before its name does.
-            measure(clock, &mut timing.payload_ordering_ns, || crate::durability::order_before_later_writes(upload.as_file(), policy))
+            measure(clock, &mut timing.payload_ordering_ns, || rtdb_storage::durability::order_before_later_writes(upload.as_file(), policy))
                 .map_err(|error| Error::io(upload.path(), error))?;
             if position > 0 {
                 // The block's L0 name must reach the device before the catalog name that refers to it.
-                measure(clock, &mut timing.namespace_ordering_ns, || crate::durability::order_before_later_writes(&segment_directory.file, policy))
+                measure(clock, &mut timing.namespace_ordering_ns, || rtdb_storage::durability::order_before_later_writes(&segment_directory.file, policy))
                     .map_err(|error| Error::io(&directory, error))?;
             }
             let path = measure(clock, &mut timing.install_names_ns, || {

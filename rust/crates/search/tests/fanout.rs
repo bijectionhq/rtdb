@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 
 use rtdb_search::{SearchRow, SearchRuntime, build_search_file};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_storage::{LocalStore, ObjectStore};
+use rtdb_store_fs::LocalStore;
+use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::BufferPool;
 use rtdb_store::ObjectKey;
 use rtdb_text::Query;

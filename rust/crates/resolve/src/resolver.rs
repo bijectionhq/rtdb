@@ -1336,7 +1336,7 @@ mod tests {
 
 
     struct CapturingWriter {
-        store: Arc<rtdb_storage::LocalStore>,
+        store: Arc<rtdb_store_fs::LocalStore>,
         proposed_floor: rtdb_types::CatalogCut,
         cursor: Option<Box<dyn WriteQueryCursor>>,
     }
@@ -1356,7 +1356,8 @@ mod tests {
 
     #[tokio::test]
     async fn transaction_resolution_registers_no_catalog_with_storage() {
-        use rtdb_storage::{LocalStore, ObjectStore};
+        use rtdb_store_fs::LocalStore;
+        use rtdb_storage::ObjectStore;
         use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
         let directory = tempfile::tempdir().unwrap();

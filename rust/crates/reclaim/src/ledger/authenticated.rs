@@ -1060,7 +1060,8 @@ mod tests {
 
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{HeldView, IoRegion, LocalStore, ObjectStore};
+    use rtdb_storage::{HeldView, IoRegion, ObjectStore};
+    use rtdb_store_fs::LocalStore;
     use crate::ledger::{
         allocate::{AllocationWriter, CompletedFile},
         deletion::ReclamationDeleter,

@@ -183,6 +183,7 @@ rust/crates/storage/src/log/**	r-w2-replication
 rust/crates/reclaim/src/ledger/erasure.rs	r-w7-erase
 rust/crates/storage/src/sealing/delivery.rs	r-w7-erase
 rust/crates/store/**	r-w9-retire-docs
+rust/crates/store-fs/**	r-w3-storage
 rust/crates/store/src/erasure.rs	r-w7-erase
 rust/crates/store/**	r-w3-storage
 rust/crates/temporal/**	r-w4-temporal

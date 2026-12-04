@@ -1095,7 +1095,8 @@ mod tests {
     use rtdb_index_catalog::{TableCatalog, TableMeta};
     use rtdb_index::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{LocalStore, ObjectStore};
+    use rtdb_store_fs::LocalStore;
+    use rtdb_storage::ObjectStore;
     use rtdb_cache::cache::BufferPool;
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
 

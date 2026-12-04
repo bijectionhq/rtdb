@@ -100,7 +100,7 @@ async fn building_all_records_every_available_artefact_once() {
 
 #[tokio::test]
 async fn a_stored_artefact_build_registers_no_catalog() {
-    use rtdb_storage::LocalStore;
+    use rtdb_store_fs::LocalStore;
     use rtdb_types::{CatalogCut, ReplicaPosition};
     use tokio::sync::Notify;
 

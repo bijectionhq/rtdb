@@ -1,6 +1,8 @@
 use std::fs::File;
 use std::path::Path;
 
+use rtdb_store::{Error, Result};
+
 /// How a durable write reaches storage on Apple platforms, where `fsync` stops at the drive's volatile write cache.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum AppleSync {
@@ -47,7 +49,7 @@ pub fn sync_file(file: &File, policy: AppleSync) -> std::io::Result<()> {
 }
 
 #[cfg(target_vendor = "apple")]
-pub(crate) fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::io::Error>> {
+pub fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::io::Error>> {
     use std::os::fd::AsRawFd;
     // SAFETY: the descriptor is owned by `file`, which outlives the call.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_FULLFSYNC) } != -1 { return Ok(None); }
@@ -62,7 +64,7 @@ pub(crate) fn unsupported_full_sync(file: &File) -> std::io::Result<Option<std::
 /// Makes `file`'s writes reach stable storage no later than any write issued after this returns.
 /// Under [`AppleSync::Full`] on Apple platforms that is `F_BARRIERFSYNC`, falling back to `F_FULLFSYNC` where unsupported;
 /// elsewhere, and under [`AppleSync::Fsync`], it is the ordinary sync.
-pub(crate) fn order_before_later_writes(file: &File, policy: AppleSync) -> std::io::Result<()> {
+pub fn order_before_later_writes(file: &File, policy: AppleSync) -> std::io::Result<()> {
     #[cfg(target_vendor = "apple")]
     if policy == AppleSync::Full {
         use std::os::fd::AsRawFd;
@@ -77,6 +79,44 @@ pub(crate) fn order_before_later_writes(file: &File, policy: AppleSync) -> std::
 /// Flushes the directory entries that publish or remove durable files.
 pub fn sync_directory(path: &Path, policy: AppleSync) -> std::io::Result<()> {
     sync_file(&rtdb_store::open_for_sync(path)?, policy)
+}
+
+fn synchronize_directory(path: &Path, apple_sync: AppleSync) -> Result<()> {
+    crate::sync_directory(path, apple_sync).map_err(|error| Error::io(path, error))
+}
+
+pub fn sync_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
+    let mut current = path.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
+    loop {
+        synchronize_directory(current, apple_sync)?;
+        if current == root { return Ok(()); }
+        current = current.parent().ok_or_else(|| Error::InvalidKey(path.display().to_string()))?;
+    }
+}
+
+pub fn sync_publication_parents(path: &Path, root: &Path, apple_sync: AppleSync) -> Result<()> {
+    #[cfg(target_vendor = "apple")]
+    if apple_sync == AppleSync::Full && try_sync_publication_volume(path, root)? {
+        return Ok(());
+    }
+    sync_parents(path, root, apple_sync)
+}
+
+#[cfg(target_vendor = "apple")]
+fn try_sync_publication_volume(path: &Path, root: &Path) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    let root_directory = rtdb_store::open_for_sync(root).map_err(|error| Error::io(root, error))?;
+    let device = root_directory.metadata().map_err(|error| Error::io(root, error))?.dev();
+    for parent in path.ancestors().skip(1).take_while(|parent| *parent != root) {
+        let directory = rtdb_store::open_for_sync(parent).map_err(|error| Error::io(parent, error))?;
+        if directory.metadata().map_err(|error| Error::io(parent, error))?.dev() != device {
+            return Ok(false);
+        }
+        crate::sync_file(&directory, AppleSync::Fsync).map_err(|error| Error::io(parent, error))?;
+    }
+    // F_FULLFSYNC flushes the device cache, including the preceding fsyncs on this device.
+    Ok(unsupported_full_sync(&root_directory).map_err(|error| Error::io(root, error))?.is_none())
 }
 
 #[cfg(test)]

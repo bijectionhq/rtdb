@@ -3,7 +3,8 @@ use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_store::{Error, ObjectKey};
-use rtdb_storage::{LocalStore, ObjectStore};
+use rtdb_store_fs::LocalStore;
+use rtdb_storage::ObjectStore;
 use rtdb_cache::cache::{BufferPool, CacheBudget};
 use std::sync::Arc;
 
@@ -397,7 +398,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
 #[tokio::test]
 async fn local_scan_reads_follow_removed_and_republished_objects() {
     let location = tempfile::tempdir().unwrap();
-    let store = std::sync::Arc::new(rtdb_storage::LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap());
+    let store = std::sync::Arc::new(rtdb_store_fs::LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap());
     let pool = rtdb_cache::cache::BufferPool::new(store.clone(), 1 << 20);
     let key = rtdb_store::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"first version of the page")).await.unwrap();

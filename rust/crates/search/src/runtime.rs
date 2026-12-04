@@ -1378,7 +1378,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory() {
-        use rtdb_storage::{LocalStore, ObjectStore};
+        use rtdb_store_fs::LocalStore;
+        use rtdb_storage::ObjectStore;
         use rtdb_store::ObjectKey;
         let directory = tempfile::tempdir().unwrap();
         let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());

@@ -1348,7 +1348,7 @@ mod tests {
         writer.write(&page).map_err(crate::invalid)?;
         let bytes = writer.into_inner().map_err(crate::invalid)?;
         let directory = tempfile::tempdir().map_err(crate::invalid)?;
-        let store = rtdb_storage::LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock)?;
+        let store = rtdb_store_fs::LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock)?;
         let key = ObjectKey::new("data.arrow")?;
         store.put(&key, bytes.into()).await?;
         let mapped = store.local_file(&key).await?.unwrap();

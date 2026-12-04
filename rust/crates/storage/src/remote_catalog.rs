@@ -4,7 +4,7 @@ use bytes::Bytes;
 use object_store::{Error as ProviderError, ObjectStore as ProviderStore, ObjectStoreExt, PutMode, PutOptions, UpdateVersion, path::Path};
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result};
 
-use crate::{IoRegion, local_catalog::{covers, same_storage, well_formed}};
+use crate::{IoRegion, catalog_authority::{catalog_cut_covers, catalog_cut_is_well_formed, same_catalog_storage}};
 use rtdb_store::ObjectKey;
 
 const MAX_LEDGER_BYTES: usize = 1024 * 1024;
@@ -37,13 +37,13 @@ impl CatalogLedger {
 
     /// Records the installed retirement and releases every candidate it names.
     pub async fn close_admission(self: &Arc<Self>, cut: CatalogCut, paths: &[Option<&str>]) -> Result<Vec<bool>> {
-        if !well_formed(cut) || cut.through.after_offset(cut.replica_epoch) < 0 {
+        if !catalog_cut_is_well_formed(cut) || cut.through.after_offset(cut.replica_epoch) < 0 {
             return Err(unavailable("Invalid remote catalog floor"));
         }
         self.update(|state| {
-            let closed = state.floor.is_some_and(|prior| covers(prior, cut));
+            let closed = state.floor.is_some_and(|prior| catalog_cut_covers(prior, cut));
             if !closed && state.floor.is_some_and(|prior| {
-                !covers(cut, prior) && !(same_storage(cut, prior) && cut.replica_epoch > prior.replica_epoch)
+                !catalog_cut_covers(cut, prior) && !(same_catalog_storage(cut, prior) && cut.replica_epoch > prior.replica_epoch)
             }) {
                 return Err(unavailable("The remote catalog floor belongs to another storage root or a newer log"));
             }
@@ -74,7 +74,7 @@ impl CatalogLedger {
         // A ledger written before reader registration was removed may still list reader holds; nothing reads them.
         let (sequence, floor, _holds): (u64, Option<CatalogCut>, serde::de::IgnoredAny) =
             serde_json::from_slice(&bytes).map_err(unavailable)?;
-        if sequence == 0 || floor.is_some_and(|floor| !well_formed(floor)) {
+        if sequence == 0 || floor.is_some_and(|floor| !catalog_cut_is_well_formed(floor)) {
             return Err(unavailable("Malformed remote catalog ledger"));
         }
         Ok((Ledger { sequence, floor }, PutMode::Update(version)))

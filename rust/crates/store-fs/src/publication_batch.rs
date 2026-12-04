@@ -13,7 +13,7 @@ use rtdb_store::{Error, ObjectKey, Result};
 use crate::LocalStore;
 
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
-use crate::{AppleSync, sync_file};
+use rtdb_storage::{AppleSync, sync_file};
 
 #[cfg(target_vendor = "apple")]
 mod apple;
@@ -35,7 +35,7 @@ pub struct LocalPublicationBatch<'a> {
     terminal_name: fn(&str) -> bool,
     #[cfg(target_vendor = "apple")]
     preceding: Option<apple::InstalledPhase>,
-    _admission: crate::io_region::IoAdmission,
+    _admission: rtdb_storage::io_region::IoAdmission,
     capacity: usize,
 }
 
@@ -256,7 +256,7 @@ impl<'a> LocalPublicationBatch<'a> {
 
     /// Whether a phase can share a durability barrier with the next phase.
     pub fn can_defer_phases(&self) -> bool {
-        cfg!(target_vendor = "apple") && self.store.apple_sync() == crate::AppleSync::Full
+        cfg!(target_vendor = "apple") && self.store.apple_sync() == rtdb_storage::AppleSync::Full
     }
 
     /// Installs the staged names while preparing the next phase's private bytes.
@@ -327,7 +327,7 @@ impl<'a> LocalPublicationBatch<'a> {
                 sync_each_payload(&pending, policy)?;
 
                 for staged in pending {
-                    crate::object_store::install_local_file(staged.upload, &staged.path, &staged.key)?;
+                    crate::local::install_local_file(staged.upload, &staged.path, &staged.key)?;
                 }
 
                 #[cfg(target_os = "linux")]

@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fs::File, os::unix::fs::MetadataExt, path::Path, thread};
 
-use crate::{AppleSync, durability::unsupported_full_sync, sync_file};
+use rtdb_storage::{AppleSync, durability::unsupported_full_sync, sync_file};
 use rtdb_store::{Error, Result};
 
 use super::{Directory, StagedObject, open_destination_directories};
@@ -61,7 +61,7 @@ fn install_names(directories: &[Directory], staged: Vec<StagedObject>, policy: A
 
 fn install_serial(staged: Vec<StagedObject>) -> Result<()> {
     for object in staged {
-        crate::object_store::install_local_file(object.upload, &object.path, &object.key)?;
+        crate::local::install_local_file(object.upload, &object.path, &object.key)?;
     }
     Ok(())
 }

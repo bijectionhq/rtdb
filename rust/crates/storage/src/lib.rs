@@ -21,11 +21,8 @@ pub mod upload_tags;
 pub mod custody_due;
 pub mod receipt_seals;
 pub mod search_staging;
-mod local_catalog;
 mod remote_version_step;
-mod durability;
-mod publication_batch;
-mod segments;
+pub mod durability;
 mod write_vectored;
 pub use durability::{AppleSync, sync_directory, sync_file};
 #[cfg(feature = "remote")]
@@ -36,8 +33,7 @@ pub use remote_version_step::valid_object_version;
 pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;
 pub use reserved_reads::ReservedReads;
-pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
-pub use object_store::{LocalFile, LocalFileReader, LocalStore, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
+pub use object_store::{LocalFile, LocalFileReader, ObjectStore, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 

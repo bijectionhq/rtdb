@@ -94,7 +94,7 @@ impl<W: Write> PackWriter<W> {
     }
 }
 
-pub(crate) fn write_buffered_pack(writer: &mut impl Write, members: &[(&str, &[u8])]) -> io::Result<PackIndex> {
+pub fn write_buffered_pack(writer: &mut impl Write, members: &[(&str, &[u8])]) -> io::Result<PackIndex> {
     let mut index = PackIndex::default();
     let mut position = 0_u64;
     let mut slices = Vec::with_capacity(members.len() + 2);

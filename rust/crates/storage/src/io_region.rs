@@ -193,7 +193,7 @@ impl IoRegion {
         };
         Either::Left(READ_LEASE.scope(Some(lease), work))
     }
-    pub(crate) fn current_read_lease() -> Option<Arc<ReadLease>> {
+    pub fn current_read_lease() -> Option<Arc<ReadLease>> {
         READ_LEASE.try_with(Clone::clone).ok().flatten()
     }
 
@@ -304,7 +304,7 @@ impl IoRegion {
     }
     /// The provider admits one raw read under the opened storage and its exact target.
     /// The caller can supply a catalog or recovery view for dependencies between requests.
-    pub(crate) async fn read<T, O, A>(
+    pub async fn read<T, O, A>(
         &self, owner: Arc<O>, target: A, work: impl FnOnce(&O, &A) -> Result<T> + Send + 'static,
     ) -> Result<T>
     where
@@ -315,7 +315,7 @@ impl IoRegion {
         self.read_sized(0, owner, target, work).await
     }
 
-    pub(crate) async fn read_sized<T, O, A>(
+    pub async fn read_sized<T, O, A>(
         &self, bytes: u64, owner: Arc<O>, target: A, work: impl FnOnce(&O, &A) -> Result<T> + Send + 'static,
     ) -> Result<T>
     where
@@ -390,11 +390,11 @@ impl IoRegion {
         })).await
     }
 
-    pub(crate) async fn run<T: Send + 'static>(&self, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    pub async fn run<T: Send + 'static>(&self, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
         self.run_sized(0, work).await
     }
 
-    pub(crate) async fn run_sized<T: Send + 'static>(&self, bytes: u64, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+    pub async fn run_sized<T: Send + 'static>(&self, bytes: u64, work: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
         let operation = self.admit_scheduled(bytes).await?;
         Self::run_admitted(operation, work).await
     }

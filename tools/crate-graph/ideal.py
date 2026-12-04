@@ -99,6 +99,7 @@ MAP = {
     'rtdb-flight-wire': ('serve', 1, 'Flight Arrow IPC and transport status encoding'),
     'rtdb-flight-sql': ('serve', 2, 'Flight SQL server'),
     'rtdb-azure': ('backend', 0, 'Azure object store'),
+    'rtdb-store-fs': ('backend', 0, 'filesystem object store'),
     'rtdb-gcs': ('backend', 0, 'GCS object store'),
     'rtdb-s3': ('backend', 0, 'S3 object store'),
     'rtdb-host': ('process', 0, 'shared node assembly, configuration and listener lifecycle'),

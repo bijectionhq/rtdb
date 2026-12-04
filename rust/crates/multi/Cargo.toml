@@ -14,8 +14,8 @@ registers-s3 = ["hosted", "rtdb-directory/s3"]
 aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
 gcs = ["hosted", "dep:rtdb-gcs"]
-checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
-multi = ["dep:rtdb-index-catalog", "dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
+checkpoint-bench = ["rtdb-node/checkpoint-bench", "rtdb-store-fs?/checkpoint-bench", "rtdb-pgwire/checkpoint-bench"]
+multi = ["dep:rtdb-store-fs", "dep:rtdb-index-catalog", "dep:rtdb-index-meta", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-erasure", "dep:rtdb-identity", "dep:rtdb-index", "dep:rtdb-search", "serde_json/arbitrary_precision"]
 backup-object-holds = ["multi", "rtdb-s3/versioning"]
 kafka-connect = ["multi", "rtdb-node/kafka-connect"]
 s3 = ["dep:rtdb-s3", "rtdb-crypt/aws", "dep:aws-config", "dep:aws-sdk-kms", "dep:aws-sdk-s3", "dep:object_store", "keyhome/object-store", "keyhome/aws"]
@@ -80,6 +80,7 @@ rtdb-xtql.workspace = true
 rtdb-metrics.workspace = true
 rtdb-flight-sql.workspace = true
 rtdb-storage.workspace = true
+rtdb-store-fs = { workspace = true, optional = true }
 keyhome = { workspace = true, features = ["logkeeper"] }
 object_store = { workspace = true, features = ["aws"], optional = true }
 rtdb-s3 = { workspace = true, optional = true }

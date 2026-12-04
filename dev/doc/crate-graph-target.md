@@ -190,6 +190,12 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
 The runtime object store adds reservations, catalog custody, sealed unit writes and retirement to that byte port.
 The values are passive and shared by object-store callers and implementations.
 
+### Filesystem object storage
+
+`rtdb-store-fs` is a backend leaf, wired by `rtdb-host`, for immutable files, segments and checkpoint publication.
+File windows and checkpoint staging are passive handles, and the shared mapping table and local catalog locks are monitors.
+The store runtime supplies I/O admission, recovery custody and the conditional ledger interface.
+
 ### Erasure page codec
 
 `rtdb-page-patch` is a passive keys-band codec for payload-free slots, padded replacement blocks and metadata rebuilt from surviving rows.

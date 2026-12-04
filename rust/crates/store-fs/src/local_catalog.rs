@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fs2::FileExt;
-use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, ReplicaPosition, Result, StorageEpoch};
+use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, StorageEpoch};
 
-use crate::AppleSync;
+use rtdb_storage::{AppleSync, catalog_authority::{catalog_cut_covers, catalog_cut_is_well_formed, same_catalog_storage}};
 use rtdb_store::Error;
 
 /// The retirement and erasure ledger of one local storage root, shared by every process on that filesystem.
@@ -52,7 +52,7 @@ impl LocalCatalogLedger {
 
     pub(crate) fn require_erasure_admission(&self, cut: Option<CatalogCut>) -> Result<()> {
         let _gate = self.lock()?;
-        if self.floor()?.is_some_and(|floor| !cut.is_some_and(|cut| covers(cut, floor))) {
+        if self.floor()?.is_some_and(|floor| !cut.is_some_and(|cut| catalog_cut_covers(cut, floor))) {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/erased-under-view",
                 "The captured catalog precedes the Local erasure floor"));
         }
@@ -65,7 +65,7 @@ impl LocalCatalogLedger {
     }
 
     fn check_cut(&self, cut: CatalogCut) -> Result<()> {
-        if cut.replica_epoch != self.replica_epoch || !well_formed(cut)
+        if cut.replica_epoch != self.replica_epoch || !catalog_cut_is_well_formed(cut)
             || cut.through.after_offset(cut.replica_epoch) < 0
         {
             return Err(invalid("Invalid local catalog retirement"));
@@ -76,9 +76,9 @@ impl LocalCatalogLedger {
     fn covers_floor(&self, cut: CatalogCut) -> Result<bool> {
         self.check_cut(cut)?;
         let prior = self.floor()?;
-        let closed = prior.is_some_and(|prior| covers(prior, cut));
+        let closed = prior.is_some_and(|prior| catalog_cut_covers(prior, cut));
         if !closed && prior.is_some_and(|prior| {
-            !covers(cut, prior) && !(same_storage(cut, prior) && cut.replica_epoch > prior.replica_epoch)
+            !catalog_cut_covers(cut, prior) && !(same_catalog_storage(cut, prior) && cut.replica_epoch > prior.replica_epoch)
         }) {
             return Err(invalid("The local catalog floor belongs to a different storage root or newer log"));
         }
@@ -88,7 +88,7 @@ impl LocalCatalogLedger {
     fn install_floor(&self, cut: CatalogCut) -> Result<()> {
         let mut next = tempfile::NamedTempFile::new_in(&self.directory).map_err(|error| Error::io(&self.directory, error))?;
         next.write_all(&serde_json::to_vec(&cut).map_err(invalid)?).map_err(|error| Error::io(next.path(), error))?;
-        crate::sync_file(next.as_file(), self.apple_sync).map_err(|error| Error::io(next.path(), error))?;
+        rtdb_storage::sync_file(next.as_file(), self.apple_sync).map_err(|error| Error::io(next.path(), error))?;
         let path = self.directory.join("floor");
         next.persist(&path).map_err(|error| Error::io(&path, error.error))?;
         Ok(())
@@ -123,8 +123,8 @@ impl LocalCatalogLedger {
         fs::create_dir_all(parent).map_err(|error| Error::io(parent, error))?;
         let file = OpenOptions::new().write(true).create(true).truncate(false).open(&path)
             .map_err(|error| Error::io(&path, error))?;
-        crate::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
-        crate::sync_directory(parent, self.apple_sync).map_err(|error| Error::io(parent, error))?;
+        rtdb_storage::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
+        rtdb_storage::sync_directory(parent, self.apple_sync).map_err(|error| Error::io(parent, error))?;
         self.sync_ledger()
     }
 
@@ -137,8 +137,8 @@ impl LocalCatalogLedger {
         let file = OpenOptions::new().write(true).read(true).create_new(true).open(&path)
             .map_err(|error| Error::io(&path, error))?;
         FileExt::lock_exclusive(&file).map_err(|error| Error::io(&path, error))?;
-        crate::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
-        crate::sync_directory(&self.directory, self.apple_sync).map_err(|error| Error::io(&self.directory, error))?;
+        rtdb_storage::sync_file(&file, self.apple_sync).map_err(|error| Error::io(&path, error))?;
+        rtdb_storage::sync_directory(&self.directory, self.apple_sync).map_err(|error| Error::io(&self.directory, error))?;
         *live = Some((attachment, file));
         Ok(attachment)
     }
@@ -162,7 +162,7 @@ impl LocalCatalogLedger {
 
     fn sync_ledger(&self) -> Result<()> {
         for directory in [&self.directory, &self.root.join(".tmp"), self.root.as_ref()] {
-            crate::sync_directory(directory, self.apple_sync).map_err(|error| Error::io(directory, error))?;
+            rtdb_storage::sync_directory(directory, self.apple_sync).map_err(|error| Error::io(directory, error))?;
         }
         Ok(())
     }
@@ -185,27 +185,13 @@ impl LocalCatalogLedger {
         match fs::read(&path) {
             Ok(bytes) => {
                 let cut = serde_json::from_slice(&bytes).map_err(invalid)?;
-                if !well_formed(cut) { return Err(invalid("Malformed local catalog floor")); }
+                if !catalog_cut_is_well_formed(cut) { return Err(invalid("Malformed local catalog floor")); }
                 Ok(Some(cut))
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(Error::io(path, error).into()),
         }
     }
-}
-
-pub(crate) fn well_formed(cut: CatalogCut) -> bool {
-    cut.through.after_offset(cut.replica_epoch) >= 0
-        || ReplicaPosition::from_epoch_offset(cut.replica_epoch, -1).ok() == Some(cut.through)
-}
-
-pub(crate) fn same_storage(left: CatalogCut, right: CatalogCut) -> bool {
-    left.storage_version == right.storage_version && left.storage_epoch == right.storage_epoch
-}
-
-pub(crate) fn covers(reader: CatalogCut, floor: CatalogCut) -> bool {
-    well_formed(reader) && same_storage(reader, floor) && reader.replica_epoch == floor.replica_epoch
-        && reader.through >= floor.through
 }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
@@ -215,7 +201,8 @@ fn invalid(error: impl std::fmt::Display) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::CURRENT_STORAGE_VERSION;
+    use rtdb_storage::layout::CURRENT_STORAGE_VERSION;
+    use rtdb_types::ReplicaPosition;
     use rtdb_types::object_keys::{TableSlug, TrieKey, is_compacted_primary_file};
 
     fn cut(epoch: StorageEpoch, offset: i64) -> CatalogCut {
