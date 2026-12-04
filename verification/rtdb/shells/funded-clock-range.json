@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/resolver.rs"
+      ],
+      "require": {
+        "the funded resolver takes its business terms from the admitted slot": "crate::system_time::clock_slot_time\\(slot,\\s+self\\.resolved_head\\(\\),\\s+log_time,\\s+observed\\)[\\s\\S]*?let\\s+slot_reading\\s+=\\s+slot_time\\.as_ref\\(\\)\\.ok\\(\\)\\.copied\\(\\)\\.flatten\\(\\);\\s+let\\s+terms_time\\s+=\\s+slot_reading\\.unwrap_or\\(key\\.system_time\\);\\s+let\\s+mut\\s+tx\\s+=\\s+OpenTransaction::new\\(base\\.clone\\(\\),\\s+key,\\s+\\&request\\.options,\\s+context\\)\\?;\\s+tx\\.plans\\s+=\\s+Some\\(Arc::clone\\(self\\.plans\\)\\);\\s+tx\\.terms_time\\s+=\\s+terms_time;",
+        "the funded deadline uses the same exclusive predicate checked by Verus": "if\\s+!crate::system_time::owned_deadline_is_live\\(self\\.decision_time\\(\\)\\.0,\\s+until\\.0\\)\\s+\\{",
+        "a durable range with a changed frontier must pass its exact validator": "let\\s+head\\s+=\\s+base\\.relation_event_frontier\\(\\&relation\\.table\\(owner\\)\\)\\?;\\s+if\\s+head\\s+!=\\s+\\*frontier\\s+\\{\\s+let\\s+exact\\s+=\\s+match\\s+region\\.as_deref\\(\\)\\s+\\{\\s+None\\s+=>\\s+Ok\\(false\\),\\s+Some\\(rtdb_fold::RangeEvidence::FixedPath\\(evidence\\)\\)\\s+=>\\s+rtdb_query::verify_owned_fixed_range\\(\\&context,\\s+\\&base,\\s+owner,\\s+relation,\\s+\\*basis,\\s+\\*frontier,\\s+head,\\s+evidence\\)\\.await,\\s+Some\\(rtdb_fold::RangeEvidence::Entity\\s+\\{\\s+anchor,\\s+region\\s+\\}\\)\\s+=>\\s+rtdb_query::verify_owned_entity_region\\(\\&context,\\s+\\&base,\\s+owner,\\s+relation,\\s+\\*basis,\\s+\\*frontier,\\s+head,\\s+\\*anchor,\\s+region\\)\\.await,\\s+\\};\\s+require_unchanged_range\\(exact\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/system_time.rs"
+      ],
+      "require": {
+        "a funded slot returns the original reading only after the lineage and clock checks": "let\\s+head\\s+=\\s+head\\?;\\s+\\(observed\\.covers\\(slot\\.issued\\)\\s+\\&\\&\\s+clock_slot_reading\\(slot\\.issued\\.instant\\)\\s+==\\s+Some\\(slot\\.reading\\)\\s+\\&\\&\\s+clock_slot_admits\\(slot\\.through\\.0,\\s+head\\.tx_id\\.0,\\s+slot\\.reading\\.0,\\s+appended\\.0,\\s+observed\\.instant\\.0\\)\\)\\s+\\.then_some\\(slot\\.reading\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/funded_control.rs"
+      ],
+      "require": {
+        "the ordered terminal binds its reading and booking to the original funded seat": "let\\s+\\(reading,\\s+booking\\)\\s+=\\s+evidence\\.split_first_chunk::<8>\\(\\)\\.ok_or_else\\(booking_missing\\)\\?;\\s+if\\s+end\\s+%\\s+1_000\\s+!=\\s+0\\s+\\|\\|\\s+booking\\s+==\\s+\\[0;\\s+32\\]\\s+\\|\\|\\s+!crate::system_time::original_funded_seat\\(\\s+slot\\.reading\\.0,\\s+i64::from_be_bytes\\(\\*reading\\),\\s+end\\s+/\\s+1_000,\\s+true,\\s+booking\\s+==\\s+original\\.offer,\\s+\\)\\s+\\{\\s+return\\s+Err\\(booking_missing\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/query/src/owned_range.rs"
+      ],
+      "require": {
+        "durable range checks use ordered positions and system times": "let\\s+coordinates\\s+=\\s+\\|key:\\s+TransactionKey\\|\\s+\\(key\\.tx_id\\.0,\\s+key\\.system_time\\.0\\);\\s+ordered_range_group\\(coordinates\\(previous\\),\\s+coordinates\\(group\\),\\s+coordinates\\(head\\)\\)",
+        "fixed paths check ordered groups and exact event progression": "if\\s+events\\s+==\\s+0\\s+\\|\\|\\s+!ordered_group\\(previous,\\s+entry\\.publication,\\s+head_publication\\)\\s+\\|\\|\\s+through\\.checked_add\\(events\\)\\s+!=\\s+Some\\(entry\\.through_events\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?through\\s+=\\s+entry\\.through_events;\\s+previous\\s+=\\s+entry\\.publication;\\s+\\}\\s+Ok\\(through\\s+==\\s+head_frontier\\)",
+        "entity regions check ordered groups and exact event progression": "if\\s+count\\s+==\\s+0\\s+\\|\\|\\s+!ordered_group\\(previous,\\s+entry\\.publication,\\s+head_publication\\)\\s+\\|\\|\\s+through\\.checked_add\\(count\\)\\s+!=\\s+Some\\(entry\\.through_events\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?previous\\s+=\\s+entry\\.publication;\\s+through\\s+=\\s+entry\\.through_events;\\s+\\}\\s+Ok\\(through\\s+==\\s+head_frontier\\)"
+      }
+    }
+  ]
+}

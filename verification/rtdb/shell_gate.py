@@ -172,6 +172,28 @@ class ShellTests(unittest.TestCase):
             gate, (gate.replace("if late", "if !late"), ""),
         )
 
+    def test_funded_terms_cannot_take_the_append_time(self):
+        terms = "let terms_time = slot_reading.unwrap_or(key.system_time);"
+        self.check_rejected_replacements(
+            "funded-clock-range", "the funded resolver takes its business terms from the admitted slot",
+            terms, ("let terms_time = key.system_time;",),
+        )
+
+    def test_a_changed_durable_range_cannot_skip_exact_validation(self):
+        check = "require_unchanged_range(exact)?;"
+        self.check_rejected_replacements(
+            "funded-clock-range", "a durable range with a changed frontier must pass its exact validator",
+            check, ("let _ = exact;",),
+        )
+
+    def test_durable_range_validation_cannot_ignore_group_order(self):
+        for kind, count in (("fixed paths", "events"), ("entity regions", "count")):
+            order = f"if {count} == 0 || !ordered_group(previous, entry.publication, head_publication)"
+            self.check_rejected_replacements(
+                "funded-clock-range", f"{kind} check ordered groups and exact event progression",
+                order, (f"if {count} == 0",),
+            )
+
     def test_feed_rejects_a_page_from_another_head(self):
         read = "                        let mut page = change_page(self.change_source(&head), &request).await?;"
         self.check_rejected_replacements(
@@ -296,34 +318,6 @@ class ShellTests(unittest.TestCase):
             "fold-meta", "ForkReleased routes only to retention",
             release, ("FoldMetaEffect::ForkReleased { child } => { "
                       "self.retention.release_fork(&child); self.lineage.materialize(0); }",),
-        )
-
-    def test_expiry_nomination_cannot_resolve_against_another_held_cut(self):
-        bound = "coordinate(57) != self.held.present.system_time.0"
-        self.check_rejected_replacements(
-            "held-rows", "nomination resolution checks the digest and all held coordinates",
-            bound, (bound.replace("self.held.present.system_time", "self.held.node.now()"),),
-        )
-
-    def test_history_evidence_requires_exhaustion_even_on_success(self):
-        complete = "self.complete = matches!(&result, Ok(None));"
-        self.check_rejected_replacements(
-            "held-rows", "only successful exhaustion marks a history complete",
-            complete, ("self.complete = result.is_ok();",),
-        )
-
-    def test_held_path_release_cannot_include_the_lifetime_cutoff(self):
-        guard = "if until.is_some_and(|until| until <= self.held.now()) {"
-        self.check_rejected_replacements(
-            "held-paths", "lifetime range release rechecks the live relation and exclusive cutoff",
-            guard, (guard.replace("<=", "<"),),
-        )
-
-    def test_held_path_evidence_cannot_extend_the_earliest_cutoff(self):
-        earliest = "expiry = Some(expiry.map_or(until, |prior| prior.min(until)));"
-        self.check_rejected_replacements(
-            "held-paths", "lifetime point fallback checks each identity and retains the earliest cutoff",
-            earliest, (earliest.replace(".min(", ".max("),),
         )
 
     def test_terminal_register_cannot_refuse_a_sealed_decision(self):

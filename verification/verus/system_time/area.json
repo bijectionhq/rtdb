@@ -1,0 +1,413 @@
+{
+  "summary": "Addressable system-time assignment and the funded writer’s clock slot, receiver lineage, exclusive deadline, and original seat.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "production",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "link_projection"
+  ],
+  "required_functions": {
+    "proof::production::assign": "rust/crates/tx/src/system_time.rs",
+    "proof::laws::no_assignment_uses_the_open_endpoint": "verification/verus/system_time/laws.rs",
+    "proof::laws::explicit_time_has_an_inclusive_lead_bound": "verification/verus/system_time/laws.rs",
+    "proof::laws::hints_clamp_before_stepping_past_the_predecessor": "verification/verus/system_time/laws.rs",
+    "proof::laws::a_tied_time_does_not_advance": "verification/verus/system_time/laws.rs",
+    "proof::laws::a_stalled_clock_advances_one_tick": "verification/verus/system_time/laws.rs",
+    "proof::link_projection::time_assignment_projects_to_the_link": "verification/verus/system_time/link_projection.rs",
+    "proof::laws::an_advancing_hint_without_a_lead_limit_is_used_unchanged": "verification/verus/system_time/laws.rs",
+    "proof::laws::equal_receiver_observations_keep_the_same_funded_deadline_verdict": "verification/verus/system_time/laws.rs",
+    "proof::laws::the_funded_clock_verdict_does_not_depend_on_extra_predecessors": "verification/verus/system_time/laws.rs",
+    "proof::laws::distinct_publications_admit_the_same_funded_grid_reading": "verification/verus/system_time/laws.rs",
+    "proof::laws::the_offered_reading_requires_the_original_clock_lineage": "verification/verus/system_time/laws.rs",
+    "proof::laws::funded_seat_and_receipt_name_one_advertised_reading": "verification/verus/system_time/laws.rs"
+  },
+  "controls": {
+    "substitute_the_ordered_funded_booking": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "&& seat_check && same_booking\n}",
+          "replace": "&& seat_check\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "original_funded_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "retime_the_terminal_funded_receipt": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "receipt == reading && reading.checked_add(CLOCK_SLOT_WIDTH)",
+          "replace": "reading.checked_add(CLOCK_SLOT_WIDTH)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "original_funded_seat",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "substitute_the_receiver_clock_domain": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "    same_domain && earlier_epoch <= epoch && earlier_seq <= seq && earlier_time <= time\n",
+          "replace": "    earlier_epoch <= epoch && earlier_seq <= seq && earlier_time <= time\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "accepts_clock_lineage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_the_previous_tick": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "last.checked_add(1)",
+          "replace": "Some(last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "automatic_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reuse_the_previous_tick_with_weakened_contract": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "last.checked_add(1)",
+          "replace": "Some(last)"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if last == i64::MAX { None } else { Some((last + 1) as i64) }",
+          "replace": "Some(last)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "every_automatic_assignment_advances",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "a_stalled_clock_advances_one_tick",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "the_maximum_cannot_be_advanced",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "a_supplied_time_may_lead_now",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "admit_a_tied_timestamp": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "        Some(last) => last < candidate,\n        None => true,\n    }\n}",
+          "replace": "        Some(last) => last <= candidate,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_a_tied_timestamp_with_weakened_contracts": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "        Some(last) => last < candidate,\n        None => true,\n    }\n}",
+          "replace": "        Some(last) => last <= candidate,\n        None => true,\n    }\n}"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "        Some(last) => last < candidate,\n        None => true,\n    },",
+          "replace": "        Some(last) => last <= candidate,\n        None => true,\n    },"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "Some(last) if candidate <= last =>",
+          "replace": "Some(last) if candidate < last =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "every_automatic_assignment_advances",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "a_stalled_clock_advances_one_tick",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "the_maximum_cannot_be_advanced",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "a_tied_time_does_not_advance",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/system_time/laws.rs",
+          "function": "a_supplied_time_must_follow_its_predecessor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "substitute_append_for_the_receiver_observation": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "&& clock_slot_contains(reading, observed)",
+          "replace": "&& clock_slot_contains(reading, appended)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "clock_slot_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "include_the_receiver_window_end": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "&& observed < until",
+          "replace": "&& observed <= until"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "clock_slot_contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "let_a_prepared_clock_lead_append": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "through <= predecessor && reading <= appended && clock_slot_contains",
+          "replace": "through <= predecessor && clock_slot_contains"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "clock_slot_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "include_the_exclusive_owned_deadline": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "observed < exclusive_deadline\n}",
+          "replace": "observed <= exclusive_deadline\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "owned_deadline_is_live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "omit_grid_alignment": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "let reading = candidate.checked_add(adjustment)?;",
+          "replace": "let reading = candidate;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "next_grid_reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "substitute_whole_root_progress_for_the_prepared_floor": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "through <= predecessor && reading <= appended && clock_slot_contains(reading, observed)",
+          "replace": "through == predecessor && reading <= appended && clock_slot_contains(reading, observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "clock_slot_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "assign_the_open_endpoint": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if assigned == i64::MAX {\n        Err(TimeRefusal::Exhausted)\n    } else {\n        Ok(assigned)\n    }",
+          "replace": "Ok(assigned)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "finish_assignment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "accept_an_explicit_time_beyond_lead": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if requested > supplied_bound(lead, observed) {\n                return Err(TimeRefusal::LeadsTooFar);\n            }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trust_an_unbounded_hint": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if hint < bound { hint } else { bound }",
+          "replace": "hint"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admit_an_explicit_tie": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "if requested <= predecessor {",
+          "replace": "if requested < predecessor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lose_the_predecessor_time": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "return Err(TimeRefusal::NotAfterPredecessor { predecessor });",
+          "replace": "return Err(TimeRefusal::NotAfterPredecessor { predecessor: requested });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clamp_a_hint_without_a_lead_limit": {
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "find": "let bound = supplied_bound(lead, observed);",
+          "replace": "let bound = supplied_bound(lead, observed).min(observed);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/system_time.rs",
+          "function": "assign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -332,7 +332,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P31 Retire bindings for owned transactions and world replay
 
-- status: todo
+- status: claimed: codex-rtdb 2026-12-04T16:19:50+01:00
 - files: The Verus registrations for `direct_archive_plan`, `owned_change_group`, `owned_flight_decision`, `prepared_landing_basis`, `retained_control_position`, `system_time` and `temporal_admission` mounted or included deleted hosted replay, feed, Flight decision and prepared landing code.
   The harnesses and laws remain at their original paths.
   The parent of the deletion commit holds the last registration for each area.

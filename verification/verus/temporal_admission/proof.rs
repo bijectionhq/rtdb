@@ -11,10 +11,8 @@ fn main() {}
 #[cfg(not(verus_keep_ghost))]
 const CORRESPONDENCE: &[&str] = &[
     include_str!("../../../rust/crates/query/src/scan.rs"),
-    include_str!("../../../rust/crates/query/src/settings.rs"),
+    include_str!("../../../rust/crates/query/src/read_capture.rs"),
     include_str!("../../../rust/crates/query/src/owned_range.rs"),
-    include_str!("../../../rust/crates/query/src/owned_log.rs"),
-    include_str!("../../../rust/crates/node/src/node/owned_changes.rs"),
-    include_str!("../../../rust/crates/node/src/node/hosted_observation.rs"),
+    include_str!("../../../rust/crates/node/src/node/durable_range.rs"),
     include_str!("../../../rust/crates/tx/src/resolver.rs"),
 ];

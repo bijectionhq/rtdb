@@ -1,5 +1,5 @@
 use crate::production::{TimeRefusal, TimeReq, assign};
-use crate::production::{acceptance_relative_time, accepts_clock_lineage, clock_slot_admits, next_grid_reading, owned_deadline_is_live, owned_point_matches, original_funded_seat, advances, automatic_time};
+use crate::production::{accepts_clock_lineage, clock_slot_admits, next_grid_reading, owned_deadline_is_live, original_funded_seat, advances, automatic_time};
 use vstd::prelude::*;
 
 verus! {
@@ -106,8 +106,7 @@ pub fn an_observation_cannot_authorize_a_history_time_ahead_of_append() {
     assert(!accepted);
 }
 
-// V3. A receiver clock and the original deadline suffice for the temporal verdict.
-pub fn equal_receiver_observations_keep_the_same_deadline_verdict(
+pub fn equal_receiver_observations_keep_the_same_funded_deadline_verdict(
     left: i64, right: i64, deadline: i64,
 )
     requires left == right,
@@ -119,35 +118,7 @@ pub fn equal_receiver_observations_keep_the_same_deadline_verdict(
     assert(!at_deadline);
 }
 
-// V4. Hidden appends cannot retime explicitly acceptance-relative effects.
-pub fn recorded_receiver_reading_materializes_relative_terms(observed: i64, left_append: i64, right_append: i64) {
-    let left = acceptance_relative_time(None, Some(observed), left_append);
-    let right = acceptance_relative_time(None, Some(observed), right_append);
-    assert(left == observed && left == right);
-}
-
-pub fn the_original_advertised_reading_materializes_prepared_terms(
-    reading: i64, observed: i64, appended: i64,
-) {
-    let selected = acceptance_relative_time(Some(reading), Some(observed), appended);
-    assert(selected == reading);
-}
-
-// V12. Two different original events cannot spend the same point witness.
-pub fn a_tied_history_coordinate_does_not_match_another_assertion(
-    before: i64, after: i64, ordinal: u64, history: i64,
-)
-    requires before < after,
-{
-    let other_position = owned_point_matches(Some((before, ordinal, history)), Some((after, ordinal, history)));
-    let other_ordinal = owned_point_matches(Some((before, 0, history)), Some((before, 1, history)));
-    assert(!other_position);
-    assert(!other_ordinal);
-}
-
-// The paired check assumes that both paths reached their original prepared cut
-// and admitted the same public receiver observation at the advertised reading.
-pub fn the_prepared_clock_verdict_does_not_depend_on_extra_predecessors(
+pub fn the_funded_clock_verdict_does_not_depend_on_extra_predecessors(
     through: i64, left_predecessor: i64, right_predecessor: i64, reading: i64,
     left_append: i64, right_append: i64, observed: i64,
 )
@@ -192,7 +163,7 @@ pub fn funded_seat_and_receipt_name_one_advertised_reading() {
     assert(!other_window);
 }
 
-pub fn distinct_publications_on_the_same_grid_materialize_the_same_terms(
+pub fn distinct_publications_admit_the_same_funded_grid_reading(
     left_predecessor: i64, right_predecessor: i64, left_append: i64, right_append: i64,
 )
     requires 1 <= left_predecessor < right_predecessor,
@@ -201,9 +172,6 @@ pub fn distinct_publications_on_the_same_grid_materialize_the_same_terms(
     let left = clock_slot_admits(1, left_predecessor, 1_000_000, left_append, 1_000_001);
     let right = clock_slot_admits(1, right_predecessor, 1_000_000, right_append, 1_899_999);
     assert(left && right);
-    let left_term = acceptance_relative_time(Some(1_000_000), Some(1_000_001), left_append);
-    let right_term = acceptance_relative_time(Some(1_000_000), Some(1_899_999), right_append);
-    assert(left_term == right_term);
 }
 
 
