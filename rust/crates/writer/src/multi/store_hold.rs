@@ -80,7 +80,7 @@ impl LeaseClock {
         if expires <= self.time.upper { return None; }
         let remaining = u64::try_from(expires.0.saturating_sub(self.time.upper.0)).ok()?;
         DeliveryDeadline::from_clock_sample(self.instant, self.wall, Duration::from_micros(remaining), self.clock)
-            .filter(DeliveryDeadline::is_live)
+            .filter(|deadline| deadline.is_live())
     }
 }
 
