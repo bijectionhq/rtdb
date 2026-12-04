@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 
-use super::{PlannedMutation, mutation_query};
+use super::{mutation_query, transaction_sql::PlannedMutation};
 
 /// Mutations a resolver planned for earlier transactions, by statement text, so that a statement submitted again is
 /// neither planned nor optimized again. A transaction reuses one only while its prepare options match and its own
@@ -36,7 +36,7 @@ impl MutationPlans {
 
     fn plans(&self) -> std::sync::MutexGuard<'_, Plans> { self.plans.lock().unwrap_or_else(std::sync::PoisonError::into_inner) }
 
-    pub(crate) fn get(&self, sql: &str) -> Option<PlannedMutation> {
+    pub(super) fn get(&self, sql: &str) -> Option<PlannedMutation> {
         let mut plans = self.plans();
         plans.clock += 1;
         let clock = plans.clock;
@@ -47,7 +47,7 @@ impl MutationPlans {
 
     /// Keeps `planned`, which still holds `retained_bytes` its planning reserved, with its input prepared; the least
     /// recently used plan makes way. A plan that holds memory or literal rows, or a statement too long to key, is not kept.
-    pub(crate) fn remember(&self, sql: &str, planned: &PlannedMutation, retained_bytes: usize) {
+    pub(super) fn remember(&self, sql: &str, planned: &PlannedMutation, retained_bytes: usize) {
         if retained_bytes != 0 || sql.len() > Self::MAXIMUM_SQL_BYTES || !shareable(&planned.mutation) { return; }
         // The prepared query's charge, twice its relation's bound, covers the source relation kept beside it.
         let kept = (|| {

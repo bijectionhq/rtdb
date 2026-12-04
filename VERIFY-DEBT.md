@@ -43,6 +43,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(resolve): give SQL mutation resolution its own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-resolve --lib mutation_syntax_is_charged_until_the_plan_takes_ownership`, `cargo test --locked -p rtdb-resolve --lib sql_inserts_patches_and_updates_store_the_iid_their_transaction_derives_from_each_id` and `cargo test --locked -p rtdb-resolve --test resolution arrow_replay_dynamic_insert_batches_independent_bindings_without_changing_replica_bytes`.
 - `refactor(resolve): give footprint grants their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests` and `cargo test --locked -p rtdb-resolve --lib resolver::footprint_grant_state::tests`.
 - `dev(storage): remove retired classic log and sealing references` (codex-classic-dead): built: no. Cargo check and test filters: none (documentation and static rules only).
 - `tidy(storage): remove the unmounted guarded append sample` (codex-classic-dead): built: no. Cargo check and test filters: none (unmounted source).

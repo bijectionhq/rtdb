@@ -9,8 +9,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef};
 
 use rtdb_tx::{SqlArguments, values::BoundArgumentRow};
 
-use super::{
-    OpenTransaction, check_table, execute, mutation_put_batches, overflow,
+use super::{TransactionSql, execute};
+use crate::resolver::{
+    check_table, mutation_put_batches, overflow,
     plain_scalar_field, scalar_mutation_put_field, with_put_iids,
 };
 
@@ -24,8 +25,8 @@ enum ArgumentTable {
     Unsupported,
 }
 
-impl OpenTransaction<'_> {
-    pub(super) async fn execute_sql_arguments(&mut self, sql: &str, arguments: &SqlArguments) -> Result<()> {
+impl TransactionSql<'_, '_> {
+    pub(in crate::resolver) async fn execute_sql_arguments(&mut self, sql: &str, arguments: &SqlArguments) -> Result<()> {
         let mut rows = arguments.indexed_bound_rows();
         let mut planned = None;
         if let Some(page) = arguments.single_arrow_page()
