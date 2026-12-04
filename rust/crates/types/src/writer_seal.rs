@@ -29,3 +29,15 @@ impl WriterSeal {
         Some(Self { genesis: SegmentGenesis::decode(genesis)?, seal: Some(BatchSeal::decode(seal)?) })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::WriterSeal;
+
+    #[test]
+    fn kept_seal_requires_both_genesis_and_batch_evidence() {
+        assert!(WriterSeal::decode(&[]).is_none());
+        assert!(WriterSeal::decode(&0u32.to_be_bytes()).is_none());
+        assert!(WriterSeal::decode(&u32::MAX.to_be_bytes()).is_none());
+    }
+}

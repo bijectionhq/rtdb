@@ -446,7 +446,7 @@ impl Writer for FakeWriter {
                 Some(seal) => Some(seal),
                 None => self.log.reads.seal_holding(&segment, at).await.ok(),
             };
-            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_log::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
+            Ok(Some(SettledHead { position: at.0, frame: [at.0 as u8; 32], sealed: seal.map(|seal| rtdb_types::writer_seal::WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }) }))
         })
     }
 }

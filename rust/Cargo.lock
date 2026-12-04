@@ -4992,7 +4992,6 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-fold",
  "rtdb-keys",
- "rtdb-log",
  "rtdb-native-api",
  "rtdb-reclaim",
  "rtdb-session",

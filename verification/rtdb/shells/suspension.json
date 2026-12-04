@@ -131,7 +131,7 @@
         "rust/crates/writer/src/multi/flush.rs"
       ],
       "require": {
-        "dropping covered segments honours suspension retention": "database\\.db_log\\.drop_covered\\(\\&coverage,\\s*database\\.drop_limit\\(\\),\\s*async\\s*\\|segment,\\s*end\\|\\s*\\{\\s*database\\.write_view\\(\\)\\.keep_segment_evidence\\(\\&seat\\.log,\\s*segment,\\s*end\\)\\.await\\s*\\}\\)\\.await"
+        "dropping covered segments honours suspension retention": "let log = &database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.log;\\s*let result = database\\.db_log\\.drop_covered\\(\\&coverage,\\s*database\\.drop_limit\\(\\),\\s*\\|segment,\\s*end\\|\\s*async move\\s*\\{\\s*database\\.write_view\\(\\)\\.keep_segment_evidence\\(log,\\s*&segment,\\s*end\\)\\.await\\s*\\}\\)\\.await"
       }
     },
     {

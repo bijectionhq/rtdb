@@ -80,7 +80,7 @@ pub struct AdapterRows {
     pub cut: Cut,
     pub ranges: Vec<AdapterPage>,
     pub frame_digest: Option<[u8; 32]>,
-    pub exact_seal: Option<rtdb_log::WriterSeal>,
+    pub exact_seal: Option<rtdb_types::writer_seal::WriterSeal>,
     pub work: BTreeMap<TableRef, AdapterWork>,
 }
 

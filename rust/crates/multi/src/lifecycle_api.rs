@@ -1780,7 +1780,7 @@ fn fork_evidence<'a>(cut: Option<&'a proto::Cut>, evidence: Option<&proto::SealE
     let seal = seal.ok_or_else(invalid)?;
     let verified = seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;
     if !verified.holds(logkeeper_contract::Lsn(cut.position)) { return Err(invalid()); }
-    let bytes = rtdb_log::WriterSeal { genesis, seal: Some(seal) }.bytes().ok_or_else(invalid)?;
+    let bytes = rtdb_types::writer_seal::WriterSeal { genesis, seal: Some(seal) }.bytes().ok_or_else(invalid)?;
     Ok((cut, bytes))
 }
 
@@ -1899,7 +1899,7 @@ fn hex(bytes: &[u8]) -> String { bytes.iter().map(|byte| format!("{byte:02x}")).
 /// An act's exact seal as a custody reply carries it, its genesis inlined so that it verifies alone.
 fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     let Some(sealed) = sealed else { return Ok(None) };
-    let seal = rtdb_log::WriterSeal::decode(sealed)
+    let seal = rtdb_types::writer_seal::WriterSeal::decode(sealed)
         .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
     Ok(Some(rtdb_adapter_server::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }

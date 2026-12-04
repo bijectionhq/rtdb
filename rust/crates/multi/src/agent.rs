@@ -887,7 +887,7 @@ impl Agent {
 
 /// A heads read asks a writer here for its tip without holding the database, so the read keeps none of them awake.
 impl crate::heads::LocalTips for Agent {
-    fn tip(&self, db: Db) -> Fut<'_, Option<rtdb_log::WriterSeal>> {
+    fn tip(&self, db: Db) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
         Box::pin(async move {
             let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
             let Some(serving) = serving else { return Ok(None) };
@@ -1149,7 +1149,7 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_log::WriterSeal>> {
+    fn kept_fork_seal(&self, db: Db, position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
         Box::pin(async move {
             let agent = self.agent()?;
             let storage = agent.databases.storage();

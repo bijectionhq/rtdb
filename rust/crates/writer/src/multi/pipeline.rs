@@ -125,7 +125,7 @@ enum Command {
         submit: Box<rtdb_tx::adapter::Submit>,
         exact: bool,
         grant_expiry: Option<Timestamp>,
-        reply: Reply<(Receipt, Option<rtdb_log::WriterSeal>)>,
+        reply: Reply<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)>,
     },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
     BindSource {
@@ -259,7 +259,7 @@ impl WritePipeline {
     /// With `exact`, the reply carries the kept seal.
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, grant_expiry: Option<Timestamp>,
-    ) -> Result<(Receipt, Option<rtdb_log::WriterSeal>)> {
+    ) -> Result<(Receipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), exact, grant_expiry, reply }).await
     }
 

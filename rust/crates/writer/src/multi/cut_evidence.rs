@@ -1,7 +1,8 @@
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, Refusal, SegmentRef};
 use rtdb_keys::storage::receipt_seals;
-use rtdb_log::{DatabaseLog, WriterSeal, log_error};
+use rtdb_log::{DatabaseLog, log_error};
+use rtdb_types::writer_seal::WriterSeal;
 use rtdb_types::{Anomaly, AnomalyCategory, CUT_UNSEALABLE, Result};
 use uuid::Uuid;
 

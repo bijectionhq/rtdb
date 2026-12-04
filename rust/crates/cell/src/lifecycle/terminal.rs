@@ -1,7 +1,7 @@
 mod order;
 
 use order::{TerminalMode, TerminalReply};
-use rtdb_log::WriterSeal;
+use rtdb_types::writer_seal::WriterSeal;
 use rtdb_store::directory::Db;
 use rtdb_store::directory::registers::terminal::{TerminalCut, TerminalDecision, TerminalRefusal};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};

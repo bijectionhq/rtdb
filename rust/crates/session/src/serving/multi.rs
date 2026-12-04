@@ -1063,7 +1063,7 @@ impl Adapter for MultiServing {
     async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool,
         grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_log::WriterSeal>)> {
+    ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_types::writer_seal::WriterSeal>)> {
         self.serve(async {
             cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit, exact, grant_expiry))
                 .await.ok_or_else(interrupted)?
@@ -1074,14 +1074,14 @@ impl Adapter for MultiServing {
         self.serve(async { self.database.lock().await.seat_lifecycle().adapter_handoff(from_epoch).await }).await
     }
 
-    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>> {
+    async fn adapter_tip_seal(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(async { self.database.lock().await.write_view().tip_seal().await })
                 .await.ok_or_else(interrupted)?
         }).await
     }
 
-    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>> {
+    async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let database = self.database.lock().await;

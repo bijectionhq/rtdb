@@ -129,7 +129,7 @@ impl CellLifecycle {
             Place::Here | Place::Parked { .. } => {}
         }
         let unavailable = || Anomaly::incorrect("rtdb.multi/fork-evidence", "The evidence does not anchor the parent's exact cut");
-        let asked = rtdb_log::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
+        let asked = rtdb_types::writer_seal::WriterSeal::decode(evidence).ok_or_else(unavailable)?;
         let exact = match self.cut_seal_for(parent, cut.position).await? {
             Some(exact) => exact,
             None => self.storage.kept_fork_seal(parent, cut.position).await?.ok_or_else(unavailable)?,
@@ -228,16 +228,16 @@ impl CellLifecycle {
     /// checkpoint carries when that batch holds the cut ([`CellLifecycle::parked_seal_at`]). `None` at position zero,
     /// which no batch holds, and at an older cut inside a dropped segment, which nothing anchors after the drop
     /// (SEALREC-v1).
-    pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_log::WriterSeal>> {
+    pub async fn cut_seal(&self, parent: &str, position: u64) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         if position == 0 { return Ok(None); }
         let Ok((db, _)) = self.bound(parent).await? else { return Ok(None) };
         self.cut_seal_for(db, position).await
     }
 
-    async fn cut_seal_for(&self, db: Db, position: u64) -> Result<Option<rtdb_log::WriterSeal>> {
+    async fn cut_seal_for(&self, db: Db, position: u64) -> Result<Option<rtdb_types::writer_seal::WriterSeal>> {
         let at = logkeeper_contract::Lsn(position);
         if let Some((genesis, seal)) = self.db_log(db).seal_holding(at).await.map_err(rtdb_log::log_error)? {
-            return Ok(Some(rtdb_log::WriterSeal { genesis, seal: Some(seal) }));
+            return Ok(Some(rtdb_types::writer_seal::WriterSeal { genesis, seal: Some(seal) }));
         }
         let Some(head) = self.head(db).await? else { return Ok(None) };
         self.parked_seal_at(db, &head.value, at).await

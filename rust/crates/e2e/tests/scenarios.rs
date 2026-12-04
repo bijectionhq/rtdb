@@ -1846,7 +1846,7 @@ async fn every_segment_key_wraps_a_data_key_of_its_own() {
 
 /// `sealed`, an act's exact seal: decoded, verified under the genesis it inlines alone, and of the batch holding `at`.
 fn exact_seal(sealed: Option<Vec<u8>>, at: u64) -> logkeeper_contract::BatchSeal {
-    let sealed = rtdb_log::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
+    let sealed = rtdb_types::writer_seal::WriterSeal::decode(&sealed.expect("an exact seal")).expect("the seal and its genesis decode");
     let seal = sealed.seal.expect("a writer seal");
     assert!(seal.verifies_batch(&sealed.genesis.header()), "it verifies under the genesis it inlines, with nothing else");
     assert!(seal.span_valid(sealed.genesis.base) && seal.holds(Lsn(at)), "it is the seal of the batch holding the cut");

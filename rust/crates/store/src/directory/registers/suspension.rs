@@ -36,7 +36,7 @@ pub struct Suspension {
     pub fence: TerminalCut,
     /// The digest of the frame at the fence, `None` at position zero.
     pub frame_digest: Option<[u8; 32]>,
-    /// The exact seal of the batch holding the fence, with its segment genesis (`rtdb_log::WriterSeal::bytes`); `None` at
+    /// The exact seal of the batch holding the fence, with its segment genesis (`rtdb_types::writer_seal::WriterSeal::bytes`); `None` at
     /// position zero.
     pub sealed: Option<Vec<u8>>,
 }

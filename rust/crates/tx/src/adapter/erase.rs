@@ -1,4 +1,4 @@
-use rtdb_log::WriterSeal;
+use rtdb_types::writer_seal::WriterSeal;
 use rtdb_types::{EntityId, ErasePredicate, TableRef, Timestamp, rtdb_v1::Basis};
 
 /// Which rows an erase names: entity keys, or the entities whose id a predicate holds.

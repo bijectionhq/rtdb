@@ -17,7 +17,7 @@ use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_e
 use rtdb_session::auth::{CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
 use rtdb_cell::Logs;
 use rtdb_cell::seam::Fut;
-use rtdb_log::WriterSeal;
+use rtdb_types::writer_seal::WriterSeal;
 use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_log::{DatabaseLog, log_error};
 use rtdb_types::{Anomaly, Result};

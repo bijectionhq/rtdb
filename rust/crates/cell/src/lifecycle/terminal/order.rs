@@ -16,7 +16,7 @@ use rtdb_log::{
 use rtdb_types::terminal_memo::TerminalMemo;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TERMINAL_UNSEALED, TERMINAL_UNSEALED_FENCE_ONLY};
 
-use rtdb_log::WriterSeal;
+use rtdb_types::writer_seal::WriterSeal;
 
 /// How many times a decision re-reads a head that moved under its seal before it answers unavailable.
 const SEAL_ATTEMPTS: usize = 3;

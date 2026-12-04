@@ -405,7 +405,7 @@ async fn a_parked_database_restores_with_one_seal_drops_the_segment_its_parker_l
     let exact = recorded.scope_change.unwrap().exact_cut.unwrap();
     assert_eq!(recorded.position, cap);
     assert_eq!(exact.frame_digest, original.0);
-    assert_eq!(rtdb_log::WriterSeal::decode(&exact.sealed), Some(original.1));
+    assert_eq!(rtdb_types::writer_seal::WriterSeal::decode(&exact.sealed), Some(original.1));
 
     let woken = wake(&cell, &handle, sealed).await;
     let genesis = segment(&handle).await.genesis;

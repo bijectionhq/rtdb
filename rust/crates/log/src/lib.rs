@@ -12,7 +12,6 @@ pub mod scoped_head;
 pub mod seat_writer;
 pub mod signed_time;
 pub mod terminal;
-mod writer_seal;
 
 pub use database_log::{DatabaseLog, PoolLog, fenced_end, fork_child};
 pub use db_log::{AppliedWatch, DbLogError, DbLogResult, Epoch, Page, QuorumHead, SEGMENT_EXPIRED, WRITER_EQUIVOCATED};
@@ -20,7 +19,6 @@ pub use limits::{LogId, LogLimits, ROLL_LEAD, roll_lead};
 pub use fresh::{FreshCut, FreshProbe, WeakFreshProbe};
 pub use refusal::{checked_head, log_anomaly, no_writer, write_anomaly, FENCE_CERTIFICATE, LOG_UNKNOWN, ROOT_UNSETTLED, fence_refused, log_error, write_error};
 pub use seat_writer::{SeatWriter, Stand};
-pub use writer_seal::WriterSeal;
 pub use signed_time::{BoundedTime, FoldedWitness, KeeperWitness, SignedTime, WitnessSource, WitnessedTime};
 
 #[cfg(test)]

@@ -437,7 +437,7 @@ async fn the_writers_tip_seal_verifies_under_its_segment_and_covers_its_last_com
 }
 
 /// `exact`, checked: signed under its genesis, and of the batch that holds `position`; its seal.
-fn seals_exactly(exact: Option<rtdb_log::WriterSeal>, position: u64) -> logkeeper_contract::BatchSeal {
+fn seals_exactly(exact: Option<rtdb_types::writer_seal::WriterSeal>, position: u64) -> logkeeper_contract::BatchSeal {
     let exact = exact.expect("the seal of the batch holding the cut");
     let seal = exact.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&exact.genesis.header()), "signed by the segment's writer key");
@@ -460,7 +460,7 @@ async fn an_erase_receipt_carries_the_exact_seal_of_the_batch_holding_its_positi
     }).await.unwrap();
     let position = erased.basis.position();
     let rtdb_tx::adapter::EraseSeal::Exact(sealed) = erased.seal.clone() else { panic!("an erase that committed is sealed exactly: {:?}", erased.seal) };
-    let kept = rtdb_log::WriterSeal::decode(&sealed.bytes().unwrap()).unwrap();
+    let kept = rtdb_types::writer_seal::WriterSeal::decode(&sealed.bytes().unwrap()).unwrap();
     let seal = kept.seal.expect("an exact seal");
     assert!(seal.verifies_batch(&kept.genesis.header()), "the receipt verifies from its own genesis and seal, with nothing else");
     assert_eq!(seal.last.0, position, "of the batch the erase ends");

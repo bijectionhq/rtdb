@@ -282,7 +282,7 @@ pub struct Acted {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalAnswer>,
     /// For a fork at a position, and a terminal seal that this decision stands for, the exact seal of the batch holding
-    /// its cut with its segment genesis (`rtdb_log::WriterSeal::bytes`), where one was had.
+    /// its cut with its segment genesis (`rtdb_types::writer_seal::WriterSeal::bytes`), where one was had.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<Vec<u8>>,
     /// For a suspend or a resume that reached its register, the answer.

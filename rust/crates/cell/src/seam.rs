@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 pub struct SettledHead {
     pub position: u64,
     pub frame: [u8; 32],
-    pub sealed: Option<rtdb_log::WriterSeal>,
+    pub sealed: Option<rtdb_types::writer_seal::WriterSeal>,
 }
 
 /// Where a parked database's external source stands, as its `source` timer polls it.
@@ -303,7 +303,7 @@ pub trait Storage: Send + Sync {
         Box::pin(async { Ok(None) })
     }
     /// [`Writer::cut_time`] of a parked database, read over its newest root.
-    fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_log::WriterSeal>> {
+    fn kept_fork_seal(&self, _db: Db, _position: u64) -> Fut<'_, Option<rtdb_types::writer_seal::WriterSeal>> {
         Box::pin(async { Ok(None) })
     }
 
