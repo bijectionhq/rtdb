@@ -2003,13 +2003,79 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
-    let patch = format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple());
-    let successor = Successor { patch, page: 0, scope: [9; 16], segment: 1 };
+    let patch = rtdb_storage::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
+    let uploads = crate::domain::tags::EraseUploads::new(cell.store.clone(), DATABASE);
+    let (keys, sealing) = writer.options.units.publication(uploads);
+    let replacement = rtdb_format::log::proto::publication::File {
+        metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()
+    };
+    crate::domain::erasure::put_metadata_patch(sealing.as_ref(), patch.clone(), replacement, original.artefacts.clone()).await.unwrap();
+    keys.publish().await.unwrap();
+    let successor = Successor { patch: patch.as_str().to_owned(), page: 0, scope: [9; 16], segment: 1 };
     let edit = ObjectErasure { object: metadata.key.clone(), seal: metadata.seal, successors: vec![PageSuccessor { page: 0, successor, over: BTreeSet::new() }], puncture: Puncture::Keep };
     cell.keyrings.erase(metadata.seal.ring(), &[edit]).await.unwrap();
     let audit = Collector::over(&cell.storage).audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
     assert_eq!(audit.replaced_objects, others, "{audit:?}");
     assert!(audit.failed(), "{audit:?}");
+}
+
+/// The entity-history job `writer`'s newest root offers for the table, if any.
+async fn history_request(cell: &Cell, writer: &MultiDatabase) -> Option<rtdb_maintenance::jobs::JobRequest> {
+    use rtdb_maintenance::jobs::JobKind;
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    cell.storage.artefact_requests(DATABASE, writer.job_root().unwrap(), &cancellation).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
+            if kind == rtdb_format::entity_history::KIND && *offered == table()))
+}
+
+/// Builds the entity history `writer`'s newest root lacks, and has `writer` publish it.
+async fn build_history(cell: &Cell, writer: &mut MultiDatabase) {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+    let request = history_request(cell, writer).await.expect("the file lacks its entity history");
+    let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
+        .expect("the root offers the artefact");
+    assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    writer.retained_root(None).await.unwrap();
+}
+
+/// The entity histories `file` carries.
+fn histories(file: &rtdb_format::log::proto::publication::File) -> usize {
+    file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().is_some_and(|record| record.kind() == rtdb_format::entity_history::KIND)).count()
+}
+
+#[tokio::test]
+async fn a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_and_a_later_erase_audits_clean_in_one_pass() {
+    let cell = Cell::new();
+    cell.at(1_000);
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.transact(&put(1, 1, "erased first")).await.unwrap();
+    writer.transact(&put(2, 2, "erased second")).await.unwrap();
+    writer.transact(&put(3, 3, "kept")).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    build_history(&cell, &mut writer).await;
+    assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 1);
+
+    cell.at(2_000);
+    writer.transact(&erase(4, 1)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let first = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
+    assert_eq!(first.audit, Some(crate::domain::erasure::EraseAudit::default()),
+        "the history built over the erased row is dropped and punctured in the pass that patches its file: {first:?}");
+    assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 0);
+
+    writer.retained_root(None).await.unwrap();
+    build_history(&cell, &mut writer).await;
+    assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 1, "the history published after the patch is read");
+    assert!(history_request(&cell, &writer).await.is_none(), "so it is not built again");
+
+    cell.at(3_000);
+    writer.transact(&erase(5, 2)).await.unwrap();
+    writer.retained_root(None).await.unwrap();
+    let second = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().into_values().last().unwrap();
+    assert_eq!(second.audit, Some(crate::domain::erasure::EraseAudit::default()),
+        "the second erase drops and punctures the history its view shows, which is all its audit reads: {second:?}");
+    assert_eq!(histories(&followed_file(&cell.reader(DATABASE).await).await.0), 0);
 }
 
 #[tokio::test]
