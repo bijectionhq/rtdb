@@ -1360,7 +1360,9 @@ rule DeploymentAdministrationIsTheLifecycleApi {
     -- The node admits the call, by the host's deployment administration grant or a workload grant for that create alone, and relays it to the control process, which serves it as it serves those verbs.
     -- A create is born under the database id the request names, or one the control process plans, and a chosen id is never planned again, so a create whose chosen id's database ended is Gone.
     -- Its retry record is kept under one admin principal and keyed by that id, so an id is claimed for one name across every administrator, and a retry answers the first call's decision.
-    -- A create refuses an id whose `named/` record another name confirms binding, before anything is written.
+    -- A create's first attempt claims its id, and the node that creates it judges the claim only from authoritative state read fresh, never from `named/`: unless the name already binds the id, a head of it that is live or parked, or a birth root, is `Forbidden`, and an ended head or a tombstone is `Gone`.
+    -- The head's create is create-only, so of two claims of one id exactly one is born and the other is refused `Forbidden`; a retry of the claimant's own attempt, which its retry record names, accepts the head that attempt made.
+    -- A drop or delete is authorised against the pool whose `name/` record binds the id, the `named/` hint only locating that record.
     -- Past the retry record, the name that binds the chosen id answers the create, as a retried create of a planned id is answered.
     -- A delete drops the database the name binds, or answers the drop of the one its `Dropped` record names, under a retry record keyed by that database.
     -- A drop answers its legal deadline, the time its retry record was first stored plus the legal erasure bound, and a retry reads the same deadline back from the record.

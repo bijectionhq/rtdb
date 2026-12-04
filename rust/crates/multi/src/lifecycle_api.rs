@@ -88,8 +88,8 @@ use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::edge::Control;
-use rtdb_cell::decide::{LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window};
-use rtdb_cell::lifecycle::millis;
+use rtdb_cell::decide::{CLAIMED_ID_TAKEN, LOSS_SUCCESSOR_ENDED, NOT_LOST, Outcome, PLANNED_ENDED, check_window};
+use rtdb_cell::lifecycle::{Planned, millis};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::seam::SourceDeclaration;
 use rtdb_cell::wire::{Act, Acted, LossStep, TerminalAnswer};
@@ -446,21 +446,14 @@ impl LifecycleApi {
     }
 
     /// `rtdb.admin.v1.CreateDeployment`: the lifecycle create of the deployment, born under the request's database id
-    /// when it names one, under [`ADMIN_PRINCIPAL`]'s retry record for that id. An id whose `named/` record another
-    /// name confirms binding is refused `Forbidden` before anything is written, and one whose database ended is `Gone`,
-    /// since a chosen id is never planned again.
+    /// when it names one, under [`ADMIN_PRINCIPAL`]'s retry record for that id. The first attempt claims the id
+    /// ([`Planned::Claimed`]), so the node refuses `Forbidden` an id anything already holds and `Gone` one that ended,
+    /// judged from the id's head, birth root and tombstone, never from `named/`; a chosen id is never planned again.
     pub async fn create_deployment(&self, caller: &Caller, request: &admin::CreateDeploymentRequest) -> Reply<Done> {
         let chosen = match request.database_id.as_deref().map(chosen_id).transpose() {
             Ok(chosen) => chosen,
             Err(error) => return Err(refusal(&error)),
         };
-        if let Some(db) = chosen {
-            match self.bound_elsewhere(db, &request.deployment).await {
-                Ok(false) => {}
-                Ok(true) => return Err(Reason::Forbidden(Empty {})),
-                Err(error) => return Err(refusal(&error)),
-            }
-        }
         let retry_key = match chosen {
             Some(db) => admin_key(b"create/id", db.0.as_bytes()),
             None => admin_key(b"create/name", request.deployment.as_bytes()),
@@ -480,15 +473,6 @@ impl LifecycleApi {
         };
         let drop = proto::DropRequest { database_id: wire(db), retry_key: admin_key(b"delete/id", db.0.as_bytes()) };
         self.decide(caller, &RetryId::new(ADMIN_PRINCIPAL, &drop.retry_key), &Request::Drop(drop), None).await
-    }
-
-    /// Whether `db`'s `named/` record names another deployment than `name`, whose `name/` record binds `db`.
-    async fn bound_elsewhere(&self, db: Db, name: &str) -> Result<bool> {
-        let Some(named) = self.registers().named_records().named(self.cell(), db).await? else { return Ok(false) };
-        let other = named.value.name;
-        if other == name { return Ok(false); }
-        let Some(route) = self.registers().routes().route(self.cell(), &other).await? else { return Ok(false) };
-        Ok(self.registers().names().name(&route.value.pool, &other).await?.and_then(|observed| observed.value.serving()) == Some(db))
     }
 
     /// The database the deployment `name` binds, with its `named/` record written so the drop resolves it, or the one
@@ -532,7 +516,11 @@ impl LifecycleApi {
             Err(error) => return Err(refusal(&error)),
         };
         let admitted = record.value.expires_at.saturating_sub(millis(self.options.retry_for));
-        let mut driven = self.drive(caller, id, request, record.value.planned, again, admitted).await;
+        let planned = record.value.planned.map(|db| match planning {
+            Some(Planning::Chosen(_)) if !again => Planned::Claimed(db),
+            _ => Planned::Recorded(db),
+        });
+        let mut driven = self.drive(caller, id, request, planned, again, admitted).await;
         // The earlier attempt's planned head was ended by its timer before its name bound: it made nothing, so plan
         // another database and drive once more. A chosen id is the caller's, and its database ended.
         if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
@@ -541,7 +529,7 @@ impl LifecycleApi {
                 _ => match self.replan(id, &record).await {
                     Ok(replanned) => {
                         record = replanned;
-                        self.drive(caller, id, request, record.value.planned, false, admitted).await
+                        self.drive(caller, id, request, record.value.planned.map(Planned::Recorded), false, admitted).await
                     }
                     Err(error) => Err(error),
                 },
@@ -631,7 +619,7 @@ impl LifecycleApi {
 
     /// Drives one request with its planned database. `again` when an earlier attempt may have acted; `admitted` when
     /// its retry record was first stored.
-    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Db>, again: bool, admitted: Millis) -> Result<Reply<Done>> {
+    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Planned>, again: bool, admitted: Millis) -> Result<Reply<Done>> {
         match request {
             Request::Create(request) => self.create(caller, request, planned).await,
             Request::Drop(request) => self.drop_database(caller, request, again, admitted).await,
@@ -643,7 +631,7 @@ impl LifecycleApi {
         }
     }
 
-    async fn create(&self, caller: &Caller, request: &proto::CreateRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+    async fn create(&self, caller: &Caller, request: &proto::CreateRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
         let source = request.source.as_ref().map(declaration).transpose()?;
         let Some(pool) = caller.create_pool(&self.options) else {
             return Ok(Err(Reason::Unsupported(Unsupported { feature: "create.pool".into() })));
@@ -651,9 +639,11 @@ impl LifecycleApi {
         rtdb_lineage::validate_deployment_name(&request.name)?;
         let window_secs = window_secs(request.window_micros)?;
         if let Some(secs) = window_secs { check_window(self.options.tier, Duration::from_secs(secs))?; }
-        let db = planned.ok_or_else(unplanned)?;
+        let planned = planned.ok_or_else(unplanned)?;
         self.control.route_new(&request.name, &pool, self.options.tier).await?;
-        let act = Act::Create { name: request.name.clone(), window_secs, db: Some(db), source };
+        let act = Act::Create {
+            name: request.name.clone(), window_secs, db: Some(planned.db()), source, claimed: matches!(planned, Planned::Claimed(_)),
+        };
         let acted = self.acts.act(&pool, None, &act).await?;
         Ok(match self.answer(&pool, &request.name, None, &acted).await? {
             Ok(Some(created)) => {
@@ -690,7 +680,8 @@ impl LifecycleApi {
         })
     }
 
-    async fn fork(&self, caller: &Caller, request: &proto::ForkRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+    async fn fork(&self, caller: &Caller, request: &proto::ForkRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
+        let planned = planned.map(Planned::db);
         let parent = match self.resolve(caller, &request.database_id).await? {
             Ok(parent) => parent,
             Err(reason) => return Ok(Err(reason)),
@@ -718,7 +709,8 @@ impl LifecycleApi {
         })
     }
 
-    async fn restore(&self, caller: &Caller, request: &proto::RestoreRequest, planned: Option<Db>) -> Result<Reply<Done>> {
+    async fn restore(&self, caller: &Caller, request: &proto::RestoreRequest, planned: Option<Planned>) -> Result<Reply<Done>> {
+        let planned = planned.map(Planned::db);
         let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
             Err(reason) => return Ok(Err(reason)),
@@ -1249,6 +1241,8 @@ fn gone_for(subject: Option<(Db, &NamedRecord)>, state: Option<NameRecord>) -> R
 /// The adapter refusal for an anomaly a lifecycle request raised.
 pub fn refusal(error: &Anomaly) -> Reason {
     if error.code == RETRY_KEY_REUSED { return Reason::KeyConflict(Empty {}); }
+    // A node's refusal reaches the control process by its code alone.
+    if error.code == CLAIMED_ID_TAKEN { return Reason::Forbidden(Empty {}); }
     if let Some(reason) = anomaly_refusal(error) { return reason; }
     if error.code == "rtdb/name-taken" {
         let name = error.context.get("name").and_then(|name| name.as_str()).unwrap_or_default().to_owned();

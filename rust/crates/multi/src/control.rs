@@ -90,7 +90,7 @@ impl ControlPlane {
                 let tier = tier.unwrap_or_default();
                 asked_window(tier, window_secs)?;
                 self.control.route_new(&name, &pool, tier).await?;
-                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None, source: None }).await?)?;
+                let reply = self.created(&name, self.act(&pool, None, &Act::Create { name: name.clone(), window_secs, db: None, source: None, claimed: false }).await?)?;
                 self.name_born(&pool, &reply).await;
                 Ok(reply)
             }

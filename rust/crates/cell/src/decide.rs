@@ -96,6 +96,19 @@ pub fn place(current: &Versioned<Head>, me: KeyDigest) -> Place {
 /// attempt made nothing, so the caller may plan another database.
 pub const PLANNED_ENDED: &str = "rtdb.multi/planned-ended";
 
+/// The code of a create that claims a caller's id something already used: a head, a birth root, or a live
+/// concurrent claim of it. `Forbidden`: the id is another database's.
+pub const CLAIMED_ID_TAKEN: &str = "rtdb.multi/claimed-id-taken";
+
+/// Why a claimed id cannot be born, from what already holds it: an ended head is [`PLANNED_ENDED`], since nothing is
+/// ever born under an ended id again, and any other head is another database's, [`CLAIMED_ID_TAKEN`].
+pub fn claim_refused(name: &str, db: Db, existing: &Head) -> Anomaly {
+    match existing {
+        Head::End { .. } => Anomaly::new(AnomalyCategory::Conflict, PLANNED_ENDED, format!("{name}: {db} ended; no database is born under it again")),
+        _ => Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, format!("{name}: {db} is another database's id")),
+    }
+}
+
 /// A planned database's head from an earlier attempt, unless its timer ended it.
 pub fn unended(name: &str, existing: Versioned<Head>) -> Result<Versioned<Head>> {
     if matches!(existing.value, Head::End { .. }) {

@@ -554,6 +554,11 @@ impl Storage for FakeStorage {
         ok(disposed)
     }
 
+    fn born(&self, db: Db) -> Fut<'_, bool> {
+        let born = self.born.lock().contains_key(&db);
+        ok(born)
+    }
+
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         self.collected.lock().push(db);
         ok(())

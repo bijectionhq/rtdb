@@ -1016,6 +1016,10 @@ impl Storage for NodeStorage {
         Box::pin(async move { self.agent()?.databases.storage().disposed(db.0).await })
     }
 
+    fn born(&self, db: Db) -> Fut<'_, bool> {
+        Box::pin(async move { Ok(self.agent()?.databases.storage().newest_root(db.0).await?.is_some()) })
+    }
+
     fn erase(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move { Collector::over(&self.agent()?.databases.storage()).run_erasures(db.0).await.map(drop) })
     }

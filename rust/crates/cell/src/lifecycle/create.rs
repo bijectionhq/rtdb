@@ -7,10 +7,27 @@ use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::seam::SourceDeclaration;
-use crate::decide::{self, Outcome, Unbound, create_window, unended};
+use crate::decide::{self, CLAIMED_ID_TAKEN, Outcome, Unbound, claim_refused, create_window, unended};
 use crate::timers::disposal_marker;
 
 use super::{CellLifecycle, not_writing, unknown};
+
+/// The id a create's database is born under, chosen before it acted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Planned {
+    /// Planned by the request's retry record, which no other request shares: a head of it is an earlier attempt's.
+    Recorded(Db),
+    /// The caller's own id, which this attempt is the first to claim: born only where nothing ever used it.
+    Claimed(Db),
+}
+
+impl Planned {
+    pub fn db(self) -> Db {
+        match self {
+            Planned::Recorded(db) | Planned::Claimed(db) => db,
+        }
+    }
+}
 
 impl CellLifecycle {
     /// Create (born `Cold{empty}` keeping `window` from its first cut): `unbound` timer, then the head, then the name,
@@ -27,26 +44,43 @@ impl CellLifecycle {
     /// key, and parks it again, so it is born parked and bound: a create exists bound or not at all. A refused binding
     /// leaves a parked head no name binds, which the `unbound` timer ends, as it ends a crashed creator's; a repeat binds
     /// again under the same key and answers from its receipt.
-    pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Db>, source: Option<SourceDeclaration>) -> Result<Outcome> {
+    ///
+    /// A [`Planned::Claimed`] id is judged only from what is authoritative and read fresh: unless the name already binds
+    /// it, a head, a birth root or a tombstone of it refuses, and so does a head another claim creates first, so of two
+    /// claims of one id exactly one is born.
+    pub async fn create_as(&self, name: &str, window: Duration, planned: Option<Planned>, source: Option<SourceDeclaration>) -> Result<Outcome> {
         if source.is_some() && planned.is_none() {
             return Err(Anomaly::incorrect("rtdb.multi/create-source", "A create that binds a source plans its database's id"));
         }
         rtdb_lineage::validate_deployment_name(name)?;
-        let db = planned.unwrap_or_else(|| Db(uuid::Uuid::new_v4()));
+        let db = planned.map_or_else(|| Db(uuid::Uuid::new_v4()), Planned::db);
+        let claimed = matches!(planned, Some(Planned::Claimed(_)));
         // A decided create answers before anything reads where its head is: wherever a retry finds the head awake, the
         // name that binds the planned database is the decision.
         if planned.is_some() && let Some(done) = self.planned_done(name, db).await? { return Ok(done); }
+        if claimed { self.unclaimed(name, db).await?; }
         // Step 1: a creator that crashes after step 2 leaves one unbound head, which this timer ends.
         let timer = self.timer(DueKind::Unbound, db, self.options.timing.bind);
         self.arm(&timer, Some(name)).await?;
         // Step 2: the decision. A fresh `DbId` cannot meet another database; a planned one meets only its own attempt.
         let _created = match self.head(db).await? {
+            Some(existing) if claimed => return Err(claim_refused(name, db, &existing.value)),
             Some(existing) => unended(name, existing)?,
             None => {
                 let root = self.storage.empty_root(db, window).await?;
                 let log = self.db_log(db);
                 match log.heads.create(&log.db, root).await {
                     Ok(created) => created,
+                    // Another claim of the id created the head first.
+                    Err(WriteError::Definite(Refusal::Exists)) if claimed => {
+                        let existing = self.head(db).await?.ok_or_else(|| unknown(name))?;
+                        return Err(claim_refused(name, db, &existing.value));
+                    }
+                    // Undecided: the retry that re-drives this attempt plans the id as its record's.
+                    Err(WriteError::Unknown(_)) if claimed => {
+                        return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/claim-unknown",
+                            format!("{name}: whether the head of {db} is this claim's is unknown; retry")));
+                    }
                     // Another attempt's head, or this one's whose answer was lost (`Unknown`): read it back.
                     Err(WriteError::Definite(Refusal::Exists) | WriteError::Unknown(_)) => {
                         unended(name, self.head(db).await?.ok_or_else(|| unknown(name))?)?
@@ -66,6 +100,19 @@ impl CellLifecycle {
         }
         self.clear(&timer).await;
         Ok(Outcome::Created { db })
+    }
+
+    /// Refuses a claimed `db` that anything ever used, read fresh: a head (an ended one is [`decide::PLANNED_ENDED`]), a
+    /// tombstone, or a birth root that a head never followed.
+    async fn unclaimed(&self, name: &str, db: Db) -> Result<()> {
+        if let Some(existing) = self.head(db).await? { return Err(claim_refused(name, db, &existing.value)); }
+        if self.storage.disposed(db).await? {
+            return Err(Anomaly::new(AnomalyCategory::Conflict, decide::PLANNED_ENDED, format!("{name}: {db} is disposed")));
+        }
+        if self.storage.born(db).await? {
+            return Err(Anomaly::new(AnomalyCategory::Forbidden, CLAIMED_ID_TAKEN, format!("{name}: {db} has a birth root")));
+        }
+        Ok(())
     }
 
     /// Binds `source` on the new database `db`, which no name binds yet, through its writer here, waking it, then parks
@@ -123,7 +170,7 @@ impl CellLifecycle {
     }
 
     /// [`CellLifecycle::create_windowed`] of the database `planned`, bound to `source` ([`CellLifecycle::create_as`]).
-    pub async fn create_windowed_as(&self, name: &str, window: Option<Duration>, planned: Option<Db>, source: Option<SourceDeclaration>) -> Result<Outcome> {
+    pub async fn create_windowed_as(&self, name: &str, window: Option<Duration>, planned: Option<Planned>, source: Option<SourceDeclaration>) -> Result<Outcome> {
         let window = create_window(self.tier(name).await?, window)?;
         self.create_as(name, window, planned, source).await
     }

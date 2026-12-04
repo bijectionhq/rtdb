@@ -1004,7 +1004,7 @@ async fn a_retried_admin_create_answers_the_same_database_and_its_id_binds_no_ot
     let first = api.create_deployment(&Caller::Control, &request).await;
     assert!(matches!(first, Ok(Done::Created(_))), "{first:?}");
     assert_eq!(api.create_deployment(&Caller::Pool(pool("p")), &request).await, first, "a retry from a node answers the record");
-    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::KeyConflict(Empty {})));
     assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none());
 
     let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
@@ -1053,4 +1053,64 @@ async fn an_admin_delete_of_another_pools_deployment_is_forbidden() {
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     assert_eq!(api.delete_deployment(&Caller::Pool(pool("q")), &delete_deployment("ledger")).await, Err(Reason::Forbidden(Empty {})));
     assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db_of(&LEDGER)));
+}
+
+#[tokio::test]
+async fn an_admin_create_of_a_live_id_whose_named_hint_is_gone_is_refused() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
+    registers.named_records().forget_named(&Cell::new("c"), db_of(&LEDGER)).await.unwrap();
+    api.expire_due(now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
+    assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none(), "no second name binds the live database");
+}
+
+#[tokio::test]
+async fn an_admin_create_of_a_disposed_id_is_gone() {
+    let registers = registers();
+    let (api, _, storage) = local_with_storage(&registers);
+    let disposed = [5; 16];
+    storage.disposed.lock().push(db_of(&disposed));
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(disposed))).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert!(registers.names().name(&pool("p"), "ledger").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn two_racing_claims_of_one_fresh_id_bear_exactly_one_database() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let (a, b) = tokio::join!(
+        api.create_deployment(&Caller::Control, &create_deployment("alpha", Some(LEDGER))),
+        api.create_deployment(&Caller::Control, &create_deployment("beta", Some(LEDGER))),
+    );
+    assert_eq!([&a, &b].iter().filter(|reply| matches!(reply, Ok(Done::Created(_)))).count(), 1, "{a:?} {b:?}");
+    let bound = [registers.names().name(&pool("p"), "alpha").await.unwrap(), registers.names().name(&pool("p"), "beta").await.unwrap()];
+    assert_eq!(bound.iter().filter(|name| name.as_ref().is_some_and(|name| name.value.serving() == Some(db_of(&LEDGER)))).count(), 1);
+
+    let raced = db_of(&[6; 16]);
+    let window = std::time::Duration::from_secs(24 * 3600);
+    let (c, d) = tokio::join!(
+        local.node.lifecycle.create_as("gamma", window, Some(rtdb_cell::lifecycle::Planned::Claimed(raced)), None),
+        local.node.lifecycle.create_as("delta", window, Some(rtdb_cell::lifecycle::Planned::Claimed(raced)), None),
+    );
+    assert_eq!([c.is_ok(), d.is_ok()].iter().filter(|born| **born).count(), 1, "{c:?} {d:?}");
+}
+
+#[tokio::test]
+async fn a_drop_by_id_from_another_pool_is_refused_even_when_the_hint_points_into_its_pool() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let cell = Cell::new("c");
+    let ledger = db_of(&LEDGER);
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
+    let mine = db_of(&[7; 16]);
+    Control { registers: registers.clone(), cell: cell.clone() }.route_new("mine", &pool("q"), Tier::Standard).await.unwrap();
+    registers.names().put_name(&pool("q"), "mine", None, &NameRecord::bound(mine)).await.unwrap();
+    let observed = registers.named_records().named(&cell, ledger).await.unwrap().unwrap();
+    registers.named_records().put_named(&cell, ledger, Some(&observed.tag), &NamedRecord::new("mine")).await.unwrap();
+
+    let refused = api.bind_for(Caller::Pool(pool("q")), "mallory").drop_database(drop_request(ledger, 1)).await;
+    assert!(matches!(refused, Err(Reason::Gone(_))), "{refused:?}");
+    assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(ledger));
 }

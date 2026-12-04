@@ -291,6 +291,9 @@ pub trait Storage: Send + Sync {
     /// owns the rest. The timers' disposal backstop arms nothing for such a database. Refuses [`DISPOSED_UNKNOWN`] while
     /// storage does not answer it.
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
+    /// Whether `db` has a birth root or any root in the domain's store, read fresh: whether anything was ever born
+    /// under it.
+    fn born(&self, db: Db) -> Fut<'_, bool>;
 }
 
 /// The code of [`Storage::disposed`] when storage cannot answer whether a database is disposed.

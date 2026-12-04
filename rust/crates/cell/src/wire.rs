@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use super::edge::writer_digest;
 use super::decide::{LossEvidence, Outcome};
-use super::lifecycle::CellLifecycle;
+use super::lifecycle::{CellLifecycle, Planned};
 use super::seam::{ForkAt, RestoreMark, RestorePoints, SourceDeclaration};
 
 /// One lifecycle act a node runs on its own pool's lifecycle.
@@ -34,6 +34,9 @@ pub enum Act {
         /// The source the new database is born bound to, which needs a planned `db`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<SourceDeclaration>,
+        /// `db` is the caller's own id, which this attempt is the first to claim ([`Planned::Claimed`]); needs `db`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        claimed: bool,
     },
     /// Drop: `dispose` timer, `seal(End)`, then the name `Dropped`.
     Drop { name: String },
@@ -235,8 +238,14 @@ pub async fn run(lifecycle: &CellLifecycle, act: Act) -> Result<Acted> {
         terminal: None,
     };
     Ok(match act {
-        Act::Create { name, window_secs, db, source } => {
-            plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), db, source).await?)
+        Act::Create { name, window_secs, db, source, claimed } => {
+            let planned = match (db, claimed) {
+                (Some(db), true) => Some(Planned::Claimed(db)),
+                (Some(db), false) => Some(Planned::Recorded(db)),
+                (None, false) => None,
+                (None, true) => return Err(Anomaly::incorrect("rtdb.multi/create-claim", "A create claims only an id it names")),
+            };
+            plain(lifecycle.create_windowed_as(&name, window_secs.map(Duration::from_secs), planned, source).await?)
         }
         Act::Drop { name } => plain(lifecycle.drop_name(&name).await?),
         Act::Fork { parent, child, as_of_micros, window_secs, at_position, db } => {
@@ -303,7 +312,7 @@ mod tests {
     #[test]
     fn a_create_or_fork_without_a_window_keeps_its_old_wire_shape() {
         let act: Act = serde_json::from_str(r#"{"act":"create","name":"n"}"#).unwrap();
-        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None, source: None });
+        assert_eq!(act, Act::Create { name: "n".into(), window_secs: None, db: None, source: None, claimed: false });
         assert_eq!(serde_json::to_string(&act).unwrap(), r#"{"act":"create","name":"n"}"#);
         let act: Act = serde_json::from_str(r#"{"act":"fork","parent":"p","child":"c","window_secs":3600}"#).unwrap();
         assert_eq!(act, Act::Fork { parent: "p".into(), child: "c".into(), as_of_micros: None, window_secs: Some(3_600), at_position: None, db: None });
