@@ -48,28 +48,28 @@ fn stale_writer() -> Anomaly {
 impl FoldMeta {
     /// The ordered position of the current byte-store writer claim or fence.
     pub fn store_writer_fence_position(&self) -> Option<u64> {
-        self.store_writer_fences.keys().next_back().copied()
+        self.store.writer_fences.keys().next_back().copied()
     }
 
     fn store_writer_fence(&self) -> Option<StoreWriterFence> {
-        self.store_writer_fences.values().next_back().map(|state| state.fence())
+        self.store.writer_fences.values().next_back().map(|state| state.fence())
     }
 
     /// The last admitted claim at a retained transaction cut.
     pub fn store_writer_claim_at(&self, position: u64) -> Option<StoreWriterClaim> {
-        let (&generation, state) = self.store_writer_fences.range(..=position).next_back()?;
+        let (&generation, state) = self.store.writer_fences.range(..=position).next_back()?;
         let claim = state.claim?;
         state.writer?;
         Some(StoreWriterClaim { fence: state.fence(), generation, claim })
     }
 
     pub fn store_writer_closed_at(&self, position: u64, epoch: u64) -> bool {
-        self.store_writer_fences.get(&position).is_some_and(|state|
+        self.store.writer_fences.get(&position).is_some_and(|state|
             state.epoch == epoch && state.writer.is_none() && state.claim.is_none())
     }
 
     pub fn require_store_writer(&self, writer: Option<([u8; 16], StoreWriterFence, u64, [u8; 16])>) -> Result<()> {
-        let current = self.store_writer_fences.iter().next_back().map(|(&generation, state)| {
+        let current = self.store.writer_fences.iter().next_back().map(|(&generation, state)| {
             super::writer_fence::CurrentWriter {
                 epoch: state.epoch,
                 writer: state.writer,
@@ -95,11 +95,11 @@ impl FoldMeta {
     }
 
     pub fn current_store_writer_handoff(&self) -> Option<StoreWriterHandoff> {
-        self.store_writer_fences.values().next_back()?.handoff
+        self.store.writer_fences.values().next_back()?.handoff
     }
 
     pub fn store_writer_handoff_at(&self, position: u64) -> Option<StoreWriterHandoff> {
-        self.store_writer_fences.get(&position)?.handoff
+        self.store.writer_fences.get(&position)?.handoff
     }
 
     pub fn prepare_store_writer_handoff(
@@ -112,7 +112,7 @@ impl FoldMeta {
         {
             return Err(Anomaly::incorrect("rtdb.store/writer-handoff", "A writer handoff requires distinct operation and predecessor identities"));
         }
-        let current = self.store_writer_fences.values().next_back();
+        let current = self.store.writer_fences.values().next_back();
         if database_id != self.head().basis.database_id()
             || current.and_then(|state| state.handoff.map(|prior| prior.operation)) != handoff.predecessor
             || current.is_some_and(|state| state.handoff.is_none() && state.writer.is_some())
@@ -128,7 +128,7 @@ impl FoldMeta {
         &mut self, database_id: [u8; 16], handoff: StoreWriterHandoff,
     ) -> Result<()> {
         let fence = self.prepare_store_writer_handoff(database_id, handoff)?;
-        self.store_writer_fences.insert(self.head().basis.position(),
+        self.store.writer_fences.insert(self.head().basis.position(),
             StoreWriterState { epoch: fence.epoch, writer: None, claim: None, handoff: Some(handoff) });
         Ok(())
     }
@@ -137,7 +137,7 @@ impl FoldMeta {
         if fence.writer.is_none_or(|assignment| assignment == [0; 16]) {
             return Err(Anomaly::incorrect("rtdb.store/writer-assignment", "A store writer claim names its placement assignment"));
         }
-        if let Some(current) = self.store_writer_fences.values().next_back()
+        if let Some(current) = self.store.writer_fences.values().next_back()
             && let Some(handoff) = current.handoff
         {
             if database_id != self.head().basis.database_id()
@@ -154,8 +154,8 @@ impl FoldMeta {
         &mut self, database_id: [u8; 16], fence: StoreWriterFence, claim: [u8; 16],
     ) -> Result<()> {
         self.check_store_writer_claim(database_id, fence)?;
-        let handoff = self.store_writer_fences.values().next_back().and_then(|state| state.handoff);
-        self.store_writer_fences.insert(self.head().basis.position(),
+        let handoff = self.store.writer_fences.values().next_back().and_then(|state| state.handoff);
+        self.store.writer_fences.insert(self.head().basis.position(),
             StoreWriterState { epoch: fence.epoch, writer: fence.writer, claim: Some(claim), handoff });
         Ok(())
     }
@@ -167,7 +167,7 @@ impl FoldMeta {
         if database_id != self.head().basis.database_id() {
             return Err(stale_writer());
         }
-        if self.store_writer_fences.values().next_back().is_some_and(|state| state.handoff.is_some()) {
+        if self.store.writer_fences.values().next_back().is_some_and(|state| state.handoff.is_some()) {
             return Err(stale_writer());
         }
         let Some(current) = self.store_writer_fence() else { return Ok(true); };
@@ -184,7 +184,7 @@ impl FoldMeta {
         if !self.check_store_writer_fence(database_id, fence)? {
             return Err(Anomaly::fault("rtdb.store/writer-fence-record", "A resolved writer transition must change the fence"));
         }
-        self.store_writer_fences.insert(self.head().basis.position(),
+        self.store.writer_fences.insert(self.head().basis.position(),
             StoreWriterState { epoch: fence.epoch, writer: fence.writer, claim: None, handoff: None });
         Ok(())
     }

@@ -27,6 +27,7 @@ mod group_counts;
 mod schema;
 mod scoped_hold;
 mod source;
+mod store_fence;
 mod store_floor;
 mod store_holds;
 pub use addresses::Addresses;
@@ -48,6 +49,7 @@ pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use source::{CredentialRef, SourceBinding, SourceCursor, SourcePosition, rebound as source_rebound};
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
+use store_fence::StoreFence;
 pub use crate::head::Cut;
 pub use crate::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use crate::store::StoreWriterState;
@@ -487,12 +489,7 @@ pub struct FoldMeta {
     lineage: LineageId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     edge: Option<ForkEdge>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    store_history_floor: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    last_store_reading: Option<Timestamp>,
-    #[serde(default, skip_serializing_if = "Map::is_empty")]
-    pub(crate) store_writer_fences: Map<u64, StoreWriterState>,
+    pub(crate) store: StoreFence,
     #[serde(skip)]
     definitions: Map<TableRef, Arc<Vec<Defined>>>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
@@ -503,8 +500,6 @@ pub struct FoldMeta {
     used_custody_placements: imbl::OrdSet<CustodyPlacementId>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    store_holds: Map<[u8; 16], StoreHeld>,
     /// The secondary databases attached to this one, restored with the root that records them.
     #[serde(skip)]
     attached: Map<String, AttachedConfig>,
@@ -633,7 +628,7 @@ struct FoldMetaWire {
 
 impl From<FoldMeta> for FoldMetaWire {
     fn from(meta: FoldMeta) -> Self {
-        let FoldMeta { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, .. } = meta;
+        let FoldMeta { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, .. } = meta;
         Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog }
     }
 }
@@ -641,7 +636,7 @@ impl From<FoldMeta> for FoldMetaWire {
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
         let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog } = wire;
-        Self { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, definitions: Default::default(), attached: Default::default(), pins: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
+        Self { head, lineage, edge, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody, latest_custody_revocation, used_custody_placements, scoped_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, changed_catalog, definitions: Default::default(), attached: Default::default(), pins: Default::default(), kept_names: Default::default(), limits: Default::default(), read_masks: Default::default() }
     }
 }
 
@@ -649,9 +644,9 @@ impl FoldMeta {
     pub fn new(database_id: [u8; 16]) -> Self {
         Self {
             head: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN },
-            lineage: LineageId(database_id), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
+            lineage: LineageId(database_id), edge: None, store: StoreFence::default(),
             definitions: Map::new(), custody: Map::new(),
-            latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
+            latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(),
             attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, source: None, source_cursor: None, source_replay_below: None, changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
@@ -862,8 +857,8 @@ impl FoldMeta {
             ("custody-placements", self.used_custody_placements.len() > limits.custody_placements),
             ("custody-releases", self.custody.values().any(|group| group.releases.len() > limits.custody_releases_per_group)),
             ("scoped-holds", self.scoped_holds.len() > limits.scoped_holds),
-            ("store-holds", self.store_holds.len() > limits.store_holds),
-            ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
+            ("store-holds", self.store.holds.len() > limits.store_holds),
+            ("store-writer-transitions", self.store.writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
             ("fork-pins", self.fork_pins.len() > limits.fork_pins),
             ("pins", self.pins.len() > limits.pins),
@@ -892,21 +887,21 @@ impl FoldMeta {
         Ok(())
     }
 
-    pub fn last_store_reading(&self) -> Option<Timestamp> { self.last_store_reading }
+    pub fn last_store_reading(&self) -> Option<Timestamp> { self.store.last_reading }
 
     pub fn record_store_reading(&self, reading: Timestamp) -> Result<Self> {
-        if self.last_store_reading.is_some_and(|last| reading < last) {
+        if self.store.last_reading.is_some_and(|last| reading < last) {
             return Err(Anomaly::fault("rtdb.tx/system-time", "An ordered Store reading regressed"));
         }
         let mut next = self.clone();
-        next.last_store_reading = Some(reading);
+        next.store.last_reading = Some(reading);
         Ok(next)
     }
 
-    pub fn has_store_writer_fence(&self) -> bool { !self.store_writer_fences.is_empty() }
+    pub fn has_store_writer_fence(&self) -> bool { !self.store.writer_fences.is_empty() }
 
     pub fn has_store_writer_generations(&self) -> bool {
-        self.store_writer_fences.values().any(|state| state.claim.is_some())
+        self.store.writer_fences.values().any(|state| state.claim.is_some())
     }
 
     pub fn definition(&self, table: &TableRef, basis: Basis) -> Option<&BranchTable> {

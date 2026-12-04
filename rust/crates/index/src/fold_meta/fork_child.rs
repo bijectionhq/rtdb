@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_types::{Anomaly, Result, kernel::ForkEdge, rtdb_v1::Basis};
 
-use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map};
+use super::{Cut, Defined, FoldMeta, FoldMetaLimits, ForkCap, Map, StoreFence};
 
 impl FoldMeta {
     /// A fork child's fold metadata at the pinned position `at`, from `parent`'s at the pinned root, as of `cut`: the
@@ -26,15 +26,17 @@ impl FoldMeta {
             head, // (2), but its system time is the child's cut's
             lineage, // (1)
             edge: _, // (2)
-            store_history_floor, // (1)
-            last_store_reading, // (1)
-            store_writer_fences: _, // (2)
+            store: StoreFence {
+                history_floor: store_history_floor, // (1)
+                last_reading: last_store_reading, // (1)
+                writer_fences: _, // (2)
+                holds: _, // (2)
+            },
             definitions, // (1)
             custody, // (1)
             latest_custody_revocation: _, // (2)
             used_custody_placements, // (1)
             scoped_holds: _, // (2)
-            store_holds: _, // (2)
             attached: _, // (2)
             format_floor, // (1)
             history_window_micros, // (1)
@@ -90,8 +92,7 @@ impl FoldMeta {
         let fresh = FoldMeta::new(child).with_edge(edge).with_ancestors(parent_id, at, parent).with_limits(limits);
         let meta = FoldMeta {
             lineage: *lineage,
-            store_history_floor: *store_history_floor,
-            last_store_reading: *last_store_reading,
+            store: StoreFence { history_floor: *store_history_floor, last_reading: *last_store_reading, ..StoreFence::default() },
             definitions,
             custody,
             used_custody_placements: used_custody_placements.clone(),

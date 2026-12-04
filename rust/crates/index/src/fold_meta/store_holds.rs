@@ -23,31 +23,31 @@ impl StoreHeld {
 }
 
 impl FoldMeta {
-    pub fn store_holds(&self) -> impl Iterator<Item = &StoreHeld> + '_ { self.store_holds.values() }
+    pub fn store_holds(&self) -> impl Iterator<Item = &StoreHeld> + '_ { self.store.holds.values() }
 
-    pub fn store_hold(&self, id: &[u8; 16]) -> Option<&StoreHeld> { self.store_holds.get(id) }
+    pub fn store_hold(&self, id: &[u8; 16]) -> Option<&StoreHeld> { self.store.holds.get(id) }
 
     /// The lowest history floor any folded Store hold was applied under: the compaction horizon stays at or below it.
     pub fn oldest_store_hold_floor(&self) -> Option<Timestamp> {
-        self.store_holds.values().map(|held| held.floor).min()
+        self.store.holds.values().map(|held| held.floor).min()
     }
 
     pub(super) fn retain_store_hold(&mut self, held: StoreHeld, lower: i64) {
-        self.store_holds.insert(held.hold.id, held);
+        self.store.holds.insert(held.hold.id, held);
         self.expire_store_holds(lower);
     }
 
     pub(super) fn release_store_hold(&mut self, id: &[u8; 16], lower: i64) {
-        self.store_holds.remove(id);
+        self.store.holds.remove(id);
         self.expire_store_holds(lower);
     }
 
     pub(super) fn expire_store_holds(&mut self, lower: i64) {
-        let expired: Vec<_> = self.store_holds.iter()
+        let expired: Vec<_> = self.store.holds.iter()
             .filter_map(|(id, held)| (!held.retains(lower)).then_some(*id))
             .collect();
         for id in expired {
-            self.store_holds.remove(&id);
+            self.store.holds.remove(&id);
         }
     }
 }

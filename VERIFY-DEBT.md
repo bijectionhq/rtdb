@@ -81,6 +81,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - - refactor(index,maintenance) the artefact lane contract lives in rtdb-index: cargo check --locked -p rtdb-index -p rtdb-maintenance -p rtdb-search -p rtdb-vector -p rtdb-spatial -p rtdb-db -p rtdb-node --tests; cargo test --locked -p rtdb-maintenance --test artefacts
 - - tidy(index) FoldMeta encodes through a field-for-field wire struct: cargo test --locked -p rtdb-index fold_meta
 - `refactor(node): give held row lookups their own reader` (readsession): deferred `cargo check --locked -p rtdb-node --features testing --tests`, `cargo test --locked -p rtdb-node --features testing --test native held_unique_window` and `cargo test --locked -p rtdb-node --features testing --test native identity`.
+- - refactor(index) FoldMeta's Store state is the StoreFence sub-fold: cargo test --locked -p rtdb-index fold_meta; cargo test --locked -p rtdb-index store; cargo check --locked -p rtdb-index --tests
 
 ## Regressions
 

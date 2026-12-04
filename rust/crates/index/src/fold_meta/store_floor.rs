@@ -4,11 +4,11 @@ use super::FoldMeta;
 
 impl FoldMeta {
     pub fn store_history_floor(&self) -> u64 {
-        self.store_history_floor.unwrap_or(0)
+        self.store.history_floor.unwrap_or(0)
     }
 
     pub fn require_store_history(&self, basis: Basis) -> Result<()> {
-        if self.store_history_floor.is_some() {
+        if self.store.history_floor.is_some() {
             self.require_database_id(basis)?;
             if basis.position() < self.store_history_floor() {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/cursor-expired",
@@ -37,7 +37,7 @@ impl FoldMeta {
     /// Raises the floor below which store history is no longer served; compaction drops the superseded versions.
     pub(super) fn raise_store_history_floor(&mut self, keep_from: u64) {
         if keep_from > self.store_history_floor() {
-            self.store_history_floor = Some(keep_from);
+            self.store.history_floor = Some(keep_from);
         }
     }
 
