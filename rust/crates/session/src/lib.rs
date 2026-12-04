@@ -1,5 +1,11 @@
 //! SQL session state and the ports that open a node’s reads and writes.
 
+mod control;
+pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
+
+mod native;
+pub use native::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES, NativeSession, NativeSessionBackend};
+
 mod statement;
 pub use statement::{PreparedSql, ResultSignaturePolicy, prepare_query, prepare_query_at_snapshot};
 

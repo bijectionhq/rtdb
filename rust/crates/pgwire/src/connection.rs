@@ -3,7 +3,8 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use rtdb_auth::{Authenticator, Method};
 use rtdb_columnar::MemoryReservation;
-use rtdb_node::{DatabaseAccess, NativeSession, Node, SessionIdentity};
+use rtdb_node::{DatabaseAccess, NativeSessionService, Node, SessionIdentity};
+use rtdb_session::NativeSession;
 use rtdb_types::{Anomaly, AnomalyCategory, PgType, Result};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
@@ -103,7 +104,7 @@ impl ConnectionDriver {
     }
 }
 
-async fn startup(process: i32, transport: &mut Option<Stream>, address: SocketAddr, mut encrypted: bool, node: &Node, auth: &Arc<Authenticator>, config: &ServerConfig, registry: &CancellationRegistry, cancellation: &CancellationToken) -> Result<Option<(NativeSession, Startup)>> {
+async fn startup(process: i32, transport: &mut Option<Stream>, address: SocketAddr, mut encrypted: bool, node: &Node, auth: &Arc<Authenticator>, config: &ServerConfig, registry: &CancellationRegistry, cancellation: &CancellationToken) -> Result<Option<(NativeSession<NativeSessionService>, Startup)>> {
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
         let extra = if config.gateway_session_state {
@@ -230,7 +231,7 @@ impl SessionIdentity for CapabilityIdentity {
     }
 }
 
-pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(session: &mut NativeSession, parameters: &BTreeMap<String, String>, writer: &mut Writer<W>) -> Result<()> {
+pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(session: &mut NativeSession<NativeSessionService>, parameters: &BTreeMap<String, String>, writer: &mut Writer<W>) -> Result<()> {
     let preserve_application_name = session.state().parameter("application_name").is_some();
     if !preserve_application_name && !parameters.contains_key("application_name") {
         session.state_mut().set_parameter("application_name", Some("XTDB PGWire".into()))?;

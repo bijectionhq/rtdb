@@ -14,7 +14,7 @@
 -- Rust session state and its service ports live in rust/crates/session/src/state.rs.
 -- The session owns log and transaction captures and their query residency, with the held read supplied by the attachment.
 -- The native node supplies the held read and transaction writes through session ports.
--- Rust SQL control values, parsing, and shared execution are in rust/crates/{plan,sql,node}/src/control.rs.
+-- Rust SQL control values, parsing, and shared execution are in rust/crates/{plan,sql,session}/src/control.rs.
 -- The native pgwire protocol state is in rust/crates/pgwire/src/protocol.rs.
 -- Native Flight SQL handles and captured-basis execution are in rust/crates/flight-sql/src/{state,execute,actions}.rs.
 -- Flight catalog, placement and connection membership live in rust/crates/session/src/client.rs.

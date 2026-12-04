@@ -1,38 +1,31 @@
 #[cfg(test)]
 mod quarantine_tests;
-mod transaction_evidence;
-mod funded_mutation_clock;
-pub use funded_mutation_clock::{FundedMutationClock, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
-mod durable_range;
-pub use durable_range::{DurableRange, MAX_DURABLE_RANGE_BYTES};
 
 
 use rtdb_index::PartitionValue;
-use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use rtdb_columnar::{EntityIdRef, MemoryBudget, read_value};
+use rtdb_columnar::MemoryBudget;
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
-use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor};
+use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::ScheduledOperation;
 use rtdb_tx::{SubmitOptions, SubmittedTx, TransactionAuthorization, TransactionResult, TxOp};
-use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Interval, LogicalType, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value, rtdb_v1::At};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, TxBasis, TxId, rtdb_v1::At};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{CaptureResidency, LogQueryCapture, QueryBasis, QueryCapture, Session, SessionService, is_placed_token};
+use rtdb_session::{CaptureResidency, LogQueryCapture, NativeSession, NativeSessionBackend, QueryBasis, QueryCapture, SessionService, is_placed_token};
 
-use rtdb_session::placed_receipts::invalid_token;
+use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
 use crate::{Clock, Database, DatabaseAccess, DatabaseCatalog, NodeOptions, OpenWrite, PlacedQueryCapture, SessionIdentity,
     catalog::CatalogCommand, database::DatabaseFactory, serving::QueryHead};
-use rtdb_session::prepare_query;
 
 
 #[derive(Clone)]
@@ -271,7 +264,7 @@ impl Node {
         Ok(local)
     }
 
-    pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession> {
+    pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService>> {
         let database = database.into();
         self.ensure_open()?;
         identity.authorize_database(&database, DatabaseAccess::Read)?;
@@ -279,8 +272,7 @@ impl Node {
         let placement = SessionPlacement::new(&local);
         let memory = Arc::clone(self.memory());
         let service = Arc::new(NativeSessionService { node: self.clone(), identity, database: database.clone(), placement, memory });
-        let state = Session::new(service.clone(), database, &self.factory.options.default_timezone, &self.run.token)?;
-        Ok(NativeSession { state, service })
+        NativeSession::new(service, database, &self.factory.options.default_timezone, &self.run.token)
     }
     async fn await_durable_source(
         &self, database: &str, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cancellation: &CancellationToken,
@@ -609,118 +601,7 @@ impl NodeDriver {
     }
 }
 
-pub struct NativeSession {
-    pub(crate) state: Session<PlacedQueryCapture, OpenWrite>,
-    pub(crate) service: Arc<NativeSessionService>,
-}
-impl NativeSession {
-
-    /// Waits up to [`REOPEN_WAIT`] for a reopen of the session's database ([`Node::reopen`]) to attach the replacement, so
-    /// that a command arriving while the reopen has no attachment runs on the replacement.
-    pub async fn reopen_settled(&self) {
-        self.service.node.reopen_settled(self.state.database()).await;
-    }
-
-    pub fn state(&self) -> &Session<PlacedQueryCapture, OpenWrite> { &self.state }
-    pub fn state_mut(&mut self) -> &mut Session<PlacedQueryCapture, OpenWrite> { &mut self.state }
-    /// Identifies the placed replica history of this authenticated attachment.
-    pub fn placed_history(&self) -> Result<Option<rtdb_format::PlacedAttemptScope>> {
-        Ok(self.service.database()?.await_authority.codec().map(|codec| codec.scope()))
-    }
-
-    /// Apply a hosted nomination against the original held identity. The
-    /// resolver decides eligibility and orders the relation replay floor.
-    /// Reserves a fresh system time by awaiting an ordered, fact-free source transaction.
-    /// The key is durable in this database's history. Later transactions in that history have strictly greater system times.
-    pub async fn reserve_ordered_present(&mut self) -> Result<TransactionKey> {
-        self.state.reserve_ordered_present().await
-    }
-    /// Reads an acceptance observation by the exact installed transaction key.
-    pub async fn funded_commit_observation(&self, key: TransactionKey) -> Result<Option<rtdb_tx::OrderedClockEvidence>> {
-        let node = &self.service.node;
-        if node.factory.decision_clock.is_none() { return Ok(None); }
-        let basis = QueryBasis { snapshot: TimeBasis::default(), capture: None, resume_token: None,
-            has_await_floor: false, snapshot_time: None, current_time: node.query_instant(), timezone: self.state.session_timezone().to_owned() };
-        let context = node.query_context_in_placement(self.state.database(), &basis, self.service.identity.as_ref(),
-            Some(&self.service.placement()), CatalogReadCut::Current, self.state.cancellation()).await?;
-        ordered_commit_observation(context, key).await
-    }
-
-    pub async fn query_context(&mut self) -> Result<Arc<QueryContext>> {
-        let basis = self.state.read_basis().await?;
-        Ok(self.instrument_query_context(self.service.query_context(self.state.database(), &basis, self.state.cancellation()).await?))
-    }
-
-    pub async fn query_sql(&mut self, sql: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.query_context().await?;
-        let options = rtdb_sql::PrepareOptions { parameter_types: arguments.iter().enumerate().map(|(index, value)| (index, rtdb_columnar::execution_type(&value.logical_type()))).collect(), default_timezone: context.timezone.clone(), generate_series_end_exclusive: context.options.generate_series_end_exclusive, ..Default::default() };
-        let (prepared, context) = rtdb_session::prepare_query_at_snapshot(sql, context, &options, &arguments).await?;
-        prepared.execute_column_rows(context, arguments, None).await
-    }
-    pub async fn query_xtql(&mut self, source: &str, arguments: Vec<Value>) -> Result<QueryCursor> {
-        let context = self.query_context().await?;
-        let options = rtdb_xtql::CompileOptions { parameter_types: arguments.iter().map(|value| rtdb_columnar::execution_type(&value.logical_type())).collect(), default_timezone: context.timezone.clone(), ..Default::default() };
-        let prepared = rtdb_xtql::compile_in(source, &context.catalog, &options, &context.memory)?;
-        PreparedQuery::from_prepared(prepared, &context.memory)?.execute_column_rows(context, arguments, None).await
-    }
-
-    /// Opens a logical relation against the same transaction read basis as SQL and XTQL.
-    /// The operation token belongs to this session's cancellation tree.
-    pub async fn query_ra(&mut self, source: &str, arguments: StructFields<Value>, cancellation: &CancellationToken) -> Result<QueryCursor> {
-        let database = self.state.database().to_owned();
-        let context = self.query_context_for(&database, cancellation).await?;
-        let overflow = || Anomaly::incorrect("rtdb.query/parameter-size", "Logical relation parameter metadata exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
-        let per_name = std::mem::size_of::<(String, (usize, LogicalType))>() * 16 + 256;
-        let metadata_bytes = arguments.iter().try_fold(4096usize, |total, (name, value)| {
-            let names = name.len().checked_mul(4).ok_or_else(overflow)?;
-            let types = value.retained_bytes()?.checked_mul(16).ok_or_else(overflow)?;
-            total.checked_add(per_name).and_then(|bytes| bytes.checked_add(names))
-                .and_then(|bytes| bytes.checked_add(types)).ok_or_else(overflow)
-        })?;
-        let metadata = context.memory.reserve(metadata_bytes)?;
-        let named_parameters = arguments.iter().enumerate().map(|(index, (name, value))| {
-            (name.clone(), (index, rtdb_columnar::execution_type(&value.logical_type())))
-        }).collect();
-        let options = rtdb_xtql::CompileOptions { named_parameters, default_timezone: context.timezone.clone(), ..Default::default() };
-        let prepared = rtdb_xtql::compile_ra_in(source, &context.catalog, &options, &context.memory)?;
-        let query = PreparedQuery::from_prepared(prepared, &context.memory)?;
-        drop(options);
-        drop(metadata);
-        let container_bytes = arguments.len().checked_mul(std::mem::size_of::<Value>())
-            .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
-        let _container = context.memory.reserve(container_bytes)?;
-        query.execute_pages(context, arguments.into_values().collect()).await
-    }
-
-    pub async fn query_ra_arrow(&mut self, source: &str, names: &[String], arguments: &rtdb_tx::SqlArguments, cancellation: &CancellationToken) -> Result<QueryCursor> {
-        let batch = arguments.single_arrow_page().filter(|batch| batch.batch().num_rows() == 1)
-            .ok_or_else(|| Anomaly::incorrect("rtdb.query/parameter-row", "Logical relation arguments require one Arrow row"))?;
-        let database = self.state.database().to_owned();
-        let context = self.query_context_for(&database, cancellation).await?;
-        let overflow = || Anomaly::incorrect("rtdb.query/parameter-size", "Logical relation parameter metadata exceeds addressable memory").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded);
-        let per_name = std::mem::size_of::<(String, (usize, LogicalType))>() * 16 + 256;
-        let metadata_bytes = names.iter().zip(arguments.types()).try_fold(4096usize, |total, (name, ty)| {
-            let names = name.len().checked_mul(4).ok_or_else(overflow)?;
-            let types = ty.retained_bytes()?.checked_mul(16).ok_or_else(overflow)?;
-            total.checked_add(per_name).and_then(|bytes| bytes.checked_add(names))
-                .and_then(|bytes| bytes.checked_add(types)).ok_or_else(overflow)
-        })?;
-        let _metadata = context.memory.reserve(metadata_bytes)?;
-        let named_parameters = names.iter().cloned().zip(arguments.execution_types()).enumerate()
-            .map(|(index, (name, ty))| (name, (index, ty))).collect::<BTreeMap<_, _>>();
-        if named_parameters.len() != names.len() || names.len() != batch.batch().num_columns() {
-            return Err(Anomaly::incorrect("rtdb.query/parameter-row", "Logical relation arguments require unique column names"));
-        }
-        let options = rtdb_xtql::CompileOptions { named_parameters, default_timezone: context.timezone.clone(), ..Default::default() };
-        let prepared = rtdb_xtql::compile_ra_in(source, &context.catalog, &options, &context.memory)?;
-        let query = PreparedQuery::from_prepared(prepared, &context.memory)?;
-        drop(options);
-        drop(_metadata);
-        query.execute_arrow_pages(context, batch.clone(), arguments.types()).await
-    }
-}
-
-pub(crate) struct NativeSessionService {
+pub struct NativeSessionService {
     pub(crate) node: Node,
     pub(crate) identity: Arc<dyn SessionIdentity>,
     pub(crate) database: String,
@@ -752,33 +633,6 @@ impl SessionPlacement {
     }
 }
 
-async fn ordered_commit_observation(
-    context: Arc<QueryContext>, key: TransactionKey,
-) -> Result<Option<rtdb_tx::OrderedClockEvidence>> {
-    let unavailable = || Anomaly::new(AnomalyCategory::Unavailable, "rtdb.owned/no-acceptance-observation",
-        "The original ordered receipt has no verified receiver clock observation");
-    let args = vec![Value::I64(key.tx_id.0)];
-    let options = rtdb_sql::PrepareOptions {
-        parameter_types: args.iter().enumerate().map(|(index, value)| (index, value.logical_type())).collect(),
-        default_timezone: context.timezone.clone(),
-        ..Default::default()
-    };
-    let mut cursor = prepare_query(
-        "SELECT _id, system_time, decision_clock FROM xt.txs FOR ALL VALID_TIME WHERE _id = ? AND committed",
-        &context, &options,
-    )?.execute(context, args).await?;
-    let batch = cursor.next_batch().await?.filter(|batch| batch.batch().num_rows() == 1).ok_or_else(unavailable)?;
-    if cursor.next_batch().await?.is_some() { return Err(unavailable()); }
-    let batch = batch.batch();
-    if !transaction_evidence::matches_transaction_result(batch, false, key)? {
-        return Err(unavailable());
-    }
-    let Value::Binary(bytes) = read_value(batch.schema_ref().field(2), batch.column(2).as_ref(), 0)? else {
-        return Err(unavailable());
-    };
-    rtdb_tx::OrderedClockEvidence::decode(&bytes, key.tx_id).map(Some)
-}
-
 impl NativeSessionService {
     fn placement(&self) -> Weak<Database> {
         self.placement.attachment(self.node.catalog.database(&self.database).ok())
@@ -786,19 +640,6 @@ impl NativeSessionService {
 
     fn database(&self) -> Result<Arc<Database>> {
         self.node.attached_database(&self.database, Some(&self.placement()))
-    }
-
-    pub(crate) async fn query_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_at_cut(database, basis, CatalogReadCut::Current, cancellation).await
-    }
-
-    pub(crate) async fn inspection_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        let cut = if basis.capture.is_none() && basis.resume_token.is_none() {
-            CatalogReadCut::CurrentWriter
-        } else {
-            CatalogReadCut::Current
-        };
-        self.query_context_at_cut(database, basis, cut, cancellation).await
     }
 
     async fn query_context_at_cut(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cut: CatalogReadCut,
@@ -833,14 +674,6 @@ impl NativeSessionService {
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), cut, cancellation).await
-    }
-
-    pub(crate) async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()> {
-        self.node.await_durable_source(database, self.identity.as_ref(), Some(&self.placement()), cancellation).await
-    }
-
-    pub(crate) fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {
-        Ok(BTreeMap::from([(self.database.clone(), self.database()?)]))
     }
 
     async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
@@ -886,6 +719,50 @@ async fn await_applied_time(
         }
     };
     cancellation.run_until_cancelled(wait).await.ok_or_else(cancelled)?
+}
+
+#[async_trait]
+impl NativeSessionBackend for NativeSessionService {
+    type Capture = PlacedQueryCapture;
+    type Write = OpenWrite;
+    type Attachment = Database;
+
+    async fn reopen_settled(&self, database: &str) { self.node.reopen_settled(database).await; }
+
+    fn with_receipt<R>(&self, action: impl FnOnce(&AwaitAuthority) -> Result<R>) -> Result<R> {
+        let database = self.database()?;
+        action(&database.await_authority)
+    }
+
+    fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.node.tracer() }
+    fn has_decision_clock(&self) -> bool { self.node.factory.decision_clock.is_some() }
+
+    async fn funded_observation_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        self.node.query_context_in_placement(database, basis, self.identity.as_ref(),
+            Some(&self.placement()), CatalogReadCut::Current, cancellation).await
+    }
+
+    async fn query_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        self.query_context_at_cut(database, basis, CatalogReadCut::Current, cancellation).await
+    }
+
+    async fn inspection_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        let cut = if basis.capture.is_none() && basis.resume_token.is_none() {
+            CatalogReadCut::CurrentWriter
+        } else {
+            CatalogReadCut::Current
+        };
+        self.query_context_at_cut(database, basis, cut, cancellation).await
+    }
+
+    async fn await_durable_source(&self, database: &str, cancellation: &CancellationToken) -> Result<()> {
+        self.node.await_durable_source(database, self.identity.as_ref(), Some(&self.placement()), cancellation).await
+    }
+
+    fn visible_databases(&self) -> Result<BTreeMap<String, Arc<Database>>> {
+        Ok(BTreeMap::from([(self.database.clone(), self.database()?)]))
+    }
+
 }
 
 #[async_trait]

@@ -2,8 +2,8 @@ use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_node::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, Node, control_schema};
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
+use rtdb_node::{NativeSessionService, Node};
+use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
 use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
 use rtdb_pg_codec::{ArrowWrite, Format, SessionEnvironment};
@@ -220,7 +220,7 @@ impl CopyMode {
 }
 
 pub(crate) struct ProtocolSession {
-    session: NativeSession,
+    session: NativeSession<NativeSessionService>,
     node: Node,
     config: Arc<ServerConfig>,
     startup: Startup,
@@ -241,7 +241,7 @@ pub(crate) struct ProtocolSession {
     environment_cache: Option<(rtdb_session::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
 impl ProtocolSession {
-    pub fn new(session: NativeSession, node: Node, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
+    pub fn new(session: NativeSession<NativeSessionService>, node: Node, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         let reported_settings = session.state().settings_revision();
         Self { session, node, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
             reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, replay_permit: None, environment_cache: None }

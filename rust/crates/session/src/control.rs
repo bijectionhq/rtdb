@@ -10,8 +10,8 @@ use rtdb_tx::UserMetadata;
 use rtdb_types::{Anomaly, AnomalyCategory, LogicalType, Result, ScalarType, TimeUnit, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{NativeSession, PlacedQueryCapture};
-use rtdb_session::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
+use crate::{NativeSession, NativeSessionBackend, QueryBasis};
+use crate::{AccessSettings, CommitMode, CommitResult, LastSubmittedTx, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings, TransactionStatus};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ControlFrontend { #[default] Native, PostgreSql, Adbc, FlightSql }
 
@@ -56,10 +56,10 @@ pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
     Schema::new(fields.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?).map(Some)
 }
 
-impl NativeSession {
+impl<B: NativeSessionBackend> NativeSession<B> {
     pub(crate) fn instrument_query_context(&self, context: Arc<QueryContext>) -> Arc<QueryContext> {
-        context.with_observer(rtdb_session::SessionService::execution_observer(self.service.as_ref()))
-            .with_tracer(self.service.node.tracer(), None)
+        context.with_observer(crate::SessionService::execution_observer(self.service.as_ref()))
+            .with_tracer(self.service.tracer(), None)
             .with_application_name(Some(self.state.application_name()))
     }
 
@@ -97,7 +97,7 @@ impl NativeSession {
 
     /// Revalidates and awaits this session before opening the supplied captured basis.
     /// `cancellation` must descend from `state().cancellation()`; this does not resolve the current transaction's access mode.
-    pub async fn query_context_at(&mut self, basis: &rtdb_session::QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    pub async fn query_context_at(&mut self, basis: &QueryBasis<B::Capture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         cancellation.run_until_cancelled(async {
             self.state.prepare_basis().await?;
             Ok(self.instrument_query_context(self.service.query_context(self.state.database(), basis, cancellation).await?))
@@ -106,7 +106,7 @@ impl NativeSession {
 
     /// Opens a checked read like [`Self::query_context_with`] and also returns the basis it pinned, so that a caller can replay that basis later.
     /// `cancellation` must descend from `state().cancellation()`.
-    pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(rtdb_session::QueryBasis<PlacedQueryCapture>, Arc<QueryContext>)> {
+    pub async fn read_context(&mut self, cancellation: &CancellationToken) -> Result<(QueryBasis<B::Capture>, Arc<QueryContext>)> {
         cancellation.run_until_cancelled(async {
             let basis = self.state.read_basis().await?;
             let context = self.instrument_query_context(self.service.query_context(self.state.database(), &basis, cancellation).await?);
@@ -166,7 +166,7 @@ impl NativeSession {
     }
 
     fn admit_control_arguments(&self, arguments: Parameters<'_>) -> Result<Arc<EvaluationScope>> {
-        let allocation = Arc::new(EvaluationScope::new(self.service.node.memory())?);
+        let allocation = Arc::new(EvaluationScope::new(self.service.memory())?);
         allocation.reserve(control_argument_bytes(arguments, 256)?)?;
         Ok(allocation)
     }
@@ -202,12 +202,12 @@ impl NativeSession {
         match statement {
             ControlStatement::Begin(options) => {
                 self.state.check_begin()?;
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.service.node.query_instant(), self.service.node.memory(), &allocation, catalog).await?;
+                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.service.query_instant(), self.service.memory(), &allocation, catalog).await?;
                 self.state.begin_with(settings)?;
                 Ok(command("BEGIN", allocation))
             }
             ControlStatement::SetTransaction(options) => {
-                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.service.node.query_instant(), self.service.node.memory(), &allocation, catalog).await?;
+                let settings = evaluate_transaction_settings(options, arguments, self.state.effective_timezone(), self.state.session_timezone(), self.service.query_instant(), self.service.memory(), &allocation, catalog).await?;
                 self.state.set_transaction(settings)?; Ok(command("SET TRANSACTION", allocation))
             }
             ControlStatement::Commit(mode) => {
@@ -312,7 +312,7 @@ impl NativeSession {
     }
 
     fn control_context<'a>(&'a self, parameters: Parameters<'a>, allocation: &'a EvaluationScope, catalog: Option<&'a dyn rtdb_expr::PgCatalogLookup>) -> EvalContext<'a> {
-        let current_time = self.service.node.query_instant();
+        let current_time = self.service.query_instant();
         EvalContext { parameters, parameter_types: None, current_time, timezone: self.state.effective_timezone(), outer_rows: &[], snapshot_token: None, allocation: Some(allocation), catalog }
     }
 
@@ -333,12 +333,12 @@ impl NativeSession {
         let mut bound = 8192usize;
         if let Some(value) = self.state.parameter(name) { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }
         if let Some(token) = if name == "latest_submitted_tx" { self.state.last_submitted_await_token() } else { self.state.effective_await_token() } { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
-        let snapshot_token = if checked && name == "snapshot_token" { Some(context.issue_snapshot_token()?.ok_or_else(rtdb_session::snapshot_unretained)?) } else { None };
+        let snapshot_token = if checked && name == "snapshot_token" { Some(context.issue_snapshot_token()?.ok_or_else(crate::snapshot_unretained)?) } else { None };
         if let Some(token) = &snapshot_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
         let error = match (name, self.state.last_submitted()) { ("latest_submitted_tx", Some(LastSubmittedTx::Executed(tx))) => tx.encoded_error()?, _ => None };
         if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
         let databases = if name == "latest_completed_txs" {
-            rtdb_session::SessionService::await_client_token(self.service.as_ref(), self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
+            crate::SessionService::await_client_token(self.service.as_ref(), self.state.effective_await_token(), Duration::from_secs(60), cancellation).await?;
             self.service.visible_databases()?
         } else { Default::default() };
         for name in databases.keys() { bound = size(bound, size(8192, name.len().checked_mul(4).ok_or_else(|| invalid("SHOW database name size overflow"))?)?)?; }

@@ -7,6 +7,7 @@ use async_trait::async_trait;
 use futures::FutureExt;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::NativeSession;
 use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::QueryBasis;
 use rtdb_session::{AccessSettings, AutonomousTxOptions, OptionUpdate, ReadOnlySettings, TransactionSettings, TransactionStatus};
@@ -362,7 +363,7 @@ async fn shared_show_controls_pin_snapshot_reads_and_keep_generic_show_unresolve
         ("SHOW \"TimeZone\"", Value::Utf8(session.state().effective_timezone().into())),
     ] {
         let statement = parse(sql);
-        let schema = rtdb_node::control_schema(&statement).unwrap().unwrap();
+        let schema = rtdb_session::control_schema(&statement).unwrap().unwrap();
         assert_eq!(schema.fields()[0].data_type, LogicalType::Scalar(ScalarType::Utf8).maybe());
         let ControlResult::Rows(show) = session.execute_control(&statement, &[], &token).await.unwrap() else { panic!("{sql}"); };
         assert_eq!(show.schema(), &schema);
@@ -817,7 +818,7 @@ async fn bitemporal_sql_matches_ordered_history_through_flush_compaction_and_res
     }
 
     /// Reads `history`, committed at `systems`, just before, at and after each commit.
-    async fn check(session: &mut NativeSession, history: &[Event], systems: &[i64], phase: &str) {
+    async fn check(session: &mut NativeSession<NativeSessionService>, history: &[Event], systems: &[i64], phase: &str) {
         let probes = systems.iter().flat_map(|&system| [system - 1, system, system + 1]);
         for system in probes {
             for valid in [0, 100_000, 199_999, 200_000, 399_999, 400_000, 500_000, 600_000] {
@@ -1545,7 +1546,7 @@ impl OrderedIndexReads {
     fn take(&self) -> Vec<Option<usize>> { std::mem::take(&mut *self.0.lock().unwrap()) }
 }
 
-async fn index_sql(session: &mut NativeSession, statement: &str) -> rtdb_types::Timestamp {
+async fn index_sql(session: &mut NativeSession<NativeSessionService>, statement: &str) -> rtdb_types::Timestamp {
     let result = session.state_mut().execute_tx(
         vec![TxOp::Sql { sql: statement.into(), args: None }], AutonomousTxOptions::default(),
     ).await.unwrap();

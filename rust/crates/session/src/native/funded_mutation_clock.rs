@@ -3,7 +3,7 @@ use rtdb_tx::{DecisionObservation, FundedControl, FundedClockSlot};
 use rtdb_types::{Anomaly, EntityId, FUNDED_RECEIPTS_TABLE, Result, Timestamp, TxId, Value};
 use rtdb_format::PlacedAttemptScope;
 
-use super::NativeSession;
+use super::{NativeSession, NativeSessionBackend};
 
 const DOMAIN: &[u8] = b"rtdb.owned/funded-mutation-clock/v1\0";
 pub const MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES: usize = 1024;
@@ -41,58 +41,60 @@ impl FundedMutationClock {
     }
 }
 
-impl NativeSession {
+impl<B: NativeSessionBackend> NativeSession<B> {
     pub fn seal_funded_mutation_clock(
         &self, slot: FundedClockSlot, receipt: &str, fingerprint: [u8; 32],
     ) -> Result<String> {
         let owner = self.state.user().filter(|owner| !owner.is_empty() && owner.len() <= 128)
             .ok_or_else(invalid)?;
         if !valid_receipt(receipt) || fingerprint == [0; 32] { return Err(invalid()); }
-        let database = self.service.database()?;
-        let codec = database.await_authority.codec().ok_or_else(invalid)?;
-        let mut bytes = DOMAIN.to_vec();
-        bytes.extend(codec.scope().encode());
-        bytes.extend(slot.through.0.to_be_bytes());
-        bytes.extend(slot.reading.0.to_be_bytes());
-        bytes.extend(slot.issued.encode());
-        bytes.extend(fingerprint);
-        bytes.push(owner.len() as u8);
-        bytes.extend(owner.as_bytes());
-        bytes.extend(receipt.as_bytes());
-        let token = codec.seal_range(&bytes)?;
-        if token.len() > MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES { return Err(invalid()); }
-        Ok(token)
+        self.service.with_receipt(|authority| {
+            let codec = authority.codec().ok_or_else(invalid)?;
+            let mut bytes = DOMAIN.to_vec();
+            bytes.extend(codec.scope().encode());
+            bytes.extend(slot.through.0.to_be_bytes());
+            bytes.extend(slot.reading.0.to_be_bytes());
+            bytes.extend(slot.issued.encode());
+            bytes.extend(fingerprint);
+            bytes.push(owner.len() as u8);
+            bytes.extend(owner.as_bytes());
+            bytes.extend(receipt.as_bytes());
+            let token = codec.seal_range(&bytes)?;
+            if token.len() > MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES { return Err(invalid()); }
+            Ok(token)
+        })
     }
 
     pub fn open_funded_mutation_clock(&self, token: &str) -> Result<FundedMutationClock> {
         if token.len() > MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES { return Err(invalid()); }
-        let database = self.service.database()?;
-        let codec = database.await_authority.codec().ok_or_else(invalid)?;
-        let bytes = codec.open_range(token)?;
-        let body = bytes.strip_prefix(DOMAIN).ok_or_else(invalid)?;
-        let (scope, body) = body.split_first_chunk::<40>().ok_or_else(invalid)?;
-        let (through, body) = body.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (reading, body) = body.split_first_chunk::<8>().ok_or_else(invalid)?;
-        let (evidence, body) = body.split_first_chunk::<40>().ok_or_else(invalid)?;
-        let (fingerprint, body) = body.split_first_chunk::<32>().ok_or_else(invalid)?;
-        let (&length, body) = body.split_first().ok_or_else(invalid)?;
-        let (owner, receipt) = body.split_at_checked(usize::from(length)).ok_or_else(invalid)?;
-        let owner = std::str::from_utf8(owner).map_err(|_| invalid())?;
-        let receipt = std::str::from_utf8(receipt).map_err(|_| invalid())?;
-        let original = PlacedAttemptScope::decode(scope)?;
-        let current = codec.scope();
-        let through = TxId(i64::from_be_bytes(*through));
-        let reading = Timestamp(i64::from_be_bytes(*reading));
-        let issued = DecisionObservation::decode(evidence)?;
-        if !current.same_history(original) || original.writer_epoch() > current.writer_epoch()
-            || self.state.user() != Some(owner) || *fingerprint == [0; 32]
-            || !valid_receipt(receipt) || through.0 < 0
-            || rtdb_tx::system_time::clock_slot_reading(issued.instant) != Some(reading)
-        {
-            return Err(invalid());
-        }
-        Ok(FundedMutationClock { slot: FundedClockSlot { through, reading, issued, funded: true },
-            receipt: receipt.to_owned(), fingerprint: *fingerprint, booking: Sha256::digest(token.as_bytes()).into() })
+        self.service.with_receipt(|authority| {
+            let codec = authority.codec().ok_or_else(invalid)?;
+            let bytes = codec.open_range(token)?;
+            let body = bytes.strip_prefix(DOMAIN).ok_or_else(invalid)?;
+            let (scope, body) = body.split_first_chunk::<40>().ok_or_else(invalid)?;
+            let (through, body) = body.split_first_chunk::<8>().ok_or_else(invalid)?;
+            let (reading, body) = body.split_first_chunk::<8>().ok_or_else(invalid)?;
+            let (evidence, body) = body.split_first_chunk::<40>().ok_or_else(invalid)?;
+            let (fingerprint, body) = body.split_first_chunk::<32>().ok_or_else(invalid)?;
+            let (&length, body) = body.split_first().ok_or_else(invalid)?;
+            let (owner, receipt) = body.split_at_checked(usize::from(length)).ok_or_else(invalid)?;
+            let owner = std::str::from_utf8(owner).map_err(|_| invalid())?;
+            let receipt = std::str::from_utf8(receipt).map_err(|_| invalid())?;
+            let original = PlacedAttemptScope::decode(scope)?;
+            let current = codec.scope();
+            let through = TxId(i64::from_be_bytes(*through));
+            let reading = Timestamp(i64::from_be_bytes(*reading));
+            let issued = DecisionObservation::decode(evidence)?;
+            if !current.same_history(original) || original.writer_epoch() > current.writer_epoch()
+                || self.state.user() != Some(owner) || *fingerprint == [0; 32]
+                || !valid_receipt(receipt) || through.0 < 0
+                || rtdb_tx::system_time::clock_slot_reading(issued.instant) != Some(reading)
+            {
+                return Err(invalid());
+            }
+            Ok(FundedMutationClock { slot: FundedClockSlot { through, reading, issued, funded: true },
+                receipt: receipt.to_owned(), fingerprint: *fingerprint, booking: Sha256::digest(token.as_bytes()).into() })
+        })
     }
 }
 

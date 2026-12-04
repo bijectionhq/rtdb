@@ -1,5 +1,5 @@
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::{control_schema, transaction_settings};
+use rtdb_session::{control_schema, transaction_settings};
 use rtdb_session::{AccessSettings, OptionUpdate};
 use rtdb_plan::{ControlStatement, Schema};
 use rtdb_types::{LogicalType, ScalarType, Timestamp, Value};

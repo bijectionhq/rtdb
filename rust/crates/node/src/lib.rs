@@ -34,13 +34,10 @@ mod multi_serving;
 mod sql_write;
 pub use rtdb_writer::ReclaimedKeys;
 pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
-pub use node::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
-pub use node::{REPLICA_BEHIND, NativeSession, Node, NodeDriver, NodeServices};
+pub use node::{REPLICA_BEHIND, NativeSessionService, Node, NodeDriver, NodeServices};
 
-mod control;
-pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, control_schema, transaction_settings};
 
 /// The stack each runtime worker gets: a query's operators and expressions nest with the depth of the statement,
 /// and stack overflow aborts the process rather than failing the query. It is reserved, not committed, up front.

@@ -2,8 +2,8 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{DeclaredBatch, DeclaredSchema, MemoryReservation, OwnedBatch};
-use rtdb_node::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, control_schema};
-use rtdb_session::{PreparedSql, ResultSignaturePolicy};
+use rtdb_node::{NativeSessionService};
+use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
 use rtdb_plan::ControlStatement;
 use rtdb_query::{QueryCursor};
 use rtdb_query_functions::parameters::BoundParameters;
@@ -16,12 +16,12 @@ use crate::{arrow::BoundArguments, region::EmbeddedRegion};
 
 pub(crate) struct SessionHandle {
     pub region: Arc<EmbeddedRegion>,
-    pub state: Mutex<NativeSession>,
+    pub state: Mutex<NativeSession<NativeSessionService>>,
     pub cancellation: CancellationToken,
     _reservation: Arc<MemoryReservation>,
 }
 impl SessionHandle {
-    pub fn new(region: Arc<EmbeddedRegion>, session: NativeSession) -> Result<Arc<Self>> {
+    pub fn new(region: Arc<EmbeddedRegion>, session: NativeSession<NativeSessionService>) -> Result<Arc<Self>> {
         let reservation = region.memory().reserve(std::mem::size_of::<Self>() + 4096)?;
         let cancellation = session.state().cancellation().clone();
         Ok(Arc::new(Self { region, state: Mutex::new(session), cancellation, _reservation: reservation }))

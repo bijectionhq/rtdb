@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
 use rtdb_node::*;
+use rtdb_session::NativeSession;
 use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -60,7 +61,7 @@ async fn put_vector(placed: &Placed, id: i64, label: &str, embedding: [f64; 2]) 
     assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
 }
 
-async fn commit(session: &mut NativeSession, statement: &str) {
+async fn commit(session: &mut NativeSession<NativeSessionService>, statement: &str) {
     assert!(session.state_mut().execute_tx(vec![sql(statement)], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
 }
 

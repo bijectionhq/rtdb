@@ -6,6 +6,7 @@ use rtdb_types::object_keys::ORDERED_INDEX_ARTEFACT_KIND;
 use rtdb_fold::table_catalog::Decision;
 use rtdb_maintenance::jobs::JobKind;
 use rtdb_node::*;
+use rtdb_session::NativeSession;
 use rtdb_session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_plan::{CatalogUser, CatalogUsers};
@@ -52,7 +53,7 @@ async fn ids(mut cursor: QueryCursor) -> Vec<i64> {
     ids
 }
 
-async fn commit(session: &mut NativeSession, statement: &str) {
+async fn commit(session: &mut NativeSession<NativeSessionService>, statement: &str) {
     let op = TxOp::Sql { sql: statement.into(), args: None };
     assert!(session.state_mut().execute_tx(vec![op], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
 }
@@ -73,7 +74,7 @@ async fn packs(placed: &Placed, name: &str) -> usize {
     pack_names(placed, name).await.len()
 }
 
-async fn indexed_orders(placed: &Placed, session: &mut NativeSession) {
+async fn indexed_orders(placed: &Placed, session: &mut NativeSession<NativeSessionService>) {
     commit(session, "CREATE INDEX orders_customer_priority ON orders (customer, priority, _id)").await;
     commit(session, "INSERT INTO orders RECORDS {_id: 10, customer: 'a', priority: 1}, {_id: 11, customer: 'a', priority: 1}, {_id: 12, customer: 'a', priority: 3}").await;
     placed.flush("xtdb").await;
