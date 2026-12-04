@@ -123,6 +123,8 @@ pub struct TransactPipeline {
     deciding: BTreeMap<TxKey, u64>,
     timed: BTreeMap<u64, Timed>,
     max_in_flight: usize,
+    /// The bytes a decision's staged write may hold, set by [`Self::within_room`] for one decision and unbounded otherwise.
+    staging_room: u64,
     /// The erases of the database's lineage chain, which every head a decision reads applies, so that a constraint
     /// or a predecessor never counts a version an erase hides.
     erasures: Arc<rtdb_index::LineageErasures>,
@@ -145,6 +147,7 @@ impl TransactPipeline {
             deciding: BTreeMap::new(),
             timed: BTreeMap::new(),
             max_in_flight: max_in_flight.max(1),
+            staging_room: u64::MAX,
             erasures: rtdb_index::LineageErasures::none(),
         })
     }
@@ -200,6 +203,20 @@ impl TransactPipeline {
     }
 
     pub fn in_flight(&self) -> usize { self.in_flight.len() }
+
+    /// Runs `decide` with each staged write it would take bounded to `room` bytes: a larger one refuses
+    /// `Overloaded{UnpublishedBytes}` before it takes its position, as admission would have had it known the rows' size.
+    pub fn within_room<T>(&mut self, room: u64, decide: impl FnOnce(&mut Self) -> T) -> T {
+        self.staging_room = room;
+        let decided = decide(self);
+        self.staging_room = u64::MAX;
+        decided
+    }
+
+    /// The bytes the newest decision's staged write holds.
+    pub fn newest_staged_bytes(&self) -> u64 {
+        self.staged.back().map_or(0, |(_, write)| write.retained_batch_bytes())
+    }
 
     /// The head a decision of `request` reads at: a validation answers at the durable head and
     /// never reveals an unacknowledged decision; everything else decides at the speculative head.
@@ -489,6 +506,9 @@ impl TransactPipeline {
             Resolved::NeedReads(keys) => return Ok(Decision::NeedReads(keys)),
             Resolved::Decided(prepared, write) => (prepared, write),
         };
+        if write.retained_batch_bytes() > self.staging_room {
+            return Err(Anomaly::overloaded(rtdb_types::OverloadCause::UnpublishedBytes));
+        }
         let bytes = prepared.record.encode()?;
         let TransactionRecord::Tx(tx) = &prepared.record else { return Err(order_error("A decision prepares a Tx record")) };
         if let Some(limit) = record_limit {

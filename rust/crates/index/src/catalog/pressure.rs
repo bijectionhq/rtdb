@@ -127,6 +127,29 @@ impl Admission {
         Ok(())
     }
 
+    /// The bytes a decision's staged write may hold under this admission: what its reservation holds beyond the reads
+    /// charged to it, and what `U` has left. A read's admission bounds nothing it stages.
+    pub fn staging_room(&self) -> u64 {
+        match &self.scope {
+            Scope::Unpublished(budget) => {
+                let free = budget.limits.unpublished_bytes.saturating_sub(budget.unpublished());
+                self.reserved().saturating_sub(self.charged).saturating_add(free)
+            }
+            Scope::Read => u64::MAX,
+        }
+    }
+
+    /// Holds a decision's staged write of `bytes` beside the reads charged to it, growing the reservation within `U`, so
+    /// that `U` counts the rows the batch will apply rather than its request's size.
+    pub fn hold_staged(&mut self, bytes: u64) -> Result<()> {
+        let to = self.charged.checked_add(bytes).ok_or_else(|| Anomaly::overloaded(OverloadCause::UnpublishedBytes))?;
+        if to <= self.reserved() { return Ok(()); }
+        match &self.scope {
+            Scope::Unpublished(budget) => budget.grow(&mut self.reservation, to),
+            Scope::Read => Ok(()),
+        }
+    }
+
     /// Returns charged read bytes once the decision that needed them has been applied.
     pub fn release(&mut self, bytes: u64) { self.charged = self.charged.saturating_sub(bytes); }
 }
@@ -168,6 +191,18 @@ mod tests {
         let refused = admission.charge(11).unwrap_err();
         assert_eq!(refused.overload_cause(), Some(OverloadCause::UnpublishedBytes));
         assert_eq!(admission.charged(), 90);
+    }
+
+    #[test]
+    fn a_staged_write_is_held_within_the_room_u_leaves_and_refused_past_it() {
+        let budget = UnpublishedBudget::new(LIMITS).unwrap();
+        budget.set_live(30);
+        let mut admission = budget.admit(10, 0).unwrap();
+        admission.charge(5).unwrap();
+        assert_eq!(admission.staging_room(), 5 + 60, "the reservation's unread bytes and what U has left");
+        admission.hold_staged(65).unwrap();
+        assert_eq!(budget.unpublished(), 100);
+        assert_eq!(admission.hold_staged(66).unwrap_err().overload_cause(), Some(OverloadCause::UnpublishedBytes));
     }
 
     #[test]

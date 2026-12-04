@@ -1204,8 +1204,12 @@ async fn resolve_rounds(
     let cut = head.cut();
     let mut reads = prefetch(&head, buffers, &pipeline.read_keys(request, authority), cut, admission).await?;
     loop {
-        match decide(pipeline, &reads)? {
+        match pipeline.within_room(admission.staging_room(), |pipeline| decide(pipeline, &reads))? {
             Decision::NeedReads(more) => reads.merge(prefetch(&head, buffers, &more, cut, admission).await?)?,
+            decided @ Decision::Append { .. } => {
+                admission.hold_staged(pipeline.newest_staged_bytes())?;
+                return Ok(decided);
+            }
             decided => return Ok(decided),
         }
     }
