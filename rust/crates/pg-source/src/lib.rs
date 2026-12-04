@@ -20,7 +20,7 @@ pub use factory::{PostgresCredential, PostgresIndexerFactory, PostgresSourceFact
 pub use config::{CONFIG_TYPE, DIRECT_MIRROR_TYPE, Remote, SourceConfig, SslMode};
 pub use decoder::{ArrowChanges, ArrowPgTransaction, Decoder, PgTransaction, RowKind, RowOperation};
 #[cfg(feature = "ingest")]
-pub use driver::{ReconnectPolicy, SourceDriver, SourceObserver, SourcePhase, SourceStatus, upstream_past};
+pub use driver::{ReconnectPolicy, SourceDriver, SourceObserver, SourcePhase, SourceStatus};
 #[cfg(feature = "ingest")]
 pub use indexer::{DirectMirror, PgChange, PgIndexer};
 #[cfg(feature = "ingest")]

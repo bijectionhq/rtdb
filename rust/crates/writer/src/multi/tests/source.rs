@@ -85,20 +85,6 @@ async fn the_cursor_survives_a_reopen_so_the_successor_resumes_where_the_writer_
 }
 
 #[tokio::test]
-async fn a_database_running_a_source_owes_a_source_poll_while_parked() {
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let unbound = cell.writer(DATABASE, 1).await;
-    assert!(!unbound.erasure().owing(false).await.unwrap().runs_source);
-    drop(unbound);
-
-    let (_cell, writer, _) = bound().await;
-    let owing = writer.erasure().owing(false).await.unwrap();
-    assert!(owing.runs_source, "the parked database polls upstream");
-    assert!(owing.obligations.obligations.is_empty(), "a source owes no erasure sweep");
-}
-
-#[tokio::test]
 async fn a_replay_from_upstreams_start_drops_a_key_erased_row_and_keeps_every_other() {
     let rows = vec![doc(0, 1, "text", "a"), doc(1, 2, "text", "b")];
     let erase_one = async |parent: &mut MultiDatabase| { parent.writes().transact(&erase(9, 1)).await.unwrap(); };

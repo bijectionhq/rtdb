@@ -36,7 +36,7 @@ use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis, NodeId as MemberNode, Pool, Registers};
 use rtdb_identity::Clock as _;
 use rtdb_erasure::{Collector, DisposalProgress, Reclamation};
-use rtdb_tx::external_source::{SourceFactories, SourceStart, unknown_source_kind};
+use rtdb_tx::external_source::SourceFactories;
 use rtdb_store::directory::registers::member::{MemberKey, MemberRecord};
 use rtdb_store::directory::registers::dropped::DropRecord;
 use rtdb_store::directory::registers::terminal::TerminalCut;
@@ -60,7 +60,7 @@ use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
 use rtdb_cell::decide::{Outcome, loss_undeclared};
 use rtdb_cell::lifecycle::{CellLifecycle, Options as CellOptions, Timing, checked};
-use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, ForkSelection, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Storage, Writer};
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
@@ -373,7 +373,9 @@ impl Agent {
     async fn run_timers(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
             self.timer_runner().run(self.options.timers_every, self.clock, cancellation.clone()),
-            self.restore_drop_timers(cancellation),
+            self.restore_drop_timers(cancellation.clone()),
+            rtdb_cell::source_watch::run(self.registers.clone(), self.pool.clone(), self.timer_runner().me.clone(),
+                self.sources.clone(), self.clock, cancellation),
         );
     }
 
@@ -1325,19 +1327,22 @@ impl Storage for NodeStorage {
         })
     }
 
-    /// Reads the binding and cursor from `db`'s newest root, as a cold read does, and asks the binding's kind for
-    /// upstream's offsets. A kind this node does not register refuses, so the marker fires again on a node that does.
-    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> {
+    fn watch_source(&self, db: Db, epoch: u64, binding: SourceBinding, cursor: Option<SourceCursor>) -> Fut<'_, ()> {
         Box::pin(async move {
             let agent = self.agent()?;
-            let mut database = agent.databases.reader_database(LineageDbId(db.0)).await?;
-            database.forks().load_newest_root().await?;
-            let Some((binding, start)) = SourceStart::running(&database.head().meta) else { return Ok(SourcePoll::Unbound) };
-            let factory = agent.sources.get(&binding.kind).ok_or_else(|| unknown_source_kind(&binding.kind))?;
-            Ok(match factory.upstream_past(&binding, start.cursor.as_ref()).await? {
-                true => SourcePoll::Behind,
-                false => SourcePoll::CaughtUp,
-            })
+            rtdb_cell::source_watch::subscribe(&agent.registers, &agent.pool, &agent.sources, db, epoch, &binding, cursor.as_ref()).await
+        })
+    }
+
+    fn restore_source_watch(&self, db: Db, epoch: u64) -> Fut<'_, ()> {
+        Box::pin(async move {
+            let agent = self.agent()?;
+            let database = agent.databases.reader_database(LineageDbId(db.0)).await?;
+            let handle = rtdb_cell::database_handle::DatabaseHandle::open(database);
+            if let Some((binding, cursor)) = handle.source_at_newest_root().await? {
+                self.watch_source(db, epoch, binding, cursor).await?;
+            }
+            Ok(())
         })
     }
 
@@ -1409,6 +1414,10 @@ impl Writer for NodeWriter {
             *self.parked.lock() = Some(parked);
             Ok(due)
         })
+    }
+
+    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>> {
+        Box::pin(async move { Ok(self.serving.handle().source_at_head().await) })
     }
 
     fn seal_parked(&self) -> Fut<'_, Versioned<Head>> {

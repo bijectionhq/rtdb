@@ -7,7 +7,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::SourceFactory;
-use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE, upstream_past};
+use crate::{CONFIG_TYPE, PgIndexer, Remote, SourceConfig, SourceDriver, SourceMetricsFactory, DIRECT_MIRROR_TYPE};
 use rtdb_types::{Anomaly, Result};
 
 pub trait PostgresIndexerFactory: Send + Sync {
@@ -107,9 +107,24 @@ impl SourceFactory for PostgresSourceFactory {
         Ok(Box::new(match metrics { Some(metrics) => driver.with_metrics(metrics), None => driver }))
     }
 
-    async fn upstream_past(&self, binding: &SourceBinding, cursor: Option<&SourceCursor>) -> Result<bool> {
-        let (source, remote) = self.connection(binding).await?;
-        upstream_past(&remote, &source, Arc::clone(&self.memory), cursor).await
+    fn watch_key(&self, binding: &SourceBinding) -> Result<String> {
+        Ok(self.configuration(&configuration_of(&binding.settings))?.publication_name)
+    }
+
+    fn watch_cursor(&self, cursor: Option<&SourceCursor>) -> Result<u64> {
+        use rtdb_types::source::PgPosition;
+        match cursor {
+            Some(SourceCursor::Pg(PgPosition::Stream { lsn })) => Ok(*lsn),
+            Some(SourceCursor::Pg(PgPosition::Snapshot { lsn, .. })) => Ok(lsn.saturating_sub(1)),
+            None => Ok(0),
+            _ => Err(invalid("A PostgreSQL wake cursor must name an LSN")),
+        }
+    }
+
+    async fn watch(&self, binding: &SourceBinding, group: &str) -> Result<Box<dyn rtdb_tx::external_source::SourceWatch>> {
+        let (config, remote) = self.connection(binding).await?;
+        let watcher = crate::stream::OffsetWatch::open(&remote, group, &config, Arc::clone(&self.memory)).await?;
+        Ok(Box::new(watcher))
     }
 
     /// A PostgreSQL position names its own phase, so a binding records no high-water mark.

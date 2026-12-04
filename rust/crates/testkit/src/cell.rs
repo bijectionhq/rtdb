@@ -46,7 +46,7 @@ use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
 use rtdb_cell::decide::{LossEvidence, Outcome};
 use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
 use rtdb_store::directory::registers::terminal::TerminalCut;
-use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
+use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreCheck, RestorePoints, SettledHead, SourceDeclaration, Storage, Writer};
 use rtdb_cell::timers::{LocalRequests, Runner};
 use rtdb_cell::Logs;
 
@@ -469,7 +469,6 @@ pub struct FakeStorage {
     /// Each database a `dispose` timer disposed.
     pub disposed: Mutex<Vec<Db>>,
     /// What each database's source poll answers; a database absent here runs no source.
-    pub sources: Mutex<HashMap<Db, SourcePoll>>,
     /// The segments whose writer an adapter handoff withdrew.
     withdrawn: Arc<Mutex<Vec<SegmentId>>>,
     /// Each declared loss's successor `D′` a root was cut for.
@@ -767,7 +766,6 @@ impl Storage for FakeStorage {
     }
     fn erase(&self, _db: Db) -> Fut<'_, ()> { ok(()) }
 
-    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { ok(self.sources.lock().get(&db).copied().unwrap_or(SourcePoll::Unbound)) }
 }
 
 // -------------------------------------------------------------------------------------------------

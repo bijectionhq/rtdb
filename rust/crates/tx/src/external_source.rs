@@ -71,15 +71,21 @@ pub trait SourceDriver: Send {
     async fn run(self: Box<Self>, start: SourceStart, port: Arc<dyn IngestPort>, cancellation: CancellationToken) -> Result<()>;
 }
 
-/// A source kind: it checks a binding's settings before the binding is folded, opens a driver for a running one, and
-/// polls upstream for a parked one, dereferencing its credential from the key home for either.
+/// A pool observer acknowledges progress after RTDB has recorded the offset durably.
+#[async_trait]
+pub trait SourceWatch: Send {
+    async fn sample(&mut self, observed: u64) -> Result<u64>;
+    async fn acknowledge(&mut self, _observed: u64) -> Result<()> { Ok(()) }
+}
+
+/// A source kind checks bindings and opens the writer's ingest driver or the pool's offset observer.
 #[async_trait]
 pub trait SourceFactory: Send + Sync {
     fn validate(&self, settings: &[u8]) -> Result<()>;
     async fn open(&self, binding: &SourceBinding) -> Result<Box<dyn SourceDriver>>;
-    /// Whether upstream holds anything past `cursor`, `None` for upstream's start, asked of its offsets or high-water
-    /// mark alone: it reads no payload.
-    async fn upstream_past(&self, binding: &SourceBinding, cursor: Option<&SourceCursor>) -> Result<bool>;
+    fn watch_key(&self, binding: &SourceBinding) -> Result<String>;
+    fn watch_cursor(&self, cursor: Option<&SourceCursor>) -> Result<u64>;
+    async fn watch(&self, binding: &SourceBinding, group: &str) -> Result<Box<dyn SourceWatch>>;
     /// Where a binding that reads from upstream's start stops reading a snapshot: a partitioned log's high-water offsets
     /// at bind time; `None` for a source whose positions name their own phase.
     async fn snapshot_until(&self, binding: &SourceBinding) -> Result<Option<SourceCursor>>;

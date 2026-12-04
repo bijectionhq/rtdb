@@ -16,7 +16,7 @@ use rtdb_writer::{RecordedRestore, Roll};
 use rtdb_types::source::CredentialRef;
 use rtdb_types::lineage::ForkFilter;
 use rtdb_types::applied_cut::RestoreScopeChange;
-use rtdb_types::source::SourceCursor;
+use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_store::directory::{Db, Millis};
 use rtdb_store::directory::registers::due::DueKind;
 use rtdb_store::directory::registers::named::SurvivingCut;
@@ -33,17 +33,6 @@ pub struct SettledHead {
     pub position: u64,
     pub frame: [u8; 32],
     pub sealed: Option<rtdb_types::writer_seal::WriterSeal>,
-}
-
-/// Where a parked database's external source stands, as its `source` timer polls it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SourcePoll {
-    /// The database runs no source: the timer settles and arms nothing.
-    Unbound,
-    /// Upstream holds nothing past the folded cursor: poll again later.
-    CaughtUp,
-    /// Upstream holds data past the folded cursor: wake the database, whose writer ingests it.
-    Behind,
 }
 
 /// An external source as the lifecycle API declares it: its kind, its settings with no secret in them, and the name of
@@ -198,6 +187,7 @@ pub trait Writer: Send + Sync {
     /// Park steps 1 to 4 (storage's `park_cold`): stop, flush, fence this writer's own segment, and cut a root exact at
     /// the recovered end. Returns the timers the parked database owes, which the lifecycle arms before the CAS.
     fn park_cold(&self) -> Fut<'_, Vec<Owed>>;
+    fn parked_source(&self) -> Fut<'_, Option<(SourceBinding, Option<SourceCursor>)>> { Box::pin(async { Ok(None) }) }
     /// Park step 5 (storage's `seal_parked`): `seal(Cold{root, through: E})`, folding a tail a second fencer recovered
     /// (`TailBeyondRoot`) and sealing again. The seal is Logkeeper's, called through the writer's `Log`.
     fn seal_parked(&self) -> Fut<'_, Versioned<Head>>;
@@ -331,9 +321,10 @@ pub trait Storage: Send + Sync {
     fn dispose(&self, ended: rtdb_store::directory::log_ended::LogEnded) -> Fut<'_, Option<Millis>>;
     /// `collect`: storage's collection pass for `db`, `Reclamation::collect_db`. Needs no writer.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
-    /// `source`: where upstream stands against the cursor in `db`'s newest root, asked of upstream's offsets or
-    /// high-water mark only. Needs no writer and never wakes `db`.
-    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll>;
+    fn watch_source(&self, _db: Db, _epoch: u64, _binding: SourceBinding, _cursor: Option<SourceCursor>) -> Fut<'_, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn restore_source_watch(&self, _db: Db, _epoch: u64) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
     /// `Collector::run_erasures`: `db`'s erase job over itself and every descendant, in any pool.
     fn erase(&self, db: Db) -> Fut<'_, ()>;
     /// Whether storage has tombstoned `db` (under `disposed/<db>`, read fresh): its disposal began, and its `dispose` timer

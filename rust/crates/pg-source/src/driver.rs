@@ -200,15 +200,6 @@ impl rtdb_tx::external_source::SourceDriver for SourceDriver {
     }
 }
 
-/// Whether upstream holds changes past `cursor` that the slot has not had acknowledged, asked of the slot's position
-/// alone; always for a binding with no cursor or a snapshot it did not finish.
-pub async fn upstream_past(remote: &Remote, config: &SourceConfig, memory: Arc<MemoryBudget>, cursor: Option<&SourceCursor>) -> Result<bool> {
-    let Some(SourceCursor::Pg(PgPosition::Stream { .. })) = cursor else { return Ok(true) };
-    let mut connection = crate::wire::Connection::open(remote, false, memory).await?;
-    let query = format!("SELECT pg_wal_lsn_diff(pg_current_wal_lsn(), confirmed_flush_lsn) > 0 FROM pg_replication_slots WHERE slot_name = {}", crate::config::literal(&config.slot_name)?);
-    let result = connection.query(&query).await?;
-    Ok(result.rows.first().map(|row| row.cell(0)).transpose()?.flatten() != Some("f"))
-}
 fn observer_overflow() -> Anomaly { Anomaly::incorrect("xtdb.postgres/allocation-overflow", "PostgreSQL metric observation allocation exceeds range") }
 fn commit_lag_seconds(now_millis: i64, commit: Timestamp) -> f64 { now_millis.wrapping_sub(commit.0.div_euclid(1000)) as f64 / 1000.0 }
 fn retryable(error: &Anomaly) -> bool { error.category == AnomalyCategory::Unavailable && error.code.starts_with("xtdb.postgres/") }

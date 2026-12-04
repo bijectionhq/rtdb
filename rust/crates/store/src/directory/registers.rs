@@ -13,6 +13,9 @@
 //! | `due/<pool>/queue/<shard>/<at>/<kind>/<id>/<generation>` | An invitation to fire a timer | a node of that pool | create only; delete once done |
 //! | `due/<pool>/by-db/<id>` | The subject's pending timers and their queue locations | a node of that pool | CAS |
 //! | `due/<pool>/split/<shard>` | The shard has two children | a node of that pool | create only |
+//! | `source-watch/<pool>/streams/<source>` | A pool's upstream binding | a node of that pool | create only |
+//! | `source-watch/<pool>/observed/<source>` | The durable upstream offset | a node of that pool | CAS |
+//! | `source-watch/<pool>/waiting/<source>/<cursor>/<db>/<epoch>` | A parked database's subscription | a node of that pool | create only, then delete |
 //! | `dropped/<pool>/<db>` | [`DropRecord`](dropped::DropRecord): the first Drop receipt and its legal erasure deadline | the pool's nodes | create-only, then delete |
 //! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`](retry::RetryRecord): one lifecycle request under its retry key | the control plane | create-only, then CAS; retain an expired fork key |
@@ -50,6 +53,7 @@ pub mod member;
 pub mod masking_mark;
 pub mod named;
 pub mod due;
+pub mod source_watch;
 pub mod retry;
 pub mod terminal;
 pub mod suspension;
@@ -179,6 +183,10 @@ impl Registers {
 
     pub fn retries(&self) -> retry::RetryRegisters<'_> {
         retry::RetryRegisters { store: self.store.as_ref() }
+    }
+
+    pub fn source_watches(&self) -> source_watch::SourceWatchRegisters<'_> {
+        source_watch::SourceWatchRegisters { store: self.store.as_ref() }
     }
 
     pub fn timers(&self) -> due::DueRegisters<'_> {

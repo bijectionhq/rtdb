@@ -1428,18 +1428,13 @@ rule SnapshotOverAnEraseResurrectsNothing {
         DropSnapshotRowsAnUnsupersededEraseRemoved(database, batch)
 }
 
-rule SourcePollWakesAParkedDatabase {
-    -- A writer whose database runs a source arms a `source` timer on each open and before it parks; idle parking waits until the source has committed nothing for the idle period.
-    -- Fired on a `Cold` head, the timer reads the binding and cursor from the newest root and asks upstream for its offsets or high-water mark alone, never a payload; it wakes the database if upstream is past the cursor and polls again later otherwise.
-    -- On a `Hot` head it settles, since the writer ingests; a database that runs no source arms nothing more.
-    -- See: cell/src/timers.rs (fire_source), multi/src/agent.rs (NodeStorage::source_poll)
-    when: SourceTimerFires(database)
-
-    requires: database.head is Cold
-              and SourceRunsOn(database)
-
-    ensures:
-        WakeIfUpstreamPastFoldedCursor(database)
+rule UpstreamAdvanceWakesParkedSource {
+    -- Before parking, the writer registers the folded cursor against the new head version.
+    -- One ring-ranked observer per upstream advances the pool's durable offset from Kafka or PostgreSQL.
+    -- Databases waiting below the observed offset get a durable wake request for the registered head version.
+    -- The writer ingests from its own folded cursor once awake.
+    when: UpstreamOffsetAdvances(source)
+    ensures: QueueWakesForParkedCursorsBelow(source, observed_offset)
 }
 
 rule SourceRunsOnlyOnItsOwnersWriter {

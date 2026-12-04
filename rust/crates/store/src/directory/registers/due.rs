@@ -71,8 +71,7 @@ pub enum DueKind {
     /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
     /// fold past the expiry drops the pin and the next root and collection let its history go.
     PinExpiry,
-    /// `source/<db>`: a parked database's external source poll. Ask upstream for its offsets or high-water mark only,
-    /// never a payload; wake the database if upstream is past the folded cursor, else poll again later.
+    /// A durable wake request for the parked head whose upstream offset advanced, or a request to restore its watch.
     Source,
 }
 

@@ -174,6 +174,11 @@ A full shard splits by the next hash bit, and old invitations remain available u
 The ring ranks runners by shard, and each runner fires a bounded number of markers concurrently.
 A failed fire schedules a replacement at the backoff time and carries forward the original payload and deadline.
 
+A sourced database registers its cursor and pending Cold head version before park.
+A pool observer advances one durable offset per upstream using a Kafka group or PostgreSQL logical slot.
+The observer reads the offset-ordered subscription prefix only through the observed frontier and queues wakes for those head versions.
+The database writer resumes ingestion from the folded cursor.
+
 ## Retained batch evidence
 
 A segment with retained history publishes one sealed evidence pack before its key is released.

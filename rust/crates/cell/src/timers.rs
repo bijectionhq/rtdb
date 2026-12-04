@@ -35,11 +35,8 @@ use uuid::Uuid;
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, checked, millis};
 use super::rank::{K, Neighbourhood};
-use super::seam::{Fut, Owed, SourcePoll};
+use super::seam::{Fut, Owed};
 use rtdb_identity::Clock as _;
-
-/// How long a parked database's `source` timer waits before it polls upstream again, while upstream is caught up.
-pub const SOURCE_POLL_EVERY: Duration = Duration::from_secs(60);
 
 /// The name prefix of a re-armed `pin_expiry` marker, before the pin's expiry in milliseconds: the re-armed marker is
 /// due at the witness's gap, not at the expiry.
@@ -162,8 +159,7 @@ pub trait Requests: Send + Sync {
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Whether storage has tombstoned `db` (`Storage::disposed`).
     fn disposed(&self, db: Db) -> Fut<'_, bool>;
-    /// `source`: where upstream stands against `db`'s folded cursor ([`super::seam::Storage::source_poll`]).
-    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll>;
+    fn source_due(&self, _db: Db, _epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(async { Ok(()) }) }
     /// `collect`: storage's collection pass for `db` (IDEAL §5), without waking it.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// `sweep`: a reclaim pass on this node's writer of `db` ([`super::seam::Writer::reclaim`]).
@@ -204,7 +200,7 @@ impl Requests for LocalRequests {
 
     fn disposed(&self, db: Db) -> Fut<'_, bool> { self.storage.disposed(db) }
 
-    fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { self.storage.source_poll(db) }
+    fn source_due(&self, db: Db, epoch: Option<u64>) -> Fut<'_, ()> { Box::pin(self.lifecycle.source_due(db, epoch)) }
 
     /// Storage closes the edge from the parent's lineage manifest alone, so a parked parent is never woken for it.
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.storage.close_fork_edge(parent, child) }
@@ -424,7 +420,11 @@ impl Runner {
             // An expired pin is inert: collection treats it as absent once keeper-witnessed time is past its expiry.
             // The timer judges that from a fresh witness, never the node's clock, and never wakes or writes.
             DueKind::PinExpiry => self.fire_pin_expiry(marker, subject()?, now).await?,
-            DueKind::Source => self.fire_source(subject()?, now).await?,
+            DueKind::Source => {
+                let name = self.registers.timers().marker_name(marker).await?;
+                let epoch = name.as_deref().and_then(|name| name.strip_prefix(crate::source_watch::EPOCH)?.parse().ok());
+                self.requests.source_due(subject()?, epoch).await?;
+            }
             // A sweep reaches the writer and runs a reclaim pass there, so the marker settles only once it passed. The
             // woken writer's tick advances a Store closure scan it owes.
             DueKind::Sweep => match self.head(subject()?).await? {
@@ -474,26 +474,6 @@ impl Runner {
         let gap = expires_us.saturating_sub(time.lo).max(0).saturating_add(999) / 1_000 + 1;
         let later = DueMarker::of_db(self.pool.clone(), now.saturating_add(gap), DueKind::PinExpiry, db);
         self.registers.timers().arm_named(&later, self.me.node.as_str(), Some(&format!("{PIN_EXPIRES}{expires}"))).await
-    }
-
-    /// A parked database's source poll. A `Hot` head's writer runs the source itself, so the marker settles; a `Cold`
-    /// one is polled through storage for upstream's offsets alone, and woken if upstream is past its folded cursor, its
-    /// writer then ingesting what arrived, or polled again [`SOURCE_POLL_EVERY`] later. A database that runs no source
-    /// arms nothing more, and an ended head's disposal timer owns what is left.
-    async fn fire_source(&self, db: Db, now: Millis) -> Result<()> {
-        match self.head(db).await? {
-            head @ Some(Head::End { .. }) => return self.backstop_disposal(db, head.as_ref()).await,
-            Some(Head::Cold { .. }) => {}
-            Some(Head::Hot { .. }) | None => return Ok(()),
-        }
-        match self.requests.source_poll(db).await? {
-            SourcePoll::Unbound => Ok(()),
-            SourcePoll::Behind => self.requests.wake(db, false).await.map(drop),
-            SourcePoll::CaughtUp => {
-                let later = DueMarker::of_db(self.pool.clone(), now.saturating_add(millis(SOURCE_POLL_EVERY)), DueKind::Source, db);
-                self.registers.timers().arm(&later, self.me.node.as_str()).await
-            }
-        }
     }
 
     /// The disposal backstop: a checked drop `End` (no successor, no loss) of a database storage has not tombstoned gets

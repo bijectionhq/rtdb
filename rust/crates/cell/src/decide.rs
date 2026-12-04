@@ -397,7 +397,7 @@ pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<MovedIn> {
 /// Whether a timer of kind `kind` that `A` holds for a database is owed again in `B` once the database moved there: `A`'s
 /// runners settle a sweep, pin expiry, erasure, collect or source poll on the moved `End` without acting.
 pub fn owed_after_move(kind: DueKind) -> bool {
-    matches!(kind, DueKind::Sweep | DueKind::PinExpiry | DueKind::Erasure | DueKind::Collect | DueKind::Source)
+    matches!(kind, DueKind::Sweep | DueKind::PinExpiry | DueKind::Erasure | DueKind::Collect)
 }
 
 // -------------------------------------------------------------------------------------------------

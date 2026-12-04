@@ -126,9 +126,22 @@ impl SourceFactory for KafkaConnectSourceFactory {
         Ok(Box::new(KafkaConnectDriver { driver, _reservation: reservation }))
     }
 
-    async fn upstream_past(&self, binding: &SourceBinding, cursor: Option<&SourceCursor>) -> Result<bool> {
-        let (low, high) = self.watermarks(binding).await?;
-        Ok(high > resume_offset(cursor, self.options.partition, low)?)
+    fn watch_key(&self, binding: &SourceBinding) -> Result<String> {
+        let source = self.configuration(&binding.settings)?;
+        Ok(format!("{}/{}", source.topic, self.options.partition))
+    }
+
+    fn watch_cursor(&self, cursor: Option<&SourceCursor>) -> Result<u64> {
+        u64::try_from(resume_offset(cursor, self.options.partition, 0)?)
+            .map_err(|_| invalid("A Kafka wake cursor must be nonnegative"))
+    }
+
+    async fn watch(&self, binding: &SourceBinding, group: &str) -> Result<Box<dyn rtdb_tx::external_source::SourceWatch>> {
+        let (source, cluster) = self.connection(binding).await?;
+        let (broker, options, memory, group) = (self.broker, self.options.clone(), Arc::clone(&self.memory), group.to_owned());
+        let observer = tokio::task::spawn_blocking(move || crate::driver::OffsetWatch::open(broker, cluster, source.topic, options, memory, group))
+            .await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/consumer", cause.to_string()))??;
+        Ok(Box::new(observer))
     }
 
     /// The partition's high watermark when the binding is made: the records its snapshot reads.

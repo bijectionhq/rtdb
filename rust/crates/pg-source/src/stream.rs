@@ -115,3 +115,65 @@ mod tests {
         assert_feedback(&state, 90);
     }
 }
+
+pub(crate) struct OffsetWatch {
+    connection: Connection,
+    slot: String,
+    publication: String,
+    ingest_slot: String,
+    confirmed: Lsn,
+}
+
+impl OffsetWatch {
+    pub(crate) async fn open(remote: &Remote, slot: &str, config: &SourceConfig, memory: Arc<MemoryBudget>) -> Result<Self> {
+        let mut connection = Connection::open(remote, false, memory).await?;
+        let slot = literal(slot)?;
+        let existing = connection.query(&format!(
+            "SELECT confirmed_flush_lsn::text FROM pg_replication_slots WHERE slot_name = {slot}"
+        )).await?;
+        let confirmed = if let Some(row) = existing.rows.first() {
+            row.cell(0)?.ok_or_else(|| protocol("The pool source slot has no confirmed LSN"))?.parse()?
+        } else {
+            let made = connection.query(&format!("SELECT lsn::text FROM pg_create_logical_replication_slot({slot}, 'pgoutput')")).await?;
+            made.rows.first().ok_or_else(|| protocol("PostgreSQL did not create the pool source slot"))?
+                .cell(0)?.ok_or_else(|| protocol("PostgreSQL did not return the initial slot LSN"))?.parse()?
+        };
+        Ok(Self { connection, slot, publication: literal(&config.publication_name)?,
+            ingest_slot: literal(&config.slot_name)?, confirmed })
+    }
+
+    async fn peek(&mut self, slot: &str) -> Result<Option<Lsn>> {
+        let result = self.connection.query(&format!(
+            "SELECT lsn::text FROM pg_logical_slot_peek_binary_changes({}, NULL, 64, 'proto_version', '1', 'publication_names', {}) WHERE get_byte(data, 0) = 67 ORDER BY lsn DESC LIMIT 1",
+            slot, self.publication,
+        )).await?;
+        result.rows.first().map(|row| row.cell(0)?.ok_or_else(|| protocol("The source slot returned no commit LSN"))?.parse()).transpose()
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_tx::external_source::SourceWatch for OffsetWatch {
+    async fn sample(&mut self, observed: u64) -> Result<u64> {
+        if let Some(lsn) = self.peek(&self.slot.clone()).await? { return Ok(lsn.0.max(observed)); }
+        if observed == 0 {
+            let slot = self.ingest_slot.clone();
+            let slot_ready = self.connection.query(&format!(
+                "SELECT 1 FROM pg_replication_slots WHERE slot_name = {slot} AND NOT active"
+            )).await?;
+            if !slot_ready.rows.is_empty() && let Some(lsn) = self.peek(&slot).await? { return Ok(lsn.0); }
+        }
+        Ok(observed)
+    }
+
+    async fn acknowledge(&mut self, observed: u64) -> Result<()> {
+        let through = Lsn(observed);
+        if through > self.confirmed {
+            let result = self.connection.query(&format!(
+                "SELECT end_lsn::text FROM pg_replication_slot_advance({}, '{}')", self.slot, through,
+            )).await?;
+            self.confirmed = result.rows.first().ok_or_else(|| protocol("PostgreSQL did not advance the pool source slot"))?
+                .cell(0)?.ok_or_else(|| protocol("PostgreSQL did not return the advanced slot LSN"))?.parse()?;
+        }
+        Ok(())
+    }
+}

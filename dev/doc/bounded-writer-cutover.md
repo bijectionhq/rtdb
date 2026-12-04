@@ -586,6 +586,7 @@ The register of formats:
 | 115 | Head register envelopes carry a unique write tag and public transitions are published through the hashed head-change feed. Older head and restore envelopes are refused. |
 | 116 | Due timers use format 2 per-subject registers and split queue prefixes. The live register decoder refuses format 1. With old writers stopped, the pool runner imports outstanding format 1 timers before firing the new queue. |
 | 117 | Immutable `RTDB-SEALS\x01` packs replace per-position cut objects and per-submit seal objects. Version 2 of the root registry publishes the folded positional floor for archive reclamation. Earlier pack, registry and writer formats are refused. |
+| 118 | Parked source subscriptions and pool offsets use format 1 source-watch registers. The decoder refuses unknown formats. Existing source timers restore a watch from the folded cursor. |
 
 The unit envelope's own format (`rtdb_keys::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

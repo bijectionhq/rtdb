@@ -202,6 +202,16 @@ impl DatabaseHandle {
         Ok(())
     }
 
+    pub async fn source_at_head(&self) -> Option<(SourceBinding, Option<SourceCursor>)> {
+        SourceStart::running(&self.database.lock().await.head().meta).map(|(binding, start)| (binding, start.cursor))
+    }
+
+    pub async fn source_at_newest_root(&self) -> Result<Option<(SourceBinding, Option<SourceCursor>)>> {
+        let mut database = self.database.lock().await;
+        database.forks().load_newest_root().await?;
+        Ok(SourceStart::running(&database.head().meta).map(|(binding, start)| (binding, start.cursor)))
+    }
+
     /// Starts ingesting the database's running source, if it runs one, with its kind from `kinds`. A later call replaces
     /// the running ingest. Refuses `rtdb/source-kind` when this node does not register the binding's kind.
     pub async fn run_source(&self, kinds: &SourceFactories) -> Result<bool> {
@@ -225,7 +235,7 @@ impl DatabaseHandle {
     }
 
     /// Whether the database's source committed no batch in the last `after`; true when it runs none. Idle parking
-    /// waits for it, so a database parks only once upstream has gone quiet, and its `source` timer polls from there.
+    /// waits for it, so a database parks only once upstream has gone quiet.
     pub fn source_quiet_for(&self, after: Duration) -> bool {
         self.source.lock().expect("source lock").as_ref().is_none_or(|running| running.activity.quiet_for(after))
     }

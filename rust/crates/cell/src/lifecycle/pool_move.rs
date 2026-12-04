@@ -1,6 +1,6 @@
 use logkeeper_contract::{Head, Refusal, WriteError};
 use rtdb_store::directory::{Db, Pool};
-use rtdb_store::directory::registers::due::DueMarker;
+use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_log::{log_error, write_error};
 use rtdb_types::log_address;
@@ -71,6 +71,7 @@ impl CellLifecycle {
             let name = self.registers.timers().marker_name(&marker).await?;
             self.arm(&DueMarker { pool: self.options.pool.clone(), ..marker }, name.as_deref()).await?;
         }
+        self.arm(&DueMarker::of_db(self.options.pool.clone(), 0, DueKind::Source, db), None).await?;
         let log = self.db_log(db);
         match log.heads.adopt(&log.db, moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}

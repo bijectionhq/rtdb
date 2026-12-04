@@ -380,6 +380,28 @@ impl CellLifecycle {
         Ok(Outcome::Writing { db })
     }
 
+    pub async fn source_due(&self, db: Db, epoch: Option<u64>) -> Result<()> {
+        let turn = self.turn(db);
+        let _turn = turn.lock().await;
+        let head = self.head(db).await?;
+        if let Some(expected) = epoch {
+            if head.as_ref().is_none_or(|head| head.version.0 < expected) {
+                return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
+                    format!("{db} has not reached the subscribed park")));
+            }
+            if head.is_some_and(|head| head.version.0 == expected && matches!(head.value, Head::Cold { .. })) {
+                self.wake_locked(db, false).await?;
+            }
+        } else {
+            let head = head.ok_or_else(|| Anomaly::new(AnomalyCategory::Unavailable, "rtdb/source-park-pending",
+                format!("{db} has not arrived in this pool")))?;
+            if matches!(head.value, Head::Cold { .. }) {
+                self.storage.restore_source_watch(db, head.version.0).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Park under the turn: the parked head, or an error with the writer dropped (its segment is fenced, so the head
     /// stays `Hot{me}` and the next request or the `awake` timer seals it onward). Once the `Cold` head is confirmed,
     /// the parker drops the segment the `Hot` head named ([`CellLifecycle::drop_parked_segment`]).
@@ -412,6 +434,10 @@ impl CellLifecycle {
         }
         let parked: Result<_> = async {
             let due = writer.park_cold().await?;
+            if let Some((binding, cursor)) = writer.parked_source().await? {
+                let epoch = parked_epoch.ok_or_else(|| Anomaly::fault("rtdb/source-watch", "The park has no successor version"))?;
+                self.storage.watch_source(db, epoch, binding, cursor).await?;
+            }
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
             arm_owed(&self.registers, &self.options.pool, db, &due, self.options.node.as_str()).await?;
             let after = match before {

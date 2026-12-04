@@ -31,8 +31,6 @@ pub struct Owing {
     pub obligations: ObligationSet,
     /// Whether this writer cut a root past the one it opened from, so that files may have retired since.
     pub root_moved: bool,
-    /// Whether the database runs an external source, which a parked database polls upstream for.
-    pub runs_source: bool,
     /// When each live history pin expires, and stops holding collection back.
     pub pin_expiries: Vec<Timestamp>,
 }

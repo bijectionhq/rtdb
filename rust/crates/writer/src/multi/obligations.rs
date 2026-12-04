@@ -32,7 +32,7 @@ impl ErasureView<'_> {
         let obligations = self.obligations().await?;
         let meta = &self.database.state().transactions.head().meta;
         Ok(Owing {
-            now, obligations, root_moved, runs_source: meta.running_source().is_some(),
+            now, obligations, root_moved,
             pin_expiries: meta.live_pins(None).map(|(_, pin)| pin.expires).collect(),
         })
     }

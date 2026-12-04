@@ -2,8 +2,8 @@
 //!
 //! * The writer tick (IDEAL L9): one task over a deadline queue ([`super::deadlines`]) holding each written database's
 //!   next deadline, which visits only the databases due, most unflushed bytes first (§9 Q7). A visit parks a database
-//!   nobody used for `park_after` and whose source committed nothing in it (`Hot{me} → Cold`; its `source` timer then
-//!   polls upstream); self-seals one whose segment a member fenced, whose member was lost or whose segment nears its
+//!   nobody used for `park_after` and whose source committed nothing in it (`Hot{me} → Cold`; then the pool's upstream observer
+//!   watches for a cursor advance); self-seals one whose segment a member fenced, whose member was lost or whose segment nears its
 //!   lifetime, onto fresh members (`CellLifecycle::reseal`); appends a `Beacon` that folds a keeper witness that waited β;
 //!   runs a reclaim pass for a revoked custody group's key its writer failed to destroy; advances a Store closure scan
 //!   its fold owes; and asks its job loop for a pass once its writer published a new root.
@@ -303,7 +303,7 @@ mod tests {
     use logkeeper_contract::{CellId, NoRoots, NodeId, PoolId, Scope};
     use logkeeper_testkit::MemoryLog;
     use rtdb_cell::decide::Outcome;
-    use rtdb_cell::seam::{Fut, SourcePoll};
+    use rtdb_cell::seam::Fut;
     use rtdb_cell::timers::{Requests, Runner, TimerSink};
     use rtdb_store::directory::log_ended::LogEnded;
     use rtdb_store::directory::obligations::{Obligation, ObligationReason, ObligationSet, ObligationSink};
@@ -328,7 +328,6 @@ use rtdb_identity::{Clock as _, SystemClock};
         }
         fn close_fork_edge(&self, parent: Db, _child: Db) -> Fut<'_, ()> { unreachable!("{parent}") }
         fn disposed(&self, db: Db) -> Fut<'_, bool> { unreachable!("{db}") }
-        fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { unreachable!("{db}") }
         fn collect(&self, db: Db) -> Fut<'_, ()> { unreachable!("{db}") }
         fn reclaim(&self, db: Db) -> Fut<'_, ()> { unreachable!("{db}") }
     }
@@ -389,7 +388,6 @@ use rtdb_identity::{Clock as _, SystemClock};
             }
             fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }
             fn disposed(&self, db: Db) -> Fut<'_, bool> { self.inner.disposed(db) }
-            fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { self.inner.source_poll(db) }
             fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
             fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
         }
@@ -453,7 +451,6 @@ use rtdb_identity::{Clock as _, SystemClock};
             }
             fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }
             fn disposed(&self, db: Db) -> Fut<'_, bool> { self.inner.disposed(db) }
-            fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { self.inner.source_poll(db) }
             fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
             fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
         }
@@ -504,7 +501,6 @@ use rtdb_identity::{Clock as _, SystemClock};
             fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
             fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }
             fn disposed(&self, db: Db) -> Fut<'_, bool> { self.inner.disposed(db) }
-            fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { self.inner.source_poll(db) }
             fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
             fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
         }

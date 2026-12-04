@@ -28,7 +28,6 @@ pub struct Due {
 /// - `Sweep`: now, while a revoked custody key's destroy or a Store closure scan step is owed; it wakes the database.
 /// - `Collect`: now, when the root moved, so that a pass deletes what the park's roots retired.
 /// - `Collect`: at each live pin's expiry, when the pin stops holding back collection.
-/// - `Source`: now, while the database runs an external source, so that a parked database polls upstream.
 pub fn due(owing: &Owing) -> Vec<Due> {
     let now = owing.now;
     let mut due: Vec<Due> = owing.obligations.obligations.iter().map(|obligation| match obligation.reason {
@@ -42,9 +41,6 @@ pub fn due(owing: &Owing) -> Vec<Due> {
     }
     if owing.root_moved {
         due.push(Due { kind: DueKind::Collect, at: now });
-    }
-    if owing.runs_source {
-        due.push(Due { kind: DueKind::Source, at: now });
     }
     due.extend(owing.pin_expiries.iter().map(|&at| Due { kind: DueKind::Collect, at }));
     due.sort_by_key(|due| (due.at, due.kind));
@@ -60,7 +56,7 @@ mod tests {
 
     fn owing(obligations: Vec<Obligation>) -> Owing {
         Owing {
-            now: Timestamp(100), obligations: ObligationSet { through: 7, obligations }, root_moved: false, runs_source: false,
+            now: Timestamp(100), obligations: ObligationSet { through: 7, obligations }, root_moved: false,
             pin_expiries: Vec::new(),
         }
     }
@@ -74,11 +70,10 @@ mod tests {
     }
 
     #[test]
-    fn a_moved_root_a_running_source_and_each_live_pin_owe_their_own_timers_without_a_sweep() {
-        let owing = Owing { root_moved: true, runs_source: true, pin_expiries: vec![Timestamp(300), Timestamp(100)], ..owing(Vec::new()) };
+    fn a_running_source_owes_no_timer_beside_collection_for_a_moved_root_and_pins() {
+        let owing = Owing { root_moved: true, pin_expiries: vec![Timestamp(300), Timestamp(100)], ..owing(Vec::new()) };
         assert_eq!(due(&owing), [
             Due { kind: DueKind::Collect, at: Timestamp(100) },
-            Due { kind: DueKind::Source, at: Timestamp(100) },
             Due { kind: DueKind::Collect, at: Timestamp(300) },
         ]);
     }
