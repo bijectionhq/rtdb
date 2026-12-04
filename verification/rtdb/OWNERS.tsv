@@ -50,7 +50,6 @@ rust/crates/auth/**	r-w2-replication
 rust/crates/azure/**	r-w2-replication
 rust/crates/binder/**	eg-w8-access
 rust/crates/columnar/**	r-w5-compaction
-rust/crates/config/**	r-w3-storage
 rust/crates/conformance/**	r-w2-replication
 rust/crates/conformance/src/controls.rs	r-w4-query
 rust/crates/crypt/**	r-w7-erase

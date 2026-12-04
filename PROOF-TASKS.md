@@ -74,12 +74,16 @@ No prover runs until the final pass: a written task names its checker command in
   The two ghost helpers now match the visibility of the public `assign` contract; deferred checks use the restored `system_time` registration from P31.
 
 ## P8 Later, when their source lands
-- status: todo (blocked on source)
+- status: todo (config and classic retirement recorded; page value law open)
+- claimed: codex-rtdb 2026-12-04T17:00:00+01:00
+- question: a surviving row can contain the same value as an erased row, and a bloom rebuilt only from surviving rows can still report a false positive for an erased value.
+  Does the page obligation mean that no erased version contributes payload or statistics, with summaries equal to recomputation over surviving versions?
 - Predicate erase with forks and ERASE-INFLIGHT (w5-perase): now its own task, P15.
 - External sources exactly-once (SOURCES-v1): now its own task, P9.
 - Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`, wiring pending): reads unchanged at every cut; no erased value in data, stats, blooms or bounds.
 - Areas retired by the non-Multi deletion: delete or re-point every area mounting replication intake, the classic logs or native v1.
-- Drop the deleted `rust/crates/config/**` ownership entry and retire its inventory commands and path references in the kernel verification plans after checking which obligations still bind to server and Multi configuration.
+- The deleted config crate's ownership entry and gates are retired.
+  The remaining configuration correspondence is the server test that refuses retired keys, the Multi create and fold history-window limits, and the resolver's supplied-time lead bound.
 - Areas retired by the non-Multi deletion: done in `dev(verification): retire the proof areas mounted on the classic replication crate` (eg-s6/b2) for the areas mounted on `rust/crates/replication`; their re-check is P25.
 
 ## P9 External sources ingest exactly once
