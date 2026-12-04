@@ -5,7 +5,7 @@ use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 #[tokio::test]
 async fn a_newer_local_log_retires_without_waiting_for_the_prior_log() -> rtdb_types::Result<()> {
     let location = tempfile::tempdir().unwrap();
-    let open = |epoch| LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(epoch, rtdb_types::object_keys::is_compacted_primary_file);
+    let open = |epoch| LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap().with_catalog_ledger(epoch, rtdb_types::object_keys::is_compacted_primary_file);
     let old = CatalogCut {
         storage_version: StorageVersion(6), storage_epoch: StorageEpoch(0), replica_epoch: StorageEpoch(0),
         through: ReplicaPosition(1),
@@ -31,7 +31,7 @@ fn reader_tickets(root: &std::path::Path) -> usize {
 #[tokio::test]
 async fn reading_a_catalog_registers_nothing_and_never_blocks_the_floor() -> rtdb_types::Result<()> {
     let location = tempfile::tempdir().unwrap();
-    let open = || LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file);
+    let open = || LocalStore::open(location.path(), &rtdb_testkit::TestHostClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file);
     let reader: std::sync::Arc<dyn ObjectStore> = std::sync::Arc::new(open());
     let collector = open();
     let pool = rtdb_keys::storage::cache::BufferPool::new(reader, 1 << 20, &rtdb_testkit::TestHostClock);

@@ -6492,7 +6492,6 @@ dependencies = [
  "ring",
  "rtdb-columnar",
  "rtdb-keys",
- "rtdb-metrics",
  "rtdb-store",
  "rtdb-testkit",
  "rtdb-types",

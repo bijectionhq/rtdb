@@ -258,9 +258,9 @@ mod tests {
         use std::{future::{Future, poll_fn}, pin::pin, task::Poll};
 
         let slots = super::Semaphore::new(2);
-        let first = super::PublicationAdmission::acquire(&slots, &rtdb_metrics::ProcessClock).await.unwrap();
-        let second = super::PublicationAdmission::acquire(&slots, &rtdb_metrics::ProcessClock).await.unwrap();
-        let mut queued = pin!(super::PublicationAdmission::acquire(&slots, &rtdb_metrics::ProcessClock));
+        let first = super::PublicationAdmission::acquire(&slots, &rtdb_testkit::TestHostClock).await.unwrap();
+        let second = super::PublicationAdmission::acquire(&slots, &rtdb_testkit::TestHostClock).await.unwrap();
+        let mut queued = pin!(super::PublicationAdmission::acquire(&slots, &rtdb_testkit::TestHostClock));
         assert!(poll_fn(|cx| Poll::Ready(queued.as_mut().poll(cx).is_pending())).await);
         drop(first);
         let third = queued.await.unwrap();

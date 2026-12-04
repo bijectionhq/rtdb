@@ -1472,3 +1472,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): own Store writer commands and settlements` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib store_writer_claim_keeps_the_cutoff` and `cargo test --locked -p rtdb-flight-sql --test flight exact_logical_store_handoff_requires_the_owner`.
 - `tidy(writer): remove the unused search test dependency` (wire-observe). Built: no. Run `cargo check --locked -p rtdb-writer --tests`.
+
+- `refactor(store-fs): use the shared fixture clock` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-store-fs --test storage` and `cargo test --locked -p rtdb-store-fs --features checkpoint-bench --lib publication_batch`.
