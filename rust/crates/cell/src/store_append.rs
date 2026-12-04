@@ -7,8 +7,10 @@ use rtdb_types::{
     store::append::{AppendDecision, AppendError, AppendOutcome, AppendReceipt, AppendRefusal},
 };
 
-pub fn append_decision(result: Result<Receipt>) -> AppendDecision {
-    result.map(append_receipt).map_err(|error| {
+use crate::transaction::OrderedReceipt;
+
+pub fn append_decision(result: Result<OrderedReceipt>) -> AppendDecision {
+    result.map(|receipt| append_receipt(receipt.into_kernel_receipt())).map_err(|error| {
         if error.code == STORE_OUTSIDE_EARLY {
             AppendError::OutsideEarly
         } else if error.code == STORE_OUTSIDE_LATE {

@@ -513,6 +513,7 @@ impl Service {
             trace.store_append(key_sha256, StoreAppendEvent::Requested);
         }
         let writer = crate::v1::writer(driver, "rtdb.store.v1")?;
+        let transaction = transaction.into();
         let decided = match &call.store_admission {
             Some((admission, _)) => writer.transact_at_epoch(
                 transaction, admission.writer_epoch(), admission.expires_at(), &call.cancellation,
