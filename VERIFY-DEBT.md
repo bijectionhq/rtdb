@@ -35,6 +35,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(node): ranked IVF is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, and `cargo test --locked -p rtdb-flight-sql ranked_ivf`; nothing was compiled.
 - `refactor(node): row visibility is a capability an attachment hands out` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, `cargo test --locked -p rtdb-node --features testing scoped` and `cargo test --locked -p rtdb-flight-sql row_visibility`; nothing was compiled.
 - `feat(adapter): an erase receipt carries its cut's frame identity` (w5-bij36): run `cargo check --locked -p rtdb-types -p rtdb-adapter -p rtdb-db -p rtdb-flight-sql --tests`, `cargo test --locked -p rtdb-db adapter_erase`, `cargo test --locked -p rtdb-adapter erase`, `cargo test --locked -p rtdb-flight-sql --test flight erase`, `cargo test --locked -p rtdb-format format_floor` and `cargo test --locked -p rtdb-db the_unit_envelope_format`; nothing was compiled.
+- `fix(db): an owed custody key destroy is a record collection executes` (w5-custody, D1 and D3): not built; run `cargo check --locked -p rtdb-db --tests`, `cargo test --locked -p rtdb-db custody_due`, `cargo test --locked -p rtdb-db never_wakes_again`, `cargo test --locked -p rtdb-db still_owing_a_key_destroy` and `cargo test --locked -p rtdb-db revocation` for the changed destroy path.
 
 ## Regressions
 

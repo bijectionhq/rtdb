@@ -439,6 +439,7 @@ impl DomainStorage {
         if super::disposed(self.store.as_ref(), db).await? {
             return Ok(self.dispose_pass(db).await?.0);
         }
+        self.discharge_custody_destroys(db).await?;
         let mut family = Family::of(self, db).await?;
         let mut collected = self.settle_records(&mut family, db).await?;
         collected.deleted += self.collect_orphans(&mut family, db).await?;
@@ -762,6 +763,7 @@ impl DomainStorage {
 
     async fn dispose_pass(&self, db_id: Uuid) -> Result<(Collected, DisposalProgress)> {
         let store = self.store.as_ref();
+        self.discharge_custody_destroys(db_id).await?;
         self.seal_disposal(db_id).await?;
         self.finish_disposal(db_id).await?;
         let mut family = Family::of(self, db_id).await?;
@@ -958,7 +960,10 @@ impl DomainStorage {
             super::lineage::remove(store, ended).await?;
             super::lineage_secrets::forget_birth(store, ended).await?;
             // The founder goes last, once every member below it has gone with its birth record: its family is over.
-            let Some(parent) = lineage.parent() else { return self.families.destroy(ended).await };
+            let Some(parent) = lineage.parent() else {
+                self.discharge_family_destroys(ended).await?;
+                return self.families.destroy(ended).await;
+            };
             super::lineage::forget_child(store, parent, ended).await?;
             if !super::disposed(store, parent).await? || read_registry(store, parent).await?.is_some()
                 || !store.list(Some(&ObjectKey::new(format!("db/{parent}"))?)).await?.is_empty()

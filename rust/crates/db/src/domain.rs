@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::{MultiDatabase, MultiOptions, db_log::DbLog};
 
 mod collection;
+pub(crate) mod custody_due;
 mod dispatch;
 pub(crate) mod erase_ledger;
 pub(crate) mod erase_predicate;
@@ -288,6 +289,36 @@ impl DomainStorage {
         self.seal_disposal(db_id).await?;
         self.collect_disposed(db_id).await?;
         Ok(())
+    }
+
+    /// Records the destroy of the key of `group`, which `origin` created, as owed by `db_id`'s fork family by
+    /// `deadline`; repeatable. Collection executes it whatever becomes of `db_id` or `origin`.
+    pub(crate) async fn owe_custody_destroy(&self, db_id: Uuid, origin: Uuid, group: [u8; 16], deadline: Timestamp) -> Result<()> {
+        let lineage = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
+        custody_due::owe(self.store.as_ref(), custody_due::OwedDestroy { lineage, origin, group }, deadline).await
+    }
+
+    /// Executes every custody key destroy `db_id`'s fork family owes: destroys each key in the key home, drops this
+    /// node's plaintext of its group, then deletes its record. Returns the destroys it executed.
+    /// A database with no birth record left, or never one, belongs to no family that could owe one.
+    pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
+        match lineage_secrets::lineage_of(self.store.as_ref(), db_id).await {
+            Ok(lineage) => self.discharge_family_destroys(lineage).await,
+            Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<custody_due::OwedDestroy>> {
+        let store = self.store.as_ref();
+        let mut discharged = Vec::new();
+        for (owed, _) in custody_due::owed(store, lineage).await? {
+            self.families.destroy_custody(owed.lineage, owed.origin, owed.group).await?;
+            self.units.forget_custody(owed.origin.into_bytes(), owed.group);
+            custody_due::discharged(store, owed).await?;
+            discharged.push(owed);
+        }
+        Ok(discharged)
     }
 
     /// Whether `db_id` is disposed: its tombstone `disposed/<db_id>`, read fresh.

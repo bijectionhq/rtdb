@@ -2899,6 +2899,49 @@ async fn a_revocation_still_owed_when_its_writer_parks_is_handed_over_and_the_ne
     assert!(owed(&reopened.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
 }
 
+/// A database whose revocation of its own group `[5; 16]` was acknowledged while the key home could not read the key,
+/// so no writer destroyed it, with the vault that reads the key.
+async fn a_revocation_left_owed() -> (Cell, rtdb_crypt::CustodyVault) {
+    let (cell, failing) = custody_outage().await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    let group = [5; 16];
+    let vault = writer.token_authority().custody_vault();
+    vault.create(group).await.unwrap();
+    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+    failing.store(true, Ordering::SeqCst);
+    writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await
+        .expect("the revocation is acknowledged once its key's destroy is owed");
+    drop(writer);
+    failing.store(false, Ordering::SeqCst);
+    vault.check_readable(group).await.expect("no writer destroyed the key");
+    (cell, vault)
+}
+
+#[tokio::test]
+async fn a_key_destroy_owed_by_a_database_that_never_wakes_again_is_executed_by_collection() {
+    let (cell, vault) = a_revocation_left_owed().await;
+    assert_eq!(owed_destroys(&cell).await.len(), 1);
+    cell.storage.collect_db(DATABASE).await.unwrap();
+    assert!(owed_destroys(&cell).await.is_empty());
+    assert_eq!(vault.check_readable([5; 16]).await.unwrap_err().code, "rtdb/erased-under-view");
+    cell.storage.collect_db(DATABASE).await.expect("a discharged destroy leaves nothing owed");
+}
+
+#[tokio::test]
+async fn a_dropped_database_still_owing_a_key_destroy_has_it_executed_by_its_disposal() {
+    let (cell, vault) = a_revocation_left_owed().await;
+    cell.storage.dispose(DATABASE).await.unwrap();
+    let refused = vault.check_readable([5; 16]).await.unwrap_err();
+    assert!(matches!(refused.code.as_str(), "rtdb/erased-under-view" | "rtdb/lineage-unresolved" | "rtdb/lineage-destroyed"),
+        "the key is destroyed, or its whole family with it: {refused:?}");
+    assert!(owed_destroys(&cell).await.is_empty(), "the disposal executed the owed destroy rather than leave it");
+}
+
+async fn owed_destroys(cell: &Cell) -> Vec<rtdb_store::StoredObject> {
+    rtdb_store::ObjectStore::list(cell.store.as_ref(), Some(&rtdb_store::ObjectKey::new("collection/custody-due").unwrap())).await.unwrap()
+}
+
 /// A parent with custody group `[5; 16]` and rows, and the fork child of its retained root.
 async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>) {
     let group = [5; 16];

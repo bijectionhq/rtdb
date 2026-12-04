@@ -102,6 +102,12 @@ impl KeyHomeLineageSecrets {
         self.0.keys.delete(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))
     }
 
+    /// Destroys the key of `group`, created by `origin`, in the fork family `founder` founded, for every member of the
+    /// family; repeatable.
+    pub(crate) async fn destroy_custody(&self, founder: Uuid, origin: Uuid, group: [u8; 16]) -> Result<()> {
+        self.0.keys.revoke_custody(keyhome::LineageId(founder.into_bytes()), origin.into_bytes(), group).await.map_err(custody_error)
+    }
+
     /// Records `database` as the founder of its own fork family, for a database born with no birth root: the native
     /// node's, which never forks into another database's family. A repeat is a completed retry, and a database already
     /// born into another family refuses.

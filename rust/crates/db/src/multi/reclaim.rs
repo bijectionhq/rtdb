@@ -136,22 +136,46 @@ impl MultiDatabase {
         Ok(())
     }
 
+    /// Owes the destroy of the key of each group this database created and revoked, records the revocations where its
+    /// descendants read them, then executes every destroy its fork family owes.
     async fn destroy_revoked_custody_keys(&mut self) -> Result<ReclaimedKeys> {
         self.authority()?;
         let meta = Arc::clone(&self.state().transactions.head().meta);
-        self.record_revocations(&meta).await?;
         let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
-        let mut reclaimed = ReclaimedKeys::default();
-        for (group, _) in meta.custody_revocations() {
-            if !vault.owns(group) || vault.destroyed(group).await? {
-                continue;
-            }
-            vault.revoke(group).await?;
-            self.options.units.forget_custody(*self.options.database.as_bytes(), group);
-            reclaimed.custody_groups.push(group);
+        let mut owed = Vec::new();
+        for group in own_revocations(&meta).map(|(group, _)| group) {
+            if !vault.destroyed(group).await? { owed.push(group); }
         }
+        self.owe_custody_destroys(&meta, &owed).await?;
+        self.record_revocations(&meta).await?;
+        let own = self.options.database;
+        let discharged = self.options.domain_storage.discharge_custody_destroys(own).await?;
         self.settle_custody(meta.latest_custody_revocation());
-        Ok(reclaimed)
+        Ok(ReclaimedKeys { custody_groups: discharged.into_iter().filter(|owed| owed.origin == own).map(|owed| owed.group).collect() })
+    }
+
+    /// Owes, durably and before the revocation is acknowledged, the destroy of the key of each group this database
+    /// created that the committed head revoked last, without asking the key home; then arms a collection pass, which
+    /// executes it should this database end first.
+    pub(super) async fn owe_committed_revocations(&self) -> Result<()> {
+        let meta = Arc::clone(&self.state().transactions.head().meta);
+        let latest = meta.latest_custody_revocation();
+        let groups: Vec<_> = own_revocations(&meta).filter(|(_, basis)| Some(*basis) == latest).map(|(group, _)| group).collect();
+        self.owe_custody_destroys(&meta, &groups).await?;
+        let Some(sink) = self.options.obligation_sink.clone() else { return Ok(()) };
+        let set = super::ObligationSet { through: 0, obligations: vec![super::Obligation { at: meta.head().system_time, reason: super::ObligationReason::Collect }] };
+        sink.arm(self.options.database, &set).await
+    }
+
+    async fn owe_custody_destroys(&self, meta: &rtdb_index::fold_meta::FoldMeta, groups: &[[u8; 16]]) -> Result<()> {
+        let own = self.options.database;
+        let deadlines: std::collections::BTreeMap<_, _> = meta.custody_erase_by().collect();
+        for group in groups {
+            // A group folded before revocations carried their time has no deadline left to wait for.
+            let deadline = deadlines.get(group).copied().unwrap_or(Timestamp::MIN);
+            self.options.domain_storage.owe_custody_destroy(own, own, *group, deadline).await?;
+        }
+        Ok(())
     }
 
     /// Whether the fold has revoked a custody group this database created whose key was not yet found destroyed, or
@@ -242,4 +266,10 @@ impl MultiDatabase {
         }
         Ok(())
     }
+}
+
+/// Each custody group the database whose fold `meta` is created and has revoked, with the revocation's basis.
+fn own_revocations(meta: &rtdb_index::fold_meta::FoldMeta) -> impl Iterator<Item = ([u8; 16], rtdb_types::rtdb_v1::Basis)> + '_ {
+    let own = meta.head().basis.database_id();
+    meta.custody_revocations().filter(move |(group, _)| meta.custody_origin(*group) == Some(own))
 }
