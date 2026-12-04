@@ -8,7 +8,7 @@ use arrow_buffer::Buffer;
 use arrow_ipc::{MetadataVersion, writer::{CompressionContext, DictionaryTracker, IpcDataGenerator, IpcWriteOptions, write_message}};
 use arrow_schema::{ArrowError, DataType, Field as ArrowField, Schema as ArrowSchema};
 use bytes::Bytes;
-use futures::future::BoxFuture;
+use futures::{future::BoxFuture, io::{AsyncRead, AsyncReadExt}};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::ipc::{ArrowStream, OwnedStream, RecordSpans};
 use rtdb_index::Snapshot;
@@ -16,7 +16,6 @@ use rtdb_plan::{Catalog, ColumnId, Field, QualifiedTable, Scan, TemporalFilter};
 use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, TimeUnit, Timestamp, TransactionKey, Value};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncRead, AsyncReadExt};
 
 use crate::columnar::{Column, ColumnBatch, compact_arrow_rows, fragment_column, nested_layout};
 use crate::context::{Execution, OuterRows, QueryContext, cancelled};
@@ -269,7 +268,12 @@ impl FragmentBytes {
         bytes.try_reserve_exact(length).map_err(|error| invalid("fragment-decode", error))?;
         Arc::get_mut(&mut reservation).expect("The fragment reader owns its reservation").grow_to(bytes.capacity())?;
         bytes.resize(length, 0);
-        reader.read_exact(&mut bytes).await.map_err(|error| invalid("fragment-decode", error))?;
+        let mut unread = bytes.as_mut_slice();
+        while !unread.is_empty() {
+            let count = reader.read(unread).await.map_err(|error| invalid("fragment-decode", error))?;
+            if count == 0 { return Err(invalid("fragment-decode", "early eof")); }
+            unread = &mut unread[count..];
+        }
         Ok(Self { bytes, reservation })
     }
 
@@ -668,6 +672,23 @@ mod tests {
     use arrow_ipc::writer::StreamWriter;
     use rtdb_types::Value;
     use super::*;
+
+    #[test]
+    fn a_fragment_reads_only_its_declared_length_and_releases_a_short_read() {
+        let memory = MemoryBudget::new(1024);
+        futures::executor::block_on(async {
+            let mut reader = futures::io::Cursor::new([1, 2, 3]);
+            let fragment = FragmentBytes::read_from(&mut reader, 2, &memory).await.unwrap();
+            assert_eq!(fragment.as_slice(), &[1, 2]);
+            assert_eq!(reader.position(), 2);
+            drop(fragment);
+
+            let error = FragmentBytes::read_from(&mut reader, 2, &memory).await.err().unwrap();
+            assert_eq!(error.code, "rtdb.query/fragment-decode");
+            assert_eq!(error.message.as_deref(), Some("early eof"));
+            assert_eq!(memory.used_bytes(), 0);
+        });
+    }
 
     #[test]
     fn the_prefixes_of_a_depth_cover_every_iid_once_in_order() {
