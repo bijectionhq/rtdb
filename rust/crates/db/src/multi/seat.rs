@@ -215,40 +215,31 @@ impl MultiDatabase {
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:
     /// - a fork child's `RootBasis::Fork` caps the parent checkpoint at its own `through`, and the parent root object
     ///   that checkpoint names holds the publication the child's `ForkRoot` inherits ([`FORK_BASIS`]); the object, read
-    ///   from the store, is remembered for Logkeeper's `RootFetch`, and a read that fails only goes unremembered;
-    /// - a cold re-root's `prev` names a root object of this database ([`REROOT_ROOT`]), and its newest leaf is the
-    ///   `Restored` record the new root's fold carries ([`REROOT_LEAVES`]). Logkeeper checks only that the leaves fold
-    ///   the previous chain onto the new one, so a re-root naming leaves of records its root does not hold would pass.
+    ///   from the store, is remembered for Logkeeper's `RootFetch`, and an open whose read of it fails is refused;
+    /// - a cold re-root's `prev` names a root object of this database ([`REROOT_ROOT`]), which an open must read, and its
+    ///   newest leaf is the `Restored` record the new root's fold carries ([`REROOT_LEAVES`]). Logkeeper checks only
+    ///   that the leaves fold the previous chain onto the new one, so a re-root naming leaves of records its root does
+    ///   not hold would pass.
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
         match (cold, basis) {
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
                 if Uuid::from_u128(parent.db.db.0) != fork.parent || *cap != parent.through {
                     return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                match super::roots::object_at(self.store.as_ref(), fork.parent, parent.through).await {
-                    Ok(image) => {
-                        let inherited = matches!(image.decode()?, ColdRoot::Root(root)
-                            if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
-                        if !parent.names(&image.root) || !inherited {
-                            return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
-                        }
-                        self.options.domain_storage.parent_roots().remember_object(parent.db.clone(), &image);
-                    }
-                    Err(error) => tracing::warn!(database = %self.options.database, code = %error.code,
-                        "A fork child's parent root was not read, so a check over it reads it again"),
+                let image = super::roots::object_at(self.store.as_ref(), fork.parent, parent.through).await?;
+                let inherited = matches!(image.decode()?, ColdRoot::Root(root)
+                    if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
+                if !parent.names(&image.root) || !inherited {
+                    return Err(Anomaly::fault(FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
+                self.options.domain_storage.parent_roots().remember_object(parent.db.clone(), &image);
                 Ok(())
             }
             (ColdRoot::Fork(_), _) => Err(Anomaly::fault(FORK_BASIS, "A fork child's head is not on a Fork basis")),
             (ColdRoot::Root(_), RootBasis::Reroot { prev, leaves }) => {
-                match super::roots::object_at(self.store.as_ref(), self.options.database, prev.through).await {
-                    Ok(previous) if !prev.names(&previous.root) => {
-                        return Err(Anomaly::fault(REROOT_ROOT, "A re-root's basis names another root than the one it replaced"));
-                    }
-                    Ok(_) => {}
-                    Err(error) if error.category == AnomalyCategory::NotFound => tracing::warn!(database = %self.options.database,
-                        "The root a re-root replaced has been collected, so its digest goes unchecked"),
-                    Err(error) => return Err(error),
+                let previous = super::roots::object_at(self.store.as_ref(), self.options.database, prev.through).await?;
+                if !prev.names(&previous.root) {
+                    return Err(Anomaly::fault(REROOT_ROOT, "A re-root's basis names another root than the one it replaced"));
                 }
                 let state = self.state();
                 let at = state.coordinates.position(cold_through(cold))?;

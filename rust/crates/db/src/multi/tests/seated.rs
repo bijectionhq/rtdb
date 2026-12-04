@@ -1113,6 +1113,28 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_basis_and_is
 }
 
 #[tokio::test]
+async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.transact(&put(1, 1, "inherited")).await.unwrap();
+    let forked = writer.fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let cold = forked.cold(crate::DEFAULT_HISTORY_WINDOW).unwrap();
+    crate::multi::roots::put_birth_root(cell.store.as_ref(), CHILD, &cold).await.unwrap();
+    let born = adopt_child(&handle, DbId(CHILD), cold.root.clone(), forked.basis()).await.unwrap();
+    let (parent, _) = fork_basis(&born.head);
+    let won = handle.seal(DbId(CHILD), born.version, Next::Hot { writer: KEY, checkpoint: None }).await.unwrap();
+    let segment = won.head.segment().expect("the wake installs a Hot head");
+    cell.store.delete(&crate::multi::roots::root_key(DATABASE, parent.through).unwrap()).await.unwrap();
+
+    let mut woken = cell.storage.residence(CHILD).await.unwrap();
+    let refused = woken.open_writer(Won { log: Arc::new(handle.clone()), db: DbId(CHILD), version: won.version, segment, root: cold, tail: Vec::new() })
+        .await.unwrap_err();
+    assert_eq!(refused.category, rtdb_types::AnomalyCategory::NotFound, "{refused:?}");
+}
+
+#[tokio::test]
 async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_born_of_the_loss() {
     let cell = Cell::new();
     let log = MemoryLog::default();
