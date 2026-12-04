@@ -2,8 +2,6 @@
 
 pub mod protocol;
 
-//! Flight exchanges for the node's adapter v1 routes.
-
 mod adapter;
 
 pub use adapter::{AdapterServer,
