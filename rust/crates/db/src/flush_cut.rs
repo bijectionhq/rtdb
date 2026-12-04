@@ -4,10 +4,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use futures::future::BoxFuture;
-use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
+use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{
     PublishRecord,
-    data::{EVENT_POSITION_FIELD, EventBatch, PieceKey, append_event_ordinals, commit_position_field},
     ipc::ArrowFileWriter,
     keys::{PhysicalObjectName, TrieKey, published_object_key},
     log::proto::{TemporalMetadata, publication},
@@ -26,7 +25,7 @@ use rtdb_temporal::time_map::{
 use rtdb_trie::{Summary, TrieConfig, TrieNode, summarize_derived};
 use rtdb_types::{
     Anomaly, EventPosition, Interval, Result, StatsSeed, StructFields, TableRef, TimeUnit, TxId, Value,
-    kernel::{Coord, ObjectName, ObjectRef, Pos, Publication},
+    kernel::{ObjectName, ObjectRef, Pos, Publication},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -80,58 +79,6 @@ pub async fn flush_cut(
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
 ) -> Result<Vec<PublishRecord>> {
-    flush_cut_in_layout(
-        frozen, through, catalog, stores, memory, seed, PageCoordinates::Position,
-    )
-    .await
-}
-
-/// Writes a frozen cut for readers that consume the exact assigned event ordinals.
-/// The publication still covers the original replica positions of its rows.
-pub async fn flush_cut_with_event_ordinals(
-    frozen: &FrozenLive,
-    through: Pos,
-    catalog: &BoundedCatalog,
-    stores: &dyn PublicationStores,
-    memory: &Arc<MemoryBudget>,
-    seed: StatsSeed,
-) -> Result<Vec<PublishRecord>> {
-    let mut previous = frozen.flushed().map(|key| key.system_time);
-    for batch in frozen.batches().values() {
-        if previous.is_some_and(|time| time >= batch.t) {
-            return Err(invalid(
-                "Canonical flush requires strictly increasing batch times",
-            ));
-        }
-        previous = Some(batch.t);
-    }
-    flush_cut_in_layout(
-        frozen,
-        through,
-        catalog,
-        stores,
-        memory,
-        seed,
-        PageCoordinates::Ordinal(frozen),
-    )
-    .await
-}
-
-#[derive(Clone, Copy)]
-enum PageCoordinates<'a> {
-    Position,
-    Ordinal(&'a FrozenLive),
-}
-
-async fn flush_cut_in_layout(
-    frozen: &FrozenLive,
-    through: Pos,
-    catalog: &BoundedCatalog,
-    stores: &dyn PublicationStores,
-    memory: &Arc<MemoryBudget>,
-    seed: StatsSeed,
-    coordinates: PageCoordinates<'_>,
-) -> Result<Vec<PublishRecord>> {
     let hi = frozen.hi();
     if u64::try_from(hi.tx_id.0) != Ok(through.0) {
         return Err(invalid(
@@ -177,7 +124,7 @@ async fn flush_cut_in_layout(
         }
         let table_oid = catalog.table_catalog().require_entry(table)?.oid;
         let file = write_l0(
-            live, through, &stores.publication(table), memory, seed, &mut names, coordinates,
+            live, through, &stores.publication(table), memory, seed, &mut names,
         )
         .await?;
         let publication = Publication {
@@ -272,7 +219,6 @@ async fn write_l0(
     memory: &Arc<MemoryBudget>,
     seed: StatsSeed,
     names: &mut FreshNames,
-    coordinates: PageCoordinates<'_>,
 ) -> Result<publication::File> {
     let cancellation = CancellationToken::new();
     let trie = TrieKey::l0(through)?;
@@ -282,13 +228,7 @@ async fn write_l0(
     let mut metadata = MetadataBuilder::new(false, false, seed);
     let mut retained = Vec::new();
     let pages = live.block_pages(memory)?;
-    let mut write = |page: &arrow_array::RecordBatch| match coordinates {
-        PageCoordinates::Position => write_file_page(&mut writer, &handle, memory, page),
-        PageCoordinates::Ordinal(frozen) => {
-            let canonical = ordinal_page(page, frozen, memory)?;
-            write_file_page(&mut writer, &handle, memory, canonical.batch())
-        }
-    };
+    let mut write = |page: &arrow_array::RecordBatch| write_file_page(&mut writer, &handle, memory, page);
     let (_, covered) = write_node(
         live.trie().root(),
         &pages,
@@ -450,66 +390,6 @@ fn write_node<'a>(
             }
         }
     })
-}
-
-fn ordinal_page(
-    page: &arrow_array::RecordBatch,
-    frozen: &FrozenLive,
-    memory: &Arc<MemoryBudget>,
-) -> Result<OwnedBatch> {
-    let columns = page
-        .num_columns()
-        .checked_mul(256)
-        .ok_or_else(|| invalid("Flush page schema exceeds addressable memory"))?;
-    let bytes = page
-        .num_rows()
-        .checked_mul(size_of::<u64>())
-        .and_then(|bytes| bytes.checked_add(columns))
-        .and_then(|bytes| bytes.checked_add(4096))
-        .ok_or_else(|| invalid("Flush page coordinates exceed addressable memory"))?;
-    let scratch = memory.reserve(bytes)?;
-    let events = EventBatch::new(page.clone())?;
-    let mut ordinals = Vec::with_capacity(page.num_rows());
-    let mut previous = None;
-    for row in 0..page.num_rows() {
-        let event = events.header(row)?;
-        let position = event
-            .position
-            .ok_or_else(|| invalid("Flush event has no assigned position"))?;
-        let batch = u64::try_from(position.transaction.0)
-            .ok()
-            .and_then(|at| frozen.batches().get(&at))
-            .filter(|batch| batch.t == event.system_from)
-            .ok_or_else(|| invalid("Flush event time differs from its frozen batch"))?;
-        let at = Coord {
-            t: batch.t,
-            ord: position.ordinal,
-        };
-        let key = PieceKey::new(event.iid, at, event.valid_time.lower());
-        if previous.is_some_and(|previous| previous >= key) {
-            return Err(invalid(
-                "Canonical flush page is outside its strict piece order",
-            ));
-        }
-        previous = Some(key);
-        ordinals.push(at.ord);
-    }
-    let commit_position = commit_position_field();
-    let projection: Vec<_> = page
-        .schema_ref()
-        .fields()
-        .iter()
-        .enumerate()
-        .filter(|(_, field)| {
-            field.name() != EVENT_POSITION_FIELD && field.name() != commit_position.name()
-        })
-        .map(|(index, _)| index)
-        .collect();
-    let projected = page
-        .project(&projection)
-        .map_err(|error| invalid(error.to_string()))?;
-    let projected = OwnedBatch::with_funded_columns(projected, scratch);
-    append_event_ordinals(&projected, &ordinals, memory)
 }
 
 fn write_file_page(
@@ -740,135 +620,6 @@ mod tests {
                 last: Some(1),
             })
         );
-    }
-
-    #[tokio::test]
-    async fn recovery_flush_writes_assigned_ordinals_and_preserves_replica_position_bounds() {
-        use rtdb_format::{data::EventCoordinates, ipc::ArrowFile};
-        use rtdb_index::{HeadState, TransactionBuffer, catalog::pages::read::PageCache, fold_meta::FoldMeta};
-        use rtdb_storage::MemoryStore;
-        use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
-
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let memory = MemoryBudget::new(1 << 24);
-        let head = HeadState::empty(
-            DatabaseId([3; 32]),
-            FoldMeta::new([2; 16]),
-            &store,
-            PageCache::new(Arc::clone(&memory)),
-            TrieConfig::default(),
-            rtdb_types::LineageKeys::for_tests(),
-        );
-        let key = TransactionKey {
-            tx_id: TxId(3),
-            system_time: Timestamp(10),
-        };
-        let table = TableRef::new("public", "docs");
-        let mut tx =
-            TransactionBuffer::new(head.snapshot.clone(), key, Arc::clone(&memory)).unwrap();
-        for id in [1, 2] {
-            tx.put(
-                table.clone(),
-                StructFields::from([("_id".into(), Value::I64(id))]),
-                Interval::ALL,
-            )
-            .unwrap();
-        }
-        let staged = tx.stage().unwrap();
-        let frozen = head.live().apply(&staged).unwrap().freeze(key).unwrap();
-        let tables = staged
-            .register_tables(head.snapshot.table_catalog())
-            .unwrap();
-        let catalog = head.catalog.with_allocations_of(&tables).unwrap();
-        let stores = |_: &TableRef| Arc::clone(&store);
-        let publications = flush_cut_with_event_ordinals(
-            &frozen,
-            Pos(3),
-            &catalog,
-            &stores,
-            &memory,
-            head.snapshot.stats_seed(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(publications.len(), 2);
-        for publication in &publications {
-            let descriptor = &publication.wire().outputs[0];
-            let reference = ObjectRef::try_from(descriptor).unwrap();
-            let bytes = store
-                .read_object(&object_key(reference.name).unwrap(), ObjectRead::Expecting(&reference.digest))
-                .await
-                .unwrap();
-            let mut file = ArrowFile::open(bytes.to_vec().into(), None).unwrap();
-            let mut actual = Vec::new();
-            for page in 0..file.page_count() {
-                let batch = file.read_page(page).unwrap();
-                let coordinates = EventCoordinates::new(&batch).unwrap();
-                actual.extend((0..batch.num_rows()).map(|row| coordinates.at(row).unwrap()));
-            }
-            actual.sort_unstable();
-            let first = Coord {
-                t: key.system_time,
-                ord: 0,
-            };
-            if catalog.published_table(publication).unwrap() == &table {
-                assert_eq!(actual, [first, Coord { ord: 1, ..first }]);
-            } else {
-                assert_eq!(actual, [first]);
-            }
-            assert_eq!(
-                descriptor.summary.as_ref().unwrap().positions,
-                Some(publication::PositionRange {
-                    first: Some(3),
-                    last: Some(3),
-                })
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn recovery_flush_refuses_to_convert_two_transactions_with_the_same_time() {
-        use rtdb_index::{LiveIndex, StagedWrite, TableCatalog, catalog::pages::read::PageCache};
-        use rtdb_storage::MemoryStore;
-        use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
-
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let memory = MemoryBudget::new(1 << 22);
-        let catalog = BoundedCatalog::empty(
-            DatabaseId([3; 32]),
-            TableCatalog::default().with_system_tables().unwrap(),
-            &store,
-            rtdb_types::ObjectNameKey::for_tests(),
-            PageCache::new(Arc::clone(&memory)),
-        );
-        let first = TransactionKey {
-            tx_id: TxId(1),
-            system_time: Timestamp(10),
-        };
-        let last = TransactionKey {
-            tx_id: TxId(2),
-            ..first
-        };
-        let live = LiveIndex::new(None, TrieConfig::default())
-            .apply(&StagedWrite::new(first, None, BTreeMap::new()).unwrap())
-            .unwrap()
-            .apply(&StagedWrite::new(last, Some(first), BTreeMap::new()).unwrap())
-            .unwrap();
-        let frozen = live.freeze(last).unwrap();
-        let unused = |_: &TableRef| -> Arc<dyn ObjectStore> {
-            panic!("a tied cut must be refused before writing files")
-        };
-        let error = flush_cut_with_event_ordinals(
-            &frozen,
-            Pos(2),
-            &catalog,
-            &unused,
-            &memory,
-            StatsSeed::for_tests(),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.code, "rtdb.replication/invalid-flush");
     }
 
     #[test]

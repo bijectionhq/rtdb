@@ -42,6 +42,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(db): remove the unused ordinal flush path` (codex-classic-dead): built: no. Run `cargo check --locked -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib flush_cut::tests`.
 - `tidy(format,index): retire the classic table-drop record (FORMAT 96)` (codex-classic-dead): built: no. Run `cargo check --locked -p rtdb-format -p rtdb-index -p rtdb-db --tests`, `cargo test --locked -p rtdb-format a_chained_frame_carrying_the_retired_`, `cargo test --locked -p rtdb-format format_floor`, `cargo test --locked -p rtdb-index publish_effects_match_the_lean_catalog_fixture` and `cargo test --locked -p rtdb-index removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal`.
 - `refactor(resolve): give staged writes their own passive part` (codex-opentx): built: no. Run `cargo check --locked -p rtdb-resolve --tests`, `cargo test --locked -p rtdb-resolve --lib source_delete_pages_keep_the_valid_prefix_and_first_row_error` and `cargo test --locked -p rtdb-resolve --lib staged_mutation_puts_have_the_same_bytes_under_any_budget_that_admits_them`.
 - `tidy(storage): retire classic object sealing (FORMAT 94)` (codex-classic-dead): built: no. Run `cargo check --locked -p rtdb-storage -p rtdb-query --tests`, `cargo test --locked -p rtdb-storage --lib sealing::tests` and `cargo test --locked -p rtdb-storage --lib generation_admission_stays_closed_across_reopen`.
