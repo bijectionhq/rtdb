@@ -1,6 +1,5 @@
 mod credential;
 mod classic_keys;
-pub use classic_keys::classic_key_aliases;
 #[cfg(feature = "versioning")]
 mod versions;
 #[cfg(feature = "versioning")]

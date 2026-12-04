@@ -1,9 +1,9 @@
 use std::{io::{Read, Write}, path::Path, process::ExitCode, sync::Arc};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_config::{InputFormat, MAX_INPUT_BYTES, qualify, qualify_with_classic_s3_inventory};
+use rtdb_config::{InputFormat, MAX_INPUT_BYTES, qualify};
 use zeroize::Zeroizing;
 
-const USAGE: &str = "Usage: rtdb-config <yaml|ingest-yaml|edn> CONFIG ENVIRONMENT.json PROVENANCE.json [--classic-s3-key-inventory INVENTORY.json]";
+const USAGE: &str = "Usage: rtdb-config <yaml|ingest-yaml|edn> CONFIG ENVIRONMENT.json PROVENANCE.json";
 
 struct Input { bytes: Zeroizing<Vec<u8>>, _reservation: Arc<MemoryReservation> }
 impl Input {
@@ -40,24 +40,13 @@ fn run() -> Result<ExitCode, &'static str> {
     let config = args.next().ok_or("Missing configuration path")?;
     let environment = args.next().ok_or("Missing explicit environment JSON path")?;
     let provenance = args.next().ok_or("Missing provenance JSON path")?;
-    let s3_inventory = match args.next() {
-        Some(flag) if flag == "--classic-s3-key-inventory" => Some(args.next().ok_or("Missing Classic S3 inventory JSON path")?),
-        Some(_) => return Err("Unexpected argument"),
-        None => None,
-    };
     if args.next().is_some() { return Err("Unexpected argument"); }
     let memory = MemoryBudget::new(1024 * 1024 * 1024);
     let config = Input::read(Path::new(&config), &memory)?;
     let environment = Input::read(Path::new(&environment), &memory)?;
     let provenance = Input::read(Path::new(&provenance), &memory)?;
     let text = std::str::from_utf8(&config.bytes).map_err(|_| "Configuration must contain UTF-8 text")?;
-    let report = match s3_inventory {
-        Some(path) => {
-            let inventory = Input::read(Path::new(&path), &memory)?;
-            qualify_with_classic_s3_inventory(text, format, &environment.bytes, &provenance.bytes, &inventory.bytes, &memory)
-        }
-        None => qualify(text, format, &environment.bytes, &provenance.bytes, &memory),
-    }.map_err(|_| "Qualification input or allocation limit exceeded")?;
+    let report = qualify(text, format, &environment.bytes, &provenance.bytes, &memory).map_err(|_| "Qualification input or allocation limit exceeded")?;
     let mut output = std::io::stdout().lock();
     serde_json::to_writer_pretty(&mut output, &report).map_err(|_| "Cannot write qualification report")?;
     writeln!(output).map_err(|_| "Cannot write qualification report")?;

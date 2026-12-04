@@ -1,11 +1,11 @@
-use rtdb_storage::{ObjectKey, remote::RemoteKeyLayout};
+use rtdb_storage::ObjectKey;
 use rtdb_types::{Anomaly, Result, S3ObjectNamespace};
 
 use crate::{S3Config, parse_endpoint};
 
 impl S3Config {
-    /// Resolves the declared Classic namespace for offline qualification, using only explicit configuration.
-    pub fn declared_classic_key_scope(
+    /// Resolves the declared namespace a literal-key store must open, using only explicit configuration.
+    pub(crate) fn declared_classic_key_scope(
         &self,
         root: &ObjectKey,
     ) -> Result<(S3ObjectNamespace, ObjectKey)> {
@@ -27,19 +27,6 @@ impl S3Config {
         };
         Ok((namespace, self.object_prefix(root)?))
     }
-}
-
-/// Returns the literal JVM and legacy RTDB S3 keys for a fully rooted logical path.
-pub fn classic_key_aliases(key: &ObjectKey) -> Result<(String, String)> {
-    let legacy = RemoteKeyLayout::Escaped.provider_path(key.as_str())?;
-    if legacy.as_ref().len() > 1024 || key.as_str().len() > 1024 {
-        return Err(invalid(
-            "A Classic S3 key spelling exceeds the provider's key length limit",
-        ));
-    }
-    let literal = RemoteKeyLayout::LiteralS3.provider_path(key.as_str())
-        .map_err(|_| invalid("The logical path is outside the shared Classic S3 key domain"))?;
-    Ok((literal.to_string(), legacy.to_string()))
 }
 
 fn invalid(message: &'static str) -> Anomaly {
