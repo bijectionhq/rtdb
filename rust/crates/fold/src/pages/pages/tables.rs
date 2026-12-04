@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     BoundedCatalog, CatalogRefusal, Decision, LeafPage, PageCache, PageRef, Revocation, RootImage, TableCat, TablePage,
-    TableRetirement, TableTries, WireRef, corrupt, encode,
+    PageStore, TableRetirement, TableTries, WireRef, corrupt, encode,
 };
 use crate::table_catalog::TableCatalog;
 
@@ -83,6 +83,13 @@ impl TopTables {
         })).collect()
     }
 
+    pub(super) fn release_stored_bodies(&mut self) {
+        let resident: Vec<_> = self.0.iter().filter(|(_, slot)| slot.body.is_some()).map(|(table, _)| table.clone()).collect();
+        for table in resident {
+            self.0.get_mut(&table).expect("a resident table belongs to this image").body = None;
+        }
+    }
+
     pub(super) fn write_pages(&self, fresh: impl Fn(&PageRef) -> bool, pages: &mut Vec<(ObjectName, Bytes)>) -> Result<()> {
         for slot in self.0.values() {
             if !fresh(&slot.page) { continue; }
@@ -96,16 +103,16 @@ impl TopTables {
         Ok(())
     }
 
-    fn resident(&self, table: &TableRef, cache: &PageCache) -> std::result::Result<Option<Arc<TableBody>>, CatalogRefusal> {
+    fn resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<Option<Arc<TableBody>>, CatalogRefusal> {
         let Some(slot) = self.0.get(table) else { return Ok(None); };
         if let Some(body) = &slot.body { return Ok(Some(Arc::clone(body))); }
-        cache.table(&slot.page).map(Some).ok_or_else(|| CatalogRefusal(Decision::NotResident(table.clone())))
+        cache.table(&store.cache_key(slot.page)).map(Some).ok_or_else(|| CatalogRefusal(Decision::NotResident(table.clone())))
     }
 
     /// The table's fold state: its resident leaves under its current scalars.
-    pub(super) fn table_cat(&self, table: &TableRef, cache: &PageCache) -> std::result::Result<TableCat, CatalogRefusal> {
+    pub(super) fn table_cat(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<TableCat, CatalogRefusal> {
         let Some(slot) = self.0.get(table) else { return Ok(TableCat::default()); };
-        let leaves = self.resident(table, cache)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
+        let leaves = self.resident(table, store, cache)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
         let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
         Ok(TableCat { leaves, flushed, last_write, last_erase, revocations: slot.revocations.clone(), floor, retired })
     }
@@ -122,9 +129,9 @@ impl TopTables {
     }
 
     /// Installs a table's new fold state, naming a fresh page for every leaf that changed and for the table page.
-    pub(super) fn put_table(&mut self, table: &TableRef, cat: TableCat, root: &mut RootImage, cache: &PageCache) {
+    pub(super) fn put_table(&mut self, table: &TableRef, cat: TableCat, root: &mut RootImage, store: &PageStore, cache: &PageCache) {
         self.ensure_table(table, root);
-        let previous = self.resident(table, cache).ok().flatten();
+        let previous = self.resident(table, store, cache).ok().flatten();
         let mut leaves = OrdMap::new();
         for (prefix, leaf) in cat.leaves.iter() {
             let unchanged = previous.as_ref().and_then(|body| {
@@ -183,7 +190,7 @@ impl BoundedCatalog {
     }
 
     pub(super) async fn load_resident(&self, table: &TableRef) -> Result<Option<Arc<TableBody>>> {
-        match self.tables.resident(table, &self.cache) {
+        match self.tables.resident(table, &self.store, &self.cache) {
             Ok(body) => Ok(body),
             Err(_) => self.store.load_table(&self.tables.0[table], &self.cache).await.map(Some),
         }
@@ -192,7 +199,7 @@ impl BoundedCatalog {
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, (None, &[]), self.root.database_id))); };
-        let body = match self.tables.resident(table, &self.cache) {
+        let body = match self.tables.resident(table, &self.store, &self.cache) {
             Ok(Some(body)) => body,
             _ => self.store.load_table(slot, &self.cache).await?,
         };
@@ -201,7 +208,7 @@ impl BoundedCatalog {
 
     /// Whether `decide` and `step` can fold an event of `table` without loading its leaves first.
     pub fn is_resident(&self, table: &TableRef) -> bool {
-        !self.tables.0.contains_key(table) || matches!(self.tables.resident(table, &self.cache), Ok(Some(_)))
+        !self.tables.0.contains_key(table) || matches!(self.tables.resident(table, &self.store, &self.cache), Ok(Some(_)))
     }
 
     /// The table's file view if its leaves are resident now, without loading them; a table the catalog does not hold
@@ -212,7 +219,7 @@ impl BoundedCatalog {
     pub fn resident_tries(&self, table: &TableRef) -> Option<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Some(Arc::new(TableTries::of(table, None, (None, &[]), self.root.database_id))); };
         if !self.successors.none_apply() { return None; }
-        let body = self.tables.resident(table, &self.cache).ok().flatten()?;
+        let body = self.tables.resident(table, &self.store, &self.cache).ok().flatten()?;
         Some(Arc::new(TableTries::of(table, Some(body.as_ref()), (slot.scalars.last_erase, &slot.revocations), self.root.database_id)))
     }
 }

@@ -804,7 +804,7 @@ impl Committed {
                     }
                     // The floor trails the root by the window its own image folded, which is what a replica opening
                     // from it reads.
-                    let (image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
+                    let (mut image, window) = match (self.root_catalog.as_ref().filter(|_| republished), &cut) {
                         (Some(root), _) if self.names_newest_root()? => {
                             let meta = root.fold_meta::<FoldMeta>()?.ok_or_else(|| invalid("The re-published root records no fold metadata"))?;
                             ((**root).clone(), meta.retention().readable_window())
@@ -839,6 +839,7 @@ impl Committed {
                     // The head goes on from the published image, so the pages it names next follow the ones this root wrote,
                     // with the root's own publication folded into it.
                     // The floor goes on from the head's, which a re-published root's own image may trail.
+                    image.release_stored_bodies();
                     let image = Arc::new(image);
                     let head = self.transactions.head().clone();
                     let floor = FoldImage { readable_from: head.catalog.fold().readable_from, ..image.fold().clone() };

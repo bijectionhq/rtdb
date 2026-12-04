@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::hash::Hash;
 
 /// A least-recently-used cache with a caller-defined weight budget.
+#[derive(Debug)]
 pub struct Lru<K, V> {
     entries: HashMap<K, (V, u128, usize)>,
     order: BTreeMap<u128, K>,

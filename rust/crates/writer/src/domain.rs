@@ -47,6 +47,7 @@ pub struct DomainOptions {
     pub limits: rtdb_fold::table_catalog::Limits,
     pub fold_meta_limits: rtdb_fold::meta::FoldMetaLimits,
     pub flush_max_age: Duration,
+    /// The catalog page cache shared by the domain's opens and job reads on this node.
     pub cache_bytes: u64,
     pub memory: Arc<rtdb_types::MemoryBudget>,
     /// The bytes of the buffer pool every database of the domain reads its units through.
@@ -94,6 +95,7 @@ pub struct DomainStorage {
     families: KeyHomeLineageSecrets,
     units: UnitStore,
     buffers: Arc<BufferPool>,
+    page_cache: Arc<rtdb_fold::pages::PageCache>,
     obligation_sink: Option<Arc<dyn rtdb_store::directory::obligations::ObligationSink>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
@@ -163,10 +165,11 @@ impl DomainStorage {
         };
         let store: Arc<dyn ObjectStore> = Arc::new(units.clone());
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), options.buffer_bytes, options.runtime_clock));
+        let page_cache = crate::page_cache(options.cache_bytes, &options.memory);
         let parent_roots = Arc::new(crate::parent_roots::ParentRoots::cached());
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
-            domain, store, keys, options, families, units, buffers, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
+            domain, store, keys, options, families, units, buffers, page_cache, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
             directory_registers: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
         })
     }
@@ -269,6 +272,8 @@ impl DomainStorage {
         &self.units
     }
 
+    pub fn page_cache(&self) -> &Arc<rtdb_fold::pages::PageCache> { &self.page_cache }
+
     pub fn options(&self) -> &DomainOptions {
         &self.options
     }
@@ -314,7 +319,6 @@ impl DomainStorage {
             limits: self.options.limits,
             fold_meta_limits: self.options.fold_meta_limits,
             flush_max_age: self.options.flush_max_age,
-            cache_bytes: self.options.cache_bytes,
             memory: Arc::clone(&self.options.memory),
             buffer_budget: Arc::clone(self.buffers.budget()),
             time_witnesses: self.time_witnesses.clone(),

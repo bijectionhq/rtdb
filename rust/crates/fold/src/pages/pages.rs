@@ -388,7 +388,7 @@ impl BoundedCatalog {
         let life = Life { admitted: at, removed: None, first: Pos(1), producer: self.database_id(), carried: None };
         let leaf = Leaf { live: OrdMap::unit(name, file), life: OrdMap::unit(name, life) };
         let cat = TableCat { leaves: OrdMap::unit(Vec::new(), Arc::new(leaf)), flushed: at, last_write: at, ..TableCat::default() };
-        next.tables.put_table(table, cat, &mut next.root, &next.cache);
+        next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
         Ok(next)
     }
 
@@ -427,6 +427,9 @@ impl BoundedCatalog {
         }
         Ok(changes)
     }
+
+    /// Releases the staged table bodies once a verified checkpoint names their stored pages.
+    pub fn release_stored_bodies(&mut self) { self.tables.release_stored_bodies(); }
 
     pub fn database_id(&self) -> DatabaseId { self.root.database_id }
     /// The position of the last event folded.
@@ -470,7 +473,7 @@ impl BoundedCatalog {
     /// Admits a new publication before the writer appends it. Horizon jobs name all retained files live at their base.
     pub fn decide(&self, at: Pos, record: &PublishRecord) -> Decision {
         let publication = record.publication();
-        let cat = match self.published_table(record).and_then(|table| self.tables.table_cat(table, &self.cache)) {
+        let cat = match self.published_table(record).and_then(|table| self.tables.table_cat(table, &self.store, &self.cache)) {
             Ok(cat) => cat,
             Err(refusal) => return refusal.0,
         };
@@ -491,13 +494,13 @@ impl BoundedCatalog {
         match e {
             CatalogEvent::Publish(record) => {
                 let table = self.published_table(record)?;
-                let cat = self.tables.table_cat(table, &self.cache)?.publish(at, self.root.database_id, record)?;
-                next.tables.put_table(table, cat, &mut next.root, &next.cache);
+                let cat = self.tables.table_cat(table, &self.store, &self.cache)?.publish(at, self.root.database_id, record)?;
+                next.tables.put_table(table, cat, &mut next.root, &next.store, &next.cache);
             }
             CatalogEvent::Removed(names) => {
                 let mut changed = Vec::new();
                 for table in self.tables.keys() {
-                    let cat = self.tables.table_cat(table, &self.cache)?;
+                    let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
                     if let Some(name) = names.iter().find(|name| cat.live_file(name).is_some()) {
                         return Err(CatalogRefusal(Decision::RemovedLive(*name)));
                     }
@@ -505,7 +508,7 @@ impl BoundedCatalog {
                 }
                 for (table, cat) in changed {
                     let cat = cat.remove(names)?;
-                    next.tables.put_table(&table, cat, &mut next.root, &next.cache);
+                    next.tables.put_table(&table, cat, &mut next.root, &next.store, &next.cache);
                 }
             }
             CatalogEvent::BatchTouch { tables, at } => {
@@ -641,7 +644,7 @@ impl BoundedCatalog {
     /// naming none changes no table. Every table must be resident, as a `Removed` makes them.
     pub fn names_any_life(&self, names: &[ObjectName]) -> std::result::Result<bool, CatalogRefusal> {
         for table in self.tables.keys() {
-            let cat = self.tables.table_cat(table, &self.cache)?;
+            let cat = self.tables.table_cat(table, &self.store, &self.cache)?;
             if names.iter().any(|name| cat.life_of(name).is_some()) {
                 return Ok(true);
             }
@@ -652,8 +655,8 @@ impl BoundedCatalog {
     #[cfg(test)]
     fn retire_table(&mut self, table: &TableRef, retirement: TableRetirement) -> std::result::Result<(), CatalogRefusal> {
         if self.retirement(table).is_none() {
-            let cat = self.tables.table_cat(table, &self.cache)?.retire(retirement);
-            self.tables.put_table(table, cat, &mut self.root, &self.cache);
+            let cat = self.tables.table_cat(table, &self.store, &self.cache)?.retire(retirement);
+            self.tables.put_table(table, cat, &mut self.root, &self.store, &self.cache);
         }
         Ok(())
     }
@@ -679,7 +682,7 @@ impl BoundedCatalog {
             let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
             let revocations = slot.revocations.clone();
             slot.body = Some(body);
-            next.tables.put_table(table, TableCat { flushed, last_write, last_erase, revocations, floor, retired, ..cat }, &mut next.root, &next.cache);
+            next.tables.put_table(table, TableCat { flushed, last_write, last_erase, revocations, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache);
         }
         next.root.at = at;
         Ok(Ok(next))
@@ -1003,7 +1006,7 @@ mod tests {
             };
             assert_eq!(decision.is_ok(), outcome == "applied", "seed {seed}, position {position}");
             if let Ok(next) = decision { catalog = next; }
-            let view = catalog.tables.table_cat(&table(), &catalog.cache).unwrap();
+            let view = catalog.tables.table_cat(&table(), &catalog.store, &catalog.cache).unwrap();
             let live = view.live().map(|file| file.object.name.seq.to_string()).collect::<Vec<_>>().join(",");
             let removed = view.life().filter_map(|(name, life)| life.removed.map(|cut| format!("{}@{}", name.seq, cut.0)))
                 .collect::<Vec<_>>().join(",");
@@ -1066,7 +1069,10 @@ mod tests {
     fn cached_pages_are_charged_to_the_budget_and_a_full_budget_evicts_instead_of_refusing() {
         let budget = MemoryBudget::new(10);
         let cache = PageCache::new(budget.scope_with_limit(8));
-        let page = |seq| { let page = output(seq); PageRef { name: page.name, digest: page.digest } };
+        let page = |seq| {
+            let page = output(seq);
+            read::CacheKey { page: PageRef { name: page.name, digest: page.digest }, lineage: [0; 32] }
+        };
         let body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new() });
         cache.insert_table(page(1), &body(), 4);
         assert_eq!((cache.retained_bytes(), budget.used_bytes()), (4, 4), "the cache's bytes are the budget's");
@@ -1083,41 +1089,45 @@ mod tests {
     }
 
     #[test]
-    fn page_cache_entries_match_the_complete_page_reference() {
+    fn page_cache_entries_are_scoped_to_the_lineage_and_page_reference() {
         let cache = PageCache::new(MemoryBudget::new(1));
         let table_page = output(7);
-        let original = PageRef {
-            name: table_page.name,
-            digest: table_page.digest,
-        };
-        let other = PageRef {
-            digest: [9; 32],
-            ..original
-        };
-        let body = Arc::new(TableBody {
-            cat: TableCat::default(),
-            leaves: OrdMap::new(),
-        });
+        let page = PageRef { name: table_page.name, digest: table_page.digest };
+        let original = read::CacheKey { page, lineage: [1; 32] };
+        let other_lineage = read::CacheKey { page, lineage: [2; 32] };
+        let other_digest = read::CacheKey { page: PageRef { digest: [9; 32], ..page }, lineage: [1; 32] };
+        let make_body = || Arc::new(TableBody { cat: TableCat::default(), leaves: OrdMap::new() });
+        let body = make_body();
         cache.insert_table(original, &body, 1);
 
         assert!(Arc::ptr_eq(&cache.table(&original).unwrap(), &body));
-        assert!(cache.table(&other).is_none());
+        assert!(cache.table(&other_lineage).is_none());
+        assert!(cache.table(&other_digest).is_none());
 
-        let replacement = output(8);
-        let replacement_body = Arc::new(TableBody {
-            cat: TableCat::default(),
-            leaves: OrdMap::new(),
-        });
-        cache.insert_table(
-            PageRef {
-                name: replacement.name,
-                digest: replacement.digest,
-            },
-            &replacement_body,
-            1,
-        );
+        let replacement = make_body();
+        cache.insert_table(other_lineage, &replacement, 1);
         assert!(Arc::ptr_eq(&cache.table(&original).unwrap(), &body));
-        assert!(cache.table(&other).is_none());
+        assert!(Arc::ptr_eq(&cache.table(&other_lineage).unwrap(), &replacement));
+        assert!(cache.table(&other_digest).is_none());
+    }
+
+    #[tokio::test]
+    async fn published_table_bodies_reload_through_the_shared_page_cache() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        let names = rtdb_testkit::keys::object_name_key();
+        let cache = PageCache::new(MemoryBudget::new(1 << 20));
+        let empty = BoundedCatalog::empty(database_id(), registry(), Arc::clone(&store), names.clone(), Arc::clone(&cache));
+        let mut published = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
+        let root = written(&published, &empty, &store).await;
+        assert!(published.is_resident(&table()));
+
+        published.release_stored_bodies();
+        assert_eq!(published.top_digest().unwrap(), root.digest);
+        assert!(!published.is_resident(&table()));
+        let installed = BoundedCatalog::install(root, store, names, cache).await.unwrap();
+        let loaded = installed.load_resident(&table()).await.unwrap().unwrap();
+        let same = published.load_resident(&table()).await.unwrap().unwrap();
+        assert!(Arc::ptr_eq(&loaded, &same));
     }
 
     #[tokio::test]
@@ -1391,7 +1401,7 @@ mod tests {
             .step(Pos(9), &rewrite_indexed("archive", 7, 103, 105, Some(CustodyIndex::any_excluding([group].into())), &[group])).unwrap();
         assert_eq!(flags(&rewritten, &docs).await, [false, false]);
         assert_eq!(flags(&rewritten, &archive).await, [false], "a wide rewrite whose plan filtered the group clears it");
-        assert!(rewritten.tables.table_cat(&docs, &rewritten.cache).unwrap().revocations.is_empty(), "a revocation that taints no live file is dropped");
+        assert!(rewritten.tables.table_cat(&docs, &rewritten.store, &rewritten.cache).unwrap().revocations.is_empty(), "a revocation that taints no live file is dropped");
     }
 
     #[tokio::test]
@@ -1416,7 +1426,7 @@ mod tests {
         let narrow = rewrite_indexed("archive", base + 1, 105, 106, Some(CustodyIndex::any_excluding([oldest].into())), &[oldest]);
         let cleared = rewritten.step(Pos(base + 2), &narrow).unwrap();
         assert_eq!(cleared.tries(&archive).await.unwrap().revoked(), [false]);
-        assert!(cleared.tables.table_cat(&archive, &cleared.cache).unwrap().revocations.is_empty());
+        assert!(cleared.tables.table_cat(&archive, &cleared.store, &cleared.cache).unwrap().revocations.is_empty());
         let unfull = rewrite_indexed("archive", base, 103, 105, Some(CustodyIndex::any_excluding(newest[1..].iter().copied().collect())), &newest[1..]);
         assert_eq!(revoked.step(Pos(base + 1), &unfull).err(), Some(CatalogRefusal(Decision::TaintedInput { name: output(103).name, erase: Pos(7) })),
             "a filter set below the bound carries nothing");

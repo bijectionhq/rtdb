@@ -26,7 +26,7 @@ mod storage {
     const LIMITS: Limits = Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 };
     const FLUSH_MAX_AGE: Duration = Duration::from_secs(60);
     const NOTICE_CADENCE: Duration = Duration::from_secs(60 * 60);
-    const DATABASE_CACHE_BYTES: u64 = 64 << 20;
+    const CATALOG_CACHE_BYTES: u64 = 64 << 20;
     const BUFFER_BYTES: usize = 256 << 20;
 
     /// The storage domain named by `configuration`'s `domainStorage` section, for a node of `scope`'s pool.
@@ -67,7 +67,7 @@ mod storage {
             limits: LIMITS,
             fold_meta_limits: FoldMetaLimits::default(),
             flush_max_age: FLUSH_MAX_AGE,
-            cache_bytes: DATABASE_CACHE_BYTES,
+            cache_bytes: CATALOG_CACHE_BYTES,
             memory: memory.scope(),
             buffer_bytes: BUFFER_BYTES,
             clock,

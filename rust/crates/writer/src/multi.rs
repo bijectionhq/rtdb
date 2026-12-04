@@ -95,9 +95,7 @@ pub struct MultiOptions {
     pub fold_meta_limits: rtdb_fold::meta::FoldMetaLimits,
     /// The oldest a live batch may grow before a flush cut writes it out.
     pub flush_max_age: Duration,
-    /// This database's share of node `cache_bytes`, for its catalog pages.
-    pub cache_bytes: u64,
-    /// The node budget the flush, the prefetched read sets and the page cache charge.
+    /// The node budget the flush and the prefetched read sets charge.
     pub memory: Arc<MemoryBudget>,
     /// The node budget the database's buffer pool, over `units`, shares with every other database's.
     pub buffer_budget: Arc<rtdb_keys::storage::cache::CacheBudget>,
@@ -286,7 +284,7 @@ impl MultiDatabase {
         let catalogs = Catalogs {
             batch_times: Arc::new(ForkBatchTimes),
             clock: options.runtime_clock,
-            store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
+            store: Arc::clone(&store), cache: Arc::clone(options.domain_storage.page_cache()), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.domain_storage.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
         };

@@ -6,7 +6,7 @@ use imbl::OrdMap;
 use parking_lot::Mutex;
 use rtdb_types::store::ObjectKey;
 use rtdb_store::ObjectStore;
-use rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, Result, kernel::ObjectRef};
+use rtdb_types::{MemoryBudget, MemoryReservation, ObjectNameKey, Result, kernel::ObjectRef, lru::Lru};
 
 use super::{LeafPage, PAGE_FORMAT, PageRef, TableCat, TablePage, TopMeta, TopPage, WireRef,
     corrupt, decode, stored_key, tables::{TableBody, TableSlot}};
@@ -19,6 +19,10 @@ pub(super) struct PageStore {
 }
 
 impl PageStore {
+    pub(super) fn cache_key(&self, page: PageRef) -> CacheKey {
+        CacheKey { page, lineage: self.names.name(&page.digest) }
+    }
+
     pub(super) fn key(&self, page: PageRef) -> Result<ObjectKey> { stored_key(page, &self.names) }
 
     /// A page by the digest its parent records, which lets the store read it from a zone peer and verify any copy.
@@ -27,24 +31,25 @@ impl PageStore {
     }
 
     pub(super) async fn load_table(&self, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
-        let page: TablePage = decode(&self.fetch(slot.page).await?)?;
+        let bytes = self.fetch(slot.page).await?;
+        let mut weight = bytes.len();
+        let page: TablePage = decode(&bytes)?;
         let mut cat = TableCat {
             leaves: OrdMap::new(), flushed: slot.scalars.flushed, last_write: slot.scalars.last_write,
             last_erase: slot.scalars.last_erase, revocations: slot.revocations.clone(), floor: slot.scalars.floor,
             retired: slot.scalars.retired,
         };
         let mut leaves = OrdMap::new();
-        let mut bytes = 0usize;
         for (prefix, wire) in page.leaves {
             let reference = wire.into_ref();
             let raw = self.fetch(reference).await?;
-            bytes = bytes.saturating_add(raw.len());
+            weight = weight.saturating_add(raw.len());
             let leaf: LeafPage = decode(&raw)?;
             cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf()?));
             leaves.insert(prefix, reference);
         }
         let body = Arc::new(TableBody { cat, leaves });
-        cache.insert_table(slot.page, &body, bytes);
+        cache.insert_table(self.cache_key(slot.page), &body, weight);
         Ok(body)
     }
 }
@@ -95,7 +100,7 @@ impl ReachWalk {
                 continue;
             }
             let Some(table) = self.tables.next() else { return Ok(None); };
-            self.ready = match cache.table(&table) {
+            self.ready = match cache.table(&store.cache_key(table)) {
                 Some(body) => body.leaves.values().copied().collect(),
                 None => {
                     let page: TablePage = decode(&store.fetch(table).await?)?;
@@ -109,7 +114,7 @@ impl ReachWalk {
 
 /// An LRU of decoded table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
 /// caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
-/// Each cached page holds a reservation on the cache's share of the writer's memory budget; when the budget has no
+/// Each cached page holds a reservation on the cache's share of the node's memory budget; when the budget has no
 /// room, the cache evicts, and a page it still cannot fit is left uncached rather than refused.
 #[derive(Debug)]
 pub struct PageCache {
@@ -124,17 +129,31 @@ pub struct PageCache {
 /// How many sketch pages an install fetches at once, unless its cache is configured otherwise.
 pub const DEFAULT_SKETCH_FETCHES: usize = 16;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(super) struct CacheKey {
+    pub(super) page: PageRef,
+    pub(super) lineage: [u8; 32],
+}
+
+const HELD_TABLES: usize = 4096;
+
+#[derive(Debug)]
 struct CacheInner {
     bytes: usize,
     tick: u64,
-    entries: HashMap<PageRef, CachedTable>,
-    order: BTreeMap<u64, PageRef>,
-    held: HashMap<PageRef, Weak<TableBody>>,
+    entries: HashMap<CacheKey, CachedTable>,
+    order: BTreeMap<u64, CacheKey>,
+    held: Lru<CacheKey, Weak<TableBody>>,
 }
 
 #[derive(Debug)]
 struct CachedTable { body: Arc<TableBody>, _charge: Arc<MemoryReservation>, bytes: usize, last: u64 }
+
+impl Default for CacheInner {
+    fn default() -> Self {
+        Self { bytes: 0, tick: 0, entries: HashMap::new(), order: BTreeMap::new(), held: Lru::new(HELD_TABLES) }
+    }
+}
 
 impl CacheInner {
     fn evict_oldest(&mut self) -> bool {
@@ -161,7 +180,7 @@ impl PageCache {
     }
     pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
 
-    pub(super) fn table(&self, reference: &PageRef) -> Option<Arc<TableBody>> {
+    pub(super) fn table(&self, reference: &CacheKey) -> Option<Arc<TableBody>> {
         let mut inner = self.inner.lock();
         inner.tick += 1;
         let tick = inner.tick;
@@ -172,16 +191,18 @@ impl PageCache {
             inner.order.insert(tick, *reference);
             return Some(body);
         }
-        inner.held.get(reference).and_then(Weak::upgrade)
+        let body = inner.held.get_mut(reference).and_then(|held| held.upgrade());
+        if body.is_none() { inner.held.remove(reference); }
+        body
     }
 
 
-    pub(super) fn insert_table(&self, reference: PageRef, body: &Arc<TableBody>, bytes: usize) {
+    pub(super) fn insert_table(&self, reference: CacheKey, body: &Arc<TableBody>, bytes: usize) {
+        let bytes = bytes.max(1);
         let mut inner = self.inner.lock();
-        inner.held.retain(|_, weak| weak.strong_count() > 0);
-        inner.held.insert(reference, Arc::downgrade(body));
+        inner.held.insert(reference, Arc::downgrade(body), 1);
         if bytes > self.share.limit_bytes() || inner.entries.contains_key(&reference) { return; }
-        while inner.bytes + bytes > self.share.limit_bytes() {
+        while inner.bytes > self.share.limit_bytes() - bytes {
             if !inner.evict_oldest() { break; }
         }
         let charge = loop {

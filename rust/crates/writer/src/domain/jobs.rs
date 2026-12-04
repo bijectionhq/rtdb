@@ -86,9 +86,8 @@ impl DomainStorage {
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
         let name = root_name(rtdb_fold::pages::database_id(db_id), Pos(root.through));
-        let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let names = self.object_names(db_id).await?;
-        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, cache).await {
+        match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, self.store.clone(), names, Arc::clone(self.page_cache())).await {
             Ok(catalog) => {
                 let (store, units) = (Arc::clone(&self.store), self.units.clone());
                 let successors = match catalog.fold_meta::<rtdb_fold::meta::FoldMeta>()? {
