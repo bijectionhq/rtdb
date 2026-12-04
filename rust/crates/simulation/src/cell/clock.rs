@@ -1,7 +1,7 @@
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use rtdb_base::Instant as QueryInstant;
+use rtdb_types::Instant as QueryInstant;
 use rtdb_types::Timestamp;
 use tokio::time::Instant;
 

@@ -1,5 +1,5 @@
 use rtdb_expr::{EvalContext,query_clock_instant,scalar_call};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 use rtdb_types::{TimeUnit as U, Timestamp, Value as V};
 
 #[test]
@@ -30,9 +30,9 @@ fn query_clock_parameters_keep_units_and_distinguish_local_objects_from_string_f
 
 #[test]
 fn object_dates_resolve_midnight_through_a_gap_instead_of_using_first_valid_time() {
-    let date = rtdb_base::CivilDate::parse_iso("1919-03-31").unwrap();
+    let date = rtdb_types::CivilDate::parse_iso("1919-03-31").unwrap();
     let expected = rtdb_java_date::parse_sql_timestamp_instant("1919-03-31T05:00Z","UTC").unwrap();
-    for value in [V::calendar_date(date,rtdb_base::DateUnit::Day),V::DateDay(date.epoch_day() as i32),V::DateMilli(date.epoch_day()*86_400_000)] {
+    for value in [V::calendar_date(date,rtdb_types::DateUnit::Day),V::DateDay(date.epoch_day() as i32),V::DateMilli(date.epoch_day()*86_400_000)] {
         assert_eq!(query_clock_instant(&value,"America/Toronto").unwrap(),expected);
         assert_eq!(rtdb_expr::timestamp_micros(&value,"America/Toronto").unwrap(),expected.as_micros().unwrap());
     }

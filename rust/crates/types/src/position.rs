@@ -1,5 +1,5 @@
 use crate::{Anomaly, Result, Timestamp};
-use rtdb_base::Instant;
+use crate::Instant;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 

@@ -4,7 +4,7 @@ use rtdb_columnar::MemoryReservation;
 use rtdb_index::read::Read;
 use rtdb_plan::{QuerySettings, SettingValue};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 use crate::{AdmittedDatabase, CatalogSnapshot, QueryContext, invalid, read_capture::DatabaseCapture};
 
 #[async_trait::async_trait]
@@ -83,7 +83,7 @@ pub(crate) struct ReadBasis {
     times: Option<TimeBasis>,
     token_basis: Option<TimeBasis>,
     snapshot_time: Option<Timestamp>,
-    clock_fallback: rtdb_base::Instant,
+    clock_fallback: rtdb_types::Instant,
     pub token: Option<String>,
     admitted_token: Option<String>,
     _reservation: Arc<MemoryReservation>,
@@ -110,7 +110,7 @@ fn catalog_bound(catalog: &CatalogSnapshot) -> Result<usize> {
 impl QueryContext {
     /// Retains API read options separately from the captured heads and SQL execution settings.
     /// `clock_fallback` is the engine clock used when a CLOCK_TIME parameter resolves to null.
-    pub fn with_read_options(self: Arc<Self>, times: &TimeBasis, snapshot_time: Option<Timestamp>, clock_fallback: impl Into<rtdb_base::Instant>) -> Result<Arc<Self>> {
+    pub fn with_read_options(self: Arc<Self>, times: &TimeBasis, snapshot_time: Option<Timestamp>, clock_fallback: impl Into<rtdb_types::Instant>) -> Result<Arc<Self>> {
         let charge = self.memory.reserve(basis_bound(times)?.checked_add(catalog_bound(&self.catalog)?).ok_or_else(size_error)?)?;
         let times = times.clone();
         let token = None;

@@ -1,5 +1,5 @@
 use crate::{Anomaly, ListKind, LogicalType, Result, ScalarType, TableRef, TimeUnit};
-use rtdb_base::{clojure_string_hasheq, clojure_symbol_hasheq};
+use crate::{clojure_string_hasheq, clojure_symbol_hasheq};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

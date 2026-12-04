@@ -208,7 +208,7 @@ mod tests {
         TimeUnit,
         Value as V,
     };
-    use rtdb_base::{
+    use rtdb_types::{
         CalendarDate,
         CivilDate,
         DateUnit,

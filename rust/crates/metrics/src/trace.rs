@@ -4,7 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use parking_lot::Mutex;
 use prost::Message;
 use rtdb_observe::{SpanContext, TraceSpan, TraceValue, Tracer};
-use rtdb_base::{Anomaly, MemoryBudget, MemoryReservation, Result};
+use rtdb_types::{Anomaly, MemoryBudget, MemoryReservation, Result};
 use tokio::sync::Notify;
 
 pub struct CursorPull(Instant);

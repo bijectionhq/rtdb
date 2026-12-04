@@ -1,4 +1,4 @@
-use rtdb_base::{AllocationScope,Anomaly,Result};
+use rtdb_types::{AllocationScope,Anomaly,Result};
 mod hash;
 
 /// Semantic key operations for checked Clojure collection construction.
@@ -19,7 +19,7 @@ pub trait KeySemantics<T> {
 /// A supplied allocation scope must outlive destruction of the owned storage.
 ///
 /// ```compile_fail
-/// use rtdb_base::{AllocationScope,ClojureKeyIndex,KeySemantics,MemoryBudget};
+/// use rtdb_types::{AllocationScope,ClojureKeyIndex,KeySemantics,MemoryBudget};
 /// fn invalid<K: KeySemantics<()>>(keys: &mut K) {
 ///     let memory = MemoryBudget::new(1 << 20);
 ///     let scope = AllocationScope::new(&memory).unwrap();
@@ -38,7 +38,7 @@ enum Layout { Array,Hash(hash::Hash) }
 /// It borrows the same allocation scope as the attempted index and exposes no owned extraction.
 ///
 /// ```compile_fail
-/// use rtdb_base::{AllocationScope,CheckedIndex,ClojureKeyIndex,KeySemantics,MemoryBudget};
+/// use rtdb_types::{AllocationScope,CheckedIndex,ClojureKeyIndex,KeySemantics,MemoryBudget};
 /// fn invalid<K: KeySemantics<()>>(keys: &mut K) {
 ///     let memory = MemoryBudget::new(1 << 20);
 ///     let scope = AllocationScope::new(&memory).unwrap();
@@ -126,7 +126,7 @@ impl Iterator for Order<'_> {
     fn next(&mut self) -> Option<usize> { match self { Self::Array(range) => range.next(),Self::Hash(order) => order.next() } }
 }
 
-fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.types/clojure-index-size","Clojure collection index exceeds addressable storage").with_kind(rtdb_base::AnomalyKind::ProgramLimitExceeded) }
+fn size_error() -> Anomaly { Anomaly::incorrect("rtdb.types/clojure-index-size","Clojure collection index exceeds addressable storage").with_kind(rtdb_types::AnomalyKind::ProgramLimitExceeded) }
 
 fn grow<T>(values: &mut Vec<T>,required: usize,allocation: Option<&AllocationScope>) -> Result<()> {
     if required <= values.capacity() { return Ok(()); }

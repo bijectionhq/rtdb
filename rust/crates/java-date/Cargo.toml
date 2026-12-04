@@ -13,7 +13,7 @@ legacy-date = []
 [dependencies]
 arrow-buffer = { workspace = true, optional = true }
 bigdecimal.workspace = true
-rtdb-base.workspace = true
+rtdb-types = { path = "../types", default-features = false }
 serde.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true

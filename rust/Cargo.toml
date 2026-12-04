@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
-exclude = ["vendor/bijection-geometry", "vendor/bijection-store-derive", "vendor/bijection-store-filter", "vendor/bijection-store-judge", "vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src", "vendor/sqlparser", "vendor/bijection/store_read", "vendor/bijection/kernel_text", "vendor/bijection/geometry"]
+exclude = ["crates/base", "vendor/bijection-geometry", "vendor/bijection-store-derive", "vendor/bijection-store-filter", "vendor/bijection-store-judge", "vendor/apache-avro", "vendor/arrow-data", "vendor/arrow-ipc", "vendor/fancy-regex", "vendor/validation-json", "vendor/validation-referencing", "vendor/validation-jsonschema", "vendor/rdkafka", "vendor/rdkafka-sys", "vendor/rustls", "vendor/openssl-src", "vendor/sqlparser", "vendor/bijection/store_read", "vendor/bijection/kernel_text", "vendor/bijection/geometry"]
 
 [patch.crates-io]
 arrow-data = { path = "vendor/arrow-data" }
@@ -24,7 +24,6 @@ stacker = "0.1.25"
 rtdb-adapter-server = { path = "crates/adapter-server" }
 rtdb-adapter = { path = "crates/adapter" }
 rtdb-fold = { path = "crates/fold" }
-rtdb-base = { path = "crates/base" }
 rtdb-types = { path = "crates/types" }
 rtdb-java-date = { path = "crates/java-date" }
 rtdb-columnar = { path = "crates/columnar" }

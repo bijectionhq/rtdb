@@ -473,7 +473,7 @@ async fn sql_snapshot_tokens_are_xtdb_time_bases_read_at_the_redeeming_clock() {
 #[tokio::test]
 async fn capping_a_portable_snapshot_token_preserves_sparse_entries_and_nanoseconds() {
     use rtdb_format::basis::encode_time_basis;
-    use rtdb_base::Instant;
+    use rtdb_types::Instant;
     use rtdb_types::TimeBasis;
 
     let clock = TestClock::starting_at(1_000_010);
@@ -1003,7 +1003,7 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     let node = &placed.node;
     let cancellation = CancellationToken::new();
     let basis_at = |micros: i64| QueryBasis {
-        snapshot: rtdb_types::TimeBasis { databases: BTreeMap::from([("xtdb".into(), vec![Some(rtdb_base::Instant::from(Timestamp(micros)))])]) },
+        snapshot: rtdb_types::TimeBasis { databases: BTreeMap::from([("xtdb".into(), vec![Some(rtdb_types::Instant::from(Timestamp(micros)))])]) },
         capture: None,
         resume_token: None,
         has_await_floor: false,
@@ -1012,13 +1012,13 @@ async fn a_read_basis_after_the_latest_completed_tx_names_both_instants() {
     assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/unindexed-tx", Some("system-time (2020-01-01T00:00:00Z) is after the latest completed tx (nil)")));
     assert_eq!(serde_json::Value::Object(error.context.clone().into_iter().collect()), serde_json::json!({
         "latest-completed-tx": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::Null).unwrap(),
-        "system-time": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::instant(rtdb_base::Instant::from(Timestamp(1_577_836_800_000_000))).unwrap()).unwrap(),
+        "system-time": rtdb_types::transit_value::to_json_value(&rtdb_types::transit_value::TransitValue::instant(rtdb_types::Instant::from(Timestamp(1_577_836_800_000_000))).unwrap()).unwrap(),
     }));
     let receipt = placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     let latest = placed.head("xtdb").await.snapshot.tx_basis().unwrap();
     assert_eq!(latest.system_time, receipt.system_time);
     let error = node.query_context("xtdb", &basis_at(1_609_459_200_000_000), &Authority, &cancellation).await.err().unwrap();
-    let latest_time = rtdb_base::Instant::from(latest.system_time).to_iso_string().unwrap();
+    let latest_time = rtdb_types::Instant::from(latest.system_time).to_iso_string().unwrap();
     let expected = format!("system-time (2021-01-01T00:00:00Z) is after the latest completed tx (#xt/tx-key {{:tx-id {}, :system-time #xt/instant \"{latest_time}\"}})", latest.tx_id.0);
     assert_eq!((error.code.as_str(), error.message.as_deref()), ("xtdb/unindexed-tx", Some(expected.as_str())));
     placed.stop().await;

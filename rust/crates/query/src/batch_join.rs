@@ -85,7 +85,7 @@ impl ThetaKind {
         }
         Some(match (self, array.data_type()) {
             (Self::DateDay, DataType::Date32) => ticks!(Date32Type),
-            (Self::DateMilli, DataType::Date64) => ticks!(Date64Type).div_euclid(rtdb_base::MILLIS_PER_DAY),
+            (Self::DateMilli, DataType::Date64) => ticks!(Date64Type).div_euclid(rtdb_types::MILLIS_PER_DAY),
             (Self::Timestamp(T::Second, zoned), DataType::Timestamp(A::Second, zone)) if zoned == zone.is_some() => ticks!(TimestampSecondType),
             (Self::Timestamp(T::Millisecond, zoned), DataType::Timestamp(A::Millisecond, zone)) if zoned == zone.is_some() => ticks!(TimestampMillisecondType),
             (Self::Timestamp(T::Microsecond, zoned), DataType::Timestamp(A::Microsecond, zone)) if zoned == zone.is_some() => ticks!(TimestampMicrosecondType),

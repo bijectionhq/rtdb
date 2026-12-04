@@ -15,7 +15,7 @@
 //! marker wakes or acts on its database, whose own folded obligations then decide what is owed, and only after that is
 //! the marker deleted. An obsolete marker therefore costs one wake, never a missed deadline.
 
-use rtdb_base::{Anomaly, Result};
+use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

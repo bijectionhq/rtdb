@@ -159,7 +159,7 @@ impl Engine {
         let mut basis = self.session.state_mut().read_basis().await?;
         basis.timezone = "UTC".into();
         if let Some(Some(value)) = variables.get("CURRENT_TIMESTAMP") {
-            basis.current_time = rtdb_base::Instant::parse_iso(value)?;
+            basis.current_time = rtdb_types::Instant::parse_iso(value)?;
         }
         let token = self.session.state().cancellation().child_token();
         let context = self.session.query_context_at(&basis, &token).await?;

@@ -6,7 +6,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-rtdb-base.workspace = true
 rtdb-types.workspace = true
 arrow-array.workspace = true
 arrow-schema.workspace = true

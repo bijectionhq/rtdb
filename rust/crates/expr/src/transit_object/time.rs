@@ -1,6 +1,6 @@
 use regex::Regex;
 use rtdb_format::transit::TransitValue as T;
-use rtdb_base::{CivilDate, CivilDateTime, FixedOffset, Instant, ZoneId};
+use rtdb_types::{CivilDate, CivilDateTime, FixedOffset, Instant, ZoneId};
 use rtdb_types::Result;
 use super::{Object,invalid,tagged};
 mod xml_date;
@@ -66,14 +66,14 @@ impl Time {
             "time/period" => Self::Period(Period::parse(text)?),
             "time/duration" => Self::Duration(crate::temporal_text::iso_duration(text)?),
             "time/date" => Self::Date(CivilDate::parse_iso(text)?),
-            "time/time" => Self::LocalTime(rtdb_base::parse_iso_local_time(text)?),
+            "time/time" => Self::LocalTime(rtdb_types::parse_iso_local_time(text)?),
             "time/date-time" => Self::LocalDateTime(rtdb_java_date::parse_sql_local_datetime(text)?),
             "time/offset-time" => {
                 let at = text.find(['Z','z','+','-']).ok_or_else(invalid)?;
                 let offset = &text[at..];
                 if offset != "Z" && offset != "z" && !matches!(offset.len(),6 | 9) { return Err(invalid()); }
                 let offset = FixedOffset::parse(if offset == "z" { "Z" } else { offset })?;
-                Self::OffsetTime { local: rtdb_base::parse_iso_local_time(&text[..at])?,offset }
+                Self::OffsetTime { local: rtdb_types::parse_iso_local_time(&text[..at])?,offset }
             }
             "time/instant" => Self::Instant(Zoned::parse(text)?.instant),
             "time/zoned-date-time" => Self::ZonedDateTime(Zoned::parse(text)?),

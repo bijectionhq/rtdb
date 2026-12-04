@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use rtdb_base::Result;
+use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
 use super::{Tagged, cas, component, read};

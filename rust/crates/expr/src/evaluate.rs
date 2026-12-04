@@ -6,7 +6,7 @@ use arrow_array::RecordBatch;
 use rtdb_columnar::{MemoryBudget, OwnedBatch, copy_array, estimate_builder_bytes, to_field};
 use rtdb_plan::{BinaryOp, Expr, Schema, UnaryOp};
 use rtdb_types::{Anomaly, ListValue, LogicalType, Result, Value};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 use std::cmp::Ordering;
 use std::sync::Arc;
 

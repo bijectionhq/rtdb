@@ -6,7 +6,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-base.workspace = true
 rtdb-java-date.workspace = true
 stacker.workspace = true
 async-trait.workspace = true

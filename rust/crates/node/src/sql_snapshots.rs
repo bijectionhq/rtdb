@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use rtdb_query::QueryContext;
 use rtdb_types::{Anomaly, AnomalyCategory, CatalogCut, Result, TimeBasis};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 

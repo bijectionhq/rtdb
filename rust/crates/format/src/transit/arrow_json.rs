@@ -471,7 +471,7 @@ fn write_typed_leaf(output: &mut impl Write, cell: ArrowCell<'_>, key: bool, dep
             return Ok(true);
         }
         (DataType::Date32, None) => ("time/date", date_text(i64::from(value!(Date32Type)))?),
-        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_base::MILLIS_PER_DAY))?),
+        (DataType::Date64, None) => ("time/date", date_text(value!(Date64Type).div_euclid(rtdb_types::MILLIS_PER_DAY))?),
         (DataType::Time32(ArrowTimeUnit::Second), None) => ("time/time", time_text(nanos(i64::from(value!(Time32SecondType)), TimeUnit::Second), false)?),
         (DataType::Time32(ArrowTimeUnit::Millisecond), None) => ("time/time", time_text(nanos(i64::from(value!(Time32MillisecondType)), TimeUnit::Millisecond), false)?),
         (DataType::Time64(ArrowTimeUnit::Microsecond), None) => ("time/time", time_text(nanos(value!(Time64MicrosecondType), TimeUnit::Microsecond), false)?),

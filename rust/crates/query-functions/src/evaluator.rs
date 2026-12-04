@@ -19,7 +19,7 @@ use arrow_schema::{DataType, Field as ArrowField, TimeUnit as ArrowUnit};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_expr::kernels::{self, Function, LikeMatcher, Selection};
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic_type};
-use rtdb_base::{Instant, ZoneId};
+use rtdb_types::{Instant, ZoneId};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, plain_scalar};
@@ -2707,7 +2707,7 @@ mod tests {
             let batch = batch(&mut random, 40, &memory);
             let expr = match round % 3 { 0 => number(&mut random, 3), 1 => text(&mut random, 3), _ => tally(&mut random) };
             let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
-            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_base::Instant::from(Timestamp(0)), timezone: "UTC",
+            let context = rtdb_expr::EvalContext { parameters: rtdb_expr::Parameters::Values(&[]), parameter_types: None, current_time: rtdb_types::Instant::from(Timestamp(0)), timezone: "UTC",
                 outer_rows: &[], snapshot_token: None, allocation: Some(&scope), catalog: None };
             let expected: Vec<rtdb_types::Result<Value>> = (0..batch.len).map(|row| {
                 let values: Vec<Value> = batch.columns.iter().map(|column| column.value(row).unwrap()).collect();

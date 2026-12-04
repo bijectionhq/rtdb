@@ -3,7 +3,7 @@ use crate::timezone::{Zone, zone};
 use num_bigint::BigInt;
 use rtdb_types::{Anomaly, LogicalType, NumericCell, Result, ScalarType, TimeUnit, Timestamp, Value};
 use rtdb_java_date::{jvm_number::Number};
-use rtdb_base::{CivilDate, DateUnit, Instant};
+use rtdb_types::{CivilDate, DateUnit, Instant};
 use std::str::FromStr;
 
 pub fn parse_timestamp(text: &str, timezone: &str) -> Result<Timestamp> {
@@ -60,7 +60,7 @@ pub fn timestamp_micros(value: &Value, timezone: &str) -> Result<Timestamp> {
 /// Unsupported values and invalid calendar/zone inputs return an anomaly.
 pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
     if let Some(days) = value.date_days() {
-        return zone(timezone)?.resolve_local(rtdb_base::CivilDateTime::midnight(CivilDate::from_epoch_day(days)?), None);
+        return zone(timezone)?.resolve_local(rtdb_types::CivilDateTime::midnight(CivilDate::from_epoch_day(days)?), None);
     }
     match value {
         Value::Timestamp { value, unit, timezone: source_zone } => {
@@ -69,7 +69,7 @@ pub fn query_clock_instant(value: &Value, timezone: &str) -> Result<Instant> {
             let nanos = (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32;
             if source_zone.is_some() { Instant::new(seconds, nanos) }
             else {
-                let local = rtdb_base::CivilDateTime::from_epoch_second(seconds, nanos)?;
+                let local = rtdb_types::CivilDateTime::from_epoch_second(seconds, nanos)?;
                 zone(timezone)?.resolve_local(local, None)
             }
         }

@@ -33,8 +33,8 @@ pub fn text_value_reader(oid: u32) -> Option<fn(&str) -> Result<Value>> {
         1700 => decimal,
         17 => |text| bytea(text).map(|bytes| Value::Binary(bytes.into_owned())),
         2950 => |text| parse_uuid(text).map(Value::Uuid),
-        1082 => |text| Ok(Value::calendar_date(rtdb_base::CivilDate::parse_iso(text)?, rtdb_base::DateUnit::Day)),
-        1083 => |text| Ok(Value::Time { value: rtdb_base::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
+        1082 => |text| Ok(Value::calendar_date(rtdb_types::CivilDate::parse_iso(text)?, rtdb_types::DateUnit::Day)),
+        1083 => |text| Ok(Value::Time { value: rtdb_types::parse_iso_local_time(text)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 }),
         1114 => |text| Ok(Value::Timestamp { value: local_timestamp_micros(text)?, unit: TimeUnit::Microsecond, timezone: None }),
         1184 => timestamp,
         1186 => |text| {

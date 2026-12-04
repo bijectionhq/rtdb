@@ -6,7 +6,7 @@ use rtdb_types::{Result, Timestamp};
 pub trait Clock: Send + Sync {
     fn now(&self) -> Timestamp;
     /// Supplies an exact query-clock reading; the default lifts the durable microsecond clock.
-    fn query_instant(&self) -> rtdb_base::Instant { self.now().into() }
+    fn query_instant(&self) -> rtdb_types::Instant { self.now().into() }
     /// Microseconds on a clock that never steps back, counted from an arbitrary origin in this process.
     /// Read leases and the collector's wait measure durations on it, so they assume a bounded rate drift between nodes rather than synchronized clocks.
     fn monotonic_micros(&self) -> i64 { process_monotonic_micros() }
@@ -21,18 +21,18 @@ impl Clock for &dyn rtdb_types::HostClock {
         Timestamp(chrono::DateTime::<chrono::Utc>::from(self.wall_now()).timestamp_micros())
     }
 
-    fn query_instant(&self) -> rtdb_base::Instant {
+    fn query_instant(&self) -> rtdb_types::Instant {
         let now = chrono::DateTime::<chrono::Utc>::from(self.wall_now());
-        rtdb_base::Instant::new(now.timestamp(), now.timestamp_subsec_nanos()).expect("system clock has normalized nanoseconds")
+        rtdb_types::Instant::new(now.timestamp(), now.timestamp_subsec_nanos()).expect("system clock has normalized nanoseconds")
     }
 }
 
 pub struct SystemClock;
 impl Clock for SystemClock {
     fn now(&self) -> Timestamp { Timestamp(chrono::Utc::now().timestamp_micros()) }
-    fn query_instant(&self) -> rtdb_base::Instant {
+    fn query_instant(&self) -> rtdb_types::Instant {
         let now = chrono::Utc::now();
-        rtdb_base::Instant::new(now.timestamp(), now.timestamp_subsec_nanos()).expect("system clock has normalized nanoseconds")
+        rtdb_types::Instant::new(now.timestamp(), now.timestamp_subsec_nanos()).expect("system clock has normalized nanoseconds")
     }
 }
 

@@ -1,4 +1,4 @@
-use rtdb_base::{decimal_digit, decimal_spelling, decimal_text_scale};
+use rtdb_types::{decimal_digit, decimal_spelling, decimal_text_scale};
 
 #[test]
 fn ascii_decimal_spelling_borrows_original_input() {

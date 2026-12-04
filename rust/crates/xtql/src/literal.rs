@@ -52,16 +52,16 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         }
         "xt/uri" => { let text = string(form)?; rtdb_types::UriParts::parse(text)?; Ok(Value::Uri(text.into())) },
         "xt/date" | "xt/local-date" => {
-            let date = rtdb_base::CivilDate::parse_iso(string(form)?)?;
-            Ok(Value::calendar_date(date, rtdb_base::DateUnit::Day))
+            let date = rtdb_types::CivilDate::parse_iso(string(form)?)?;
+            Ok(Value::calendar_date(date, rtdb_types::DateUnit::Day))
         }
         "xt/date-time" | "xt/local-date-time" | "xt/ldt" => {
             let timestamp = rtdb_java_date::parse_sql_local_datetime(string(form)?)?;
-            let value = rtdb_base::Instant::new(timestamp.epoch_second(), timestamp.nano())?.as_micros()?.0;
+            let value = rtdb_types::Instant::new(timestamp.epoch_second(), timestamp.nano())?.as_micros()?.0;
             Ok(Value::Timestamp { value, unit: TimeUnit::Microsecond, timezone: None })
         }
         "xt/time" => {
-            Ok(Value::Time { value: rtdb_base::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
+            Ok(Value::Time { value: rtdb_types::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
         }
         "inst" | "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
             let text = string(form)?;

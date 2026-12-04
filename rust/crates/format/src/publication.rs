@@ -590,7 +590,7 @@ mod tests {
     }
 
     fn outputs() -> Vec<publication::File> {
-        let recency = rtdb_base::CivilDate::from_epoch_day(19_000).unwrap();
+        let recency = rtdb_types::CivilDate::from_epoch_day(19_000).unwrap();
         vec![
             descriptor(7, TrieKey::new(1, None, vec![], rtdb_types::kernel::Pos(4)).unwrap()),
             descriptor(8, TrieKey::new(2, Some(recency), vec![3, 0], rtdb_types::kernel::Pos(4)).unwrap()),

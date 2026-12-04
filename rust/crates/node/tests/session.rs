@@ -12,7 +12,7 @@ use rtdb_session::{AccessSettings, AutonomousTxOptions, CommitMode, LastSubmitte
 use rtdb_plan::AccessMode;
 use rtdb_tx::{SqlArguments, SubmitOptions, SubmittedTx, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxBasis, TxId, Value};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 use tokio_util::sync::CancellationToken;
 
 struct State { clock: i64, extra_nanos: u32, submissions: Vec<(String, Vec<TxOp>, SubmitOptions)>, observations: Vec<&'static str>, abort: Option<Anomaly> }

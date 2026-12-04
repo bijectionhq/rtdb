@@ -8,10 +8,9 @@ publish.workspace = true
 
 [features]
 default = ["connect-ingest"]
-connect-ingest = ["dep:rtdb-base", "dep:rtdb-index-meta", "dep:rtdb-tx"]
+connect-ingest = ["dep:rtdb-index-meta", "dep:rtdb-tx"]
 
 [dependencies]
-rtdb-base = { workspace = true, optional = true }
 rtdb-index-meta = { workspace = true, optional = true }
 arrow-array.workspace = true
 arrow-schema.workspace = true

@@ -15,7 +15,7 @@ impl TimeUnit {
         epoch_day.checked_mul(86_400).and_then(|seconds| seconds.checked_mul(self.units_per_second())).ok_or_else(tick_overflow)
     }
 
-    pub fn local_ticks(self, value: i64, zone: Option<&rtdb_base::ZoneId>) -> Result<i64> {
+    pub fn local_ticks(self, value: i64, zone: Option<&crate::ZoneId>) -> Result<i64> {
         let Some(zone) = zone else { return Ok(value); };
         let per_second = self.units_per_second();
         let offset = i64::from(zone.offset_at(value.div_euclid(per_second))?.seconds());

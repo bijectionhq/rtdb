@@ -1,5 +1,5 @@
 use super::*;
-use rtdb_base::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
 
 struct Key { ordinal: usize,hash: i32,equality: usize,null: bool,drops: Arc<AtomicUsize> }

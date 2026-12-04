@@ -5,7 +5,7 @@ use rtdb_plan::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, Re
     RegexFormView, RegexFormKind as F, RegexFormIter, RegexFormPairIter,
     RegexLiteralView, RegexLiteralKind as LiteralKind, RegexLiteralIter, RegexLiteralPairIter, RegexFieldIter};
 use rtdb_types::{AllocationScope, Keyword, LogicalType, Result, ScalarType, Value};
-use rtdb_base::{clojure_string_hasheq, clojure_symbol_hasheq};
+use rtdb_types::{clojure_string_hasheq, clojure_symbol_hasheq};
 use rtdb_java_date::{CheckedIndex, ClojureKeyIndex, KeySemantics};
 
 pub struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
@@ -955,7 +955,7 @@ mod patch_endpoint_tests {
 mod rendering_tests {
     use super::*;
     use rtdb_plan::{RegexForm, RegexFormBuilder};
-    use rtdb_base::{CalendarDate, CivilDate, DateUnit};
+    use rtdb_types::{CalendarDate, CivilDate, DateUnit};
     use rtdb_types::{DecimalValue, TimeUnit};
 
     fn work(memory: &Arc<MemoryBudget>) -> ExplainWork {

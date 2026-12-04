@@ -1,6 +1,6 @@
 use rtdb_types::StructFields;
 use rtdb_columnar::{admit_execution_value, build_array, copy_array, hash_value, read_value, to_field};
-use rtdb_base::{CalendarDate, CivilDate, DateUnit};
+use rtdb_types::{CalendarDate, CivilDate, DateUnit};
 use rtdb_types::Value;
 
 #[test]

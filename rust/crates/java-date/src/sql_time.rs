@@ -1,6 +1,6 @@
-use rtdb_base::{Anomaly, Result};
+use rtdb_types::{Anomaly, Result};
 
-use rtdb_base::{CivilDate, CivilDateTime, FixedOffset, Instant, ZoneId};
+use rtdb_types::{CivilDate, CivilDateTime, FixedOffset, Instant, ZoneId};
 
 fn invalid() -> Anomaly { Anomaly::incorrect("xtdb/invalid-timestamp", "Invalid SQL temporal literal") }
 

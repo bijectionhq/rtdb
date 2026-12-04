@@ -1,4 +1,4 @@
-use rtdb_base::{CalendarDate, DateUnit};
+use crate::{CalendarDate, DateUnit};
 
 use crate::{Anomaly, Result, Value};
 
@@ -21,6 +21,6 @@ pub(crate) fn physical_value(date: CalendarDate) -> Option<Value> {
     let days = date.date().epoch_day();
     match date.unit() {
         DateUnit::Day => i32::try_from(days).ok().map(Value::DateDay),
-        DateUnit::Millisecond => days.checked_mul(rtdb_base::MILLIS_PER_DAY).map(Value::DateMilli),
+        DateUnit::Millisecond => days.checked_mul(crate::MILLIS_PER_DAY).map(Value::DateMilli),
     }
 }

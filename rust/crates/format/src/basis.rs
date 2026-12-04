@@ -4,7 +4,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use base64::engine::general_purpose::STANDARD;
 use prost::Message;
 use rtdb_types::{Anomaly, Result, TimeBasis, TxBasis, TxId};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 
 use crate::generated::xtdb::proto::basis as proto;
 

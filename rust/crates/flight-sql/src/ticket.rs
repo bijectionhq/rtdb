@@ -7,7 +7,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_node::QueryCapture;
 use rtdb_session::QueryBasis;
 use rtdb_types::{Anomaly, TimeBasis, Timestamp};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 use serde::{Deserialize, Deserializer, Serialize, Serializer,
     de::{MapAccess, SeqAccess, Visitor, value::{MapAccessDeserializer, SeqAccessDeserializer}}, ser::SerializeMap};
 use serde_json::{Map, Value};
@@ -415,7 +415,7 @@ fn micros(text: &str) -> Result<Timestamp, Status> {
 }
 
 pub(crate) fn timestamp(time: Timestamp) -> Result<String, Status> {
-    rtdb_base::Instant::from(time).to_iso_string().map_err(status)
+    rtdb_types::Instant::from(time).to_iso_string().map_err(status)
 }
 
 #[cfg(test)]

@@ -11,7 +11,9 @@ default = ["arrow"]
 arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-select"]
 
 [dependencies]
-rtdb-base.workspace = true
+num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true
 arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
 half.workspace = true
@@ -30,6 +32,9 @@ chrono-tz.workspace = true
 bigdecimal.workspace = true
 ring = "0.17.14"
 tracing.workspace = true
+
+[build-dependencies]
+sha2.workspace = true
 
 [lints]
 workspace = true

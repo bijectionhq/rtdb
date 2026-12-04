@@ -347,7 +347,7 @@ impl ScalarAccumulator {
             Value::DateDay(ticks) => return Ok(self.date_extremum(i64::from(*ticks), false, minimum)),
             Value::DateMilli(ticks) => return Ok(self.date_extremum(*ticks, true, minimum)),
             Value::Date(date) => {
-                let millis = date.unit() == rtdb_base::DateUnit::Millisecond;
+                let millis = date.unit() == rtdb_types::DateUnit::Millisecond;
                 if self.date_wins(date.date().epoch_day(), millis, minimum) {
                     self.accumulator = ScalarState::Retained(OwnedRow::new(vec![value], state)?);
                 }
@@ -450,7 +450,7 @@ impl ScalarAccumulator {
 }
 
 fn date_days(ticks: i64, millis: bool) -> i64 {
-    if millis { ticks.div_euclid(rtdb_base::MILLIS_PER_DAY) } else { ticks }
+    if millis { ticks.div_euclid(rtdb_types::MILLIS_PER_DAY) } else { ticks }
 }
 
 pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: i32) -> Result<(i32, i32, f64)> {

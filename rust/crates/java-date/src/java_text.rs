@@ -2,7 +2,7 @@
 //! Encoding and object identity belong to the consuming boundary.
 
 use std::{alloc::Layout, fmt, ops::Range, sync::{Arc, atomic::AtomicUsize}};
-use rtdb_base::{Anomaly, AnomalyKind, MemoryBudget, MemoryReservation, Result};
+use rtdb_types::{Anomaly, AnomalyKind, MemoryBudget, MemoryReservation, Result};
 
 mod iter;
 pub use iter::{JavaCodePoints, JavaUtf8Bytes, Utf16Units};

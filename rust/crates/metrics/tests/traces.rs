@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use rtdb_base::MemoryBudget;
+use rtdb_types::MemoryBudget;
 use rtdb_metrics::{OtlpValue, TraceRecorder, decode_trace_request};
 use rtdb_observe::{TraceValue, Tracer};
 

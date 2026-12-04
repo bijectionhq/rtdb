@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Head, Refusal, WriteError};
 use crate::DatabaseLog;
-use rtdb_base::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The code of a head whose fence certificate or root basis does not admit the end and chain it records.
 pub const FENCE_CERTIFICATE: &str = "rtdb/fence-certificate";
@@ -72,7 +72,7 @@ pub fn no_writer() -> Anomaly {
         AnomalyCategory::Unavailable,
         "rtdb/no-writer",
         "This node has no active writer epoch",
-    ).with_kind(rtdb_base::AnomalyKind::NoWriter)
+    ).with_kind(rtdb_types::AnomalyKind::NoWriter)
 }
 
 /// A log refusal as the anomaly a caller of the writer's entry points sees.
@@ -109,7 +109,7 @@ pub fn log_anomaly(error: Refusal) -> Anomaly {
         }
         Refusal::NotFenced | Refusal::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
             "The database still needs the segment"),
-        Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_base::HISTORY_WINDOW,
+        Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_types::HISTORY_WINDOW,
             "The read is below what the log retains; its records are in the root a trim was covered by"),
         memo @ Refusal::MemoTooLarge { .. } => crate::log_error(memo),
         Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable

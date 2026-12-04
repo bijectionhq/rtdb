@@ -1,4 +1,4 @@
-use rtdb_base::{CivilDate as Date, CivilDateTime as DateTime, FixedOffset, Instant, ZoneId, MAX_EPOCH_DAY, MIN_EPOCH_DAY, NANOS_PER_DAY, TZDB_SHA256, TZDB_VERSION};
+use rtdb_types::{CivilDate as Date, CivilDateTime as DateTime, FixedOffset, Instant, ZoneId, MAX_EPOCH_DAY, MIN_EPOCH_DAY, NANOS_PER_DAY, TZDB_SHA256, TZDB_VERSION};
 
 #[test]
 fn calendar_serde_uses_validated_iso_dates_and_retains_wide_admission_values() {

@@ -61,7 +61,7 @@ fn timestamp_text_casts_check_epoch_seconds_before_adding_fractional_units() {
 fn time_to_timestamp_checks_the_query_dates_midnight_before_adding_the_time() {
     use rtdb_expr::{EvalContext, evaluate};
     use rtdb_plan::{Expr, Schema};
-    use rtdb_base::Instant;
+    use rtdb_types::Instant;
 
     for (kind, timezone, offset, time) in [
         (TemporalKind::TimestampLocal, "UTC", 0, 13 * 60),

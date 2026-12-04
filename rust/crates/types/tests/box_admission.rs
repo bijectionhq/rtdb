@@ -1,6 +1,6 @@
 #![cfg(feature = "arrow")]
 
-use rtdb_base::{CivilDate, DateUnit};
+use rtdb_types::{CivilDate, DateUnit};
 use rtdb_types::Value;
 
 #[test]

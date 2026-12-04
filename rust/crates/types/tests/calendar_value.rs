@@ -1,7 +1,7 @@
 #![cfg(feature = "arrow")]
 
 use rtdb_types::CalendarValue;
-use rtdb_base::{CalendarDate, CivilDate, DateUnit};
+use rtdb_types::{CalendarDate, CivilDate, DateUnit};
 use rtdb_types::Value;
 
 #[test]

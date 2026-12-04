@@ -1,5 +1,5 @@
-use rtdb_base::Instant;
-use rtdb_base::Timestamp;
+use rtdb_types::Instant;
+use rtdb_types::Timestamp;
 
 #[test]
 fn iso_instant_covers_java_boundaries_and_full_microsecond_values() {

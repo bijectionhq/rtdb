@@ -23,7 +23,7 @@ fn project(expression: &str) -> (T, V) {
 
 #[test]
 fn tagged_timestamp_readers_use_sql_fields_and_full_microsecond_calendar_range() {
-    use rtdb_base::CivilDate;
+    use rtdb_types::CivilDate;
     use rtdb_types::TimeUnit as U;
     let date = CivilDate::from_ymd(280_000,7,1).unwrap();
     let micros = date.epoch_day() * 86_400_000_000;

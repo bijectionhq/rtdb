@@ -1,4 +1,4 @@
-use rtdb_base::CivilDate;
+use rtdb_types::CivilDate;
 use rtdb_types::{Result, Timestamp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -9,7 +9,7 @@
 
 use std::fmt::{self, Write as _};
 use std::io::Write;
-use rtdb_base::{Anomaly, Result};
+use rtdb_types::{Anomaly, Result};
 use tracing::field::{Field, Visit};
 use tracing::level_filters::LevelFilter;
 use tracing::subscriber::Interest;

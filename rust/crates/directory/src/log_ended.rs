@@ -4,7 +4,7 @@
 use logkeeper_contract::{EndCause, Head, Lsn};
 use crate::{Cell, Db, Registers, registers::terminal::TerminalDropped};
 use rtdb_log::{LostEnd, terminal::TerminalMemo};
-use rtdb_base::{Anomaly, Result};
+use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;
 
 /// The code of a disposal witness asked of a head that is not a drop's `End`.

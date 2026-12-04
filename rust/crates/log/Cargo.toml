@@ -12,7 +12,7 @@ futures.workspace = true
 async-trait.workspace = true
 bytes.workspace = true
 logkeeper-contract.workspace = true
-rtdb-base.workspace = true
+rtdb-types = { path = "../types", default-features = false }
 ring = "0.17"
 tokio.workspace = true
 uuid.workspace = true

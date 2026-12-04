@@ -284,7 +284,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         F64 => primitive!(values, Float64Array, Value::F64(v) => *v),
         DateDay => Ok(Arc::new(Date32Array::from(values.iter().map(Borrow::borrow).map(|value| match value {
             Value::DateDay(value) => Ok(Some(*value)),
-            Value::Date(value) => match rtdb_base::CalendarDate::new(value.date(), rtdb_base::DateUnit::Day).object_value()? {
+            Value::Date(value) => match rtdb_types::CalendarDate::new(value.date(), rtdb_types::DateUnit::Day).object_value()? {
                 Value::DateDay(days) => Ok(Some(days)),
                 _ => Err(layout_error()),
             },
@@ -292,7 +292,7 @@ fn build_scalar(scalar: &ScalarType, values: &[impl Borrow<Value>], check_precis
         }).collect::<Result<Vec<_>>>()?))),
         DateMilli => Ok(Arc::new(Date64Array::from(values.iter().map(Borrow::borrow).map(|value| match value {
             Value::DateMilli(value) => Ok(Some(*value)),
-            Value::Date(value) => match rtdb_base::CalendarDate::new(value.date(), rtdb_base::DateUnit::Millisecond).object_value()? {
+            Value::Date(value) => match rtdb_types::CalendarDate::new(value.date(), rtdb_types::DateUnit::Millisecond).object_value()? {
                 Value::DateMilli(millis) => Ok(Some(millis)),
                 _ => Err(layout_error()),
             },

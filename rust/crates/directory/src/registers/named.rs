@@ -1,6 +1,6 @@
 //! Birth names carry the database name and declared-loss lineage.
 
-use rtdb_base::Result;
+use rtdb_types::Result;
 use serde::{Deserialize, Serialize};
 
 use super::retry::RetryId;

@@ -323,7 +323,7 @@ fn instant(micros: i64) -> Value { Value::Timestamp { value: micros, unit: rtdb_
 fn timestamp_literal(micros: i64) -> String {
     let (seconds, fraction) = (micros.div_euclid(1_000_000), micros.rem_euclid(1_000_000));
     let (days, second) = (seconds.div_euclid(86_400), seconds.rem_euclid(86_400));
-    let date = rtdb_base::CivilDate::from_epoch_day(days).unwrap();
+    let date = rtdb_types::CivilDate::from_epoch_day(days).unwrap();
     format!("TIMESTAMP '{date}T{:02}:{:02}:{:02}.{fraction:06}Z'", second / 3600, second % 3600 / 60, second % 60)
 }
 

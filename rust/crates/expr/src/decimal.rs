@@ -100,7 +100,7 @@ impl ScalarDecimal {
 
     pub(crate) fn as_f64(&self, context: &crate::EvalContext<'_>) -> Result<f64> {
         reserve_work(context, self.digit_bound())?;
-        Ok(rtdb_base::decimal_bytes_to_f64(&self.coefficient.to_signed_bytes_be(), self.scale))
+        Ok(rtdb_types::decimal_bytes_to_f64(&self.coefficient.to_signed_bytes_be(), self.scale))
     }
 
     pub(crate) fn compare(&self, other: &Self, context: &crate::EvalContext<'_>) -> Result<Ordering> {
@@ -333,7 +333,7 @@ pub fn decimal_long_value(value: &DecimalValue) -> i64 {
 
 /// Rounds a decimal to binary64, retaining signed underflow and IEEE infinities.
 pub fn decimal_to_f64(value: &DecimalValue) -> f64 {
-    rtdb_base::decimal_bytes_to_f64(&value.unscaled, value.scale)
+    rtdb_types::decimal_bytes_to_f64(&value.unscaled, value.scale)
 }
 
 pub(crate) fn compare_parts(left: &BigInt, left_scale: i64, right: &BigInt, right_scale: i64) -> Ordering {

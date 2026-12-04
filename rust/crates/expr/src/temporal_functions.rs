@@ -2,7 +2,7 @@ use std::num::NonZeroI64;
 use rtdb_types::StructFields;
 use crate::{EvalContext, cast, numeric::{division_by_zero, inapplicable, integer}, temporal::{IntervalParts, timestamp_units}};
 use rtdb_plan::{BinaryOp, TemporalField as F};
-use rtdb_base::{CivilDate, DateUnit, ZoneId};
+use rtdb_types::{CivilDate, DateUnit, ZoneId};
 use rtdb_types::{LogicalType as L, Result, ScalarType as S, TimeUnit as U, Value};
 
 fn overflow() -> rtdb_types::Anomaly { rtdb_types::Anomaly::incorrect("xtdb.expression/overflow-error", "data exception - overflow error") }
@@ -219,7 +219,7 @@ pub fn truncate_date32(field: F, days: i64) -> Result<i32> {
 
 /// Truncates the calendar day containing an Arrow Date64 cell and returns its midnight in milliseconds.
 pub fn truncate_date64(field: F, millis: i64) -> Result<i64> {
-    use rtdb_base::MILLIS_PER_DAY;
+    use rtdb_types::MILLIS_PER_DAY;
 
     let day = CivilDate::from_epoch_day(millis.div_euclid(MILLIS_PER_DAY))?;
     truncated_date(field, day)?.epoch_day().checked_mul(MILLIS_PER_DAY).ok_or_else(overflow)

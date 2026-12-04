@@ -919,7 +919,7 @@ impl Kind {
                 gather!(Date32Array, Day, i64::from)
             }
             Self::Day => gather!(Date64Array, Day, |millis: i64| millis
-                .div_euclid(rtdb_base::MILLIS_PER_DAY)),
+                .div_euclid(rtdb_types::MILLIS_PER_DAY)),
             Self::InstantMicros => gather!(
                 TimestampMicrosecondArray,
                 InstantMicros,

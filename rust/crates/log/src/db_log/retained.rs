@@ -1,5 +1,5 @@
 use logkeeper_contract::Lsn;
-use rtdb_base::{Anomaly, Result};
+use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
 use super::{DbLog, DbLogError, db_log_error, next, replay_order};

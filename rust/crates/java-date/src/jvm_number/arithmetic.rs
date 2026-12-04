@@ -1,7 +1,7 @@
 use super::{Cast,Error,Number,Result,invalid,reduce};
 use num_bigint::BigInt;
 use num_traits::Zero;
-use rtdb_base::Anomaly;
+use rtdb_types::Anomaly;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 /// Binary numeric operation; a true arithmetic flag permits fixed-long overflow to promote to BigInt.

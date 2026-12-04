@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use rtdb_base::Result;
+use rtdb_types::Result;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -43,7 +43,7 @@ pub trait CatalogMetrics: Send + Sync {
     async fn sample_step(&self) -> Result<CatalogRows<CatalogMetric>> {
         let rows = self.sample().await?;
         if rows.rows().iter().any(|row| !matches!(row, CatalogMetric::Gauge { .. })) {
-            return Err(rtdb_base::Anomaly::unsupported("rtdb.metrics/missing-step-provider", "Cumulative metric provider has no step accumulation implementation"));
+            return Err(rtdb_types::Anomaly::unsupported("rtdb.metrics/missing-step-provider", "Cumulative metric provider has no step accumulation implementation"));
         }
         Ok(rows)
     }

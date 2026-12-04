@@ -1,5 +1,5 @@
 use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering}};
-use rtdb_base::{AnomalyKind, MemoryBudget};
+use rtdb_types::{AnomalyKind, MemoryBudget};
 
 #[test]
 fn shrinking_a_lease_releases_every_ancestor_without_changing_peaks() {
@@ -192,7 +192,7 @@ fn a_caller_control_allowance_is_admitted_with_payload_before_reservation_constr
 
 #[test]
 fn moving_a_charge_does_not_require_headroom() {
-    let memory = rtdb_base::MemoryBudget::new(128);
+    let memory = rtdb_types::MemoryBudget::new(128);
     let mut destination = memory.reserve(80).unwrap();
     let mut source = memory.reserve(48).unwrap();
     std::sync::Arc::get_mut(&mut destination).unwrap().absorb(std::sync::Arc::get_mut(&mut source).unwrap()).unwrap();

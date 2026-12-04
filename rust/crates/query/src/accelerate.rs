@@ -29,7 +29,7 @@ pub struct ScanRequest<'a> {
     pub storage: &'a Arc<BufferPool>,
     pub bounds: TemporalBounds,
     pub memory: &'a Arc<MemoryBudget>,
-    pub current_time: rtdb_base::Instant,
+    pub current_time: rtdb_types::Instant,
     pub cancellation: &'a CancellationToken,
     pub constants: &'a dyn ConstantEvaluator,
     /// The database the scan's query reads, as the read law filtered it: a definition read goes through it.

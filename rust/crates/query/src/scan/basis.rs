@@ -93,7 +93,7 @@ async fn selector(filter: &TemporalFilter, execution: &Execution) -> Result<Sele
     let scope = execution.scope()?;
     async fn value(
         expression: &rtdb_plan::Expr,
-        fallback: rtdb_base::Instant,
+        fallback: rtdb_types::Instant,
         execution: &Execution,
         scope: &rtdb_expr::EvaluationScope,
     ) -> Result<Timestamp> {

@@ -10,7 +10,6 @@ publish.workspace = true
 checkpoint-bench = []
 
 [dependencies]
-rtdb-base.workspace = true
 rtdb-java-date.workspace = true
 rtdb-types.workspace = true
 rtdb-columnar.workspace = true

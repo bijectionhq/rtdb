@@ -1,7 +1,7 @@
 use crate::StructFields;
 use crate::CalendarValue;
 use crate::{Anomaly, EntityId, ListValue, IntervalUnit, Keyword, ListKind, ListView, LogicalType, Result, ScalarType, TimeUnit};
-use rtdb_base::{CalendarDate, CivilDate, DateUnit};
+use crate::{CalendarDate, CivilDate, DateUnit};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +78,7 @@ impl Value {
         if let Some(days) = self.date_days() { return TimeUnit::Microsecond.midnight_ticks(days).ok(); }
         let (value, unit, zone) = match self {
             Self::Timestamp { value, unit, timezone: source } => {
-                let zone = source.as_ref().map(|_| rtdb_base::ZoneId::parse(timezone)).transpose().ok()?;
+                let zone = source.as_ref().map(|_| crate::ZoneId::parse(timezone)).transpose().ok()?;
                 (*value, *unit, zone)
             }
             Self::Duration { value, unit } | Self::Time { value, unit, .. } => (*value, *unit, None),
@@ -90,7 +90,7 @@ impl Value {
     /// Returns epoch days for calendar objects and physical date cells.
     /// A millisecond value resolves to the UTC calendar day containing it.
     pub fn date_days(&self) -> Option<i64> {
-        match self { Self::Date(value) => Some(value.date().epoch_day()), Self::DateDay(days) => Some(i64::from(*days)), Self::DateMilli(millis) => Some(millis.div_euclid(rtdb_base::MILLIS_PER_DAY)), _ => None }
+        match self { Self::Date(value) => Some(value.date().epoch_day()), Self::DateDay(days) => Some(i64::from(*days)), Self::DateMilli(millis) => Some(millis.div_euclid(crate::MILLIS_PER_DAY)), _ => None }
     }
 
     /// Admits calendar objects in a completed expression result, recursively and without allocation.

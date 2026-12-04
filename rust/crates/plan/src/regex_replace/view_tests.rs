@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use super::*;
 use crate::RegexForm;
-use rtdb_base::{CalendarDate, CivilDate, DateUnit};
+use rtdb_types::{CalendarDate, CivilDate, DateUnit};
 use rtdb_types::{DecimalValue, Keyword, TimeUnit};
 
 fn form_label(form: RegexFormView<'_>) -> &'static str {

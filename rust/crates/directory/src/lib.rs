@@ -9,7 +9,7 @@
 
 use std::fmt;
 
-use rtdb_base::{Anomaly, AnomalyCategory};
+use rtdb_types::{Anomaly, AnomalyCategory};
 use serde::{Deserialize, Serialize};
 
 mod directory_io;

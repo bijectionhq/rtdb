@@ -165,7 +165,7 @@ impl Section {
 }
 
 /// A trie's recency as an instant: no row of it is visible from then on.
-pub fn ceiling_of(recency: Option<rtdb_base::CivilDate>) -> Option<i64> { recency.map(|date| date.epoch_day().saturating_mul(86_400_000_000)) }
+pub fn ceiling_of(recency: Option<rtdb_types::CivilDate>) -> Option<i64> { recency.map(|date| date.epoch_day().saturating_mul(86_400_000_000)) }
 
 fn lifespan(rectangles: &[[i64; 4]], ceiling: i64) -> (u8, Section) {
     let mut bounds = Section::of(0, rectangles[0], ceiling);

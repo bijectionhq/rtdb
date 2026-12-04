@@ -6,7 +6,7 @@
 use std::{ops::Bound, sync::Arc};
 
 use crate::{Iid, Timestamp};
-use rtdb_base::Instant;
+use crate::Instant;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct RelationId(pub Iid);

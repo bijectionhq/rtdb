@@ -7,7 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-base.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-query-accelerate.workspace = true

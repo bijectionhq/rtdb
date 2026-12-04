@@ -1,7 +1,7 @@
 use rtdb_columnar::MemoryBudget;
 use rtdb_tx::{Documents, SqlArguments, UserMetadata};
 use rtdb_types::{AnomalyCategory, StructFields, Value};
-use rtdb_base::{CivilDate, DateUnit};
+use rtdb_types::{CivilDate, DateUnit};
 
 #[test]
 fn transaction_object_owners_reject_wide_dates_before_durable_copying() {

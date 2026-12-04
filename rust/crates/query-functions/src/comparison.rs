@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use rtdb_base::ZoneId;
+use rtdb_types::ZoneId;
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
 /// The comparable category of a cell, decided once from a column's or expression's schema type.

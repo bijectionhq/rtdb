@@ -1,7 +1,7 @@
 use rtdb_columnar::MemoryBudget;
 use rtdb_expr::{EvalContext, EvaluationScope, evaluate, evaluate_async, function_type, scalar_call};
 use rtdb_plan::{Expr, Schema};
-use rtdb_base::{CivilDate, DateUnit};
+use rtdb_types::{CivilDate, DateUnit};
 use rtdb_types::{IntervalUnit, LogicalType as L, ScalarType as S, TimeUnit as U, Value as V};
 
 fn lit(value: V) -> Expr { Expr::Literal(value) }

@@ -9,7 +9,7 @@ use rtdb_query::{QueryContext, QueryCursor};
 use rtdb_query_functions::parameters::BoundParameters;
 use rtdb_tx::SqlArguments;
 use rtdb_types::{Anomaly, LogicalType, ScalarType, TimeUnit, Value};
-use rtdb_base::Instant;
+use rtdb_types::Instant;
 use tokio_util::sync::{CancellationToken, DropGuard};
 use tonic::{Response, Status};
 use rtdb_flight_wire::error::{cancelled, invalid, status};

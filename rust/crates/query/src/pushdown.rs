@@ -480,7 +480,7 @@ fn decimal_bloom_hashes(column: &Column, row: usize, seed: StatsSeed, scope: &rt
     let Ok(Some((_, bytes))) = cell.decimal_coefficient() else { return Ok(None); };
     scope.reserve(column.bound(row)?)?;
     let width = usize::from(*bit_width / 8);
-    let key = ScalarKey::Float(rtdb_base::decimal_bytes_to_f64(&bytes[bytes.len() - width..], *scale));
+    let key = ScalarKey::Float(rtdb_types::decimal_bytes_to_f64(&bytes[bytes.len() - width..], *scale));
     Ok(Some(key.bloom_hashes(seed)))
 }
 
