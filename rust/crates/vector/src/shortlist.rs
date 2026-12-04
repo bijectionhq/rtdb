@@ -12,7 +12,7 @@ use rtdb_index_inventory::{CatalogTrie, TrieState};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_meta::RankedIndexDeclaration;
 use rtdb_query::{QueryContext};
-use rtdb_query_accelerate::{CandidateIids, IidScope, OrderedIidBuffer};
+use rtdb_query_scan::{CandidateIids, IidScope, OrderedIidBuffer};
 use rtdb_index_reader::visit_projected_data_events;
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::cache::{BufferPool, CacheLease};

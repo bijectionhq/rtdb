@@ -23,7 +23,7 @@ use rtdb_columnar::{
 };
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, UnaryOp};
 use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
-use rtdb_query_accelerate::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
+use rtdb_query_scan::{ConstantEvaluator, OrderedBatches, OrderedCandidates, OrderedIidBuffer, OrderedScan};
 use rtdb_types::{AnomalyCategory, Iid, LogicalType, Result, ScalarType, TimeUnit, Timestamp};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;

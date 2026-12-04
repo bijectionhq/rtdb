@@ -4,7 +4,7 @@ use rtdb_types::StructFields;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
-use rtdb_query_accelerate::CandidateIids;
+use rtdb_query_scan::CandidateIids;
 use rtdb_query_operators::RuntimeSchema;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_index_snapshot::Snapshot;

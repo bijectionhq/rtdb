@@ -6148,7 +6148,6 @@ dependencies = [
  "rtdb-pg-source",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-accelerate",
  "rtdb-query-scan",
  "rtdb-reclaim",
  "rtdb-resolve",
@@ -6215,7 +6214,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-accelerate",
+ "rtdb-query-scan",
  "rtdb-store",
  "rtdb-temporal",
  "rtdb-testkit",
@@ -6373,7 +6372,6 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-observe",
  "rtdb-plan",
- "rtdb-query-accelerate",
  "rtdb-query-aggregate",
  "rtdb-query-columnar",
  "rtdb-query-functions",
@@ -6398,25 +6396,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
-]
-
-[[package]]
-name = "rtdb-query-accelerate"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "async-trait",
- "event-listener",
- "futures",
- "parking_lot",
- "rtdb-columnar",
- "rtdb-observe",
- "rtdb-plan",
- "rtdb-text",
- "rtdb-types",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]
@@ -6497,6 +6476,7 @@ dependencies = [
  "arrow-schema",
  "async-trait",
  "bytes",
+ "event-listener",
  "futures",
  "parking_lot",
  "rtdb-columnar",
@@ -6504,8 +6484,8 @@ dependencies = [
  "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-keys",
+ "rtdb-observe",
  "rtdb-plan",
- "rtdb-query-accelerate",
  "rtdb-query-columnar",
  "rtdb-temporal",
  "rtdb-testkit",
@@ -6514,6 +6494,8 @@ dependencies = [
  "rtdb-types",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -6683,7 +6665,7 @@ dependencies = [
  "rtdb-metrics",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-accelerate",
+ "rtdb-query-scan",
  "rtdb-sql",
  "rtdb-store",
  "rtdb-store-fs",
@@ -7118,7 +7100,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-query-accelerate",
+ "rtdb-query-scan",
  "rtdb-sql",
  "rtdb-store",
  "rtdb-testkit",

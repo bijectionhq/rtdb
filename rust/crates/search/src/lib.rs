@@ -6,7 +6,7 @@ pub mod definitions;
 pub mod file;
 pub mod lane;
 mod member_bounds;
-use rtdb_query_accelerate::rank_cutoff;
+use rtdb_query_scan::rank_cutoff;
 mod rank_windows;
 mod rectangle;
 mod term_directory;

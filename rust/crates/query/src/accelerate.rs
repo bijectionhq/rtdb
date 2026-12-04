@@ -8,7 +8,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::RowSource;
-use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
 use rtdb_plan::{ColumnId, Expr, Scan, Schema};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{EventHeader, EventOrigin, Iid, Result, RowVersion, TemporalBounds, Value};
@@ -279,7 +279,7 @@ pub trait ScanAccelerator: Send + Sync {
 
     async fn candidate_iids(&self, request: &ScanRequest<'_>) -> Result<Option<BTreeSet<Iid>>>;
     /// Supplies exact ranking work for a point scan at the given cut.
-    async fn rank_source<'a>(&'a self, _request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_accelerate::RankSource<crate::VerifiedRankRow> + 'a>>> { Ok(None) }
+    async fn rank_source<'a>(&'a self, _request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_scan::RankSource<crate::VerifiedRankRow> + 'a>>> { Ok(None) }
 
     /// Resolves complete, pinned histories for an explicit set of entities.
     async fn point_rows(&self, _request: &ScanRequest<'_>, _iids: &BTreeSet<Iid>) -> Result<Option<Vec<ResolvedSearchRow>>> { Ok(None) }

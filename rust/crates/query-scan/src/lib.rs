@@ -22,3 +22,17 @@ pub use range_source::{DecodedRangePage, MAX_SCAN_BATCH_BYTES, OpenedRange, Rang
 mod iid_path;
 pub use iid_path::{MAX_IID_DEPTH, file_iid_range, path_contains, path_range};
 pub use source::point_cancelled;
+
+mod candidates;
+mod matches;
+mod ordered;
+mod ranking;
+
+// The proof harness mounts this source at its current path.
+#[path = "../../query/src/rank_cutoff.rs"]
+pub mod rank_cutoff;
+
+pub use candidates::{CandidateIids, IidScope, OrderedIidBuffer};
+pub use matches::{ConstantEvaluator, FileMatches, MatchAnswers, PreparedSearchQuery};
+pub use ordered::{OrderedBatches, OrderedCandidates, OrderedScan};
+pub use ranking::{QueryRanking, QueryWinners, RankOutcome, RankSource, RankWork, RankedRow, run_rank_partition};

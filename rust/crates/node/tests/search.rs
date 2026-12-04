@@ -882,7 +882,7 @@ impl rtdb_query::ScanAccelerator for FrontierProbe {
         self.search.candidate_iids(request).await
     }
 
-    async fn rank_source<'a>(&'a self, request: rtdb_query::ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_accelerate::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
+    async fn rank_source<'a>(&'a self, request: rtdb_query::ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_scan::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
         let source = self.search.rank_source(request).await?;
         if source.is_some() { self.opened.fetch_add(1, Ordering::Relaxed); }
         Ok(source)
@@ -965,16 +965,16 @@ struct Answering { inner: Arc<rtdb_search::SearchAccelerator>, answered: Arc<std
 #[async_trait]
 impl rtdb_query::ScanAccelerator for Answering {
     async fn candidate_iids(&self, request: &rtdb_query::ScanRequest<'_>) -> Result<Option<std::collections::BTreeSet<rtdb_types::Iid>>> { self.inner.candidate_iids(request).await }
-    async fn match_answers(&self, request: &rtdb_query::ScanRequest<'_>, column: &str, query: &str) -> Result<Option<rtdb_query_accelerate::MatchAnswers>> {
+    async fn match_answers(&self, request: &rtdb_query::ScanRequest<'_>, column: &str, query: &str) -> Result<Option<rtdb_query_scan::MatchAnswers>> {
         let Some(answers) = self.inner.match_answers(request, column, query).await? else { return Ok(None) };
-        let mut counted = rtdb_query_accelerate::MatchAnswers::default();
+        let mut counted = rtdb_query_scan::MatchAnswers::default();
         for (key, matches) in answers.iter() {
             counted.insert(&rtdb_types::store::ObjectKey::new(key).unwrap(), Arc::new(Answered { inner: Arc::clone(matches), count: Arc::clone(&self.answered) }));
         }
         Ok(Some(counted))
     }
 }
-use rtdb_query_accelerate::FileMatches;
+use rtdb_query_scan::FileMatches;
 
 #[tokio::test]
 async fn not_match_count_and_null_matches_return_what_the_unpushed_predicate_returns() {

@@ -80,7 +80,6 @@ rtdb-index-pages.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-index-live.workspace = true
 rtdb-reclaim = { path = "../reclaim" }
-rtdb-query-accelerate.workspace = true
 rtdb-search.workspace = true
 rtdb-testkit.workspace = true
 rtdb-text.workspace = true

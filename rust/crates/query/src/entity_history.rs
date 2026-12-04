@@ -1,7 +1,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 
 use futures::{FutureExt, TryStreamExt};
-use rtdb_query_accelerate::IidScope;
+use rtdb_query_scan::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_index_inventory::{CatalogTrie, TrieState};
 use rtdb_query_scan::path_contains;

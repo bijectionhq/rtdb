@@ -16,7 +16,7 @@ use rtdb_index_snapshot::Snapshot;
 use rtdb_index_inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
-use rtdb_query_accelerate::{IidScope, MatchAnswers, PreparedSearchQuery};
+use rtdb_query_scan::{IidScope, MatchAnswers, PreparedSearchQuery};
 use rtdb_types::store::ObjectKey;
 use rtdb_text::Query;
 use rtdb_types::{Anomaly, AnomalyCategory, EventOp, Iid, Result, TableRef, TemporalBounds, Timestamp};
@@ -101,7 +101,7 @@ impl ScanAccelerator for SearchAccelerator {
         let mut work = NarrowingWork::default();
         let candidates = self.narrow(request, Narrowing::default(), &mut work).await.and_then(|result| {
             result.map(|iids| {
-                Ok(ScanSelection { iids: rtdb_query_accelerate::CandidateIids::from_set(iids, request.memory)?, scores: work.scores })
+                Ok(ScanSelection { iids: rtdb_query_scan::CandidateIids::from_set(iids, request.memory)?, scores: work.scores })
             }).transpose()
         });
         match candidates {
@@ -110,7 +110,7 @@ impl ScanAccelerator for SearchAccelerator {
         }
     }
 
-    async fn rank_source<'a>(&'a self, request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_accelerate::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
+    async fn rank_source<'a>(&'a self, request: ScanRequest<'a>) -> Result<Option<Box<dyn rtdb_query_scan::RankSource<rtdb_query::VerifiedRankRow> + 'a>>> {
         let Some(top) = request.scan.top_k.as_ref() else { return Ok(None); };
         let Some(column) = request.scan.columns.iter().find(|field| field.id == top.column).map(|field| field.name.as_str()) else { return Ok(None); };
         let Some((matched_column, matching, definition)) = self.match_definition(&request).await? else { return Ok(None); };
@@ -124,7 +124,7 @@ impl ScanAccelerator for SearchAccelerator {
         };
         let result = tree::PartitionRankSource::open(self, request, query, Narrowing::default()).await;
         match result {
-            Ok(source) => Ok(source.map(|source| source as Box<dyn rtdb_query_accelerate::RankSource<rtdb_query::VerifiedRankRow> + 'a>)),
+            Ok(source) => Ok(source.map(|source| source as Box<dyn rtdb_query_scan::RankSource<rtdb_query::VerifiedRankRow> + 'a>)),
             Err(error) if optional_build_refused(&error) => Ok(None),
             Err(error) => Err(error),
         }
@@ -234,7 +234,7 @@ impl NarrowingWork {
 }
 
 impl SearchAccelerator {
-    async fn match_definition<'a>(&self, request: &ScanRequest<'a>) -> Result<Option<(&'a str, Arc<rtdb_query_accelerate::PreparedSearchQuery>, SearchDefinition)>> {
+    async fn match_definition<'a>(&self, request: &ScanRequest<'a>) -> Result<Option<(&'a str, Arc<rtdb_query_scan::PreparedSearchQuery>, SearchDefinition)>> {
         let scan = request.scan;
         let mut conjuncts = Vec::new();
         for predicate in &scan.predicates { match_conjuncts(scan, predicate, &mut conjuncts); }
@@ -743,13 +743,13 @@ impl SearchAccelerator {
         if limit == 0 { return Ok(Some(BTreeSet::new())); }
         if !options.estimate_first && !options.baseline {
             let (ranked, io) = crate::file::observe_tree_io(Box::pin(async {
-                let ranking = rtdb_query_accelerate::QueryRanking::new(std::num::NonZeroUsize::new(limit).expect("nonempty prefix"), 1, request.memory)?;
+                let ranking = rtdb_query_scan::QueryRanking::new(std::num::NonZeroUsize::new(limit).expect("nonempty prefix"), 1, request.memory)?;
                 let query = tree::RankedQuery {
                     definition: definition.clone(), column, column_id: top_k.column, matching: matching.clone(),
                     scorer: Arc::clone(&scoring), ascending_id: top_k.ascending_id, limit,
                 };
                 let source = Box::pin(tree::PartitionRankSource::open(self, *request, query, options));
-                let Some(source) = rtdb_query_accelerate::run_rank_partition(&ranking, 0, source, request.cancellation).await?
+                let Some(source) = rtdb_query_scan::run_rank_partition(&ranking, 0, source, request.cancellation).await?
                     else { return Ok(None); };
                 let tried_ranking = work.tried_ranking;
                 let filter_scope = work.filter_scope;

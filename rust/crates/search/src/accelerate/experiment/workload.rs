@@ -32,7 +32,7 @@ impl SearchAccelerator {
     ) -> Result<(Option<rtdb_query::ScanSelection>, Json)> {
         let (iids, scores, report) = self.workload_narrow(request, policy).await?;
         let selected = iids.map(|iids| Ok::<_, rtdb_types::Anomaly>(rtdb_query::ScanSelection {
-            iids: rtdb_query_accelerate::CandidateIids::from_set(iids, request.memory)?, scores,
+            iids: rtdb_query_scan::CandidateIids::from_set(iids, request.memory)?, scores,
         })).transpose()?;
         Ok((selected, report))
     }
@@ -47,7 +47,7 @@ impl SearchAccelerator {
             Policy::Pack15 => Narrowing { omit_logical: true, ..Default::default() },
             Policy::Exhaustive => Narrowing { is_oracle: true, ..Default::default() },
             Policy::FilterFirst(scope) if request.bounds.valid_time.is_point() && request.bounds.system_time.is_point() => {
-                Narrowing { scope: Some(rtdb_query_accelerate::IidScope::Set(scope)), ..Default::default() }
+                Narrowing { scope: Some(rtdb_query_scan::IidScope::Set(scope)), ..Default::default() }
             }
             Policy::FilterFirst(_) => Narrowing::default(),
             Policy::SkipRetry => Narrowing { baseline: true, skip_retry: true, ..Default::default() },

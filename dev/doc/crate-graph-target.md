@@ -177,15 +177,15 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Its passive compilation cache retains reservations across executions.
 - `rtdb-query-set-keys` owns batch equality keys, equality hashes, funded hash indexes and bound join comparisons.
   Keys are passive views, and each passive index owns its admitted buffers.
-- `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.
-  Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
-  The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.
 - `rtdb-query-scan` owns IID page planning, merge ordering, identity predicate narrowing, page metadata tests and resolved batch projection for scans.
   The scan task plan and queue are passive, caller-owned transients.
   The point and range paths use the same IID prefix decisions and the same passive scan-source port.
   The scan file advances funded prefetches and decodes projected pages on the caller’s task.
   Delegated requests and IID prefixes are passive values, and the funded Arrow IPC frame writer is caller-owned.
   The executor opens fragment scans at the admitted basis and the node supplies dispatch.
+  The scan contract owns candidate IID selections and passive search and ordered scan ports.
+  Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.
+  The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.
 - `rtdb-index-reader` implements the scan-source port over its funded page reader and buffer pool and owns the physical trie diagnostics.
   The node and other capture owners supply it when constructing a database snapshot for execution.
 - `rtdb-query-sort` owns stable batch ordering, bounded prefix selection and run merging.

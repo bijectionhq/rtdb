@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_query_accelerate::{RankedRow, rank_cutoff::RankKey};
+use rtdb_query_scan::{RankedRow, rank_cutoff::RankKey};
 use rtdb_query_columnar::ColumnBatch;
 use rtdb_types::RowVersion;
 

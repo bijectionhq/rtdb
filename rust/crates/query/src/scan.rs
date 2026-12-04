@@ -4,7 +4,7 @@ mod retained_metadata;
 mod visibility;
 
 use self::{basis::bounds, visibility::covers_history};
-use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
+use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
 use rtdb_query_scan::{OpenedRange, RangeFile, RangePageRead, RangeReadBatch, PointPages, PointRead, PointRowRead, ScanPage, check_page_order, id_selection, Head, IdentityParameters, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
@@ -650,10 +650,10 @@ impl ScanCursor {
                 bounds: bounds(&scan, snapshot, &execution).await?, memory: &context.memory, current_time: context.current_time,
                 cancellation: &context.cancellation, constants: &constants, read: database, verifier: &verifiers[0] };
             let Some(limit) = request.ranked_prefix_len(top).await.and_then(std::num::NonZeroUsize::new) else { return Ok(None); };
-            let ranking = rtdb_query_accelerate::QueryRanking::new(limit, database_partitions.len(), &context.memory)?;
+            let ranking = rtdb_query_scan::QueryRanking::new(limit, database_partitions.len(), &context.memory)?;
             let mut workers = FuturesOrdered::new();
             for (partition, verifier) in verifiers.iter().enumerate() {
-                workers.push_back(Box::pin(rtdb_query_accelerate::run_rank_partition(&ranking, partition, async move {
+                workers.push_back(Box::pin(rtdb_query_scan::run_rank_partition(&ranking, partition, async move {
                     let snapshot = verifier.partition;
                     let bounds = bounds(request.scan, snapshot, verifier.execution).await?;
                     if !bounds.valid_time.is_point() || !bounds.system_time.is_point() { return Ok(None); }
@@ -1238,8 +1238,8 @@ impl RankedGather<'_> {
     }
 }
 
-fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> Result<Option<rtdb_query_accelerate::rank_cutoff::RankKey>> {
-    use rtdb_query_accelerate::rank_cutoff::RankKey;
+fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> Result<Option<rtdb_query_scan::rank_cutoff::RankKey>> {
+    use rtdb_query_scan::rank_cutoff::RankKey;
     use rtdb_columnar::EntityIdRef;
 
     fn key(id: EntityIdRef<'_>, score: f64) -> Option<RankKey> {
@@ -1498,7 +1498,7 @@ impl ScanVerifier<'_> {
 
     async fn verify_ranked_rows(&self, mut rows: Vec<crate::ResolvedSearchRow>, column: rtdb_plan::ColumnId,
         ascending_id: Option<rtdb_plan::ColumnId>, scorer: &rtdb_text::Scorer) -> Result<Option<Vec<crate::VerifiedRankRow>>> {
-        use rtdb_query_accelerate::rank_cutoff::RankKey;
+        use rtdb_query_scan::rank_cutoff::RankKey;
 
         if rows.iter().any(|row| self.maybe_revoked(row)) { return Ok(None); }
         rows.retain(|row| self.within_pushdowns(row.version.iid) && !self.erased(row));
@@ -1607,7 +1607,7 @@ impl ScanVerifier<'_> {
                 selected.append_value(iid.0).map_err(|error| invalid("verifier-iid", error))?;
                 scores.append_value(score);
                 if let Some((position, ids)) = id_position.zip(ranked_ids.as_mut()) {
-                    ids.append_option(ranked_key(&batch.columns[position], row, score)?.and_then(rtdb_query_accelerate::rank_cutoff::RankKey::integer_id));
+                    ids.append_option(ranked_key(&batch.columns[position], row, score)?.and_then(rtdb_query_scan::rank_cutoff::RankKey::integer_id));
                 }
             }
         }
@@ -2744,7 +2744,7 @@ mod tests {
     #[test]
     fn ranked_keys_follow_execution_types_and_selected_offsets() {
         use rtdb_query_columnar::{Column, SelectedColumn};
-        use rtdb_query_accelerate::rank_cutoff::RankKey;
+        use rtdb_query_scan::rank_cutoff::RankKey;
 
         let uuid = [42; 16];
         let values = [Value::U8(u8::MAX), Value::Null, Value::I16(-20), Value::Utf8("other".into()), Value::Binary(vec![0; 16]), Value::Uuid(uuid)];

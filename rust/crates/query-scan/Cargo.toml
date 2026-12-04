@@ -7,13 +7,15 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+event-listener = "5.4"
+rtdb-observe.workspace = true
+tokio-util.workspace = true
 arrow-buffer.workspace = true
 arrow-data.workspace = true
 arrow-ipc.workspace = true
 bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-rtdb-query-accelerate.workspace = true
 rtdb-index-inventory.workspace = true
 parking_lot.workspace = true
 futures.workspace = true
@@ -32,6 +34,7 @@ rtdb-trie.workspace = true
 rtdb-types.workspace = true
 
 [dev-dependencies]
+tokio.workspace = true
 rtdb-testkit.workspace = true
 
 [lints]
