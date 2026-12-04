@@ -573,6 +573,7 @@ fn refused_retry(key: &ObjectKey, error: Error) -> Error {
 
 #[async_trait]
 impl ObjectStore for EncryptingStore {
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
@@ -600,15 +601,6 @@ impl ObjectStore for EncryptingStore {
         Ok(())
     }
 
-    async fn catalog_delivery_lease(&self) -> Result<Option<Arc<crate::ReadLease>>> {
-        if self.local_erasure_custody.is_some() {
-            return Ok(Some(Arc::new(crate::ReadLease::until(
-                tokio::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW,
-            ))));
-        }
-        Ok(None)
-    }
-
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> crate::Result<()> {
         if self.local_erasure_custody.is_some() {
             return Err(Error::Closed("An enrolled Local erasure enrollment cannot copy payloads to a separate custody".into()));
@@ -626,17 +618,6 @@ impl ObjectStore for EncryptingStore {
 
     fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> {
         self.inner.index_page_lifecycle()
-    }
-    async fn admit_catalog(
-        &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
-    ) -> Result<Option<Arc<dyn Send + Sync>>> {
-        self.inner.admit_catalog(cut, checkpoint).await
-    }
-    fn defers_trie_releases(&self) -> bool {
-        self.inner.defers_trie_releases()
-    }
-    async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> Result<bool> {
-        self.inner.advance_catalog_floor(installed).await
     }
     async fn search_staging_owner(&self) -> Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         self.inner.search_staging_owner().await
@@ -827,6 +808,29 @@ impl ObjectStore for EncryptingStore {
     }
     async fn forget(&self, key: &ObjectKey) -> crate::Result<()> {
         self.inner.forget(key).await
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::catalog_authority::CatalogAuthority for EncryptingStore {
+    async fn catalog_delivery_lease(&self) -> Result<Option<Arc<crate::ReadLease>>> {
+        if self.local_erasure_custody.is_some() {
+            return Ok(Some(Arc::new(crate::ReadLease::until(
+                tokio::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW,
+            ))));
+        }
+        Ok(None)
+    }
+    async fn admit_catalog(
+        &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
+    ) -> Result<Option<Arc<dyn Send + Sync>>> {
+        crate::catalog_authority::of(&*self.inner).admit_catalog(cut, checkpoint).await
+    }
+    fn defers_trie_releases(&self) -> bool {
+        crate::catalog_authority::of(&*self.inner).defers_trie_releases()
+    }
+    async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> Result<bool> {
+        crate::catalog_authority::of(&*self.inner).advance_catalog_floor(installed).await
     }
 }
 

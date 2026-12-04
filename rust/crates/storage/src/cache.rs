@@ -329,14 +329,14 @@ impl BufferPool {
     /// Nothing is registered for a store that grants none, so a read costs no storage round trip.
     pub async fn admit_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
         -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
-        Ok(self.store.admit_catalog(cut, checkpoint).await?.map(|custody| {
+        Ok(crate::catalog_authority::of(&*self.store).admit_catalog(cut, checkpoint).await?.map(|custody| {
             Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
         }))
     }
 
     pub async fn admit_writer_catalog(&self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>)
         -> rtdb_types::Result<Option<Arc<CatalogAdmission>>> {
-        Ok(self.store.admit_writer_catalog(cut, checkpoint).await?.map(|custody| {
+        Ok(crate::catalog_authority::of(&*self.store).admit_writer_catalog(cut, checkpoint).await?.map(|custody| {
             Arc::new(CatalogAdmission { identity: Arc::clone(&self.identity), cut, _custody: custody })
         }))
     }

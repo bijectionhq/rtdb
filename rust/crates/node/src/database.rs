@@ -505,7 +505,7 @@ fn last_good_position(quarantine: &Anomaly) -> Result<rtdb_types::kernel::Pos> {
 impl DatabaseFactory {
     pub(crate) async fn catalog_read_lease(&self, database: &Database) -> Result<Option<Arc<rtdb_storage::ReadLease>>> {
         let objects = database.object_store();
-        objects.catalog_delivery_lease().await
+        rtdb_storage::catalog_authority::of(&**objects).catalog_delivery_lease().await
     }
 
     pub fn validate(&self, name: &str, configuration: &DatabaseConfig) -> Result<()> {
@@ -547,7 +547,7 @@ impl DatabaseFactory {
         let io = Arc::clone(&resources.io);
         let checkpoint_metadata = resources.checkpoint_metadata.take();
         let recovery_storage = Arc::clone(&resources.store);
-        let local_recovery = recovery_storage.local_maintenance_store().filter(|store| store.defers_trie_releases());
+        let local_recovery = recovery_storage.local_maintenance_store().filter(|store| rtdb_storage::catalog_authority::of(*store).defers_trie_releases());
         let assembly = Box::pin(async {
             #[cfg(feature = "checkpoint-bench")]
             let memory = self.memory.scope();

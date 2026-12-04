@@ -393,35 +393,8 @@ pub trait ObjectStore: Send + Sync {
     /// Published checkpoint files survive a process restart on the same storage.
     fn syncs_checkpoints(&self) -> bool { false }
     fn index_page_lifecycle(&self) -> Option<&dyn IndexPageLifecycle> { None }
-    /// Bounds SQL execution and transport even if the answer uses only in-memory rows.
-    async fn catalog_delivery_lease(&self) -> rtdb_types::Result<Option<Arc<crate::ReadLease>>> {
-        Ok(None)
-    }
-    /// Admits one read of a captured catalog where the storage owner grants per-read custody: a hosted log's
-    /// protected snapshot and the erasure custody its plaintext delivery holds. The returned value keeps that custody
-    /// while it lives.
-    /// Every other store returns `None` and keeps no reader state: a superseded file stays readable for the
-    /// garbage-collection window (the newest blocks to keep and the garbage lifetime), and a read of a catalog older than
-    /// that window may find its files gone, as in XTDB.
-    async fn admit_catalog(
-        &self, _cut: Option<rtdb_types::CatalogCut>, _checkpoint: Option<rtdb_types::CatalogCheckpoint>,
-    ) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
-        Ok(None)
-    }
-    /// Admits a catalog captured by the active transaction resolver.
-    async fn admit_writer_catalog(
-        &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
-    ) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
-        self.admit_catalog(cut, checkpoint).await
-    }
-    /// Whether physical trie retirement belongs to a coordinated storage authority.
-    fn defers_trie_releases(&self) -> bool { false }
-    /// Records an installed retirement with its storage authority before its files are released.
-    /// Readers never hold it back: the retirement was selected from tries superseded before the garbage-as-of horizon.
-    /// Returns false only while the authority cannot record it yet and expects the caller to retry.
-    async fn advance_catalog_floor(&self, _installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        Ok(true)
-    }
+    /// This store's part in the catalog's lifetime; `None` grants no custody and releases at once.
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { None }
     /// Returns the writer registration that owns a staged search run in this storage.
     /// `Ok(None)` is reserved for volatile storage whose runs disappear with the store.
     /// Stores without a staging owner or volatile lifetime return `Unsupported`.
@@ -1302,6 +1275,7 @@ fn read_local_range(path: &Path, key: &ObjectKey, range: Range<u64>) -> Result<B
 
 #[async_trait]
 impl ObjectStore for LocalStore {
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
@@ -1313,24 +1287,6 @@ impl ObjectStore for LocalStore {
     fn apple_sync(&self) -> AppleSync { self.apple_sync }
     fn local_maintenance_store(&self) -> Option<&LocalStore> { Some(self) }
     fn syncs_checkpoints(&self) -> bool { true }
-
-    fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
-
-    async fn advance_catalog_floor(
-        &self,
-        installed: rtdb_types::CatalogCut,
-    ) -> rtdb_types::Result<bool> {
-        let Some(ledger) = self.catalog.clone() else {
-            return Ok(true);
-        };
-        self.io
-            .read(ledger, installed, |ledger, &cut| {
-                Ok(ledger
-                    .close_admission(cut, &[None])
-                    .map(|admitted| admitted[0]))
-            })
-            .await?
-    }
 
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         use rtdb_format::search_manifest::SearchStagingOwner;
@@ -1467,6 +1423,26 @@ impl ObjectStore for LocalStore {
         let evicted = self.mapped.lock().evict(&self.path(key));
         drop(evicted);
         Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::catalog_authority::CatalogAuthority for LocalStore {
+    fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
+    async fn advance_catalog_floor(
+        &self,
+        installed: rtdb_types::CatalogCut,
+    ) -> rtdb_types::Result<bool> {
+        let Some(ledger) = self.catalog.clone() else {
+            return Ok(true);
+        };
+        self.io
+            .read(ledger, installed, |ledger, &cut| {
+                Ok(ledger
+                    .close_admission(cut, &[None])
+                    .map(|admitted| admitted[0]))
+            })
+            .await?
     }
 }
 

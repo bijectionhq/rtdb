@@ -5736,7 +5736,7 @@ mod tests {
     #[async_trait]
     impl TransactionWriter for CapturingWriter {
         async fn write(&mut self, tx: &mut OpenTransaction<'_>) -> Result<WriterResult> {
-            use rtdb_storage::ObjectStore;
+            use rtdb_storage::catalog_authority::CatalogAuthority;
 
             assert!(self.store.advance_catalog_floor(self.proposed_floor).await?,
                 "an active transaction registers no catalog and never holds the floor back");

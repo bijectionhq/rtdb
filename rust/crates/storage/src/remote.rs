@@ -355,6 +355,7 @@ impl RemoteStore {
 
 #[async_trait]
 impl ObjectStore for RemoteStore {
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
@@ -367,12 +368,6 @@ impl ObjectStore for RemoteStore {
 
     fn permits_shared_read_cache(&self) -> bool { true }
     fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
-    fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
-
-    async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        let Some(ledger) = self.catalog.clone() else { return Ok(true); };
-        self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?
-    }
 
     fn requires_search_publication(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
 
@@ -513,6 +508,15 @@ impl ObjectStore for RemoteStore {
         }
         let (objects, key) = (Arc::clone(&self.objects), key.clone());
         self.io.run_async(async move { objects.delete(&key).await }).await
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::catalog_authority::CatalogAuthority for RemoteStore {
+    fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
+    async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
+        let Some(ledger) = self.catalog.clone() else { return Ok(true); };
+        self.io.run_async(async move { Ok(ledger.advance(cut).await) }).await?
     }
 }
 

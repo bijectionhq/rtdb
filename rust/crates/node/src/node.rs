@@ -625,7 +625,7 @@ impl Node {
         for (name, database) in databases {
             if !placed && identity.authorize_database(&name, DatabaseAccess::Read).is_err() { continue; }
             let database_lease = match cut {
-                CatalogReadCut::HostedApplied { .. } => database.object_store().catalog_delivery_lease().await?,
+                CatalogReadCut::HostedApplied { .. } => rtdb_storage::catalog_authority::of(&**database.object_store()).catalog_delivery_lease().await?,
                 CatalogReadCut::Current | CatalogReadCut::CurrentWriter | CatalogReadCut::Single | CatalogReadCut::Reserved(_) => self.catalog_read_lease(&database).await?,
             };
             if let Some(database_lease) = database_lease {

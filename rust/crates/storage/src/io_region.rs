@@ -72,7 +72,7 @@ impl HeldView {
         cut: Option<rtdb_types::CatalogCut>,
         checkpoint: Option<rtdb_types::CatalogCheckpoint>,
     ) -> rtdb_types::Result<Arc<Self>> {
-        let admission = store.admit_catalog(cut, checkpoint).await?;
+        let admission = crate::catalog_authority::of(store).admit_catalog(cut, checkpoint).await?;
         Ok(Arc::new(Self {
             _owners: std::iter::once(owner).chain(admission).collect(),
             roots: Arc::from([]),

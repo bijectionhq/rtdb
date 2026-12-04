@@ -1,4 +1,4 @@
-use rtdb_storage::{LocalStore, ObjectStore};
+use rtdb_storage::{LocalStore, ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_types::{CatalogCut, ReplicaPosition, StorageEpoch, StorageVersion};
 
 #[tokio::test]

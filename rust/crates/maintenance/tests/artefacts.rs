@@ -8,7 +8,7 @@ use rtdb_format::PublishRecord;
 use rtdb_format::keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::ArtefactDriver;
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDefinition, ArtefactJob, SnapshotSource, available_artefact_jobs, retired_artefacts, stray_artefacts};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use rtdb_storage::{ObjectKey, ObjectStore, catalog_authority::CatalogAuthority};
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Result, StorageEpoch, StorageVersion, TableRef, Timestamp, kernel::{DatabaseId, Pos}};
 use tokio_util::sync::CancellationToken;

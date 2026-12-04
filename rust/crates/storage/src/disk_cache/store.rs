@@ -80,6 +80,7 @@ impl CachedStore {
 
 #[async_trait]
 impl ObjectStore for CachedStore {
+    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
     fn reclamation(&self) -> Option<&dyn crate::reclaim::Reclamation> { Some(self) }
@@ -94,15 +95,6 @@ impl ObjectStore for CachedStore {
     fn local_maintenance_store(&self) -> Option<&crate::LocalStore> { self.remote.local_maintenance_store() }
     fn index_page_lifecycle(&self) -> Option<&dyn crate::object_store::IndexPageLifecycle> {
         self.remote.index_page_lifecycle()
-    }
-    async fn admit_catalog(
-        &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
-    ) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
-        self.remote.admit_catalog(cut, checkpoint).await
-    }
-    fn defers_trie_releases(&self) -> bool { self.remote.defers_trie_releases() }
-    async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
-        self.remote.advance_catalog_floor(installed).await
     }
     async fn search_staging_owner(&self) -> rtdb_types::Result<Option<rtdb_format::search_manifest::SearchStagingOwner>> {
         self.remote.search_staging_owner().await
@@ -194,6 +186,19 @@ impl ObjectStore for CachedStore {
     }
     async fn forget(&self, key: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; self.cache.invalidate(&self.key(key)?) }
     async fn copy(&self, source: &ObjectKey, destination: &ObjectKey) -> Result<()> { let _scope = self.io.admit()?; let _operation = self.cache.operations.admit()?; self.remote.copy(source, destination).await }
+}
+
+#[async_trait::async_trait]
+impl crate::catalog_authority::CatalogAuthority for CachedStore {
+    async fn admit_catalog(
+        &self, cut: Option<rtdb_types::CatalogCut>, checkpoint: Option<rtdb_types::CatalogCheckpoint>,
+    ) -> rtdb_types::Result<Option<Arc<dyn Send + Sync>>> {
+        crate::catalog_authority::of(&*self.remote).admit_catalog(cut, checkpoint).await
+    }
+    fn defers_trie_releases(&self) -> bool { crate::catalog_authority::of(&*self.remote).defers_trie_releases() }
+    async fn advance_catalog_floor(&self, installed: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
+        crate::catalog_authority::of(&*self.remote).advance_catalog_floor(installed).await
+    }
 }
 
 #[async_trait::async_trait]
