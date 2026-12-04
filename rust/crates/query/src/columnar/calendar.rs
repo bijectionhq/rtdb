@@ -12,7 +12,7 @@ use rtdb_plan::{BinaryOp, CastTarget, CastTimezone, Expr, Schema, TemporalCast, 
 use rtdb_types::{AnomalyKind, IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
 use rtdb_java_date::{ZoneId, java_date::MILLIS_PER_DAY};
 
-use super::{Column, ColumnBatch, observed_scalar_column, owned_projection_bytes, plain_scalar, size_error};
+use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, plain_scalar}, super::{observed_scalar_column, size_error}};
 use crate::{QueryContext, parameters::BoundParameters};
 
 enum CalendarSource<'a> {
@@ -719,7 +719,7 @@ mod tests {
     use rtdb_plan::{CastTarget, CastTimezone, ColumnId, Expr, Field, Schema, TemporalCast, TemporalKind, function_type_with_args};
     use rtdb_types::{IntervalUnit, LogicalType, ScalarType, TimeUnit, Timestamp, Value};
 
-    use super::super::{BatchCursor, BatchExpressions, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar, single_batch};
+    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn, owned_projection_bytes, plain_scalar}, super::super::{BatchExpressions, single_batch}};
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, context::{Execution, OuterRows}, parameters::BoundParameters};
 
     fn execution(timezone: &str) -> Execution {
@@ -1427,7 +1427,7 @@ mod tests {
                 Ok(expected) => expected,
             };
             let page = page.unwrap().unwrap();
-            let (packed, _scratch) = super::super::scalar_result(&expected, &memory).unwrap().unwrap();
+            let (packed, _scratch) = rtdb_query_columnar::scalar_result(&expected, &memory).unwrap().unwrap();
             let (Column::Arrow { array, field, logical }, Column::Arrow { array: packed_array, field: packed_field, logical: packed_logical }) =
                 (&page.columns[0], &packed) else { panic!("Expected Arrow cast output"); };
             assert_eq!((field, logical, array.data_type()), (packed_field, packed_logical, packed_array.data_type()), "{cast:?}");

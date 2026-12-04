@@ -3,6 +3,7 @@
 use std::{borrow::Cow, cmp::Ordering, collections::VecDeque, ops::{ControlFlow, Range}};
 use std::sync::Arc;
 
+use rtdb_query_columnar::{JoinPositions, ProbeRuns};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, JoinKind};
 use arrow_array::{
@@ -18,10 +19,7 @@ use arrow_array::{
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use rtdb_types::{IntervalUnit, LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use crate::columnar::{
-    ArrowPredicate, BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter,
-    gather_join_probe, gather_nullable_column, periods, poll_nested_batch,
-};
+use {crate::columnar::{ArrowPredicate, periods, poll_nested_batch}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_column_rows, gather_column_rows_iter, gather_join_probe, gather_nullable_column}};
 use crate::context::Execution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
@@ -451,7 +449,7 @@ impl rtdb_expr::RowInput for JoinRow<'_> {
     }
 
     fn value(&self, index: usize, allocation: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
-        self.column(index).map(|(column, row, admit_dates)| column.expression_value(row, admit_dates, allocation)).transpose()
+        self.column(index).map(|(column, row, admit_dates)| crate::columnar::expression_value(column, row, admit_dates, allocation)).transpose()
     }
 }
 
@@ -1376,138 +1374,7 @@ impl InnerMatches {
     }
 }
 
-struct JoinPositions<T> {
-    rows: Vec<T>,
-    reservation: Option<Arc<MemoryReservation>>,
-}
 
-impl<T> JoinPositions<T> {
-    fn new() -> Self {
-        Self { rows: Vec::new(), reservation: None }
-    }
-
-    fn push(&mut self, row: T, memory: &Arc<MemoryBudget>) -> Result<()> {
-        self.push_with_limit(row, usize::MAX, memory)
-    }
-
-    fn push_with_limit(&mut self, row: T, limit: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
-        if self.rows.len() == limit { return Err(size_error()); }
-        if self.rows.len() == self.rows.capacity() {
-            let capacity = self.rows.capacity().saturating_mul(2).max(16).min(limit);
-            let bytes = capacity.checked_mul(std::mem::size_of::<T>())
-                .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-            let replacement = self.rows.capacity().checked_mul(std::mem::size_of::<T>()).ok_or_else(size_error)?;
-            let _replacement = (replacement != 0).then(|| memory.reserve(replacement)).transpose()?;
-            if let Some(reservation) = &mut self.reservation {
-                Arc::get_mut(reservation).expect("The join owns its positions").grow_to(bytes)?;
-            } else {
-                self.reservation = Some(memory.reserve(bytes)?);
-            }
-            self.rows.try_reserve_exact(capacity - self.rows.len()).map_err(|_| size_error())?;
-        }
-        self.rows.push(row);
-        Ok(())
-    }
-}
-
-impl JoinPositions<Option<(usize, usize)>> {
-    fn push_outer(&mut self, row: Option<(usize, usize)>, memory: &Arc<MemoryBudget>) -> Result<()> {
-        self.push_with_limit(row, i32::MAX as usize, memory)
-    }
-}
-
-struct ProbeRun {
-    row: usize,
-    end: usize,
-}
-
-pub(crate) struct ProbeRuns {
-    identity_len: usize,
-    runs: JoinPositions<ProbeRun>,
-}
-
-#[derive(Clone)]
-pub(crate) struct ProbeRunSpans<'a> {
-    identity_len: usize,
-    runs: std::slice::Iter<'a, ProbeRun>,
-    rows: Range<usize>,
-}
-
-impl Iterator for ProbeRunSpans<'_> {
-    type Item = (usize, usize);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.rows.is_empty() { return None; }
-        let start = self.rows.start;
-        if start < self.identity_len {
-            self.rows.start += 1;
-            return Some((start, 1));
-        }
-        let run = self.runs.next().expect("The probe runs cover the selection");
-        self.rows.start = run.end.min(self.rows.end);
-        Some((run.row, self.rows.start - start))
-    }
-}
-
-impl ProbeRuns {
-    fn new() -> Self { Self { identity_len: 0, runs: JoinPositions::new() } }
-
-    fn end_row(&mut self, row: usize, end: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
-        let previous_end = self.runs.rows.last().map_or(self.identity_len, |run| run.end);
-        if previous_end == end { return Ok(()); }
-        if self.runs.rows.is_empty() && row == self.identity_len && end - previous_end == 1 {
-            self.identity_len = end;
-            return Ok(());
-        }
-        self.runs.push(ProbeRun { row, end }, memory)
-    }
-
-    fn run_at(&self, output_row: usize) -> usize {
-        if output_row < self.identity_len
-            || self.runs.rows.last().is_some_and(|run| run.end - self.identity_len == self.runs.rows.len())
-        {
-            return output_row;
-        }
-        self.identity_len + self.runs.rows.partition_point(|run| run.end <= output_row)
-    }
-
-    fn row_at_run(&self, run: usize) -> usize {
-        if run < self.identity_len { run } else { self.runs.rows[run - self.identity_len].row }
-    }
-
-    pub(crate) fn input_row(&self, output_row: usize) -> usize {
-        self.row_at_run(self.run_at(output_row))
-    }
-
-    pub(crate) fn contiguous(&self, rows: &std::ops::Range<usize>) -> bool {
-        let first = self.run_at(rows.start);
-        let last = self.run_at(rows.end - 1);
-        last - first + 1 == rows.len() && self.row_at_run(last) - self.row_at_run(first) + 1 == rows.len()
-    }
-
-    pub(crate) fn owner(&self) -> Option<&Arc<MemoryReservation>> {
-        self.runs.reservation.as_ref()
-    }
-
-    pub(crate) fn spans(&self, rows: Range<usize>) -> ProbeRunSpans<'_> {
-        let first = if rows.is_empty() || rows.end <= self.identity_len {
-            0
-        } else {
-            self.run_at(rows.start.max(self.identity_len)) - self.identity_len
-        };
-        ProbeRunSpans { identity_len: self.identity_len, runs: self.runs.rows[first..].iter(), rows }
-    }
-
-    pub(crate) fn picks(&self) -> impl Iterator<Item = Option<(usize, usize)>> + Clone + '_ {
-        let identity = (0..self.identity_len).map(|row| Some((0, row)));
-        let tail = self.runs.rows.iter().scan(self.identity_len, |start, run| {
-            let count = run.end - *start;
-            *start = run.end;
-            Some(std::iter::repeat_n(Some((0, run.row)), count))
-        }).flatten();
-        identity.chain(tail)
-    }
-}
 
 #[async_trait::async_trait]
 impl BatchCursor for BatchJoin {
@@ -1575,7 +1442,7 @@ fn join_probe_positions_keep_identity_gaps_and_fanout_in_output_order() {
 fn slicing_a_skewed_probe_run_retains_its_selected_source_and_null_positions() {
     use arrow_array::{ArrayRef, Int64Array};
     use arrow_schema::{DataType, Field};
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let memory = MemoryBudget::new(1 << 13);
     let source = Arc::new(Int64Array::from(vec![Some(10), None, Some(30)])) as ArrayRef;

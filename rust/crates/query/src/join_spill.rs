@@ -8,14 +8,7 @@ use rtdb_plan::Schema;
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_types::{LogicalType, Result, ScalarType};
 
-use crate::{
-    QueryContext,
-    columnar::{Column, ColumnBatch, relayout_output},
-    invalid,
-    join_key::hash_join_row,
-    set_keys::{JoinHash, KeyColumns},
-    spill::{SpillFile, SpillReader, SpillWriter},
-};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{Column, ColumnBatch, relayout_output}, crate::join_key::hash_join_row, crate::set_keys::{JoinHash, KeyColumns}, crate::spill::{SpillFile, SpillReader, SpillWriter}};
 use rtdb_query_set_keys::partition_count;
 
 const FRAME_ROWS: usize = 1024;

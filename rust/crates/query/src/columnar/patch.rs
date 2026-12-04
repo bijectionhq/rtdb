@@ -6,7 +6,7 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, from_field, to_f
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{LogicalType, Result, Value};
 
-use super::{ArrowVector, Column, ColumnBatch, ProjectionInput, SelectedColumn, SelectedRows, arrow_cell_is_null, pack_evaluated_column, size_error, stable_read_layout};
+use {rtdb_query_columnar::{ArrowVector, Column, ColumnBatch, SelectedColumn, SelectedRows, arrow_cell_is_null, pack_evaluated_column, stable_read_layout}, super::{ProjectionInput, size_error}};
 
 #[derive(Clone, Copy)]
 struct Record<'a> {

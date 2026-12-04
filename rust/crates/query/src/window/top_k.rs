@@ -12,13 +12,7 @@ use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, SortExpr, Window
 use rtdb_types::{AnomalyKind, LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use super::{WindowPartitions, window_size};
-use crate::{
-    QueryContext,
-    columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by, poll_nested_batch},
-    invalid,
-    runtime_schema::EmittedRelation,
-    trace::OperatorCounter,
-};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, ordinal_column_by}, crate::columnar::poll_nested_batch, crate::runtime_schema::EmittedRelation, crate::trace::OperatorCounter};
 use rtdb_query_set_keys::{ScalarColumn, ScalarKey};
 
 pub(crate) struct RowNumberLimit {

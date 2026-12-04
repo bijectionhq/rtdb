@@ -11,7 +11,7 @@ use rtdb_query_functions::{Cell, scalar};
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 use rtdb_java_date::java_date::MILLIS_PER_DAY;
 
-use super::super::{Column, SelectedRows, plain_scalar};
+use rtdb_query_columnar::{Column, SelectedRows, plain_scalar};
 use super::{Charged, Vector};
 
 /// A batch column's cells, read in place.

@@ -264,7 +264,7 @@ impl PreparedQuery {
                 let Some(array) = batch.columns().get(index) else { return Ok(None); };
                 (array, batch.schema_ref().field(index), true)
             } else if let Some((columns, _)) = &computed {
-                let Some(crate::columnar::Column::Arrow { array, field, .. }) = columns.get(position) else { return Ok(None); };
+                let Some(rtdb_query_columnar::Column::Arrow { array, field, .. }) = columns.get(position) else { return Ok(None); };
                 (array, field.as_ref(), false)
             } else {
                 return Ok(None);
@@ -585,8 +585,8 @@ fn projection_has_computation(mut relation: &Relation) -> bool {
 
 fn project_bound_columns(
     relation: &Relation, arguments: &OwnedBatch, context: &QueryContext,
-) -> Result<Option<Vec<crate::columnar::Column>>> {
-    use crate::columnar::{Column, ColumnBatch};
+) -> Result<Option<Vec<rtdb_query_columnar::Column>>> {
+    use rtdb_query_columnar::{Column, ColumnBatch};
 
     let parameters = ColumnBatch::from_owned(arguments.slice(0, 1)?)?;
     // A shape the native evaluator doesn't take declines the projection; any error it raises is the query's.
@@ -650,8 +650,8 @@ enum QueryInput {
     Rows { input: ReportRows, offset: usize },
     TypedRows(Box<TypedOutputPage>),
     Columns(ColumnOutput),
-    ColumnPages(crate::columnar::BoxBatchCursor),
-    Ordered(crate::columnar::BoxBatchCursor),
+    ColumnPages(rtdb_query_columnar::BoxBatchCursor),
+    Ordered(rtdb_query_columnar::BoxBatchCursor),
     Projection { batch: Option<OwnedBatch>, trace: Option<crate::trace::CursorTrace> },
 }
 
@@ -716,15 +716,15 @@ fn fills_row_batches(relation: &Relation) -> bool {
 }
 
 struct RowBatchedColumns {
-    input: crate::columnar::BoxBatchCursor,
-    pending: Option<(Arc<crate::columnar::ColumnBatch>, usize)>,
+    input: rtdb_query_columnar::BoxBatchCursor,
+    pending: Option<(Arc<rtdb_query_columnar::ColumnBatch>, usize)>,
     context: Arc<QueryContext>,
 }
 
 #[async_trait::async_trait]
-impl crate::columnar::BatchCursor for RowBatchedColumns {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
-        use crate::columnar::ColumnBatch;
+impl rtdb_query_columnar::BatchCursor for RowBatchedColumns {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+        use rtdb_query_columnar::ColumnBatch;
         let limit = self.context.options.batch_rows;
         let memory = &self.context.memory;
         let mut sources = Vec::new();
@@ -759,12 +759,12 @@ impl crate::columnar::BatchCursor for RowBatchedColumns {
 }
 
 struct ColumnOutput {
-    input: crate::columnar::BoxBatchCursor,
+    input: rtdb_query_columnar::BoxBatchCursor,
     limit: usize,
     pending: Option<(OwnedBatch, usize)>,
 }
 
-type EmitColumns<'a> = dyn FnMut(&Schema, &ResultArrowSchema, &Arc<MemoryBudget>, crate::columnar::ColumnBatch) -> Result<OwnedBatch> + Send + 'a;
+type EmitColumns<'a> = dyn FnMut(&Schema, &ResultArrowSchema, &Arc<MemoryBudget>, rtdb_query_columnar::ColumnBatch) -> Result<OwnedBatch> + Send + 'a;
 
 impl ColumnOutput {
     async fn next(&mut self, schema: &Schema, result_arrow: &mut Option<ResultArrowSchema>, memory: &Arc<MemoryBudget>, emit: &mut EmitColumns<'_>) -> Result<Option<OwnedBatch>> {
@@ -1036,25 +1036,25 @@ impl ResultArrowSchema {
     }
 }
 
-fn check_output_width(schema: &Schema, batch: &crate::columnar::ColumnBatch) -> Result<()> {
+fn check_output_width(schema: &Schema, batch: &rtdb_query_columnar::ColumnBatch) -> Result<()> {
     if batch.columns.len() != schema.len() { return Err(invalid("row-width", "Operator output differs from its declared schema")); }
     Ok(())
 }
 
-pub(crate) fn column_batch(schema: &Schema, memory: &Arc<MemoryBudget>, batch: crate::columnar::ColumnBatch) -> Result<OwnedBatch> {
+pub(crate) fn column_batch(schema: &Schema, memory: &Arc<MemoryBudget>, batch: rtdb_query_columnar::ColumnBatch) -> Result<OwnedBatch> {
     check_output_width(schema, &batch)?;
     let arrow = ResultArrowSchema::new(schema, 0..schema.len(), &|_| false, memory)?;
     cached_column_batch(schema, &arrow, memory, batch)
 }
 
 fn cached_column_batch(
-    schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: crate::columnar::ColumnBatch,
+    schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: rtdb_query_columnar::ColumnBatch,
 ) -> Result<OwnedBatch> {
     emit_columns(schema, arrow, memory, &batch, &|_| false)
 }
 
 fn emit_columns(
-    schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: &crate::columnar::ColumnBatch,
+    schema: &Schema, arrow: &ResultArrowSchema, memory: &Arc<MemoryBudget>, batch: &rtdb_query_columnar::ColumnBatch,
     defer: &impl Fn(usize) -> bool,
 ) -> Result<OwnedBatch> {
     let mut indices = 0..schema.len();
@@ -1087,24 +1087,24 @@ fn emit_result_page(
 }
 
 fn emit_result_column<'a>(
-    batch: &'a crate::columnar::ColumnBatch, source: usize, logical: &LogicalType, layout: &ArrowField,
+    batch: &'a rtdb_query_columnar::ColumnBatch, source: usize, logical: &LogicalType, layout: &ArrowField,
     selected_probe: bool, memory: &Arc<MemoryBudget>,
 ) -> Result<(ArrayRef, Arc<MemoryReservation>, ResultArrayFunding<'a>)> {
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
 
     let column = &batch.columns[source];
     if let Column::Arrow { logical: Some(_), .. } = column {
         let bound = layout.size().checked_mul(4).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid("batch-size", "Output batch allocation bound overflow"))?;
         let scratch = memory.reserve(bound)?;
-        if let Some(array) = crate::columnar::conform(column, logical, layout) {
+        if let Some(array) = rtdb_query_columnar::conform(column, logical, layout) {
             return Ok((array, scratch, ResultArrayFunding::Shared(batch.column_reservation(source))));
         }
     }
     let relayout = if selected_probe {
-        crate::columnar::relayout_spatial_probe_output(column, logical, layout, memory)
+        rtdb_query_columnar::relayout_spatial_probe_output(column, logical, layout, memory)
     } else {
-        crate::columnar::relayout_output(column, logical, layout, memory)
+        rtdb_query_columnar::relayout_output(column, logical, layout, memory)
     };
     if let Some((array, scratch)) = relayout? {
         let funding = match column {
@@ -1146,7 +1146,7 @@ mod tests {
     fn result_arrays_keep_their_projected_source_grants() -> Result<()> {
         use arrow_array::{Int64Array, ListArray};
         use arrow_buffer::OffsetBuffer;
-        use crate::columnar::{Column, ColumnBatch};
+        use rtdb_query_columnar::{Column, ColumnBatch};
 
         let memory = MemoryBudget::new(220 * 1024);
         let rows = 8192;
@@ -1344,7 +1344,7 @@ mod tests {
 
     #[tokio::test]
     async fn columns_and_ordered_pages_share_a_funded_zero_field_schema() -> Result<()> {
-        use crate::columnar::{BatchCursor, ColumnBatch};
+        use rtdb_query_columnar::{BatchCursor, ColumnBatch};
         use std::collections::BTreeMap;
         use rtdb_types::Timestamp;
 
@@ -1407,7 +1407,7 @@ mod tests {
         let array = column.as_any().downcast_ref::<StructArray>().unwrap();
         let original = array.column(0).as_any().downcast_ref::<Int64Array>().unwrap().values().as_ptr();
         let field = Arc::new(to_field("v", &source).unwrap());
-        let input = crate::columnar::ColumnBatch::settled(vec![crate::columnar::Column::Arrow {
+        let input = rtdb_query_columnar::ColumnBatch::settled(vec![rtdb_query_columnar::Column::Arrow {
             array: column, field, logical: Some(source),
         }], 1, memory.reserve(4096).unwrap()).unwrap();
         let source_charge = Arc::downgrade(input.column_reservation(0));
@@ -1447,12 +1447,12 @@ mod tests {
         let values = [Value::Utf8("x".repeat(256 << 10)), small.clone()];
         let array = copy_array(&text, &values)?;
         let batch = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &text)?])), vec![array]).unwrap();
-        let source = crate::columnar::ColumnBatch::from_owned(OwnedBatch::new(batch, &source_memory)?)?;
-        let picked = crate::columnar::ColumnBatch::take_rows_with_custody(
+        let source = rtdb_query_columnar::ColumnBatch::from_owned(OwnedBatch::new(batch, &source_memory)?)?;
+        let picked = rtdb_query_columnar::ColumnBatch::take_rows_with_custody(
             &[&source], &[(0, 1), (0, 1)], &[0], true, &selected_memory,
         )?;
         let field = to_field("v", &target)?;
-        let (array, _reservation) = crate::columnar::relayout_spatial_probe_output(
+        let (array, _reservation) = rtdb_query_columnar::relayout_spatial_probe_output(
             &picked.columns[0], &target, &field, &selected_memory,
         )?.expect("selected rows fit under the narrow grant");
         assert_eq!(array.len(), 2);
@@ -1464,7 +1464,7 @@ mod tests {
 
     #[test]
     fn result_conformance_uses_only_active_scalar_legs_of_mixed_selections() -> Result<()> {
-        use crate::columnar::{ColumnBatch, relayout_output};
+        use rtdb_query_columnar::{ColumnBatch, relayout_output};
 
         let source_memory = MemoryBudget::new(1 << 22);
         let output_memory = MemoryBudget::new(64 << 10);
@@ -1506,7 +1506,7 @@ mod tests {
 
     #[test]
     fn result_conformance_copies_only_declined_cells_in_a_mixed_union() -> Result<()> {
-        use crate::columnar::{Column, ColumnBatch, SelectedColumn, relayout_output};
+        use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, relayout_output};
 
         let memory = MemoryBudget::new(1 << 20);
         let text = LogicalType::Scalar(ScalarType::Utf8);
@@ -1541,7 +1541,7 @@ mod tests {
 
     #[test]
     fn mixed_result_reports_the_original_position_of_a_declined_cell() -> Result<()> {
-        use crate::columnar::{Column, ColumnBatch, SelectedColumn};
+        use rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn};
 
         let memory = MemoryBudget::new(1 << 20);
         let text = LogicalType::Scalar(ScalarType::Utf8);
@@ -1564,7 +1564,7 @@ mod tests {
 
     #[test]
     fn result_conformance_compacts_sparse_sources_before_widening_to_a_union() -> Result<()> {
-        use crate::columnar::{ColumnBatch, relayout_output};
+        use rtdb_query_columnar::{ColumnBatch, relayout_output};
 
         let source_memory = MemoryBudget::new(1 << 22);
         let output_memory = MemoryBudget::new(64 << 10);
@@ -1585,7 +1585,7 @@ mod tests {
 
     #[test]
     fn result_conformance_preserves_decimal_parameters_when_selecting_a_union_leg() -> Result<()> {
-        use crate::columnar::ColumnBatch;
+        use rtdb_query_columnar::ColumnBatch;
         use rtdb_types::DecimalValue;
 
         let memory = MemoryBudget::new(1 << 20);
@@ -1628,8 +1628,8 @@ mod tests {
             let values = [list(vec![Value::F64(123.0); 3]), Value::Null, list(vec![Value::F32(-0.0), Value::Null, Value::F32(nan)])];
             let array = copy_array(&source, &values).unwrap();
             let input = RecordBatch::try_new(Arc::new(ArrowSchema::new(vec![to_field("v", &source).unwrap()])), vec![array]).unwrap();
-            let input = crate::columnar::ColumnBatch::from_owned(OwnedBatch::new(input, &memory).unwrap()).unwrap();
-            let picked = crate::columnar::ColumnBatch::take_rows_with_custody(&[&input], &[(0, 2), (0, 1)], &[0], true, &memory).unwrap();
+            let input = rtdb_query_columnar::ColumnBatch::from_owned(OwnedBatch::new(input, &memory).unwrap()).unwrap();
+            let picked = rtdb_query_columnar::ColumnBatch::take_rows_with_custody(&[&input], &[(0, 2), (0, 1)], &[0], true, &memory).unwrap();
             let field = to_field("v", &target).unwrap();
             let typed = picked.columns[0].relayout_floats(picked.len, &field, &memory).unwrap();
             assert!(typed.is_some());
@@ -1675,7 +1675,7 @@ mod tests {
         let rows = [Value::Utf8("s".into()), Value::list(vec![Value::F32(-0.0f32)]), Value::Null];
         let source_field = Arc::new(to_field("v", &source).unwrap());
         let array = copy_array(&source, &rows).unwrap();
-        let column = crate::columnar::Column::Arrow { array, field: source_field, logical: Some(source) };
+        let column = rtdb_query_columnar::Column::Arrow { array, field: source_field, logical: Some(source) };
         let field = to_field("v", &target).unwrap();
         let (typed, _scratch) = column.relayout_floats(rows.len(), &field, &memory).unwrap().unwrap();
         let typed = typed.as_any().downcast_ref::<UnionArray>().unwrap();
@@ -1709,7 +1709,7 @@ mod tests {
         let field = Arc::new(arrow_schema::Field::new("v", array.data_type().clone(), false));
         let logical = rtdb_columnar::from_field(&field).unwrap();
         let array_bytes = array.get_array_memory_size();
-        let column = crate::columnar::Column::Arrow { array, field, logical: Some(logical) };
+        let column = rtdb_query_columnar::Column::Arrow { array, field, logical: Some(logical) };
         let declared = to_field("v", &target).unwrap();
         let expected = copy_array(&target, &rows).unwrap();
         let (typed, custody) = column.relayout_floats(rows.len(), &declared, &memory).unwrap().unwrap();
@@ -1717,13 +1717,13 @@ mod tests {
         assert_eq!(custody.bytes(), typed.get_array_memory_size());
         drop((typed, custody));
 
-        let input = crate::columnar::ColumnBatch::settled(vec![column], 2, memory.reserve(array_bytes + 4096).unwrap()).unwrap();
-        let plain = crate::columnar::ColumnBatch::settled(vec![crate::columnar::Column::Arrow {
+        let input = rtdb_query_columnar::ColumnBatch::settled(vec![column], 2, memory.reserve(array_bytes + 4096).unwrap()).unwrap();
+        let plain = rtdb_query_columnar::ColumnBatch::settled(vec![rtdb_query_columnar::Column::Arrow {
             array: copy_array(&keyword, &rows[1..]).unwrap(),
             field: Arc::new(to_field("v", &keyword).unwrap()),
             logical: Some(keyword),
         }], 1, memory.reserve(4096).unwrap()).unwrap();
-        let picked = crate::columnar::ColumnBatch::take_rows_with_custody(&[&input, &plain], &[(0, 0), (1, 0)], &[0], true, &memory).unwrap();
+        let picked = rtdb_query_columnar::ColumnBatch::take_rows_with_custody(&[&input, &plain], &[(0, 0), (1, 0)], &[0], true, &memory).unwrap();
         let schema = Schema::new(vec![rtdb_plan::Field {
             id: rtdb_plan::ColumnId(0), name: "v".into(), qualifier: None,
             qualified_only: false, unnamed: false, data_type: target,
@@ -1751,7 +1751,7 @@ mod tests {
             .buffers(vec![ScalarBuffer::from(vec![0_i32, 1, 4]).into_inner()])
             .child_data(vec![elements.to_data()]).build().unwrap());
         let field = Arc::new(arrow_schema::Field::new("v", array.data_type().clone(), false));
-        let column = crate::columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
+        let column = rtdb_query_columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
         let target = LogicalType::list(float.maybe());
         let field = to_field("v", &target).unwrap();
         let (output, _custody) = column.relayout_floats(2, &field, &memory).unwrap().unwrap();
@@ -1781,7 +1781,7 @@ mod tests {
             copy_array(&f32_list, std::slice::from_ref(&vector)).unwrap(),
         ]).unwrap());
         let field = Arc::new(arrow_schema::Field::new("v", array.data_type().clone(), false));
-        let column = crate::columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
+        let column = rtdb_query_columnar::Column::Arrow { array, logical: Some(rtdb_columnar::from_field(&field).unwrap()), field };
         let target = LogicalType::from_legs([f32_list, set]);
         let field = to_field("v", &target).unwrap();
         let (output, _custody) = column.relayout_floats(2, &field, &memory).unwrap().unwrap();
@@ -1793,7 +1793,7 @@ mod tests {
         let input_type = LogicalType::list(LogicalType::Scalar(ScalarType::F64));
         let result_type = LogicalType::list(LogicalType::Scalar(ScalarType::F32));
         let memory = MemoryBudget::new(1 << 20);
-        let input = crate::columnar::ColumnBatch::settled(vec![crate::columnar::Column::Arrow {
+        let input = rtdb_query_columnar::ColumnBatch::settled(vec![rtdb_query_columnar::Column::Arrow {
             array: copy_array(&input_type, &[Value::list(vec![Value::F64(3.25)])]).unwrap(),
             field: Arc::new(to_field("v", &input_type).unwrap()),
             logical: Some(input_type),
@@ -1834,7 +1834,7 @@ mod tests {
         let labels = array.as_any().downcast_ref::<StructArray>().unwrap().column(0).to_data();
         let label_buffer = labels.buffers()[1].data_ptr();
         drop(labels);
-        let input = crate::columnar::ColumnBatch::settled(vec![crate::columnar::Column::Arrow {
+        let input = rtdb_query_columnar::ColumnBatch::settled(vec![rtdb_query_columnar::Column::Arrow {
             field: Arc::new(to_field("v", &source).unwrap()), logical: Some(source), array,
         }], 2, owner).unwrap();
         let schema = Schema::new(vec![rtdb_plan::Field {
@@ -1876,7 +1876,7 @@ mod tests {
             .buffers(vec![ScalarBuffer::from(vec![0_i32, 2]).into_inner()])
             .child_data(vec![values.to_data()]).build().unwrap());
         let expected = copy_array(&ty, &[rtdb_columnar::read_value(&field, array.as_ref(), 0).unwrap()]).unwrap();
-        let column = crate::columnar::Column::Arrow { array, field: Arc::clone(&field), logical: Some(ty) };
+        let column = rtdb_query_columnar::Column::Arrow { array, field: Arc::clone(&field), logical: Some(ty) };
         let memory = MemoryBudget::new(1 << 20);
         let (output, _custody) = column.relayout_floats(1, &field, &memory).unwrap().unwrap();
         let output = output.as_list::<i32>().values().as_union();

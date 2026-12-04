@@ -6265,7 +6265,11 @@ dependencies = [
  "arrow-buffer",
  "arrow-schema",
  "arrow-select",
+ "async-trait",
  "rtdb-columnar",
+ "rtdb-observe",
+ "rtdb-plan",
+ "rtdb-query-cursor",
  "rtdb-types",
 ]
 

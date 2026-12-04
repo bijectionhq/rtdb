@@ -1,5 +1,5 @@
 use super::*;
-use crate::{columnar::{BatchCursor, BatchExpressions, BatchFilter, BatchProject, ColumnBatch}};
+use {rtdb_query_columnar::{BatchCursor, ColumnBatch}, crate::columnar::{BatchExpressions, BatchFilter, BatchProject}};
 use rtdb_query_cursor::{OwnedPage, OwnedRow, PageBuilder, PageCursor};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
@@ -53,7 +53,7 @@ fn invalid_pattern() -> Expr {
 #[tokio::test]
 async fn utf8_concat_writes_join_selections_within_the_output_page_budget() {
     use arrow_array::{Array, RecordBatch, StringArray};
-    use crate::columnar::{Column, single_batch};
+    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -262,7 +262,7 @@ async fn projection_publishes_complete_rows_with_retained_cell_charges() {
 #[tokio::test]
 async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
     use arrow_array::StringArray;
-    use crate::columnar::{Column, SelectedColumn, single_batch};
+    use {rtdb_query_columnar::{Column, SelectedColumn}, crate::columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -311,7 +311,7 @@ async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
 #[tokio::test]
 async fn expression_structs_retain_each_source_charge_across_aliases() {
     use arrow_array::{StringArray, StructArray};
-    use crate::columnar::{Column, single_batch};
+    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -360,7 +360,7 @@ async fn nullable_struct_projection_admits_validity_and_keeps_child_payload() {
     use arrow_array::{Array, StringArray, StructArray};
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field as ArrowField};
-    use crate::columnar::{Column, single_batch};
+    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
 
     let execution = execution();
     let memory = &execution.context.memory;
@@ -590,7 +590,7 @@ async fn sql_negative_numeric_literals_reach_the_kernels_that_take_literals_and_
 
 #[tokio::test]
 async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluation() {
-    use crate::columnar::{BatchCursor, BatchExpressions, Column, ColumnBatch, SelectedColumn};
+    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn}, crate::columnar::BatchExpressions};
     let execution = execution();
     let context = &execution.context;
     let ty = LogicalType::Scalar(ScalarType::F32).maybe();
@@ -621,7 +621,7 @@ async fn arrow_wave4_selected_boolean_projection_and_filter_match_scalar_evaluat
 
 #[tokio::test]
 async fn arrow_wave4_selected_checked_arithmetic_falls_back_at_the_first_failing_row() {
-    use crate::columnar::{BatchCursor, BatchExpressions, Column, ColumnBatch, SelectedColumn};
+    use {rtdb_query_columnar::{BatchCursor, Column, ColumnBatch, SelectedColumn}, crate::columnar::BatchExpressions};
     let execution = execution();
     let context = &execution.context;
     let ty = LogicalType::Scalar(ScalarType::I64).maybe();

@@ -15,3 +15,28 @@ fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
 fn size_error() -> rtdb_types::Anomaly {
     invalid("column-size", "Column page exceeds addressable memory")
 }
+
+mod apply;
+mod batch;
+mod join_positions;
+mod window;
+
+pub use apply::ApplyPages;
+pub use batch::*;
+pub use join_positions::{JoinPositions, ProbeRunSpans, ProbeRuns};
+pub use layout::{captured_list_child, primitive_numeric, readable_numeric_union};
+pub use window::{WindowSpan, lend_window_spans};
+
+pub trait BatchWork: Sync {
+    fn memory(&self) -> &std::sync::Arc<rtdb_columnar::MemoryBudget>;
+    fn check_cancelled(&self) -> rtdb_types::Result<()>;
+
+    fn check_cancelled_at(&self, index: usize) -> rtdb_types::Result<()> {
+        if index % 1024 == 0 { self.check_cancelled() } else { Ok(()) }
+    }
+}
+
+impl<T: BatchWork + Send> BatchWork for std::sync::Arc<T> {
+    fn memory(&self) -> &std::sync::Arc<rtdb_columnar::MemoryBudget> { (**self).memory() }
+    fn check_cancelled(&self) -> rtdb_types::Result<()> { (**self).check_cancelled() }
+}

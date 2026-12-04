@@ -4,7 +4,7 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, OrdinalityScope, Relation, Rela
 use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_types::{LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
-use crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions, context::{Execution, OuterRows}, columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, operators::build_column_pages, parameters::BoundParameters, runtime_schema::EmittedRelation};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, crate::context::{Execution, OuterRows}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::operators::build_column_pages, crate::parameters::BoundParameters, crate::runtime_schema::EmittedRelation};
 
 fn execution(batch_rows: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
@@ -35,7 +35,7 @@ fn direct_unnest_borrows_variable_and_fixed_child_ranges_with_their_original_cus
     use arrow_array::{Array, ArrayRef, FixedSizeListArray, Int64Array, ListArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField};
-    use crate::columnar::{Column, SelectedColumn};
+    use rtdb_query_columnar::{Column, SelectedColumn};
 
     let execution = execution(1);
     let context = &execution.context;
@@ -54,7 +54,7 @@ fn direct_unnest_borrows_variable_and_fixed_child_ranges_with_their_original_cus
     };
     let list = Column::Selected(SelectedColumn::new(vec![vector(Arc::new(variable)), vector(Arc::new(fixed))],
         Arc::new(vec![(0, 1), (0, 2), (0, 3), (1, 1)])));
-    let (parent, _charge) = crate::columnar::pack_evaluated_column(&[10, 20, 30, 40].map(Value::I64), memory).unwrap();
+    let (parent, _charge) = rtdb_query_columnar::pack_evaluated_column(&[10, 20, 30, 40].map(Value::I64), memory).unwrap();
     let input = ColumnBatch::settled(vec![parent, list], 4, memory.reserve(8192).unwrap()).unwrap();
     drop(_charge);
     let output = input.expand_list(1, Some("n"), true, context).unwrap().unwrap();
@@ -85,7 +85,7 @@ async fn filtered_unnest_borrows_selected_arrow_spans_and_keeps_original_ordinal
     use arrow_array::{Array, ArrayRef, Int64Array, ListArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use rtdb_plan::UnaryOp;
 
     let execution = execution(1);
@@ -131,7 +131,7 @@ async fn wide_filtered_unnest_bounds_predicate_scratch_and_keeps_matches_across_
     use arrow_array::{Array, ArrayRef, Int64Array, ListArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use rtdb_plan::UnaryOp;
 
     let execution = execution(1);
@@ -194,7 +194,7 @@ async fn filtered_unnest_borrows_sliced_dense_union_list_and_element_spans() {
     use arrow_array::{Array, ArrayRef, BooleanArray, Int32Array, Int64Array, ListArray, NullArray, UnionArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField, UnionFields};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use rtdb_plan::UnaryOp;
 
     let execution = execution(1);
@@ -270,7 +270,7 @@ async fn filtered_unnest_declines_an_ambiguous_union_and_keeps_reached_validatio
     use arrow_array::{Array, BooleanArray, Int64Array, ListArray, UnionArray};
     use arrow_buffer::OffsetBuffer;
     use arrow_schema::{DataType, Field as ArrowField, UnionFields};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -301,7 +301,7 @@ async fn filtered_unnest_declines_an_ambiguous_union_and_keeps_reached_validatio
 
 #[test]
 fn computed_unnest_keeps_compatible_child_spans_and_gathers_mixed_children_in_order() {
-    use crate::columnar::{Column, UnnestRows, pack_evaluated_column};
+    use rtdb_query_columnar::{Column, UnnestRows, pack_evaluated_column};
 
     let execution = execution(1);
     let context = &execution.context;
@@ -344,7 +344,7 @@ fn unnest_descriptors_scale_with_the_number_of_lists() {
     use arrow_array::{Array, Int64Array, ListArray};
     use arrow_buffer::OffsetBuffer;
     use arrow_schema::{DataType, Field as ArrowField};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
 
     let execution = execution(1);
     let context = &execution.context;
@@ -371,7 +371,7 @@ fn unnest_descriptors_scale_with_the_number_of_lists() {
 #[test]
 fn unnest_checks_ordinal_and_output_width_overflow_from_group_lengths() {
     let memory = MemoryBudget::new(4096);
-    let mut runs = crate::columnar::UnnestRows::new(&memory).unwrap();
+    let mut runs = rtdb_query_columnar::UnnestRows::new(&memory).unwrap();
     let error = runs.push(0, Some((1, 0..(i32::MAX as usize + 1))), true, &memory).unwrap_err();
     assert_eq!(error.code, "rtdb.query/ordinality-overflow");
     runs.push(0, Some((1, 0..usize::MAX)), false, &memory).unwrap();
@@ -537,7 +537,7 @@ async fn generated_list_page_handoff_fits_one_payload_grant() {
 #[tokio::test]
 async fn packed_list_slice_keeps_parent_backing_charged_after_reader_drop() {
     use arrow_array::{Array, Float32Array};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -595,7 +595,7 @@ async fn list_batches_keep_arrow_ordinals_after_skipping_semantic_pages() {
     let batch = batches.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 3);
     for column in &batch.columns {
-        let crate::columnar::Column::Arrow { array, .. } = column else { panic!("expected Arrow series and ordinality"); };
+        let rtdb_query_columnar::Column::Arrow { array, .. } = column else { panic!("expected Arrow series and ordinality"); };
         let values = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
         assert_eq!(values.values().as_ref(), [1_500_000_001, 1_500_000_002, 1_500_000_003]);
     }

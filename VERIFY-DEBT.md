@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query): move funded batches and selections into the columnar crate` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-query-columnar --tests`, `cargo test --locked -p rtdb-query-columnar --lib apply::tests` and `cargo test --locked -p rtdb-query --lib columnar::`.
+
 - `dev(verify): follow the writer seal decoder in the erase shell` (codex-dead-zero): the static shell gate passed. No Cargo verification applies.
 
 - `test(index): compile the allocation page fixture with its tests` (codex-dead-zero): built: no. Run `cargo test --locked -p rtdb-index --lib allocated_pages`.

@@ -199,7 +199,7 @@ async fn global_reductions_emit_arrow_vectors_for_nullable_and_empty_inputs() {
 #[tokio::test]
 async fn selected_global_reductions_fit_without_materializing_row_masks() {
     use arrow_array::{Float64Array, NullArray};
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let execution = execution(1024);
     let memory = &execution.context.memory;
@@ -246,7 +246,7 @@ async fn selected_global_reductions_fit_without_materializing_row_masks() {
 #[tokio::test]
 async fn grouped_floating_reductions_keep_input_order_across_selected_and_value_pages() {
     use arrow_array::{Float64Array, Int64Array};
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let execution = execution(8);
     let memory = &execution.context.memory;
@@ -293,7 +293,7 @@ async fn grouped_floating_reductions_keep_input_order_across_selected_and_value_
 #[tokio::test]
 async fn selected_decimal_and_text_reductions_keep_exact_values_and_nulls() {
     use arrow_array::StringArray;
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let execution = execution(8);
     let memory = &execution.context.memory;
@@ -451,7 +451,7 @@ fn aggregate_argument_positions_follow_first_use_after_group_keys() {
 fn aggregate_preflight_reads_selected_cells_in_page_order() {
     use arrow_array::{ArrayRef, Int64Array, NullArray, StringArray, UnionArray};
     use arrow_schema::{Field as ArrowField, UnionFields};
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let execution = execution(8);
     let context = &execution.context;
@@ -1276,7 +1276,7 @@ async fn primitive_result(mut cursor: AggregateCursor) -> Value {
 
 #[test]
 fn aggregate_input_inline_extrema_and_boolean_fit_in_reserved_group_state() {
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let execution = execution(8);
     let memory = &execution.context.memory;
@@ -1361,7 +1361,7 @@ fn numeric_winner_keeps_nan_bits_and_signed_zero_across_input_routes() {
 
 #[test]
 fn signed_extrema_widen_arrow_operands_and_validate_reached_narrowing() {
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let execution = execution(8);
     let memory = &execution.context.memory;
@@ -1552,7 +1552,7 @@ fn byte_extrema_without_winners_emit_nullable_arrow_null() {
         let field = field(0, LogicalType::Scalar(ty).maybe());
         let mut states = ScalarGroups::new(&execution).unwrap();
         states.ensure(len).unwrap();
-        let (expected, reference_charge) = crate::columnar::pack_evaluated_column(&vec![Value::Null; len], memory).unwrap();
+        let (expected, reference_charge) = rtdb_query_columnar::pack_evaluated_column(&vec![Value::Null; len], memory).unwrap();
         let Column::Arrow { field: expected_field, .. } = expected else { panic!("Expected nullable Arrow Null"); };
         let pressure = memory.reserve(memory.available_bytes() - 512).unwrap();
         let (result, charge) = byte_scalar_results(&states, &AggregateFunction::Min, &field, context).unwrap().unwrap();
@@ -1572,7 +1572,7 @@ fn byte_extrema_without_winners_emit_nullable_arrow_null() {
 
 #[test]
 fn aggregate_input_duration_sum_preserves_the_reached_null_index_and_wrapping() {
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
 
     let execution = execution(8);
     let memory = &execution.context.memory;
@@ -1703,7 +1703,7 @@ async fn mixed_numeric_average_preserves_input_order_and_counts_nonnull_values()
 
 #[test]
 fn duration_average_skips_a_null_in_an_admitted_union() {
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
     let execution = execution(8);
     let memory = &execution.context.memory;
     let seconds = LogicalType::Scalar(ScalarType::Duration(TimeUnit::Second));
@@ -1877,7 +1877,7 @@ async fn aggregate_input_binary_extrema_compare_unsigned_bytes_across_pages() {
 
 #[test]
 fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
-    use crate::columnar::SelectedColumn;
+    use rtdb_query_columnar::SelectedColumn;
     use arrow_array::StringArray;
 
     let execution = execution(8);
@@ -1923,7 +1923,7 @@ fn keyword_extrema_fund_winners_and_borrow_losing_and_equal_names() {
 
         let (output, charge) = byte_scalar_results(&states, &aggregate.function, &aggregate.field, context).unwrap().unwrap();
         drop(states);
-        let (reference, reference_charge) = crate::columnar::pack_evaluated_column(&[winner.clone(), Value::Null], memory).unwrap();
+        let (reference, reference_charge) = rtdb_query_columnar::pack_evaluated_column(&[winner.clone(), Value::Null], memory).unwrap();
         let (Column::Arrow { array, field, logical }, Column::Arrow { field: expected, logical: expected_type, .. }) =
             (&output, &reference) else { panic!("Expected Arrow keyword results"); };
         assert_eq!(field, expected);

@@ -9,12 +9,7 @@ use rtdb_storage::{MemoryStore, cache::BufferPool};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions,
-    columnar::{Column, ColumnBatch, SelectedColumn, admitted_predicate_selection, functions::Predicate},
-    context::{Execution, OuterRows},
-    parameters::BoundParameters,
-};
+use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions}, rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn}, crate::columnar::admitted_predicate_selection, crate::columnar::functions::Predicate, crate::context::{Execution, OuterRows}, crate::parameters::BoundParameters};
 
 fn input(scalar: ScalarType) -> Field {
     Field {
@@ -41,7 +36,7 @@ fn check(
     expected: &[Option<bool>],
 ) {
     assert_eq!(batch.len, expected.len());
-    let selection = predicate.selection(batch, context.parameters, batch.reservation.budget(), || Ok(()))
+    let selection = predicate.selection(batch, context.parameters, batch.reservation().budget(), || Ok(()))
         .unwrap().unwrap();
     for (row, truth) in expected.iter().enumerate() {
         assert_eq!(selection.contains(row), *truth == Some(true), "row {row}");

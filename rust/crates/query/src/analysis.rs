@@ -129,15 +129,15 @@ impl PageCursor for Measured {
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) { self.input.trace_attributes(span); }
 }
 
-pub(crate) fn wrap_batches(input: crate::columnar::BoxBatchCursor, node: Option<Arc<AnalysisNode>>, memory: &Arc<rtdb_columnar::MemoryBudget>) -> crate::columnar::BoxBatchCursor {
+pub(crate) fn wrap_batches(input: rtdb_query_columnar::BoxBatchCursor, node: Option<Arc<AnalysisNode>>, memory: &Arc<rtdb_columnar::MemoryBudget>) -> rtdb_query_columnar::BoxBatchCursor {
     match node { Some(node) => Box::new(MeasuredBatches { input, node, memory: Arc::clone(memory) }), None => input }
 }
 
-struct MeasuredBatches { input: crate::columnar::BoxBatchCursor, node: Arc<AnalysisNode>, memory: Arc<rtdb_columnar::MemoryBudget> }
+struct MeasuredBatches { input: rtdb_query_columnar::BoxBatchCursor, node: Arc<AnalysisNode>, memory: Arc<rtdb_columnar::MemoryBudget> }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for MeasuredBatches {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for MeasuredBatches {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         let started = CursorPull::start();
         let result = self.input.next_batch().await;
         self.node.observe(started.elapsed(), result.as_ref().ok().and_then(|batch| batch.as_ref()).map(|batch| batch.len), self.input.scan_counts(), self.memory.peak_bytes())?;

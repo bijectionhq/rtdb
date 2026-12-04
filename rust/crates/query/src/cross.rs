@@ -3,7 +3,7 @@ use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget,MemoryReservation};
 use rtdb_types::Result;
 use crate::{QueryContext, invalid};
-use crate::columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, poll_nested_batch};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::columnar::poll_nested_batch};
 
 struct LeftPages { pages: Vec<ColumnBatch>,capacity: usize,_reservation: Arc<MemoryReservation> }
 impl LeftPages {
@@ -129,7 +129,7 @@ mod tests {
     async fn cross_join_materializes_arrow_columns_in_left_major_order() {
         use arrow_array::{Int64Array, RecordBatch};
         use arrow_schema::{DataType, Field, Schema};
-        use crate::columnar::Column;
+        use rtdb_query_columnar::Column;
 
         struct Batches(VecDeque<ColumnBatch>);
         #[async_trait]
@@ -151,7 +151,7 @@ mod tests {
             for (column, expected) in batch.columns.iter().zip(expected) {
                 assert!(matches!(column, Column::Selected(_)));
                 let (_, field, logical, _) = column.arrow_cell(0).unwrap().unwrap();
-                let (array, _charge) = crate::columnar::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
+                let (array, _charge) = rtdb_query_columnar::relayout_output(column, logical.unwrap(), field, &context.memory).unwrap().unwrap();
                 assert_eq!(array.as_any().downcast_ref::<Int64Array>().unwrap().values().as_ref(), expected.as_slice());
             }
         }
@@ -209,7 +209,7 @@ mod tests {
         use arrow_array::{BinaryArray, Int64Array, RecordBatch};
         use arrow_buffer::{Buffer, NullBuffer, OffsetBuffer};
         use arrow_schema::{DataType, Field, Schema};
-        use crate::columnar::Column;
+        use rtdb_query_columnar::Column;
 
         let context = context(1);
         let hidden = 1 << 20;
@@ -227,7 +227,7 @@ mod tests {
         }
         let ty = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Binary).maybe();
         let field = rtdb_columnar::to_field("bytes", &ty).unwrap();
-        let (array, _reservation) = crate::columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
+        let (array, _reservation) = rtdb_query_columnar::relayout_output(&result.columns[0], &ty, &field, &context.memory).unwrap().unwrap();
         assert!(array.as_any().downcast_ref::<BinaryArray>().unwrap().value_data().is_empty());
     }
 

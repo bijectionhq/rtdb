@@ -40,7 +40,7 @@ use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, RANGE_EVENT_POSITION_COLUMN,
     Anomaly, AnomalyKind, EntityId, EventHeader, EventOp, EventPosition, Iid, Interval, Result, TemporalBounds, TimeUnit, Timestamp, Value};
 
-use crate::columnar::{BatchCursor, BatchFilter, BoxBatchCursor, Column, ColumnBatch, admitted_predicate_selection};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::columnar::{BatchFilter, admitted_predicate_selection}};
 use crate::compiled::{Admission, Predicates};
 use crate::{DatabaseSnapshot, QueryContext, accelerate::{ExecutionConstants, SearchQueries}, context::Execution, fragment::{ScanFragment, ScanFragmenter},  invalid};
 use rtdb_query_cursor::{OwnedPage, PageBuilder};
@@ -542,7 +542,7 @@ impl FilteredScan {
         Self { filter, pending: None, projection_samples: 0, output_reads: 0 }
     }
 
-    async fn next_batch(&mut self, scan: &mut PartitionScan) -> Result<Option<crate::columnar::ColumnBatch>> {
+    async fn next_batch(&mut self, scan: &mut PartitionScan) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         loop {
             scan.read.execution.context.check_cancelled()?;
             let (mut task, mut group) = match self.pending.take() {
@@ -705,7 +705,7 @@ pub(crate) struct PartitionScan {
     tasks: Option<ScanTaskPlan>,
     read_ahead: Option<ScanReadAhead>,
     loaded: BTreeMap<usize, LoadedPage>,
-    output: VecDeque<crate::columnar::ColumnBatch>,
+    output: VecDeque<rtdb_query_columnar::ColumnBatch>,
     output_reservation: Option<Arc<MemoryReservation>>,
     filter: Option<FilteredScan>,
     evidence: Option<ProjectionEvidence>,
@@ -746,14 +746,14 @@ pub(crate) fn claim_regions(scan: &Scan, context: &QueryContext, parameters: rtd
 }
 
 /// One source of a scan's rows: a partition this node reads, or a fragment of one that another node may read for it.
-enum Part { Local(PartitionScan), Fragment(Fragment), Resolved(Option<crate::columnar::ColumnBatch>) }
+enum Part { Local(PartitionScan), Fragment(Fragment), Resolved(Option<rtdb_query_columnar::ColumnBatch>) }
 
 /// A fragment dispatched to the node it belongs to, read here instead when that node is this one or does not answer.
 struct Fragment { request: Arc<ScanFragment>, fallback: PartitionScan, state: FragmentState }
 enum FragmentState {
     Pending,
     Dispatched(Dispatch),
-    Remote { batches: VecDeque<crate::columnar::ColumnBatch>, evidence: Option<ProjectionEvidence> },
+    Remote { batches: VecDeque<rtdb_query_columnar::ColumnBatch>, evidence: Option<ProjectionEvidence> },
     Local,
     Failed,
 }
@@ -770,7 +770,7 @@ impl Fragment {
         let work = rtdb_storage::IoRegion::inherit_reading(async move { fragmenter.dispatch_reply(&request, &memory).await });
         self.state = FragmentState::Dispatched(Dispatch(tokio::spawn(rtdb_columnar::arrow_flow::traced(work))));
     }
-    async fn next_batch(&mut self, memory: &Arc<MemoryBudget>) -> Result<Option<crate::columnar::ColumnBatch>> {
+    async fn next_batch(&mut self, memory: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         if matches!(self.state, FragmentState::Dispatched(_)) {
             let FragmentState::Dispatched(mut dispatch) = std::mem::replace(&mut self.state, FragmentState::Failed) else { unreachable!() };
             self.state = Self::answered(&mut dispatch, memory, self.fallback.evidence.is_some()).await?;
@@ -1146,7 +1146,7 @@ impl PartitionScan {
 
 #[async_trait]
 impl BatchCursor for PartitionScan {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { PartitionScan::next_batch(self).await }
 }
 
 impl ScanCursor {
@@ -1167,7 +1167,7 @@ impl ScanCursor {
         Ok(Box::new(BatchFilter::admitted(Box::new(self), predicates, execution)))
     }
 
-    pub(crate) async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+    pub(crate) async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         // Every fragment is dispatched at the first pull, so the nodes they belong to read them side by side.
         if let Some(fragmenter) = self.fragmenter.take() {
             for part in &mut self.parts { if let Part::Fragment(fragment) = part { fragment.dispatch(&fragmenter, &self.memory); } }
@@ -1214,7 +1214,7 @@ fn legacy_candidate_scan(scan: &Scan, candidates: Option<&CandidateIids>, accele
 }
 
 fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: &CandidateIids,
-    scores: &crate::CandidateScores, memory: &Arc<MemoryBudget>) -> Result<Option<crate::columnar::ColumnBatch>> {
+    scores: &crate::CandidateScores, memory: &Arc<MemoryBudget>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
     if iids.is_empty() { return Ok(None); }
     let position = match score {
         Some(score) => {
@@ -1227,10 +1227,10 @@ fn retained_ranked_batch(scan: &Scan, score: Option<rtdb_plan::ColumnId>, iids: 
     let slots = (0..rows.len()).zip(rows.iter().map(|(row, _)| row.row)).collect::<Vec<_>>();
     let sources: Vec<_> = rows.iter().map(|(row, _)| Arc::clone(&row.batch)).collect();
     let columns: Vec<_> = (0..scan.columns.len() - usize::from(position.is_some())).collect();
-    let mut output = crate::columnar::ColumnBatch::take_rows(&sources, &slots, &columns, memory)?;
+    let mut output = rtdb_query_columnar::ColumnBatch::take_rows(&sources, &slots, &columns, memory)?;
     let Some(position) = position else { return Ok(Some(output)); };
     let reservation = memory.reserve(256 + rows.len() * 8)?;
-    output.append_column(crate::columnar::Column::Arrow {
+    output.append_column(rtdb_query_columnar::Column::Arrow {
         array: Arc::new(arrow_array::Float64Array::from_iter_values(rows.into_iter().map(|(_, score)| score))),
         field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
         logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::F64).maybe()),
@@ -1266,7 +1266,7 @@ async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usi
     Ok(None)
 }
 
-pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<crate::columnar::BoxBatchCursor>> {
+pub(crate) async fn ordered_input(scan: &Scan, execution: &Execution, limit: usize, offset: usize, positions: &[usize]) -> Result<Option<rtdb_query_columnar::BoxBatchCursor>> {
     if !execution.context.catalog.permits_table(&scan.table.name) {
         return Err(Anomaly::incorrect("rtdb.owned/scan-scope", "The relation is outside the admitted scan scope"));
     }
@@ -1313,10 +1313,10 @@ struct CoveredBatches {
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for CoveredBatches {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for CoveredBatches {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         self.context.check_cancelled()?;
-        self.batches.next_batch().await?.map(crate::columnar::ColumnBatch::from_owned).transpose()
+        self.batches.next_batch().await?.map(rtdb_query_columnar::ColumnBatch::from_owned).transpose()
     }
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
@@ -1356,9 +1356,9 @@ struct OrderedPayload {
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for OrderedPayload {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
-        use crate::columnar::{Column, ColumnBatch, predicate_selection};
+impl rtdb_query_columnar::BatchCursor for OrderedPayload {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+        use {rtdb_query_columnar::{Column, ColumnBatch}, crate::columnar::predicate_selection};
 
         let memory = &self.execution.context.memory;
         while self.remaining != 0 {
@@ -1500,7 +1500,7 @@ struct ScanVerifier<'a> {
 
 struct RankedGather<'a> {
     columns: &'a [rtdb_plan::ColumnId],
-    batches: &'a [crate::columnar::ColumnBatch],
+    batches: &'a [rtdb_query_columnar::ColumnBatch],
     rows: &'a [(usize, usize)],
 }
 
@@ -1510,7 +1510,7 @@ impl RankedGather<'_> {
     }
 }
 
-fn ranked_key(column: &crate::columnar::Column, row: usize, score: f64) -> Result<Option<crate::rank_cutoff::RankKey>> {
+fn ranked_key(column: &rtdb_query_columnar::Column, row: usize, score: f64) -> Result<Option<crate::rank_cutoff::RankKey>> {
     use crate::rank_cutoff::RankKey;
     use rtdb_columnar::EntityIdRef;
 
@@ -1537,7 +1537,7 @@ fn ranked_key(column: &crate::columnar::Column, row: usize, score: f64) -> Resul
 
 impl ScanVerifier<'_> {
     async fn point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
-        iids: &BTreeSet<Iid>) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
+        iids: &BTreeSet<Iid>) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
         use rtdb_metrics::point_trace::{self, QueryStage};
         let context = &self.execution.context;
         let sampled = iids.len() == 1 && point_trace::selects_application(context.tracing.application_name.as_ref().map(|(name, _)| name.as_ref()));
@@ -1553,7 +1553,7 @@ impl ScanVerifier<'_> {
     }
 
     async fn resolve_point_batch(&self, scan: &Scan, bounds: TemporalBounds, read: &DatabaseSnapshot,
-        iids: &BTreeSet<Iid>, sampled: bool) -> Result<Option<Option<crate::columnar::ColumnBatch>>> {
+        iids: &BTreeSet<Iid>, sampled: bool) -> Result<Option<Option<rtdb_query_columnar::ColumnBatch>>> {
         use rtdb_metrics::point_trace::{self, QueryStage};
         let execution = self.execution;
         let request = crate::ScanRequest { database: &scan.table.name.database, scan, candidate_iids: None, snapshot: self.partition, storage: self.storage,
@@ -1636,7 +1636,7 @@ impl crate::CandidateVerifier for ScanVerifier<'_> {
         let _visibility = memory.reserve(256usize.saturating_add(iids.len()))?;
         let mut visible = vec![false; iids.len()];
         while let Some(batch) = cursor.next_batch().await? {
-            let crate::columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
+            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
                 return Err(invalid("verifier-iid", "Verified scan returned no IID array"));
             };
             let resolved = rtdb_columnar::IidView::new(array.as_ref())?;
@@ -1858,7 +1858,7 @@ impl ScanVerifier<'_> {
             std::slice::from_ref(self.partition), self.storage, false, self.constants.search_queries, None)).await?;
         let mut selected_rows = 0usize;
         while let Some(batch) = cursor.next_batch().await? {
-            let crate::columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
+            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[iid_at] else {
                 return Err(invalid("verifier-iid", "Verified scan returned no IID array"));
             };
             let iids = rtdb_columnar::IidView::new(array.as_ref())?;
@@ -1890,7 +1890,7 @@ impl ScanVerifier<'_> {
 
     async fn gather_search_rows(&self, scan: &Scan, rows: &[crate::ResolvedSearchRow], reuse: Option<&RankedGather<'_>>,
         point_pages: Option<&PointPages>)
-        -> Result<crate::columnar::ColumnBatch> {
+        -> Result<rtdb_query_columnar::ColumnBatch> {
         use crate::SearchRowLocation;
         use futures::TryStreamExt;
 
@@ -1901,7 +1901,7 @@ impl ScanVerifier<'_> {
         if let Some(reuse) = reuse
             && let Some(positions) = scan.columns.iter().map(|field| reuse.position(field.id)).collect::<Option<Vec<_>>>() {
             self.execution.context.check_cancelled()?;
-            return crate::columnar::ColumnBatch::take_rows(reuse.batches, reuse.rows, &positions, memory);
+            return rtdb_query_columnar::ColumnBatch::take_rows(reuse.batches, reuse.rows, &positions, memory);
         }
         let mut inputs = BTreeMap::<_, BTreeSet<u32>>::new();
         for row in rows {
@@ -2023,7 +2023,7 @@ impl ScanVerifier<'_> {
         let result = crate::columnar::gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
             let id = scan.columns[position].id;
             if let Some(reuse) = reuse && let Some(position) = reuse.position(id) {
-                let (column, charge) = crate::columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
+                let (column, charge) = rtdb_query_columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
                 return Ok(Some((column, Some(charge))));
             }
             matches.get(&id).map(|(name, query, live)| {
@@ -2041,7 +2041,7 @@ impl ScanVerifier<'_> {
 
 #[async_trait]
 impl BatchCursor for ScanCursor {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> { ScanCursor::next_batch(self).await }
 
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         use crate::trace::OperatorCounter;
@@ -2521,7 +2521,7 @@ impl PartitionScan {
         self.loaded.insert(index,LoadedPage { rows, deferred, _reservation: reservation,_charge: charge });
         Ok(())
     }
-    pub(crate) async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+    pub(crate) async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         if let Some(mut filter) = self.filter.take() {
             let result = filter.next_batch(self).await;
             self.filter = Some(filter);
@@ -2907,7 +2907,7 @@ impl PartitionScan {
         Ok(output)
     }
 
-    fn match_column(&self, evaluated: usize, source: &PageSource, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<crate::columnar::Column> {
+    fn match_column(&self, evaluated: usize, source: &PageSource, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_query_columnar::Column> {
         let ScanMatch { query, files, live } = &self.matches[evaluated];
         let page_answers = match (files, source) {
             (Some(answers), PageSource::File { file, page, .. }) => answers.file(self.files.entries[*file].reader.key()).map(|matches| (matches, *page)),
@@ -2919,7 +2919,7 @@ impl PartitionScan {
         })
     }
 
-    fn rank_column(&self, ranking: &RankProjection, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<crate::columnar::Column> {
+    fn rank_column(&self, ranking: &RankProjection, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>]) -> Result<rtdb_query_columnar::Column> {
         let mut values = Float64Builder::with_capacity(rows.len());
         for row in rows {
             let Some(scorer) = &ranking.scorer else {
@@ -2946,7 +2946,7 @@ impl PartitionScan {
                 }
             });
         }
-        Ok(crate::columnar::Column::Arrow {
+        Ok(rtdb_query_columnar::Column::Arrow {
             array: Arc::new(values.finish()),
             field: Arc::new(arrow_schema::Field::new("search_score", DataType::Float64, true)),
             logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::F64).maybe()),
@@ -3031,7 +3031,7 @@ fn live_match(live: Option<&dyn crate::LiveSearchTerms>, row: &ResolvedRow<(u32,
 
 fn resolved_match_column(name: &str, query: Option<&rtdb_text::Query>,
     rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], memory: &Arc<MemoryBudget>,
-    answer: impl Fn(usize, &ResolvedRow<(u32, u32)>, &rtdb_text::Query) -> Option<Option<bool>>) -> Result<crate::columnar::Column> {
+    answer: impl Fn(usize, &ResolvedRow<(u32, u32)>, &rtdb_text::Query) -> Option<Option<bool>>) -> Result<rtdb_query_columnar::Column> {
     let mut values = BooleanBuilder::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
         let Some(query) = query else {
@@ -3052,7 +3052,7 @@ fn resolved_match_column(name: &str, query: Option<&rtdb_text::Query>,
             }
         });
     }
-    Ok(crate::columnar::Column::Arrow {
+    Ok(rtdb_query_columnar::Column::Arrow {
         array: Arc::new(values.finish()),
         field: Arc::new(arrow_schema::Field::new(name, DataType::Boolean, true)),
         logical: Some(rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool).maybe()),
@@ -3169,7 +3169,7 @@ mod tests {
     }
 
     struct SemanticPages {
-        batches: crate::columnar::BoxBatchCursor,
+        batches: rtdb_query_columnar::BoxBatchCursor,
         memory: Arc<MemoryBudget>,
     }
 
@@ -3279,7 +3279,7 @@ mod tests {
 
     #[test]
     fn ranked_keys_follow_execution_types_and_selected_offsets() {
-        use crate::columnar::{Column, SelectedColumn};
+        use rtdb_query_columnar::{Column, SelectedColumn};
         use crate::rank_cutoff::RankKey;
 
         let uuid = [42; 16];
@@ -4075,8 +4075,8 @@ mod tests {
 
         let batch = cursor.next_batch().await.unwrap().unwrap();
         let selected = &batch.columns[0];
-        assert!(matches!(selected, crate::columnar::Column::Selected(_)));
-        let (result, _scratch) = crate::columnar::relayout_output(selected, &logical, &field, &memory).unwrap().unwrap();
+        assert!(matches!(selected, rtdb_query_columnar::Column::Selected(_)));
+        let (result, _scratch) = rtdb_query_columnar::relayout_output(selected, &logical, &field, &memory).unwrap().unwrap();
 
         assert_eq!(result.len(), 2);
         let structs = result.as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
@@ -4182,7 +4182,7 @@ mod tests {
             scan.iids = Some([events[1].iid].into());
             let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
             let page = cursor.next_batch().await.unwrap().unwrap();
-            let [crate::columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
+            let [rtdb_query_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
                 panic!("Expected a projected Arrow column");
             };
             let values = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
@@ -4357,7 +4357,7 @@ mod tests {
         scan.iids = Some([events[1].iid].into());
         let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        let [crate::columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected a projected Arrow column"); };
+        let [rtdb_query_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else { panic!("Expected a projected Arrow column"); };
         assert_eq!(array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().values().as_ref(), &[2]);
         assert!(cursor.next_batch().await.unwrap().is_none());
         let counts = cursor.scan_counts().unwrap();
@@ -4754,7 +4754,7 @@ mod tests {
         let runtime = crate::runtime_schema::EmittedRelation::derive(relation, &execution.context.catalog, &[], &memory).unwrap();
         let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected a batch cursor");
         let page = cursor.next_batch().await.unwrap().unwrap();
-        let [crate::columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
+        let [rtdb_query_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
             panic!("Expected the cold scan payload to stay in Arrow");
         };
         let values = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
@@ -4783,7 +4783,7 @@ mod tests {
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a batch sort");
             let mut values = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
-                let [crate::columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
+                let [rtdb_query_columnar::Column::Arrow { array, .. }] = page.columns.as_slice() else {
                     panic!("Expected only the selected Arrow payload");
                 };
                 let array = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
@@ -4879,7 +4879,7 @@ mod tests {
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a set batch cursor");
             let mut actual = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
-                let [crate::columnar::Column::Arrow { array: first, .. }, crate::columnar::Column::Arrow { array: second, .. }] = page.columns.as_slice() else {
+                let [rtdb_query_columnar::Column::Arrow { array: first, .. }, rtdb_query_columnar::Column::Arrow { array: second, .. }] = page.columns.as_slice() else {
                     panic!("Expected the set output to retain Arrow columns");
                 };
                 let first = first.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
@@ -4911,7 +4911,7 @@ mod tests {
         let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow equijoin execution");
         let mut rows = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
-            assert!(batch.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+            assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
             for row in 0..batch.len {
                 rows.push(batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>());
             }
@@ -4954,7 +4954,7 @@ mod tests {
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected columnar join");
             let mut actual = Vec::new();
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                assert!(batch.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+                assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
                 actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
             }
             assert_eq!(actual, expected);
@@ -5056,7 +5056,7 @@ mod tests {
             let mut actual = Vec::new();
             while let Some(batch) = columns.next_batch().await.unwrap() {
                 assert!(execution.context.spill_bytes() > 0);
-                assert!(batch.columns.iter().any(|column| !matches!(column, crate::columnar::Column::Values(_))));
+                assert!(batch.columns.iter().any(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
                 actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
             }
             assert_eq!(actual, expected);
@@ -5101,10 +5101,10 @@ mod tests {
         let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected columnar projection");
         let mut observed = 0;
         while let Some(batch) = cursor.next_batch().await.unwrap() {
-            assert!(matches!(batch.columns[0], crate::columnar::Column::Arrow { .. }));
-            let crate::columnar::Column::Arrow { array, .. } = &batch.columns[1] else { panic!("Expected an Arrow list"); };
+            assert!(matches!(batch.columns[0], rtdb_query_columnar::Column::Arrow { .. }));
+            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[1] else { panic!("Expected an Arrow list"); };
             assert!(array.as_any().is::<arrow_array::ListArray>());
-            let crate::columnar::Column::Arrow { array, .. } = &batch.columns[2] else { panic!("Expected an Arrow remainder"); };
+            let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[2] else { panic!("Expected an Arrow remainder"); };
             assert!(array.as_any().is::<arrow_array::Int64Array>());
             let page = baseline.next_page().await.unwrap().unwrap();
             assert_eq!(page.len(), batch.len);
@@ -5147,7 +5147,7 @@ mod tests {
             let mut actual = Vec::new();
             let mut baseline = Vec::new();
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                assert!(matches!(batch.columns.as_slice(), [crate::columnar::Column::Arrow { .. } | crate::columnar::Column::Selected(_)]));
+                assert!(matches!(batch.columns.as_slice(), [rtdb_query_columnar::Column::Arrow { .. } | rtdb_query_columnar::Column::Selected(_)]));
                 actual.extend((0..batch.len).map(|row| batch.columns[0].value(row).unwrap()));
             }
             while let Some(page) = expected.next_page().await.unwrap() {
@@ -5188,7 +5188,7 @@ mod tests {
         }
         while let Some(page) = columns.next_batch().await.unwrap() {
             assert_eq!(page.columns.len(), 2);
-            assert!(page.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+            assert!(page.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
             actual.extend((0..page.len).map(|row| page.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
         }
         assert_eq!(actual, expected);
@@ -5247,7 +5247,7 @@ mod tests {
         let mut rows = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
         let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow aggregate");
         let page = columns.next_batch().await.unwrap().unwrap();
-        assert!(page.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+        assert!(page.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
         let actual = page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>();
         assert_eq!(actual, [Value::list(vec![Value::I64(3), Value::I64(2)]), Value::I64(2), Value::F64(2.25)]);
         assert_eq!(actual, rows.next_page().await.unwrap().unwrap().rows()[0].values);
@@ -5298,7 +5298,7 @@ mod tests {
         let mut pages = semantic_pages(Arc::clone(&runtime), execution.clone()).await.unwrap();
         let mut columns = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected Arrow grouping");
         let batch = columns.next_batch().await.unwrap().unwrap();
-        assert!(batch.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+        assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
         let actual = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect::<Vec<_>>();
         assert_eq!(actual, [vec![two, Value::I64(2)], vec![one, Value::I64(1)]]);
         assert_eq!(actual, pages.next_page().await.unwrap().unwrap().rows().iter().map(|row| row.values.clone()).collect::<Vec<_>>());
@@ -5403,8 +5403,8 @@ mod tests {
             let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a columnar document projection");
             let mut seen = 0;
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                assert!(matches!(batch.columns[0], crate::columnar::Column::Arrow { .. }));
-                let crate::columnar::Column::Arrow { array, .. } = &batch.columns[1] else { panic!("Expected an Arrow document"); };
+                assert!(matches!(batch.columns[0], rtdb_query_columnar::Column::Arrow { .. }));
+                let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[1] else { panic!("Expected an Arrow document"); };
                 let document = array.as_any().downcast_ref::<arrow_array::StructArray>().unwrap();
                 assert_eq!(document.num_columns(), 2);
                 assert!(document.columns().iter().all(|column| column.as_any().is::<arrow_array::Int64Array>()));
@@ -5453,7 +5453,7 @@ mod tests {
             let mut actual = Vec::new();
             let mut baseline = Vec::new();
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                assert!(batch.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+                assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
                 actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
             }
             while let Some(page) = expected.next_page().await.unwrap() {
@@ -5513,8 +5513,8 @@ mod tests {
         let mut elements = Vec::new();
         let mut ordinals = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
-            assert!(matches!(page.columns[1], crate::columnar::Column::Selected(_)));
-            assert!(matches!(page.columns[2], crate::columnar::Column::Arrow { .. }));
+            assert!(matches!(page.columns[1], rtdb_query_columnar::Column::Selected(_)));
+            assert!(matches!(page.columns[2], rtdb_query_columnar::Column::Arrow { .. }));
             for row in 0..page.len {
                 elements.push(page.columns[1].value(row).unwrap());
                 ordinals.push(page.columns[2].value(row).unwrap());
@@ -5549,7 +5549,7 @@ mod tests {
             let mut values = Vec::new();
             let mut ordinals = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
-                let [crate::columnar::Column::Arrow { array: value, .. }, crate::columnar::Column::Arrow { array: ordinal, .. }] = page.columns.as_slice() else {
+                let [rtdb_query_columnar::Column::Arrow { array: value, .. }, rtdb_query_columnar::Column::Arrow { array: ordinal, .. }] = page.columns.as_slice() else {
                     panic!("Expected an Arrow payload and ordinality");
                 };
                 let get = |array: &dyn arrow_array::Array| array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap().values().to_vec();
@@ -5584,7 +5584,7 @@ mod tests {
             assert_eq!(execution.context.spill_bytes() > 0, expect_spill);
             let mut values = Vec::new();
             while let Some(batch) = cursor.next_batch().await.unwrap() {
-                let [crate::columnar::Column::Arrow { array, .. }] = batch.columns.as_slice() else { panic!("Expected Arrow output"); };
+                let [rtdb_query_columnar::Column::Arrow { array, .. }] = batch.columns.as_slice() else { panic!("Expected Arrow output"); };
                 let array = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
                 values.extend(array.values().iter().copied());
             }
@@ -5601,7 +5601,7 @@ mod tests {
         let mut cursor = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected a nested Arrow CTE");
         let mut values = Vec::new();
         while let Some(batch) = cursor.next_batch().await.unwrap() {
-            assert!(matches!(batch.columns[0], crate::columnar::Column::Arrow { .. }));
+            assert!(matches!(batch.columns[0], rtdb_query_columnar::Column::Arrow { .. }));
             values.extend((0..batch.len).map(|row| batch.columns[0].value(row).unwrap()));
         }
         assert_eq!(values, [2, 3, 4, 2, 3, 4].map(Value::I64));
@@ -5651,8 +5651,8 @@ mod tests {
             let mut rows = Vec::new();
             while let Some(page) = cursor.next_batch().await.unwrap() {
                 assert_eq!(page.len, 1);
-                assert!(matches!(page.columns[0], crate::columnar::Column::Arrow { .. }));
-                assert!(page.columns[1..].iter().all(|column| matches!(column, crate::columnar::Column::Selected(_))));
+                assert!(matches!(page.columns[0], rtdb_query_columnar::Column::Arrow { .. }));
+                assert!(page.columns[1..].iter().all(|column| matches!(column, rtdb_query_columnar::Column::Selected(_))));
                 rows.push(page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>());
             }
             assert_eq!(rows, [
@@ -5700,8 +5700,8 @@ mod tests {
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
             assert_eq!(page.len, 1);
-            assert!(page.columns[..3].iter().all(|column| matches!(column, crate::columnar::Column::Arrow { .. })));
-            assert!(matches!(page.columns[3], crate::columnar::Column::Selected(_)));
+            assert!(page.columns[..3].iter().all(|column| matches!(column, rtdb_query_columnar::Column::Arrow { .. })));
+            assert!(matches!(page.columns[3], rtdb_query_columnar::Column::Selected(_)));
             rows.push(page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>());
         }
         assert_eq!(rows, [
@@ -5742,8 +5742,8 @@ mod tests {
         let mut arrow = crate::operators::build_columns(Arc::clone(&runtime), execution.clone()).await.unwrap().expect("Expected Arrow aggregate");
         let batch = arrow.next_batch().await.unwrap().unwrap();
         assert_eq!(batch.len, 2);
-        assert!(matches!(batch.columns[0], crate::columnar::Column::Selected(_)));
-        assert!(matches!(batch.columns[1], crate::columnar::Column::Arrow { .. }));
+        assert!(matches!(batch.columns[0], rtdb_query_columnar::Column::Selected(_)));
+        assert!(matches!(batch.columns[1], rtdb_query_columnar::Column::Arrow { .. }));
         let rows: Vec<_> = (0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()).collect();
         assert_eq!(rows, [vec![Value::I64(2), Value::I64(2)], vec![Value::I64(1), Value::I64(1)]]);
         assert!(arrow.next_batch().await.unwrap().is_none());

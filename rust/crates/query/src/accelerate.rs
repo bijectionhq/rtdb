@@ -194,7 +194,7 @@ pub struct CandidateScores {
 
 #[derive(Clone)]
 pub struct SnapshotRow {
-    pub(crate) batch: Arc<crate::columnar::ColumnBatch>,
+    pub(crate) batch: Arc<rtdb_query_columnar::ColumnBatch>,
     pub(crate) row: usize,
 }
 

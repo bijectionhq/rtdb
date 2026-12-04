@@ -3,7 +3,7 @@ use std::sync::Arc;
 use arrow_array::{Array, ArrayRef, FixedSizeListArray, ListArray, MapArray, StructArray, UnionArray};
 use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, copy_selected_cells};
-use rtdb_types::Result;
+use rtdb_types::{LogicalType, Result, ScalarType};
 
 use crate::size_error;
 
@@ -57,4 +57,32 @@ pub fn compact_arrow_rows(array: &dyn Array, field: &ArrowField, rows: impl Iter
     let lease = Arc::get_mut(&mut reservation).expect("A compact column owns its reservation");
     lease.shrink_to(output.get_array_memory_size())?;
     Ok((output, reservation))
+}
+
+pub fn primitive_numeric(ty: &LogicalType) -> bool {
+    match ty {
+        LogicalType::Null => true,
+        LogicalType::Scalar(ty) => matches!(ty,
+            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 |
+            ScalarType::F16 | ScalarType::F32 | ScalarType::F64),
+        LogicalType::Maybe(ty) => primitive_numeric(ty),
+        LogicalType::Union(legs) => legs.iter().all(primitive_numeric),
+        _ => false,
+    }
+}
+
+pub fn readable_numeric_union(field: &Field) -> bool {
+    let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return false; };
+    rtdb_types::ListValue::supports_numeric_arrow(field) && legs.iter().all(|(_, leg)| {
+        rtdb_columnar::from_field(leg).is_ok_and(|ty| {
+            let ty = match &ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => &ty };
+            primitive_numeric(ty) && rtdb_columnar::leg_name(ty).is_ok_and(|name| name == *leg.name())
+        })
+    })
+}
+
+pub fn captured_list_child(field: &Field) -> bool {
+    rtdb_columnar::lendable_list_child(field) || readable_numeric_union(field)
+        || (field.metadata().is_empty()
+            && matches!(field.data_type(), DataType::List(child) if rtdb_columnar::lendable_list_child(child)))
 }

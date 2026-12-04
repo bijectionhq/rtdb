@@ -40,7 +40,7 @@ See the link:../dev/doc/rtdb-native-runtime.adoc[configuration and client settin
 
 link:crates/query-aggregate/README.adoc[rtdb-query-aggregate] — Aggregate result typing, scalar reducers and percentile ranks.
 
-link:crates/query-columnar/README.adoc[rtdb-query-columnar] — Arrow predicate masks, layout checks and funded float-vector packing and relayout.
+link:crates/query-columnar/README.adoc[rtdb-query-columnar] — Funded Arrow batches, selected rows, layouts and float-vector packing.
 
 link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed SQL predicate comparison kernels.
 

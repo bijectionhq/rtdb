@@ -5,10 +5,7 @@ use rtdb_columnar::{EXTENSION_NAME_KEY, MemoryBudget, MemoryReservation};
 use rtdb_plan::{ColumnId, Expr, NamedExpr, RelationNode, SortExpr};
 use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 
-use crate::{
-    columnar::{Column, ColumnBatch},
-    runtime_schema::EmittedRelation,
-};
+use {rtdb_query_columnar::{Column, ColumnBatch}, crate::runtime_schema::EmittedRelation};
 
 pub(crate) struct InputOrder {
     keys: Vec<(usize, PhysicalKey)>,

@@ -5,7 +5,7 @@ use rtdb_format::{bloom::BloomFilter, transit::{TransitValue, encode_msgpack}};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema};
 use rtdb_columnar::EntityIdRef;
 use rtdb_types::{Iid, LogicalType, Result, ScalarType, StatsSeed, TableIids, Value};
-use crate::{columnar::{Column, ColumnBatch}, context::Execution, invalid, set_keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
+use {rtdb_query_columnar::{Column, ColumnBatch}, crate::context::Execution, crate::invalid, crate::set_keys::{BloomKey, borrowed_key_value, direct_bloom_hashes}};
 use rtdb_query_columnar::nonnull;
 use rtdb_query_set_keys::ScalarKey;
 
@@ -425,7 +425,7 @@ impl PushdownBuilder {
                     scope.reserve(column.bound(row)?)?;
                     Cow::Borrowed(value)
                 }
-                None => Cow::Owned(column.expression_value(row, true, Some(&scope))?),
+                None => Cow::Owned(crate::columnar::expression_value(column, row, true, Some(&scope))?),
             };
             key.add(BloomFilter::value_positions(&value, seed)?);
             if !matches!(value.as_ref(), Value::Null | Value::Undefined)
@@ -616,7 +616,7 @@ mod tests {
             persisted.insert_value(&value, seed()).unwrap();
             assert_ne!(persisted.contains_positions(&positive), persisted.contains_positions(&negative));
 
-            let batch = ColumnBatch::settled(vec![crate::columnar::Column::Values(vec![value])], 1, memory.reserve(4096).unwrap()).unwrap();
+            let batch = ColumnBatch::settled(vec![rtdb_query_columnar::Column::Values(vec![value])], 1, memory.reserve(4096).unwrap()).unwrap();
             builder.insert_arrow(&schema, &batch, 0, &memory).unwrap();
             let filters = builder.finish(&memory).unwrap().unwrap();
             let bloom = &filters.columns[0].1.bloom.as_ref().unwrap().filter;
@@ -629,7 +629,7 @@ mod tests {
     #[test]
     fn decimal_join_bloom_uses_the_logical_scale_and_keeps_only_exceeded_iid_candidates() {
         use arrow_array::Decimal128Array;
-        use crate::columnar::Column;
+        use rtdb_query_columnar::Column;
 
         let memory = MemoryBudget::new(1 << 20);
         let ty = |scale| LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale, bit_width: 128 });
@@ -676,7 +676,7 @@ mod tests {
     #[test]
     fn arrow_keyword_bloom_retains_the_iid_candidate_without_owning_the_spelling() {
         use arrow_array::{ArrayRef, StringArray};
-        use crate::columnar::Column;
+        use rtdb_query_columnar::Column;
 
         let memory = MemoryBudget::new(16 * 1024);
         let spelling = "key".repeat(32 * 1024);
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn borrowed_join_list_bloom_hashes_selected_cells_without_admitting_a_decoded_list() {
-        use crate::columnar::Column;
+        use rtdb_query_columnar::Column;
 
         for fixed in [false, true] {
             let memory = MemoryBudget::new(16 << 10);
@@ -755,7 +755,7 @@ mod tests {
     #[test]
     fn large_join_drops_the_entire_iid_filter_and_keeps_adding_to_the_bloom() {
         use arrow_array::Int64Array;
-        use crate::columnar::Column;
+        use rtdb_query_columnar::Column;
 
         let memory = MemoryBudget::new(2 << 20);
         let logical = LogicalType::Scalar(ScalarType::I64);
@@ -846,7 +846,7 @@ mod tests {
             }],
             _reservation: memory.reserve(1024).unwrap(),
         };
-        let batch = ColumnBatch::settled(vec![crate::columnar::Column::Values(vec![Value::Utf8("kept".into())])], 1,
+        let batch = ColumnBatch::settled(vec![rtdb_query_columnar::Column::Values(vec![Value::Utf8("kept".into())])], 1,
             memory.reserve(4096).unwrap()).unwrap();
         builder.insert_arrow(&schema, &batch, 0, &memory).unwrap();
         let filters = builder.finish(&memory).unwrap().unwrap();

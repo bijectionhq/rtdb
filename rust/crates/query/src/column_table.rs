@@ -1,12 +1,4 @@
-use crate::{
-    QueryContext,
-    columnar::{
-        BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans,
-        single_batch,
-    },
-    context::Execution,
-    invalid,
-};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, FundedArrowCell, gather_list_pages, retain_list_spans}, crate::columnar::single_batch, crate::context::Execution};
 use arrow_array::{
     Array, ArrayRef, NullArray,
     builder::{
@@ -35,7 +27,7 @@ pub(crate) fn open_arrow(execution: &Execution, position: usize) -> Result<Optio
         }
     } else if let Some(cell) = execution.parameters.captured_arrow_cell(position) {
         let (DataType::List(child) | DataType::FixedSizeList(child, _)) = cell.field.data_type() else { return Ok(None); };
-        if !cell.field.metadata().is_empty() || !crate::columnar::lists::captured_list_child(child)
+        if !cell.field.metadata().is_empty() || !rtdb_query_columnar::captured_list_child(child)
         {
             return Ok(None);
         }
@@ -80,7 +72,10 @@ pub(crate) async fn open_columns(execution: &Execution, expression: Expr) -> Res
     } else {
         let (column, charge) = if let Some(output) = assemble_flat_pages(&pages, rows, context).await? {
             output
-        } else if let Some(output) = retain_list_spans(&pages, context).await? {
+        } else if let Some(output) = retain_list_spans(&pages, &context.memory, || async {
+            tokio::task::yield_now().await;
+            context.check_cancelled()
+        }).await? {
             output
         } else {
             gather_list_pages(&pages, rows, context)?

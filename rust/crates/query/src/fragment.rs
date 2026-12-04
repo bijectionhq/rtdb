@@ -17,7 +17,7 @@ use rtdb_storage::cache::BufferPool;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, LogicalType, Result, TableRef, TemporalBounds, TimeUnit, Timestamp, TransactionKey, Value};
 use serde::{Deserialize, Serialize};
 
-use crate::columnar::{Column, ColumnBatch, fragment_column};
+use rtdb_query_columnar::{Column, ColumnBatch, fragment_column};
 use rtdb_query_columnar::{compact_arrow_rows, nested_layout};
 use crate::context::{Execution, OuterRows, QueryContext, cancelled};
 use crate::invalid;
@@ -1168,7 +1168,7 @@ mod tests {
     #[test]
     fn a_selection_over_narrow_run_end_sources_splits_frames_at_the_run_end_width() {
         use arrow_array::{Array, Int16Array, Int64Array, RunArray, types::Int16Type};
-        use crate::columnar::SelectedColumn;
+        use rtdb_query_columnar::SelectedColumn;
 
         let memory = MemoryBudget::new(256 << 20);
         let half = 20_000usize;
@@ -1201,7 +1201,7 @@ mod tests {
         use arrow_buffer::{NullBuffer, OffsetBuffer};
         use arrow_schema::DataType;
         use rtdb_types::{ListKind, ScalarType};
-        use crate::columnar::SelectedColumn;
+        use rtdb_query_columnar::SelectedColumn;
 
         let source_memory = MemoryBudget::new(16 << 20);
         let memory = MemoryBudget::new(256 << 10);

@@ -1,3 +1,4 @@
+use rtdb_query_columnar::primitive_numeric;
 use std::{ops::Range, sync::Arc};
 
 use arrow_array::{
@@ -10,7 +11,7 @@ use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{Anomaly, AnomalyKind, ListBuilder, ListKind, LogicalType, Result, ScalarType, Value};
 
 use super::binary::{Input, SignedInput};
-use super::{BatchRow, Column, ColumnBatch, SelectedColumn, StoredVector, owned_projection_bytes, plain_scalar, size_error, stable_read_layout};
+use {super::{BatchRow, size_error}, rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, owned_projection_bytes, plain_scalar, stable_read_layout}};
 use crate::context::Execution;
 
 fn bind_input<'a, T: Copy>(
@@ -348,34 +349,6 @@ pub(crate) fn column_constructor(
     let lease = Arc::get_mut(&mut owner).expect("The list constructor owns its reservation");
     if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
     Ok(Some((column, owner)))
-}
-
-fn primitive_numeric(ty: &LogicalType) -> bool {
-    match ty {
-        LogicalType::Null => true,
-        LogicalType::Scalar(ty) => matches!(ty,
-            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64 |
-            ScalarType::F16 | ScalarType::F32 | ScalarType::F64),
-        LogicalType::Maybe(ty) => primitive_numeric(ty),
-        LogicalType::Union(legs) => legs.iter().all(primitive_numeric),
-        _ => false,
-    }
-}
-
-pub(super) fn readable_numeric_union(field: &Field) -> bool {
-    let DataType::Union(legs, UnionMode::Dense) = field.data_type() else { return false; };
-    rtdb_types::ListValue::supports_numeric_arrow(field) && legs.iter().all(|(_, leg)| {
-        rtdb_columnar::from_field(leg).is_ok_and(|ty| {
-            let ty = match &ty { LogicalType::Maybe(inner) => inner.as_ref(), _ => &ty };
-            primitive_numeric(ty) && rtdb_columnar::leg_name(ty).is_ok_and(|name| name == *leg.name())
-        })
-    })
-}
-
-pub(crate) fn captured_list_child(field: &Field) -> bool {
-    rtdb_columnar::lendable_list_child(field) || readable_numeric_union(field)
-        || (field.metadata().is_empty()
-            && matches!(field.data_type(), DataType::List(child) if rtdb_columnar::lendable_list_child(child)))
 }
 
 fn numeric_item(expr: &Expr, schema: &Schema, batch: &ColumnBatch) -> bool {

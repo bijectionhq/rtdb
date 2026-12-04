@@ -45,19 +45,19 @@ impl ListCursor {
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for ListCursor {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for ListCursor {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         let Some(batch) = self.next_list_batch().await? else { return Ok(None); };
         if batch.values().array().is_some() {
             let backing = batch.backing().cloned();
             let (field, array, reservation) = batch.into_packed_column()?;
-            let output = crate::columnar::ColumnBatch::from_packed_list(array, field, reservation, backing)?;
+            let output = rtdb_query_columnar::ColumnBatch::from_packed_list(array, field, reservation, backing)?;
             return Ok(Some(output));
         }
         let memory = &self.context.memory;
         let values = batch.values();
-        let mut output = crate::columnar::ColumnBatch::settled(Vec::new(), values.len(), memory.reserve(256)?)?;
-        let (column, charge) = crate::columnar::pack_evaluated_column(values.scalar_values().expect("unpacked list"), memory)?;
+        let mut output = rtdb_query_columnar::ColumnBatch::settled(Vec::new(), values.len(), memory.reserve(256)?)?;
+        let (column, charge) = rtdb_query_columnar::pack_evaluated_column(values.scalar_values().expect("unpacked list"), memory)?;
         output.append_column(column, charge, memory)?;
         Ok(Some(output))
     }
@@ -73,28 +73,28 @@ impl crate::columnar::BatchCursor for ListCursor {
 fn ordinality_overflow() -> rtdb_types::Anomaly { invalid("ordinality-overflow", "Row ordinality exceeds the signed 64-bit range") }
 
 pub(crate) struct BatchOrdinality {
-    input: crate::columnar::BoxBatchCursor,
+    input: rtdb_query_columnar::BoxBatchCursor,
     context: Arc<QueryContext>,
     name: String,
     relation_rows: Option<i64>,
 }
 
 impl BatchOrdinality {
-    pub fn new(input: crate::columnar::BoxBatchCursor, name: String, scope: OrdinalityScope, context: Arc<QueryContext>) -> Self {
+    pub fn new(input: rtdb_query_columnar::BoxBatchCursor, name: String, scope: OrdinalityScope, context: Arc<QueryContext>) -> Self {
         Self { input, context, name, relation_rows: (scope == OrdinalityScope::Relation).then_some(0) }
     }
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchOrdinality {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for BatchOrdinality {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         self.context.check_cancelled()?;
         let Some(mut batch) = crate::columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
         let length = i64::try_from(batch.len).map_err(|_| ordinality_overflow())?;
         let previous = self.relation_rows.unwrap_or(0);
         let end = previous.checked_add(length).ok_or_else(ordinality_overflow)?;
         let start = if length == 0 { end } else { previous + 1 };
-        let (column, reservation) = crate::columnar::ordinal_column(batch.len, start, &self.name, &self.context)?;
+        let (column, reservation) = rtdb_query_columnar::ordinal_column(batch.len, start, &self.name, &self.context)?;
         batch.append_column(column, reservation, &self.context.memory)?;
         if let Some(rows) = &mut self.relation_rows { *rows = end; }
         Ok(Some(batch))

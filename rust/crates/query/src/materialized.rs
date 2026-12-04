@@ -4,12 +4,7 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{MaterializedBinding, Schema};
 use rtdb_types::{Anomaly, Result};
-use crate::{
-    QueryContext,
-    columnar::{BatchCursor, BoxBatchCursor, ColumnBatch, poll_nested_batch},
-    invalid,
-    spill::{SpillFile, SpillReader},
-};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch}, crate::columnar::poll_nested_batch, crate::spill::{SpillFile, SpillReader}};
 
 pub(crate) struct BindingScope {
     binding: Arc<ReplayBinding>, parent: Option<Arc<Self>>,
@@ -179,7 +174,7 @@ impl BatchCursor for ColumnLetCursor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use std::{collections::{BTreeMap, VecDeque}, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_columnar::MemoryBudget;
     use rtdb_plan::{ColumnId, Expr, Field, Relation, RelationNode, Schema};
@@ -280,7 +275,7 @@ mod tests {
         let scope = BindingScope::columns(Arc::clone(&definition), input, schema, None, Arc::clone(&context)).unwrap();
         let mut cursor = scope.open_columns(&definition).await.unwrap();
         let page = cursor.next_batch().await.unwrap().unwrap();
-        assert!(matches!(page.columns[0], crate::columnar::Column::Arrow { .. }));
+        assert!(matches!(page.columns[0], rtdb_query_columnar::Column::Arrow { .. }));
         assert_eq!(page.columns[0].value(0).unwrap(), value);
         assert!(cursor.next_batch().await.unwrap().is_none());
     }
@@ -355,7 +350,7 @@ mod tests {
     async fn replayed_arrow_pages_share_funding_after_both_readers_and_the_binding_close() {
         use arrow_array::{ArrayRef, Int64Array};
         use arrow_schema::{DataType, Field as ArrowField};
-        use crate::columnar::SelectedColumn;
+        use rtdb_query_columnar::SelectedColumn;
 
         let rows = 1024;
         for selected in [false, true] {

@@ -204,7 +204,7 @@ async fn window_shift_packs_only_the_borrowed_evaluated_span() {
 #[tokio::test]
 async fn columnar_window_validates_unprojected_bottom_cells_before_emitting_ordinals() {
     use arrow_array::NullArray;
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     struct Batches(Option<ColumnBatch>);
     #[async_trait]
     impl BatchCursor for Batches {

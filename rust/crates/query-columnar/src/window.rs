@@ -5,11 +5,11 @@ use arrow_schema::{DataType, Field as ArrowField};
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::{LogicalType, Result};
 
-use super::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector, size_error};
-use crate::QueryContext;
+use crate::batch::{Column, ColumnBatch, RowExpansion, SelectedColumn, SelectedRows, StoredVector};
+use crate::{BatchWork, size_error};
 
 #[derive(Clone)]
-pub(crate) enum WindowSpan<'a> {
+pub enum WindowSpan<'a> {
     Null(usize),
     Source(&'a ColumnBatch, Range<usize>),
 }
@@ -79,14 +79,14 @@ impl ColumnBatch {
         (array.data_type() != &DataType::Null).then_some(((array, field, logical, owner), rows))
     }
 
-    pub(crate) fn remove_window_partition(&mut self, position: usize) -> (Column, Option<Arc<MemoryReservation>>) {
+    pub fn remove_window_partition(&mut self, position: usize) -> (Column, Option<Arc<MemoryReservation>>) {
         let appended = position.checked_sub(self.columns.len() - self.appended.len());
         (self.columns.remove(position), appended.map(|index| self.appended.remove(index)))
     }
 }
 
-pub(crate) fn lend_window_spans<'a>(
-    spans: impl Iterator<Item = WindowSpan<'a>> + Clone, position: usize, rows: usize, context: &QueryContext,
+pub fn lend_window_spans<'a>(
+    spans: impl Iterator<Item = WindowSpan<'a>> + Clone, position: usize, rows: usize, context: &dyn BatchWork,
 ) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
     let mut vectors = 0usize;
     let mut null_runs = 0usize;
@@ -117,7 +117,7 @@ pub(crate) fn lend_window_spans<'a>(
     let vector_bytes = count.checked_mul(size_of::<Option<StoredVector>>())
         .and_then(|bytes| bytes.checked_add(vectors.checked_mul(logical_bytes)?))
         .and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
-    let mut charge = context.memory.reserve(run_bytes.checked_add(vector_bytes).ok_or_else(size_error)?)?;
+    let mut charge = context.memory().reserve(run_bytes.checked_add(vector_bytes).ok_or_else(size_error)?)?;
     let reservation = Arc::get_mut(&mut charge).expect("Window owns the span reservation").split_off(run_bytes)?;
     let mut runs: Vec<Run> = Vec::with_capacity(count);
     let mut sources = Vec::with_capacity(count);

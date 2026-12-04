@@ -6,12 +6,7 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_plan::{Expr, Schema, SortExpr};
 use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
 
-use crate::{
-    columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch},
-    context::Execution,
-    invalid,
-    spill::{SpillFile, SpillReader, SpillWriter},
-};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid, crate::spill::{SpillFile, SpillReader, SpillWriter}};
 use rtdb_query_set_keys::{ScalarColumn, ScalarKey};
 
 use super::{
@@ -631,7 +626,7 @@ fn observe_key(column: &Column, row: usize, projected: bool) -> Result<KeyObserv
             _ => (),
         }
     }
-    column.expression_value(row, projected, None).map(KeyObservation::Decoded)
+    crate::columnar::expression_value(column, row, projected, None).map(KeyObservation::Decoded)
 }
 
 fn covered_arrow_key(column: &Column, rows: usize, known: &LogicalType, memory: &Arc<MemoryBudget>) -> bool {
@@ -951,7 +946,7 @@ fn comparison_key(batch: &ColumnBatch, row: usize, plan: &SortPlan, columns: &[u
         if let Some(key) = decimal_comparison_key(column, row) {
             return Ok(ComparisonCell::Decimal(key));
         }
-        Ok(match column.expression_value(row, projected, None)? {
+        Ok(match crate::columnar::expression_value(column, row, projected, None)? {
             Value::Decimal(decimal) => ComparisonCell::Decimal(rtdb_expr::decimal_to_f64(&decimal)),
             value => ComparisonCell::Scalar(value),
         })
@@ -1023,7 +1018,7 @@ fn read_semantic_page(
 
 #[test]
 fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use arrow_array::Int64Array;
     use arrow_schema::{DataType, Field};
     use rtdb_types::{LogicalType, ScalarType};
@@ -1060,7 +1055,7 @@ fn sorted_span_shares_one_source_charge_and_preserves_projection_layout() {
 
 #[test]
 fn sparse_sorted_span_releases_large_variable_width_backing() {
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field};
     use rtdb_types::{LogicalType, ScalarType};
@@ -1081,7 +1076,7 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
 
 #[test]
 fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
-    use crate::{columnar::Column, context::OuterRows, parameters::BoundParameters};
+    use {rtdb_query_columnar::Column, crate::context::OuterRows, crate::parameters::BoundParameters};
     use rtdb_plan::{ColumnId, Field};
     use rtdb_types::{LogicalType, ScalarType};
 
@@ -1162,7 +1157,7 @@ fn declared_arrow_sort_key_types_cover_only_infallible_scalar_reads() {
     let Column::Arrow { array, field, logical } = column else { unreachable!() };
     let source = (array, field, logical, None);
     for (offset, covered) in [(0, true), (2, false)] {
-        let selected = Column::Selected(crate::columnar::SelectedColumn::new(
+        let selected = Column::Selected(rtdb_query_columnar::SelectedColumn::new(
             vec![Some(source.clone()), None], Arc::new(vec![(0, offset), (1, 0)]),
         ));
         assert_eq!(covered_arrow_key(&selected, 2, &mixed, &memory), covered);

@@ -12,7 +12,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, RowVersion};
 use tokio_util::sync::CancellationToken;
 
-use crate::{ResolvedSearchRow, columnar::ColumnBatch, rank_cutoff::RankKey};
+use {crate::ResolvedSearchRow, rtdb_query_columnar::ColumnBatch, crate::rank_cutoff::RankKey};
 
 /// A partition's task and its ceiling in the query's SQL rank order.
 pub struct RankWork {

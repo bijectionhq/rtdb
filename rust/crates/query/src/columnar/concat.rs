@@ -7,7 +7,7 @@ use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, Expr, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
-use super::{Column, ColumnBatch, SelectedRows, owned_projection_bytes, plain_scalar, size_error};
+use {rtdb_query_columnar::{Column, ColumnBatch, SelectedRows, owned_projection_bytes, plain_scalar}, super::size_error};
 use crate::{QueryContext};
 use rtdb_query_set_keys::ScalarColumn;
 

@@ -1,5 +1,5 @@
 use super::{ScanCursor, absorbed_fixture_snapshot, descriptor_scan, live_table_with_values};
-use crate::columnar::BatchCursor;
+use rtdb_query_columnar::BatchCursor;
 
 use std::{collections::BTreeMap, sync::Arc};
 

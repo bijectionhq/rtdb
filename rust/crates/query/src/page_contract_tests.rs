@@ -1,5 +1,5 @@
 use super::*;
-use crate::columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
+use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, ColumnBatch};
 use rtdb_query_cursor::{OwnedRow, PageBuilder};
 use std::{collections::VecDeque,sync::atomic::{AtomicUsize,Ordering}};
 use rtdb_columnar::MemoryBudget;
@@ -44,7 +44,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
     use arrow_array::{Array, ListArray, StringArray};
     use arrow_buffer::{NullBuffer, OffsetBuffer};
     use arrow_schema::{DataType, Field as ArrowField};
-    use crate::columnar::{Column, single_batch};
+    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -100,7 +100,7 @@ async fn computed_unnest_lends_reached_text_and_marks_only_outer_rows_without_or
 async fn computed_unnest_interleaves_compatible_text_columns_into_one_child_vector() {
     use arrow_array::StringArray;
     use arrow_schema::{DataType, Field as ArrowField};
-    use crate::columnar::{Column, single_batch};
+    use {rtdb_query_columnar::Column, crate::columnar::single_batch};
 
     let execution = execution(1);
     let memory = &execution.context.memory;
@@ -410,7 +410,7 @@ async fn evaluated_values_feed_the_batch_executor_as_arrow() {
     let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution).await.unwrap().unwrap();
     let batch = batches.next_batch().await.unwrap().unwrap();
-    let [crate::columnar::Column::Arrow { array, .. }] = batch.columns.as_slice() else {
+    let [rtdb_query_columnar::Column::Arrow { array, .. }] = batch.columns.as_slice() else {
         panic!("expected computed Arrow column");
     };
     let values = array.as_any().downcast_ref::<arrow_array::Int64Array>().unwrap();
@@ -421,7 +421,7 @@ async fn evaluated_values_feed_the_batch_executor_as_arrow() {
 async fn single_row_values_keeps_bound_text_backing_alongside_a_computed_cell() {
     use arrow_array::{RecordBatch, StringArray};
     use arrow_schema::Schema as ArrowSchema;
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use rtdb_columnar::OwnedBatch;
     use rtdb_plan::BinaryOp;
 
@@ -467,7 +467,7 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
     use arrow_array::{Array, BinaryArray, Float32Array, RecordBatch, StringArray};
     use arrow_buffer::NullBuffer;
     use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use rtdb_expr::ParameterLookup;
     use rtdb_plan::{BinaryOp, CastTarget};
 
@@ -512,7 +512,7 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
     ] {
         let nulls = super::bound_values_nulls(&rows, position, &execution).unwrap().unwrap();
         let (_, bound) = super::pack_bound_values_column(&rows, position, nulls, &execution).unwrap();
-        let (_, evaluated) = crate::columnar::pack_evaluated_column(&values, &memory).unwrap();
+        let (_, evaluated) = rtdb_query_columnar::pack_evaluated_column(&values, &memory).unwrap();
         assert_eq!(bound.bytes(), evaluated.bytes());
     }
     let schema = Schema::new([types[1].clone(), int, types[2].clone(), types[1].clone(), types[4].clone()]
@@ -600,7 +600,7 @@ async fn numeric_list_batch_unnest_shares_one_child_array_across_parents() {
     assert!(batches.next_batch().await.unwrap().is_none());
     drop(batches);
     assert_eq!(batch.len, 6);
-    assert!(!matches!(batch.columns[0], crate::columnar::Column::Values(_)));
+    assert!(!matches!(batch.columns[0], rtdb_query_columnar::Column::Values(_)));
     let (child, ..) = batch.columns[1].arrow_cell(0).unwrap().unwrap();
     assert_eq!(child.len(), 6);
     let expected = [
@@ -637,7 +637,7 @@ async fn numeric_list_batch_projection_retains_the_list_and_element_layout() {
     let runtime = EmittedRelation::derive(relation, &execution.context.catalog, &[], &execution.context.memory).unwrap();
     let mut batches = build_columns(runtime, execution).await.unwrap().unwrap();
     let batch = batches.next_batch().await.unwrap().unwrap();
-    let crate::columnar::Column::Arrow { array, .. } = &batch.columns[0] else { panic!("expected one list array"); };
+    let rtdb_query_columnar::Column::Arrow { array, .. } = &batch.columns[0] else { panic!("expected one list array"); };
     let array = array.as_any().downcast_ref::<ListArray>().unwrap();
     assert_eq!(array.value_offsets(), [0, 2, 4]);
     assert_eq!(array.null_count(), 0);

@@ -6,7 +6,7 @@ use rtdb_columnar::{EXTENSION_NAME_KEY, MemoryReservation};
 use rtdb_plan::{CastTarget, Expr, Schema};
 use rtdb_types::{LogicalType, Result, ScalarType, UriParts, Value};
 
-use super::{Column, ColumnBatch, binary::Input, plain_scalar, text};
+use {rtdb_query_columnar::{Column, ColumnBatch, plain_scalar}, super::binary::Input, super::text};
 use crate::context::Execution;
 
 pub(super) fn column(

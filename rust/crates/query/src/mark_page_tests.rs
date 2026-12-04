@@ -1,5 +1,5 @@
 use super::*;
-use crate::columnar::{BoxBatchCursor, ColumnBatch};
+use rtdb_query_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field};
 use rtdb_storage::{MemoryStore,cache::BufferPool};
@@ -44,7 +44,7 @@ async fn correlated_mark_adds_a_nullable_boolean_to_the_original_arrow_input() {
     let mut cursor = crate::operators::build_columns(runtime, execution).await.unwrap().expect("Expected an Arrow mark");
     let batch = cursor.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
-    assert!(batch.columns.iter().all(|column| matches!(column, crate::columnar::Column::Arrow { .. })));
+    assert!(batch.columns.iter().all(|column| matches!(column, rtdb_query_columnar::Column::Arrow { .. })));
     assert_eq!(batch.columns[1].value(0).unwrap(), Value::Bool(true));
     assert_eq!(batch.columns[1].value(1).unwrap(), Value::Bool(false));
     assert!(cursor.next_batch().await.unwrap().is_none());
@@ -95,7 +95,7 @@ async fn uncorrelated_arrow_membership_handles_null_and_empty_builds() {
         let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow membership");
         let batch = columns.next_batch().await.unwrap().unwrap();
         assert_eq!(batch.len, 3);
-        assert!(batch.columns.iter().all(|column| matches!(column, crate::columnar::Column::Arrow { .. })));
+        assert!(batch.columns.iter().all(|column| matches!(column, rtdb_query_columnar::Column::Arrow { .. })));
         assert_eq!((0..3).map(|row| batch.columns[1].value(row).unwrap()).collect::<Vec<_>>(), expected);
         assert!(columns.next_batch().await.unwrap().is_none());
     }
@@ -122,7 +122,7 @@ async fn membership_spill_keeps_probe_payloads_and_global_null_facts() {
     let mut actual = Vec::new();
     while let Some(batch) = columns.next_batch().await.unwrap() {
         assert!(execution.context.spill_bytes() > 0);
-        assert!(batch.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+        assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
         actual.extend((0..batch.len).map(|row| batch.columns.iter().map(|column| column.value(row).unwrap()).collect::<Vec<_>>()));
     }
     assert_eq!(actual, expected);
@@ -182,7 +182,7 @@ async fn correlated_scalar_apply_keeps_computed_dependent_vectors() {
     let mut columns = crate::operators::build_columns(runtime, execution.clone()).await.unwrap().expect("Expected Arrow Apply");
     let batch = columns.next_batch().await.unwrap().unwrap();
     assert_eq!(batch.len, 2);
-    assert!(batch.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+    assert!(batch.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
     let actual = (0..batch.len).map(|row| batch.columns[1].value(row).unwrap()).collect::<Vec<_>>();
     assert_eq!(actual, [Value::I64(11), Value::I64(12)]);
     assert!(columns.next_batch().await.unwrap().is_none());
@@ -399,7 +399,7 @@ async fn spilled_timestamp_membership_preserves_the_typed_multiset() {
         let mut cursor = open(Arc::clone(&relation), &execution).await;
         let mut rows = Vec::new();
         while let Some(page) = cursor.next_batch().await.unwrap() {
-            assert!(page.columns.iter().all(|column| !matches!(column, crate::columnar::Column::Values(_))));
+            assert!(page.columns.iter().all(|column| !matches!(column, rtdb_query_columnar::Column::Values(_))));
             rows.extend(page_rows(page));
         }
         assert_eq!(rows.len(), expected.len());

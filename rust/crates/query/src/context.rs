@@ -880,6 +880,11 @@ impl QueryContext {
     }
 }
 
+impl rtdb_query_columnar::BatchWork for QueryContext {
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
+    fn check_cancelled(&self) -> Result<()> { self.check_cancelled() }
+}
+
 pub(crate) fn cancelled() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/query-cancelled", "Query execution was cancelled") }
 
 #[derive(Clone)]
@@ -891,11 +896,11 @@ pub(crate) struct Execution {
     pub analysis: Option<Arc<crate::analysis::AnalysisNode>>,
 }
 
-struct OuterInput { batch: Arc<crate::columnar::ColumnBatch>, row: usize }
+struct OuterInput { batch: Arc<rtdb_query_columnar::ColumnBatch>, row: usize }
 
 impl rtdb_expr::RowInput for OuterInput {
     fn value(&self, index: usize, scope: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
-        self.batch.columns.get(index).map(|column| column.expression_value(self.row, false, scope)).transpose()
+        self.batch.columns.get(index).map(|column| crate::columnar::expression_value(column, self.row, false, scope)).transpose()
     }
 
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
@@ -975,7 +980,7 @@ impl ApplyArguments {
         Self { schema, arguments, types: OnceLock::new() }
     }
 
-    pub(crate) async fn bind(&self, execution: &Execution, batch: Arc<crate::columnar::ColumnBatch>, row: usize) -> Result<Execution> {
+    pub(crate) async fn bind(&self, execution: &Execution, batch: Arc<rtdb_query_columnar::ColumnBatch>, row: usize) -> Result<Execution> {
         let outer_input = OuterInput { batch, row };
         let schema = self.schema.schema();
         let memory = &execution.context.memory;
@@ -1207,7 +1212,7 @@ mod apply_argument_tests {
         }
     }
 
-    fn input(id: u32, values: Vec<i64>, memory: &Arc<MemoryBudget>) -> (Arc<RuntimeSchema>, Arc<crate::columnar::ColumnBatch>) {
+    fn input(id: u32, values: Vec<i64>, memory: &Arc<MemoryBudget>) -> (Arc<RuntimeSchema>, Arc<rtdb_query_columnar::ColumnBatch>) {
         let name = format!("c{id}");
         let field = Field {
             id: ColumnId(id), name: name.clone(), qualifier: None, qualified_only: false, unnamed: false,
@@ -1221,7 +1226,7 @@ mod apply_argument_tests {
         let batch = rtdb_columnar::OwnedBatch::new(record, memory).unwrap();
         (
             RuntimeSchema::fixed(&schema, memory).unwrap(),
-            Arc::new(crate::columnar::ColumnBatch::from_owned(batch).unwrap()),
+            Arc::new(rtdb_query_columnar::ColumnBatch::from_owned(batch).unwrap()),
         )
     }
 

@@ -7,7 +7,7 @@ use rtdb_expr::Parameters;
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
 use rtdb_types::{LogicalType, Result, Value};
 
-use super::super::{ColumnBatch, size_error};
+use {rtdb_query_columnar::ColumnBatch, super::super::size_error};
 use rtdb_query_columnar::PredicateSelection;
 use super::predicate::Cells;
 use rtdb_query_functions::{self as comparison, Cell, CellKind};
@@ -82,7 +82,7 @@ impl RangePredicate {
         &self, batch: &ColumnBatch, parameters: Parameters<'_>,
     ) -> Result<Option<Vec<Option<bool>>>> {
         let Some(cells) = Cells::of(&batch.columns[self.position], true) else { return Ok(None) };
-        let _scratch = batch.reservation.budget().reserve(
+        let _scratch = batch.reservation().budget().reserve(
             batch.len.checked_mul(size_of::<Option<bool>>()).ok_or_else(size_error)?,
         )?;
         let mut truths = Vec::with_capacity(batch.len);

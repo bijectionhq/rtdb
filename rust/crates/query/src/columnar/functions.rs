@@ -22,8 +22,7 @@ use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema, UnaryOp, temporal_arithmetic
 use rtdb_java_date::{Instant, ZoneId};
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use super::{Column, ColumnBatch, SelectedColumn, StoredVector, calendar::{CalendarInput, CalendarType},
-    plain_scalar};
+use {rtdb_query_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, plain_scalar}, super::calendar::{CalendarInput, CalendarType}};
 
 mod predicate;
 mod range;
@@ -185,7 +184,7 @@ fn read_selected(
             (source, row)
         } else { (null, 0) }
     }).collect();
-    let gathered = super::interleave(&arrays, &cells)?;
+    let gathered = rtdb_query_columnar::interleave(&arrays, &cells)?;
     Vector::of(gathered.as_ref(), expected).map(|vector| Charged::built(vector, memory)).transpose()
 }
 
@@ -577,7 +576,7 @@ impl Predicate {
             }
             PredicatePlan::Vector(node) => node,
         };
-        let evaluation = Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), batch.reservation.budget(), session);
+        let evaluation = Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), batch.reservation().budget(), session);
         let Some(Charged { vector, _charge: charge }) = evaluation.vector(node, None)? else { return Ok(None); };
         if !holds_truths(&vector) { return Ok(None); }
         prepare()?;
@@ -606,7 +605,7 @@ impl Predicate {
             PredicatePlan::Range(range) => return range.truth(batch, parameters),
             PredicatePlan::Vector(node) => node,
         };
-        let evaluation = Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), batch.reservation.budget(), session);
+        let evaluation = Evaluation::new(&batch.columns, batch.len, Parameters::Values(parameters), batch.reservation().budget(), session);
         let Some(charged) = evaluation.vector(node, None)? else { return Ok(None) };
         Ok(match &charged.vector {
             Vector::Null => Some(vec![None; batch.len]),
@@ -633,7 +632,7 @@ pub(super) fn funded_record_case(
     let plain = |array: &dyn Array, field: &ArrowField, logical: Option<&LogicalType>| {
         field.metadata().is_empty() && array.data_type() == field.data_type()
             && (field.data_type() == &DataType::Utf8 || (field.data_type() == &DataType::Null && field.is_nullable()))
-            && logical.is_none_or(|logical| super::stable_read_layout(logical, field))
+            && logical.is_none_or(|logical| rtdb_query_columnar::stable_read_layout(logical, field))
     };
     let admitted = match &batch.columns[*position] {
         Column::Arrow { array, field, logical } => {
@@ -654,7 +653,7 @@ pub(super) fn funded_record_case(
     let Some(Charged { vector, _charge: charge }) = evaluation.vector(&projection.0, None)? else { return Ok(None); };
     let Some(column) = Projection::observed(&vector, batch.len)? else { return Ok(None); };
     drop(vector);
-    let bytes = super::owned_projection_bytes(&column)?;
+    let bytes = rtdb_query_columnar::owned_projection_bytes(&column)?;
     let owner = match charge {
         Some(mut owner) => {
             let lease = Arc::get_mut(&mut owner).expect("The case kernel owns its output reservation");
@@ -2548,7 +2547,7 @@ impl Evaluation<'_> {
         let _nulls = self.memory.reserve(nulls.get_array_memory_size())?;
         let arrays = computed.iter().map(|value| value.vector.array()).collect::<Vec<_>>();
         let sources: Vec<&dyn Array> = arrays.iter().map(|array| array.as_deref().unwrap_or(nulls.as_ref())).collect();
-        let chosen = super::interleave(&sources, cells)?;
+        let chosen = rtdb_query_columnar::interleave(&sources, cells)?;
         self.built(Vector::of(chosen.as_ref(), &scalar))
     }
 }

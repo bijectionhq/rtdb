@@ -10,7 +10,7 @@ use rtdb_expr::CosineVector;
 use rtdb_plan::{ColumnId, Expr, Schema, UnaryOp};
 use rtdb_types::{ListValue, ListView, LogicalType, Result, ScalarType, Value};
 
-use crate::columnar::{Column, ColumnBatch};
+use rtdb_query_columnar::{Column, ColumnBatch};
 
 fn inputs(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     let Expr::Call { name, args, .. } = expr else { return None; };

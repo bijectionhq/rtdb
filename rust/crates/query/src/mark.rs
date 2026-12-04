@@ -4,7 +4,7 @@ use rtdb_plan::{BinaryOp, Expr, Relation, RelationNode, Schema, TemporalFilter};
 use rtdb_observe::{TraceSpan, TraceValue};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use crate::{context::Execution, invalid};
-use crate::columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, poll_nested_batch};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::columnar::poll_nested_batch};
 use crate::set_keys::BatchKeyIndex;
 use crate::batch_join::ProbeInput;
 use crate::join_spill::ReplayStats;

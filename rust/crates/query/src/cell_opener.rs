@@ -6,11 +6,7 @@ use rtdb_plan::{ColumnId, Expr, Field, QualifiedTable, Scan, Schema};
 use rtdb_format::CUSTODY_GROUP_COLUMN;
 use rtdb_types::{Anomaly, Result, Value};
 
-use crate::{
-    columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch},
-    context::Execution,
-    label_scope::LabelFilter,
-};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::label_scope::LabelFilter};
 use rtdb_query_cursor::ScanCounts;
 
 /// One row version of a governed table as a [`CellOpener`] reads it.

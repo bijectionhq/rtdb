@@ -19,12 +19,7 @@ use rtdb_types::AnomalyKind;
 use tempfile::{NamedTempFile, TempDir, TempPath};
 use tokio_util::sync::CancellationToken;
 
-use crate::{
-    columnar::ColumnBatch,
-    context::{QueryContext, cancelled},
-    fragment::{FragmentBytes, decode_batches, encode_batch},
-    invalid,
-};
+use {rtdb_query_columnar::ColumnBatch, crate::context::{QueryContext, cancelled}, crate::fragment::{FragmentBytes, decode_batches, encode_batch}, crate::invalid};
 
 const IPC_ALIGNMENT: usize = 64;
 
@@ -359,7 +354,7 @@ impl SpillReader {
         let overflow = || invalid(error, "Arrow spill size overflow");
         let schema = batch.schema_ref().fields().iter().try_fold(256usize, |bytes, field| {
             field.size().checked_mul(4).and_then(|size| bytes.checked_add(size))
-                .and_then(|bytes| bytes.checked_add(std::mem::size_of::<crate::columnar::Column>())).ok_or_else(overflow)
+                .and_then(|bytes| bytes.checked_add(std::mem::size_of::<rtdb_query_columnar::Column>())).ok_or_else(overflow)
         })?;
         let bytes = rtdb_columnar::shared_allocation_size(&batch)?.checked_add(schema).ok_or_else(overflow)?;
         let lease = Arc::get_mut(&mut reservation).expect("The spill decoder owns its reservation");
@@ -692,7 +687,7 @@ fn a_zero_spill_quota_refuses_the_first_byte_as_an_exceeded_temporary_file_limit
 
 #[test]
 fn column_spill_lends_funded_nested_payloads_to_the_writer() {
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
     use arrow_ipc::writer::StreamWriter;
     use rtdb_plan::{Binder, Schema};
     use rtdb_types::{LogicalType, ScalarType, Value};
@@ -816,7 +811,7 @@ fn homogeneous_spill_preserves_unused_bits_in_aligned_bitmap_slices() {
 
 #[test]
 fn spill_replays_mixed_struct_fields_as_arrow_positions() {
-    use crate::columnar::{Column, ColumnBatch, pack_evaluated_column};
+    use rtdb_query_columnar::{Column, ColumnBatch, pack_evaluated_column};
     use rtdb_plan::{Binder, Schema};
     use rtdb_types::{StructFields, Value};
 
@@ -873,7 +868,7 @@ fn spill_replays_mixed_struct_fields_as_arrow_positions() {
 
 #[test]
 fn mixed_spill_replays_wide_decimal_parameters_inside_a_selected_record() {
-    use crate::columnar::pack_evaluated_column;
+    use rtdb_query_columnar::pack_evaluated_column;
     use rtdb_plan::{Binder, Schema};
     use rtdb_types::{DecimalValue, StructFields, Value};
 

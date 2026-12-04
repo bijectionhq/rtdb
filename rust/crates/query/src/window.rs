@@ -4,8 +4,8 @@ use rtdb_columnar::MemoryReservation;
 use rtdb_plan::{Binder, ColumnId, Schema, SortExpr, WindowExpr, WindowFunction};
 use rtdb_types::{LogicalType, Result, ScalarType};
 use crate::{context::Execution, invalid};
-use crate::columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch};
-use crate::columnar::window::{WindowSpan, lend_window_spans};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column, ordinal_column_by, pack_evaluated_column}, crate::columnar::poll_nested_batch};
+use rtdb_query_columnar::{WindowSpan, lend_window_spans};
 use crate::{set_keys::{BatchKeyIndex, KeyColumns}};
 use rtdb_query_set_keys::ScalarKey;
 use crate::sort::batches::BatchSort;
@@ -135,7 +135,7 @@ impl BatchWindow {
         };
 
         for expression in &self.expressions {
-            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(crate::columnar::Column, Arc<rtdb_columnar::MemoryReservation>)>())
+            let _suffixes = memory.reserve(batches.len().checked_mul(size_of::<(rtdb_query_columnar::Column, Arc<rtdb_columnar::MemoryReservation>)>())
                 .ok_or_else(window_size)?)?;
             let mut suffixes = Vec::with_capacity(batches.len());
             for (batch, &start) in batches.iter().zip(&offsets) {

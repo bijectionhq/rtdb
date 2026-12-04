@@ -12,7 +12,7 @@ use rtdb_plan::{Expr, Schema};
 use rtdb_text::{Query, Scorer, stored_length};
 use rtdb_types::{Anomaly, LogicalType, Result, Value, text_pair_fingerprint};
 
-use super::{Column, ColumnBatch};
+use rtdb_query_columnar::{Column, ColumnBatch};
 use crate::QueryContext;
 
 #[derive(Clone, Copy)]

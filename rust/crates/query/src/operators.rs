@@ -6,7 +6,7 @@ use rtdb_expr::{integer, is_true};
 use rtdb_plan::{ApplyKind, Expr, NamedExpr, Relation, RelationNode, Schema, SetOperator};
 use rtdb_types::{LogicalType, Result, Value};
 
-use crate::columnar::FilteredUnnestCounts;
+use rtdb_query_columnar::FilteredUnnestCounts;
 use rtdb_query_columnar::PredicateSelection;
 use crate::compiled::{OperatorTemplate, Predicates, Projections, StackedFilters};
 use crate::context::Execution;
@@ -24,14 +24,14 @@ impl BatchOutput {
 
 pub(crate) fn build_batch_input(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
-) -> futures::future::BoxFuture<'static, Result<Option<(crate::columnar::BoxBatchCursor, bool)>>> {
+) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
     build_batch_input_with_state(runtime, execution, pushdowns, output, false, false, None)
 }
 
 fn build_batch_input_with_state(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
     reserve_state: bool, count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
-) -> futures::future::BoxFuture<'static, Result<Option<(crate::columnar::BoxBatchCursor, bool)>>> {
+) -> futures::future::BoxFuture<'static, Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>>> {
     let mut build = Box::pin(async move {
         let relation = Arc::clone(runtime.relation());
         if matches!(relation.node(), RelationNode::SortLimit { fetch: Some(_), .. })
@@ -65,8 +65,8 @@ fn build_batch_input_with_state(
 async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
-) -> Result<Option<(crate::columnar::BoxBatchCursor, bool)>> {
-    use crate::{columnar::{BoxBatchCursor, ColumnBatch, single_batch}, sort::batches::BatchSort};
+) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
+    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, crate::columnar::single_batch, crate::sort::batches::BatchSort};
 
     let relation = Arc::clone(runtime.relation());
     match relation.node() {
@@ -178,7 +178,7 @@ async fn build_batches_at(
             let child = runtime.child(0)?;
             let pushdowns = pushdowns.map(|filters|filters.project(expressions,&execution.context.memory)).transpose()?;
             let Some((batches,_)) = build_batch_input(child,execution.child(0),pushdowns,output).await? else { return Ok(None) };
-            let batches: crate::columnar::BoxBatchCursor = match positions {
+            let batches: rtdb_query_columnar::BoxBatchCursor = match positions {
                 Some(positions) => Box::new(crate::columnar::BatchProject::shared(batches,Arc::clone(positions),Arc::clone(&execution.context.memory))),
                 None => Box::new(crate::columnar::BatchExpressions::admitted(batches,projections,execution)
                     .validating_input(projections.scalar_fallback)),
@@ -476,28 +476,28 @@ async fn build_batches_at(
                 .swapped(original_layout_charge).with_kind(*kind)
                 .with_theta(theta).with_residual(residual);
             let join = if count_join_rows { join.counting_rows() } else { join };
-            Ok(Some((Box::new(join) as crate::columnar::BoxBatchCursor, projected || probe_projected)))
+            Ok(Some((Box::new(join) as rtdb_query_columnar::BoxBatchCursor, projected || probe_projected)))
         }
     }
 }
 
 /// Opens a plan as Arrow batches, including the charge for the root operator's state.
-pub(crate) async fn build_columns(runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Option<crate::columnar::BoxBatchCursor>> {
+pub(crate) async fn build_columns(runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Option<rtdb_query_columnar::BoxBatchCursor>> {
     build_column_output(runtime, execution, BatchOutput::Arrow).await
 }
 
-pub(crate) async fn build_column_pages(runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Option<crate::columnar::BoxBatchCursor>> {
+pub(crate) async fn build_column_pages(runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Option<rtdb_query_columnar::BoxBatchCursor>> {
     build_column_output(runtime, execution, BatchOutput::ArrowPages).await
 }
 
-async fn build_column_output(runtime: Arc<EmittedRelation>, execution: Execution, output: BatchOutput) -> Result<Option<crate::columnar::BoxBatchCursor>> {
+async fn build_column_output(runtime: Arc<EmittedRelation>, execution: Execution, output: BatchOutput) -> Result<Option<rtdb_query_columnar::BoxBatchCursor>> {
     execution.context.check_cancelled()?;
     if batch_shape(&runtime)?.is_none() { return Ok(None); }
     Ok(build_batch_input_with_state(runtime, execution, None, output, true, false, None).await?.map(|(cursor, _)| cursor))
 }
 
 async fn build_materialized_columns(runtime: &Arc<EmittedRelation>, binding: &Arc<rtdb_plan::MaterializedBinding>,
-    execution: Execution, output: BatchOutput) -> Result<Option<(crate::columnar::BoxBatchCursor, bool)>> {
+    execution: Execution, output: BatchOutput) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
     let body = runtime.child(1)?;
     let bound = runtime.child(0)?;
     if batch_shape(&body)?.is_none() || batch_shape(&bound)?.is_none() {
@@ -529,7 +529,7 @@ pub(crate) fn build_ordered_columns(
     runtime: Arc<EmittedRelation>,
     execution: Execution,
     projection: Vec<usize>,
-) -> futures::future::BoxFuture<'static, Result<Option<crate::columnar::BoxBatchCursor>>> {
+) -> futures::future::BoxFuture<'static, Result<Option<rtdb_query_columnar::BoxBatchCursor>>> {
     let mut build = Box::pin(async move {
         let already_in_operator = execution.context.operator_root.is_some();
         let execution = execution.in_operator();
@@ -623,8 +623,8 @@ fn stacked_filters(predicate: &Expr, mut input: Arc<EmittedRelation>, schema: Ar
 }
 
 fn project_sort_keys(
-    input: crate::columnar::BoxBatchCursor, schema: Schema, order_by: &[rtdb_plan::SortExpr], execution: &Execution,
-) -> Result<Option<(crate::columnar::BoxBatchCursor, Schema, Vec<rtdb_plan::SortExpr>)>> {
+    input: rtdb_query_columnar::BoxBatchCursor, schema: Schema, order_by: &[rtdb_plan::SortExpr], execution: &Execution,
+) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, Schema, Vec<rtdb_plan::SortExpr>)>> {
     let scope = execution.scope()?;
     let mut columns = schema.fields().iter().map(rtdb_plan::Field::expression).collect::<Vec<_>>();
     let mut fields = schema.fields().to_vec();
@@ -714,7 +714,7 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
     })
 }
 
-async fn open_catalog_scan(scan: &rtdb_plan::Scan, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<crate::columnar::BoxBatchCursor> {
+async fn open_catalog_scan(scan: &rtdb_plan::Scan, runtime: &Arc<EmittedRelation>, execution: Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
     let execution = execution.in_operator();
     execution.context.check_cancelled()?;
     let reservation = state_reservation(runtime, &execution)?;
@@ -722,12 +722,12 @@ async fn open_catalog_scan(scan: &rtdb_plan::Scan, runtime: &Arc<EmittedRelation
     let context = Arc::clone(&execution.context);
     let mut constraints = crate::inspection::Constraints::default();
     for predicate in &scan.predicates { constraints.add(predicate); }
-    let input: crate::columnar::BoxBatchCursor = if crate::inspection::is_inspection(&scan.table.name.table) {
+    let input: rtdb_query_columnar::BoxBatchCursor = if crate::inspection::is_inspection(&scan.table.name.table) {
         Box::new(crate::inspection::InspectionCursor::new(scan.clone(), execution.clone(), &constraints).await?)
     } else {
         Box::new(crate::system::SystemCursor::new(scan.clone(), execution.clone()))
     };
-    let batches: crate::columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
+    let batches: rtdb_query_columnar::BoxBatchCursor = match scan.predicates.iter().cloned().reduce(|left, right| Expr::binary(rtdb_plan::BinaryOp::And, left, right)) {
         Some(predicate) => Box::new(crate::columnar::BatchFilter::new(input, runtime.schema().clone(), predicate, execution)),
         None => input,
     };
@@ -770,9 +770,9 @@ async fn row_limit(expr: Option<&Expr>, execution: &Execution) -> Result<Option<
 
 async fn materialize_columns(
     rows: &[Vec<Expr>], width: usize, execution: &Execution,
-) -> Result<Option<crate::columnar::ColumnBatch>> {
+) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
     use arrow_schema::DataType;
-    use crate::columnar::{Column, ColumnBatch, FundedArrowCell, pack_evaluated_column};
+    use rtdb_query_columnar::{Column, ColumnBatch, FundedArrowCell, pack_evaluated_column};
 
     if rows.is_empty() { return Ok(None); }
     let memory = &execution.context.memory;
@@ -889,10 +889,10 @@ fn bound_values_nulls(rows: &[Vec<Expr>], position: usize, execution: &Execution
 
 fn pack_bound_values_column(
     rows: &[Vec<Expr>], position: usize, nulls: usize, execution: &Execution,
-) -> Result<(crate::columnar::Column, Arc<rtdb_columnar::MemoryReservation>)> {
+) -> Result<(rtdb_query_columnar::Column, Arc<rtdb_columnar::MemoryReservation>)> {
     use arrow_array::cast::AsArray;
     use arrow_schema::{DataType, Field};
-    use crate::columnar::Column;
+    use rtdb_query_columnar::Column;
 
     let picks = rows.iter().map(|row| bound_table_cell(&row[position], execution).expect("Admitted Arrow parameter"));
     let (first, _) = picks.clone().next().expect("A bound VALUES column has rows");
@@ -905,7 +905,7 @@ fn pack_bound_values_column(
             let reservation = memory.reserve(rtdb_columnar::estimate_scalar_builder_bytes(&logical, (0..rows.len()).map(|_| None))?)?;
             (arrow_array::new_null_array(&DataType::Null, rows.len()), reservation)
         }
-        DataType::Utf8 => crate::columnar::pack_utf8_cells(picks.map(|(array, row)| {
+        DataType::Utf8 => rtdb_query_columnar::pack_utf8_cells(picks.map(|(array, row)| {
             array.is_valid(row).then(|| array.as_string::<i32>().value(row))
         }), memory)?,
         _ => {
@@ -931,10 +931,10 @@ fn pack_bound_values_column(
     Ok((Column::Arrow { array, field, logical: Some(logical) }, reservation))
 }
 
-fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Execution) -> Result<Option<crate::columnar::ColumnBatch>> {
+fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Execution) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
     use arrow_array::{Array, cast::AsArray};
     use arrow_schema::{DataType, Field};
-    use crate::columnar::{Column, ColumnBatch};
+    use rtdb_query_columnar::{Column, ColumnBatch};
 
     let cell = |expression: &Expr| bound_table_cell(expression, execution);
     for (index, row) in rows.iter().enumerate() {
@@ -1004,9 +1004,9 @@ fn materialize_bound_rows(rows: &[Vec<Expr>], width: usize, execution: &Executio
 struct ArrowLiteralCursor { relation: Arc<Relation>, next: usize, execution: Execution }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for ArrowLiteralCursor {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
-        use crate::columnar::{Column, ColumnBatch};
+impl rtdb_query_columnar::BatchCursor for ArrowLiteralCursor {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+        use rtdb_query_columnar::{Column, ColumnBatch};
         self.execution.context.check_cancelled()?;
         let RelationNode::ArrowLiteralPages { pages } = self.relation.node() else { return Err(invalid("page-source", "Expected Arrow literal pages")); };
         let Some(page) = pages.pages().get(self.next) else { return Ok(None); };
@@ -1026,19 +1026,19 @@ impl crate::columnar::BatchCursor for ArrowLiteralCursor {
 struct LiteralBatchCursor { relation: Arc<Relation>, width: usize, next: usize, execution: Execution }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for LiteralBatchCursor {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for LiteralBatchCursor {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         let RelationNode::LiteralPages { pages } = self.relation.node() else { return Err(invalid("page-source", "Expected literal pages")); };
         let Some(rows) = pages.get(self.next) else { return Ok(None); };
         self.next += 1;
         let batch = materialize_columns(rows, self.width, &self.execution).await?;
         if batch.is_some() { return Ok(batch); }
-        let columns = (0..self.width).map(|_| crate::columnar::Column::Values(Vec::new())).collect();
-        crate::columnar::ColumnBatch::settled(columns, 0, self.execution.context.memory.reserve(self.width.saturating_mul(256).saturating_add(256))?).map(Some)
+        let columns = (0..self.width).map(|_| rtdb_query_columnar::Column::Values(Vec::new())).collect();
+        rtdb_query_columnar::ColumnBatch::settled(columns, 0, self.execution.context.memory.reserve(self.width.saturating_mul(256).saturating_add(256))?).map(Some)
     }
 }
 
-fn observe_ordered(input: crate::columnar::BoxBatchCursor, runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<crate::columnar::BoxBatchCursor> {
+fn observe_ordered(input: rtdb_query_columnar::BoxBatchCursor, runtime: &Arc<EmittedRelation>, execution: &Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
     let reservation = state_reservation(runtime, execution)?;
     let context = &execution.context;
     let input = crate::columnar::retain_batch_state(input, reservation);
@@ -1052,7 +1052,7 @@ fn ordered_input(
     limit: usize,
     offset: usize,
     projection: Vec<usize>,
-) -> futures::future::BoxFuture<'static, Result<Option<crate::columnar::BoxBatchCursor>>> {
+) -> futures::future::BoxFuture<'static, Result<Option<rtdb_query_columnar::BoxBatchCursor>>> {
     let mut build = Box::pin(async move {
         let execution = execution.in_operator();
         let input = match runtime.relation().node() {
@@ -1079,18 +1079,18 @@ fn ordered_input(
     }))
 }
 
-struct BatchUnion { left: Option<crate::columnar::BoxBatchCursor>, right: crate::columnar::BoxBatchCursor }
+struct BatchUnion { left: Option<rtdb_query_columnar::BoxBatchCursor>, right: rtdb_query_columnar::BoxBatchCursor }
 
 struct BatchLimit {
-    input: Option<crate::columnar::BoxBatchCursor>,
+    input: Option<rtdb_query_columnar::BoxBatchCursor>,
     offset: u64,
     remaining: Option<u64>,
     context: Arc<crate::QueryContext>,
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchLimit {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for BatchLimit {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         loop {
             self.context.check_cancelled()?;
             if self.remaining == Some(0) && self.offset == 0 { self.input = None; }
@@ -1120,8 +1120,8 @@ impl crate::columnar::BatchCursor for BatchLimit {
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchUnion {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for BatchUnion {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         if let Some(left) = &mut self.left {
             while let Some(batch) = left.next_batch().await? {
                 if batch.len != 0 { return Ok(Some(batch)); }
@@ -1141,7 +1141,7 @@ impl crate::columnar::BatchCursor for BatchUnion {
 /// DISTINCT over its input, holding every key it has seen in memory, as XTDB's `DistinctRelationMap` does; it fails
 /// when the query budget cannot hold them rather than spilling.
 struct BatchDistinct {
-    input: Option<crate::columnar::BoxBatchCursor>,
+    input: Option<rtdb_query_columnar::BoxBatchCursor>,
     seen: crate::set_keys::BatchKeyIndex,
     schema: Arc<RuntimeSchema>,
     execution: Execution,
@@ -1149,15 +1149,15 @@ struct BatchDistinct {
 }
 
 impl BatchDistinct {
-    fn new(input: crate::columnar::BoxBatchCursor, schema: Arc<RuntimeSchema>, execution: Execution, projected: bool) -> Result<Self> {
+    fn new(input: rtdb_query_columnar::BoxBatchCursor, schema: Arc<RuntimeSchema>, execution: Execution, projected: bool) -> Result<Self> {
         let seen = crate::set_keys::BatchKeyIndex::new(&execution.context)?;
         Ok(Self { input: Some(input), seen, schema, execution, projected })
     }
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchDistinct {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for BatchDistinct {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         while let Some(input) = self.input.as_mut() {
             let Some(batch) = crate::columnar::poll_nested_batch(input.as_mut()).await? else {
                 self.input = None;
@@ -1189,8 +1189,8 @@ fn validate_set_types(runtime: &EmittedRelation) -> Result<()> {
 }
 
 struct BatchSet {
-    left: crate::columnar::BoxBatchCursor,
-    right: Option<(crate::columnar::BoxBatchCursor, bool)>,
+    left: rtdb_query_columnar::BoxBatchCursor,
+    right: Option<(rtdb_query_columnar::BoxBatchCursor, bool)>,
     left_projected: bool,
     operator: SetOperator,
     all: bool,
@@ -1201,8 +1201,8 @@ struct BatchSet {
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchSet {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for BatchSet {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         let context = &self.execution.context;
         let memory = &context.memory;
         if let Some((mut right, projected)) = self.right.take() {
@@ -1239,7 +1239,7 @@ impl crate::columnar::BatchCursor for BatchSet {
 }
 
 struct BatchUnnest {
-    input: crate::columnar::BoxBatchCursor,
+    input: rtdb_query_columnar::BoxBatchCursor,
     position: Option<usize>,
     expr: Expr,
     schema: Schema,
@@ -1250,8 +1250,8 @@ struct BatchUnnest {
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchUnnest {
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+impl rtdb_query_columnar::BatchCursor for BatchUnnest {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         let context = Arc::clone(&self.execution.context);
         while let Some(batch) = crate::columnar::poll_nested_batch(self.input.as_mut()).await? {
             let ordinality = self.ordinality.as_deref();
@@ -1283,8 +1283,8 @@ impl crate::columnar::BatchCursor for BatchUnnest {
 
 
 impl BatchUnnest {
-    async fn expand_expression(&mut self, batch: &crate::columnar::ColumnBatch) -> Result<Option<crate::columnar::ColumnBatch>> {
-        use crate::columnar::{BatchRow, ColumnBatch, UnnestRows, pack_evaluated_column};
+    async fn expand_expression(&mut self, batch: &rtdb_query_columnar::ColumnBatch) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+        use {crate::columnar::BatchRow, rtdb_query_columnar::{ColumnBatch, UnnestRows, pack_evaluated_column}};
 
         let context = &self.execution.context;
         let memory = &context.memory;
@@ -1368,14 +1368,14 @@ impl BatchFilteredUnnestPlan {
 }
 
 struct BatchFilteredUnnest {
-    input: crate::columnar::BoxBatchCursor,
+    input: rtdb_query_columnar::BoxBatchCursor,
     expansion: BatchFilteredUnnestPlan,
     fallback: BatchApplyPlan,
     counts: Option<FilteredUnnestCounts>,
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchFilteredUnnest {
+impl rtdb_query_columnar::BatchCursor for BatchFilteredUnnest {
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         self.fallback.trace_opens(span);
         if let Some(counts) = &self.counts {
@@ -1384,7 +1384,7 @@ impl crate::columnar::BatchCursor for BatchFilteredUnnest {
         }
     }
 
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
         let execution = &self.fallback.execution;
         let context = &execution.context;
         let plan = &self.expansion;
@@ -1394,7 +1394,7 @@ impl crate::columnar::BatchCursor for BatchFilteredUnnest {
             batch.validate_readable(context)?;
             if batch.len == 0 { continue; }
             if plan.scalar_arguments.iter().all(|&pos| batch.compatible_unnest_argument(pos, &plan.schema.fields()[pos].data_type))
-                && let Some((output, counts)) = batch.expand_filtered_list(plan.list, &plan.schema, &plan.predicate, plan.ordinality.as_deref(), execution).await?
+                && let Some((output, counts)) = crate::columnar::expand_filtered_list(&batch, plan.list, &plan.schema, &plan.predicate, plan.ordinality.as_deref(), execution).await?
             {
                 if let Some(total) = &mut self.counts {
                     total.candidates = total.candidates.saturating_add(counts.candidates);
@@ -1410,7 +1410,7 @@ impl crate::columnar::BatchCursor for BatchFilteredUnnest {
 }
 
 struct BatchApply {
-    input: crate::columnar::BoxBatchCursor,
+    input: rtdb_query_columnar::BoxBatchCursor,
     plan: BatchApplyPlan,
 }
 
@@ -1463,9 +1463,9 @@ impl ApplyReuse {
         }
     }
 
-    fn key(self, batch: &crate::columnar::ColumnBatch, row: usize) -> Option<Option<i64>> {
+    fn key(self, batch: &rtdb_query_columnar::ColumnBatch, row: usize) -> Option<Option<i64>> {
         use arrow_array::{Array, Int64Array};
-        use crate::columnar::Column;
+        use rtdb_query_columnar::Column;
         let Self::I64Column(position) = self else { return Some(None) };
         let column = batch.columns.get(position)?;
         if let Column::Values(values) = column {
@@ -1536,15 +1536,15 @@ impl BatchApplyPlan {
         }
     }
 
-    async fn bind(&self, batch: &Arc<crate::columnar::ColumnBatch>, row: usize) -> Result<Execution> {
+    async fn bind(&self, batch: &Arc<rtdb_query_columnar::ColumnBatch>, row: usize) -> Result<Execution> {
         self.arguments.bind(&self.execution, Arc::clone(batch), row).await
     }
 
-    async fn dependent_batches(&self, batch: &Arc<crate::columnar::ColumnBatch>, row: usize) -> Result<crate::columnar::BoxBatchCursor> {
+    async fn dependent_batches(&self, batch: &Arc<rtdb_query_columnar::ColumnBatch>, row: usize) -> Result<rtdb_query_columnar::BoxBatchCursor> {
         self.open_dependent(self.bind(batch, row).await?).await
     }
 
-    async fn open_dependent(&self, execution: Execution) -> Result<crate::columnar::BoxBatchCursor> {
+    async fn open_dependent(&self, execution: Execution) -> Result<rtdb_query_columnar::BoxBatchCursor> {
         if let Some(opens) = &self.inner_executions {
             let current = opens.load(Ordering::Relaxed);
             opens.store(current.saturating_add(1), Ordering::Relaxed);
@@ -1564,8 +1564,8 @@ impl BatchApplyPlan {
             .and_then(|reuse| CompletedApplies::new(reuse, &self.execution.context.memory))
     }
 
-    async fn documents(&self, batch: Arc<crate::columnar::ColumnBatch>, output: &rtdb_plan::Field) -> Result<crate::columnar::ColumnBatch> {
-        use crate::columnar::{apply::ApplyPages, poll_nested_batch};
+    async fn documents(&self, batch: Arc<rtdb_query_columnar::ColumnBatch>, output: &rtdb_plan::Field) -> Result<rtdb_query_columnar::ColumnBatch> {
+        use {rtdb_query_columnar::ApplyPages, crate::columnar::poll_nested_batch};
 
         let context = &self.execution.context;
         let memory = &context.memory;
@@ -1604,7 +1604,7 @@ impl BatchApplyPlan {
                     page.validate_readable(context)?;
                     if !many && (pages.len() != before || page.len > 1) { return Err(crate::cardinality_violation()); }
                     pages.end_after(page.len)?;
-                    let doc = page.apply_document(&positions, &schema, memory)?;
+                    let doc = page.apply_document(&positions, &schema, memory, crate::cursor::column_batch)?;
                     pages.push(row, Some(doc))?;
                 }
                 if let Some((key, cache)) = cached {
@@ -1631,8 +1631,8 @@ impl BatchApplyPlan {
         Ok(batch)
     }
 
-    async fn joined(&self, batch: &Arc<crate::columnar::ColumnBatch>) -> Result<Option<crate::columnar::ColumnBatch>> {
-        use crate::columnar::{apply::ApplyPages, poll_nested_batch};
+    async fn joined(&self, batch: &Arc<rtdb_query_columnar::ColumnBatch>) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+        use {rtdb_query_columnar::ApplyPages, crate::columnar::poll_nested_batch};
         let context = &self.execution.context;
         let mut pages = ApplyPages::new(&context.memory)?;
         let single = matches!(self.kind, ApplyKind::Single | ApplyKind::Scalar);
@@ -1667,13 +1667,13 @@ impl BatchApplyPlan {
 }
 
 #[async_trait]
-impl crate::columnar::BatchCursor for BatchApply {
+impl rtdb_query_columnar::BatchCursor for BatchApply {
     fn trace_attributes(&self, span: &mut dyn rtdb_observe::TraceSpan) {
         self.plan.trace_opens(span);
     }
 
-    async fn next_batch(&mut self) -> Result<Option<crate::columnar::ColumnBatch>> {
-        use crate::columnar::Column;
+    async fn next_batch(&mut self) -> Result<Option<rtdb_query_columnar::ColumnBatch>> {
+        use rtdb_query_columnar::Column;
         let plan = &self.plan;
         let context = &plan.execution.context;
         let memory = &context.memory;
@@ -1728,7 +1728,7 @@ impl crate::columnar::BatchCursor for BatchApply {
     }
 }
 
-async fn apply_batch_mark(cursor: &mut crate::columnar::BoxBatchCursor, mut next: Option<crate::columnar::ColumnBatch>, execution: &Execution) -> Result<Option<bool>> {
+async fn apply_batch_mark(cursor: &mut rtdb_query_columnar::BoxBatchCursor, mut next: Option<rtdb_query_columnar::ColumnBatch>, execution: &Execution) -> Result<Option<bool>> {
     use rtdb_query_set_keys::ScalarKey;
     let context = &execution.context;
     let mut mark = Some(false);
@@ -1791,7 +1791,7 @@ mod template_tests {
         use arrow_array::{BinaryArray, RecordBatch, StringArray};
         use arrow_buffer::NullBuffer;
         use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema};
-        use crate::{columnar::Column, parameters::BoundParameters};
+        use {rtdb_query_columnar::Column, crate::parameters::BoundParameters};
         use rtdb_expr::ParameterLookup;
 
         let memory = MemoryBudget::new(1 << 20);

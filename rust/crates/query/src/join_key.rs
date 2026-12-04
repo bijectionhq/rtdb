@@ -2,10 +2,7 @@ use std::sync::Arc;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
 use rtdb_types::Result;
-use crate::{
-    QueryContext, columnar::ColumnBatch, context::Execution, invalid,
-    set_keys::{JoinHash, Key},
-};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::ColumnBatch, crate::context::Execution, crate::set_keys::{JoinHash, Key}};
 
 pub(crate) fn hash_join_row(
     batch: &ColumnBatch, row: usize, positions: &[usize], projected: bool, hashing: JoinHash, context: &QueryContext,
@@ -97,7 +94,7 @@ impl JoinInput {
         self.schema = Schema::new(fields)?;
         Ok(())
     }
-    pub fn project_batches(&self, input: crate::columnar::BoxBatchCursor, execution: &Execution) -> crate::columnar::BoxBatchCursor {
+    pub fn project_batches(&self, input: rtdb_query_columnar::BoxBatchCursor, execution: &Execution) -> rtdb_query_columnar::BoxBatchCursor {
         if self.expressions.is_empty() { return input; }
         let projections = self.original.fields().iter().map(Field::expression).chain(self.expressions.iter().cloned()).collect();
         Box::new(crate::columnar::BatchExpressions::new(input, self.original.clone(), projections, execution.clone()).validating_input(true))

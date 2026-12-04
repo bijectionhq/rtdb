@@ -8,7 +8,7 @@ use rtdb_expr::kernels::{RangeBins, validate_period_bounds};
 use rtdb_plan::{Expr, Schema};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, TimeUnit, Value};
 
-use super::{Column, ColumnBatch, calendar::{BinStride, CalendarCell, CalendarOperand, CalendarType}, owned_projection_bytes, size_error};
+use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::calendar::{BinStride, CalendarCell, CalendarOperand, CalendarType}, super::size_error};
 use crate::{QueryContext, parameters::BoundParameters};
 use rtdb_query_columnar::nonnull;
 
@@ -402,7 +402,7 @@ mod tests {
     use rtdb_types::{LogicalType, Result, TimeUnit, Timestamp, Value};
     use tokio_util::sync::CancellationToken;
 
-    use super::{Column, ColumnBatch, bounds, construct, owned_projection_bytes, range_bins};
+    use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes}, super::{bounds, construct, range_bins}};
     use crate::{QueryContext, parameters::BoundParameters};
 use rtdb_query_columnar::nonnull;
 

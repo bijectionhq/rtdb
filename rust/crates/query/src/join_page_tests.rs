@@ -1,6 +1,6 @@
 use rtdb_types::StructFields;
 use super::*;
-use crate::columnar::{BoxBatchCursor, ColumnBatch};
+use rtdb_query_columnar::{BoxBatchCursor, ColumnBatch};
 use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{BinaryOp,ColumnId,Field,JoinKind,RegexForm,RegexReplacement};
 use rtdb_storage::{MemoryStore,cache::BufferPool};
@@ -350,7 +350,7 @@ async fn borrowed_join_list_keys_keep_typed_matches_and_null_semantics_across_sp
 
 #[test]
 fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
-    use crate::{columnar::Column, join_key::hash_join_row, set_keys::{JoinHash, Key}};
+    use {rtdb_query_columnar::Column, crate::join_key::hash_join_row, crate::set_keys::{JoinHash, Key}};
     use rtdb_query_set_keys::hash_values;
     use rtdb_types::TimeUnit;
 
@@ -394,7 +394,7 @@ fn mixed_join_hash_borrows_list_and_timestamp_under_the_decode_budget() {
 
 #[test]
 fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
-    use crate::{columnar::Column, join_key::hash_join_row, set_keys::JoinHash};
+    use {rtdb_query_columnar::Column, crate::join_key::hash_join_row, crate::set_keys::JoinHash};
 
     let execution = execution(32, 0);
     let context = &execution.context;
@@ -409,7 +409,7 @@ fn mixed_join_hash_reports_a_later_read_error_before_an_earlier_hash_error() {
 
 #[test]
 fn mixed_list_hash_collision_compares_children_without_decoding_either_list() {
-    use crate::{columnar::Column, set_keys::Key};
+    use {rtdb_query_columnar::Column, crate::set_keys::Key};
 
     let execution = execution(32, 0);
     let context = &execution.context;

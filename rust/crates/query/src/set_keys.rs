@@ -6,11 +6,7 @@ use arrow_schema::DataType;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, StatsSeed, TimeUnit, Value};
 
-use crate::{
-    QueryContext,
-    columnar::{Column, ColumnBatch},
-    invalid,
-};
+use {crate::{QueryContext, invalid}, rtdb_query_columnar::{Column, ColumnBatch}};
 use rtdb_query_columnar::{FloatVector, nonnull};
 use rtdb_query_set_keys::combine_cell_hash;
 use rtdb_query_set_keys::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
@@ -1258,7 +1254,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     use super::*;
-    use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions, columnar::SelectedColumn};
+    use {crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions}, rtdb_query_columnar::SelectedColumn};
     use rtdb_query_columnar::PredicateSelection;
 
     fn context() -> Arc<QueryContext> {

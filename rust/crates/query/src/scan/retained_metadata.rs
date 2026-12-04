@@ -9,7 +9,7 @@ use rtdb_plan::{Catalog, ColumnId, Expr, Field, QualifiedTable, Scan, TemporalFi
 use rtdb_temporal::ResolvedRow;
 use rtdb_types::{EntityId, Iid, LogicalType, Result, TableRef, TimeUnit, Value};
 
-use crate::columnar::{Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
+use rtdb_query_columnar::{Column, FundedArrowCell, SelectedColumn, stable_encoded_result_layout, stable_read_layout};
 use super::{PartitionScan, ScanCursor, invalid};
 
 fn sidecar() -> TableRef { TableRef::new("xt", "idempotency_receipts") }
@@ -395,7 +395,7 @@ fn retained_metadata_views_sliced_unsigned_sources_as_signed_arrow() {
         let backing = Arc::downgrade(&owner);
         drop((receipt, array, owner));
         assert!(backing.upgrade().is_some());
-        let (output, output_charge) = crate::columnar::relayout_output(&column, &signed, &target, &memory).unwrap().unwrap();
+        let (output, output_charge) = rtdb_query_columnar::relayout_output(&column, &signed, &target, &memory).unwrap().unwrap();
         let values = (0..output.len()).map(|row| read_execution_value(&target, output.as_ref(), row).unwrap()).collect::<Vec<_>>();
         assert_eq!(values, expected);
         drop((output, output_charge, column, charge));
@@ -465,7 +465,7 @@ fn retained_metadata_gathers_original_run_children_beside_receipts_and_missing_r
     assert_eq!(charge.bytes(), column.retained_bytes().unwrap());
     let target = logical.unencoded().maybe();
     let field = rtdb_columnar::to_field("user_metadata", &target).unwrap();
-    let (output, output_charge) = crate::columnar::relayout_output(&column, &target, &field, &memory).unwrap().unwrap();
+    let (output, output_charge) = rtdb_query_columnar::relayout_output(&column, &target, &field, &memory).unwrap().unwrap();
     let expected = rtdb_columnar::copy_array(&target, &[record(7), Value::Null, record(9)]).unwrap();
     assert_eq!(output.to_data(), expected.to_data());
     assert_eq!(read_execution_value(&field, output.as_ref(), 0).unwrap(), record(7));

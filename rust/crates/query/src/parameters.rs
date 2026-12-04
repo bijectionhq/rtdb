@@ -46,7 +46,7 @@ pub(crate) enum OverlayValue {
 }
 
 pub(crate) struct ArrowBinding {
-    batch: Arc<crate::columnar::ColumnBatch>,
+    batch: Arc<rtdb_query_columnar::ColumnBatch>,
     column: usize,
     row: usize,
     memory: Arc<MemoryBudget>,
@@ -54,7 +54,7 @@ pub(crate) struct ArrowBinding {
 }
 
 impl ArrowBinding {
-    pub(crate) fn new(batch: Arc<crate::columnar::ColumnBatch>, column: usize, row: usize, memory: Arc<MemoryBudget>) -> Option<Self> {
+    pub(crate) fn new(batch: Arc<rtdb_query_columnar::ColumnBatch>, column: usize, row: usize, memory: Arc<MemoryBudget>) -> Option<Self> {
         batch.columns.get(column)?.expression_cell(row)?;
         Some(Self { batch, column, row, memory, scalar: LazyValue::default() })
     }
@@ -64,12 +64,12 @@ impl ArrowBinding {
         declared: &LogicalType, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<Self>> {
         use arrow_schema::DataType;
-        use crate::columnar::{Column, ColumnBatch};
+        use rtdb_query_columnar::{Column, ColumnBatch};
 
         let (DataType::List(child) | DataType::FixedSizeList(child, _)) = cell.field.data_type() else {
             return Ok(None);
         };
-        if !cell.field.metadata().is_empty() || !crate::columnar::lists::captured_list_child(child) {
+        if !cell.field.metadata().is_empty() || !rtdb_query_columnar::captured_list_child(child) {
             return Ok(None);
         }
         let bytes = cell.field.size().checked_mul(8).and_then(|bytes| bytes.checked_add(2048)).ok_or_else(size_error)?;
@@ -208,7 +208,7 @@ impl rtdb_expr::ParameterLookup for BoundParameters {
 }
 
 impl BoundParameters {
-    pub(crate) fn captured_arrow_cell(&self, index: usize) -> Option<crate::columnar::FundedArrowCell<'_>> {
+    pub(crate) fn captured_arrow_cell(&self, index: usize) -> Option<rtdb_query_columnar::FundedArrowCell<'_>> {
         if index >= self.types().len() { return None; }
         let Input::Overlay { outer, values, .. } = &self.input else { return None; };
         match values.iter().rev().find(|(slot, _)| *slot == index) {
@@ -339,7 +339,7 @@ mod tests {
         let field = Field::new("emb", shape, false);
         let ty = rtdb_columnar::from_field(&field).unwrap();
         let record = RecordBatch::try_new(Arc::new(Schema::new(vec![field])), vec![Arc::new(list)]).unwrap();
-        let source = Arc::new(crate::columnar::ColumnBatch::from_owned(OwnedBatch::new(record, &memory).unwrap()).unwrap());
+        let source = Arc::new(rtdb_query_columnar::ColumnBatch::from_owned(OwnedBatch::new(record, &memory).unwrap()).unwrap());
         let base = Arc::new(BoundParameters::new(vec![], vec![], &memory).unwrap());
         let binding = ArrowBinding::new(source.clone(), 0, 1, memory.clone()).unwrap();
         let types = ParameterTypes::new(vec![ty], &memory).unwrap();

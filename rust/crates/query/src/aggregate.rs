@@ -9,7 +9,7 @@ use rtdb_plan::{AggregateExpr, AggregateFunction, Binder, NamedExpr, PercentileF
 use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 
 use crate::context::Execution;
-use crate::columnar::{BatchCursor, Column, ColumnBatch};
+use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
 use rtdb_query_aggregate::{
     AggregateTypes, NumericCell, ScalarAccumulator, ScalarState, SumFactory,
     decimal_type, duration_null, percentile_ranks, sum_state, validate_aggregate_input,
@@ -127,7 +127,7 @@ impl<'a> Rows<'a> {
     }
 }
 
-struct AggregateInput { batches: crate::columnar::BoxBatchCursor, projected: bool }
+struct AggregateInput { batches: rtdb_query_columnar::BoxBatchCursor, projected: bool }
 
 #[derive(Clone, Copy)]
 enum GroupMapping<'a> {
@@ -157,7 +157,7 @@ struct ReducedGroups {
 }
 impl AggregateCursor {
     /// `projected` when the batches passed through a column projection, which admits each cell's dates as it copies it.
-    pub fn from_batches(input: crate::columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Self> {
+    pub fn from_batches(input: rtdb_query_columnar::BoxBatchCursor, projected: bool, schema: Schema, groups: Vec<NamedExpr>, aggregates: Vec<AggregateExpr>, runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Self> {
         Self::with_input(AggregateInput { batches: input, projected }, schema, groups, aggregates, runtime, execution)
     }
     fn with_input(input: AggregateInput, schema: Schema, groups: Vec<NamedExpr>, mut aggregates: Vec<AggregateExpr>, runtime: Arc<EmittedRelation>, execution: Execution) -> Result<Self> {
@@ -350,7 +350,7 @@ impl AggregateCursor {
                 values.push(value);
                 scope.reset()?;
             }
-            let (column, scratch) = crate::columnar::pack_evaluated_column(&values, &context.memory)?;
+            let (column, scratch) = rtdb_query_columnar::pack_evaluated_column(&values, &context.memory)?;
             drop((values, reservation));
             batch.append_column(column, scratch, &context.memory)?;
         }
@@ -688,7 +688,7 @@ impl PercentileKey {
                 let column = &batch.columns[0];
                 admits_reduction_column(column, |field, logical| {
                     !matches!(field.data_type(), DataType::Union(..))
-                        && logical.is_none_or(|ty| crate::columnar::stable_read_layout(ty, field))
+                        && logical.is_none_or(|ty| rtdb_query_columnar::stable_read_layout(ty, field))
                 }) && kind.accepts(column)
             })
         {
@@ -880,7 +880,7 @@ fn decimal_leaf(field: &ArrowField, logical: Option<&LogicalType>) -> bool {
     }
     decimal_storage(field.data_type())
         && rtdb_columnar::decimal_field_parameters(field).is_ok_and(|parameters| parameters.is_some())
-        && logical.is_none_or(|ty| crate::columnar::stable_read_layout(ty, field))
+        && logical.is_none_or(|ty| rtdb_query_columnar::stable_read_layout(ty, field))
 }
 
 fn masked_count_layout(data_type: &DataType) -> bool {
@@ -931,7 +931,7 @@ fn admits_plain_leaf(field: &ArrowField, logical: Option<&LogicalType>, accepts_
         return field.is_nullable() && logical.is_none_or(|ty| *ty == LogicalType::Null);
     }
     accepts_type(field.data_type())
-        && logical.is_none_or(|ty| crate::columnar::stable_read_layout(ty, field))
+        && logical.is_none_or(|ty| rtdb_query_columnar::stable_read_layout(ty, field))
 }
 
 fn admits_byte_extremum(column: &Column, output: &LogicalType) -> bool {
@@ -1572,12 +1572,12 @@ impl CollectionVectors {
             return copy_unsigned_winners(&batches, &picks, signed, context);
         }
         if gather {
-            return crate::columnar::gather_nullable_column(|batch| &batches[batch], &picks, 0, memory);
+            return rtdb_query_columnar::gather_nullable_column(|batch| &batches[batch], &picks, 0, memory);
         }
         if kind == PercentileKind::Continuous {
             return double_results(interpolated, reservation);
         }
-        crate::columnar::pack_evaluated_column(&values, memory)
+        rtdb_query_columnar::pack_evaluated_column(&values, memory)
     }
 
     async fn spilled_ranks(input: PercentileInput, low: u64, high: u64,
@@ -1629,9 +1629,9 @@ impl BatchCursor for PercentileInput {
         let end = (self.start + run_rows).min(self.rows.len());
         let memory = &self.context.memory;
         let rows = self.rows[self.start..end].iter().copied().map(Some);
-        let (column, charge) = crate::columnar::gather_nullable_column_iter(|page| &self.batches[page], rows, 0, memory)?;
+        let (column, charge) = rtdb_query_columnar::gather_nullable_column_iter(|page| &self.batches[page], rows, 0, memory)?;
         let mut batch = ColumnBatch::settled(vec![column], end - self.start, charge)?;
-        let (column, charge) = crate::columnar::ordinal_column(batch.len, self.start as i64, "position", &self.context)?;
+        let (column, charge) = rtdb_query_columnar::ordinal_column(batch.len, self.start as i64, "position", &self.context)?;
         batch.append_column(column, charge, memory)?;
         self.start = end;
         Ok(Some(batch))
@@ -1758,8 +1758,8 @@ impl BatchCursor for CollectionInput {
 }
 
 pub(crate) fn project_group_keys(
-    input: crate::columnar::BoxBatchCursor, schema: Schema, groups: &[NamedExpr], execution: &Execution,
-) -> Result<(crate::columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
+    input: rtdb_query_columnar::BoxBatchCursor, schema: Schema, groups: &[NamedExpr], execution: &Execution,
+) -> Result<(rtdb_query_columnar::BoxBatchCursor, Schema, Vec<NamedExpr>)> {
     use rtdb_plan::Expr;
 
     let mut fields = schema.fields().to_vec();

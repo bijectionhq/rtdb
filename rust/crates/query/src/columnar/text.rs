@@ -14,12 +14,7 @@ use rtdb_expr::kernels::{
 use rtdb_plan::{BinaryOp, CastTarget, Expr, Schema};
 use rtdb_types::{AnomalyKind, ListKind, LogicalType, Result, ScalarType, Value};
 
-use super::{
-    Column, ColumnBatch,
-    binary::{Input, SignedInput},
-    concat::operand_count,
-    observed_scalar_column, owned_projection_bytes, plain_scalar, size_error,
-};
+use {rtdb_query_columnar::{Column, ColumnBatch, owned_projection_bytes, plain_scalar}, super::binary::{Input, SignedInput}, super::concat::operand_count, super::{observed_scalar_column, size_error}};
 use crate::{QueryContext, context::Execution};
 
 pub(super) type TextInput<'a> = Input<'a, &'a str>;

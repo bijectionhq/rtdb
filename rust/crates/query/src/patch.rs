@@ -4,8 +4,7 @@ use rtdb_plan::{ColumnId, Expr, PatchEndpoint, Schema};
 use rtdb_format::transit::{TransitValue, to_json_value};
 use rtdb_types::{Anomaly, Iid, Result, Timestamp, Value};
 
-use crate::{columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times},
-    context::Execution, invalid};
+use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gather_nullable_column_iter, times}, crate::context::Execution, crate::invalid};
 
 pub(crate) struct BatchPatchGaps {
     input: BoxBatchCursor,
