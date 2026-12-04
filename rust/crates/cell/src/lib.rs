@@ -41,12 +41,12 @@ pub mod lifecycle;
 pub mod peer;
 pub mod rank;
 pub mod seam;
-#[cfg(any(test, feature = "test-util"))]
-#[cfg_attr(not(test), allow(dead_code, unused_imports))]
-pub mod testing;
 pub mod timers;
 pub mod wire;
 pub mod zone_peers;
+
+#[cfg(test)]
+mod test_logkeeper;
 
 use std::{
     sync::{Arc, OnceLock, Weak},

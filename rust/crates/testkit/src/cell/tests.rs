@@ -10,9 +10,8 @@ use super::*;
 use logkeeper_contract::{EndCause, Ending, Refusal, WriteError};
 use rtdb_directory::ConditionalStore;
 use rtdb_directory::registers::terminal::{TerminalCut, TerminalDecision};
-use rtdb_log::{LogId, LogLimits};
 
-use crate::wire::TerminalAnswer;
+use rtdb_cell::wire::TerminalAnswer;
 
 /// Logkeeper's id of `db`.
 fn log_db(db: Db) -> logkeeper_contract::DbId { logkeeper_contract::DbId(db.0.as_u128()) }
@@ -91,7 +90,7 @@ async fn an_obligation_whose_marker_was_lost_is_rearmed_by_the_failover_the_awak
     drop(x);
     let later = SystemClock.unix_millis() + 3_600_000;
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("y"), log: y.log.clone(),
+        registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("y"), log: y.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -110,7 +109,7 @@ async fn the_commit_sink_arms_an_erasure_timer_before_it_returns() {
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
-    let sink = crate::timers::TimerSink::new(registers.clone(), p.clone(), "x");
+    let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
     let set = rtdb_db::ObligationSet {
         through: Default::default(),
         obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(5_000_000), reason: rtdb_db::ObligationReason::Erase }],
@@ -129,7 +128,7 @@ async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
-    let sink = crate::timers::TimerSink::new(registers.clone(), p.clone(), "x");
+    let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
     let set = rtdb_db::ObligationSet {
         through: Default::default(),
         obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(60_000_000), reason: rtdb_db::ObligationReason::Collect }],
@@ -145,7 +144,7 @@ async fn the_commit_sink_arms_a_failed_custody_group_revocation_as_a_sweep_that_
     let registers = registers();
     let p = pool("p");
     let db = Db(uuid::Uuid::new_v4());
-    let sink = crate::timers::TimerSink::new(registers.clone(), p.clone(), "x");
+    let sink = rtdb_cell::timers::TimerSink::new(registers.clone(), p.clone(), "x");
     let set = rtdb_db::ObligationSet {
         through: Default::default(),
         obligations: vec![rtdb_db::Obligation { at: rtdb_types::Timestamp(7_000_000), reason: rtdb_db::ObligationReason::Revoke }],
@@ -291,7 +290,7 @@ async fn a_wake_from_a_cold_head_with_a_forged_certificate_is_refused_before_its
     let marker = DueMarker::of_db(p.clone(), SystemClock.unix_millis(), DueKind::Sweep, db);
     registers.timers().arm(&marker, "y").await.expect("arm");
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("y"), log: y.log.clone(),
+        registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("y"), log: y.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&y.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -318,7 +317,7 @@ async fn a_dispose_timer_reading_an_end_on_a_minority_certificate_disposes_nothi
     assert!(matches!(ended.value, Head::End { basis: RootBasis::Checkpoint(_), cause: EndCause::Terminal { .. }, .. }), "an end from Hot records its certificate");
     forged.forge(forged_minority);
     let runner = |node: &Node, me: &str| Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
+        registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -349,7 +348,7 @@ async fn a_dispose_timer_disposes_only_a_checked_end_of_a_drop() {
     let forged = shared.as_writer(key(2));
     let y = node(&registers, &storage, vec![(p.clone(), forged.clone())], "y", key(2));
     let runner = |node: &Node, me: &str| Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
+        registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -393,7 +392,7 @@ async fn a_dispose_timer_beside_a_moved_end_disposes_nothing() {
     registers.timers().arm(&marker, "x").await.expect("arm");
     let storage = Arc::new(FakeStorage::default());
     let runner = Runner {
-        registers: registers.clone(), pool: a.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
+        registers: registers.clone(), pool: a.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -512,7 +511,7 @@ async fn an_awake_marker_on_a_cold_head_settles_without_waking_it() {
     let runner = runner_of(&registers, &storage, &p, &x, "x");
     let db = created(&x, "n").await;
     let parked = head(&x.log, db).await;
-    let marker = crate::timers::awake_marker(&p, db, SystemClock.unix_millis(), Duration::from_secs(300));
+    let marker = rtdb_cell::timers::awake_marker(&p, db, SystemClock.unix_millis(), Duration::from_secs(300));
     registers.timers().arm(&marker, "x").await.expect("arm");
     runner.fire(&marker, marker.at).await.expect("fire");
     assert_eq!(head(&x.log, db).await, parked, "nothing woke it");
@@ -903,10 +902,10 @@ async fn a_collect_timer_collects_its_database_without_waking_it() {
     x.lifecycle.park(db).await.expect("park");
     let parked = head(&x.log, db).await;
     let at = SystemClock.unix_millis();
-    crate::timers::arm_owed(&registers, &p, db, &[Owed { kind: DueKind::Collect, at }], "x").await.expect("arm");
+    rtdb_cell::timers::arm_owed(&registers, &p, db, &[Owed { kind: DueKind::Collect, at }], "x").await.expect("arm");
 
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
+        registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -940,7 +939,7 @@ async fn a_fork_whose_edge_close_failed_has_it_closed_by_its_fork_edge_timer() {
 
     storage.refuse_close.store(false, Ordering::SeqCst);
     let runner = Runner {
-        registers: registers.clone(), pool: p.clone(), me: crate::rank::uncached("x"), log: x.log.clone(),
+        registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&x.lifecycle), storage: Arc::clone(&storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     };
@@ -1137,7 +1136,7 @@ async fn an_old_route_reads_as_standard_and_route_writes_keep_the_tier() {
 
 fn runner(registers: &Registers, pool: &Pool, me: &str, node: &Node, storage: &Arc<FakeStorage>) -> Runner {
     Runner {
-        registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
+        registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     }
@@ -1528,193 +1527,8 @@ async fn may_serve_refuses_a_loss_successor_its_parents_head_does_not_name() {
 }
 
 #[tokio::test]
-async fn logkeepers_head_registers_are_compare_and_set_on_the_nodes_store() {
-    use logkeeper::{Condition, RegisterError, RegisterStore};
-    let heads = crate::HeadRegisters(Arc::new(FileStore::in_memory()));
-    let key = "head/pool/0a/00000000000000000000000000000007";
-    assert_eq!(heads.get(key).await, Ok(None));
-    let first = heads.put(key, Bytes::from_static(b"cold"), Condition::Absent).await.unwrap();
-    assert_eq!(heads.put(key, Bytes::from_static(b"again"), Condition::Absent).await, Err(RegisterError::Lost), "create-only");
-    let second = heads.put(key, Bytes::from_static(b"hot"), Condition::Matches(first.clone())).await.unwrap();
-    assert_eq!(heads.put(key, Bytes::from_static(b"stale"), Condition::Matches(first)).await, Err(RegisterError::Lost));
-    assert_eq!(heads.get(key).await, Ok(Some((Bytes::from_static(b"hot"), second))));
-}
-
-const LIMITS: LogLimits = LogLimits { quiet_ms: 1000, quota_bytes: 1 << 30, max_record_bytes: 1 << 20, db_log: LogId(9) };
-
-async fn certified(authority: &Arc<rtdb_identity::fake::FakeAuthority>) -> rtdb_identity::NodeIdentity {
-    let subject = rtdb_identity::Subject {
-        node: rtdb_identity::NodeId(uuid::Uuid::new_v4()),
-        scope: rtdb_identity::Scope::new("cell", "pool").unwrap(),
-    };
-    rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
-}
-
-fn zones(names: &[&str]) -> crate::Zones {
-    crate::keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap()
-}
-
-/// The cell's keeper directory over `hints`, and the one discovery it teaches.
-fn directory_over(hints: Arc<dyn logkeeper::HintStore>) -> Arc<logkeeper::KeeperDirectory> {
-    let zones = zones(&["a", "b", "c"]);
-    let discovery = rtdb_logkeeper::keeper_discovery(Arc::clone(&hints), "cell", &zones);
-    rtdb_logkeeper::keeper_directory(hints, "cell", &zones, discovery)
-}
-
-fn directory() -> Arc<logkeeper::KeeperDirectory> {
-    directory_over(Arc::new(logkeeper::MemoryHints::new()))
-}
-
-fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::KeeperHint {
-    logkeeper_proto::KeeperHint {
-        keeper: logkeeper_contract::KeeperId(keeper),
-        zone: zone.into(),
-        address: format!("10.0.0.{keeper}:5448"),
-        formats: vec![logkeeper_contract::LOG_FORMAT],
-        state: logkeeper_proto::HintState::Active,
-        expires_at_ms,
-        free: 10,
-        load: 0,
-        capacity: 10,
-    }
-}
-
-#[tokio::test]
-async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
-    use logkeeper::HintStore;
-    use logkeeper_proto::{HintBucket, hint_members_key};
-    let store = Arc::new(FileStore::in_memory());
-    let hints = crate::HintRegisters(Arc::clone(&store) as Arc<dyn rtdb_directory::ConditionalStore>);
-    let now = u64::try_from(rtdb_identity::Clock::unix_millis(&rtdb_identity::SystemClock)).unwrap();
-    let far = now + 60_000;
-    let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
-    for hint in live.iter().chain([&hint(4, "c", 1), &hint(5, "d", far)]) {
-        hints.publish("cell", hint).await.unwrap();
-    }
-    hints.publish("other", &hint(9, "a", far)).await.unwrap();
-    store.put("hint/cell/a/b/stray", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
-
-    let directory = directory_over(Arc::new(hints));
-    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms);
-    let (cell, own) = (CellId::new("cell").unwrap(), pool_id(&pool("pool")).unwrap());
-    let tier = rtdb_logkeeper::LogTier::new(
-        keepers.port([1; 32], LogNode(1), cell.clone(), own.clone()), Arc::new(logkeeper::MemoryRegisters::new()), Vec::new(), cell,
-        LIMITS.quiet_ms, logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms)), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new()), Arc::new(logkeeper_contract::NoRoots),
-    ).unwrap();
-    assert_eq!(tier.refresh_keepers(&directory, &own).await.unwrap(), live.len(),
-        "the live hints of the cell's zones, and no expired hint, stray object, other zone or other cell");
-    for hint in &live {
-        assert_eq!(logkeeper_net::Discovery::locate(directory.discovery().as_ref(), hint.keeper).await.unwrap(), hint.address);
-    }
-
-    store.delete(&hint_members_key("cell", "a", HintBucket::ROOT)).await.unwrap();
-    assert_eq!(tier.refresh_keepers(&directory, &own).await.unwrap(), live.len() - 1, "a zone whose summary is gone reads as empty: nothing lists it");
-}
-
-#[test]
-fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
-    let refused = |names: &[&str]| crate::keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
-    assert_eq!(refused(&[]), crate::NO_KEEPER_ZONES);
-    assert_eq!(refused(&["a", ""]), crate::NO_KEEPER_ZONES, "an unnamed zone");
-}
-
-async fn keeper_logs() -> (Arc<crate::LogkeeperLogs>, KeyDigest) {
-    use logkeeper::KeeperPort;
-    use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
-    let identity = certified(&authority).await;
-    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
-    let store = Arc::new(FileStore::in_memory());
-    let me = identity.key().digest();
-    let cell = CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port(me, LogNode(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
-    let directory = directory();
-    let transport = rtdb_logkeeper::connect(&identity, Arc::clone(directory.discovery())).unwrap();
-    let logs = crate::LogkeeperLogs::over(&identity, transport, directory, port, store, keepers.members(), LIMITS, rtdb_logkeeper::Scale::default(), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).unwrap();
-    (logs, me)
-}
-
-/// `log`'s seal of `db` to `Hot` from `expected`: the installed head and the capability to write its segment.
-async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.unwrap() {
-        Sealed::Hot { head, writer } => (head, writer),
-        Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
-    }
-}
-
-#[tokio::test]
-async fn a_node_writes_its_heads_on_the_in_process_keepers_under_its_certificates_key() {
-    let (logs, writer_key) = keeper_logs().await;
-    let log = logs.of(&pool("pool")).unwrap();
-    assert_eq!(log.limits, Some(LIMITS));
-    let log = log.database(uuid::Uuid::from_u128(7));
-    let born = log.heads.create(&log.db, Bytes::from_static(b"empty")).await.unwrap();
-    let (won, writer) = wake_as(&log, born.version).await;
-    assert!(matches!(won.value, Head::Hot { writer, .. } if writer == writer_key));
-    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
-}
-
-#[tokio::test]
-async fn the_pool_log_uses_the_shared_parent_root_cache_for_fork_adoption() {
-    let (logs, _) = keeper_logs().await;
-    let pool_log = logs.of(&pool("pool")).unwrap();
-    let roots = logs.parent_roots().unwrap();
-    let parent = pool_log.database(uuid::Uuid::from_u128(7));
-    let child = pool_log.database(uuid::Uuid::from_u128(8));
-    // The parent writes one record and parks on the checkpoint its fence certifies.
-    let born = parent.heads.create(&parent.db, Bytes::from_static(b"empty")).await.unwrap();
-    let (woken, writer) = wake_as(&parent, born.version).await;
-    let segment = woken.value.segment().unwrap();
-    writer.append(Lsn(1), vec![Record::plain(Bytes::from_static(b"a"))]).await.unwrap();
-    let (end, chain, _) = parent.maintenance.fence(&segment).await.unwrap().check(&segment, parent.verifier.as_ref()).unwrap();
-    let root = Bytes::from_static(b"parent root");
-    let parked = parent.heads.seal(&parent.db, woken.version, Next::Park { root, through: end, chain, last_masking: Lsn(0) })
-        .await.unwrap().into_head();
-    let checkpoint = parked.value.checkpoint().cloned().expect("a park from Hot carries a checkpoint");
-    let basis = RootBasis::Fork { parent: Box::new(checkpoint.clone()), cap: checkpoint.through };
-    let (through, chain, last_masking) = rtdb_log::fork_child(&checkpoint, checkpoint.through);
-    let adopt = || child.heads.adopt(&child.db, Bytes::from_static(b"child root"), through, chain, basis.clone(), last_masking, HeadVersion(0));
-
-    assert_eq!(adopt().await.unwrap_err(), WriteError::Definite(Refusal::RootUnavailable), "the parent's root is fetched to check the basis");
-    assert_eq!(child.head().await.unwrap_err(), Refusal::NotFound);
-    roots.remember(parent.db.clone(), &parked.value, parent.verifier.as_ref());
-
-    let born = adopt().await.unwrap();
-    let (woken, _writer) = wake_as(&child, born.version).await;
-    assert_eq!(woken.value.segment().unwrap().genesis.base, Lsn(through.0 + 1));
-}
-
-#[tokio::test]
-async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup() {
-    use logkeeper::KeeperPort;
-    use logkeeper_testkit::MemoryKeepers;
-    let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
-    let identity = certified(&authority).await;
-    let keepers = MemoryKeepers::new(6, 3, LIMITS.quiet_ms);
-    let cell = CellId::new("cell").unwrap();
-    let port: Arc<dyn KeeperPort> = keepers.port([7; 32], LogNode(identity.node().0.as_u128()), cell, pool_id(&pool("pool")).unwrap());
-    let directory = directory();
-    let transport = rtdb_logkeeper::connect(&identity, Arc::clone(directory.discovery())).unwrap();
-    let refused = crate::LogkeeperLogs::over(&identity, transport, directory, port, Arc::new(FileStore::in_memory()), keepers.members(), LIMITS, rtdb_logkeeper::Scale::default(), keepers.identities(),
-        Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).err().unwrap();
-    assert_eq!(refused.code, crate::WRITER_KEY_MISMATCH);
-}
-
-#[tokio::test]
-async fn the_keepers_transport_presents_the_node_certificates_key() {
-    let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
-    let identity = certified(&authority).await;
-    let logs = crate::LogkeeperLogs::connect(&identity, Arc::new(FileStore::in_memory()), LIMITS, rtdb_logkeeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
-    assert_eq!(logs.of(&pool("pool")).unwrap().limits, Some(LIMITS));
-    assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
-    logs.renew(&identity).unwrap();
-}
-
-#[tokio::test]
 async fn fresh_read_reports_the_probed_cut_when_local_apply_is_ahead() {
-    use crate::fresh::{Answered, FreshProbes, Freshness, Local, position};
+    use rtdb_cell::fresh::{Answered, FreshProbes, Freshness, Local, position};
 
     struct Applied(Lsn);
 
@@ -1986,8 +1800,8 @@ mod suspension {
     use rtdb_directory::registers::suspension::{ServingScope, SuspensionRecord, WriterAdmission};
 
     use super::*;
-    use crate::lifecycle::SUSPENSION_UNREAD;
-    use crate::wire::{SuspensionAnswer, SuspensionRefusal};
+    use rtdb_cell::lifecycle::SUSPENSION_UNREAD;
+    use rtdb_cell::wire::{SuspensionAnswer, SuspensionRefusal};
 
     struct Suspended {
         storage: Arc<FakeStorage>,

@@ -8,38 +8,49 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use parking_lot::Mutex;
-use rtdb_directory::{Cell, Db, Expect, FileStore, Millis, NodeId, Pool, Registers};
+use rtdb_directory::{Cell, Db, FileStore, Millis, NodeId, Pool, Registers};
+#[cfg(test)]
+use rtdb_directory::Expect;
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::due::{DueKind, DueMarker};
+#[cfg(test)]
 use rtdb_directory::registers::member::MemberRecord;
 use rtdb_directory::registers::named::SurvivingCut;
+#[cfg(test)]
 use rtdb_directory::registers::name::NameRecord;
+#[cfg(test)]
 use rtdb_directory::registers::route::Tier;
 use rtdb_directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{
     BatchSeal, BoxFuture, CellId, Checkpoint, CheckpointEvidence, Clock, DbRef, Digest32, DurablePoint, EMPTY_CHAIN, FenceCertificate,
     FetchedRoot, Fresh, Head, HeadVersion, Heads, IdentityVerifier, KeyDigest, Lsn, Maintenance, Member, Next, NodeId as LogNode,
-    Page, Predecessor, Query, ReadResult, Reads, Record, Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentRef,
+    Page, PoolId, Predecessor, Query, ReadResult, Reads, Record, Refusal, RootBasis, RootFetch, Scope, Sealed, SegmentId, SegmentRef,
     Versioned, Witnessed, WriteError, WriteResult, Writer as LogWriter, root_digest,
 };
-pub use logkeeper_testkit::LogCall;
-use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
+use logkeeper_testkit::{LogCall, MemoryLog, MemoryLogWorld};
 use rtdb_db::{ChildBirth, Roll, Withdrawn};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::edge::{Control, Edge, Next as EdgeNext, writer_digest};
-use crate::decide::{LOSS_UNDECLARED, LossEvidence, NOT_LOST, Outcome};
-use crate::lifecycle::{CellLifecycle, Options, Timing};
-use crate::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
-use crate::timers::{LocalRequests, Runner};
-use crate::{Logs, pool_id};
+#[cfg(test)]
+use rtdb_cell::edge::{Control, Edge, Next as EdgeNext, writer_digest};
+#[cfg(test)]
+use rtdb_cell::decide::{LOSS_UNDECLARED, NOT_LOST};
+use rtdb_cell::decide::{LossEvidence, Outcome};
+use rtdb_cell::lifecycle::{CellLifecycle, Options, Timing};
+use rtdb_cell::seam::{ChildWindow, Durable, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, RestorableRange, RestoreMark, RestorePoints, SettledHead, SourceDeclaration, SourcePoll, Storage, Writer};
+use rtdb_cell::timers::{LocalRequests, Runner};
+use rtdb_cell::Logs;
 
 /// What the fake storage holds of a database's newest flush.
 #[derive(Clone)]
 struct Flushed {
     checkpoint: Checkpoint,
     root: Bytes,
+}
+
+fn pool_id(pool: &Pool) -> Result<PoolId> {
+    PoolId::new(pool.as_str()).ok_or_else(|| Anomaly::incorrect("rtdb.multi/pool", format!("{pool} is not a pool name")))
 }
 
 pub fn key(n: u8) -> KeyDigest { [n; 32] }
@@ -593,7 +604,7 @@ impl Storage for FakeStorage {
                 Err(Refusal::NotFound) => return Ok(false),
                 Err(error) => return Err(log_error(error)),
             };
-            crate::lifecycle::checked(&log, &head)?;
+            rtdb_cell::lifecycle::checked(&log, &head)?;
             Ok(matches!(&head, Head::End { cause: logkeeper_contract::EndCause::Lost { successor: Some(named) }, .. }
                 if address::successor(named).1 == db.0))
         })
@@ -991,6 +1002,7 @@ pub fn pool(name: &str) -> Pool { Pool::new(name) }
 
 pub async fn head(log: &PoolLog, db: Db) -> Versioned<Head> { log.database(db.0).head().await.expect("head") }
 
+#[cfg(test)]
 async fn created(node: &Node, name: &str) -> Db {
     match node.lifecycle.create(name, rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
         Outcome::Created { db } => db,
@@ -998,6 +1010,7 @@ async fn created(node: &Node, name: &str) -> Db {
     }
 }
 
+#[cfg(test)]
 async fn advertise(registers: &Registers, pool: &Pool, name: &str, me: KeyDigest) {
     let record = MemberRecord {
         role: rtdb_directory::registers::member::MemberRole::Node, zone: "a".into(), addr: format!("{name}:7000"), key_digest: writer_digest(me), peer_cache: None, cache: None,
@@ -1015,7 +1028,7 @@ async fn markers(registers: &Registers, pool: &Pool, db: Db, kind: DueKind) -> V
 
 pub fn runner_of(registers: &Registers, storage: &Arc<FakeStorage>, pool: &Pool, node: &Node, me: &str) -> Runner {
     Runner {
-        registers: registers.clone(), pool: pool.clone(), me: crate::rank::uncached(me), log: node.log.clone(),
+        registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached(me), log: node.log.clone(),
         requests: Arc::new(LocalRequests { lifecycle: Arc::clone(&node.lifecycle), storage: Arc::clone(storage) as Arc<dyn Storage> }),
         awake: Duration::from_secs(300), batch: 100,
     }
@@ -1032,6 +1045,14 @@ pub fn evidence() -> LossEvidence {
     LossEvidence {
         keepers: vec![1, 2], terminated: vec!["i-0abc".into(), "i-0def".into()],
         statement: "both instances terminated in the console".into(), confirmed: true,
+    }
+}
+
+/// `log`'s seal of `db` to `Hot` from `expected`: the installed head and the capability to write its segment.
+pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
+    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.unwrap() {
+        Sealed::Hot { head, writer } => (head, writer),
+        Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }
 }
 

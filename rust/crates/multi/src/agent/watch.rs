@@ -390,7 +390,7 @@ use rtdb_identity::{Clock as _, SystemClock};
     #[tokio::test]
     async fn a_deferred_disposal_fires_again_thirty_seconds_on_and_proceeds_once_the_destroy_is_discharged() {
         use logkeeper_contract::Heads;
-        use rtdb_cell::testing::{FakeStorage, SharedLog, key, node, pool as test_pool, registers as test_registers};
+        use rtdb_testkit::cell::{FakeStorage, SharedLog, key, node, pool as test_pool, registers as test_registers};
         use std::sync::atomic::{AtomicBool, Ordering};
 
         #[derive(Default)]

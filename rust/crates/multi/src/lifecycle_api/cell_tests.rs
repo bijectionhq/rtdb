@@ -19,7 +19,7 @@ use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
 
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::testing::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, SharedLog, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
+use rtdb_testkit::cell::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, SharedLog, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
 use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
@@ -166,7 +166,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     let created = backend.create(create("orders", 1)).await.expect("create");
     let orders = db_of(&created.database_id);
     // Parked on a root of its own: a database forks once it has one.
-    testing::parked_checkpoint(&local.node, orders).await;
+    parked_checkpoint(&local.node, orders).await;
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
     assert_eq!(registers.named_records().named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
     assert_eq!(registers.routes().route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.tier, Tier::Standard, "born at the API's tier");
@@ -497,7 +497,7 @@ async fn a_fork_receipt_carries_the_parent_cut_time_on_every_retry() {
     let registers = registers();
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
-    testing::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    parked_checkpoint(&local.node, db_of(&created.database_id)).await;
     let fork = |key: u8, name: &str| proto::ForkRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7, ..Default::default()
     };
@@ -518,7 +518,7 @@ async fn a_fork_decision_outlives_its_retry_timer_and_replays_without_acting() {
     let registers = registers();
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
-    testing::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    parked_checkpoint(&local.node, db_of(&created.database_id)).await;
     let fork = |key: u8, name: &str, mode: proto::LifecycleMode| proto::ForkRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(key), child_name: name.into(), at: 7, mode: mode.into(),
     };
@@ -551,7 +551,7 @@ async fn a_fork_decision_lives_until_its_child_is_dropped() {
     let registers = registers();
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
-    testing::parked_checkpoint(&local.node, db_of(&created.database_id)).await;
+    parked_checkpoint(&local.node, db_of(&created.database_id)).await;
     let fork = |mode: proto::LifecycleMode| proto::ForkRequest {
         database_id: created.database_id.clone(), retry_key: retry_key(2), child_name: "copy".into(), at: 7, mode: mode.into(),
     };
@@ -795,8 +795,8 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
     kinds.sort();
     assert_eq!(kinds, ["Dispose", "ForkEdge"], "only its disposal and edge timers are left");
-    let runner = testing::runner_of(registers, storage, &pool("p"), &local.node, "o");
-    testing::fire_disposals(registers, &runner, &pool("p"), *successor).await;
+    let runner = cell::runner_of(registers, storage, &pool("p"), &local.node, "o");
+    cell::fire_disposals(registers, &runner, &pool("p"), *successor).await;
     assert_eq!(*storage.disposed.lock(), vec![*successor], "D′ is disposed");
 }
 
@@ -894,7 +894,7 @@ async fn an_admin_drop_deletes_the_kept_decision_even_after_a_drop_that_stopped_
         rtdb_cell::decide::Outcome::Done);
     assert!(registers.retries().retry(&cell, &id).await.unwrap().is_none(), "the admin drop deletes the child's decision");
 
-    let registers = testing::registers();
+    let registers = cell::registers();
     let (api, local) = self::local(&registers);
     let (_, id) = forked_child(&api, &local).await;
     local.node.lifecycle.drop_name("copy").await.expect("a drop that stopped before deleting the decision");
