@@ -17,7 +17,7 @@ async fn actual_delivery_keeps_its_record_lease_after_the_sdk_callback_until_own
     ]);
     let memory = MemoryBudget::new(1 << 26);
     let mut context = ConversionContext::new(Arc::clone(&memory));
-    let mut producer = DlqProducer::open(&options, &mut context).unwrap();
+    let mut producer = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).unwrap();
     let record = Record::new(&rule(), "receipt-dlq", "events", false, Original::Framed, &[0,0,0,0,7,14], &mut context).unwrap();
     let lease = Arc::downgrade(&record.charge);
     producer.send(record, &mut context).await.unwrap();
@@ -46,7 +46,7 @@ async fn receipt_admission_rejects_the_send_before_headers_or_native_queue_owner
     ]);
     let memory = MemoryBudget::new(1 << 26);
     let mut context = ConversionContext::new(Arc::clone(&memory));
-    let mut producer = DlqProducer::open(&options, &mut context).unwrap();
+    let mut producer = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).unwrap();
     let record = Record::new(&rule(), "receipt-dlq", "events", false, Original::Framed, &[0,0,0,0,7,14], &mut context).unwrap();
     context.reserve(context.allocation_remaining() - 4095).unwrap();
     assert!(producer.send(record, &mut context).await.unwrap_err().code.ends_with("/batch-too-large"));

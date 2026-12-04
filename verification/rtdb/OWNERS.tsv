@@ -102,7 +102,6 @@ rust/crates/types/src/zone.rs	r-w2-replication
 rust/crates/types/tests/calendar.rs	r-w2-replication
 rust/crates/java-date/**	r-w2-replication
 rust/crates/kafka/**	r-w2-replication
-rust/crates/kafka-connect/src/environment_pattern.rs	r-w2-replication
 rust/crates/keyhome/**	r-w7-erase
 rust/crates/keystore-file/**	r-w7-erase
 rust/crates/maintenance/**	r-w5-compaction

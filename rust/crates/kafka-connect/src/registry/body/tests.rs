@@ -30,7 +30,7 @@ impl Drop for Source {
 
 #[tokio::test]
 async fn borrowed_windows_finish_the_owned_frame_before_demanding_a_later_error() {
-    let source = Source::new([Ok(Bytes::from_static(b"abcdef")), Err(Error("Fixture read failed"))]);
+    let source = Source::new([Ok(Bytes::from_static(b"abcdef")), Err("Fixture read failed")]);
     let mut input = BodyInput::new(source, 6);
     let window = NonZeroUsize::new(2).unwrap();
     assert_eq!(input.next_window(window).await.unwrap(), Some(b"ab".as_slice()));
@@ -147,7 +147,7 @@ fn cancelling_partial_collection_releases_source_and_body_in_either_context_drop
 #[tokio::test]
 async fn a_read_failure_discards_partial_bytes_before_any_json_interpretation() {
     let memory = MemoryBudget::new(64);
-    let source = Source::new([Ok(Bytes::from_static(b"{[")), Err(Error("Fixture read failed"))]);
+    let source = Source::new([Ok(Bytes::from_static(b"{[")), Err("Fixture read failed")]);
     let dropped = Arc::clone(&source.dropped);
     let failure = RawResponse::collect(BodyInput::new(source, 16), memory.reserve(64).unwrap()).await.err().unwrap();
     assert_eq!(failure.message.as_deref(), Some("Fixture read failed"));

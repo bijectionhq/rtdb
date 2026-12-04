@@ -129,6 +129,7 @@ Only Roots name the Kafka transport and the Kafka Connect and PostgreSQL source 
 The source adapters may use non-leaf Storage and log crates for storage admission, credentials and transport support, and `rtdb-tx` for the ingest port.
 The ingest port uses the external source binding, position and cursor values from `rtdb-types`.
 Roots supply the concrete source transports.
+The host supplies Kafka consumer and producer configuration, configuration-provider reads and Schema Registry HTTP to Kafka Connect through its transport port.
 `rtdb-kafka` may use `rtdb-tls` for broker TLS material.
 `rtdb-pg-source` may use `rtdb-pg-codec` for PostgreSQL values.
 
@@ -249,7 +250,6 @@ The declared dependency edges below come from `tools/crate-graph/run.sh` (`edges
 | --- | --- | --- | --- | --- |
 | normal | `rtdb-conformance` | `rtdb-testkit` | `cut-wiring` | Move fixture reuse behind a dev-dependency. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | The Control plane database-handle rule puts transaction submission and results behind the cell-issued handle. |
-| normal | `rtdb-kafka-connect` | `rtdb-kafka` | `cut-wiring` | Inject Kafka transport into the source adapter at the root. |
 | normal | `rtdb-query` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-session` | `rtdb-fold` | `cut-wiring` | The Control plane database-handle rule puts read-view capture behind the cell-issued handle. |
 | normal | `rtdb-session` | `rtdb-keys` | `cut-wiring` | The Control plane database-handle rule puts storage and custody access behind the cell-issued handle. |

@@ -308,7 +308,7 @@ async fn confluent_avro_registry_lookup_is_cached_and_null_tombstones_do_not_fet
         requests
     });
     let spec = rtdb_kafka_connect::PluginSpec { class_name: "io.confluent.connect.avro.AvroConverter".into(), options: BTreeMap::from([("schema.registry.url".into(), format!("http://{address}"))]) };
-    let mut converter = PluginRegistry::default().converter(&spec, false).unwrap(); let mut context = context();
+    let mut converter = rtdb_testkit::kafka_connect::plugins().converter(&spec, false).unwrap(); let mut context = context();
     assert_eq!(converter.decode("events", None, &mut context).await.unwrap(), ConnectData::null());
     let mut payload = vec![0, 0, 0, 0, 7]; payload.push(14);
     let first = converter.decode("events", Some(&payload), &mut context).await.unwrap();

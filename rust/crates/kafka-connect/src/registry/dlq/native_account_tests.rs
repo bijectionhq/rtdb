@@ -10,10 +10,10 @@ fn the_actual_dlq_producer_attaches_its_native_account_and_metadata_retains_the_
         ("bootstrap.servers".into(), cluster.bootstrap_servers()),
         ("buffer.memory".into(), (1 << 20).to_string()),
     ]);
-    let capacity = config::Settings::parse(&options).unwrap().native_byte_capacity().unwrap();
+    let capacity = config::Settings::parse(&options, crate::transport::test_broker().translate_producer).unwrap().native_byte_capacity().unwrap();
     let memory = MemoryBudget::new(1 << 26);
     let mut context = ConversionContext::new(Arc::clone(&memory));
-    let producer = DlqProducer::open(&options, &mut context).unwrap();
+    let producer = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).unwrap();
     let metadata = producer.producer.client().fetch_metadata(Some("accounted-dlq"), Duration::from_secs(10)).unwrap();
     assert!(!metadata.brokers().is_empty());
     drop(context);
@@ -33,7 +33,7 @@ fn failed_actual_native_client_configuration_releases_the_account_after_its_cont
     ]);
     let memory = MemoryBudget::new(1 << 26);
     let mut context = ConversionContext::new(Arc::clone(&memory));
-    assert!(DlqProducer::open(&options, &mut context).is_err());
+    assert!(DlqProducer::open(&options, &mut context, crate::transport::test_broker()).is_err());
     assert!(memory.used_bytes() > 0);
     drop(context);
     assert_eq!(memory.used_bytes(), 0);
@@ -48,7 +48,7 @@ fn native_capacity_admission_fails_before_client_construction() {
     let configuration = options.iter().fold(65_536usize, |bytes, (name, value)| bytes + name.len() + value.len()) * 8;
     let memory = MemoryBudget::new(configuration);
     let mut context = ConversionContext::new(Arc::clone(&memory));
-    let cause = DlqProducer::open(&options, &mut context).err().unwrap();
+    let cause = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).err().unwrap();
     assert!(cause.code.ends_with("/batch-too-large"));
     assert_eq!(memory.used_bytes(), configuration);
     drop(context);

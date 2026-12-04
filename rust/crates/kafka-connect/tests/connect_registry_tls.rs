@@ -1,7 +1,7 @@
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use openssl::ssl::SslVersion;
 use rtdb_columnar::MemoryBudget;
-use rtdb_kafka_connect::{ConversionContext, Converter, PluginRegistry, PluginSpec};
+use rtdb_kafka_connect::{ConversionContext, Converter, PluginSpec};
 use serde_json::json;
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, task::JoinHandle};
 use rtdb_testkit::kafka_tls as tls;
@@ -27,7 +27,7 @@ async fn converter(mut options: BTreeMap<String, String>) -> (Box<dyn Converter>
         }
     });
     let plugin = PluginSpec { class_name: "io.confluent.connect.json.JsonSchemaConverter".into(), options };
-    (PluginRegistry::default().converter(&plugin, false).unwrap(), server)
+    (rtdb_testkit::kafka_connect::plugins().converter(&plugin, false).unwrap(), server)
 }
 
 async fn observe(options: BTreeMap<String, String>, broker: std::thread::JoinHandle<Result<tls::Handshake, String>>) -> Result<tls::Handshake, String> {

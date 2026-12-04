@@ -59,7 +59,7 @@ async fn stock_avro_converter_parses_fetched_schema_strings_with_avros_comment_p
     let spec = PluginSpec { class_name: "io.confluent.connect.avro.AvroConverter".into(), options: BTreeMap::from([
         ("schema.registry.url".into(), format!("http://{address}")),
     ]) };
-    let plugins = crate::PluginRegistry::default();
+    let plugins = crate::PluginRegistry::default().with_broker(crate::transport::test_broker());
     let mut converter = plugins.converter(&spec, false).unwrap();
     let memory = rtdb_columnar::MemoryBudget::new(1 << 27);
     let mut context = ConversionContext::new(Arc::clone(&memory));
@@ -385,4 +385,43 @@ async fn cancelling_raw_registry_collection_closes_the_pending_body_and_releases
     server.await.unwrap();
     drop(converter); drop(context);
     assert_eq!(memory.used_bytes(), 0);
+}
+
+#[tokio::test]
+async fn registry_requests_use_the_supplied_transport() -> Result<()> {
+    use crate::transport::{BrokerTransport, HttpClient, HttpReply, Properties, Reserve};
+    use futures::{StreamExt, future::BoxFuture};
+
+    fn open(_: &Properties, reserve: &mut Reserve<'_>, verify_registry: bool) -> Result<(HttpClient, Arc<MemoryReservation>)> {
+        assert!(verify_registry);
+        let charge = reserve(4096)?;
+        let client: HttpClient = Arc::new(|method, url, _, body| {
+            assert_eq!(method, ::http::Method::GET);
+            assert_eq!(url.as_str(), "https://registry.invalid/schemas/ids/7");
+            assert!(body.is_empty());
+            let response: BoxFuture<'static, std::result::Result<HttpReply, &'static str>> = Box::pin(async {
+                let body = futures::stream::once(async {
+                    Ok(bytes::Bytes::from_static(br#"{"schema":"fixture"}"#))
+                }).boxed();
+                Ok((::http::StatusCode::OK, None, body))
+            });
+            response
+        });
+        Ok((client, charge))
+    }
+
+    let broker = BrokerTransport { registry_http: open, ..crate::transport::test_broker() };
+    let spec = PluginSpec {
+        class_name: "io.confluent.connect.avro.AvroConverter".into(),
+        options: BTreeMap::from([("schema.registry.url".into(), "https://registry.invalid".into())]),
+    };
+    let mut converter = RegistryConverter::with_parsers(&spec, RegistryFormat::Avro, false, Some(broker), ParserFactories::default())?;
+    let memory = rtdb_columnar::MemoryBudget::new(1 << 24);
+    let mut context = ConversionContext::new(Arc::clone(&memory));
+    let response = converter.request(&["schemas".into(), "ids".into(), "7".into()], None, &mut context).await?;
+    assert_eq!(response["schema"].as_str(), Some("fixture"));
+    drop(context);
+    drop(converter);
+    assert_eq!(memory.used_bytes(), 0);
+    Ok(())
 }

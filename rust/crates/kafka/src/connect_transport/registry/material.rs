@@ -59,13 +59,13 @@ impl<'a> Material<'a> {
         KeyStore::decode(&bytes, self.format, self.usage, self.password, self.key_password, charge)
     }
 
-    pub(super) fn allocation_bound(&self, length: usize, algorithm: rtdb_kafka::tls::keys::Algorithm) -> Result<usize> {
-        rtdb_kafka::tls::identities::Material::allocation_bound(length, self.format, self.usage, algorithm, self.password, self.key_password)
+    pub(super) fn allocation_bound(&self, length: usize, algorithm: crate::tls::keys::Algorithm) -> Result<usize> {
+        crate::tls::identities::Material::allocation_bound(length, self.format, self.usage, algorithm, self.password, self.key_password)
     }
 
-    pub(super) fn load_identity(&self, length: usize, algorithm: rtdb_kafka::tls::keys::Algorithm, charge: Arc<MemoryReservation>) -> Result<rtdb_kafka::tls::identities::Material> {
+    pub(super) fn load_identity(&self, length: usize, algorithm: crate::tls::keys::Algorithm, charge: Arc<MemoryReservation>) -> Result<crate::tls::identities::Material> {
         let bytes = self.bytes(length)?;
-        rtdb_kafka::tls::identities::Material::decode(&bytes, self.format, self.usage, algorithm, self.password, self.key_password, charge)
+        crate::tls::identities::Material::decode(&bytes, self.format, self.usage, algorithm, self.password, self.key_password, charge)
     }
 
     fn bytes(&self, length: usize) -> Result<Zeroizing<Vec<u8>>> {

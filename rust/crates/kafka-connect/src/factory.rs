@@ -6,7 +6,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_keys::storage::crypt::source_credentials::{SourceCredentials, SourceSecret};
 use rtdb_tx::external_source::{IngestPort, SourceFactory, SourceStart};
-use rtdb_kafka::KafkaClusterConfig;
+use rtdb_types::source::KafkaClusterConfig;
+use crate::transport::BrokerTransport;
 use crate::{DateClock, DateEnvironment, DocsIndexer, PluginRegistry, RecordIndexer, SourceConfig, SourceDriver, SourceObserver, SourceOptions, DOCS_TYPE, SOURCE_TYPE, proto, resume_offset, watermarks};
 use rtdb_types::{Anomaly, Result, TableRef};
 use tokio_util::sync::CancellationToken;
@@ -56,6 +57,7 @@ pub struct KafkaConnectSourceFactory {
     credentials: Arc<dyn SourceCredentials>,
     indexers: BTreeMap<String, Arc<dyn KafkaIndexerFactory>>,
     plugins: PluginRegistry,
+    broker: BrokerTransport,
     options: SourceOptions,
     memory: Arc<MemoryBudget>,
     observer: Option<Arc<dyn SourceObserver>>,
@@ -67,9 +69,9 @@ impl KafkaConnectSourceFactory {
     /// `clock` supplies provider initialization and the retained formatter clock capability, independently of SQL sessions.
     /// A binding's cluster connection and credentials are its key-home credential, dereferenced through `credentials`
     /// when the binding opens or is polled.
-    pub fn new(credentials: Arc<dyn SourceCredentials>, memory: Arc<MemoryBudget>, clock: Arc<dyn DateClock>, platform: &'static dyn DatePlatform) -> Self {
+    pub fn new(credentials: Arc<dyn SourceCredentials>, memory: Arc<MemoryBudget>, clock: Arc<dyn DateClock>, platform: &'static dyn DatePlatform, broker: BrokerTransport) -> Self {
         let initialized_at = clock.now_millis();
-        Self { credentials, indexers: BTreeMap::new(), plugins: PluginRegistry::default(), options: SourceOptions::default(), memory, observer: None, clock, platform, initialized_at }
+        Self { credentials, indexers: BTreeMap::new(), plugins: PluginRegistry::default(), broker, options: SourceOptions::default(), memory, observer: None, clock, platform, initialized_at }
     }
     pub fn with_observer(mut self, observer: Arc<dyn SourceObserver>) -> Self { self.observer = Some(observer); self }
     pub fn with_plugins(mut self, plugins: PluginRegistry) -> Self { self.plugins = plugins; self }
@@ -99,7 +101,7 @@ impl KafkaConnectSourceFactory {
     }
     async fn watermarks(&self, binding: &SourceBinding) -> Result<(i64, i64)> {
         let (source, remote) = self.connection(binding).await?;
-        watermarks(&remote, &source, &self.options, &self.memory).await
+        watermarks(self.broker, &remote, &source, &self.options, &self.memory).await
     }
 }
 #[async_trait]
@@ -118,7 +120,7 @@ impl SourceFactory for KafkaConnectSourceFactory {
         let (memory, initialized_at, platform) = (Arc::clone(&self.memory), self.initialized_at, self.platform);
         let environment = tokio::task::spawn_blocking(move || DateEnvironment::capture(platform, &memory, initialized_at, clock))
             .await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/date-environment", cause.to_string()))??;
-        let driver = SourceDriver::new(remote, source, self.options.clone(), self.plugins.clone(), indexer, Arc::clone(&self.memory), environment)?;
+        let driver = SourceDriver::new(remote, source, self.options.clone(), self.plugins.clone().with_broker(self.broker), indexer, Arc::clone(&self.memory), environment)?;
         let database = uuid::Uuid::from_bytes(binding.owner).to_string();
         let driver = match &self.observer { Some(observer) => driver.with_observer(database, Arc::clone(observer)), None => driver };
         Ok(Box::new(KafkaConnectDriver { driver, _reservation: reservation }))
@@ -200,7 +202,7 @@ mod tests {
     fn factory(memory: &Arc<MemoryBudget>, opens: &Arc<AtomicUsize>) -> KafkaConnectSourceFactory {
         let cluster = KafkaCredential { bootstrap_servers: "unused.invalid".into(), properties: BTreeMap::new(), schema_registry_url: None };
         let credentials = Credentials(BTreeMap::from([("kafka".into(), cluster.secret().unwrap().expose().to_vec())]));
-        KafkaConnectSourceFactory::new(Arc::new(credentials), Arc::clone(memory), Arc::new(FixtureDate), &FixtureDate)
+        KafkaConnectSourceFactory::new(Arc::new(credentials), Arc::clone(memory), Arc::new(FixtureDate), &FixtureDate, crate::transport::test_broker())
             .with_indexer("fixture".into(), Arc::new(Factory { opens: Arc::clone(opens) })).unwrap()
     }
     fn binding(credential: &str) -> SourceBinding {

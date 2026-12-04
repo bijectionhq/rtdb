@@ -2,6 +2,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc, time::Instant};
 use async_trait::async_trait;
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::Result;
+use crate::transport::{BrokerTransport, HttpBody, HttpClient};
 use rtdb_java_date::java_text::JavaText;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -28,7 +29,8 @@ pub(super) enum RegistryFormat { Avro, Json, Protobuf }
 type WriterKey = (String, u32, Vec<usize>);
 const TOPIC_NAME_STRATEGY: &str = "io.confluent.kafka.serializers.subject.TopicNameStrategy";
 pub(super) struct RegistryConverter {
-    client: Option<(rtdb_kafka::http_client::Client, Arc<MemoryReservation>)>,
+    client: Option<(HttpClient, Arc<MemoryReservation>)>,
+    broker: BrokerTransport,
     urls: Vec<reqwest::Url>,
     security: security::Security,
     format: RegistryFormat,
@@ -239,15 +241,16 @@ struct Reference {
 impl RegistryConverter {
     #[cfg(test)]
     pub fn open(spec: &PluginSpec, format: RegistryFormat, is_key: bool) -> Result<Self> {
-        Self::with_parsers(spec, format, is_key, ParserFactories::default())
+        Self::with_parsers(spec, format, is_key, Some(crate::transport::test_broker()), ParserFactories::default())
     }
-    pub(super) fn with_parsers(spec: &PluginSpec, format: RegistryFormat, is_key: bool, parsers: ParserFactories) -> Result<Self> {
+    pub(super) fn with_parsers(spec: &PluginSpec, format: RegistryFormat, is_key: bool, broker: Option<BrokerTransport>, parsers: ParserFactories) -> Result<Self> {
         let options = &spec.options;
         let urls = options.get("schema.registry.url").ok_or_else(|| error("invalid-plugin-config", "schema.registry.url is required"))?.split(',').map(|value| {
             let url = reqwest::Url::parse(value.trim()).map_err(|cause| error("invalid-plugin-config", cause))?;
             if !matches!(url.scheme(), "http" | "https") { return Err(error("invalid-plugin-config", "Schema Registry URL must use HTTP or HTTPS")); } Ok(url)
         }).collect::<Result<Vec<_>>>()?;
-        let security = security::Security::open(options)?;
+        let broker = broker.ok_or_else(|| error("invalid-plugin-config", "No Kafka transport is configured"))?;
+        let security = security::Security::open(options, broker)?;
         rules::validate_plugins(options)?;
         let reader_selection = reader::Selection::parse(options)?;
         let latest = reader::LatestCache::open(options)?;
@@ -263,7 +266,7 @@ impl RegistryConverter {
             }
         }
         let protobuf = (format == RegistryFormat::Protobuf).then(|| protobuf::Options::parse(options, is_key)).transpose()?;
-        Ok(Self { client: None, urls, security, format, parsers, avro: None, protobuf, is_key, options: options.clone(), schemas: BTreeMap::new(), order: VecDeque::new(), capacity, maximum_schema_bytes: 256 * 1024, next_avro_union: 0, reader_selection, latest, bindings: BTreeMap::new(), binding_order: VecDeque::new(), dlq: BTreeMap::new() })
+        Ok(Self { client: None, broker, urls, security, format, parsers, avro: None, protobuf, is_key, options: options.clone(), schemas: BTreeMap::new(), order: VecDeque::new(), capacity, maximum_schema_bytes: 256 * 1024, next_avro_union: 0, reader_selection, latest, bindings: BTreeMap::new(), binding_order: VecDeque::new(), dlq: BTreeMap::new() })
     }
     async fn fetch_schema_id(&mut self, id: u32, context: &mut ConversionContext) -> Result<RegistrySchema> {
         let response = self.request_raw(&["schemas".into(), "ids".into(), id.to_string()], &[], None, context).await?;
@@ -296,9 +299,9 @@ impl RegistryConverter {
             None => Ok(body::RawResponse::NoContent),
         }
     }
-    async fn request_body(&mut self, path: &[String], query: &[(String, String)], body: Option<&Json>, context: &mut ConversionContext) -> Result<Option<(body::BodyInput<rtdb_kafka::http_client::Response>, Arc<MemoryReservation>)>> {
+    async fn request_body(&mut self, path: &[String], query: &[(String, String)], body: Option<&Json>, context: &mut ConversionContext) -> Result<Option<(body::BodyInput<HttpBody>, Arc<MemoryReservation>)>> {
         let response_charge = context.reserve(self.maximum_schema_bytes.checked_mul(4).ok_or_else(|| error("allocation-overflow", "Schema response bound overflow"))?)?;
-        if self.client.is_none() { self.client = Some(security::client(&self.options, context)?); }
+        if self.client.is_none() { self.client = Some((self.broker.registry_http)(&self.options, &mut |bytes| context.reserve(bytes), true)?); }
         let (client, charge) = self.client.as_ref().expect("registry client initialized");
         context.retain(Arc::clone(charge))?;
         let client = client.clone();
@@ -317,13 +320,13 @@ impl RegistryConverter {
                 }
                 None => (::http::Method::GET, Vec::new()),
             };
-            let response = match client.request(method, url, headers, body).await { Ok(response) => response, Err(cause) => { failure = Some(error("schema-registry", cause.without_url())); continue; } };
-            if response.status() == ::http::StatusCode::NO_CONTENT { return Ok(None); }
-            if response.status() != ::http::StatusCode::OK {
-                let cause = error("schema-registry", format!("Schema Registry returned HTTP {}", response.status()));
-                if response.status().is_server_error() { failure = Some(cause); continue; } return Err(cause);
+            let (status, length, response) = match client(method, url, headers, body).await { Ok(response) => response, Err(cause) => { failure = Some(error("schema-registry", cause)); continue; } };
+            if status == ::http::StatusCode::NO_CONTENT { return Ok(None); }
+            if status != ::http::StatusCode::OK {
+                let cause = error("schema-registry", format!("Schema Registry returned HTTP {}", status));
+                if status.is_server_error() { failure = Some(cause); continue; } return Err(cause);
             }
-            if response.content_length().is_some_and(|length| length > self.maximum_schema_bytes as u64) { return Err(error("schema-registry", "Schema response exceeds its byte limit")); }
+            if length.is_some_and(|length| length > self.maximum_schema_bytes as u64) { return Err(error("schema-registry", "Schema response exceeds its byte limit")); }
             let input = body::BodyInput::new(response, self.maximum_schema_bytes);
             return Ok(Some((input, response_charge)));
         }
@@ -578,7 +581,7 @@ impl RegistryConverter {
     async fn send_dlq(&mut self, rule: &rules::DlqRule, destination: &str, topic: &str, original: Original, framed: &[u8], context: &mut ConversionContext) -> Result<()> {
         let record = dlq::Record::new(rule, destination, topic, self.is_key, original, framed, context)?;
         if !self.dlq.contains_key(&rule.action.name) {
-            let producer = dlq::DlqProducer::open(&rule.action.options, context)?;
+            let producer = dlq::DlqProducer::open(&rule.action.options, context, self.broker)?;
             self.dlq.insert(rule.action.name.clone(), producer);
         }
         self.dlq.get_mut(&rule.action.name).expect("DLQ producer retained").send(record, context).await

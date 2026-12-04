@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
-use rtdb_kafka::{KafkaClusterConfig, native_properties, parse_properties};
+use rtdb_kafka::{config::properties, native_properties, parse_properties};
+use rtdb_types::source::KafkaClusterConfig;
 
 #[test]
 fn native_configuration_creation_and_duplication_cover_extended_property_offsets() {
@@ -47,8 +48,8 @@ fn property_file_overrides_map_and_debug_does_not_expose_credentials() {
     config.properties_map.insert("bootstrap.servers".into(), "map:9092".into());
     config.properties_map.insert("sasl.password".into(), "secret-map".into());
     config.properties_file = Some(path);
-    assert_eq!(config.properties().unwrap()["bootstrap.servers"], "file:9092");
-    assert_eq!(config.properties().unwrap()["sasl.password"], "secret-file");
+    assert_eq!(properties(&config).unwrap()["bootstrap.servers"], "file:9092");
+    assert_eq!(properties(&config).unwrap()["sasl.password"], "secret-file");
     assert!(!format!("{config:?}").contains("secret-map"));
 }
 

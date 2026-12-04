@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,26 @@ pub struct SourceBinding {
     /// Upstream's high-water mark when the binding was made, for a binding that re-reads a partitioned log from its
     /// start: a row below it is a snapshot-phase read of old state.
     pub snapshot_until: Option<SourceCursor>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct KafkaClusterConfig {
+    pub bootstrap_servers: String,
+    #[serde(default)]
+    pub properties_map: BTreeMap<String, String>,
+    pub properties_file: Option<PathBuf>,
+    pub schema_registry_url: Option<String>,
+}
+
+impl std::fmt::Debug for KafkaClusterConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("KafkaClusterConfig").field("bootstrap_servers", &self.bootstrap_servers)
+            .field("property_names", &self.properties_map.keys().collect::<Vec<_>>()).field("properties_file", &self.properties_file).finish_non_exhaustive()
+    }
+}
+
+impl KafkaClusterConfig {
+    pub fn new(bootstrap_servers: impl Into<String>) -> Self { Self { bootstrap_servers: bootstrap_servers.into(), properties_map: BTreeMap::new(), properties_file: None, schema_registry_url: None } }
 }
 
 fn cursor_kind() -> Anomaly {

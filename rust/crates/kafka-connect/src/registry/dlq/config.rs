@@ -1,11 +1,12 @@
 use std::{collections::BTreeMap, time::Duration};
 use rtdb_types::Result;
-use rtdb_kafka::config::{signed_integer, trim_java};
+use rtdb_java_date::jvm_number::{signed_integer, trim_java};
+use crate::transport::{OAuthSetup, TranslateProducer};
 use super::{error, overflow};
 
 pub(super) struct Settings {
     pub properties: BTreeMap<String, String>,
-    pub oauth: Option<rtdb_kafka::client::oauth::OAuthConfig>,
+    pub oauth: Option<OAuthSetup>,
     pub maximum_block: Duration,
     pub delivery_timeout: Duration,
     pub maximum_record_bytes: usize,
@@ -32,7 +33,7 @@ impl Serializer {
 }
 
 impl Settings {
-    pub fn parse(options: &BTreeMap<String, String>) -> Result<Self> {
+    pub fn parse(options: &BTreeMap<String, String>, translate: TranslateProducer) -> Result<Self> {
         let number = |name: &str, default: u64, maximum: u64| -> Result<u64> {
             let value = options.get(name).map(|value| {
                 signed_integer(value).and_then(|value| u64::try_from(value).ok())
@@ -107,7 +108,7 @@ impl Settings {
             };
             properties.insert(native.into(), value.clone());
         }
-        let (properties, _, oauth) = rtdb_kafka::config::native_client_properties(&properties)?;
+        let (properties, oauth) = translate(&properties)?;
         Ok(Self {
             properties, oauth,
             maximum_block,
@@ -129,6 +130,11 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(options: &BTreeMap<String, String>) -> Result<Settings> {
+        Settings::parse(options, crate::transport::test_broker().translate_producer)
+    }
+
     #[test]
     fn delegation_token_options_reach_the_native_dead_letter_producer() {
         let mut options = BTreeMap::from([
@@ -136,11 +142,11 @@ mod tests {
             ("sasl.mechanism".into(), "SCRAM-SHA-256".into()),
             ("sasl.jaas.config".into(), "org.apache.kafka.common.security.scram.ScramLoginModule required username=token password=secret tokenauth=true debug=true;".into()),
         ]);
-        assert_eq!(Settings::parse(&options).unwrap().properties["sasl.scram.tokenauth"], "true");
+        assert_eq!(parse(&options).unwrap().properties["sasl.scram.tokenauth"], "true");
         options.insert("sasl.scram.tokenauth".into(), "false".into());
-        assert!(Settings::parse(&options).is_err());
+        assert!(parse(&options).is_err());
         options.remove("sasl.jaas.config");
-        assert_eq!(Settings::parse(&options).unwrap().properties["sasl.scram.tokenauth"], "false");
+        assert_eq!(parse(&options).unwrap().properties["sasl.scram.tokenauth"], "false");
     }
 
     #[test]
@@ -153,7 +159,7 @@ mod tests {
             ("sasl.oauthbearer.token.endpoint.url".into(), "https://identity.invalid/token".into()),
             ("sasl.jaas.config".into(), "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required clientId=fixture clientSecret=fixture;".into()),
         ]);
-        let settings = Settings::parse(&options).unwrap();
+        let settings = parse(&options).unwrap();
         assert!(settings.oauth.is_some());
         assert_eq!(settings.properties["sasl.mechanism"], "OAUTHBEARER");
         assert!(!settings.properties.contains_key("sasl.jaas.config"));
@@ -162,7 +168,7 @@ mod tests {
 
     #[test]
     fn dlq_defaults_and_java_producer_aliases_are_applied_without_registry_properties() {
-        let settings = Settings::parse(&BTreeMap::from([
+        let settings = parse(&BTreeMap::from([
             ("bootstrap.servers".into(), "localhost:9092".into()),
             ("schema.registry.url".into(), "http://localhost:8081".into()),
             ("send.buffer.bytes".into(), "65536".into()),
@@ -182,21 +188,21 @@ mod tests {
     #[test]
     fn producer_admission_checks_numeric_ranges_and_delivery_deadline() {
         let mut options = BTreeMap::from([("bootstrap.servers".into(), "localhost:9092".into())]);
-        options.insert("max.block.ms".into(), "-1".into()); assert!(Settings::parse(&options).is_err());
-        options.remove("max.block.ms"); options.insert("delivery.timeout.ms".into(), "30000".into()); assert!(Settings::parse(&options).is_err());
-        options.insert("linger.ms".into(), "0".into()); assert!(Settings::parse(&options).is_ok());
-        options.insert("buffer.memory".into(), "0".into()); assert_eq!(Settings::parse(&options).unwrap().maximum_record_bytes, 0);
+        options.insert("max.block.ms".into(), "-1".into()); assert!(parse(&options).is_err());
+        options.remove("max.block.ms"); options.insert("delivery.timeout.ms".into(), "30000".into()); assert!(parse(&options).is_err());
+        options.insert("linger.ms".into(), "0".into()); assert!(parse(&options).is_ok());
+        options.insert("buffer.memory".into(), "0".into()); assert_eq!(parse(&options).unwrap().maximum_record_bytes, 0);
     }
     #[test]
     fn java_socket_buffer_sentinels_select_native_system_defaults() {
         let mut options = BTreeMap::from([("bootstrap.servers".into(), "localhost:9092".into())]);
         for (java, native) in [("send.buffer.bytes", "socket.send.buffer.bytes"), ("receive.buffer.bytes", "socket.receive.buffer.bytes")] {
             options.insert(java.into(), "-1".into());
-            assert_eq!(Settings::parse(&options).unwrap().properties[native], "0");
+            assert_eq!(parse(&options).unwrap().properties[native], "0");
             options.insert(java.into(), "0".into());
-            assert_eq!(Settings::parse(&options).unwrap().properties[native], "0");
-            options.insert(java.into(), "-2".into()); assert!(Settings::parse(&options).is_err());
-            options.insert(java.into(), "2147483648".into()); assert!(Settings::parse(&options).is_err());
+            assert_eq!(parse(&options).unwrap().properties[native], "0");
+            options.insert(java.into(), "-2".into()); assert!(parse(&options).is_err());
+            options.insert(java.into(), "2147483648".into()); assert!(parse(&options).is_err());
             options.remove(java);
         }
     }
@@ -212,7 +218,7 @@ mod tests {
             ("batch.size".into(), "-0".into()),
             ("key.serializer".into(), "\torg.apache.kafka.common.serialization.ByteArraySerializer\u{1f}".into()),
         ]);
-        let settings = Settings::parse(&options).unwrap();
+        let settings = parse(&options).unwrap();
         assert_eq!(settings.maximum_block, Duration::from_millis(12));
         assert_eq!(settings.maximum_record_bytes, 1000);
         assert_eq!(settings.properties["socket.send.buffer.bytes"], "0");
@@ -222,7 +228,7 @@ mod tests {
 
         for invalid in ["\u{a0}12", "\u{1d7d9}2", "9223372036854775808", "-1"] {
             options.insert("max.block.ms".into(), invalid.into());
-            assert!(Settings::parse(&options).is_err());
+            assert!(parse(&options).is_err());
         }
     }
 
@@ -232,11 +238,11 @@ mod tests {
             ("bootstrap.servers".into(), "localhost:9092".into()),
             ("ssl.engine.factory.class".into(), " org.apache.kafka.common.security.ssl.DefaultSslEngineFactory ".into()),
         ]);
-        let settings = Settings::parse(&options).unwrap();
+        let settings = parse(&options).unwrap();
         assert!(!settings.properties.contains_key("ssl.engine.factory.class"));
         for factory in ["", "custom.Factory", "org.apache.kafka.common.security.ssl.CommonNameLoggingSslEngineFactory", "\u{a0}org.apache.kafka.common.security.ssl.DefaultSslEngineFactory"] {
             options.insert("ssl.engine.factory.class".into(), factory.into());
-            assert!(Settings::parse(&options).is_err());
+            assert!(parse(&options).is_err());
         }
     }
 
@@ -244,15 +250,15 @@ mod tests {
     fn native_byte_capacity_is_a_checked_ceiling_independent_of_the_record_size_limit() {
         let mut options = BTreeMap::from([("bootstrap.servers".into(), "localhost:1".into())]);
         options.insert("buffer.memory".into(), "0".into());
-        let settings = Settings::parse(&options).unwrap();
+        let settings = parse(&options).unwrap();
         assert_eq!(settings.native_byte_capacity().unwrap(), 8 << 20);
         assert_eq!(settings.maximum_record_bytes, 0);
         options.insert("buffer.memory".into(), (1 << 20).to_string());
-        let settings = Settings::parse(&options).unwrap();
+        let settings = parse(&options).unwrap();
         assert_eq!(settings.native_byte_capacity().unwrap(), 11 << 20);
         assert_eq!(settings.maximum_record_bytes, 1 << 20);
         options.insert("buffer.memory".into(), i64::MAX.to_string());
-        let settings = Settings::parse(&options);
+        let settings = parse(&options);
         if usize::BITS >= 64 { assert!(settings.unwrap().native_byte_capacity().is_err()); }
         else { assert!(settings.is_err()); }
     }
@@ -267,7 +273,7 @@ mod serializer_tests {
             ("bootstrap.servers".into(), "localhost:9092".into()),
             ("key.serializer".into(), "org.apache.kafka.common.serialization.StringSerializer".into()),
         ]);
-        let settings = Settings::parse(&options).unwrap();
+        let settings = parse(&options).unwrap();
         assert!(settings.validate_bytes(None, Some(b"value")).is_ok());
         assert!(settings.validate_bytes(Some(b"key"), Some(b"value")).is_err());
     }

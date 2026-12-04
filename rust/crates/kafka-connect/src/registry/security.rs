@@ -2,23 +2,22 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::{Duration, SystemT
 use base64::{Engine, engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD}};
 use futures::StreamExt;
 use reqwest::{Url, header::{HeaderMap, HeaderName, HeaderValue, AUTHORIZATION}};
-use rtdb_kafka::http_client::Client;
+use crate::transport::{BrokerTransport, HttpClient, RegistryHttp};
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::Result;
 use serde_json::Value as Json;
 use super::super::{ConversionContext, error};
-mod tls;
 const MAXIMUM_TOKEN_RESPONSE: usize = 256 * 1024;
 
-pub(super) struct Security { credentials: Credentials, headers: HeaderMap }
+pub(super) struct Security { credentials: Credentials, headers: HeaderMap, registry_http: RegistryHttp }
 enum Credentials { None, Url, Basic(String), Bearer(String), OAuth(OAuth) }
 struct OAuth {
     endpoint: Url, authorization: String, scope: Option<String>, scope_claim: String, subject_claim: String,
-    buffer_seconds: i16, cached: Option<CachedToken>, client: Option<(Client, Arc<MemoryReservation>)>, client_options: BTreeMap<String, String>,
+    buffer_seconds: i16, cached: Option<CachedToken>, client: Option<(HttpClient, Arc<MemoryReservation>)>, client_options: BTreeMap<String, String>,
 }
 struct CachedToken { token: String, refresh_millis: i64, charge: Arc<MemoryReservation> }
 impl Security {
-    pub fn open(options: &BTreeMap<String, String>) -> Result<Self> {
+    pub fn open(options: &BTreeMap<String, String>, broker: BrokerTransport) -> Result<Self> {
         let options = normalized(options);
         let basic = options.get("basic.auth.credentials.source").filter(|value| !value.is_empty()).map(String::as_str);
         let bearer = options.get("bearer.auth.credentials.source").filter(|value| !value.is_empty()).map(String::as_str);
@@ -28,7 +27,7 @@ impl Security {
             "URL" => Credentials::Url,
             "USER_INFO" => Credentials::Basic(basic_header(required_raw(&options, "basic.auth.user.info")?)),
             "SASL_INHERIT" => {
-                let (_, jaas) = rtdb_kafka::config::parse_jaas(required(&options, "sasl.jaas.config")?)?;
+                let (_, jaas) = (broker.parse_jaas)(required(&options, "sasl.jaas.config")?)?;
                 Credentials::Basic(basic_header(&format!("{}:{}", required_raw(&jaas, "username")?, required_raw(&jaas, "password")?)))
             }
             _ => return Err(error("invalid-plugin-config", "Registry basic credential source requires a native adapter")),
@@ -40,7 +39,7 @@ impl Security {
             match source {
                 "STATIC_TOKEN" => Credentials::Bearer(required_raw(&options, "bearer.auth.token")?.to_owned()),
                 "OAUTHBEARER" | "SASL_OAUTHBEARER_INHERIT" => {
-                    let inherited = if source == "SASL_OAUTHBEARER_INHERIT" { rtdb_kafka::config::parse_jaas(required(&options, "sasl.jaas.config")?)?.1 } else { BTreeMap::new() };
+                    let inherited = if source == "SASL_OAUTHBEARER_INHERIT" { (broker.parse_jaas)(required(&options, "sasl.jaas.config")?)?.1 } else { BTreeMap::new() };
                     if !headers.contains_key("confluent-identity-pool-id") { if let Some(value) = inherited.get("extension_identityPoolId") { insert_header(&mut headers, "confluent-identity-pool-id", value.trim())?; } }
                     let option = |key: &str, inherited_key: &str| options.get(key).or_else(|| inherited.get(inherited_key)).map(String::as_str);
                     let client_id = nonempty(option("bearer.auth.client.id", "clientId"), "OAuth client ID")?;
@@ -61,7 +60,7 @@ impl Security {
                 _ => return Err(error("invalid-plugin-config", "Registry bearer credential source requires a native adapter")),
             }
         } else { Credentials::None };
-        Ok(Self { credentials, headers })
+        Ok(Self { credentials, headers, registry_http: broker.registry_http })
     }
     pub async fn headers(&mut self, url: &Url, context: &mut ConversionContext) -> Result<HeaderMap> {
         let credential_bytes = match &self.credentials { Credentials::None => 0, Credentials::Url => url.as_str().len(), Credentials::Basic(value) | Credentials::Bearer(value) => value.len(), Credentials::OAuth(value) => MAXIMUM_TOKEN_RESPONSE.saturating_add(value.authorization.len()).saturating_add(value.scope.as_ref().map_or(0, String::len)) };
@@ -70,7 +69,7 @@ impl Security {
             Credentials::None => None,
             Credentials::Url => if url.username().is_empty() && url.password().is_none() { None } else { Some(basic_header(&match url.password() { Some(password) => format!("{}:{password}", url.username()), None => url.username().to_owned() })) },
             Credentials::Basic(value) => Some(value.clone()), Credentials::Bearer(value) => Some(format!("Bearer {value}")),
-            Credentials::OAuth(oauth) => Some(format!("Bearer {}", oauth.token(context).await?)),
+            Credentials::OAuth(oauth) => Some(format!("Bearer {}", oauth.token(context, self.registry_http).await?)),
         };
         let mut headers = self.headers.clone();
         if let Some(value) = authorization { headers.insert(AUTHORIZATION, HeaderValue::from_str(&value).map_err(|_| error("invalid-plugin-config", "Invalid registry authorization header"))?); }
@@ -78,12 +77,12 @@ impl Security {
     }
 }
 impl OAuth {
-    async fn token(&mut self, context: &mut ConversionContext) -> Result<&str> {
+    async fn token(&mut self, context: &mut ConversionContext, registry_http: RegistryHttp) -> Result<&str> {
         let now = now_millis()?;
         if self.cached.as_ref().is_some_and(|cached| now < cached.refresh_millis) {
             let cached = self.cached.as_ref().expect("cached token checked"); context.retain(Arc::clone(&cached.charge))?; return Ok(&cached.token);
         }
-        if self.client.is_none() { self.client = Some(tls::client(&self.client_options, context, false)?); }
+        if self.client.is_none() { self.client = Some(registry_http(&self.client_options, &mut |bytes| context.reserve(bytes), false)?); }
         let (client, client_charge) = self.client.as_ref().expect("OAuth client initialized");
         context.retain(Arc::clone(client_charge))?;
         let charge = context.reserve(MAXIMUM_TOKEN_RESPONSE * 8)?;
@@ -93,23 +92,23 @@ impl OAuth {
             form.finish()
         };
         let started = tokio::time::Instant::now(); let mut backoff = Duration::from_millis(100);
-        let response = loop {
+        let (length, mut stream) = loop {
             let mut headers = HeaderMap::new();
             for (name, value) in [("authorization", self.authorization.as_str()), ("accept", "application/json"), ("cache-control", "no-cache"), ("content-type", "application/x-www-form-urlencoded")] { insert_header(&mut headers, name, value)?; }
-            let response = client.request(::http::Method::POST, self.endpoint.clone(), headers, form.as_bytes().to_vec()).await;
+            let response = client(::http::Method::POST, self.endpoint.clone(), headers, form.as_bytes().to_vec()).await;
             match response {
-                Ok(response) if matches!(response.status().as_u16(), 200 | 201) => break response,
-                Ok(response) if matches!(response.status().as_u16(), 400..=407 | 409..=415 | 501 | 505) => return Err(error("schema-registry-auth", format!("OAuth token endpoint returned HTTP {}", response.status()))),
+                Ok((status, length, stream)) if matches!(status.as_u16(), 200 | 201) => break (length, stream),
+                Ok((status, ..)) if matches!(status.as_u16(), 400..=407 | 409..=415 | 501 | 505) => return Err(error("schema-registry-auth", format!("OAuth token endpoint returned HTTP {status}"))),
                 _ => (),
             }
             let remaining = Duration::from_secs(10).saturating_sub(started.elapsed());
             if remaining.is_zero() { return Err(error("schema-registry-auth", "OAuth token request retries exhausted")); }
             tokio::time::sleep(backoff.min(remaining)).await; backoff = backoff.saturating_mul(2);
         };
-        if response.content_length().is_some_and(|bytes| bytes > MAXIMUM_TOKEN_RESPONSE as u64) { return Err(error("schema-registry-auth", "OAuth response exceeds its byte limit")); }
-        let mut bytes = Vec::new(); let mut stream = response.bytes_stream();
+        if length.is_some_and(|bytes| bytes > MAXIMUM_TOKEN_RESPONSE as u64) { return Err(error("schema-registry-auth", "OAuth response exceeds its byte limit")); }
+        let mut bytes = Vec::new();
         while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|cause| error("schema-registry-auth", cause.without_url()))?;
+            let chunk = chunk.map_err(|cause| error("schema-registry-auth", cause))?;
             if bytes.len().checked_add(chunk.len()).is_none_or(|bytes| bytes > MAXIMUM_TOKEN_RESPONSE) { return Err(error("schema-registry-auth", "OAuth response exceeds its byte limit")); }
             bytes.extend_from_slice(&chunk);
         }
@@ -166,11 +165,15 @@ fn normalized(options: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     for (name, value) in options { if let Some(name) = name.strip_prefix("schema.registry.") { normalized.insert(name.into(), value.clone()); } }
     normalized
 }
-pub(super) fn client(options: &BTreeMap<String, String>, context: &mut ConversionContext) -> Result<(Client, Arc<MemoryReservation>)> { tls::client(options, context, true) }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open(options: &BTreeMap<String, String>) -> Result<Security> {
+        Security::open(options, crate::transport::test_broker())
+    }
+
     #[tokio::test]
     async fn oauth_refresh_runs_on_the_request_and_cached_tokens_retain_their_charge() {
         for (source, provider) in [
@@ -196,7 +199,7 @@ mod tests {
             if let Some(provider) = provider { config.insert("bearer.auth.custom.provider.class".into(), provider.into()); }
             config.insert("sasl.jaas.config".into(), "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule required clientId=client clientSecret=secret extension_identityPoolId=pool;".into());
             let memory = rtdb_columnar::MemoryBudget::new(1 << 27); let mut context = ConversionContext::new(Arc::clone(&memory));
-            let mut security = Security::open(&config).unwrap(); let url = Url::parse("http://registry.invalid").unwrap();
+            let mut security = open(&config).unwrap(); let url = Url::parse("http://registry.invalid").unwrap();
             let first = security.headers(&url, &mut context).await.unwrap();
             let (request, form) = server.await.unwrap(); assert!(request.starts_with("POST /token ")); assert!(request.to_ascii_lowercase().contains("authorization: basic y2xpzw50onnly3jlda==")); assert_eq!(form, "grant_type=client_credentials&scope=read+write");
             drop(context); assert!(memory.used_bytes() > 0);
@@ -209,10 +212,10 @@ mod tests {
     }
     #[test]
     fn registry_basic_auth_sources_are_explicit_and_mutually_exclusive() {
-        assert!(matches!(Security::open(&BTreeMap::from([("basic.auth.user.info".into(), "u:p".into())])).unwrap().credentials, Credentials::None));
+        assert!(matches!(open(&BTreeMap::from([("basic.auth.user.info".into(), "u:p".into())])).unwrap().credentials, Credentials::None));
         let config = BTreeMap::from([("basic.auth.credentials.source".into(), "SASL_INHERIT".into()), ("sasl.jaas.config".into(), "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"u\" password=\"p\";".into())]);
-        assert!(matches!(Security::open(&config).unwrap().credentials, Credentials::Basic(value) if value == "Basic dTpw"));
-        let mut both = config; both.insert("bearer.auth.credentials.source".into(), "STATIC_TOKEN".into()); assert!(Security::open(&both).is_err());
+        assert!(matches!(open(&config).unwrap().credentials, Credentials::Basic(value) if value == "Basic dTpw"));
+        let mut both = config; both.insert("bearer.auth.credentials.source".into(), "STATIC_TOKEN".into()); assert!(open(&both).is_err());
     }
     #[test]
     fn oauth_refresh_matches_confluent_short_lifetime_and_end_buffer_rules() {
@@ -244,7 +247,7 @@ mod custom_bearer_tests {
                 ("bearer.auth.logical.cluster", " cluster "),
                 ("bearer.auth.identity.pool.id", " pool "),
             ].into_iter().map(|(key, value)| (format!("{prefix}{key}"), value.into())).collect();
-            let mut security = Security::open(&options).unwrap();
+            let mut security = open(&options).unwrap();
             let mut context = ConversionContext::new(Arc::clone(&memory));
             let headers = security.headers(&Url::parse("https://registry.invalid/").unwrap(), &mut context).await.unwrap();
             assert_eq!(headers["authorization"], "Bearer  token ");
@@ -258,22 +261,22 @@ mod custom_bearer_tests {
     #[test]
     fn custom_provider_requires_a_known_class_and_the_delegates_configuration() {
         let mut options = BTreeMap::from([("bearer.auth.credentials.source".into(), "CUSTOM".into())]);
-        assert!(Security::open(&options).is_err());
+        assert!(open(&options).is_err());
         for class in ["", " ", "custom.Provider", "io.confluent.kafka.schemaregistry.client.security.bearerauth.CustomBearerAuthCredentialProvider",
             "\u{a0}io.confluent.kafka.schemaregistry.client.security.bearerauth.StaticTokenCredentialProvider"] {
             options.insert("bearer.auth.custom.provider.class".into(), class.into());
-            assert!(Security::open(&options).is_err());
+            assert!(open(&options).is_err());
         }
         for class in ["io.confluent.kafka.schemaregistry.client.security.bearerauth.StaticTokenCredentialProvider",
             "io.confluent.kafka.schemaregistry.client.security.bearerauth.oauth.OauthCredentialProvider",
             "io.confluent.kafka.schemaregistry.client.security.bearerauth.oauth.SaslOauthCredentialProvider"] {
             options.insert("bearer.auth.custom.provider.class".into(), class.into());
-            assert!(Security::open(&options).is_err());
+            assert!(open(&options).is_err());
         }
         options.insert("bearer.auth.custom.provider.class".into(), "io.confluent.kafka.schemaregistry.client.security.bearerauth.StaticTokenCredentialProvider".into());
         options.insert("bearer.auth.token".into(), "token".into());
-        assert!(Security::open(&options).is_ok());
+        assert!(open(&options).is_ok());
         options.insert("basic.auth.credentials.source".into(), "URL".into());
-        assert!(Security::open(&options).is_err());
+        assert!(open(&options).is_err());
     }
 }

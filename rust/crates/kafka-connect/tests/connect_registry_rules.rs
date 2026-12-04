@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::MemoryBudget;
-use rtdb_kafka_connect::{ConnectData, ConversionContext, Converter, PluginRegistry, PluginSpec};
+use rtdb_kafka_connect::{ConnectData, ConversionContext, Converter, PluginSpec};
 use rtdb_types::Value;
 use serde_json::{Value as Json, json};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, task::JoinHandle};
@@ -39,7 +39,7 @@ async fn registry_role(schema: &str, format: &str, rules: Json, mut options: BTr
     let class = if format == "AVRO" { "io.confluent.connect.avro.AvroConverter" } else { "io.confluent.connect.json.JsonSchemaConverter" };
     options.insert("schema.registry.url".into(), format!("http://{address}"));
     let spec = PluginSpec { class_name: class.into(), options };
-    (PluginRegistry::default().converter(&spec, is_key).unwrap(), server)
+    (rtdb_testkit::kafka_connect::plugins().converter(&spec, is_key).unwrap(), server)
 }
 
 fn framed(datum: &[u8]) -> Vec<u8> { let mut bytes = vec![0, 0, 0, 0, 7]; bytes.extend_from_slice(datum); bytes }

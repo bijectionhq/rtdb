@@ -4,7 +4,7 @@ use rtdb_columnar::MemoryReservation;
 use rtdb_types::Result;
 use super::{ConversionContext, Original, error, rules::DlqRule};
 mod config;
-mod tls;
+use crate::transport::BrokerTransport;
 
 pub(super) struct Record {
     topic: String,
@@ -128,31 +128,27 @@ pub(super) struct DlqProducer {
     charges: Vec<Arc<MemoryReservation>>,
 }
 impl DlqProducer {
-    pub fn open(options: &BTreeMap<String, String>, context: &mut ConversionContext) -> Result<Self> {
-        use rtdb_kafka::config::providers;
-        let resolved = if providers::configured(options) {
+    pub fn open(options: &BTreeMap<String, String>, context: &mut ConversionContext, broker: BrokerTransport) -> Result<Self> {
+        let resolved = if options.get("config.providers").is_some_and(|aliases| !aliases.is_empty()) {
             let memory = context.scratch_budget();
             let mut provider_context = ConversionContext::new(Arc::clone(&memory));
-            let resolved = providers::resolve(options, &memory, &crate::environment_pattern::JavaPatterns, &mut |bytes| provider_context.reserve(bytes).map(drop))?;
+            let resolved = (broker.resolve_producer)(options, &memory, &mut |bytes| provider_context.reserve(bytes).map(drop))?;
             for charge in provider_context.into_charges() { context.retain(charge)?; }
             resolved
         } else { std::borrow::Cow::Borrowed(options) };
         let options = resolved.as_ref();
         let configuration = options.iter().try_fold(65_536usize, |bytes, (name, value)| bytes.checked_add(name.len()).and_then(|bytes| bytes.checked_add(value.len())).ok_or_else(overflow))?;
         let mut charges = vec![context.reserve(configuration.checked_mul(8).ok_or_else(overflow)?)?];
-        let mut settings = config::Settings::parse(options)?;
+        let mut settings = config::Settings::parse(options, broker.translate_producer)?;
         let native_capacity = settings.native_byte_capacity()?;
         let native_charge = context.reserve(native_capacity)?;
         charges.push(Arc::clone(&native_charge));
-        let tls = tls::configure(options, &mut settings.properties, context)?;
-        let mut client = rtdb_kafka::client_config(&settings.properties);
+        let (mut client, tls) = (broker.producer)(options, &mut settings.properties, &mut |bytes| context.reserve(bytes))?;
         if let Some(oauth) = settings.oauth.take() {
-            oauth.attach(&mut client, &context.scratch_budget())?;
+            oauth(&mut client, &context.scratch_budget())?;
         }
         if let Some(tls) = tls {
-            let tls = rtdb_kafka::client::material::Configuration::capture(tls, &settings.properties, &mut |bytes| context.reserve(bytes))?;
-            charges.extend(tls.reservations().cloned());
-            client.set_ssl_context_configurer(tls);
+            charges.extend(tls(&mut client, &settings.properties, &mut |bytes| context.reserve(bytes))?);
         }
         let account = NativeByteAccount::new(native_capacity, native_charge).map_err(|cause| error("dlq", cause))?;
         client.set_native_byte_account(account);
@@ -255,7 +251,7 @@ mod tests {
         ]);
         let memory = MemoryBudget::new(1 << 27);
         let mut context = ConversionContext::new(Arc::clone(&memory));
-        let producer = DlqProducer::open(&options, &mut context).unwrap();
+        let producer = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).unwrap();
         assert_eq!(producer.settings.maximum_block, Duration::from_millis(19));
         assert_eq!(producer.settings.properties["bootstrap.servers"], cluster.bootstrap_servers());
         drop(context);
@@ -334,7 +330,7 @@ mod cancellation_tests {
             ("dlq.auto.flush".into(), "true".into()),
         ]);
         let mut context = ConversionContext::new(MemoryBudget::new(64 << 20));
-        let mut producer = DlqProducer::open(&options, &mut context).unwrap();
+        let mut producer = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).unwrap();
         let rule = DlqRule { name: None, executor: "missing".into(), mode: Mode::Read, subject: "events-value".into(), topic: None, action: Arc::new(DlqAction { name: "_default_".into(), options }) };
         let record = Record::new(&rule, "timestamp-dlq", "events", false, Original::Framed, b"record", &mut context).unwrap();
         tokio::time::timeout(Duration::from_secs(10), producer.send_at(record, &mut context, 0)).await.unwrap().unwrap();
@@ -363,7 +359,7 @@ mod cancellation_tests {
         let rule = DlqRule { name: Some("guard".into()), executor: "missing".into(), mode: Mode::Read, subject: "events-value".into(), topic: Some("failures".into()), action: Arc::new(DlqAction { name: "_default_".into(), options: options.clone() }) };
         let memory = MemoryBudget::new(1 << 26);
         let mut context = ConversionContext::new(Arc::clone(&memory));
-        let mut producer = DlqProducer::open(&options, &mut context).unwrap();
+        let mut producer = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).unwrap();
         cluster.broker_down(1).unwrap();
         let record = Record::new(&rule, "failures", "events", false, Original::Framed, &[0, 0, 0, 0, 7, 14], &mut context).unwrap();
         assert!(tokio::time::timeout(Duration::from_millis(20), producer.send(record, &mut context)).await.is_err());
@@ -389,7 +385,7 @@ mod cancellation_tests {
         let rule = DlqRule { name: Some("guard".into()), executor: "missing".into(), mode: Mode::Read, subject: "events-value".into(), topic: Some("failures".into()), action: Arc::new(DlqAction { name: "_default_".into(), options: options.clone() }) };
         let memory = MemoryBudget::new(1 << 26);
         let mut context = ConversionContext::new(Arc::clone(&memory));
-        let mut producer = DlqProducer::open(&options, &mut context).unwrap();
+        let mut producer = DlqProducer::open(&options, &mut context, crate::transport::test_broker()).unwrap();
         cluster.broker_down(1).unwrap();
         let record = Record::new(&rule, "failures", "events", false, Original::Framed, &[0, 0, 0, 0, 7, 14], &mut context).unwrap();
         let result = tokio::time::timeout(Duration::from_secs(5), producer.send(record, &mut context)).await

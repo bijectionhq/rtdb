@@ -5477,6 +5477,7 @@ dependencies = [
  "rtdb-gcs",
  "rtdb-identity",
  "rtdb-java-date",
+ "rtdb-kafka",
  "rtdb-kafka-connect",
  "rtdb-keys",
  "rtdb-log",
@@ -5598,7 +5599,6 @@ dependencies = [
  "rtdb-tls",
  "rtdb-types",
  "rustls 0.23.46",
- "serde",
  "serde_json",
  "tempfile",
  "tokio",
@@ -5635,10 +5635,8 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-format",
  "rtdb-java-date",
- "rtdb-kafka",
  "rtdb-keys",
  "rtdb-testkit",
- "rtdb-tls",
  "rtdb-tx",
  "rtdb-types",
  "rtdb-validation-json",
@@ -5651,7 +5649,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "zeroize",
 ]
 
 [[package]]
@@ -6512,6 +6509,8 @@ dependencies = [
  "rtdb-fold",
  "rtdb-format",
  "rtdb-identity",
+ "rtdb-kafka",
+ "rtdb-kafka-connect",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-maintenance",

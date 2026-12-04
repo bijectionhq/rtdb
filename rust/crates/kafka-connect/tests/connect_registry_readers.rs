@@ -1,7 +1,7 @@
 use rtdb_types::StructFields;
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
-use rtdb_kafka_connect::{ConversionContext, Converter, PluginRegistry, PluginSpec};
+use rtdb_kafka_connect::{ConversionContext, Converter, PluginSpec};
 use rtdb_types::Value;
 use serde_json::{Value as Json, json};
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, task::JoinHandle};
@@ -36,7 +36,7 @@ async fn registry(format: &str, replies: Vec<Reply>, mut options: BTreeMap<Strin
     options.insert("schema.registry.url".into(),format!("http://{address}"));
     let class = if format == "AVRO" { "io.confluent.connect.avro.AvroConverter" } else { "io.confluent.connect.json.JsonSchemaConverter" };
     let spec = PluginSpec { class_name: class.into(),options };
-    (PluginRegistry::default().converter(&spec,false).unwrap(),server)
+    (rtdb_testkit::kafka_connect::plugins().converter(&spec,false).unwrap(),server)
 }
 fn latest() -> BTreeMap<String,String> { BTreeMap::from([("use.latest.version".into(),"true".into())]) }
 

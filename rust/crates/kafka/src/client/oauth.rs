@@ -1,3 +1,4 @@
+use rtdb_java_date::jvm_number::{signed_integer, trim_java};
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::CString,
@@ -27,7 +28,7 @@ use url::Url;
 use zeroize::Zeroizing;
 
 use crate::{
-    config::{invalid_config, signed_integer, trim_java},
+    config::invalid_config,
     http_client::Client,
     tls::NativeTls,
 };

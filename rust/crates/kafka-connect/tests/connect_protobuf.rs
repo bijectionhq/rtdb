@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, time::Duration};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_kafka_connect::{
-    ConnectConfig, ConnectData, ConversionContext, Converter, PluginRegistry, SchemaKind,
+    ConnectConfig, ConnectData, ConversionContext, Converter, SchemaKind,
 };
 use rtdb_types::{StructFields, Value};
 use serde_json::{Value as Json, json};
@@ -141,7 +141,7 @@ fn converter(
         properties.insert(format!("{role}.converter.{key}"), value.into());
     }
     let config = ConnectConfig::parse(&properties)?;
-    PluginRegistry::default().converter(if is_key { &config.key } else { &config.value }, is_key)
+    rtdb_testkit::kafka_connect::plugins().converter(if is_key { &config.key } else { &config.value }, is_key)
 }
 
 fn framed(data: &[u8]) -> Vec<u8> {

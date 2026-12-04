@@ -3,6 +3,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use rtdb_types::Result;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use crate::transport::BrokerTransport;
 use super::{ConnectConfig, ConnectData, PluginSpec, SinkRecord, error};
 
 #[async_trait]
@@ -75,9 +76,19 @@ pub struct PluginRegistry {
     converters: BTreeMap<String, Arc<dyn ConverterFactory>>,
     transforms: BTreeMap<String, Arc<dyn TransformFactory>>,
     predicates: BTreeMap<String, Arc<dyn PredicateFactory>>,
+    broker: Option<BrokerTransport>,
     parser_factories: super::registry::ParserFactories,
 }
 impl PluginRegistry {
+    pub fn with_broker(mut self, broker: BrokerTransport) -> Self {
+        self.broker = Some(broker);
+        self
+    }
+
+    pub(crate) fn broker(&self) -> Result<BrokerTransport> {
+        self.broker.ok_or_else(|| error("invalid-plugin-config", "No Kafka transport is configured"))
+    }
+
     /// Additional bytes for cloned registry maps and class names; factory objects remain shared.
     pub fn clone_allocation_bound(&self) -> Result<usize> {
         self.converters.keys().chain(self.transforms.keys()).chain(self.predicates.keys()).try_fold(4096usize, |bytes, name| {
@@ -95,7 +106,7 @@ impl PluginRegistry {
     }
     pub fn converter(&self, spec: &PluginSpec, is_key: bool) -> Result<Box<dyn Converter>> {
         if let Some(factory) = self.converters.get(&spec.class_name) { return factory.open(&spec.options, is_key); }
-        super::converter::open(spec, is_key, &self.parser_factories)
+        super::converter::open(spec, is_key, self.broker, &self.parser_factories)
     }
     /// Opens an assignment-owned, single-writer transform chain with explicit process date defaults.
     /// It opens each referenced predicate once in first-use order, then opens the transforms in declaration order.

@@ -29,3 +29,5 @@ impl rtdb_types::HostClock for TestHostClock {
 
 #[cfg(feature = "kafka-tls")]
 pub mod kafka_tls;
+#[cfg(feature = "kafka-connect")]
+pub mod kafka_connect;

@@ -36,8 +36,20 @@ pub fn source_factories(credentials: &Arc<dyn rtdb_keys::storage::crypt::source_
     }
     #[cfg(feature = "kafka-connect")]
     {
+        use rtdb_kafka::connect_transport;
+        use rtdb_kafka_connect::transport::BrokerTransport;
+
+        let broker = BrokerTransport {
+            source_properties: connect_transport::source_properties,
+            consumer: rtdb_kafka::client::prepare,
+            resolve_producer: connect_transport::resolve_producer,
+            translate_producer: connect_transport::translate_producer,
+            producer: connect_transport::prepare_producer,
+            parse_jaas: rtdb_kafka::config::parse_jaas,
+            registry_http: connect_transport::registry_http,
+        };
         let factory = rtdb_kafka_connect::KafkaConnectSourceFactory::new(
-            Arc::clone(credentials), Arc::clone(memory), Arc::new(ConnectDateClock(clock)), &rtdb_session::host_date::HostDatePlatform,
+            Arc::clone(credentials), Arc::clone(memory), Arc::new(ConnectDateClock(clock)), &rtdb_session::host_date::HostDatePlatform, broker,
         );
         sources.insert("xtdb.kafka.connectsrc.proto.KafkaConnectSourceConfig".into(), Arc::new(factory));
     }

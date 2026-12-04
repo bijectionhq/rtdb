@@ -11,7 +11,7 @@ async fn a_completed_consumer_closes_without_polling_a_later_body_failure() {
     let charge = context.reserve(256).unwrap();
     let region = IoRegion::new();
     let mut frame = Some(Bytes::from_static(b"data"));
-    let source = stream::poll_fn(move |_| Poll::Ready(Some(frame.take().ok_or(Error("undemanded trailing frame failed")))));
+    let source = stream::poll_fn(move |_| Poll::Ready(Some(frame.take().ok_or("undemanded trailing frame failed"))));
     let input = BodyInput::new(source, 64);
     let got = decode_body(input, charge, &region, &mut context, |reader, parser| {
         assert_eq!(reader.available(), 0);
@@ -37,7 +37,7 @@ async fn demand_preserves_source_and_byte_limit_errors_after_the_first_window() 
         let mut context = ConversionContext::new(budget);
         let charge = context.reserve(256).unwrap();
         let region = IoRegion::new();
-        let second = if too_many_bytes { Ok(Bytes::from_static(b"56789")) } else { Err(Error("failed refill")) };
+        let second = if too_many_bytes { Ok(Bytes::from_static(b"56789")) } else { Err("failed refill") };
         let source = stream::iter([Ok(Bytes::new()), Ok(Bytes::from_static(b"1234")), second]);
         let result: Result<()> = decode_body(BodyInput::new(source, 8), charge, &region, &mut context, move |reader, parser| {
             let mut bytes = [0; 8];

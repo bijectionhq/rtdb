@@ -8,8 +8,11 @@ publish = false
 
 [features]
 kafka-tls = ["dep:openssl"]
+kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 
 [dependencies]
+rtdb-kafka = { workspace = true, optional = true }
+rtdb-kafka-connect = { workspace = true, optional = true }
 openssl = { version = "=0.10.81", features = ["vendored"], optional = true }
 rtdb-keys.workspace = true
 rtdb-store.workspace = true

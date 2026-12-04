@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_java_date::java_regex::JavaFullMatcher;
 use rtdb_java_date::java_text::JavaText;
-use rtdb_kafka::config::providers::EnvironmentPatterns;
+use crate::config::providers::EnvironmentPatterns;
 use rtdb_types::{MemoryBudget, Result};
 
 pub(crate) struct JavaPatterns;

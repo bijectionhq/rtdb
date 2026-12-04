@@ -50,6 +50,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): import native reservations from types` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib native_request`.
 
 - `refactor(native-api): decode native values through cell and session ports` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-native-api --lib`, `cargo test --locked -p rtdb-cell --lib native_request` and `cargo test --locked -p rtdb-flight-sql --lib`.
+- `refactor(ingest): inject Kafka transport at the root` (wire-ingest): built: no. Run `cargo test --locked -p rtdb-kafka --lib connect_transport`, `cargo test --locked -p rtdb-kafka --test config property_file_overrides_map`, `cargo test --locked -p rtdb-kafka-connect --lib registry::http_tests`, `cargo test --locked -p rtdb-kafka-connect --lib native_account`, `cargo test --locked -p rtdb-kafka-connect --test connect_source`, and `cargo check --locked -p rtdb-host --features kafka-connect`.
 
 - `refactor(edge): resolve routing through the cell` (wire-ingest): built: no. Run `cargo test --locked -p rtdb-host --features hosted --test edge_ingress` and `cargo test --locked -p rtdb-edge --lib ingress`.
 

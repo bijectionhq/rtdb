@@ -1,5 +1,7 @@
 = Kafka Connect ingestion
 
+The host supplies the Kafka broker configuration and Schema Registry transport through `BrokerTransport`.
+
 Runs Kafka Connect ingestion through the external source port.
 Its band is `serve`.
 

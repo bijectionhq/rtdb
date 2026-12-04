@@ -4,7 +4,7 @@ use futures::{Stream, StreamExt};
 use rtdb_columnar::MemoryReservation;
 use rtdb_types::{Anomaly, Result};
 use crate::error;
-use rtdb_kafka::http_client::Error;
+type Error = &'static str;
 
 #[cfg(test)]
 mod reader;
@@ -33,7 +33,7 @@ enum Window { Empty, Data { bytes: Bytes, position: usize }, End }
 pub(in crate::registry) enum ReadFailure { Source(Error), Native(Anomaly) }
 impl ReadFailure {
     fn into_anomaly(self) -> Anomaly {
-        match self { Self::Source(cause) => error("schema-registry", cause.without_url()), Self::Native(cause) => cause }
+        match self { Self::Source(cause) => error("schema-registry", cause), Self::Native(cause) => cause }
     }
 }
 

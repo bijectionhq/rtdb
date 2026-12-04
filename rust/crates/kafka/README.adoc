@@ -1,6 +1,6 @@
 = Native Kafka client
 
-Provides the Kafka log backend and its client transport.
+Provides native Kafka client configuration, broker authentication and Schema Registry HTTP transport.
 Its band is `log`.
 
 Configuration properties merge bootstrap servers, the property map, then the ISO-8859-1 Java properties file.
@@ -37,4 +37,4 @@ The adapter consumes its supported Java TLS properties and preserves other nativ
 Java and native identity settings, or Java and native trust settings, cannot both supply the same client.
 The source configuration retains the schema registry URL.
 
-Kafka Connect ingestion, which reads through this crate's client stack, is link:../kafka-connect/README.adoc[`rtdb-kafka-connect`].
+The host installs this transport in link:../kafka-connect/README.adoc[`rtdb-kafka-connect`].

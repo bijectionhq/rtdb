@@ -7,7 +7,9 @@ use rtdb_types::{AllocationScope, Anomaly, Result};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use super::{ConnectConfig, ConversionContext, Converter, DateEnvironment, PluginRegistry, RecordIndexer, SinkRecord, SourceConfig, error};
-use rtdb_kafka::KafkaClusterConfig;
+use rtdb_java_date::jvm_number::signed_integer;
+use rtdb_types::source::KafkaClusterConfig;
+use crate::transport::BrokerTransport;
 mod native_account;
 
 struct ConsumerConfiguration {
@@ -112,7 +114,7 @@ impl SourceDriver {
     }
     pub fn subscribe(&self) -> watch::Receiver<SourceStatus> { self.progress.0.subscribe() }
     fn consumer_configuration(&mut self) -> Result<ConsumerConfiguration> {
-        consumer_configuration(&self.cluster, &self.memory, &mut self.options)
+        consumer_configuration(self.plugins.broker()?, &self.cluster, &self.memory, &mut self.options)
     }
     /// Reads the partition from `start`, a batch at a time, and hands each batch to `port` before reading the next, so
     /// the batches commit in offset order.
@@ -228,32 +230,22 @@ pub fn resume_offset(cursor: Option<&SourceCursor>, partition: i32, low: i64) ->
 }
 
 /// The source partition's low and high watermarks, read from the broker's offsets alone.
-pub async fn watermarks(cluster: &KafkaClusterConfig, source: &SourceConfig, options: &SourceOptions, memory: &Arc<MemoryBudget>) -> Result<(i64, i64)> {
+pub async fn watermarks(broker: BrokerTransport, cluster: &KafkaClusterConfig, source: &SourceConfig, options: &SourceOptions, memory: &Arc<MemoryBudget>) -> Result<(i64, i64)> {
     let (cluster, topic, mut options, memory) = (cluster.clone(), source.topic.clone(), options.clone(), Arc::clone(memory));
     tokio::task::spawn_blocking(move || {
-        let configuration = consumer_configuration(&cluster, &memory, &mut options)?;
+        let configuration = consumer_configuration(broker, &cluster, &memory, &mut options)?;
         let consumer: BaseConsumer = configuration.create().map_err(transport)?;
         consumer.fetch_watermarks(&topic, options.partition, options.request_timeout).map_err(transport)
     }).await.map_err(|cause| Anomaly::fault("xtdb.kafka-connect-source/watermarks", cause.to_string()))?
 }
 
-fn consumer_configuration(cluster: &KafkaClusterConfig, memory: &Arc<MemoryBudget>, options: &mut SourceOptions) -> Result<ConsumerConfiguration> {
-    use rtdb_kafka::config::{providers, signed_integer};
-
-    let mut captured = cluster.capture_client_properties(memory)?;
-    let properties = &mut captured.values;
-    for key in ["key.deserializer", "value.deserializer", "enable.auto.commit"] { properties.remove(key); }
-    if let Some(scope) = captured.allocation.as_ref() {
-        if let std::borrow::Cow::Owned(resolved) = providers::resolve(properties, memory, &crate::environment_pattern::JavaPatterns, &mut |bytes| scope.reserve(bytes))? {
-            *properties = resolved;
-        }
-    }
+fn consumer_configuration(broker: BrokerTransport, cluster: &KafkaClusterConfig, memory: &Arc<MemoryBudget>, options: &mut SourceOptions) -> Result<ConsumerConfiguration> {
+    let (mut properties, allocation) = (broker.source_properties)(cluster, memory)?;
     if let Some(maximum) = properties.remove("max.poll.records") {
         let maximum = signed_integer(&maximum).and_then(|value| i32::try_from(value).ok()).filter(|value| *value > 0)
             .ok_or_else(|| error("invalid-config", "max.poll.records must be a positive signed integer"))?;
         options.maximum_batch_records = (maximum as usize).min(options.maximum_batch_records);
     }
-    properties.retain(|name, _| !providers::control_property(name));
     let reset = properties.entry("auto.offset.reset".into()).or_insert_with(|| "error".into());
     if reset == "none" { *reset = "error".into(); }
     properties.insert("enable.auto.commit".into(), "false".into());
@@ -263,15 +255,15 @@ fn consumer_configuration(cluster: &KafkaClusterConfig, memory: &Arc<MemoryBudge
     properties.entry("group.id".into()).or_insert_with(|| "rtdb-kafka-connect-explicit-assignment".into());
     properties.insert("queued.max.messages.kbytes".into(), options.maximum_batch_bytes.div_ceil(1024).to_string());
     properties.insert("fetch.message.max.bytes".into(), options.maximum_record_bytes.to_string());
-    if let Some(scope) = captured.allocation.as_ref() {
+    if let Some(scope) = allocation.as_ref() {
         let bound = properties.iter().try_fold(4096usize, |bytes, (name, value)| {
             bytes.checked_add(name.len())?.checked_add(value.len())?.checked_add(256)
         }).and_then(|bytes| bytes.checked_mul(8)).ok_or_else(overflow)?;
         scope.reserve(bound)?;
     }
-    let mut client = rtdb_kafka::client::prepare(properties, memory)?;
+    let mut client = (broker.consumer)(&properties, memory)?;
     native_account::install(&mut client, memory)?;
-    Ok(ConsumerConfiguration { client, _providers: captured.allocation })
+    Ok(ConsumerConfiguration { client, _providers: allocation })
 }
 
 struct Converters { key: Box<dyn Converter>, value: Box<dyn Converter> }
