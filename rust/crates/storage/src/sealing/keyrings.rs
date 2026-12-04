@@ -393,12 +393,12 @@ impl PublicationKeys {
         KeyringId { lineage: self.lineage, keyring: self.id }
     }
 
-    /// The seal `object` is written under and the keyring holding its page keys. An object this publication already
-    /// sealed keeps its ordinal; a new one takes the next, and the first creates the keyring.
+    /// The seal `object` is written under and the keyring holding its page keys, with the end of its lease. An object
+    /// this publication already sealed keeps its ordinal; a new one takes the next, and the first creates the keyring.
     ///
     /// Every object after the first leases the keyring as a read does, so a keyring retired or a lineage destroyed
     /// while the publication runs refuses the next object it would seal, within [`L_KEY`].
-    pub(crate) async fn assign(&self, object: &ObjectKey) -> Result<(UnitSeal, Arc<Keyring>)> {
+    pub(crate) async fn assign(&self, object: &ObjectKey) -> Result<AssignedKeyring> {
         let mut objects = self.objects.lock().await;
         let name = object.as_str();
         let ordinal = match objects.ordinals.get(name) {
@@ -406,18 +406,30 @@ impl PublicationKeys {
             None => u16::try_from(objects.ordinals.len())
                 .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?,
         };
-        let keyring = if objects.created {
-            self.keyrings.lease(object, self.seal(ordinal)).await?.0
+        let (keyring, until) = if objects.created {
+            self.keyrings.lease(object, self.seal(ordinal)).await?
         } else {
+            let until = self.keyrings.now() + L_KEY;
             let failed = |error| key_error(object, error);
             self.keyrings.ensure_lineage(self.lineage).await.map_err(failed)?;
             let keyring = Keyring::new().map_err(failed)?;
             self.keyrings.keyrings.create(home(self.lineage), &keyring_name(self.id), &keyring).await.map_err(failed)?;
             objects.created = true;
-            Arc::new(keyring)
+            (Arc::new(keyring), until)
         };
         objects.ordinals.insert(name.to_owned(), ordinal);
-        Ok((self.seal(ordinal), keyring))
+        Ok(AssignedKeyring { seal: self.seal(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) })
+    }
+
+    /// `assigned` as it may seal `object` now: itself while its lease holds, else the keyring read afresh from the key
+    /// home and leased from before that read, which refuses a keyring retired or a lineage destroyed since.
+    pub(crate) async fn renewed(&self, object: &ObjectKey, assigned: AssignedKeyring) -> Result<AssignedKeyring> {
+        if assigned.leased().is_some() {
+            return Ok(assigned);
+        }
+        let started = self.keyrings.now();
+        let keyring = Arc::new(self.keyrings.fresh(object, assigned.seal).await?);
+        Ok(AssignedKeyring { keyring, until: started + L_KEY, ..assigned })
     }
 
     /// Records the name of every object `assign` sealed under this keyring, in one keyring update. Its writer calls it
@@ -440,6 +452,21 @@ impl PublicationKeys {
 
     fn seal(&self, object: u16) -> UnitSeal {
         UnitSeal { lineage: self.lineage, keyring: self.id, object }
+    }
+}
+
+/// The keyring a publication assigned one object, which seals it only while the lease it was read under holds.
+pub(crate) struct AssignedKeyring {
+    pub(crate) seal: UnitSeal,
+    keyring: Arc<Keyring>,
+    until: Duration,
+    clock: Arc<dyn LeaseClock>,
+}
+
+impl AssignedKeyring {
+    /// The keyring, unless its lease has ended on the lease clock: checked at the moment of encryption.
+    pub(crate) fn leased(&self) -> Option<Arc<Keyring>> {
+        (self.clock.now() < self.until).then(|| Arc::clone(&self.keyring))
     }
 }
 
@@ -547,7 +574,7 @@ mod tests {
         let keyrings = Arc::new(UnitKeyrings::with_clock(lineages, clock.clone()));
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
         let object = ObjectKey::new("~objects/leased/0").unwrap();
-        let (seal, _) = publication.assign(&object).await.unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         bucket.remaining.store(count, Ordering::Relaxed);
         (keyrings, clock, bucket, object, seal)
@@ -600,7 +627,7 @@ mod tests {
     async fn a_retired_keyring_records_no_objects() {
         let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
-        let (seal, _) = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap();
+        let seal = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap().seal;
         publication.publish().await.unwrap();
         assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec!["~objects/a/0".to_owned()]));
 
@@ -614,10 +641,10 @@ mod tests {
         let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([1; 16]));
         let (first, second) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/a/1").unwrap());
-        let (seal, _) = publication.assign(&first).await.unwrap();
+        let seal = publication.assign(&first).await.unwrap().seal;
         assert_eq!(seal, UnitSeal { lineage: LineageId([1; 16]), keyring: publication.keyring(), object: 0 });
-        assert_eq!(publication.assign(&second).await.unwrap().0.object, 1);
-        assert_eq!(publication.assign(&first).await.unwrap().0.object, 0, "a retried upload keeps its ordinal");
+        assert_eq!(publication.assign(&second).await.unwrap().seal.object, 1);
+        assert_eq!(publication.assign(&first).await.unwrap().seal.object, 0, "a retried upload keeps its ordinal");
         let (lineage, ring) = (home(seal.lineage), keyring_name(seal.keyring));
         let stored = keyrings.keyrings.read(lineage, &ring).await.unwrap().unwrap();
         assert_eq!(stored.objects().count(), 0, "no name is written before the publication is");
@@ -631,7 +658,7 @@ mod tests {
     async fn a_publication_refuses_its_next_object_once_its_keyring_is_retired() {
         let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([4; 16]));
-        let (seal, _) = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap();
+        let seal = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap().seal;
         publication.assign(&ObjectKey::new("~objects/a/1").unwrap()).await.unwrap();
         keyrings.retire(seal.ring()).await.unwrap();
 
@@ -664,7 +691,7 @@ mod tests {
         let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([5; 16]));
         let object = ObjectKey::new("~objects/c/0").unwrap();
-        let (seal, _) = publication.assign(&object).await.unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         let (issuer, child, stranger) = ([1; 16], [2; 16], [3; 16]);
         let successor = Successor { patch: "data/test/patches/p".into(), page: 0, scope: issuer, segment: 1 };
@@ -684,7 +711,7 @@ mod tests {
         let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([7; 16]));
         let object = ObjectKey::new("~objects/d/0").unwrap();
-        let (seal, _) = publication.assign(&object).await.unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         let (issuer, child, parent) = ([1; 16], [2; 16], [4; 16]);
         let nearer = Successor { patch: "data/test/patches/near".into(), page: 0, scope: issuer, segment: 1 };
@@ -713,7 +740,7 @@ mod tests {
         let writer = Arc::new(UnitKeyrings::with_clock(Arc::clone(reader.lineages()), clock));
         let publication = PublicationKeys::new(Arc::clone(&reader), LineageId([6; 16]));
         let object = ObjectKey::new("~objects/a/0").unwrap();
-        let (seal, _) = publication.assign(&object).await.unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         let issuer = [9; 16];
         assert_eq!(reader.successor(&object, seal, 0, &[issuer], KeyringRead::Leased).await.unwrap(), None, "the reader leases the keyring");
@@ -739,7 +766,7 @@ mod tests {
         let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([8; 16]));
         let object = ObjectKey::new("~objects/e/0").unwrap();
-        let (seal, _) = publication.assign(&object).await.unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
         publication.publish().await.unwrap();
         let (ancestor, descendant) = ([1; 16], [2; 16]);
         let first = Successor { patch: "data/test/patches/ancestor".into(), page: 0, scope: ancestor, segment: 1 };
@@ -762,12 +789,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_assignment_seals_under_its_own_lease_until_it_ends_and_then_only_under_a_fresh_read() {
+        let clock = Arc::new(ManualClock::default());
+        let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([6; 16]));
+        publication.assign(&ObjectKey::new("~objects/d/0").unwrap()).await.unwrap();
+        let object = ObjectKey::new("~objects/d/1").unwrap();
+        let assigned = publication.assign(&object).await.unwrap();
+        let leased = assigned.leased().expect("an assignment seals within its lease");
+        let assigned = publication.renewed(&object, assigned).await.unwrap();
+        assert!(Arc::ptr_eq(&assigned.leased().unwrap(), &leased), "a seal before the lease ends keeps the keyring it was assigned");
+
+        clock.advance(L_KEY);
+        assert!(assigned.leased().is_none(), "no seal uses the keyring once its lease has ended");
+        keyrings.keyrings.update(home(assigned.seal.lineage), &keyring_name(assigned.seal.keyring), |keyring| keyring.puncture_object(0))
+            .await.unwrap();
+        let renewed = publication.renewed(&object, assigned).await.unwrap();
+        assert!(renewed.leased().unwrap().is_punctured(keyhome::Leaf { object: 0, page: 0 }), "the ended lease is read again from the key home");
+    }
+
+    #[tokio::test]
+    async fn an_assignment_whose_lease_ended_after_its_keyring_was_retired_refuses_to_seal() {
+        let clock = Arc::new(ManualClock::default());
+        let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([7; 16]));
+        publication.assign(&ObjectKey::new("~objects/e/0").unwrap()).await.unwrap();
+        let object = ObjectKey::new("~objects/e/1").unwrap();
+        let assigned = publication.assign(&object).await.unwrap();
+        keyrings.retire(assigned.seal.ring()).await.unwrap();
+
+        clock.advance(L_KEY);
+        assert!(matches!(publication.renewed(&object, assigned).await, Err(Error::KeyPunctured { .. })));
+    }
+
+    #[tokio::test]
     async fn a_keyring_is_read_again_once_its_lease_ends() {
         let clock = Arc::new(ManualClock::default());
         let keyrings = UnitKeyrings::memory(clock.clone()).await.unwrap();
         let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
         let object = ObjectKey::new("~objects/b/0").unwrap();
-        let (seal, _) = publication.assign(&object).await.unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
         let (_, until) = keyrings.lease(&object, seal).await.unwrap();
         assert_eq!(until, L_KEY);
         keyrings.keyrings.update(home(seal.lineage), &keyring_name(seal.keyring), |keyring| keyring.puncture_object(0))

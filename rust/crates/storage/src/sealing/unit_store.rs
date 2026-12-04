@@ -137,7 +137,8 @@ enum SealedBody {
 }
 
 /// One publication's sealer: each unit it seals takes its ordinal and a fresh lease of the publication's keyring from
-/// [`PublicationKeys::assign`], so nothing is sealed under a keyring retired or a lineage destroyed past `L_KEY`.
+/// [`PublicationKeys::assign`], re-checked when it encrypts and leased again if it has ended, so nothing is sealed
+/// under a keyring retired or a lineage destroyed past `L_KEY`.
 struct Sealer<'a> {
     keys: &'a PublicationKeys,
 }
@@ -146,7 +147,9 @@ impl Sealer<'_> {
     async fn seal(&self, name: UnitName, form: ObjectForm, plaintext: &Bytes) -> Result<SealedUnit> {
         let key = name.key();
         let layout = PageLayout::of(form, plaintext).map_err(|error| malformed(key, error))?;
-        let (seal, keyring) = self.keys.assign(key).await?;
+        let assigned = self.keys.renewed(key, self.keys.assign(key).await?).await?;
+        let seal = assigned.seal;
+        let keyring = assigned.leased().ok_or_else(|| lease_ended(key))?;
         let sealed = unit::seal(&keyring, seal, key, &layout, plaintext)?;
         let stored = StoredUnit {
             sha256: sha256(&sealed), length: plaintext.len() as u64,
@@ -155,24 +158,45 @@ impl Sealer<'_> {
         Ok(SealedUnit { name, body: SealedBody::Bytes(sealed), stored })
     }
 
+    /// The blocking job can start after the lease it was handed has ended, so it checks the lease once the file is
+    /// read and before it encrypts, and hands an ended one back to be leased again.
     async fn seal_file(&self, name: UnitName, form: ObjectForm, source: &Path) -> Result<SealedUnit> {
-        let (seal, keyring) = self.keys.assign(name.key()).await?;
-        let (object, path) = (name.key().clone(), source.to_path_buf());
-        let (sealed, sha256, length, pages) = tokio::task::spawn_blocking(move || -> Result<_> {
-            use std::io::{Seek, SeekFrom};
-            let io = |error| Error::io(&path, error);
-            let mut plaintext = std::fs::File::open(&path).map_err(io)?;
-            let length = plaintext.metadata().map_err(io)?.len();
-            let layout = PageLayout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
-            plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
-            let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
-            let (sha256, _) = unit::seal_stream(&keyring, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?;
-            sealed.as_file().sync_all().map_err(io)?;
-            Ok((sealed, sha256, length, layout.page_count() as u32))
-        }).await.map_err(|error| Error::Task(error.to_string()))??;
-        let stored = StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) };
-        Ok(SealedUnit { name, body: SealedBody::File(sealed), stored })
+        let mut assigned = self.keys.assign(name.key()).await?;
+        for _ in 0..SEAL_FILE_ATTEMPTS {
+            assigned = self.keys.renewed(name.key(), assigned).await?;
+            let seal = assigned.seal;
+            let (object, path) = (name.key().clone(), source.to_path_buf());
+            let attempt = tokio::task::spawn_blocking(move || -> Result<_> {
+                use std::io::{Seek, SeekFrom};
+                let io = |error| Error::io(&path, error);
+                let mut plaintext = std::fs::File::open(&path).map_err(io)?;
+                let length = plaintext.metadata().map_err(io)?.len();
+                let layout = PageLayout::of_reader(form, &mut plaintext, length).map_err(|error| malformed(&object, error))?;
+                plaintext.seek(SeekFrom::Start(0)).map_err(io)?;
+                let Some(keyring) = assigned.leased() else { return Ok(Err(assigned)) };
+                let mut sealed = tempfile::NamedTempFile::new().map_err(io)?;
+                let (sha256, _) = unit::seal_stream(&keyring, seal, &object, &layout, &mut plaintext, sealed.as_file_mut())?;
+                sealed.as_file().sync_all().map_err(io)?;
+                Ok(Ok((sealed, sha256, length, layout.page_count() as u32)))
+            }).await.map_err(|error| Error::Task(error.to_string()))??;
+            match attempt {
+                Ok((sealed, sha256, length, pages)) => {
+                    let stored = StoredUnit { sha256, length, sealed: Some(SealedPages { seal, pages }) };
+                    return Ok(SealedUnit { name, body: SealedBody::File(sealed), stored });
+                }
+                Err(ended) => assigned = ended,
+            }
+        }
+        Err(lease_ended(name.key()))
     }
+}
+
+/// How many times a file is read for sealing before a keyring lease that keeps ending first refuses it.
+const SEAL_FILE_ATTEMPTS: usize = 2;
+
+/// The refusal of a seal whose publication keyring's lease ended before encryption, after it was leased again.
+fn lease_ended(key: &ObjectKey) -> Error {
+    Error::Remote { key: key.to_string(), message: "The publication keyring's lease ended before the object was sealed".into() }
 }
 
 /// Whether `key` names a unit: a published object, a catalog page, an erase ledger entry or an erasure patch.

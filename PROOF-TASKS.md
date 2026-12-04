@@ -129,10 +129,10 @@ No prover runs until the final pass: a written task names its checker command in
   A job delayed past the lease can therefore start sealing with the expired keyring.
   What enforces the lease at encryption time for that path?
 - answered: bug, being fixed in source (gate). The lease expiry is carried with the assignment and re-checked at the moment of encryption; an expired lease re-leases (fresh key-home read) or refuses, and never seals. Prove against the fixed code once it lands.
-- files: `rust/crates/storage/src/sealing/keyrings.rs` (`PublicationKeys::assign`, `UnitKeyrings::lease`) (w5-custody S3)
+- files: `rust/crates/storage/src/sealing/keyrings.rs` (`PublicationKeys::{assign, renewed}`, `AssignedKeyring::leased`, `UnitKeyrings::lease`) (w5-custody S3), `rust/crates/storage/src/sealing/unit_store.rs` (`Sealer::{seal, seal_file}`)
 - obligation: every object a publication seals after its first is sealed only under a keyring leased within `L_KEY`, so no object is sealed under a keyring retired, or a lineage destroyed, more than `L_KEY` before the seal.
 - maps-to: `allium/rtdb-multi.allium` the publication keyring lease sentence; `verification/kernel/6-erasure.md` keyring row
-- mutation-controls: reuse the keyring cached at creation; lease only new ordinals, not a retried object; skip the lease once the publication is past its second object.
+- mutation-controls: reuse the keyring cached at creation; lease only new ordinals, not a retried object; skip the lease once the publication is past its second object; seal-without-re-check: `seal_file` encrypting without checking `AssignedKeyring::leased` after the file is read, or `renewed` returning an ended assignment unchanged rather than reading the keyring afresh — each must fail.
 
 ## P14 Shell-gate rules already failing on main
 - status: written d48ae83b5e
