@@ -15,6 +15,7 @@
 | P16 exclusion and carried taint | `index/src/catalog/publish.rs` `TableCat::revocation_carry` and `Life::revocation_admitted_in` | `catalog_publish` contracts on `output_excludes_revoked_group`, `exclusion_backed_by_plan`, and `revocation_carried` |
 | P17 exclusion-aware custody index | `format/src/custody_index.rs` `any_excluding`, `with`, `join`, `filtered`, and the summary codec, with `index/src/catalog/pages.rs` and `maintenance/src/key_tables.rs` | `RTDB.Repr.Catalog.CustodyIndex.Exclusions` |
 | P18 writer-owned scan for adapter erase retries | `db/src/multi/adapter_erase.rs` `erase_rows` and `AdapterErase::never_committed`, `db/src/multi/erase_port.rs` `MultiDatabase::{erase_site, committed_since}` | `RTDB.Erase.AdapterRetry` `recorded_retry_requires_clear_scan`, `recorded_retry_past_scan_budget_expires`, `recorded_frame_blocks_execution`, and `shells/adapter-erase.json` |
+| P20 FoldMeta effect routing and refusal atomicity | `index/src/fold_meta.rs` `FoldMeta::{apply, apply_above, apply_effect}`, `Head::witness`, and `index/src/fold_meta/pins.rs` `Retention::expire_pins` | `RTDB.Core.FoldMetaDispatch` and `shells/fold-meta.json` |
 
 P1's trigger uses `CustodyIndex::may_hold`, with P2 covering membership for the original listed and `Any` indexes.
 P16 extends the witness binding so an output must exclude the group through a listing or a plan-backed exclusion.
@@ -66,3 +67,10 @@ P17 extends the measured P2 index with bounded, ascending exclusions.
 It models the writer's filter as provenance for exclusions and uses the P16 catalog contract for validation against the plan.
 The structural model decodes a missing or invalid file summary conservatively and proves each live file's possible groups are covered by the table join.
 Its controls target union in place of intersection, preserving exclusions for listed or inserted groups, and altering the measured list during filtering.
+
+P20 models the ten sub-folds as separate projections and treats ordinary steps as partial updates to one projection.
+The source checks bind each effect arm and the current head arguments, and check that both entry points dispatch and enforce limits on a clone before returning it.
+The witness model raises the lower bound and filters pin expiries against that new bound before validation.
+The source checks also bind the witness update and the strict pin expiry comparison.
+The proof concerns semantic sub-fold state; the read-mask memo is a derived cache that a clone does not inherit.
+The controls expire against the prior bound, return a changed clone after the limits check fails, and call an extra sub-fold from an ordinary effect.

@@ -150,6 +150,45 @@ class ShellTests(unittest.TestCase):
             frame, ("",),
         )
 
+    def test_fold_meta_witness_expires_pins_at_the_new_bound(self):
+        body = (
+            "            FoldMetaEffect::Witnessed { lo } => {\n"
+            "                self.head.witness(lo);\n"
+            "                self.retention.expire_pins(self.head.witnessed_lo);\n"
+            "            }"
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "Witnessed expires pins at the newly folded lower bound",
+            body, (body.replace(
+                "                self.head.witness(lo);\n"
+                "                self.retention.expire_pins(self.head.witnessed_lo);",
+                "                self.retention.expire_pins(self.head.witnessed_lo);\n"
+                "                self.head.witness(lo);",
+            ),),
+        )
+
+    def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):
+        body = (
+            "    pub fn apply(&self, effect: FoldMetaEffect) -> Result<Self> {\n"
+            "        let mut next = self.clone();\n"
+            "        next.apply_effect(effect, Timestamp::MIN, None)?;\n"
+            "        next.require_limits()?;\n"
+            "        Ok(next)\n"
+            "    }"
+        )
+        self.check_rejected_replacements(
+            "fold-meta", "apply returns only the successful checked clone",
+            body, (body.replace("next.require_limits()?;", "if next.require_limits().is_err() { return Ok(next); }"),),
+        )
+
+    def test_fold_meta_an_effect_cannot_step_an_extra_subfold(self):
+        release = "FoldMetaEffect::ForkReleased { child } => self.retention.release_fork(&child),"
+        self.check_rejected_replacements(
+            "fold-meta", "ForkReleased routes only to retention",
+            release, ("FoldMetaEffect::ForkReleased { child } => { "
+                      "self.retention.release_fork(&child); self.lineage.materialize(0); }",),
+        )
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

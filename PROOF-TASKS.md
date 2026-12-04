@@ -188,7 +188,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: `FormatFloor::raise` accepting a lower floor; `Source::advance` skipping the owner check; `Retention::expire_pins` keeping an expired pin — each must fail.
 
 ## P20 FoldMeta effect routing, and a refused effect changes nothing
-- status: todo
+- status: claimed: codex-rtdb 2026-12-04T14:01:28+01:00
 - files: `rust/crates/index/src/fold_meta.rs` (`FoldMeta::apply_effect`, the dispatcher), landed `25f0c548d6`.
 - obligation: every `FoldMetaEffect` variant reaches exactly the sub-folds P7 names and leaves every other sub-fold equal; `Witnessed` alone changes two (`Head::witness` then `Retention::expire_pins` over the new bound) within one clone; a refused effect leaves the whole `FoldMeta` value unchanged, including any sub-fold a two-sub-fold effect had already stepped.
 - maps-to: `dev/doc/db.allium` FoldMeta apply; P7 dispatcher list

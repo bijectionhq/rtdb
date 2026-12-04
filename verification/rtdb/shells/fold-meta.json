@@ -1,0 +1,51 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/index/src/fold_meta.rs"
+      ],
+      "require": {
+        "Define routes only to definitions": "^ {12}FoldMetaEffect::Define\\s+\\{\\s+table,\\s+definition\\s+\\}\\s+=>\\s+\\{\\s+self\\.definitions\\.define\\(table,\\s+definition,\\s+head,\\s+floor,\\s+self\\.limits\\.definitions_per_table\\)\\?;\\s+\\}$",
+        "CreateCustodyGroup routes only to custody": "^ {12}FoldMetaEffect::CreateCustodyGroup\\s+\\{\\s+group\\s+\\}\\s+=>\\s+self\\.custody\\.create_group\\(group,\\s+head\\)\\?,$",
+        "RevokeCustodyGroup routes only to custody": "^ {12}FoldMetaEffect::RevokeCustodyGroup\\s+\\{\\s+group\\s+\\}\\s+=>\\s+self\\.custody\\.revoke_group\\(group,\\s+head\\)\\?,$",
+        "ReserveCustodyPlacement routes only to custody": "^ {12}FoldMetaEffect::ReserveCustodyPlacement\\s+\\{\\s+group,\\s+reservation\\s+\\}\\s+=>\\s+\\{\\s+self\\.custody\\.reserve\\(group,\\s+reservation\\.address\\(addressed\\(\\)\\?\\)\\?,\\s+head\\.basis\\)\\?;\\s+\\}$",
+        "ActivateCustodyOccurrence routes only to custody": "^ {12}FoldMetaEffect::ActivateCustodyOccurrence\\s+\\{\\s+group,\\s+occurrence\\s+\\}\\s+=>\\s+\\{\\s+self\\.custody\\.activate\\(group,\\s+occurrence\\.address\\(addressed\\(\\)\\?\\)\\?,\\s+None,\\s+head\\)\\?;\\s+\\}$",
+        "ActivateDerivedCustodyOccurrence routes only to custody": "^ {12}FoldMetaEffect::ActivateDerivedCustodyOccurrence\\s+\\{\\s+group,\\s+occurrence,\\s+reservation\\s+\\}\\s+=>\\s+\\{\\s+self\\.custody\\.activate\\(group,\\s+occurrence\\.address\\(addressed\\(\\)\\?\\)\\?,\\s+Some\\(reservation\\),\\s+head\\)\\?;\\s+\\}$",
+        "CustodyRelease routes only to custody": "^ {12}FoldMetaEffect::CustodyRelease\\(release\\)\\s+=>\\s+self\\.custody\\.apply_release\\(release,\\s+head\\)\\?,$",
+        "ScopedHold routes only to retention": "^ {12}FoldMetaEffect::ScopedHold\\s+\\{\\s+command,\\s+observed_at,\\s+floor\\s+\\}\\s+=>\\s+self\\.retention\\.apply_scoped\\(command,\\s+observed_at,\\s+floor,\\s+addresses\\)\\?,$",
+        "SetHistoryWindow routes only to retention": "^ {12}FoldMetaEffect::SetHistoryWindow\\s+\\{\\s+micros\\s+\\}\\s+=>\\s+self\\.retention\\.set_window\\(micros\\)\\?,$",
+        "ForkPinned routes only to retention": "^ {12}FoldMetaEffect::ForkPinned\\s+\\{\\s+child,\\s+pin\\s+\\}\\s+=>\\s+self\\.retention\\.pin_fork\\(child,\\s+pin\\)\\?,$",
+        "ForkReleased routes only to retention": "^ {12}FoldMetaEffect::ForkReleased\\s+\\{\\s+child\\s+\\}\\s+=>\\s+self\\.retention\\.release_fork\\(&child\\),$",
+        "Pin routes only to retention": "^ {12}FoldMetaEffect::Pin\\s+\\{\\s+name,\\s+time,\\s+expires,\\s+at,\\s+after\\s+\\}\\s+=>\\s+\\{\\s+self\\.retention\\.apply_pin\\(name,\\s+HeldPin\\s+\\{\\s+time,\\s+expires,\\s+at,\\s+after\\s+\\},\\s+self\\.head\\.witnessed_lo,\\s+self\\.limits\\.pins\\)\\?;\\s+\\}$",
+        "ReleasePin routes only to retention": "^ {12}FoldMetaEffect::ReleasePin\\s+\\{\\s+name\\s+\\}\\s+=>\\s+self\\.retention\\.release_pin\\(&name,\\s+self\\.head\\.witnessed_lo\\),$",
+        "StoreWriterFence routes only to the Store fence": "^ {12}FoldMetaEffect::StoreWriterFence\\s+\\{\\s+database_id,\\s+fence\\s+\\}\\s+=>\\s+\\{\\s+self\\.store\\.apply_writer_fence\\(own,\\s+head\\.basis\\.position\\(\\),\\s+database_id,\\s+fence\\)\\?;\\s+\\}$",
+        "StoreWriterHandoff routes only to the Store fence": "^ {12}FoldMetaEffect::StoreWriterHandoff\\s+\\{\\s+database_id,\\s+handoff\\s+\\}\\s+=>\\s+\\{\\s+self\\.store\\.apply_writer_handoff\\(own,\\s+head\\.basis\\.position\\(\\),\\s+database_id,\\s+handoff\\)\\?;\\s+\\}$",
+        "ClaimStoreWriter routes only to the Store fence": "^ {12}FoldMetaEffect::ClaimStoreWriter\\s+\\{\\s+database_id,\\s+fence,\\s+attempt\\s+\\}\\s+=>\\s+\\{\\s+self\\.store\\.apply_writer_claim\\(own,\\s+head\\.basis\\.position\\(\\),\\s+database_id,\\s+fence,\\s+attempt\\)\\?;\\s+\\}$",
+        "ReclaimStoreHistory routes only to the Store fence": "^ {12}FoldMetaEffect::ReclaimStoreHistory\\s+\\{\\s+keep_from\\s+\\}\\s+=>\\s+self\\.store\\.raise_history_floor\\(keep_from\\),$",
+        "RetainStoreHold routes only to the Store fence": "^ {12}FoldMetaEffect::RetainStoreHold\\s+\\{\\s+held,\\s+lower\\s+\\}\\s+=>\\s+self\\.store\\.retain_hold\\(held,\\s+lower\\),$",
+        "ReleaseStoreHold routes only to the Store fence": "^ {12}FoldMetaEffect::ReleaseStoreHold\\s+\\{\\s+id,\\s+lower\\s+\\}\\s+=>\\s+self\\.store\\.release_hold\\(&id,\\s+lower\\),$",
+        "ExpireStoreHolds routes only to the Store fence": "^ {12}FoldMetaEffect::ExpireStoreHolds\\s+\\{\\s+lower\\s+\\}\\s+=>\\s+self\\.store\\.expire_holds\\(lower\\),$",
+        "AttachDatabase routes only to attachments": "^ {12}FoldMetaEffect::AttachDatabase\\s+\\{\\s+name,\\s+config\\s+\\}\\s+=>\\s+self\\.attachments\\.attach\\(name,\\s+config\\)\\?,$",
+        "DetachDatabase routes only to attachments": "^ {12}FoldMetaEffect::DetachDatabase\\s+\\{\\s+name\\s+\\}\\s+=>\\s+self\\.attachments\\.detach\\(name\\)\\?,$",
+        "ForkMaterialized routes only to lineage": "^ {12}FoldMetaEffect::ForkMaterialized\\s+\\{\\s+at\\s+\\}\\s+=>\\s+self\\.lineage\\.materialize\\(at\\),$",
+        "BindSource routes only to source": "^ {12}FoldMetaEffect::BindSource\\s+\\{\\s+binding,\\s+cursor\\s+\\}\\s+=>\\s+self\\.source\\.bind\\(binding,\\s+cursor,\\s+head\\)\\?,$",
+        "AdvanceSource routes only to source": "^ {12}FoldMetaEffect::AdvanceSource\\s+\\{\\s+bound_at,\\s+end,\\s+reinstated\\s+\\}\\s+=>\\s+self\\.source\\.advance\\(own,\\s+bound_at,\\s+end,\\s+reinstated\\)\\?,$",
+        "UnbindSource routes only to source": "^ {12}FoldMetaEffect::UnbindSource\\s+=>\\s+self\\.source\\.unbind\\(own\\)\\?,$",
+        "Witnessed expires pins at the newly folded lower bound": "^ {12}FoldMetaEffect::Witnessed\\s+\\{\\s+lo\\s+\\}\\s+=>\\s+\\{\\s+self\\.head\\.witness\\(lo\\);\\s+self\\.retention\\.expire_pins\\(self\\.head\\.witnessed_lo\\);\\s+\\}$",
+        "a witness folds the maximum lower bound": "fn\\s+witness\\(&mut\\s+self,\\s+lo:\\s+Timestamp\\)\\s+\\{\\s*self\\.witnessed_lo\\s+=\\s+Some\\(self\\.witnessed_lo\\.map_or\\(lo,\\s+\\|folded\\|\\s+folded\\.max\\(lo\\)\\)\\);\\s*\\}",
+        "apply returns only the successful checked clone": "pub\\s+fn\\s+apply\\(&self,\\s+effect:\\s+FoldMetaEffect\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+Timestamp::MIN,\\s+None\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
+        "apply_above returns only the successful checked clone": "pub\\s+fn\\s+apply_above\\(&self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+&Addresses<'_>\\)\\s+->\\s+Result<Self>\\s+\\{\\s*let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);\\s*next\\.apply_effect\\(effect,\\s+floor,\\s+Some\\(addresses\\)\\)\\?;\\s*next\\.require_limits\\(\\)\\?;\\s*Ok\\(next\\)\\s*\\}",
+        "dispatch uses the current cut and returns after the effect": "fn\\s+apply_effect\\(&mut\\s+self,\\s+effect:\\s+FoldMetaEffect,\\s+floor:\\s+Timestamp,\\s+addresses:\\s+Option<&Addresses<'_>>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s*let\\s+addressed\\s+=\\s+\\|\\|\\s+addresses\\.ok_or_else\\(unaddressed\\);\\s*let\\s+head\\s+=\\s+self\\.head\\.cut;\\s*let\\s+own\\s+=\\s+head\\.basis\\.database_id\\(\\);\\s*match\\s+effect\\s+\\{[\\s\\S]*?^ {8}\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/fold_meta/pins.rs"
+      ],
+      "require": {
+        "pins hold strictly before their expiry": "fn\\s+holds\\(&self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+->\\s+bool\\s+\\{\\s*witnessed_lo\\.is_none_or\\(\\|lo\\|\\s+lo\\s+<\\s+self\\.expires\\)\\s*\\}",
+        "expiry drops each pin outside its hold": "fn\\s+expire_pins\\(&mut\\s+self,\\s+witnessed_lo:\\s+Option<Timestamp>\\)\\s+\\{\\s*let\\s+expired:\\s+Vec<_>\\s+=\\s+self\\.pins\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s+held\\)\\|\\s+!held\\.holds\\(witnessed_lo\\)\\)\\s*\\.map\\(\\|\\(name,\\s+_\\)\\|\\s+name\\.clone\\(\\)\\)\\.collect\\(\\);\\s*for\\s+name\\s+in\\s+expired\\s+\\{\\s*self\\.pins\\.remove\\(&name\\);\\s*\\}\\s*\\}"
+      }
+    }
+  ]
+}
