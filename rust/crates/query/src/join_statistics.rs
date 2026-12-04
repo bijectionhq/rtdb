@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_columnar::MemoryReservation;
 use rtdb_plan::QualifiedTable;
-use rtdb_query_operators::TableStatistics;
+use rtdb_plan::TableStatistics;
 use rtdb_types::Result;
 
 use crate::CatalogSnapshot;

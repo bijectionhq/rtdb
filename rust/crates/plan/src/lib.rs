@@ -57,3 +57,11 @@ pub use comparison::{validate_comparison_types,validate_ordered_predicate_types}
 mod cursor_rows;
 
 pub use cursor_rows::{BoxCursor, BoxPageCursor, EmissionMode, OwnedPage, OwnedRow, PageBuilder, PageCursor, RowCursor, ScanCounts, row_bytes};
+
+mod decorrelate;
+mod optimize;
+mod rewrite;
+
+pub use decorrelate::{decorrelate, filtered_left_unnest_source};
+pub use optimize::{TableStatistics, order_joins, prepare};
+pub use rewrite::{Ids, with_children};

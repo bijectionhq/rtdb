@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_plan::Relation;
-use rtdb_query_operators::{TableStatistics, order_joins};
+use rtdb_plan::{TableStatistics, order_joins};
 use rtdb_types::{Result, TableRef};
 
 #[cfg(test)]
@@ -12,7 +12,7 @@ fn persisted(table: &TableRef) -> bool {
 }
 
 pub(crate) fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
-    rtdb_query_operators::prepare(relation, decorrelates(), persisted)
+    rtdb_plan::prepare(relation, decorrelates(), persisted)
 }
 
 pub(crate) fn prepare_with_statistics(relation: Arc<Relation>, statistics: &mut dyn TableStatistics) -> Result<Arc<Relation>> {

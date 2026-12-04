@@ -171,10 +171,11 @@ The host reads the sealing store’s retry counters into its metrics registry.
   Builder transients admit scalar columns and can demote them to funded row values.
 - `rtdb-plan` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.
-- `rtdb-query-operators` owns relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
+  The planner owns relational rewrites, cardinality estimates, join ordering and optimizer column identifiers.
   The planner calls passive ports for statistics and the set of tables whose scans evaluate MATCH.
   Identifier allocation is a passive transient scoped to preparation.
-  The same crate owns compiled schemas, operator templates and funded plan descriptions.
+- `rtdb-query-operators` owns compiled schemas, operator templates, funded plan descriptions and spill files.
+  Spill readers and writers advance on the caller's task and retain their file's charge.
   Its passive compilation cache retains reservations across executions.
   System-table definitions and catalog bindings are passive values, and their Arrow page builders are caller-owned transients.
 - `rtdb-query-set-keys` owns batch equality keys, equality hashes, funded hash indexes and bound join comparisons.

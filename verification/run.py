@@ -1313,6 +1313,7 @@ def main():
         "rust/crates/search/src/file.rs",
         "rust/crates/search/src/lib.rs",
         "rust/crates/query/src/optimize.rs",
+        "rust/crates/plan/src/optimize.rs",
         "rust/crates/search/src/accelerate.rs",
         "rust/crates/expr/src/search.rs",
         "rust/crates/expr/src/evaluate.rs",

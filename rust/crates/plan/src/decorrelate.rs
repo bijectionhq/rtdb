@@ -5,7 +5,7 @@
 //! A rule answers `Ok(None)` where it does not apply, which keeps the apply; an error building a rewrite fails the plan.
 
 use std::sync::Arc;
-use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
+use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, MaterializedBinding, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_types::{ListKind, LogicalType, Result, ScalarType, Value};
 use super::{Ids, with_children};
 
@@ -509,7 +509,7 @@ fn ungrouped_aggregate(
         };
         return restore(Arc::new(joined.project(expressions)?), schema);
     }
-    if input.schema().fields().iter().any(|field| rtdb_plan::validate_equality_types(&field.data_type, &field.data_type).is_err()) { return Ok(None); }
+    if input.schema().fields().iter().any(|field| crate::validate_equality_types(&field.data_type, &field.data_type).is_err()) { return Ok(None); }
     let number = hidden(ids.next()?, "_row_number", LogicalType::Scalar(ScalarType::I64));
     let numbered = Arc::new(Arc::clone(input).with_ordinality(number.clone(), OrdinalityScope::Relation)?);
     let direct_groups = input.schema().fields().iter().all(|field| reflexive_key(&field.data_type));
@@ -841,7 +841,7 @@ fn grouped_lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation
     let Some((outputs, aggregate)) = peel_projections(dependent) else { return Ok(None) };
     let RelationNode::Aggregate { input: source, groups, aggregates } = aggregate.node() else { return Ok(None) };
     if groups.is_empty() || correlation.in_fractions(aggregates) { return Ok(None); }
-    if input.schema().fields().iter().any(|field| rtdb_plan::validate_equality_types(&field.data_type, &field.data_type).is_err()) { return Ok(None); }
+    if input.schema().fields().iter().any(|field| crate::validate_equality_types(&field.data_type, &field.data_type).is_err()) { return Ok(None); }
     let number = hidden(ids.next()?, "_row_number", LogicalType::Scalar(ScalarType::I64));
     let numbered = Arc::new(Arc::clone(input).with_ordinality(number.clone(), OrdinalityScope::Relation)?);
     let direct_groups = input.schema().fields().iter().all(|field| reflexive_key(&field.data_type));

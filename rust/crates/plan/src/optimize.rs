@@ -1,5 +1,5 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
-use rtdb_plan::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema, WindowFunction};
+use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidence, NamedExpr, QualifiedTable, Relation, RelationNode, Schema, WindowFunction};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 
 use crate::{Ids, decorrelate, with_children};
@@ -108,7 +108,7 @@ fn estimated_rows(relation: &Relation, statistics: &mut dyn TableStatistics) -> 
 
 fn literal_fetch(fetch: Option<&Expr>) -> Option<u64> {
     let Expr::Literal(value) = fetch? else { return None };
-    u64::try_from(i64::try_from(rtdb_expr::integer(value)?).ok()?).ok()
+    u64::try_from(i64::try_from(rtdb_types::NumericCell::from_value(value)?.integer()?).ok()?).ok()
 }
 
 fn smaller_estimate(first: Option<u64>, second: Option<u64>) -> Option<u64> {
@@ -261,7 +261,7 @@ fn prepare_with(relation: Arc<Relation>, ids: &mut Ids, persisted: fn(&rtdb_type
 /// Rewrites each `match(column, query)` of the scan's predicates whose query is constant into a column the scan evaluates itself (fts.allium: MatchEvaluatedByTheScan).
 /// Inspection and system tables are not read by the scan that evaluates such columns, so their MATCHes stay predicates.
 /// Returns whether it added any.
-fn evaluate_matches(scan: &mut rtdb_plan::Scan, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<bool> {
+fn evaluate_matches(scan: &mut crate::Scan, ids: &mut Ids, persisted: fn(&rtdb_types::TableRef) -> bool) -> Result<bool> {
     if !persisted(&scan.table.name.table) { return Ok(false); }
     let mut added = Vec::new();
     let mut failure = None;
@@ -270,12 +270,12 @@ fn evaluate_matches(scan: &mut rtdb_plan::Scan, ids: &mut Ids, persisted: fn(&rt
             let Expr::Call { name, args, .. } = expression else { return };
             let ([Expr::Column { id, .. }, query, ..], true) = (args.as_slice(), name.eq_ignore_ascii_case("match")) else { return };
             if !matches!(query, Expr::Literal(_) | Expr::Parameter { .. }) { return; }
-            let Ok(analyzer) = rtdb_plan::call_analyzer(name, args) else { return };
+            let Ok(analyzer) = crate::call_analyzer(name, args) else { return };
             let Some(column) = scan.columns.iter().find(|field| field.id == *id).map(|field| field.name.clone()) else { return };
             let id = match ids.next() { Ok(id) => id, Err(error) => { failure = Some(error); return; } };
             let data_type = rtdb_types::LogicalType::Scalar(rtdb_types::ScalarType::Bool).maybe();
-            added.push((rtdb_plan::Field { id, name: format!("match({column})"), qualifier: None, qualified_only: true, unnamed: true, data_type: data_type.clone() },
-                rtdb_plan::ScanMatch { id, column, query: query.clone(), analyzer }));
+            added.push((crate::Field { id, name: format!("match({column})"), qualifier: None, qualified_only: true, unnamed: true, data_type: data_type.clone() },
+                crate::ScanMatch { id, column, query: query.clone(), analyzer }));
             *expression = Expr::Column { id, data_type };
         });
     }
@@ -350,7 +350,7 @@ fn annotate_top_k(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation
     Ok(Arc::new(Relation::new(relation.schema().clone(), rebuilt)?))
 }
 
-fn push_top_k(relation: &Arc<Relation>, order: &[rtdb_plan::SortExpr], limit: &Expr, offset: Option<&Expr>, residuals: &[Expr], distinct: bool) -> Result<Option<Arc<Relation>>> {
+fn push_top_k(relation: &Arc<Relation>, order: &[crate::SortExpr], limit: &Expr, offset: Option<&Expr>, residuals: &[Expr], distinct: bool) -> Result<Option<Arc<Relation>>> {
     let through = |expressions: &[NamedExpr]| {
         let defined: BTreeMap<ColumnId, Expr> = expressions.iter().map(|named| (named.field.id, named.expr.clone())).collect();
         let rewrite = |expression: &mut Expr| if let Expr::Column { id, .. } = expression {
@@ -399,13 +399,13 @@ fn push_top_k(relation: &Arc<Relation>, order: &[rtdb_plan::SortExpr], limit: &E
             let Some(first) = order.first() else { return Ok(None) };
             if residuals.iter().all(ordered_index_filter)
                 && order.iter().all(|key| matches!(&key.expr, Expr::Column { id, .. } if scan.columns.iter().any(|field| field.id == *id))) {
-                scan.ordered_top_k = Some(rtdb_plan::OrderedTopK { order: order.to_vec(), residuals: residuals.to_vec(), distinct });
+                scan.ordered_top_k = Some(crate::OrderedTopK { order: order.to_vec(), residuals: residuals.to_vec(), distinct });
             } else {
                 if distinct || !residuals.is_empty() { return Ok(None); }
                 let Expr::Call { name, args, .. } = &first.expr else { return Ok(None) };
                 let [Expr::Column { id, .. }, query, ..] = args.as_slice() else { return Ok(None) };
-                let Ok(analyzer) = rtdb_plan::call_analyzer(name, args) else { return Ok(None) };
-                let arity = rtdb_plan::analyzer_index(name, args.len()).unwrap_or(args.len());
+                let Ok(analyzer) = crate::call_analyzer(name, args) else { return Ok(None) };
+                let arity = crate::analyzer_index(name, args.len()).unwrap_or(args.len());
                 let corpus = match &args[..arity] {
                     [_, _] => None,
                     [_, _, documents, tokens, frequencies] => {
@@ -431,7 +431,7 @@ fn push_top_k(relation: &Arc<Relation>, order: &[rtdb_plan::SortExpr], limit: &E
                     },
                     _ => None,
                 };
-                scan.top_k = Some(rtdb_plan::ScanTopK {
+                scan.top_k = Some(crate::ScanTopK {
                     column: *id, query: query.clone(), corpus, analyzer, limit: limit.clone(), offset: offset.cloned(), score: None, ascending_id,
                 });
             }
@@ -454,7 +454,7 @@ fn rank_constant(expression: &Expr) -> Option<Expr> {
 
 fn add_ranked_score(
     relation: &Arc<Relation>, expression: &Expr, ids: &mut Ids,
-) -> Result<Option<(Arc<Relation>, rtdb_plan::Field)>> {
+) -> Result<Option<(Arc<Relation>, crate::Field)>> {
     let mut rebuilt = |input: &Arc<Relation>, expressions: &[NamedExpr]| -> Result<Option<_>> {
         let mut pushed = expression.clone();
         pushed.rewrite(&mut |expression| {
@@ -479,12 +479,12 @@ fn add_ranked_score(
             if !name.eq_ignore_ascii_case("search_score")
                 || !matches!(args.as_slice(), [Expr::Column { id, .. }, query, ..] if *id == top_k.column && query == &top_k.query)
                 || !matches!(args.len(), 2 | 3)
-                || rtdb_plan::call_analyzer(name, args).ok() != Some(top_k.analyzer)
+                || crate::call_analyzer(name, args).ok() != Some(top_k.analyzer)
             {
                 return Ok(None);
             }
             let id = ids.next()?;
-            let field = rtdb_plan::Field {
+            let field = crate::Field {
                 id, name: format!("search_score_{}", id.0), qualifier: None,
                 qualified_only: true, unnamed: true, data_type: return_type.clone().maybe(),
             };
@@ -513,7 +513,7 @@ fn add_ranked_score(
 }
 
 fn ordered_index_filter(expression: &Expr) -> bool {
-    if let Expr::Unary { op: rtdb_plan::UnaryOp::IsNull | rtdb_plan::UnaryOp::IsNotNull, expr } = expression {
+    if let Expr::Unary { op: crate::UnaryOp::IsNull | crate::UnaryOp::IsNotNull, expr } = expression {
         return matches!(expr.as_ref(), Expr::Column { .. });
     }
     let Expr::Binary { op, left, right } = expression else { return false; };
@@ -529,7 +529,7 @@ fn has_match_on(predicate: &Expr, column: ColumnId, analyzer: rtdb_text::Analyze
     match predicate {
         Expr::Binary { op: BinaryOp::And, left, right } => has_match_on(left, column, analyzer, evaluated) || has_match_on(right, column, analyzer, evaluated),
         Expr::Call { name, args, .. } => name.eq_ignore_ascii_case("match") && matches!(args.first(), Some(Expr::Column { id, .. }) if *id == column)
-            && rtdb_plan::call_analyzer(name, args).ok() == Some(analyzer),
+            && crate::call_analyzer(name, args).ok() == Some(analyzer),
         Expr::Column { id, .. } => evaluated.contains(id),
         _ => false,
     }
@@ -788,7 +788,7 @@ fn select_at(input: Arc<Relation>, predicate: Expr) -> Result<Arc<Relation>> {
             let mut replacements = BTreeMap::new();
             for id in &columns {
                 match expressions.iter().find(|named| named.field.id == *id) {
-                    Some(rtdb_plan::NamedExpr { expr: Expr::Column { id: source, data_type }, .. }) => {
+                    Some(crate::NamedExpr { expr: Expr::Column { id: source, data_type }, .. }) => {
                         replacements.insert(*id, (*source, data_type.clone()));
                     }
                     None if retains_child_fields && child.schema().get(*id).is_some() => {}
@@ -1091,7 +1091,7 @@ fn replace(mut expression: Expr, columns: &BTreeMap<ColumnId, (ColumnId, rtdb_ty
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_plan::{ApplyKind, Field};
+    use crate::{ApplyKind, Field};
     use rtdb_types::{LogicalType, ScalarType, Value};
 
     fn prepare(relation: Arc<Relation>) -> Result<Arc<Relation>> {
@@ -1110,7 +1110,7 @@ mod tests {
     }
 
     fn base_scan(columns: Vec<Field>) -> Arc<Relation> {
-        use rtdb_plan::{QualifiedTable, Scan, TableBinding, TemporalFilter};
+        use crate::{QualifiedTable, Scan, TableBinding, TemporalFilter};
         use rtdb_types::TableRef;
         let table = TableBinding {
             name: QualifiedTable { database: "xtdb".into(), table: TableRef::new("public", "docs") },
@@ -1365,7 +1365,7 @@ mod tests {
 
     #[test]
     fn an_aggregate_reads_only_the_columns_its_groups_and_arguments_need() {
-        use rtdb_plan::{AggregateExpr, AggregateFunction};
+        use crate::{AggregateExpr, AggregateFunction};
         let [group, argument, unused, count, total] = [0, 1, 2, 3, 4].map(field);
         let scan = base_scan(vec![group.clone(), argument.clone(), unused]);
         let aggregate = |field: Field, function, argument| AggregateExpr { field, function, argument, distinct: false, filter: None, order_by: Vec::new() };
@@ -1379,7 +1379,7 @@ mod tests {
 
     #[test]
     fn a_match_pushed_into_a_scan_is_evaluated_there_and_its_column_read_only_if_needed() {
-        use rtdb_plan::{NamedExpr, UnaryOp};
+        use crate::{NamedExpr, UnaryOp};
         let id = field(0);
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
         let matching = Expr::Call { name: "match".into(), args: vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() };
@@ -1414,7 +1414,7 @@ mod tests {
 
     #[test]
     fn counting_all_rows_needs_no_columns_from_the_scan() {
-        let count = rtdb_plan::AggregateExpr { field: field(5), function: rtdb_plan::AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] };
+        let count = crate::AggregateExpr { field: field(5), function: crate::AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] };
         let aggregate = Arc::new(Relation::new(Schema::new(vec![field(5)]).unwrap(), RelationNode::Aggregate { input: base_scan(vec![field(0), field(1)]), groups: vec![], aggregates: vec![count] }).unwrap());
         let prepared = prepare(aggregate).unwrap();
         let RelationNode::Aggregate { input, .. } = prepared.node() else { panic!("Expected the aggregate") };
@@ -1427,7 +1427,7 @@ mod tests {
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
         let matching = Expr::Call { name: "match".into(), args: vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() };
         let filtered = Arc::new(base_scan(vec![field(0), body.clone()]).filter(matching).unwrap());
-        let count = rtdb_plan::AggregateExpr { field: field(5), function: rtdb_plan::AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] };
+        let count = crate::AggregateExpr { field: field(5), function: crate::AggregateFunction::CountStar, argument: None, distinct: false, filter: None, order_by: vec![] };
         let aggregate = Arc::new(Relation::new(Schema::new(vec![field(5)]).unwrap(), RelationNode::Aggregate { input: filtered, groups: vec![], aggregates: vec![count] }).unwrap());
         let prepared = prepare(aggregate).unwrap();
         let RelationNode::Aggregate { input, .. } = prepared.node() else { panic!("Expected the aggregate") };
@@ -1439,7 +1439,7 @@ mod tests {
 
     #[test]
     fn a_scans_evaluated_matches_stay_out_of_every_schema_above_it() {
-        use rtdb_plan::JoinKind;
+        use crate::JoinKind;
         let body = Field { name: "body".into(), data_type: LogicalType::Scalar(ScalarType::Utf8).maybe(), ..field(1) };
         let matching = Expr::Call { name: "match".into(), args: vec![body.expression(), Expr::Literal(Value::Utf8("overdue".into()))], return_type: LogicalType::Scalar(ScalarType::Bool).maybe() };
         let left = Arc::new(base_scan(vec![field(0), body.clone()]).filter(matching).unwrap());
@@ -1469,7 +1469,7 @@ mod tests {
 
     #[test]
     fn window_and_unnest_keep_requested_and_expression_input_columns() {
-        use rtdb_plan::{NamedExpr, SortExpr, WindowExpr};
+        use crate::{NamedExpr, SortExpr, WindowExpr};
 
         let [selected, partition, ordered, list_value, lagged, unused] = [0, 1, 2, 3, 4, 5].map(field);
         let source = vec![selected.clone(), partition.clone(), ordered.clone(), list_value.clone(), lagged.clone(), unused];

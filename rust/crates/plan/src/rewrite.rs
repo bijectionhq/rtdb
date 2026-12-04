@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_plan::{ColumnId, Relation, RelationNode};
+use crate::{ColumnId, Relation, RelationNode};
 use rtdb_types::Result;
 
 pub fn with_children(relation: &Arc<Relation>, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Arc<Relation>> {

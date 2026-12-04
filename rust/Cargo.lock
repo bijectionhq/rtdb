@@ -6418,7 +6418,6 @@ dependencies = [
  "rtdb-query-functions",
  "rtdb-query-scan",
  "rtdb-query-sort",
- "rtdb-text",
  "rtdb-types",
  "stacker",
  "tokio-util",
