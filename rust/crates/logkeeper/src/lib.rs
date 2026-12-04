@@ -6,7 +6,7 @@
 
 use std::io;
 
-pub use tier::{HintDiscovery, LogTier, Scale, ca_verifier, connect, renew};
+pub use tier::{HintDiscovery, LogTier, Scale, Zones, ca_verifier, connect, renew};
 
 mod tier;
 

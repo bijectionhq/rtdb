@@ -17,7 +17,7 @@ use rtdb_directory::{ConditionalStore, Registers};
 use rtdb_identity::{Certificate, Clock, NodeIdentity, NodeKey, Standing, SystemClock, Trust};
 use rtdb_log::{LogId, LogLimits};
 use rtdb_multi::agent::{AgentOptions, admission::AdmissionOptions};
-use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs, Scale};
+use rtdb_cell::{KEEPER_HINTS_EVERY, LogkeeperLogs, Scale, Zones};
 use rtdb_edge::ingress::IngressOptions;
 use rtdb_cell::peer::{Answer, Dialer, Request, parse_db_id};
 use rtdb_multi::process::{self, IngressSettings, NodeSettings};
@@ -34,9 +34,9 @@ const HELP: &str = "RTDB cell processes\n\n\
 Usage: rtdb-multi --build-info\n\
        rtdb-multi node IDENTITY --registers REGISTERS --config FILE --cache PATH --peer ADDR [--advertise-host HOST]\n\
                   --tls-certificate FILE --tls-private-key FILE [--client-port PORT]\n\
-                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --log HEX\n\
+                  --q-cell-ms MS --quota-bytes N --max-record-bytes N --log HEX --zones ZONE,ZONE,...\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
-                  [--hint-buckets N] [--node-buckets N] [--witness-reuse-ms MS]\n\
+                  [--node-buckets N] [--witness-reuse-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
                   [--peer-cache-port PORT] [--control ADDR] [--local [--ready-file FILE] [--parent-stdin]]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
@@ -52,8 +52,8 @@ IDENTITY is --trust FILE and either --identity-url URL (the issuance function; n
 --certificate FILE --private-key FILE (a PKCS#8 DER key; the certificate is not renewed).\n\
 REGISTERS is file:PATH (a directory, for development) or s3://BUCKET/PREFIX (needs the `s3` feature).\n\
 A node places segments on the keepers that advertise themselves under hint/<cell>/ in REGISTERS; --q-cell-ms is the\n\
-keepers' writer silence q. --hint-buckets is the cell's hint buckets per zone (default 64), the keepers' hints.buckets;\n\
---node-buckets is how many of them a node reads per zone (default 3); --witness-reuse-ms is how long a bound on now\n\
+keepers' writer silence q. --zones names the cell's keeper zones, where the node reads their hints (nothing lists them);\n\
+--node-buckets is how many hint leaves a node reads per zone (default 3); --witness-reuse-ms is how long a bound on now\n\
 reuses keeper-witnessed time (default 1000).\n\
 --witness-beacon-ms is β (default 1000): an idle writer appends a beacon once its keeper witness waited that long.\n\
 --quota-bytes, --max-record-bytes and --log (the application log, in hex) bound funded and timed Store writes.\n\
@@ -178,7 +178,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
     let credentials: Arc<dyn rtdb_db::SourceCredentials> = Arc::new(rtdb_server::domain_source_credentials(settings).await?);
-    let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, rtdb_server::domain_segment_keys(settings).await?).await?;
+    let logs = LogkeeperLogs::connect(&identity, store, limits, scale(arguments)?, keeper_zones(arguments)?, rtdb_server::domain_segment_keys(settings).await?).await?;
     tokio::spawn(Arc::clone(&logs).run_keepers(KEEPER_HINTS_EVERY, CancellationToken::new()));
     // SPEC P6: a renewal installs the new chain into the keepers' transport in place, so a writer keeps its segments
     // across it.
@@ -598,7 +598,7 @@ impl Arguments {
                 "log", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
-                "hint-buckets", "node-buckets", "witness-reuse-ms",
+                "zones", "node-buckets", "witness-reuse-ms",
                 "tls-certificate", "tls-private-key", "client-port", "control", "local", "ready-file", "parent-stdin",
             ],
             "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port", "local"],
@@ -646,19 +646,23 @@ impl Arguments {
     }
 }
 
-/// The cell's hint sharding and the node's share of it, Logkeeper's defaults unless the flags say otherwise.
+/// The node's share of the cell's keeper hints, Logkeeper's defaults unless the flags say otherwise.
 fn scale(arguments: &Arguments) -> Result<Scale> {
     let defaults = Scale::default();
     let reuse_ms = u64::try_from(defaults.witness_reuse.as_millis()).unwrap_or(u64::MAX);
     let scale = Scale {
-        hint_buckets: arguments.number("hint-buckets", defaults.hint_buckets)?,
         node_buckets: arguments.number("node-buckets", defaults.node_buckets)?,
         witness_reuse: Duration::from_millis(arguments.number("witness-reuse-ms", reuse_ms)?),
     };
-    if scale.hint_buckets == 0 || scale.node_buckets == 0 {
-        return Err(usage("--hint-buckets and --node-buckets must be positive".into()));
+    if scale.node_buckets == 0 {
+        return Err(usage("--node-buckets must be positive".into()));
     }
     Ok(scale)
+}
+
+/// `--zones`: the cell's keeper zones, comma-separated. A node always places on keeper hints, so it needs them.
+fn keeper_zones(arguments: &Arguments) -> Result<Zones> {
+    rtdb_cell::keeper_zones(arguments.optional("zones").unwrap_or_default().split(',').map(str::to_owned))
 }
 
 fn usage(message: String) -> Anomaly { Anomaly::incorrect("rtdb.multi/usage", format!("{message}\n\n{HELP}")) }
@@ -689,9 +693,22 @@ fn a_node_takes_logkeepers_scale_unless_its_flags_name_another() {
 
     assert_eq!(parsed(&[]).unwrap(), Scale::default());
     assert_eq!(
-        parsed(&["--hint-buckets", "8", "--node-buckets", "2", "--witness-reuse-ms", "0"]).unwrap(),
-        Scale { hint_buckets: 8, node_buckets: 2, witness_reuse: Duration::ZERO },
+        parsed(&["--node-buckets", "2", "--witness-reuse-ms", "0"]).unwrap(),
+        Scale { node_buckets: 2, witness_reuse: Duration::ZERO },
     );
-    assert!(parsed(&["--hint-buckets", "0"]).is_err(), "a cell has at least one bucket per zone");
-    assert!(parsed(&["--node-buckets", "0"]).is_err(), "a node reads at least one bucket per zone");
+    assert!(parsed(&["--node-buckets", "0"]).is_err(), "a node reads at least one leaf per zone");
+    assert!(Arguments::parse("node", &["--hint-buckets".to_owned(), "8".to_owned()]).is_err(), "a zone's buckets split on their own");
+}
+
+#[test]
+fn a_node_without_its_cells_keeper_zones_is_refused() {
+    fn parsed(options: &[&str]) -> Result<Zones> {
+        let options: Vec<_> = options.iter().map(|value| (*value).to_owned()).collect();
+        keeper_zones(&Arguments::parse("node", &options)?)
+    }
+
+    assert_eq!(parsed(&["--zones", "use1-az2,use1-az1,use1-az4"]).unwrap().names(), ["use1-az1", "use1-az2", "use1-az4"]);
+    assert_eq!(parsed(&[]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES);
+    assert_eq!(parsed(&["--zones"]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES, "a flag with no value");
+    assert_eq!(parsed(&["--zones", "use1-az1,,use1-az2"]).unwrap_err().code, rtdb_cell::NO_KEEPER_ZONES, "an unnamed zone");
 }

@@ -4,27 +4,24 @@
 //! so a process holds one client per pool for its life: [`LogTier::log`] hands out that one client.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     io,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
 use logkeeper::{
-    HintStore, KeeperPort, KeeperSet, Log, LogConfig, NODE_BUCKETS, RankedHint, RegisterError, RegisterStore,
-    keeper_set_ranked, node_hints,
+    BucketDepths, HintStore, KeeperPort, KeeperSet, Log, LogConfig, MemberLookup, NODE_BUCKETS, RankedHint,
+    RegisterError, RegisterStore, keeper_set_ranked, node_hints,
 };
 use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, KeeperId, Member, NodeId, PoolId, RootFetch, SegmentKeys, WITNESS_REUSE};
 use logkeeper_net::{CaIdentityVerifier, Discovery, Transport};
-use logkeeper_proto::{HINT_BUCKETS, KeeperHint, hint_bucket, hint_bucket_prefix};
 
-/// How a cell shards its keeper hints and how much of them a node reads (Logkeeper SCALE-v1 S1, S3). `hint_buckets` is
-/// a cell constant: every keeper's `hints.buckets` and every node of the cell name the same one.
+/// How much of the cell's keeper hints a node reads (Logkeeper SCALE-v1.1 S6) and how long a bound on now reuses
+/// witnessed time (SCALE-v1 S3). A zone's hint buckets split as it grows, so no bucket count is configured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scale {
-    /// `B`: the hint buckets of each zone.
-    pub hint_buckets: u32,
-    /// `b`: the buckets of each zone a node reads at a refresh.
+    /// `b`: the hash points of each zone a node reads, one leaf each.
     pub node_buckets: usize,
     /// How long `Clock::bounded_time` reuses a witnessed interval.
     pub witness_reuse: Duration,
@@ -32,12 +29,12 @@ pub struct Scale {
 
 impl Default for Scale {
     fn default() -> Self {
-        Self { hint_buckets: HINT_BUCKETS, node_buckets: NODE_BUCKETS, witness_reuse: WITNESS_REUSE }
+        Self { node_buckets: NODE_BUCKETS, witness_reuse: WITNESS_REUSE }
     }
 }
 
 impl Scale {
-    /// `config` reading `self.node_buckets` buckets per zone and reusing witnessed time for `self.witness_reuse`.
+    /// `config` reading `self.node_buckets` leaves per zone and reusing witnessed time for `self.witness_reuse`.
     pub fn log_config(&self, mut config: LogConfig) -> LogConfig {
         config.node_buckets = self.node_buckets;
         config.witness_reuse = self.witness_reuse;
@@ -45,70 +42,90 @@ impl Scale {
     }
 }
 
+/// The cell's zones, where a node reads keeper hints: nothing lists them (SCALE-v1.1 S8), so a node is told them.
+/// At least one, each named, sorted and without duplicates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Zones(Vec<String>);
+
+impl Zones {
+    /// `None` for no zone or an unnamed one.
+    pub fn new(zones: impl IntoIterator<Item = String>) -> Option<Self> {
+        let mut zones: Vec<String> = zones.into_iter().collect();
+        if zones.is_empty() || zones.iter().any(String::is_empty) {
+            return None;
+        }
+        zones.sort();
+        zones.dedup();
+        Some(Self(zones))
+    }
+
+    pub fn names(&self) -> &[String] {
+        &self.0
+    }
+}
+
 /// Where the node's keeper transport finds each keeper: the address its self-advertised hint names, at
-/// `hint/<cell>/<zone>/<bucket>/<keeper>`. There is no keeper roster, and no node reads the whole cell: a refresh reads
-/// the node's own buckets ([`LogTier::refresh_keepers`]), and a keeper outside them, such as a member of a segment
-/// another node placed, is found by reading its own hint in each zone the node has seen, one read per zone.
+/// `hint/<cell>/<zone>/b<prefix>/<keeper>`. There is no keeper roster, and no node reads the whole cell or lists it: a
+/// refresh reads the leaves of the node's own hash points ([`LogTier::refresh_keepers`]), and a keeper outside them,
+/// such as a member of a segment another node placed, is resolved by Logkeeper's [`MemberLookup`].
 pub struct HintDiscovery {
     hints: Arc<dyn HintStore>,
     cell: String,
-    buckets: u32,
-    located: std::sync::RwLock<Located>,
+    zones: Zones,
+    lookup: MemberLookup,
+    /// The node's wall clock, ms since the Unix epoch: whether a resolved hint still lives, never a safety judgement.
+    now_ms: fn() -> u64,
+    read: Mutex<Read>,
 }
 
-/// The keepers' addresses the node has read, and the zones it has seen them in.
+/// What the node's refreshes learned: the addresses of the keepers they read, and the depth each hash point last found
+/// its leaf at.
 #[derive(Default)]
-struct Located {
-    addresses: HashMap<u128, String>,
-    zones: BTreeSet<String>,
+struct Read {
+    addresses: HashMap<KeeperId, String>,
+    depths: BucketDepths,
 }
 
 impl HintDiscovery {
-    /// The hints of `cell` in `hints`, `buckets` to a zone.
-    pub fn new(hints: Arc<dyn HintStore>, cell: impl Into<String>, buckets: u32) -> Self {
-        Self { hints, cell: cell.into(), buckets, located: std::sync::RwLock::default() }
+    /// The hints of `cell`'s `zones` in `hints`, a resolved one kept while it lives by `now_ms`.
+    pub fn new(hints: Arc<dyn HintStore>, cell: impl Into<String>, zones: Zones, now_ms: fn() -> u64) -> Self {
+        let cell = cell.into();
+        let lookup = MemberLookup::new(Arc::clone(&hints), cell.clone());
+        lookup.set_zones(zones.names().to_vec());
+        Self { hints, cell, zones, lookup, now_ms, read: Mutex::default() }
     }
 
-    /// The live hints of `node`'s `node_buckets` buckets in each zone at `now_ms` ([`node_hints`]), whose addresses
-    /// it keeps. A keeper read before keeps its address while it drains or is outside them: it still serves the
-    /// segments it holds.
+    /// The live hints of the leaves of `node`'s `node_buckets` hash points in each zone at `now_ms` ([`node_hints`]:
+    /// GETs only, `node_buckets × zones` once the depths are cached), whose addresses it keeps. A keeper read before
+    /// keeps its address while it drains or is outside them: it still serves the segments it holds.
     pub async fn read(&self, node: NodeId, node_buckets: usize, now_ms: u64) -> Result<Vec<RankedHint>, RegisterError> {
-        let read = node_hints(self.hints.as_ref(), &self.cell, node, node_buckets, self.buckets, now_ms).await?;
-        let mut located = self.located.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut depths = self.lock().depths.clone();
+        let read = node_hints(self.hints.as_ref(), &self.cell, self.zones.names(), node, node_buckets, &mut depths, now_ms).await?;
+        let mut learned = self.lock();
+        learned.depths = depths;
         for ranked in &read {
-            located.addresses.insert(ranked.hint.keeper.0, ranked.hint.address.clone());
-            located.zones.insert(ranked.hint.zone.clone());
+            learned.addresses.insert(ranked.hint.keeper, ranked.hint.address.clone());
         }
         Ok(read)
     }
 
-    /// `keeper`'s own hint in `zone`, live or not: an expired hint's address costs a failed call, never safety.
-    async fn hint_in(&self, zone: &str, keeper: KeeperId) -> io::Result<Option<KeeperHint>> {
-        let key = format!("{}{:032x}", hint_bucket_prefix(&self.cell, zone, hint_bucket(keeper, self.buckets)), keeper.0);
-        let bytes = self.hints.get(key).await
-            .map_err(|error| io::Error::other(format!("keeper {:032x}'s hint: {error:?}", keeper.0)))?;
-        Ok(bytes.and_then(|bytes| KeeperHint::decode(&bytes)).filter(|hint| hint.keeper == keeper))
+    fn lock(&self) -> std::sync::MutexGuard<'_, Read> {
+        self.read.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
 impl Discovery for HintDiscovery {
     fn locate(&self, keeper: KeeperId) -> BoxFuture<'_, io::Result<String>> {
-        let (found, zones) = {
-            let located = self.located.read().unwrap_or_else(|poisoned| poisoned.into_inner());
-            (located.addresses.get(&keeper.0).cloned(), located.zones.clone())
-        };
+        let known = self.lock().addresses.get(&keeper).cloned();
         Box::pin(async move {
-            if let Some(address) = found {
+            if let Some(address) = known {
                 return Ok(address);
             }
-            for zone in &zones {
-                if let Some(hint) = self.hint_in(zone, keeper).await? {
-                    let mut located = self.located.write().unwrap_or_else(|poisoned| poisoned.into_inner());
-                    located.addresses.insert(keeper.0, hint.address.clone());
-                    return Ok(hint.address);
-                }
+            match self.lookup.hint(keeper, (self.now_ms)()).await {
+                Ok(Some(hint)) => Ok(hint.address),
+                Ok(None) => Err(io::Error::new(io::ErrorKind::NotFound, format!("keeper {:032x} advertises no live hint", keeper.0))),
+                Err(error) => Err(io::Error::other(format!("keeper {:032x}'s hint: {error:?}", keeper.0))),
             }
-            Err(io::Error::new(io::ErrorKind::NotFound, format!("keeper {:032x} advertises no hint", keeper.0)))
         })
     }
 }
@@ -186,9 +203,9 @@ impl LogTier {
         *self.keepers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = keepers;
     }
 
-    /// Reads this node's hint buckets through `discovery` at `now` (at most `(node_buckets + 2) × zones` bucket
-    /// reads and one zone listing, whatever the size of the cell) and places new segments on their eligible keepers.
-    /// Returns how many are eligible.
+    /// Reads the leaves of this node's hash points through `discovery` at `now` (GETs only, `node_buckets × zones` in
+    /// steady state, whatever the size of the cell) and places new segments on their eligible keepers, which a
+    /// draining keeper is not. Returns how many are eligible.
     pub async fn refresh_keepers(&self, discovery: &HintDiscovery, now: u64) -> Result<usize, RegisterError> {
         let read = discovery.read(self.port.node(), self.config.node_buckets, now).await?;
         let eligible = read.iter().filter(|ranked| ranked.hint.eligible(now)).count();

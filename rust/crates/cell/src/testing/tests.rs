@@ -1549,8 +1549,12 @@ async fn certified(authority: &Arc<rtdb_identity::fake::FakeAuthority>) -> rtdb_
     rtdb_identity::NodeIdentity::obtain(&authority.caller(subject), authority.trust(), std::time::SystemTime::now()).await.unwrap()
 }
 
+fn zones(names: &[&str]) -> crate::Zones {
+    crate::keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap()
+}
+
 fn discovery() -> Arc<rtdb_logkeeper::HintDiscovery> {
-    Arc::new(rtdb_logkeeper::HintDiscovery::new(Arc::new(logkeeper::MemoryHints::new()), "cell", 1))
+    Arc::new(rtdb_logkeeper::HintDiscovery::new(Arc::new(logkeeper::MemoryHints::new()), "cell", zones(&["a", "b", "c"]), crate::wall_ms))
 }
 
 fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::KeeperHint {
@@ -1559,7 +1563,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::Keeper
         zone: zone.into(),
         address: format!("10.0.0.{keeper}:5448"),
         formats: vec![logkeeper_contract::LOG_FORMAT],
-        state: logkeeper_proto::HintState::Serving,
+        state: logkeeper_proto::HintState::Active,
         expires_at_ms,
         free: 10,
         load: 0,
@@ -1568,25 +1572,37 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> logkeeper_proto::Keeper
 }
 
 #[tokio::test]
-async fn a_node_reads_the_keepers_from_their_own_hint_buckets_and_skips_other_objects() {
+async fn a_node_reads_the_keepers_of_its_cells_zones_from_their_leaves_by_gets_alone() {
     use logkeeper::HintStore;
+    use logkeeper_proto::{HintBucket, hint_members_key};
     let store = Arc::new(FileStore::in_memory());
     let hints = crate::HintRegisters(Arc::clone(&store) as Arc<dyn rtdb_directory::ConditionalStore>);
     let now = u64::try_from(rtdb_directory::now_ms()).unwrap();
     let far = now + 60_000;
     let live = [hint(1, "a", far), hint(2, "b", far), hint(3, "c", far)];
-    for hint in live.iter().chain([&hint(4, "c", 1)]) {
-        hints.publish_in("cell", hint, 1, 0).await.unwrap();
+    for hint in live.iter().chain([&hint(4, "c", 1), &hint(5, "d", far)]) {
+        hints.publish("cell", hint).await.unwrap();
     }
-    store.put("hint/cell/a/0/stray", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
-    store.put("hint/other/a/0/00000000000000000000000000000009", hint(9, "a", far).bytes(), rtdb_directory::Expect::Absent).await.unwrap();
-    store.delete("hint/cell/a/0/_members").await.unwrap();
-    assert_eq!(hints.children("hint/cell/".into()).await.unwrap(), vec!["a", "b", "c"], "the cell's zones, one key listed each");
+    hints.publish("other", &hint(9, "a", far)).await.unwrap();
+    store.put("hint/cell/a/b/stray", b"not a hint".to_vec(), rtdb_directory::Expect::Absent).await.unwrap();
 
-    let discovery = rtdb_logkeeper::HintDiscovery::new(Arc::new(hints), "cell", 1);
-    let mut read: Vec<_> = discovery.read(LogNode(1), 3, now).await.unwrap().into_iter().map(|ranked| ranked.hint).collect();
-    read.sort_by_key(|hint| hint.keeper.0);
-    assert_eq!(read, live.to_vec(), "the live hints of the cell, from summaries or a bucket listing, and no expired hint, other object or other cell's hint");
+    let discovery = rtdb_logkeeper::HintDiscovery::new(Arc::new(hints), "cell", zones(&["a", "b", "c"]), crate::wall_ms);
+    let read = || async {
+        let mut read: Vec<_> = discovery.read(LogNode(1), 3, now).await.unwrap().into_iter().map(|ranked| ranked.hint).collect();
+        read.sort_by_key(|hint| hint.keeper.0);
+        read
+    };
+    assert_eq!(read().await, live.to_vec(), "the live hints of the cell's zones, and no expired hint, stray object, other zone or other cell");
+
+    store.delete(&hint_members_key("cell", "a", HintBucket::ROOT)).await.unwrap();
+    assert_eq!(read().await, live[1..].to_vec(), "a zone whose summary is gone reads as empty: nothing lists it");
+}
+
+#[test]
+fn a_node_on_keeper_hints_without_its_cells_zones_is_refused() {
+    let refused = |names: &[&str]| crate::keeper_zones(names.iter().map(|name| (*name).to_owned())).unwrap_err().code;
+    assert_eq!(refused(&[]), crate::NO_KEEPER_ZONES);
+    assert_eq!(refused(&["a", ""]), crate::NO_KEEPER_ZONES, "an unnamed zone");
 }
 
 async fn keeper_logs() -> (Arc<crate::LogkeeperLogs>, KeyDigest) {
@@ -1676,7 +1692,7 @@ async fn a_node_whose_keeper_transport_names_another_key_is_refused_at_startup()
 async fn the_keepers_transport_presents_the_node_certificates_key() {
     let authority = rtdb_identity::fake::FakeAuthority::new(Arc::new(rtdb_identity::SystemClock), Duration::from_secs(3600)).unwrap();
     let identity = certified(&authority).await;
-    let logs = crate::LogkeeperLogs::connect(&identity, Arc::new(FileStore::in_memory()), LIMITS, rtdb_logkeeper::Scale::default(), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
+    let logs = crate::LogkeeperLogs::connect(&identity, Arc::new(FileStore::in_memory()), LIMITS, rtdb_logkeeper::Scale::default(), zones(&["a", "b", "c"]), Arc::new(logkeeper_testkit::MemorySegmentKeys::new())).await.unwrap();
     assert_eq!(logs.of(&pool("pool")).unwrap().limits, Some(LIMITS));
     assert_eq!(logs.refresh_keepers().await.unwrap(), 0, "a cell whose keepers advertise nothing yet has none to place on");
     logs.renew(&identity).unwrap();

@@ -1,24 +1,24 @@
 //! The tier's clients over in-process Logkeeper keepers.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
     time::Duration,
 };
 
 use bytes::Bytes;
-use logkeeper::{HintStore, LogConfig, MemoryHints, MemoryRegisters};
+use logkeeper::{HintStore, LogConfig, MemoryHints, MemoryRegisters, NODE_BUCKETS};
 use logkeeper_contract::{
     CellId, Clock, DbId, DbRef, HeadVersion, Heads, KeeperId, LOG_FORMAT, Next, NoRoots, NodeId, PoolId, Refusal, Scope,
     Sealed, WriteError,
 };
 use logkeeper_net::Discovery;
-use logkeeper_proto::{HintState, KeeperHint};
+use logkeeper_proto::{HintState, KeeperHint, MAX_BUCKET_READS};
 use logkeeper_testkit::{
     CountingHints, CountingPort, CountingRegisters, CountingSegmentKeys, MemoryKeepers, MemorySegmentKeys,
 };
 
-use super::{HintDiscovery, LogTier};
+use super::{HintDiscovery, LogTier, Zones};
 
 const Q: Duration = Duration::from_millis(1000);
 
@@ -116,7 +116,7 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> KeeperHint {
         zone: zone.into(),
         address: format!("10.0.0.{keeper}:5448"),
         formats: vec![LOG_FORMAT],
-        state: HintState::Serving,
+        state: HintState::Active,
         expires_at_ms,
         free: 10,
         load: 0,
@@ -124,28 +124,83 @@ fn hint(keeper: u128, zone: &str, expires_at_ms: u64) -> KeeperHint {
     }
 }
 
+fn zones(names: &[&str]) -> Zones {
+    Zones::new(names.iter().map(|name| (*name).to_owned())).unwrap()
+}
+
+/// The zones `MemoryKeepers::new(_, 3, _)` spreads its keepers over.
+const KEEPER_ZONES: [&str; 3] = ["z0", "z1", "z2"];
+
+#[test]
+fn the_cells_zones_are_named_sorted_and_listed_once() {
+    assert_eq!(zones(&["c", "a", "b", "a"]).names(), ["a", "b", "c"]);
+    assert_eq!(Zones::new(Vec::new()), None, "no zone");
+    assert_eq!(Zones::new(["a".to_owned(), String::new()]), None, "an unnamed zone");
+}
+
 #[tokio::test]
-async fn a_keeper_outside_the_nodes_buckets_is_located_by_one_read_of_its_own_hint_per_zone() {
+async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached_until_its_hint_expires() {
     let far = now_ms() + 60_000;
-    let (zones, buckets) = (["a", "b", "c"], 16);
+    let names = ["a", "b", "c"];
     let store = MemoryHints::new();
-    for keeper in 1..=96u128 {
-        store.publish_in("cell", &hint(keeper, zones[(keeper % 3) as usize], far), buckets, 0).await.unwrap();
+    for keeper in 1..=600u128 {
+        store.publish("cell", &hint(keeper, names[(keeper % 3) as usize], far)).await.unwrap();
     }
     let counted = CountingHints::new(Arc::new(store));
-    let discovery = HintDiscovery::new(Arc::clone(&counted) as Arc<dyn HintStore>, "cell", buckets);
+    let discovery = HintDiscovery::new(Arc::clone(&counted) as Arc<dyn HintStore>, "cell", zones(&names), now_ms);
     let read: BTreeSet<u128> = discovery.read(NodeId(1), 1, now_ms()).await.unwrap().iter().map(|ranked| ranked.hint.keeper.0).collect();
-    let outside = (1..=96).find(|keeper| !read.contains(keeper)).expect("one bucket a zone holds fewer than every keeper");
+    let outside = (1..=600).find(|keeper| !read.contains(keeper)).expect("a zone of 200 keepers splits into leaves of at most 64");
     counted.counts.take();
 
     assert_eq!(discovery.locate(KeeperId(outside)).await.unwrap(), format!("10.0.0.{outside}:5448"));
     let cost = counted.counts.take();
-    assert!(cost.get("get").copied().unwrap_or(0) <= zones.len(), "at most one read of its hint per zone: {cost:?}");
-    assert_eq!(cost.keys().copied().collect::<Vec<_>>(), vec!["get"], "and no listing: {cost:?}");
+    assert_eq!(cost.keys().copied().collect::<Vec<_>>(), vec!["get"], "Logkeeper's member lookup only GETs: {cost:?}");
+    assert!(cost["get"] <= names.len() * (1 + MAX_BUCKET_READS as usize), "a bounded walk per zone: {cost:?}");
 
     assert_eq!(discovery.locate(KeeperId(outside)).await.unwrap(), format!("10.0.0.{outside}:5448"));
-    assert!(counted.counts.take().is_empty(), "a located keeper is not read again");
-    assert!(discovery.locate(KeeperId(1_000)).await.is_err(), "a keeper with no hint is not located");
+    assert!(counted.counts.take().is_empty(), "a resolved keeper is not read again while its hint lives");
+    assert!(discovery.locate(KeeperId(10_000)).await.is_err(), "a keeper with no hint is not located");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper_of_its_zone() {
+    let cell = CellId::new("cell").unwrap();
+    let keepers = MemoryKeepers::new(6, 3, 1000).in_cell(cell.clone()).unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let store = Arc::new(MemoryHints::new());
+    for member in keepers.members() {
+        store.publish("cell", &hint(member.keeper.0, &member.zone, now_ms() + 60_000)).await.unwrap();
+    }
+    let mut first_of_zone = HashSet::new();
+    let draining: HashSet<KeeperId> = keepers.members().into_iter()
+        .filter(|member| first_of_zone.insert(member.zone.clone()))
+        .map(|member| member.keeper)
+        .collect();
+    for keeper in &draining {
+        keepers.drain(*keeper, true);
+    }
+    let discovery = HintDiscovery::new(Arc::clone(&store) as Arc<dyn HintStore>, "cell", zones(&KEEPER_ZONES), now_ms);
+    let tier = tier(&keepers, &cell, &pool, &cell);
+    assert_eq!(tier.refresh_keepers(&discovery, now_ms()).await.unwrap(), 6, "the hints still say every keeper is active");
+    let log = tier.log(&pool).unwrap();
+    let mut writers = Vec::new();
+    for n in 1..=24 {
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(n) };
+        let created = log.create(&db, Bytes::from_static(b"root")).await.unwrap();
+        let Sealed::Hot { head, writer } = log.seal(&db, created.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+            panic!("a wake returns the writer");
+        };
+        let members: HashSet<KeeperId> = head.value.segment().unwrap().genesis.members.iter().map(|member| member.keeper).collect();
+        assert_eq!(members.len(), 3, "one keeper of each zone");
+        assert!(members.is_disjoint(&draining), "a draining keeper refuses the genesis and another of its zone takes it");
+        writers.push(writer);
+    }
+
+    for member in keepers.members().into_iter().filter(|member| draining.contains(&member.keeper)) {
+        let hint = KeeperHint { state: HintState::Draining, ..hint(member.keeper.0, &member.zone, now_ms() + 60_000) };
+        store.publish("cell", &hint).await.unwrap();
+    }
+    assert_eq!(tier.refresh_keepers(&discovery, now_ms()).await.unwrap(), 3, "a hint that says draining is not placed on");
 }
 
 /// The keeper, register, key-home and hint operations of one refresh and one wake of a cold database, on a cell that
@@ -159,10 +214,10 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let keys = CountingSegmentKeys::new(Arc::new(MemorySegmentKeys::new()));
     let store = MemoryHints::new();
     for member in keepers.members() {
-        store.publish_in("cell", &hint(member.keeper.0, &member.zone, now_ms() + 60_000), 1, 0).await.unwrap();
+        store.publish("cell", &hint(member.keeper.0, &member.zone, now_ms() + 60_000)).await.unwrap();
     }
     let hints = CountingHints::new(Arc::new(store));
-    let discovery = HintDiscovery::new(Arc::clone(&hints) as Arc<dyn HintStore>, "cell", 1);
+    let discovery = HintDiscovery::new(Arc::clone(&hints) as Arc<dyn HintStore>, "cell", zones(&KEEPER_ZONES), now_ms);
     let tier = LogTier::new(
         Arc::clone(&port), Arc::clone(&registers), Vec::new(), cell.clone(), 1000, LogConfig::new(Q), keepers.identities(),
         Arc::clone(&keys), Arc::new(NoRoots),
@@ -202,5 +257,9 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
 async fn waking_a_cold_database_costs_the_same_operations_however_many_databases_the_cell_holds() {
     let alone = wake_cost(1).await;
     assert!(alone.iter().all(|counts| !counts.is_empty()), "the wake reads hints and writes a head, a key and a segment: {alone:?}");
+    assert_eq!(
+        alone[3], BTreeMap::from([("get", NODE_BUCKETS * KEEPER_ZONES.len())]),
+        "a refresh from cached depths is one GET per hash point and zone, and lists nothing",
+    );
     assert_eq!(wake_cost(64).await, alone, "keeper, register, key-home and hint operations, in that order");
 }

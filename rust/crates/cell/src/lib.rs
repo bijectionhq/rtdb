@@ -55,14 +55,14 @@ use std::{
 
 use bytes::Bytes;
 use rtdb_db::ParentRoots;
-use logkeeper::{Condition, HintStore, KeeperPort, LogConfig, Objects, RegisterError, RegisterStore, Tag, TransportPort};
+use logkeeper::{Condition, HintStore, KeeperPort, LogConfig, RegisterError, RegisterStore, Tag, TransportPort};
 use logkeeper_contract::{BoxFuture, CellId, IdentityVerifier, Member, PoolId, Reads, RootFetch, Scope, SegmentKeys};
 use logkeeper_net::Transport;
 use rtdb_directory::{ConditionalStore, Expect, OUTCOME_UNKNOWN, Pool, Put};
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{LogLimits, PoolLog};
 use rtdb_logkeeper::{HintDiscovery, LogTier};
-pub use rtdb_logkeeper::Scale;
+pub use rtdb_logkeeper::{Scale, Zones};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 /// The head registers of every pool, as this node may use them: its own pool's to read and seal, any other pool's of
@@ -85,13 +85,22 @@ pub const WRITER_KEY_MISMATCH: &str = "rtdb.multi/writer-key-mismatch";
 
 pub(crate) fn pool_of(id: &PoolId) -> Pool { Pool::new(id.as_str()) }
 
+/// A node on keeper hints was told no zone, or an unnamed one, to read them in.
+pub const NO_KEEPER_ZONES: &str = "rtdb.multi/no-keeper-zones";
+
+/// The cell's zones a node reads keeper hints in: at least one, each named.
+pub fn keeper_zones(zones: impl IntoIterator<Item = String>) -> Result<Zones> {
+    Zones::new(zones).ok_or_else(|| Anomaly::incorrect(NO_KEEPER_ZONES, "A node on keeper hints needs the cell's zones, each named"))
+}
+
 /// The production log tier, through Logkeeper: heads in the node's registers store, segments on the cell's keepers over
 /// mTLS with the node's certificate, written under the cell's limits.
 ///
-/// Keepers are chosen from the hints they advertise themselves at `hint/<cell>/<zone>/<bucket>/` in the registers store
-/// ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads its own few buckets of each zone,
-/// a segment's members are the better loaded of two rendezvous candidates per zone among their eligible hints, and the
-/// transport dials the address each hint names. A stale hint costs a failed genesis, never safety.
+/// Keepers are chosen from the hints they advertise themselves at `hint/<cell>/<zone>/b<prefix>/` in the registers
+/// store ([`LogkeeperLogs::refresh_keepers`]), never from a configured list: a node reads the leaves of its own few hash
+/// points in each of the cell's zones, a segment's members are the better loaded of two rendezvous candidates per zone
+/// among their eligible hints, and the transport dials the address each hint names. A stale hint costs a failed
+/// genesis, never safety.
 pub struct LogkeeperLogs {
     tier: Arc<LogTier>,
     cell_id: CellId,
@@ -110,20 +119,16 @@ pub const KEEPER_HINTS_EVERY: Duration = Duration::from_secs(10);
 /// How long a root fetch waits on a read of a database's current head.
 const ROOT_HEAD_BOUND: Duration = Duration::from_secs(5);
 
-/// Keys listed per page of one hint bucket.
-const HINT_PAGE: usize = 1_000;
-
 impl LogkeeperLogs {
-    /// The node's log tier, placing segments on the keepers its cell's hints advertise. `limits.quiet_ms` must be the
-    /// keepers' own `q`, and `scale.hint_buckets` the keepers' `hints.buckets`. It reads the hints once before it
-    /// returns, and [`LogkeeperLogs::run_keepers`] keeps them fresh. `segment_keys` is where the log client keeps each
-    /// segment's data key (IDEAL §0.1).
+    /// The node's log tier, placing segments on the keepers its cell's hints in `zones` advertise. `limits.quiet_ms`
+    /// must be the keepers' own `q`. It reads the hints once before it returns, and [`LogkeeperLogs::run_keepers`] keeps
+    /// them fresh. `segment_keys` is where the log client keeps each segment's data key (IDEAL §0.1).
     pub async fn connect(
-        identity: &NodeIdentity, store: Arc<dyn ConditionalStore>, limits: LogLimits, scale: Scale,
+        identity: &NodeIdentity, store: Arc<dyn ConditionalStore>, limits: LogLimits, scale: Scale, zones: Zones,
         segment_keys: Arc<dyn SegmentKeys>,
     ) -> Result<Arc<Self>> {
         let hints = Arc::new(HintRegisters(Arc::clone(&store)));
-        let discovery = Arc::new(HintDiscovery::new(hints, identity.scope().cell.to_string(), scale.hint_buckets));
+        let discovery = Arc::new(HintDiscovery::new(hints, identity.scope().cell.to_string(), zones, wall_ms));
         let transport = rtdb_logkeeper::connect(identity, Arc::clone(&discovery)).map_err(tier_error)?;
         let port = Arc::new(TransportPort::new(Arc::clone(&transport)));
         // Fence certificates verify under the cell CA of `--trust`, the anchors peer TLS and this node's own identity
@@ -135,11 +140,10 @@ impl LogkeeperLogs {
         Ok(logs)
     }
 
-    /// Re-reads this node's buckets of the cell's keeper hints: the transport dials what they name, and new segments go
-    /// on the eligible ones. Returns how many are eligible.
+    /// Re-reads the leaves of this node's hash points in the cell's keeper hints: the transport dials what they name,
+    /// and new segments go on the eligible ones. Returns how many are eligible.
     pub async fn refresh_keepers(&self) -> Result<usize> {
-        let now = u64::try_from(rtdb_directory::now_ms()).unwrap_or(0);
-        self.tier.refresh_keepers(&self.discovery, now).await.map_err(|error| {
+        self.tier.refresh_keepers(&self.discovery, wall_ms()).await.map_err(|error| {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/keeper-hints", format!("The keeper hints could not be read: {error:?}"))
         })
     }
@@ -242,15 +246,12 @@ impl Logs for LogkeeperLogs {
     }
 }
 
-/// The keepers' hints on the node's conditional store, `hint/<cell>/<zone>/<bucket>/<keeper>` beside its registers.
-/// A zone listing is one single-key listing per zone, each starting past the zone before, so it never lists a hint.
+/// The keepers' hints on the node's conditional store, `hint/<cell>/<zone>/b<prefix>/<keeper>` beside its registers.
+/// Read by GETs only: nothing lists them.
 struct HintRegisters(Arc<dyn ConditionalStore>);
 
-/// Past every key under a directory: `~` sorts after each byte a register key may hold.
-const PAST_DIRECTORY: &str = "/~";
-
 impl HintStore for HintRegisters {
-    /// Keepers write hints; the node writes one only in tests, as `HintStore::publish_in` does.
+    /// Keepers write hints; the node writes one only in tests, as `HintStore::publish_at` does.
     fn put<'a>(&'a self, key: String, bytes: Vec<u8>) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
         Box::pin(async move {
             let expect = match self.0.get(&key).await.map_err(register_error)? {
@@ -267,39 +268,10 @@ impl HintStore for HintRegisters {
     fn get<'a>(&'a self, key: String) -> BoxFuture<'a, std::result::Result<Option<Vec<u8>>, RegisterError>> {
         Box::pin(async move { Ok(self.0.get(&key).await.map_err(register_error)?.map(|(bytes, _)| bytes)) })
     }
+}
 
-    fn get_prefix<'a>(&'a self, prefix: String) -> BoxFuture<'a, std::result::Result<Objects, RegisterError>> {
-        Box::pin(async move {
-            let mut objects = Vec::new();
-            let mut after: Option<String> = None;
-            loop {
-                let keys = self.0.list(&prefix, after.as_deref(), HINT_PAGE).await.map_err(register_error)?;
-                for key in &keys {
-                    if let Some((bytes, _)) = self.0.get(key).await.map_err(register_error)? {
-                        objects.push((key.clone(), bytes));
-                    }
-                }
-                match keys.last() {
-                    Some(last) if keys.len() >= HINT_PAGE => after = Some(last.clone()),
-                    _ => return Ok(objects),
-                }
-            }
-        })
-    }
-
-    fn children<'a>(&'a self, prefix: String) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
-        Box::pin(async move {
-            let mut names: Vec<String> = Vec::new();
-            loop {
-                let after = names.last().map(|name| format!("{prefix}{name}{PAST_DIRECTORY}"));
-                let first = self.0.list(&prefix, after.as_deref(), 1).await.map_err(register_error)?;
-                let Some(name) = first.first().and_then(|key| key.strip_prefix(&prefix)?.split('/').next()) else {
-                    return Ok(names);
-                };
-                names.push(name.to_owned());
-            }
-        })
-    }
+fn wall_ms() -> u64 {
+    u64::try_from(rtdb_directory::now_ms()).unwrap_or(0)
 }
 
 fn tier_error(error: std::io::Error) -> Anomaly {

@@ -338,6 +338,7 @@
    "rtdb.multi/move-domain",
    "rtdb.multi/move-to",
    "rtdb.multi/named",
+   "rtdb.multi/no-keeper-zones",
    "rtdb.multi/no-node",
    "rtdb.multi/no-pgwire",
    "rtdb.multi/not-a-node",

@@ -1085,10 +1085,14 @@ rule DisposeNativeApplication {
 -- A node reaches heads and segments through one log tier, LogkeeperLogs, opened at startup from its certificate, its registers store, the cell's keepers and the cell's limits.
 -- Heads are registers in the node's own registers store, beside the directory's, written create-only or by compare-and-set.
 -- A store write whose outcome is unknown is ambiguous to Logkeeper, a busy store is busy, and a failed condition loses the register.
--- Segments live on keepers chosen from the hints they publish under `hint/<cell>/<zone>/<bucket>/` in the registers store, with no roster: a segment takes one eligible keeper in each of three zones, the less loaded of two rendezvous candidates.
--- A node re-reads only its own few buckets of each zone, periodically, so a refresh costs the same however many keepers and databases the cell holds.
--- Its keeper transport dials the address each hint names, over mTLS under the node's certificate, and finds a keeper outside its buckets by reading that keeper's own hint, one read per zone.
--- The buckets per zone are a cell constant that every keeper and node of the cell names alike (`--hint-buckets`), with how many a node reads (`--node-buckets`) and how long a bound on now reuses witnessed time (`--witness-reuse-ms`).
+-- Segments live on keepers chosen from the hints they publish under `hint/<cell>/<zone>/b<prefix>/` in the registers store, with no roster: a segment takes one eligible keeper in each of three zones, the less loaded of two rendezvous candidates.
+-- A zone's hint buckets split as keepers join, so each holds at most 64 hints and no bucket count is configured.
+-- A node is told the cell's zones (`--zones`) and starts on keeper hints only with at least one, refusing `rtdb.multi/no-keeper-zones` otherwise, since nothing lists them.
+-- It re-reads only the leaves of its own few hash points in each zone (`--node-buckets`), periodically and by reads of single objects, so a refresh costs the same however many keepers and databases the cell holds.
+-- Its keeper transport dials the address each hint names, over mTLS under the node's certificate, and a keeper outside its leaves, such as a member of a segment another node placed, is resolved by Logkeeper's member lookup and kept until its hint expires.
+-- A draining keeper takes no new segment: its hint says so, placement skips it, and a genesis it refuses goes to another keeper of its zone, while it serves the segments it holds.
+-- Keepers are Logkeeper's processes, not a node's: one drains on SIGUSR1.
+-- How long a bound on now reuses witnessed time is `--witness-reuse-ms`.
 -- A stale hint costs a failed genesis, never safety; a failed read keeps the hints last read.
 -- A renewed certificate is installed into that same transport, and calls in flight finish on their connections.
 -- Each pool has one log handle for the life of the process, since Logkeeper holds a writer's state on its handle.
