@@ -36,7 +36,6 @@ impl StageCoordinates {
         ensures out == (committed == Some(true)
             && (match tx_id { Some(at) => 0 < at, None => false })
             && attempt_source == self.source
-            && !has_control
             && 0 < self.upper < self.cutoff
             && self.ordered_at < self.cutoff),
     ))]
@@ -45,12 +44,10 @@ impl StageCoordinates {
         committed: Option<bool>,
         tx_id: Option<i64>,
         attempt_source: i64,
-        has_control: bool,
     ) -> bool {
         committed == Some(true)
             && matches!(tx_id, Some(at) if at > 0)
             && attempt_source == self.source
-            && !has_control
             && self.upper > 0
             && self.upper < self.cutoff
             && self.ordered_at < self.cutoff
@@ -60,7 +57,6 @@ impl StageCoordinates {
         ensures out == if committed == Some(true)
             && (match tx_id { Some(at) => 0 < at, None => false })
             && attempt_source == self.source
-            && !has_control
             && 0 < self.upper < self.cutoff
             && self.ordered_at < self.cutoff
         {
@@ -80,11 +76,10 @@ impl StageCoordinates {
         committed: Option<bool>,
         tx_id: Option<i64>,
         attempt_source: i64,
-        has_control: bool,
         before: Option<i64>,
         certificate: Option<&'certificate [u8]>,
     ) -> Result<Option<(i64, &'certificate [u8])>, InvalidStageBinding> {
-        if !self.binds_outcome(committed, tx_id, attempt_source, has_control) {
+        if !self.binds_outcome(committed, tx_id, attempt_source) {
             return Err(InvalidStageBinding::OutcomeMismatch);
         }
         checked_log_fields(self.cutoff, before, certificate)

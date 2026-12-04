@@ -20,8 +20,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "find": "        if !self.binds_outcome(committed, tx_id, attempt_source, has_control) {",
-          "replace": "        if !self.binds_outcome(committed, tx_id, attempt_source, has_control) && certificate.is_none() {"
+          "find": "        if !self.binds_outcome(committed, tx_id, attempt_source) {",
+          "replace": "        if !self.binds_outcome(committed, tx_id, attempt_source) && certificate.is_none() {"
         }
       ],
       "expect": [
@@ -122,8 +122,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/stage_binding.rs",
-          "find": "            && attempt_source == self.source\n            && !has_control\n            && self.upper > 0",
-          "replace": "            && attempt_source >= self.source\n            && !has_control\n            && self.upper > 0"
+          "find": "            && attempt_source == self.source\n            && self.upper > 0",
+          "replace": "            && attempt_source >= self.source\n            && self.upper > 0"
         }
       ],
       "expect": [

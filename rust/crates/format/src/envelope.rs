@@ -250,7 +250,6 @@ impl crate::log::proto::ResolvedTx {
                 self.committed,
                 self.tx_id,
                 attempt.position().0,
-                false,
                 stage.log_cutoff_micros,
                 stage.clock_certificate_sha256.as_deref(),
             )
