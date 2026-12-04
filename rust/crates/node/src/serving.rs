@@ -462,6 +462,9 @@ pub trait ServingDriver: Send + Sync {
     fn features(&self) -> &[&str];
     fn token_authority(&self) -> Option<TokenAuthority> { None }
     fn uses_database_tokens(&self) -> bool { false }
+    /// The pool a query reads this attachment's files through, when its files live in storage of its own rather than
+    /// the node database's.
+    fn files(&self) -> Option<Arc<BufferPool>> { None }
 
     #[cfg(feature = "multi")]
     async fn supports_timed_store_append(&self) -> bool { false }

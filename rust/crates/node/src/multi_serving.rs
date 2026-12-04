@@ -733,6 +733,8 @@ impl ServingDriver for MultiServing {
 
     fn token_authority(&self) -> Option<TokenAuthority> { Some(self.tokens.clone()) }
 
+    fn files(&self) -> Option<Arc<BufferPool>> { Some(Arc::clone(&self.storage)) }
+
     /// Pins the database at `basis`'s batch time under the pin id until `until`, at most the maximum history window
     /// later, and hands out an export of the pin; the ticket names the pin.
     async fn export_checkpoint(&self, pin: Uuid, basis: Basis, until: Option<Timestamp>, _cancellation: &CancellationToken) -> Result<Vec<u8>> {

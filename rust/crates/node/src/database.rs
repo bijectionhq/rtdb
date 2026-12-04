@@ -559,6 +559,7 @@ impl DatabaseFactory {
                 Some(attachment) => Some(attachment.driver),
                 None => self.resources.serving_driver(&name, &configuration, &cancellation)?,
             };
+            let files = serving.as_ref().and_then(|driver| driver.files());
             let can_attach_native = serving.is_none() && self.options.replication.enabled && configuration.external_source.is_none();
             if sealed_local_erasure && (!can_attach_native || !self.options.default_v1_serving || self.options.owned_relations) {
                 return Err(local_erasure_unavailable());
@@ -712,7 +713,7 @@ impl DatabaseFactory {
                 }));
             }
             static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
-            let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, quarantine, partition, storage, resolve,
+            let database = Arc::new(Database { attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), writes_event_history: event_history, protected_equality_epoch: uuid::Uuid::new_v4(), tokens, name, configuration, read_only, quarantine, partition, storage: files.unwrap_or(storage), resolve,
                 installed_log: resources.installed_log, logs, replication, prepares_local_interactive, serving, log_native_sql, application_placement, native_serving_authority: native_authority, default_native_handle,
                 custody_provider: Default::default(), replica_read_index: opened_logs.replica_read_index,
                 await_authority: opened_logs.await_authority,
