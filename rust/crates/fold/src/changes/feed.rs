@@ -489,17 +489,21 @@ mod tests {
                 .iter()
                 .all(|batch| batch.groups[0].touch() == Touch::Erase(scope))
         );
+        let Poll::Ready(short) = selected(
+            retained(&entries),
+            Request {
+                through: Some(2),
+                ..request
+            },
+            3,
+            admit,
+        )
+        .unwrap() else {
+            panic!("the complete interval must be ready");
+        };
         assert_eq!(
-            selected(
-                retained(&entries),
-                Request {
-                    through: Some(2),
-                    ..request
-                },
-                3,
-                admit
-            ),
-            Err(Refusal::ErasedUnderView)
+            short.batches.iter().map(|batch| batch.at).collect::<Vec<_>>(),
+            [2]
         );
         let scopes = Request {
             after: 1,
@@ -523,5 +527,37 @@ mod tests {
             panic!("a complete interval must report coverage");
         };
         assert_eq!(hidden.first, None);
+    }
+
+    #[test]
+    fn a_feed_page_spanning_an_erase_admission_masks_the_erased_key_and_never_errors() {
+        let scope = KeyRange::new(b"a", Some(b"b")).unwrap();
+        let entries = [
+            Some(vec![Effect::Key { key: b"a", group: "v1" }]),
+            Some(vec![Effect::Key { key: b"a", group: "v2" }]),
+            Some(vec![Effect::Erase { scope }]),
+            Some(vec![Effect::Key { key: b"a", group: "v3" }]),
+        ];
+        let admit = |_, _: &Effect<'_, &str>| GroupAdmission {
+            latest_erasure: Some(3),
+            ..VISIBLE
+        };
+        let page = |after, through, seen| {
+            let request = Request {
+                after,
+                through: Some(through),
+                selection: Selection::All,
+                wait: Wait::Immediate,
+                limit_groups: None,
+            };
+            let Poll::Ready(page) = selected(retained(&entries), request, seen, admit).unwrap() else {
+                panic!("the complete interval must be ready");
+            };
+            page.batches.iter().map(|batch| batch.at).collect::<Vec<_>>()
+        };
+        assert_eq!(page(0, 2, 2), [1, 2], "before its admission the erase masks nothing");
+        assert_eq!(page(0, 2, 3), Vec::<u64>::new(), "from its admission the erased puts are masked below the cut");
+        assert_eq!(page(0, 4, 4), [3, 4]);
+        assert_eq!(page(2, 4, 4), [3, 4]);
     }
 }

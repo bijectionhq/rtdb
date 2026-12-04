@@ -1192,7 +1192,6 @@ message Refusal {
 
   oneof reason {
     RetryUnverifiable retry_unverifiable = 1;
-    Empty erased_under_view = 2;
     BasisRetired basis_retired = 3;
     CursorExpired cursor_expired = 4;
     LogRegressed log_regressed = 5;
@@ -1250,6 +1249,10 @@ message Refusal {
     Terminal terminal = 42;
     SealUnavailable seal_unavailable = 43;
   }
+  // A retained change feed masks a group an admitted erase covers; it never
+  // refuses it.
+  reserved 2;
+  reserved "erased_under_view";
   // `Budget budget = 13` is retired in favour of `overloaded`.
   reserved 13;
   reserved "budget";

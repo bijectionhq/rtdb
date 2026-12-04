@@ -18,7 +18,6 @@ fn change_refusal(error: changes::Refusal, database: &[u8], floor: u64) -> refus
         }),
         changes::Refusal::Regressed => refusal::Reason::Unindexed(Empty {}),
         changes::Refusal::IncompleteHistory => refusal::Reason::IncompleteHistory(Empty {}),
-        changes::Refusal::ErasedUnderView => refusal::Reason::ErasedUnderView(Empty {}),
         changes::Refusal::Withheld => refusal::Reason::Withheld(Empty {}),
     }
 }

@@ -43,8 +43,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold/src/changes.rs",
-          "find": "        return Err(Refusal::ErasedUnderView);",
-          "replace": "        return Ok(true);"
+          "find": "    Ok(erasure <= at)\n}",
+          "replace": "    Ok(true)\n}"
         }
       ],
       "expect": [

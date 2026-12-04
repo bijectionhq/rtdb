@@ -331,6 +331,7 @@
 -- A revocation records no ledger entry, so a read below it waits only on the erases before it.
 -- A read, stream or change page keeps the masks its snapshot was opened with only until keeper-witnessed time passes the admission time of an erase those masks miss plus the `T_INFLIGHT` that erase's ledger entry recorded when it was admitted; past it each delivery refuses the retryable `rtdb/erased-since-basis`, and the work re-opens under masks that hold the erase (rtdb-multi `ErasedWorkInFlightIsBounded`).
 -- A change page reads its head afresh, so a feed resuming after a page holds every erase acknowledged by then.
+-- A change page below an erase its head admitted masks the erased key's earlier groups, as a read at that cut does, and is never refused for it.
 -- The writer's resolver reads the same masked view, so a revoked version is absent for constraints too.
 -- Custody release and key reclamation enumerate a revoked group's placements from the custody registry in the fold metadata, never from row data.
 -- A page whose key is punctured or destroyed reads as absent only where the read's erases and revocations mask every version its unsealed summary admits.

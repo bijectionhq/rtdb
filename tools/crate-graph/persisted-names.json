@@ -1766,7 +1766,6 @@
    "rtdb.adapter.v1.Refusal.counter_type=24",
    "rtdb.adapter.v1.Refusal.cursor_expired=4",
    "rtdb.adapter.v1.Refusal.epoch_exhausted=26",
-   "rtdb.adapter.v1.Refusal.erased_under_view=2",
    "rtdb.adapter.v1.Refusal.fenced=7",
    "rtdb.adapter.v1.Refusal.forbidden=35",
    "rtdb.adapter.v1.Refusal.gone=28",

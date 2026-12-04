@@ -20,7 +20,6 @@ pub enum Refusal {
     CursorExpired,
     Regressed,
     IncompleteHistory,
-    ErasedUnderView,
     Withheld,
 }
 
@@ -181,9 +180,7 @@ pub open spec fn expected_visibility(basis: Basis, at: u64, admission: GroupAdmi
         Err(Refusal::Withheld)
     } else {
         match admission.latest_erasure {
-            Some(erasure) if erasure <= basis.seen => {
-                if basis.cut < erasure { Err(Refusal::ErasedUnderView) } else { Ok(erasure <= at) }
-            }
+            Some(erasure) if erasure <= basis.seen => Ok(erasure <= at),
             _ => Ok(true),
         }
     }
@@ -209,9 +206,6 @@ pub(crate) fn group_visible(
     };
     if erasure > basis.seen {
         return Ok(true);
-    }
-    if basis.cut < erasure {
-        return Err(Refusal::ErasedUnderView);
     }
     Ok(erasure <= at)
 }
@@ -266,7 +260,7 @@ mod tests {
     }
 
     #[test]
-    fn post_erase_basis_elides_old_groups_and_pre_erase_basis_refuses() {
+    fn an_admitted_erase_masks_old_groups_whether_or_not_the_page_reaches_it() {
         let entries = [Some(vec!["old", "unrelated"]), None, Some(vec!["new"])];
         let history = || Retained {
             trimmed_through: 0,
@@ -277,9 +271,13 @@ mod tests {
             latest_erasure: (*group != "unrelated").then_some(2),
             ..VISIBLE
         };
+        let before = changes(history(), 0, 1, 3, admission).unwrap();
         assert_eq!(
-            changes(history(), 0, 1, 3, admission),
-            Err(Refusal::ErasedUnderView)
+            before.batches,
+            vec![Batch {
+                at: 1,
+                groups: vec![&"unrelated"]
+            }]
         );
         let page = changes(history(), 0, 3, 3, admission).unwrap();
         assert_eq!(

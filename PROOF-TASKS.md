@@ -95,10 +95,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## P11 A later erase masks; it no longer refuses
 - status: todo (event admission proof 1a4ff7f52d; row and retained feed laws open)
-- question: The retained change-feed obligation names `RTDB/Read/Changes.lean`, but its source `rust/crates/fold/src/changes.rs:196–216` returns `ErasedUnderView` for `cut = 2`, `seen = 3`, `at = 2`, and a visible, unwithheld group erased at `3`.
-  `rust/crates/fold/src/changes/feed.rs:492–502` asserts that refusal and `rust/crates/adapter/src/feed/selected.rs:80–88` routes full feeds through the same projector.
-  Should retained change feeds mask at this admission too, with the source updated, or should this clause remain a separate feed contract outside P11?
-- answered: retained change feeds mask too, and the clause stays inside P11: a feed page below an erase its head admitted masks the erased key's earlier groups from that admission on, as a read does, and never refuses. Source owed: `group_visible` drops its `cut < erasure` refusal, `changes::Refusal::ErasedUnderView` and the adapter's `Refusal.erased_under_view = 2` go (reserved), and the Verus `retained_change_history` area (`kernel_laws.rs` `erasure_refusal_projects`, `group_inside_the_latest_erasure_is_refused`, and its `changes_ignores_erasure` control, whose `find` names the deleted refusal) is re-pointed and re-proved with it.
+- answered: retained change feeds mask earlier groups covered by an erase admitted at the observed head, including when a page ends before the erase.
+- source: `group_visible` masks those groups and the adapter reserves `Refusal.erased_under_view = 2`. The `changes_ignores_erasure` control targets the masking decision.
+- needs re-proof: `verification/verus/retained_change_history/kernel_laws.rs` `erasure_refusal_projects` and `group_inside_the_latest_erasure_is_refused` must prove masking against the new source.
 - answered: `Ref` omits the versions covered by an admitted erase (versions through that erase's admission time) and preserves later puts; the put at 30 is retained. The law text is fixed; the code is right.
 - question: The captured snapshot masks by `system_from <= t_e`, but the raw temporal fold processes same-time events by descending ordinal, before the erase at the lower ordinal becomes active (`rust/crates/temporal/src/lib.rs:183–221`).
   With an erase at `(32, 0)`, a put of the same IID at `(32, 1)`, and `cut = seen = 32`, `cap = 33`, the raw fold can emit the put while the captured mask omits it.
