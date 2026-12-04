@@ -143,6 +143,8 @@ flowchart TB
 
 ### Query crates
 
+- `rtdb-query-functions` owns typed SQL predicate comparison kernels.
+  Comparable cells and their type descriptors are passive values.
 - `rtdb-query-cursor` owns funded rows and pages with passive cursor contracts and scan counters.
   Row and page charges live with the passive objects that retain them.
 - `rtdb-query-operators` owns relational decorrelation, child rewrites and optimizer column identifiers.

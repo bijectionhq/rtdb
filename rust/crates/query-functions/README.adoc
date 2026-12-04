@@ -1,0 +1,3 @@
+= rtdb-query-functions
+
+Typed SQL predicate comparison kernels.

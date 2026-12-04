@@ -27,7 +27,8 @@ use super::{Column, ColumnBatch, PredicateSelection, SelectedColumn, StoredVecto
 
 mod predicate;
 mod range;
-use predicate::{Cell, Cells, Operand};
+use predicate::{Cells, Operand};
+use rtdb_query_functions::{self as comparison, Cell};
 
 /// A batch-length column of one plain scalar type, or of nulls only.
 #[derive(Clone)]
@@ -356,15 +357,15 @@ impl VectorType {
         })
     }
 
-    fn cell_kinds(self) -> Vec<predicate::CellKind> {
+    fn cell_kinds(self) -> Vec<comparison::CellKind> {
         match self {
             Self::Null => Vec::new(),
-            Self::I32 | Self::I64 => vec![predicate::CellKind::Int],
-            Self::F64 => vec![predicate::CellKind::Float],
-            Self::Text => vec![predicate::CellKind::Text],
-            Self::Bool => vec![predicate::CellKind::Bool],
-            Self::Micros(zone) => vec![predicate::CellKind::Micros(zone)],
-            Self::Date => vec![predicate::CellKind::Date],
+            Self::I32 | Self::I64 => vec![comparison::CellKind::Int],
+            Self::F64 => vec![comparison::CellKind::Float],
+            Self::Text => vec![comparison::CellKind::Text],
+            Self::Bool => vec![comparison::CellKind::Bool],
+            Self::Micros(zone) => vec![comparison::CellKind::Micros(zone)],
+            Self::Date => vec![comparison::CellKind::Date],
         }
     }
 }
@@ -491,7 +492,7 @@ impl Projection {
         let declared = expr.data_type();
         if VectorType::of(&declared)? != VectorType::F64 { return None; }
         let (operand, kinds) = Node::bind_operand(input, schema, None)?;
-        if kinds.is_empty() || !kinds.iter().all(|kind| matches!(kind, predicate::CellKind::Int | predicate::CellKind::Float)) {
+        if kinds.is_empty() || !kinds.iter().all(|kind| matches!(kind, comparison::CellKind::Int | comparison::CellKind::Float)) {
             return None;
         }
         let kind = Kind::Double(|value| value, Box::new(operand));
@@ -819,23 +820,23 @@ fn leaf_operand(expr: &Expr) -> bool { matches!(expr, Expr::Column { .. } | Expr
 /// unit compare by their day, so where the other side's cells are all dates, or zoned microseconds of one zone, the
 /// literal is cast once here; `None` leaves any other such literal, and one whose cast fails, to the row evaluator.
 fn temporal_literal(
-    expr: &Expr, operand: (Node, Vec<predicate::CellKind>), other_kinds: &[predicate::CellKind],
-) -> Option<(Node, Vec<predicate::CellKind>)> {
+    expr: &Expr, operand: (Node, Vec<comparison::CellKind>), other_kinds: &[comparison::CellKind],
+) -> Option<(Node, Vec<comparison::CellKind>)> {
     let Expr::Literal(literal @ Value::Utf8(_)) = expr else { return Some(operand) };
-    if !other_kinds.iter().any(|kind| matches!(kind, predicate::CellKind::Micros(_) | predicate::CellKind::Date)) { return Some(operand); }
+    if !other_kinds.iter().any(|kind| matches!(kind, comparison::CellKind::Micros(_) | comparison::CellKind::Date)) { return Some(operand); }
     let declared = LogicalType::Scalar(match other_kinds {
-        [predicate::CellKind::Micros(Some(zone))] => ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone.clone()) },
-        [predicate::CellKind::Date] => ScalarType::DateDay,
+        [comparison::CellKind::Micros(Some(zone))] => ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some(zone.clone()) },
+        [comparison::CellKind::Date] => ScalarType::DateDay,
         _ => return None,
     });
     let cast = rtdb_expr::cast(literal, &declared, "UTC").ok()?;
-    let kinds = predicate::value_cell_kind(&cast, false)?.into_iter().collect();
+    let kinds = comparison::value_cell_kind(&cast, false)?.into_iter().collect();
     Some((Node { kind: Kind::Literal(cast), declared }, kinds))
 }
 
-fn comparison_wall_clock(left: &Node, left_kinds: &[predicate::CellKind], right: &Node, right_kinds: &[predicate::CellKind]) -> Option<bool> {
+fn comparison_wall_clock(left: &Node, left_kinds: &[comparison::CellKind], right: &Node, right_kinds: &[comparison::CellKind]) -> Option<bool> {
     if !strict_args_settle(&[left, right]) { return None; }
-    let wall_clock = predicate::orderable(left_kinds, right_kinds)?;
+    let wall_clock = comparison::orderable(left_kinds, right_kinds)?;
     // A failing operand can otherwise raise ahead of an earlier row's wall-clock error.
     (!wall_clock || left.infallible() && right.infallible()).then_some(wall_clock)
 }
@@ -883,21 +884,21 @@ impl Node {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || Self::bind_vector_at(expr, schema, params, false))
     }
 
-    fn bind_operand(expr: &Expr, schema: &Schema, params: Option<&[Option<LogicalType>]>) -> Option<(Self, Vec<predicate::CellKind>)> {
+    fn bind_operand(expr: &Expr, schema: &Schema, params: Option<&[Option<LogicalType>]>) -> Option<(Self, Vec<comparison::CellKind>)> {
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || Self::bind_operand_at(expr, schema, params, false))
     }
 
     fn bind_operand_at(
         expr: &Expr, schema: &Schema, params: Option<&[Option<LogicalType>]>, half: bool,
-    ) -> Option<(Self, Vec<predicate::CellKind>)> {
+    ) -> Option<(Self, Vec<comparison::CellKind>)> {
         match expr {
             Expr::Column { id, .. } => {
                 let position = schema.position(*id)?;
-                let kinds = predicate::cell_kinds(&schema.fields()[position].data_type, half)?;
+                let kinds = comparison::cell_kinds(&schema.fields()[position].data_type, half)?;
                 Some((Self { kind: Kind::Column(position), declared: expr.data_type() }, kinds))
             }
             Expr::Literal(value) => {
-                let kinds = predicate::value_cell_kind(value, half)?.into_iter().collect();
+                let kinds = comparison::value_cell_kind(value, half)?.into_iter().collect();
                 Some((Self { kind: Kind::Literal(value.clone()), declared: expr.data_type() }, kinds))
             }
             Expr::Parameter { index, data_type } => {
@@ -906,7 +907,7 @@ impl Node {
                 } else {
                     data_type
                 };
-                let kinds = predicate::cell_kinds(resolved, half)?;
+                let kinds = comparison::cell_kinds(resolved, half)?;
                 Some((Self { kind: Kind::Parameter(*index), declared: resolved.clone() }, kinds))
             }
             _ => {
@@ -963,7 +964,7 @@ impl Node {
                     let allow_half = half_comparison(left, right);
                     let (left, left_kinds) = Self::bind_operand_at(left, schema, params, allow_half)?;
                     let (right, right_kinds) = Self::bind_operand_at(right, schema, params, allow_half)?;
-                    if !predicate::all_identical(&left_kinds, &right_kinds) { return None; }
+                    if !comparison::all_identical(&left_kinds, &right_kinds) { return None; }
                     (Kind::Identical { left: Box::new(left), right: Box::new(right), allow_half }, VectorType::Bool)
                 }
                 _ => return None,
@@ -1039,7 +1040,7 @@ impl Node {
                     let (operand, kinds) = Self::bind_operand(text, schema, params)?;
                     let ty = match kinds.as_slice() {
                         [] if declared.nullable() => VectorType::Null,
-                        [predicate::CellKind::Text] if result_ty == VectorType::I32 => VectorType::I32,
+                        [comparison::CellKind::Text] if result_ty == VectorType::I32 => VectorType::I32,
                         _ => return None,
                     };
                     (Kind::Length { operand: Box::new(operand), octets: function == Function::OctetLength }, ty)
@@ -1125,7 +1126,7 @@ impl Node {
                     let (value, kinds) = Self::bind_operand(value, schema, params)?;
                     let ty = if kinds.is_empty() && declared.nullable() {
                         VectorType::Null
-                    } else if result_ty == VectorType::F64 && kinds.iter().all(|kind| matches!(kind, predicate::CellKind::Int | predicate::CellKind::Float)) {
+                    } else if result_ty == VectorType::F64 && kinds.iter().all(|kind| matches!(kind, comparison::CellKind::Int | comparison::CellKind::Float)) {
                         VectorType::F64
                     } else {
                         return None;
@@ -1146,8 +1147,8 @@ impl Node {
             {
                 let (_, left_kinds) = Self::bind_operand(left, schema, params)?;
                 let (_, right_kinds) = Self::bind_operand(right, schema, params)?;
-                let coerced = |expr: &Expr, other_kinds: &[predicate::CellKind]| matches!(expr, Expr::Literal(Value::Utf8(_)))
-                    && other_kinds.iter().any(|kind| matches!(kind, predicate::CellKind::Micros(_) | predicate::CellKind::Date));
+                let coerced = |expr: &Expr, other_kinds: &[comparison::CellKind]| matches!(expr, Expr::Literal(Value::Utf8(_)))
+                    && other_kinds.iter().any(|kind| matches!(kind, comparison::CellKind::Micros(_) | comparison::CellKind::Date));
                 if coerced(left.as_ref(), right_kinds.as_slice()) || coerced(right.as_ref(), left_kinds.as_slice()) { return None; }
                 let null = |operand: &Expr| Expr::unary(UnaryOp::IsNull, operand.clone());
                 let same = Expr::binary(BinaryOp::Or, Expr::binary(BinaryOp::And, null(left.as_ref()), null(right.as_ref())),
@@ -1256,8 +1257,8 @@ impl Node {
                 let (input_node, input_kinds) = Self::bind_operand(input, schema, params)?;
                 let (pattern_node, pattern_kinds) = Self::bind_operand(pattern, schema, params)?;
                 if !strict_args_settle(&[&input_node, &pattern_node]) { return None; }
-                if !input_kinds.iter().all(|kind| *kind == predicate::CellKind::Text)
-                    || !pattern_kinds.iter().all(|kind| *kind == predicate::CellKind::Text)
+                if !input_kinds.iter().all(|kind| *kind == comparison::CellKind::Text)
+                    || !pattern_kinds.iter().all(|kind| *kind == comparison::CellKind::Text)
                 {
                     return None;
                 }
@@ -1290,7 +1291,7 @@ impl Node {
                 let (operand_node, operand_kinds) = Self::bind_operand(operand, schema, params)?;
                 let (low_node, low_kinds) = temporal_literal(low, Self::bind_operand(low, schema, params)?, &operand_kinds)?;
                 let (high_node, high_kinds) = temporal_literal(high, Self::bind_operand(high, schema, params)?, &operand_kinds)?;
-                let wall_clock = predicate::orderable(&operand_kinds, &low_kinds)? | predicate::orderable(&operand_kinds, &high_kinds)?;
+                let wall_clock = comparison::orderable(&operand_kinds, &low_kinds)? | comparison::orderable(&operand_kinds, &high_kinds)?;
                 if wall_clock && !(operand_node.infallible() && low_node.infallible() && high_node.infallible()) { return None; }
                 let ty = if operand_kinds.is_empty() || (low_kinds.is_empty() && high_kinds.is_empty()) {
                     if !declared.nullable() { return None; }
@@ -1396,7 +1397,7 @@ impl Node {
     fn bind_round(value: &Expr, scale: Option<i64>, declared: &LogicalType, result_ty: &VectorType,
         schema: &Schema, params: Option<&[Option<LogicalType>]>,
     ) -> Option<(Kind, VectorType)> {
-        let floating = |logical: &LogicalType| predicate::cell_kinds(logical, false).is_some_and(|kinds| kinds == [predicate::CellKind::Float]);
+        let floating = |logical: &LogicalType| comparison::cell_kinds(logical, false).is_some_and(|kinds| kinds == [comparison::CellKind::Float]);
         if *result_ty == VectorType::F64 && let Expr::Column { id, data_type } = value && floating(data_type) {
             let position = schema.position(*id)?;
             if floating(&schema.fields()[position].data_type) {
@@ -1495,8 +1496,8 @@ impl Node {
         let (leaf, kinds) = Self::bind_operand(expr, schema, params)?;
         let narrow = plain_scalar(&leaf.declared)?.clone();
         let (widened, kind) = match narrow {
-            ScalarType::I8 | ScalarType::I16 => (ScalarType::I32, predicate::CellKind::Int),
-            ScalarType::F32 => (ScalarType::F64, predicate::CellKind::Float),
+            ScalarType::I8 | ScalarType::I16 => (ScalarType::I32, comparison::CellKind::Int),
+            ScalarType::F32 => (ScalarType::F64, comparison::CellKind::Float),
             _ => return None,
         };
         if kinds != [kind] { return None; }
@@ -2063,11 +2064,11 @@ impl Evaluation<'_> {
     fn operand_with_half<'s>(&'s self, node: &'s Node, rows: Selection<'_>, allow_half: bool) -> Result<Option<Operand<'s>>> {
         Ok(match &node.kind {
             Kind::Column(position) => Cells::of(&self.columns[*position], allow_half).map(Operand::Cells),
-            Kind::Literal(value) => predicate::scalar(value, allow_half).ok().map(Operand::Constant),
+            Kind::Literal(value) => comparison::scalar(value, allow_half).ok().map(Operand::Constant),
             Kind::Parameter(index) => match self.parameters {
                 // An Arrow-bound parameter is decoded on its first read, which `known` alone would leave undone.
                 Parameters::Values(parameters) => match parameters.get(*index)? {
-                    Some(value) => predicate::scalar(value, allow_half).ok().map(Operand::Constant),
+                    Some(value) => comparison::scalar(value, allow_half).ok().map(Operand::Constant),
                     None => None,
                 },
                 Parameters::Columns(arguments) => arguments.get(*index).and_then(|column| Cells::of(column, allow_half)).map(Operand::Cells),
@@ -2172,7 +2173,7 @@ impl Evaluation<'_> {
             if !live(row) { return Ok(Ok(None)); }
             let (Ok(a), Ok(b)) = (left.get(row), right.get(row)) else { return Ok(Err(())) };
             Ok(match (a, b) {
-                (Some(a), Some(b)) => predicate::order_in(a, b, equality_only, zone)?.map(|order| Some(accept(order))),
+                (Some(a), Some(b)) => comparison::order_in(a, b, equality_only, zone)?.map(|order| Some(accept(order))),
                 _ => Ok(None),
             })
         })
@@ -2187,7 +2188,7 @@ impl Evaluation<'_> {
         for row in 0..self.len {
             if !reads(selection, row) { truths.push(None); continue; }
             let (Ok(a), Ok(b)) = (left.get(row), right.get(row)) else { return Ok(None) };
-            let Ok(same) = predicate::identical(a, b) else { return Ok(None) };
+            let Ok(same) = comparison::identical(a, b) else { return Ok(None) };
             truths.push(Some(same));
         }
         Ok(Some(Truths::Rows(truths)))
@@ -2304,7 +2305,7 @@ impl Evaluation<'_> {
         let side = |row: usize, low: bool| -> Result<std::result::Result<Option<bool>, ()>> {
             let (Ok(Some(a)), Ok(bound)) = (value.get(row), if low { lower.get(row) } else { upper.get(row) }) else { return Ok(Err(())) };
             let Some(b) = bound else { return Ok(Ok(None)) };
-            Ok(predicate::order_in(a, b, false, zone)?.map(|ordering| Some(match ordering {
+            Ok(comparison::order_in(a, b, false, zone)?.map(|ordering| Some(match ordering {
                 Some(Equal) => true,
                 Some(Greater) => low,
                 Some(Less) => !low,
@@ -2333,7 +2334,7 @@ impl Evaluation<'_> {
             let (Ok(Some(a)), Ok(b)) = (value.get(row), bound.get(row)) else { return Ok(None) };
             *truth = match b {
                 None => None,
-                Some(b) => match predicate::order(a, b, false) {
+                Some(b) => match comparison::order(a, b, false) {
                     Ok(ordering) => Some(accept(ordering)),
                     Err(()) => return Ok(None),
                 },
@@ -2514,7 +2515,7 @@ impl Evaluation<'_> {
                         if !*open { continue; }
                         let (Ok(Some(left)), Ok(right)) = (operand.get(row), candidate.get(row)) else { return Ok(None) };
                         if let Some(right) = right {
-                            let Ok(order) = predicate::order_in(left, right, true, zone)? else { return Ok(None) };
+                            let Ok(order) = comparison::order_in(left, right, true, zone)? else { return Ok(None) };
                             if order == Some(std::cmp::Ordering::Equal) {
                                 chosen[row] = branch;
                                 *open = false;

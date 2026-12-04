@@ -38,6 +38,8 @@ See the link:../dev/doc/rtdb-native-runtime.adoc[configuration and client settin
 
 == Ownership
 
+link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed SQL predicate comparison kernels.
+
 link:crates/query-cursor/README.adoc[rtdb-query-cursor] — Funded rows and pages with passive cursor contracts and scan counters.
 
 link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational decorrelation, child rewrites and optimizer column identifiers.

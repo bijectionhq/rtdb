@@ -1,0 +1,15 @@
+[package]
+name = "rtdb-query-functions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rtdb-expr.workspace = true
+rtdb-java-date.workspace = true
+rtdb-types.workspace = true
+
+[lints]
+workspace = true

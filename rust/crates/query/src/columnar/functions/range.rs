@@ -8,7 +8,8 @@ use rtdb_plan::{BinaryOp, ColumnId, Expr, Schema};
 use rtdb_types::{LogicalType, Result, Value};
 
 use super::super::{ColumnBatch, PredicateSelection, size_error};
-use super::predicate::{self, Cell, CellKind, Cells};
+use super::predicate::Cells;
+use rtdb_query_functions::{self as comparison, Cell, CellKind};
 
 #[derive(Clone, Debug)]
 pub(super) struct RangePredicate {
@@ -161,7 +162,7 @@ impl Bound {
             }
         };
         let (Some(column), Some(bound)) = (column, bound) else { return Ok(Some(None)) };
-        let Ok(order) = predicate::order(column, bound, false) else { return Ok(None) };
+        let Ok(order) = comparison::order(column, bound, false) else { return Ok(None) };
         Ok(Some(Some(match order {
             Some(Ordering::Greater) => self.side == Side::Lower,
             Some(Ordering::Less) => self.side == Side::Upper,
@@ -172,11 +173,11 @@ impl Bound {
 }
 
 fn numeric_layout(ty: &LogicalType) -> bool {
-    predicate::cell_kinds(ty, true).is_some_and(|kinds| kinds.iter().all(|kind| matches!(kind, CellKind::Int | CellKind::Float)))
+    comparison::cell_kinds(ty, true).is_some_and(|kinds| kinds.iter().all(|kind| matches!(kind, CellKind::Int | CellKind::Float)))
 }
 
 fn numeric_value(value: &Value) -> Option<Option<Cell<'static>>> {
-    numeric_cell(predicate::scalar(value, true).ok()?)
+    numeric_cell(comparison::scalar(value, true).ok()?)
 }
 
 fn numeric_cell(cell: Option<Cell<'_>>) -> Option<Option<Cell<'static>>> {

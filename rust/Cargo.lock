@@ -6134,6 +6134,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query-accelerate",
  "rtdb-query-cursor",
+ "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-query-set-keys",
@@ -6177,6 +6178,15 @@ dependencies = [
  "async-trait",
  "rtdb-columnar",
  "rtdb-observe",
+ "rtdb-types",
+]
+
+[[package]]
+name = "rtdb-query-functions"
+version = "0.1.0"
+dependencies = [
+ "rtdb-expr",
+ "rtdb-java-date",
  "rtdb-types",
 ]
 

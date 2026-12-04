@@ -54,6 +54,7 @@ MAP = {
     'rtdb-query-set-keys': ('fold', 4, 'Scalar key comparison, equality hashes and insertion-ordered hash lookup.'),
     'rtdb-query-operators': ('fold', 4, 'Relational decorrelation, child rewrites and optimizer column identifiers.'),
     'rtdb-query-cursor': ('fold', 2, 'Funded rows and pages with passive cursor contracts and scan counters.'),
+    'rtdb-query-functions': ('fold', 4, 'Typed SQL predicate comparison kernels.'),
     'rtdb-query': ('fold', 5, 'read: scans, operators, cursors'),
     'rtdb-ordered-index': ('fold', 6, 'ordered secondary-index replay, seek and inventory'),
     'rtdb-search': ('fold', 6, 'full-text search artefacts'),
