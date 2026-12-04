@@ -1241,9 +1241,9 @@ async fn corruption_in_a_scoring_only_page_falls_back_and_queues_repair() {
 
     let statement = "SELECT _id, SEARCH_SCORE(body, 'token095') AS score FROM docs WHERE MATCH(body, 'token000') ORDER BY score DESC, _id LIMIT 1";
     assert_eq!(ids(rows(session.query_sql(statement, vec![]).await.unwrap()).await), [1]);
-    assert_eq!(runtime.suspects("xtdb").len(), 1);
+    assert_eq!(runtime.repairs().suspects("xtdb").len(), 1);
     database.build_artefacts().await.unwrap();
-    assert!(runtime.suspects("xtdb").is_empty());
+    assert!(runtime.repairs().suspects("xtdb").is_empty());
     assert_eq!(store.get(&key).await.unwrap(), original);
     node.shutdown();
     tokio::time::timeout(Duration::from_secs(10), driver).await.unwrap().unwrap().unwrap();
@@ -1320,7 +1320,7 @@ async fn readers_open_arrow_search_formats_through_restart() {
         } else { None };
         let statement = "SELECT _id FROM docs WHERE MATCH(body, 'invoice') ORDER BY _id";
         assert_eq!(ids(rows(session.query_sql(statement, vec![]).await.unwrap()).await), [-2, 1]);
-        assert!(runtime.suspects("xtdb").is_empty());
+        assert!(runtime.repairs().suspects("xtdb").is_empty());
         if let Some((store, key, original)) = removed { store.put(&key, original).await.unwrap(); }
         let sql = "SELECT _id, SEARCH_SCORE(body, 'invoice') AS score FROM docs WHERE MATCH(body, 'invoice') ORDER BY score DESC, _id LIMIT 1";
         assert_eq!(ids(rows(session.query_sql(sql, vec![]).await.unwrap()).await), [-2]);

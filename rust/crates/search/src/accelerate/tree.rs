@@ -46,7 +46,7 @@ impl RecordedTree {
 
     pub(super) fn report(&self, runtime: &crate::SearchRuntime, request: &ScanRequest<'_>, definition: &SearchDefinition, error: &Anomaly) {
         if crate::runtime::FileError::from_anomaly(error.clone()).needs_repair() {
-            runtime.report(Suspect { database: request.database.into(), table: definition.table.clone(), owner: self.pack.owner.clone(),
+            runtime.repairs().report(Suspect { database: request.database.into(), table: definition.table.clone(), owner: self.pack.owner.clone(),
                 artefact_id: self.pack.artefact_id.clone(), version: definition.version });
         }
     }
@@ -208,7 +208,7 @@ impl SearchAccelerator {
                     Ok(false) => { work.plain_decline = Some("logical-candidate-budget"); return Ok(None); }
                     Err(error) if error.category == AnomalyCategory::Interrupted => return Err(error),
                     Err(error) => {
-                        self.runtime.report_run(request.database, &definition.table, run, &error);
+                        self.runtime.repairs().report_run(request.database, &definition.table, run, &error);
                         coverage.complete = false;
                         for block in run.sources() { coverage.covered.remove(&block); }
                     }
@@ -346,7 +346,7 @@ impl<'a> PartitionRankSource<'a> {
 
     fn lost_run(&mut self, index: usize, error: &Anomaly, more: &mut Vec<RankWork>) {
         let run = self.logical[index];
-        self.search.runtime.report_run(self.request.database, &self.definition.table, run, error);
+        self.search.runtime.repairs().report_run(self.request.database, &self.definition.table, run, error);
         for block in run.sources() { self.coverage.remove(&block); }
         if !self.gap_queued {
             self.gap_queued = true;

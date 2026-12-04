@@ -470,7 +470,7 @@ impl SearchAccelerator {
             Err(error) => error.needs_repair(),
         };
         if error {
-            self.runtime.report(Suspect {
+            self.runtime.repairs().report(Suspect {
                 database: request.database.to_string(), table: table.clone(), owner: recorded.owner.clone(),
                 artefact_id: recorded.artefact_id.clone(), version: definition.version,
             });
@@ -1359,7 +1359,7 @@ impl SearchAccelerator {
                                 if let Some(recorded) = request.snapshot.trie_catalog().trie(table, &file.trie)
                                     .and_then(|trie| Self::recorded_key(request.snapshot, table, trie, definition, false).ok().flatten())
                                     .filter(|recorded| recorded.key.as_str() == file.identity) {
-                                    self.runtime.report(Suspect {
+                                    self.runtime.repairs().report(Suspect {
                                         database: request.database.to_owned(), table: table.clone(), owner: recorded.owner,
                                         artefact_id: recorded.artefact_id, version: definition.version,
                                     });

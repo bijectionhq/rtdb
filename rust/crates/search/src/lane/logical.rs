@@ -566,7 +566,7 @@ impl SearchBuilder {
         let planned = snapshots.snapshot();
         let snapshot = planned.snapshot();
         let Some(run) = index.records(&snapshot).into_iter().next() else { return Ok(()); };
-        if index.term_directory(&snapshot).is_some() && !self.runtime.term_directory_suspect(&self.database, &index.table, &index.id, index.version) {
+        if index.term_directory(&snapshot).is_some() && !self.runtime.repairs().term_directory_suspect(&self.database, &index.table, &index.id, index.version) {
             return Ok(());
         }
         let hold = self.hold_logical_input(&snapshot).await?;
@@ -581,7 +581,7 @@ impl SearchBuilder {
             term_directory: Some(root.clone()), replaces_directory: Some(basis.to_vec()), ..Default::default() };
         self.publish_change(publisher, &planned, index, PreparedChange { change, file }).await?;
         if index.term_directory(&snapshots.snapshot().snapshot()) == Some(&root) {
-            self.runtime.clear_term_directory(&self.database, &index.table, &index.id, index.version);
+            self.runtime.repairs().clear_term_directory(&self.database, &index.table, &index.id, index.version);
         }
         Ok(())
     }
@@ -774,7 +774,7 @@ impl SearchBuilder {
     async fn repair_logical(&self, snapshots: &dyn SnapshotSource, publisher: &dyn ArtefactPublisher,
         definitions: &[SearchDefinition], cancellation: &CancellationToken) -> Result<()> {
         let captured = snapshots.snapshot().snapshot();
-        let mut repairs: std::collections::BTreeSet<_> = self.runtime.suspect_runs(&self.database).into_iter().collect();
+        let mut repairs: std::collections::BTreeSet<_> = self.runtime.repairs().runs(&self.database).into_iter().collect();
         for table in captured.trie_catalog().tables() {
             for run in captured.trie_catalog().search_runs(table).filter(|run| needs_order_replay(run)) {
                 repairs.insert((table.clone(), run.identity()?));
@@ -785,10 +785,10 @@ impl SearchBuilder {
             let planned = snapshots.snapshot();
             let snapshot = planned.snapshot();
             let target = snapshot.trie_catalog().search_runs(&table).find(|run| run.identity().is_ok_and(|digest| digest == id));
-            let Some(target) = target else { self.runtime.clear_run(&self.database, &table, id); continue; };
+            let Some(target) = target else { self.runtime.repairs().clear_run(&self.database, &table, id); continue; };
             let Some(definition) = definitions.iter().find(|definition| definition.table == table
                 && definition.version == target.definition_version() && target.names(&definition.artefact_id_for(LOGICAL_FORMAT_VERSION))) else {
-                self.runtime.clear_run(&self.database, &table, id);
+                self.runtime.repairs().clear_run(&self.database, &table, id);
                 continue;
             };
             let index = LogicalIndex::of(definition);
@@ -841,9 +841,9 @@ impl SearchBuilder {
                 Ok(!snapshots.snapshot().trie_catalog().search_runs(&table).any(|held| held.identity().is_ok_and(|held| held == id)))
             }).await;
             match attempt {
-                Ok(true) => self.runtime.clear_run(&self.database, &table, id),
+                Ok(true) => self.runtime.repairs().clear_run(&self.database, &table, id),
                 Ok(false) => {
-                    self.runtime.mark_run_suspect(&self.database, &table, id);
+                    self.runtime.repairs().mark_run(&self.database, &table, id);
                     self.runtime.record_serving_gap();
                 }
                 Err(error) if super::is_search_gap(&error, cancellation) => self.runtime.record_serving_gap(),
@@ -1308,13 +1308,13 @@ mod tests {
         assert_eq!(catalog.search_runs(first_table).next(), Some(first_run));
         assert_ne!(catalog.search_runs(second_table).next(), Some(second_run));
         assert_eq!(builder.runtime.serving_gaps(), gaps + 1);
-        assert_eq!(builder.runtime.suspect_runs("xtdb"), [(first_table.clone(), first_run.identity().unwrap())]);
+        assert_eq!(builder.runtime.repairs().runs("xtdb"), [(first_table.clone(), first_run.identity().unwrap())]);
         let repaired = published.records.lock().pop().unwrap();
         assert_eq!(repaired.retirements(), [Retirement::File(run_object(second_run).unwrap())]);
 
         builder.repair_logical(&published.partition, &published, &definitions, &cancellation).await.unwrap();
 
-        assert!(builder.runtime.suspect_runs("xtdb").is_empty());
+        assert!(builder.runtime.repairs().runs("xtdb").is_empty());
         assert_ne!(published.partition.value().trie_catalog().search_runs(first_table).next(), Some(first_run));
     }
 

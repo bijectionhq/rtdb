@@ -48,6 +48,22 @@ impl<K: Ord + Clone, V: Clone> Bounded<K, V> {
     fn clear(&mut self) { self.entries.clear(); self.weight = 0; }
 }
 
+/// A bounded cache whose entries hold reservations against a residency budget of their own.
+struct ResidentCache<K, V> { entries: Mutex<Bounded<K, V>>, residency: Arc<MemoryBudget> }
+
+impl<K: Ord + Clone, V: Clone> ResidentCache<K, V> {
+    fn new(bytes: usize) -> Self { Self { entries: Mutex::new(Bounded::new(bytes)), residency: MemoryBudget::new(bytes) } }
+
+    /// Reserves `bytes` of residency, evicting the least recently used entries other than `keep` until it fits.
+    fn reserve(&self, bytes: usize, keep: Option<&K>) -> Option<Arc<MemoryReservation>> {
+        let mut entries = self.entries.lock();
+        loop {
+            if let Ok(reservation) = self.residency.reserve(bytes) { return Some(reservation); }
+            if !entries.evict_oldest_except(keep) { return None; }
+        }
+    }
+}
+
 const LIVE_POSTING_BYTES: usize = 64 << 20;
 const MATCH_SET_BYTES: usize = 64 << 20;
 const LIVE_PAGE_ROWS: u32 = 1024;
@@ -57,6 +73,67 @@ type DefinitionKey = (String, Vec<(Option<(i64, i64)>, Option<i64>)>);
 /// A recorded search file a scan could not read, awaiting the lane's check; its owner is the trie or partition group the file was built over.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Suspect { pub database: String, pub table: rtdb_types::TableRef, pub owner: rtdb_format::keys::ArtefactOwner, pub artefact_id: rtdb_format::keys::ArtefactId, pub version: i64 }
+
+/// The recorded files, logical runs and term directories scans could not read, which each database's lane waits on and repairs.
+#[derive(Default)]
+pub struct Repairs {
+    files: Mutex<BTreeSet<Suspect>>,
+    runs: Mutex<BTreeSet<(String, rtdb_types::TableRef, [u8; 32])>>,
+    term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, rtdb_format::keys::ArtefactId, i64)>>,
+    reported: Mutex<BTreeMap<String, Arc<tokio::sync::Notify>>>,
+}
+
+impl Repairs {
+    /// Hands a recorded file a scan could not read to the database's lane.
+    pub fn report(&self, suspect: Suspect) {
+        let database = suspect.database.clone();
+        if self.files.lock().insert(suspect) { self.notifier(&database).notify_one(); }
+    }
+    pub fn suspects(&self, database: &str) -> Vec<Suspect> { self.files.lock().iter().filter(|suspect| suspect.database == database).cloned().collect() }
+    pub fn is_suspect(&self, suspect: &Suspect) -> bool { self.files.lock().contains(suspect) }
+    pub fn clear(&self, suspect: &Suspect) { self.files.lock().remove(suspect); }
+
+    pub(crate) fn report_run(&self, database: &str, table: &rtdb_types::TableRef,
+        run: &rtdb_format::log::proto::SearchRun, error: &rtdb_types::Anomaly) {
+        if !FileError::from_anomaly(error.clone()).needs_repair() { return; }
+        if let Ok(id) = run.identity() {
+            self.mark_run(database, table, id);
+        }
+    }
+
+    pub(crate) fn mark_run(&self, database: &str, table: &rtdb_types::TableRef, id: [u8; 32]) {
+        let mut runs = self.runs.lock();
+        if runs.len() < 1024 && runs.insert((database.to_owned(), table.clone(), id)) {
+            self.notifier(database).notify_one();
+        }
+    }
+
+    pub(crate) fn runs(&self, database: &str) -> Vec<(rtdb_types::TableRef, [u8; 32])> {
+        self.runs.lock().iter().filter(|(name, _, _)| name == database).map(|(_, table, id)| (table.clone(), *id)).collect()
+    }
+
+    pub(crate) fn clear_run(&self, database: &str, table: &rtdb_types::TableRef, id: [u8; 32]) {
+        self.runs.lock().remove(&(database.to_owned(), table.clone(), id));
+    }
+
+    fn mark_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
+        let mut directories = self.term_directories.lock();
+        if directories.len() < 1024 && directories.insert((database.to_owned(), table.clone(), id.clone(), version)) {
+            self.notifier(database).notify_one();
+        }
+    }
+
+    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) -> bool {
+        self.term_directories.lock().contains(&(database.to_owned(), table.clone(), id.clone(), version))
+    }
+
+    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
+        self.term_directories.lock().remove(&(database.to_owned(), table.clone(), id.clone(), version));
+    }
+
+    fn notifier(&self, database: &str) -> Arc<tokio::sync::Notify> { Arc::clone(self.reported.lock().entry(database.to_string()).or_default()) }
+    pub async fn reported(&self, database: &str) { self.notifier(database).notified().await }
+}
 
 fn visit_live_rows<'a>(segment: &'a rtdb_index::LiveTable, from: u32, to: u32, column: &str,
     mut visit: impl FnMut(u32, &PutTextColumn<'a>, usize) -> Result<bool>) -> Result<bool> {
@@ -572,19 +649,14 @@ pub struct SearchRuntime {
     serving_gaps: std::sync::atomic::AtomicU64,
     logical_run_reads: std::sync::atomic::AtomicU64,
     definitions: Mutex<Bounded<DefinitionKey, Arc<Vec<SearchDefinition>>>>,
-    live: Mutex<Bounded<LiveKey, Arc<LivePostings>>>,
-    live_residency: Arc<MemoryBudget>,
+    live: ResidentCache<LiveKey, Arc<LivePostings>>,
     files: Mutex<Bounded<(String, String), OpenedFile>>,
     built: Arc<Mutex<BuiltFiles>>,
     /// Builds in progress, which a second query for the same file awaits rather than repeats.
     building: Mutex<BTreeMap<(usize, String, String), Arc<tokio::sync::OnceCell<Arc<SearchFile>>>>>,
     mapped: Mutex<Bounded<(String, String), OpenedFile>>,
-    match_sets: Mutex<Bounded<(String, String, String, rtdb_text::Query), (std::sync::Weak<SearchFile>, Arc<crate::file::MatchSet>)>>,
-    match_residency: Arc<MemoryBudget>,
-    suspects: Mutex<std::collections::BTreeSet<Suspect>>,
-    suspect_runs: Mutex<BTreeSet<(String, rtdb_types::TableRef, [u8; 32])>>,
-    suspect_term_directories: Mutex<BTreeSet<(String, rtdb_types::TableRef, rtdb_format::keys::ArtefactId, i64)>>,
-    reported: Mutex<BTreeMap<String, Arc<tokio::sync::Notify>>>,
+    match_sets: ResidentCache<(String, String, String, rtdb_text::Query), (std::sync::Weak<SearchFile>, Arc<crate::file::MatchSet>)>,
+    repairs: Repairs,
 }
 
 impl SearchRuntime {
@@ -614,17 +686,15 @@ impl SearchRuntime {
             routing: Mutex::new(Bounded::new(file_bytes / 16)),
             file_admission, tree_admission, serving_admission: MemoryBudget::new(LIVE_POSTING_BYTES.min(file_bytes)), serving_gaps: Default::default(),
             logical_run_reads: Default::default(),
-            definitions: Mutex::new(Bounded::new(256)), live: Mutex::new(Bounded::new(LIVE_POSTING_BYTES)),
-            live_residency: MemoryBudget::new(LIVE_POSTING_BYTES),
+            definitions: Mutex::new(Bounded::new(256)), live: ResidentCache::new(LIVE_POSTING_BYTES),
             files: Mutex::new(Bounded::new(file_bytes)), built: Arc::new(Mutex::new(BuiltFiles::new(file_bytes / 2))),
             mapped: Mutex::new(Bounded::new(file_bytes.saturating_mul(32))), building: Default::default(),
-            match_sets: Mutex::new(Bounded::new(MATCH_SET_BYTES)), match_residency: MemoryBudget::new(MATCH_SET_BYTES),
-            suspects: Default::default(), suspect_runs: Default::default(),
-            suspect_term_directories: Default::default(),
-            reported: Default::default() })
+            match_sets: ResidentCache::new(MATCH_SET_BYTES), repairs: Repairs::default() })
     }
 
     pub(crate) fn write_format(&self) -> i32 { self.write_format }
+
+    pub fn repairs(&self) -> &Repairs { &self.repairs }
 
     pub fn serving_gaps(&self) -> u64 { self.serving_gaps.load(std::sync::atomic::Ordering::Relaxed) }
 
@@ -875,7 +945,7 @@ impl SearchRuntime {
         iids: Option<rtdb_query::IidScope<'_>>, memory: &Arc<MemoryBudget>,
     ) -> Result<Arc<crate::file::MatchSet>> {
         let cache_key = (database.to_string(), trie.identity.clone(), column.to_string(), query.clone());
-        if let Some((opened, set)) = self.match_sets.lock().get(&cache_key) {
+        if let Some((opened, set)) = self.match_sets.entries.lock().get(&cache_key) {
             if opened.upgrade().is_some_and(|opened| Arc::ptr_eq(&opened, &trie.file)) { return Ok(set); }
         }
         if let Some(iids) = iids.filter(|iids| iids.len() <= 128) {
@@ -883,16 +953,9 @@ impl SearchRuntime {
         }
         let bytes = trie.file.match_all_bytes();
         if trie.file.cache_match_sets() && bytes <= MATCH_SET_BYTES {
-            let reservation = {
-                let mut cache = self.match_sets.lock();
-                loop {
-                    if let Ok(reservation) = self.match_residency.reserve(bytes) { break Some(reservation); }
-                    if !cache.evict_oldest() { break None; }
-                }
-            };
-            if let Some(reservation) = reservation {
+            if let Some(reservation) = self.match_sets.reserve(bytes, None) {
                 let set = Arc::new(trie.file.match_set(column, query, reservation)?);
-                self.match_sets.lock().insert(cache_key, (Arc::downgrade(&trie.file), Arc::clone(&set)), bytes);
+                self.match_sets.entries.lock().insert(cache_key, (Arc::downgrade(&trie.file), Arc::clone(&set)), bytes);
                 return Ok(set);
             }
         }
@@ -993,21 +1056,15 @@ impl SearchRuntime {
         cancellation: &CancellationToken) -> Result<()> {
         let key = Self::live_key(database, segment, column, analyzer);
         let lineage = segment.row_lineage();
-        let cached = self.live.lock().get(&key);
+        let cached = self.live.entries.lock().get(&key);
         let mut next = cached.as_deref().filter(|cached| cached.lineage.as_ref().is_some_and(|prefix| prefix.is_prefix_of(lineage)))
             .cloned().unwrap_or_default();
         if next.rows >= segment.row_count() { return Ok(()); }
         drop(cached);
-        next.extend(segment, column, analyzer, cancellation, |bytes| {
-            let mut live = self.live.lock();
-            loop {
-                if let Ok(reservation) = self.live_residency.reserve(bytes) { return Some(reservation); }
-                if !live.evict_oldest_except(Some(&key)) { return None; }
-            }
-        })?;
+        next.extend(segment, column, analyzer, cancellation, |bytes| self.live.reserve(bytes, Some(&key)))?;
         if cancellation.is_cancelled() || next.rows == 0 { return Ok(()); }
         let weight = next.bytes.max(1);
-        let mut live = self.live.lock();
+        let mut live = self.live.entries.lock();
         if live.get(&key).is_none_or(|current| {
             current.rows < next.rows || current.lineage.as_ref().is_none_or(|cached| !cached.descends_from(lineage))
         }) {
@@ -1019,7 +1076,7 @@ impl SearchRuntime {
     pub(crate) fn live_pages(&self, database: &str, segment: &rtdb_index::LiveTable, column: &str, analyzer: rtdb_text::Analyzer)
         -> (Vec<Arc<LivePostingPage>>, u32) {
         let lineage = segment.row_lineage();
-        let postings = self.live.lock().get(&Self::live_key(database, segment, column, analyzer)).filter(|entry| {
+        let postings = self.live.entries.lock().get(&Self::live_key(database, segment, column, analyzer)).filter(|entry| {
             entry.lineage.as_ref().is_some_and(|cached| cached.admits(lineage))
         });
         let visible = segment.row_count();
@@ -1092,54 +1149,10 @@ impl SearchRuntime {
         })
     }
 
-    /// Hands a recorded file a scan could not read to the database's lane.
-    pub fn report(&self, suspect: Suspect) {
-        let database = suspect.database.clone();
-        if self.suspects.lock().insert(suspect) { self.notifier(&database).notify_one(); }
-    }
-    pub(crate) fn report_run(&self, database: &str, table: &rtdb_types::TableRef,
-        run: &rtdb_format::log::proto::SearchRun, error: &rtdb_types::Anomaly) {
-        if !FileError::from_anomaly(error.clone()).needs_repair() { return; }
-        if let Ok(id) = run.identity() {
-            self.mark_run_suspect(database, table, id);
-        }
-    }
-
-    pub(crate) fn mark_run_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: [u8; 32]) {
-        let mut suspects = self.suspect_runs.lock();
-        if suspects.len() < 1024 && suspects.insert((database.to_owned(), table.clone(), id)) {
-            self.notifier(database).notify_one();
-        }
-    }
-
-    pub(crate) fn suspect_runs(&self, database: &str) -> Vec<(rtdb_types::TableRef, [u8; 32])> {
-        self.suspect_runs.lock().iter().filter(|(name, _, _)| name == database).map(|(_, table, id)| (table.clone(), *id)).collect()
-    }
-
-    pub(crate) fn clear_run(&self, database: &str, table: &rtdb_types::TableRef, id: [u8; 32]) {
-        self.suspect_runs.lock().remove(&(database.to_owned(), table.clone(), id));
-    }
-
     pub(crate) fn report_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
         self.record_serving_gap();
-        let mut suspects = self.suspect_term_directories.lock();
-        if suspects.len() < 1024 && suspects.insert((database.to_owned(), table.clone(), id.clone(), version)) {
-            self.notifier(database).notify_one();
-        }
+        self.repairs.mark_term_directory(database, table, id, version);
     }
-
-    pub(crate) fn term_directory_suspect(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) -> bool {
-        self.suspect_term_directories.lock().contains(&(database.to_owned(), table.clone(), id.clone(), version))
-    }
-
-    pub(crate) fn clear_term_directory(&self, database: &str, table: &rtdb_types::TableRef, id: &rtdb_format::keys::ArtefactId, version: i64) {
-        self.suspect_term_directories.lock().remove(&(database.to_owned(), table.clone(), id.clone(), version));
-    }
-    fn notifier(&self, database: &str) -> Arc<tokio::sync::Notify> { Arc::clone(self.reported.lock().entry(database.to_string()).or_default()) }
-    pub fn suspects(&self, database: &str) -> Vec<Suspect> { self.suspects.lock().iter().filter(|suspect| suspect.database == database).cloned().collect() }
-    pub fn is_suspect(&self, suspect: &Suspect) -> bool { self.suspects.lock().contains(suspect) }
-    pub fn clear(&self, suspect: &Suspect) { self.suspects.lock().remove(suspect); }
-    pub async fn reported(&self, database: &str) { self.notifier(database).notified().await }
 }
 
 /// The IID and system time of every document of the logical search run `run` over the table `slug` names, read from
@@ -1316,7 +1329,7 @@ mod tests {
         assert_eq!(runtime.built.lock().cache.weight, retained);
         assert_eq!(memory.used_bytes(), 0);
         let matches = runtime.match_set("xtdb", &second, "body", &rtdb_text::Query::parse("invoice")).unwrap();
-        assert!(runtime.match_sets.lock().entries.is_empty());
+        assert!(runtime.match_sets.entries.lock().entries.is_empty());
         {
             let mut built = runtime.built.lock();
             let limit = built.residency.limit_bytes();

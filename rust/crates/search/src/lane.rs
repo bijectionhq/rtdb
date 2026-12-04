@@ -217,13 +217,13 @@ impl ArtefactBuilder for SearchBuilder {
     }
 
     async fn repairs(&self, snapshot: &Arc<PartitionValue>, cancellation: &CancellationToken) -> Result<Vec<ArtefactJob>> {
-        let suspects = self.runtime.suspects(&self.database);
+        let suspects = self.runtime.repairs().suspects(&self.database);
         if suspects.is_empty() { return Ok(Vec::new()); }
         let definitions = self.retained_definitions(&self.definitions(snapshot, cancellation).await?);
         let mut jobs = Vec::new();
         for suspect in suspects {
             let Some(definition) = definitions.iter().find(|definition| definition.table == suspect.table && definition.id == suspect.artefact_id && definition.version == suspect.version) else {
-                self.runtime.clear(&suspect);
+                self.runtime.repairs().clear(&suspect);
                 continue;
             };
             let job = ArtefactJob { definition: definition.clone(), owner: suspect.owner.clone() };
@@ -234,12 +234,12 @@ impl ArtefactBuilder for SearchBuilder {
                     ArtefactOwner::of(&trie.key, record).is_ok_and(|owner| owner == suspect.owner)
                 }));
             if recorded { jobs.push(job); }
-            else { self.runtime.clear(&suspect); }
+            else { self.runtime.repairs().clear(&suspect); }
         }
         Ok(jobs)
     }
 
-    async fn wait_for_work(&self) { self.runtime.reported(&self.database).await }
+    async fn wait_for_work(&self) { self.runtime.repairs().reported(&self.database).await }
 
     async fn build_derived(&self, job: &ArtefactJob, source: rtdb_maintenance::ArtefactSource<'_>, snapshot: &Arc<PartitionValue>, base: Pos,
         publisher: &dyn DerivedPublisher, cancellation: &CancellationToken) -> Result<Decision> {
@@ -252,7 +252,7 @@ impl ArtefactBuilder for SearchBuilder {
         let entry = snapshot.table_catalog().require_entry(&definition.table)?;
         let decision = rtdb_index::publish_derived_file(self.store.as_ref(), publisher, snapshot.trie_catalog(), entry, base, &job.tries(),
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }).await?;
-        self.runtime.clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
+        self.runtime.repairs().clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
             artefact_id: definition.id.clone(), version: definition.version });
         Ok(decision)
     }
