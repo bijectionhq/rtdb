@@ -1993,6 +1993,7 @@ mod suspension {
         storage: Arc<FakeStorage>,
         registers: Registers,
         shared: SharedLog,
+        x_log: TestLog,
         x: Node,
         y: Node,
         db: Db,
@@ -2045,14 +2046,15 @@ mod suspension {
         let p = pool("p");
         let shared = SharedLog::default();
         shared.set_time(0);
-        let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
+        let x_log = shared.as_writer(key(1));
+        let x = node(&registers, &storage, vec![(p.clone(), x_log.clone())], "x", key(1));
         let y = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(2)))], "y", key(2));
         let db = created(&x, "n").await;
         assert_eq!(x.lifecycle.wake(db, false).await.expect("wake"), Outcome::Writing { db });
         let epoch = x.lifecycle.version(db).expect("x writes it").0;
         let (outcome, answer) = x.lifecycle.suspend("n", epoch, vec![9; 16]).await.expect("suspend");
         assert_eq!(outcome, Outcome::Done);
-        Suspended { storage, registers, shared, x, y, db, epoch, answer: answer.expect("the suspend reached its register") }
+        Suspended { storage, registers, shared, x_log, x, y, db, epoch, answer: answer.expect("the suspend reached its register") }
     }
 
     #[tokio::test]
@@ -2114,6 +2116,43 @@ mod suspension {
         assert_eq!(old, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Retired }), "the old epoch is gone");
         let (_, next) = x.lifecycle.suspend("n", successor_epoch, vec![5; 16]).await.expect("suspend the new epoch");
         assert!(matches!(next, Some(SuspensionAnswer::Suspended { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_resume_retires_an_epoch_woken_after_its_park() {
+        let Suspended { registers, x_log, x, y, db, epoch, .. } = suspended().await;
+        assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+        let competing = Arc::clone(&y.lifecycle);
+        x_log.after_seal(move || Box::pin(async move {
+            assert_eq!(competing.wake(db, false).await.unwrap(), Outcome::Writing { db });
+        }));
+
+        assert_eq!(x.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap(), (Outcome::Redirect { writer: key(2) }, None));
+        let raced_epoch = y.lifecycle.version(db).unwrap().0;
+        let SuspensionRecord::Resuming { retired_through, .. } = verified(&registers, &x, db).await else { panic!("resuming") };
+        assert_eq!(retired_through, raced_epoch);
+        for retry_epoch in [epoch, raced_epoch] {
+            let (_, answer) = y.lifecycle.suspend("n", retry_epoch, vec![9; 16]).await.unwrap();
+            assert_eq!(answer, Some(SuspensionAnswer::Refused { refusal: SuspensionRefusal::Retired }));
+        }
+
+        let (_, answer) = y.lifecycle.resume("n", epoch, vec![8; 16]).await.unwrap();
+        let Some(SuspensionAnswer::Resumed { successor_epoch, .. }) = answer else { panic!("{answer:?}") };
+        assert!(successor_epoch > raced_epoch);
+        assert_eq!(y.lifecycle.version(db).unwrap().0, successor_epoch);
+    }
+
+    #[tokio::test]
+    async fn a_suspended_database_refuses_a_terminal_order_and_a_handoff_seal() {
+        let Suspended { x, y, db, answer, .. } = suspended().await;
+        let SuspensionAnswer::Suspended { suspension } = answer else { panic!("{answer:?}") };
+        let parked = head(&x.log, db).await;
+        let decision = TerminalDecision { successor: Db(uuid::Uuid::new_v4()), expected: suspension.fence, capture_digest: [5; 32] };
+        let terminal = x.lifecycle.seal_terminal("n", decision, false).await.unwrap_err();
+        assert_eq!(terminal.code, rtdb_types::SUSPENDED);
+        let handoff = y.lifecycle.seal_handoff(db, parked.version, key(1)).await.unwrap_err();
+        assert_eq!(handoff.code, rtdb_types::SUSPENDED);
+        assert_eq!(head(&x.log, db).await, parked);
     }
 
     #[tokio::test]
@@ -2261,5 +2300,31 @@ mod suspension {
         let Suspended { x, .. } = suspended().await;
         let refused = x.lifecycle.restore("n", 1, None).await.unwrap_err();
         assert_eq!(refused.code, rtdb_types::SUSPENDED);
+    }
+
+    #[tokio::test]
+    async fn a_cold_restore_rechecks_suspension_after_reading_the_head_under_its_turn() {
+        let registers = registers();
+        let storage = Arc::new(FakeStorage::default());
+        let shared = SharedLog::default();
+        let x_log = shared.as_writer(key(1));
+        let x = node(&registers, &storage, vec![(pool("p"), x_log.clone())], "x", key(1));
+        let y = node(&registers, &storage, vec![(pool("p"), shared.as_writer(key(2)))], "y", key(2));
+        let db = created(&x, "n").await;
+        assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+        let epoch = x.lifecycle.version(db).unwrap().0;
+        x.lifecycle.park(db).await.unwrap();
+
+        let restoring = Arc::clone(&x.lifecycle);
+        x_log.after_head(move || Box::pin(async move {
+            tokio::select! {
+                biased;
+                _ = restoring.hold_turn(db) => panic!("restore read the head before taking its turn"),
+                _ = std::future::ready(()) => {}
+            }
+            let (_, answer) = y.lifecycle.suspend("n", epoch, vec![9; 16]).await.unwrap();
+            assert!(matches!(answer, Some(SuspensionAnswer::Suspended { .. })));
+        }));
+        assert_eq!(x.lifecycle.restore("n", 1, None).await.unwrap_err().code, rtdb_types::SUSPENDED);
     }
 }

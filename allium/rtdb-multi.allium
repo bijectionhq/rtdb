@@ -1456,8 +1456,9 @@ rule NoCommitAfterASuspensionReceipt {
     -- The suspend writes `Suspending` on the database's suspension register `suspension/<cell>/<db>` before anything else, then parks the database, and records `Suspended` with the receipt: the parked head as the fence cut, its frame digest, and the exact seal of the batch holding it with the segment genesis inlined.
     -- Every wake, failover, handoff seal and teardown reseal reads that register after the head and before its seal to `Hot`, and installs a writer that commits nothing but an erase from `Suspending` until the resume; a seal that wins at the head it read followed every suspension written before that read, and the suspend parks any writer sealed before its own write, so no writer that admits a commit is awake once the receipt is sent.
     -- Such a writer's epoch is above the suspended one, so no seal is ever under the suspended epoch.
-    -- Authority scopes what a suspended database serves: a call bound to a writer epoch, by its `x-rtdb-writer-epoch` header, is refused `Suspended` whatever it asks, reads and changes included, since what a suspended server reads can still be its output.
-    -- A call bound to no writer epoch acts under the database's own authority: its reads, changes, holds and the suspension and head reads are served, since none commits.
+    -- Calls acting under a writer epoch refuse `Suspended`, including reads and changes served under that epoch's authority, which can become its output.
+    -- Read-only `Heads` may proceed with a writer epoch header, and the database continues to serve its own reads, changes, holds and suspension reads.
+    -- Writer handoff, the successor's handoff seal and a terminal seal order refuse `Suspended`.
     -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and with a custody group's revocation it is the only commit that moves the head past the fence cut.
     -- A suspension never blocks the database's obligations: erase deadlines and passes, owed custody revocations and destroys, pin, hold and Store-hold expiry, retention, disposal and collection run on a suspended database through its erase-only writer, or with no writer at all.
     -- That writer admits every record they append: a transaction whose effects are erases, their size and group tallies, or a custody group's revocation; a transaction's terminal; and the maintenance records that commit no row: flush cuts, publications of flushes, compactions and erase passes, root publishes, removals, punctures, dropped sketches, erase records, pins and history pins and their releases, Store holds, Store purge floors and reclaims, fork pins, releases and materializations, format floors and beacons.
@@ -1472,9 +1473,11 @@ rule NoCommitAfterASuspensionReceipt {
     -- A park records its tail reading before it drops its segment, and drops nothing where that record fails or it stops before writing it: the next writer holds the parked segment as its tail, reads it from its start at its first tick or park, records it, and only then lets it drop, so the register never trails a dropped segment.
     -- A resume reads nothing itself: it clears the suspension only once the verified head is the head its park fixed, applying its own park's reading where the park could not record it.
     -- A recorded record that is not erasure refuses the resume with `rtdb.multi/suspension-non-erase-record` naming its position, and a tail its park could not read refuses it with the retryable `rtdb.multi/suspension-unread`; either way the suspension stands.
-    -- It retires every writer epoch through the parked head's version, then wakes the database under the next, whose receipt names the resumed head and its own exact seal, so a verifier holding both seals checks that only erases lie between them.
+    -- The transition to `Resuming` retires every writer epoch through the head version observed after the resume's park, including a wake visible in that head.
+    -- It opens a serving writer above the retired epochs, whose receipt names the resumed cut and its own exact seal, so a verifier holding both seals checks that only erases lie between them.
     -- A call naming a retired epoch is `Gone`.
-    -- A suspend and a resume each answer a retry under the same retry key and scope with the same receipt.
+    -- A matching suspend retry answers the same receipt while `Suspended`, and answers `Gone` once `Resuming` retires the scope.
+    -- A matching resume retry answers its decided receipt while the decision is retained.
     -- See: directory/src/registers/suspension.rs, cell/src/lifecycle/suspend.rs, cell/src/lifecycle.rs (park_settled), db/src/multi/suspension.rs, flight-sql/src/adapter.rs (bound_scope), PROOF-TASKS.md P35
     when: CommitAdmitted(database, record)
 

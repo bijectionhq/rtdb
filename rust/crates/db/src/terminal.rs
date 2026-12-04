@@ -77,7 +77,7 @@ pub async fn seal_terminal(
             }
         }
     };
-    match seal(log, &memo(&decision), Lsn(decision.expected.position)).await? {
+    match seal(registers, cell, log, &memo(&decision), Lsn(decision.expected.position)).await? {
         Answer::Sealed { .. } => {
             keep_seal(registers, cell, log, &decision, parked).await?;
             settle(registers, cell, db, &deciding, deciding.value.sealed()).await?;
@@ -160,13 +160,14 @@ async fn settle(registers: &Registers, cell: &Cell, db: Db, observed: &Tagged<Te
 }
 
 /// Seals the head with the decision, re-reading the head after an unknown outcome or a head that moved while open.
-async fn seal(log: &DatabaseLog, memo: &TerminalMemo, expected_end: Lsn) -> Result<Answer> {
+async fn seal(registers: &Registers, cell: &Cell, log: &DatabaseLog, memo: &TerminalMemo, expected_end: Lsn) -> Result<Answer> {
     for _ in 0..SEAL_ATTEMPTS {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
         if let Some(answer) = terminal::replayed(memo, expected_end, &head.value) {
             return Ok(answer);
         }
         log.check_head(&head.value).map_err(|_| rtdb_log::fence_refused())?;
+        registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended()?;
         let next = Next::End(terminal::decision(expected_end, memo.encode()));
         match log.heads.seal(&log.db, head.version, next).await {
             Ok(sealed) => {

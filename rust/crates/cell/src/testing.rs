@@ -685,7 +685,7 @@ impl Storage for FakeStorage {
 type Forge = Arc<dyn Fn(Head) -> Head + Send + Sync>;
 
 /// What a [`Hooked`] log runs before its next seal.
-type BeforeSeal = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
+type LogHook = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
 
 /// How long the test register's keepers wait on a silent writer.
 const QUIET: Duration = Duration::from_millis(100);
@@ -696,7 +696,9 @@ const QUIET: Duration = Duration::from_millis(100);
 /// per call (`logkeeper_testkit::LogCall`).
 #[derive(Default)]
 struct Hooks {
-    before_seal: Mutex<Option<BeforeSeal>>,
+    before_seal: Mutex<Option<LogHook>>,
+    after_seal: Mutex<Option<LogHook>>,
+    after_head: Mutex<Option<LogHook>>,
     forge: Mutex<Option<Forge>>,
     faults: Mutex<HashMap<LogCall, std::collections::VecDeque<WriteError>>>,
 }
@@ -768,6 +770,16 @@ impl TestLog {
         *self.hooks.before_seal.lock() = Some(Box::new(hook));
     }
 
+    /// Runs `hook` after this log's next successful seal.
+    pub fn after_seal(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) {
+        *self.hooks.after_seal.lock() = Some(Box::new(hook));
+    }
+
+    /// Runs `hook` after this log reads its next head and before it returns the observed value.
+    pub fn after_head(&self, hook: impl FnOnce() -> BoxFuture<'static, ()> + Send + 'static) {
+        *self.hooks.after_head.lock() = Some(Box::new(hook));
+    }
+
     /// Alters every head this log reads back.
     pub fn forge(&self, forge: impl Fn(Head) -> Head + Send + Sync + 'static) { *self.hooks.forge.lock() = Some(Arc::new(forge)); }
 
@@ -830,6 +842,8 @@ impl Heads for Hooked {
             if let Some(error) = self.hooks.fault(LogCall::Seal) { return Err(error) }
             let sealed = Heads::seal(&*self.inner, db, expected, next).await?;
             self.installed(db, sealed.head());
+            let hook = self.hooks.after_seal.lock().take();
+            if let Some(hook) = hook { hook().await; }
             Ok(sealed)
         })
     }
@@ -842,6 +856,8 @@ impl Reads for Hooked {
             if let Some(refusal) = self.hooks.refusal(LogCall::Head) { return Err(refusal) }
             let mut read = Reads::head(&*self.inner, db).await?;
             if let (Some(forge), Some(read)) = (forge, read.as_mut()) { read.value = forge(read.value.clone()); }
+            let hook = self.hooks.after_head.lock().take();
+            if let Some(hook) = hook { hook().await; }
             Ok(read)
         })
     }

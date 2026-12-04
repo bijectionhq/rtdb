@@ -1,4 +1,5 @@
 use rtdb_directory::Db;
+use rtdb_directory::registers::suspension::WriterAdmission;
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
 use rtdb_log::{log_error, write_error};
 use rtdb_types::Result;
@@ -56,17 +57,18 @@ impl CellLifecycle {
     pub async fn seal_handoff(&self, db: Db, handed: HeadVersion, last_writer: KeyDigest) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
+        let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
+        let admission = self.admission(db).await?;
+        admission.require_unsuspended()?;
         if self.held.lock().contains_key(&db) {
             return Ok(Outcome::Writing { db });
         }
-        let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
         if !decide::handed_off(&current, handed, last_writer) {
-            return self.wake_locked(db, false).await;
+            return self.wake_with_admission(db, false, WriterAdmission::require_unsuspended).await;
         }
-        let admission = self.admission(db).await?;
         match self.seal_me(db, &current).await? {
             Ok(sealed) => self.install(db, sealed, current.value, admission).await,
-            Err(error) if decide::handoff_follows(&error) => self.wake_locked(db, false).await,
+            Err(error) if decide::handoff_follows(&error) => self.wake_with_admission(db, false, WriterAdmission::require_unsuspended).await,
             Err(error) => Err(log_error(error)),
         }
     }

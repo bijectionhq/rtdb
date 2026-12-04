@@ -102,10 +102,11 @@ A create's `SourceSpec` is bound by the new database's writer before its name bi
 It names a `ServingScope`, the database and the writer epoch a submit's binding and a handoff carry, which is the database's writer epoch or one it ran under before it parked; a later one refuses `Fenced`.
 It records the suspension on the database's suspension register before it parks the database, and every wake reads that register before it seals the database `Hot`, so a writer opened while the database is suspended, under an epoch above the suspended one, commits nothing but an erase.
 The `SuspensionReceipt` fixes the parked head as `fence_cut`, with its frame digest and the exact seal of the batch holding it, genesis inlined, which verifies with nothing else.
-A retry under the same retry key answers the same receipt; another suspend while one stands refuses `Suspended{scope, fence_cut}`.
-While suspended, every write from any route refuses `Suspended`: a submit, a session's SQL write, a Store append, a source's ingest, a history window change, a bind or unbind of its source, a restore and a handoff.
-A call that names a writer epoch in the `x-rtdb-writer-epoch` header is bound to it, and while suspended it refuses `Suspended` whatever it asks, reads and changes included, since what a suspended server reads can still be its output.
-A call that names none acts under the database's own authority: reads, changes, holds, `heads` and `read_suspension` are served, since they commit nothing.
+A retry with the same scope and retry key answers the same receipt while `Suspended` and answers `Gone` once `Resuming` retires the scope.
+Another suspend while one stands refuses `Suspended{scope, fence_cut}`.
+While suspended, submits, SQL writes, Store appends, source ingest and binding changes, history window changes, restores, handoffs and terminal seal orders refuse `Suspended`.
+Calls acting under a writer epoch named in the `x-rtdb-writer-epoch` header refuse `Suspended`, including writer-scoped reads and changes.
+Read-only `heads` may proceed with the header, and the database continues to serve reads, changes, holds and suspension reads under its own authority.
 An erase that names no writer epoch is admitted while suspended, so a legal erasure is never blocked: it commits under the erase authority, carries its own exact seal, and is the only thing that moves the head past `fence_cut`.
 An erase that names the suspended epoch is that server's output and refuses `Suspended`.
 A suspended writer reads each segment's records as the segment ends, and the segment then drops on its usual schedule, so a suspension never keeps erased plaintext readable longer.
@@ -114,7 +115,8 @@ A record that is not pages as it is read and refuses the resume with the fault `
 A suspension never blocks the database's obligations: erase passes, custody revocations and destroys, pin, hold and Store-hold expiry, disposal and collection go on under it.
 It then clears the suspension and wakes the database under a new writer epoch at that head, which may lie past `fence_cut` by erases alone.
 The `ResumptionReceipt` names the suspension it cleared, the successor scope, and `resumed_cut` with its own exact seal, so a verifier holding both seals checks that everything between them is an erase.
-Every epoch the database ran under up to the resume is retired: a call naming one refuses `Gone`.
+The resume retires epochs through the head version it observes after parking, including any wake visible in that head.
+A writer-scoped call naming a retired epoch refuses `Gone`.
 A `SourceSpec` names its credential in the storage domain's key home and never carries a secret.
 Ranked reads use a read of ranked index rows.
 Budget reads belong to RTDB's budget surface.

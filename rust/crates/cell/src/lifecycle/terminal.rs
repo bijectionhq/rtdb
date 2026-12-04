@@ -34,6 +34,7 @@ impl CellLifecycle {
             return Ok((Outcome::Done, Some(self.answer(name, reply).await)));
         }
         let Some(mut current) = self.head(db).await? else { return Ok((Outcome::Gone, None)) };
+        self.require_unsuspended(db).await?;
         if matches!(decide::place(&current, self.options.me), Place::Here) {
             if !self.held.lock().contains_key(&db) { self.wake(db, false).await?; }
             self.park(db).await?;

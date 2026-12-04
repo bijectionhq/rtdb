@@ -1,5 +1,6 @@
 use rtdb_db::Roll;
-use rtdb_directory::{Db};
+use rtdb_directory::Db;
+use rtdb_directory::registers::suspension::WriterAdmission;
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_log::log_error;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -26,6 +27,12 @@ impl CellLifecycle {
     }
 
     pub(super) async fn wake_locked(&self, db: Db, failover: bool) -> Result<Outcome> {
+        self.wake_with_admission(db, failover, |_| Ok(())).await
+    }
+
+    pub(super) async fn wake_with_admission(
+        &self, db: Db, failover: bool, require: fn(WriterAdmission) -> Result<()>,
+    ) -> Result<Outcome> {
         if let Some(writer) = self.writer(db) {
             if decide::keeps_writer(failover, writer.withdrawn()) {
                 return Ok(Outcome::Writing { db });
@@ -44,6 +51,7 @@ impl CellLifecycle {
                 return Err(loss_undeclared(db));
             }
             let admission = self.admission(db).await?;
+            require(admission)?;
             match self.seal_me(db, &current).await? {
                 Ok(sealed) => return self.install(db, sealed, current.value, admission).await,
                 Err(error) => match decide::wake_refused(&error, &place, self.options.me) {

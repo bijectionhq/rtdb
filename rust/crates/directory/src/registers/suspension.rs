@@ -17,7 +17,7 @@ use super::{Db, Tagged, cas, component, read};
 use super::terminal::TerminalCut;
 use crate::Cell;
 use crate::store::{ConditionalStore, Put, Tag};
-use rtdb_types::Result;
+use rtdb_types::{Anomaly, Result};
 
 /// One database served under one writer epoch: the head version the writer's seal installed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +78,16 @@ pub enum WriterAdmission {
 }
 
 impl WriterAdmission {
+    /// Refuses writer actions and commits that require an unsuspended database.
+    pub fn require_unsuspended(self) -> Result<()> {
+        match self {
+            Self::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
+                *scope.db.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
+            )),
+            Self::Serving { .. } => Ok(()),
+        }
+    }
+
     pub fn retired_through(&self) -> u64 {
         match self {
             Self::Serving { retired_through } | Self::Suspended { retired_through, .. } => *retired_through,

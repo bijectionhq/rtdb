@@ -1,7 +1,5 @@
 use rtdb_directory::{Db, Put, Tagged};
-use rtdb_directory::registers::suspension::{
-    Resume, ResumeStep, ServingScope, SuspendStep, Suspension, SuspensionRecord, WriterAdmission,
-};
+use rtdb_directory::registers::suspension::{Resume, ResumeStep, ServingScope, SuspendStep, Suspension, SuspensionRecord};
 use rtdb_directory::registers::terminal::TerminalCut;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
@@ -105,7 +103,7 @@ impl CellLifecycle {
     /// It parks the database, waking it under the suspension first if it is parked, so the resumed head is exact; the
     /// park reads the tail its writer has not read, as every suspended park does. It reads nothing more itself: it moves
     /// the register to `Resuming` only once the verified head is the parked one, applying its own park's reading where
-    /// that park could not record it, and retires every epoch through the parked head's version. A record any reading
+    /// that park could not record it, and retires every epoch through the head version read before clearing. A record any reading
     /// found not to be erasure refuses [`rtdb_db::SUSPENSION_NON_ERASE_RECORD`] with its position, and a tail the park
     /// could not read refuses the retryable [`super::SUSPENSION_UNREAD`]: either way the suspension stands. It then wakes
     /// the database here, and records `Resumed` with the epoch that wake installed.
@@ -146,17 +144,20 @@ impl CellLifecycle {
                     ))),
                 };
                 let resume = Resume { suspension, retry_key: retry_key.clone(), resumed, sealed };
-                let next = read.resuming(resume, parked.head.version.0).ok_or_else(busy)?;
                 if resumed.position > 0 && !has_sealed {
                     return Err(unsealed());
                 }
+                let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;
+                let next = read.resuming(resume, retired_through).ok_or_else(busy)?;
                 match self.registers.suspensions().put_suspension(&self.options.cell, db, Some(&observed.tag), &next).await? {
                     Put::Applied(tag) => Tagged { value: next, tag },
                     Put::Conflict => return Err(busy()),
                 }
             }
         };
-        // The register admits every write now: the wake installs a serving writer under an epoch above the retired ones.
+        if self.version(db).is_some_and(|version| version.0 <= resuming.value.retired_through()) {
+            self.drop_writer(db).await;
+        }
         let successor_epoch = match self.version(db) {
             Some(version) => version.0,
             None => match self.wake_locked(db, false).await? {
@@ -177,12 +178,7 @@ impl CellLifecycle {
     /// Refuses [`rtdb_types::SUSPENDED`] while `db` is suspended: an act that commits on a parked database without a
     /// writer, as a cold restore does.
     pub(super) async fn require_unsuspended(&self, db: Db) -> Result<()> {
-        match self.admission(db).await? {
-            WriterAdmission::Suspended { scope, fence, .. } => Err(Anomaly::suspended(
-                *scope.db.0.as_bytes(), scope.writer_epoch, fence.map(|fence| (fence.position, fence.time_micros)),
-            )),
-            WriterAdmission::Serving { .. } => Ok(()),
-        }
+        self.admission(db).await?.require_unsuspended()
     }
 
     /// Parks `db` under the turn, waking it here first when it is parked: the head an exact seal fixes. Another node's

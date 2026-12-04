@@ -21,10 +21,11 @@ package rtdb.adapter.v1;
 //
 // A call bound to a serving writer epoch (ServingScope) carries it as the
 // header x-rtdb-writer-epoch, in decimal. A call naming an epoch a resume
-// retired is refused Gone. While the database is suspended, a call naming
-// any epoch is refused Suspended, reads and changes included; a call naming
-// none is served under the database's own authority, and admits no commit
-// but an erase.
+// retired is refused Gone on writer-scoped routes.
+// While suspended, requests acting under an epoch are refused Suspended,
+// including writer-scoped reads and changes.
+// Read-only Heads may proceed with the header.
+// Handoff and seal orders are refused Suspended.
 //
 // Gone means the database is no longer served under that name: it was
 // dropped, moved to another pool, or declared lost to a successor. An
@@ -1114,9 +1115,13 @@ message ServingScope {
 // commit from any route is refused Suspended, but an erase that names no
 // writer epoch, which is admitted, carries its own exact seal and moves the
 // head past fence_cut. Reads, changes and holds that name no writer epoch
-// are served: they commit nothing. Idempotent under the
-// retry key: a retry answers the same receipt. A suspend of a database
-// already suspended under another retry key or scope is refused Suspended.
+// are served: they commit nothing.
+// A retry with the same scope and retry key returns the original receipt
+// while the database is Suspended.
+// Once the suspension reaches Resuming, that retry returns the definite
+// retirement refusal (Gone on the wire), including after resume completes.
+// A suspend of a database already suspended under another retry key or scope
+// is refused Suspended.
 // The scope's epoch is the database's writer epoch, or an epoch it ran under
 // before it parked; a later one is refused Fenced.
 message SuspendRequest {
@@ -1164,8 +1169,10 @@ message ReadSuspensionReply {
 
 // rtdb.adapter.v1.resume. Clears the suspension of scope and admits a new
 // writer epoch at the database's current head, which lies past the fence
-// cut only by erases. Every epoch at or below the one the database last ran
-// under while suspended is retired: a call naming one is refused Gone.
+// cut only by erases.
+// The Resuming decision retires every epoch through the head version it
+// observed after parking, including a suspended wake visible in that head.
+// A writer-scoped call naming a retired epoch is refused Gone.
 // Idempotent under the retry key: a retry answers the same receipt. A scope
 // with no suspension to resume is refused NoDecision.
 message ResumeRequest {
@@ -1326,9 +1333,10 @@ message Refusal {
   // was dropped, or a resend asked for one its first attempt did not keep
   // before that segment was dropped. A fresh write never answers it.
   message SealUnavailable { Cut cut = 1; }
-  // The database is suspended under scope: it admits no write but an erase
-  // that names no writer epoch, and no call that names one. fence_cut is
-  // absent while the suspension is still being decided.
+  // The database is suspended under scope.
+  // Only erasure and database obligations may commit, and writer-scoped
+  // operations are refused.
+  // fence_cut is absent while the suspension is still being decided.
   message Suspended {
     ServingScope scope = 1;
     Cut fence_cut = 2;

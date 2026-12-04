@@ -571,6 +571,10 @@ impl LifecycleApi {
             return self.read_suspension(caller, request).await.map(Done::SuspensionRead);
         }
         let id = RetryId::new(&caller.principal(principal), request.retry_key());
+        if let Request::Suspend(suspend) = &request {
+            self.begin(&id, &request.digest(), None).await.map_err(|error| refusal(&error))?;
+            return self.suspend(caller, suspend).await.unwrap_or_else(|error| Err(refusal(&error)));
+        }
         if request.replays()? { return self.replay(&id, &request).await; }
         self.decide(caller, &id, &request, request.plans().then_some(Planning::Fresh)).await
     }

@@ -130,6 +130,26 @@ fn create(name: &str, key: u8) -> proto::CreateRequest {
 
 fn db_of(wire: &[u8]) -> Db { Db(uuid::Uuid::from_slice(wire).expect("16 bytes")) }
 
+#[tokio::test]
+async fn a_suspend_retry_replays_while_suspended_and_is_gone_after_resume() {
+    let registers = registers();
+    let (api, local) = local(&registers);
+    let backend = api.bind("alice");
+    let created = backend.create(create("orders", 1)).await.unwrap();
+    let db = db_of(&created.database_id);
+    local.node.lifecycle.wake(db, false).await.unwrap();
+    let scope = Some(proto::ServingScope {
+        database_id: created.database_id,
+        writer_epoch: local.node.lifecycle.version(db).unwrap().0,
+    });
+    let suspend = proto::SuspendRequest { scope: scope.clone(), retry_key: retry_key(2) };
+    let receipt = backend.suspend(suspend.clone()).await.unwrap();
+    assert_eq!(backend.suspend(suspend.clone()).await.unwrap(), receipt);
+
+    backend.resume(proto::ResumeRequest { scope, retry_key: retry_key(3) }).await.unwrap();
+    assert!(matches!(backend.suspend(suspend).await, Err(Reason::Gone(_))));
+}
+
 fn gone_with(cause: GoneCause, pool: Option<&str>, database: Option<Db>) -> Reason {
     Reason::Gone(Gone {
         cause: cause.into(),
