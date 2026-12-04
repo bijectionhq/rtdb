@@ -34,7 +34,7 @@ pub use io_region::{HeldView, IoRegion};
 pub use read_lease::ReadLease;
 pub use reserved_reads::ReservedReads;
 pub use publication_batch::{LocalPublicationBatch, PreparedLocalObject};
-pub use object_store::{ColumnNullness, ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, MemoryStore, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold, PointProjection, Precondition, ReadPriority, ReadReservation, RetainedBytes, ScanProjection, SealedPages, StoredObject, StoredUnit, ObjectReadAllocation};
+pub use object_store::{ExpectedObject, FrameRange, LocalFile, LocalFileReader, LocalStore, MemoryStore, ObjectKey, ObjectObservation, ObjectStore, ObjectVersionHold, Precondition, ReadPriority, ReadReservation, RetainedBytes, SealedPages, StoredObject, StoredUnit, ObjectReadAllocation};
 
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 pub use sealing::unit_store::UnitName;

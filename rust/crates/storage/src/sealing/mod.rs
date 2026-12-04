@@ -726,15 +726,6 @@ impl ObjectStore for EncryptingStore {
     fn authenticated_scan_alignment(&self, key: &ObjectKey) -> Option<u64> {
         self.supports_scan_ranges(key).then_some(object::FRAME_BYTES as u64)
     }
-    fn scan_column_nullness(&self, key: &ObjectKey, page: usize, column: &str) -> Option<(usize, crate::ColumnNullness<'_>)> {
-        self.inner.scan_column_nullness(key, page, column)
-    }
-    fn scan_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<crate::ScanProjection> {
-        self.inner.scan_projection(key, columns)
-    }
-    fn point_projection(&self, key: &ObjectKey, columns: &[String]) -> Option<crate::PointProjection> {
-        self.inner.point_projection(key, columns)
-    }
     fn keeps_scan_ranges(&self, key: &ObjectKey) -> bool {
         self.coalesces_scan_ranges(key) && self.inner.keeps_scan_ranges(key)
     }

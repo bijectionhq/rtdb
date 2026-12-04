@@ -27,7 +27,7 @@ use rtdb_format::page_directory::PageDirectory;
 use rtdb_format::run_index::{PointDirectory, PointNode};
 use rtdb_index::{CatalogTrie, IndexBatch, LiveTable, LocatedRows, RowSource, Snapshot, TrieState};
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
-use rtdb_storage::{FrameRange, ObjectKey, PointProjection, ReadPriority, ScanProjection, cache::{BufferPool, CacheLease, Cached, View}};
+use rtdb_storage::{FrameRange, ObjectKey, ReadPriority, cache::{BufferPool, CacheLease, Cached, View}};
 use rtdb_temporal::{HistoryResolver, ResolvedRow};
 use rtdb_trie::{PageSummary, PruningOptions, TemporalSummary, select_pages_from_iter, select_pages_with_scratch};
 use rtdb_types::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, HOSTED_RECEIPT_TX_ID, OWNED_EVENT_POSITION_COLUMN,
@@ -44,7 +44,6 @@ const MAX_SCAN_BATCH_BYTES: u64 = 4 << 20;
 struct DataFileReader {
     storage: Arc<BufferPool>,
     key: ObjectKey,
-    source_key: Option<ObjectKey>,
     published_size: Option<u64>,
     publication: Option<VersionedFile>,
     opened: Option<OpenedLayout>,
@@ -91,7 +90,7 @@ enum DataProjection<'a> {
 
 impl DataFileReader {
     fn new(storage: &Arc<BufferPool>, key: ObjectKey) -> Self {
-        Self { storage: Arc::clone(storage), key, source_key: None, published_size: None, publication: None, opened: None }
+        Self { storage: Arc::clone(storage), key, published_size: None, publication: None, opened: None }
     }
 
     fn for_trie(storage: &Arc<BufferPool>, slug: &TableSlug, trie: &CatalogTrie) -> Result<Self> {
@@ -153,26 +152,6 @@ impl DataFileReader {
         self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
         Ok(self)
     }
-
-    fn with_scan_projection(mut self, projection: ScanProjection, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let ScanProjection { key, directory, decoder } = projection;
-        if self.opened.as_ref().is_some_and(|opened| opened.layout.decoder.page_count() != decoder.page_count()) {
-            return Err(invalid("page-projection", "The scan projection has a different page inventory"));
-        }
-        let file_size = directory.file_size();
-        let opening = memory.reserve(directory.reservation().bytes())?;
-        let layout = Arc::new(CachedLayout {
-            decoder, file_size, builder_bound: OnceLock::new(),
-            _reservation: Arc::clone(directory.reservation()), _dictionaries: Vec::new(), directory: Some(directory),
-        });
-        self.source_key = Some(std::mem::replace(&mut self.key, key));
-        self.published_size = Some(file_size);
-        self.publication = None;
-        self.opened = Some(OpenedLayout { layout, _opening: opening, whole: None });
-        Ok(self)
-    }
-
-    fn source_key(&self) -> &ObjectKey { self.source_key.as_ref().unwrap_or(&self.key) }
 
     fn with_metadata(self, metadata: &OpenedTrieMetadata, required: bool, memory: &Arc<MemoryBudget>) -> Result<Self> {
         match &metadata.point {
@@ -355,7 +334,6 @@ impl DataFileReader {
     }
 
     fn projectable_alignment(&self, page: usize) -> Option<u64> {
-        if self.source_key.is_some() { return None; }
         let alignment = self.storage.object_store().authenticated_scan_alignment(&self.key)?;
         let range = self.opened.as_ref()?.layout.decoder.page_range(page).ok()?;
         (range.end - range.start >= 4 * alignment).then_some(alignment)
@@ -803,7 +781,6 @@ pub(crate) struct PointPages {
 struct PointPage {
     batch: EventBatch,
     charge: Arc<MemoryReservation>,
-    projection: Option<PointProjection>,
 }
 
 impl PointPages {
@@ -813,11 +790,11 @@ impl PointPages {
         Self { put_columns, pages: parking_lot::Mutex::new(BTreeMap::new()) }
     }
 
-    fn keep(&self, key: PointPageKey, batch: &EventBatch, charge: Arc<MemoryReservation>, projection: Option<PointProjection>) {
+    fn keep(&self, key: PointPageKey, batch: &EventBatch, charge: Arc<MemoryReservation>) {
         let mut pages = self.pages.lock();
         let bytes = pages.values().fold(charge.bytes(), |bytes, page| bytes.saturating_add(page.charge.bytes()));
         if bytes <= charge.budget().limit_bytes() / 8 {
-            pages.insert(key, PointPage { batch: batch.clone(), charge, projection });
+            pages.insert(key, PointPage { batch: batch.clone(), charge });
         }
     }
 
@@ -825,34 +802,9 @@ impl PointPages {
         self.pages.lock().retain(|(trie, page), _| inputs.get(trie).is_some_and(|pages| pages.contains(page)));
     }
 
-    fn take(&self, trie: &TrieKey, page: u32, has_point_values: bool) -> Result<Option<Arc<IndexBatch>>> {
+    fn take(&self, trie: &TrieKey, page: u32) -> Result<Option<Arc<IndexBatch>>> {
         let Some(held) = self.pages.lock().remove(&(trie.clone(), page)) else { return Ok(None); };
-        if held.projection.is_some() && !has_point_values { return Ok(None); }
         IndexBatch::from_owned(OwnedBatch::with_reservation(held.batch.arrow().clone(), held.charge)?).map(Some)
-    }
-
-    async fn read_values(
-        &self, trie: &CatalogTrie, page: u32, row: u32, slug: &TableSlug, storage: &BufferPool, memory: &Arc<MemoryBudget>,
-    ) -> Result<BTreeMap<String, (crate::columnar::ArrowVector, Arc<MemoryReservation>)>> {
-        let projection = self.pages.lock().get(&(trie.key.clone(), page)).and_then(|held| held.projection.clone());
-        let Some(projection) = projection else { return Ok(BTreeMap::new()); };
-        let key = trie.data_key(slug)?;
-        let mut columns = BTreeMap::new();
-        for column in projection.columns {
-            let value = projection.values.get(&column, page as usize, row as usize)?;
-            let logical = value.logical_type();
-            let length = value.range.as_ref().map_or(0, |range| range.end - range.start);
-            let length = usize::try_from(length).map_err(|error| invalid("point-value", error))?;
-            let charge = memory.reserve(length.saturating_mul(2).saturating_add(1024))?;
-            let bytes = match value.range.clone().filter(|range| !range.is_empty()) {
-                Some(range) => Some(storage.scan_known_range(&key, projection.length, None, range, ReadPriority::Interactive, memory).await?),
-                None => None,
-            };
-            let value = value.decode(bytes.as_ref().map_or(&[], CacheLease::as_slice))?;
-            let vector = (rtdb_columnar::build_array(&logical, &[value])?, Arc::new(rtdb_columnar::to_field(&column, &logical)?), Some(logical));
-            columns.insert(column, (vector, charge));
-        }
-        Ok(columns)
     }
 
     pub(crate) fn clear(&self) { self.pages.lock().clear(); }
@@ -1176,19 +1128,6 @@ pub(crate) async fn primary_point_events(
     let priority = if point_iid.is_some() && pages.len() == 1 { ReadPriority::Interactive } else { ReadPriority::Scan };
     let mut inspected = 0usize;
     let put_columns = reuse.map_or(&[][..], |reuse| reuse.put_columns.as_slice());
-    let mut point_projection = None;
-    if point_iid.is_some() && reuse.is_some() && !owned_event_data {
-        let columns = document_columns(request.scan, put_columns.iter().cloned());
-        let store = file.storage.object_store();
-        if request.scan.matches.is_empty() {
-            point_projection = store.point_projection(&file.key, &columns);
-        }
-        if let Some(projection) = point_projection.as_ref().map(|projection| projection.scan.clone())
-            .or_else(|| store.scan_projection(&file.key, &columns))
-        {
-            file = file.with_scan_projection(projection, memory)?;
-        }
-    }
     let mut visit_page = |page: usize, batch: &EventBatch, charge: Arc<MemoryReservation>, cached: Option<&CachedPage>| -> Result<bool> {
         let page = u32::try_from(page).map_err(|error| invalid("point-page", error))?;
         if batch.is_empty() { return Ok(true); }
@@ -1210,7 +1149,7 @@ pub(crate) async fn primary_point_events(
             if !visit(event, batch.entity_key(row)?)? { return Ok(false); }
         }
         if matched_put && let Some(reuse) = reuse {
-            reuse.keep((trie.key.clone(), page), batch, charge, point_projection.clone());
+            reuse.keep((trie.key.clone(), page), batch, charge);
         }
         Ok(true)
     };
@@ -1290,7 +1229,6 @@ fn page_buffer(bytes: CacheLease) -> Buffer {
 
 struct DataFile {
     reader: DataFileReader,
-    predicate_reader: Option<DataFileReader>,
     /// The trie's metadata file, where an ordered scan finds the statistics of the leaves it comes to.
     metadata: (ObjectKey, View),
 }
@@ -1543,7 +1481,7 @@ impl FilteredScan {
                 };
                 drop(selection);
                 scan.materialize_output(&rows, &mut task).await?;
-                let output = scan.gather_group(page, &rows, &task.batches, &task.file_pages, true,
+                let output = scan.gather_group(page, &rows, &task.batches, true,
                     predicate_page.as_ref().map(|input| (&filter.schema, input))).await?;
                 self.pending = Some((task, group));
                 return Ok(Some(output));
@@ -2998,23 +2936,13 @@ impl ScanVerifier<'_> {
             .chain(scan.matches.iter().filter(|matched| reused_position(matched.id).is_none()).map(|matched| matched.column.clone())).collect();
         let put_columns = put_columns.as_slice();
         let entry = self.partition.table_entry(table);
-        let point_values = if let ([row], Some(pages), Some(entry)) = (rows, point_pages, entry)
-            && let SearchRowLocation::Persisted { trie, page, row } = &row.location
-        {
-            let record = self.partition.trie_catalog().trie(table, trie).filter(|entry| entry.state == TrieState::Live)
-                .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
-            pages.read_values(record, *page, *row, &entry.slug, self.storage, memory).await?
-        } else {
-            BTreeMap::new()
-        };
-        let has_point_values = !point_values.is_empty();
         let files = futures::stream::iter(inputs).map(|(trie, mut pages)| async move {
             self.execution.context.check_cancelled()?;
             let mut loaded = Vec::with_capacity(pages.len());
             if let Some(point_pages) = point_pages {
                 let mut missing = BTreeSet::new();
                 for page in pages {
-                    match point_pages.take(&trie, page, has_point_values)? {
+                    match point_pages.take(&trie, page)? {
                         Some(batch) => loaded.push(((trie.clone(), page), batch)),
                         None => { missing.insert(page); }
                     }
@@ -3116,9 +3044,6 @@ impl ScanVerifier<'_> {
         }
         let result = crate::columnar::gather_with_funded_columns(&resolved, &sources, &scan.columns, memory, |position| {
             let id = scan.columns[position].id;
-            if let Some(((array, field, logical), charge)) = point_values.get(&scan.columns[position].name) {
-                return Ok(Some((Column::Arrow { array: Arc::clone(array), field: Arc::clone(field), logical: logical.clone() }, Some(Arc::clone(charge)))));
-            }
             if let Some(reuse) = reuse && let Some(position) = reuse.position(id) {
                 let (column, charge) = crate::columnar::gather_column_rows(|index| &reuse.batches[index], reuse.rows, position, memory)?;
                 return Ok(Some((column, Some(charge))));
@@ -3179,17 +3104,10 @@ fn projects_archive_history(scan: &Scan) -> bool {
     scan.columns.iter().any(|field| matches!(field.name.as_str(), ARCHIVE_TX_FROM | ARCHIVE_TX_TO))
 }
 
-fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>, data: &DataFileReader, page: usize) -> Vec<String> {
-    scan.columns.iter().filter(|field| {
-        !scan.nullness.contains(&field.id)
-            || data.storage.object_store().scan_column_nullness(data.source_key(), page, &field.name).is_none()
-    }).map(|field| &field.name)
+fn scan_put_columns(scan: &Scan, ranking: &Option<RankProjection>) -> Vec<String> {
+    scan.columns.iter().map(|field| &field.name)
         .chain(scan.matches.iter().map(|matched| &matched.column))
         .chain(ranking.iter().map(|rank| &rank.source)).cloned().collect()
-}
-
-fn document_columns(scan: &Scan, names: impl IntoIterator<Item = String>) -> Vec<String> {
-    names.into_iter().filter(|name| name == "_id" || scan.table.columns.get(name).is_some()).collect()
 }
 
 impl PartitionScan {
@@ -3229,7 +3147,7 @@ impl PartitionScan {
             None => self.read.pushdowns.as_ref().is_none_or(|filters| filters.path_matches(&self.read.scan.columns, lower, upper, self.read.canonical_entity_iids)),
         }
     }
-    async fn initialize(&mut self, filter: Option<&Schema>) -> Result<()> {
+    async fn initialize(&mut self) -> Result<()> {
         self.read.execution.context.check_cancelled()?;
         if self.candidate_iids.as_ref().is_some_and(crate::CandidateIids::is_empty)
             || self.read.scan.iids.as_ref().is_some_and(BTreeSet::is_empty) || self.read.bounds.valid_time.is_empty() || self.read.bounds.system_time.is_empty() {
@@ -3354,28 +3272,10 @@ impl PartitionScan {
             files.admit(file_count, &self.read.execution.context.memory)?;
             let file = files.entries.len();
             let memory = &self.read.execution.context.memory;
-            let mut reader = DataFileReader::for_trie(&self.read.storage, slug, trie)?
+            let reader = DataFileReader::for_trie(&self.read.storage, slug, trie)?
                 .with_metadata(&opened, trie.metadata_file_size.is_some(), memory)?;
-            let mut predicate_reader = None;
-            if self.read.scan.iids.is_none() && self.candidate_iids.is_none()
-                && self.read.scan.matches.is_empty() && self.ranking.is_none()
-                && !self.read.execution.context.spatial_refinement
-            {
-                let columns = document_columns(&self.read.scan, scan_put_columns(&self.read.scan, &self.ranking, &reader, 0));
-                let store = self.read.storage.object_store();
-                if let Some(projection) = store.scan_projection(&reader.key, &columns) {
-                    reader = reader.with_scan_projection(projection, memory)?;
-                } else if let Some(filter) = filter {
-                    let inputs = document_columns(&self.read.scan, filter.fields().iter().map(|field| field.name.clone()));
-                    if let Some(projection) = store.scan_projection(&reader.key, &inputs) {
-                        predicate_reader = Some(DataFileReader::for_trie(&self.read.storage, slug, trie)?
-                            .with_scan_projection(projection, memory)?);
-                    }
-                }
-            }
             files.entries.push(DataFile {
                 reader,
-                predicate_reader,
                 metadata: (opened.key, opened.view),
             });
             let trie_recency = recency(trie.key.recency())?;
@@ -3437,7 +3337,7 @@ impl PartitionScan {
         }
         let PageSource::File { file, page, .. } = self.pages.entries[selected[0]].source else { return Ok(None) };
         let data = &mut self.files.entries[file].reader;
-        let columns = scan_put_columns(&self.read.scan, &self.ranking, data, page);
+        let columns = scan_put_columns(&self.read.scan, &self.ranking);
         if !data.storage.object_store().supports_scan_ranges(&data.key) {
             return Ok(None);
         }
@@ -3493,7 +3393,7 @@ impl PartitionScan {
         }
         let PageSource::File { file, page, .. } = self.pages.entries[index].source else { return Ok(None); };
         let data = &self.files.entries[file].reader;
-        if data.prefers_projected_ranges(page, &scan_put_columns(&self.read.scan, &self.ranking, data, page)) { return Ok(None); }
+        if data.prefers_projected_ranges(page, &scan_put_columns(&self.read.scan, &self.ranking)) { return Ok(None); }
         let Some(opened) = &data.opened else { return Ok(None); };
         let Some(directory) = &opened.layout.directory else { return Ok(None); };
         if !data.storage.object_store().keeps_scan_ranges(&data.key) { return Ok(None); }
@@ -3586,7 +3486,7 @@ impl PartitionScan {
                 ActiveRows::File(Arc::clone(&held.batch))
             }
             (PageSource::File { file, page: page_index, .. }, None) => {
-                let DataFile { reader: data, predicate_reader, .. } = &mut self.files.entries[*file];
+                let DataFile { reader: data, .. } = &mut self.files.entries[*file];
                 let context = &self.read.execution.context;
                 let batch = if context.spatial_refinement {
                     let selected = self.read.scan.columns.iter().map(|field| field.name.clone()).collect::<Vec<_>>();
@@ -3595,16 +3495,9 @@ impl PartitionScan {
                 } else {
                     let scan = &self.read.scan;
                     let ranking = &self.ranking;
-                    let columns = scan_put_columns(scan, ranking, data, *page_index);
+                    let columns = scan_put_columns(scan, ranking);
                     let filter = filter.filter(|_| wire.is_none());
                     let projected = if let Some(filter) = filter
-                        && let Some(reader) = predicate_reader
-                    {
-                        let (batch, charged) = reader.decode_scan_page(*page_index, &context.memory, None,
-                            || filter.fields().iter().map(|field| field.name.clone()).collect()).await?;
-                        deferred = true;
-                        Some((batch, charged))
-                    } else if let Some(filter) = filter
                         && ranking.is_none() && scan.matches.is_empty()
                         && data.storage.object_store().authenticated_scan_alignment(&data.key).is_some()
                     {
@@ -3693,7 +3586,7 @@ impl PartitionScan {
     }
 
     async fn next_resolved_task(&mut self, filter: Option<&Schema>) -> Result<Option<ResolvedScanTask>> {
-        if !self.initialized { self.initialize(filter).await?; }
+        if !self.initialized { self.initialize().await?; }
         loop {
             self.read.execution.context.check_cancelled()?;
             let task = self.tasks.as_mut().map(ScanTaskPlan::next).transpose()?.flatten();
@@ -3721,9 +3614,9 @@ impl PartitionScan {
         let filter = filter.filter(|_| selected.iter().any(|index| {
             let PageSource::File { file, page, .. } = self.pages.entries[*index].source else { return false; };
             let data = &self.files.entries[file];
-            data.predicate_reader.is_some() || data.reader.projectable_alignment(page).is_some()
+            data.reader.projectable_alignment(page).is_some()
         }));
-        let track_file_pages = filter.is_some() || !self.read.scan.nullness.is_empty()
+        let track_file_pages = filter.is_some()
             || selected.iter().any(|index| self.loaded.get(index).is_some_and(|page| page.deferred));
         // The task's rows the scan is confined to; `path_matches` admitted the task, so the two ranges share an IID.
         let (range_lower, range_upper) = match self.read.confined {
@@ -3960,9 +3853,9 @@ impl PartitionScan {
     }
 
     async fn buffer_task(&mut self, task: ResolvedScanTask) -> Result<()> {
-        let ResolvedScanTask { selected, groups, batches, file_pages, reservation, _group_reservations } = task;
+        let ResolvedScanTask { selected, groups, batches, reservation, .. } = task;
         for (group, rows) in groups.iter().enumerate().filter(|(_, rows)| !rows.is_empty()) {
-            let output = self.gather_group(selected[group], rows, &batches, &file_pages, false, None).await?;
+            let output = self.gather_group(selected[group], rows, &batches, false, None).await?;
             self.output.push_back(output);
         }
         self.output_reservation = Some(reservation);
@@ -3976,7 +3869,7 @@ impl PartitionScan {
             let Some(Some(source)) = task.file_pages.get_mut(index) else { continue; };
             if !source.deferred { continue; }
             let data = &mut self.files.entries[source.file].reader;
-            let columns = scan_put_columns(&self.read.scan, &self.ranking, data, source.page);
+            let columns = scan_put_columns(&self.read.scan, &self.ranking);
             let (batch, charge) = data.decode_scan_page(source.page, memory, None, || columns).await?;
             let original = &task.batches[index];
             if batch.len() != original.len() {
@@ -3994,7 +3887,7 @@ impl PartitionScan {
         Ok(())
     }
 
-    async fn gather_group(&mut self, page: usize, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>], file_pages: &[Option<ScanFilePage>],
+    async fn gather_group(&mut self, page: usize, rows: &[ResolvedRow<(u32, u32)>], batches: &[Arc<IndexBatch>],
         filtered: bool, predicate_page: Option<(&Schema, &ColumnBatch)>,
     ) -> Result<ColumnBatch> {
         let archive_history = projects_archive_history(&self.read.scan);
@@ -4011,19 +3904,7 @@ impl PartitionScan {
                 for row in rows {
                     let batch = row.source.0 as usize;
                     let row = row.source.1 as usize;
-                    let from_checkpoint = file_pages[batch].and_then(|page| {
-                        let source = &self.files.entries[page.file].reader;
-                        source.storage.object_store().scan_column_nullness(source.source_key(), page.page, &field.name)
-                    });
-                    let present = if let Some((length, nullness)) = from_checkpoint {
-                        if length != batches[batch].len() {
-                            return Err(invalid("checkpoint-nullness", "Column nullness has a different row count from its page"));
-                        }
-                        nullness.is_present(row)
-                    } else {
-                        batches[batch].view().put_cell_is_present(row, &field.name)?
-                    };
-                    if present { values.append_value(true); } else { values.append_null(); }
+                    if batches[batch].view().put_cell_is_present(row, &field.name)? { values.append_value(true); } else { values.append_null(); }
                 }
                 return Ok(Some((Column::Arrow { array: Arc::new(values.finish()),
                     field: Arc::new(ArrowField::new(&field.name, DataType::Boolean, true)), logical: Some(field.data_type.clone()) }, Some(charge))));
@@ -5513,7 +5394,7 @@ mod tests {
         if files_used != 0 {
             let mut cursor = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
             let partition = cursor.front_partition_mut().unwrap();
-            partition.initialize(None).await.unwrap();
+            partition.initialize().await.unwrap();
             let plan_memory = MemoryBudget::new(memory.limit_bytes());
             let plan = ScanTaskPlan::new(partition.pages.entries.iter().map(|page| PageRange { lower: page.lower, upper: page.upper }), &plan_memory).unwrap();
             assert_eq!(memory.used_bytes(), cursor_open + file_extent + replacement_extent + plan_memory.used_bytes());
@@ -7584,7 +7465,7 @@ mod tests {
         scan.iids = Some([events[1].iid].into_iter().collect());
         let mut cursor = ScanCursor::new(scan, execution, None).await.unwrap();
         let partition = cursor.front_partition_mut().unwrap();
-        partition.initialize(None).await.unwrap();
+        partition.initialize().await.unwrap();
         let pages = &partition.pages.entries;
         assert_eq!(pages.iter().map(|page| page.priority).collect::<Vec<_>>(), [0, 1, 3]);
         assert!(matches!(&pages[0].source, PageSource::Live { .. }));
@@ -7846,7 +7727,7 @@ mod tests {
         ] {
             let mut cursor = ScanCursor::new(scan.clone(), execution.clone(), None).await.unwrap();
             let partition = cursor.front_partition_mut().unwrap();
-            partition.initialize(None).await.unwrap();
+            partition.initialize().await.unwrap();
             assert_eq!(partition.pages.entries.len(), 1);
             partition.load(0, None, None).await.unwrap();
             let limit = root.limit_bytes();

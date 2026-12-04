@@ -336,37 +336,6 @@ pub trait IndexPageLifecycle: Send + Sync {
     async fn retire_dropped(&self, active: &BTreeSet<ObjectKey>, through: i64) -> Result<()>;
 }
 
-pub enum ColumnNullness<'a> {
-    All,
-    None,
-    Bitmap(&'a [u8]),
-}
-
-#[derive(Clone)]
-pub struct ScanProjection {
-    pub key: ObjectKey,
-    pub directory: Arc<rtdb_format::page_directory::PageDirectory>,
-    pub decoder: Arc<rtdb_format::ipc::PageDecoder>,
-}
-
-#[derive(Clone)]
-pub struct PointProjection {
-    pub scan: ScanProjection,
-    pub values: Arc<rtdb_format::ipc::PointValueIndex>,
-    pub columns: Vec<String>,
-    pub length: u64,
-}
-
-impl ColumnNullness<'_> {
-    pub fn is_present(&self, row: usize) -> bool {
-        match self {
-            Self::All => true,
-            Self::None => false,
-            Self::Bitmap(bytes) => bytes.get(row / 8).is_some_and(|byte| byte & (1 << (row % 8)) != 0),
-        }
-    }
-}
-
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
     /// Identifies a loose allocation by the S3 address this owner will use,
@@ -455,9 +424,6 @@ pub trait ObjectStore: Send + Sync {
     /// Whether a scan can read a slice without repeatedly loading the whole object.
     fn supports_scan_ranges(&self, _key: &ObjectKey) -> bool { true }
     fn authenticated_scan_alignment(&self, _key: &ObjectKey) -> Option<u64> { None }
-    fn scan_column_nullness(&self, _key: &ObjectKey, _page: usize, _column: &str) -> Option<(usize, ColumnNullness<'_>)> { None }
-    fn scan_projection(&self, _key: &ObjectKey, _columns: &[String]) -> Option<ScanProjection> { None }
-    fn point_projection(&self, _key: &ObjectKey, _columns: &[String]) -> Option<PointProjection> { None }
     /// Whether this node keeps the scan ranges it reads of `key`, so that reading one again needs no provider request.
     /// A reader of such an object can read it in windows rather than spilling it to a file of its own.
     fn keeps_scan_ranges(&self, _key: &ObjectKey) -> bool { false }

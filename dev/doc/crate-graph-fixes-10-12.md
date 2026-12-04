@@ -225,7 +225,7 @@ No `store â†’ fold` codec edge is accepted, and the target graph drops `store â†
 What decides it is what each module asks of a format:
 - the disk cache, read tiers and peer cache keep ciphertext objects as stored, in blocks and extents, and the one format question they ask, whether a fetched frame matches its digest, is a hash any layer can own;
 - `cow_pages`, `input` and `pack` interpret bytes as the fold's trees, Arrow files and packs, which is the fold's question;
-- the page projections on `ObjectStore` (`SealedPages`, `PointProjection`, `ScanProjection`, `ColumnNullness`, the `ObjectForm` parameters, `search_staging_owner`) are fold reads that the five-primitive cut takes off the trait.
+- the page reads left on `ObjectStore` (`SealedPages`, the `ObjectForm` parameters) are fold reads that the five-primitive cut takes off the trait; the scan and point projections and checkpoint column nullness are deleted, since no store produced them, and `search_staging_owner` has left the trait for the `SearchStaging` capability.
 
 For `storage::log`, the log band takes the backends, and the policy and record knowledge leave them first.
 That is the order Stage 3 needs: it replaces `storage::Log` and `logkeeper::Log` with Logkeeper API-v1's one log (`append(entries, expected) -> Position | Fenced`, `read(from)`, `head`, `seal(expected_end)`) once API-v1 exists, and it does so inside `rtdb-log`, over backends already there, so no backend moves crates twice.
