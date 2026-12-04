@@ -162,7 +162,7 @@ impl FoldMeta {
     }
 
     pub(super) fn apply_scoped_hold(
-        &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: &Addresses<'_>,
+        &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
         let expired = self.scoped_holds.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
             .map(|(&id, _)| id).collect::<Vec<_>>();
@@ -171,7 +171,7 @@ impl FoldMeta {
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
-                let hold = hold.address(addresses)?;
+                let hold = hold.address(addresses.ok_or_else(super::unaddressed)?)?;
                 self.scoped_holds.insert((hold.owner, hold.id), HeldScope { hold, floor });
             }
             ScopedHoldCommand::Release { id, owner } => {

@@ -699,7 +699,7 @@ impl FoldMeta {
     }
 
     fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<()> {
-        let addressed = || addresses.ok_or_else(|| Anomaly::fault("rtdb.fold/unaddressed-effect", "A control record names a row"));
+        let addressed = || addresses.ok_or_else(unaddressed);
         match effect {
             FoldMetaEffect::Define { table, definition } => {
                 let limit = self.limits.definitions_per_table;
@@ -730,7 +730,7 @@ impl FoldMeta {
             }
             FoldMetaEffect::CustodyRelease(release) => self.apply_custody_release(release)?,
             FoldMetaEffect::NativeCustodyTransfer { custody, destination } => self.apply_native_custody_transfer(custody, destination)?,
-            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor, addressed()?)?,
+            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor, addresses)?,
             FoldMetaEffect::NativeDependentCustody(order) => self.apply_native_dependent_custody(order)?,
             FoldMetaEffect::StoreWriterFence { database_id, fence } => self.apply_store_writer_fence(database_id, fence)?,
             FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => self.apply_store_writer_handoff(database_id, handoff)?,
@@ -945,6 +945,11 @@ mod entries {
         }
         Ok(map)
     }
+}
+
+/// An effect that names a row reached a fold with no catalog to key it by: a control record carried it.
+fn unaddressed() -> Anomaly {
+    Anomaly::fault("rtdb.fold/unaddressed-effect", "A control record names a row")
 }
 
 #[cfg(test)]
