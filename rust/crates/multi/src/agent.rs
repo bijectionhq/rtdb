@@ -689,7 +689,7 @@ impl Agent {
             cache: self.options.cache.clone(),
             reads_up_to: rtdb_db::FormatFloor::READ.v as u32,
             draining: self.is_draining(),
-            utilization: self.options.admission.max_open.map_or(0.0, |max| (held as f64 / max.max(1) as f64).min(1.0)),
+            utilization: (held as f64 / self.options.admission.max_open.max(1) as f64).min(1.0),
             expires_at: now_ms() + self.options.member_ttl.as_millis() as i64,
         }
     }

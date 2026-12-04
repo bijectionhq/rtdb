@@ -30,6 +30,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - (l) ORDERED-INC, post-final, known costs not needed for the final pass: an ordered-index checkpoint does not extend across L0 compaction, so each compaction that consumes a chain's anchor tries costs a full rebuild from every live trie (refused above a quarter of the maintenance memory budget, `rtdb_ordered_index_rebuild_refused_total`); and a rebuild whose newest trie predates the table's last erase is refused as tainted until a later flush, where it should instead rebuild from the post-erase (patched) tries.
 - node suites on placed Multi (eg-s5/sqlwrite): session writes are decided by the database's writer (`node/src/sql_write.rs`); none of the 32 un-ignored tests, nor the pgwire suite's writes, has run on the new path.
 - badab51ca1 does not compile on its own (rtdb-node's `MultiServing::build_derived` used the impl it deleted); b5cbc82656 fixes it. A final-pass bisect must `git bisect skip` badab51ca1.
+- Awake idle footprint (eg-s6/idle): `AdmissionOptions::memory_per_open` defaults to `AWAKE_IDLE_FOOTPRINT`, 8 MiB, an estimate from the bounded structures (`multi/src/agent/admission.rs`); the final pass measures the resident bytes of one awake idle database (a `MultiServing` after open with an empty live index, its catalog scalars and a `FoldMeta` at typical and at `FoldMetaLimits` linear bounds, and its driver tasks) and replaces the estimate, and with it `max_open_for`'s derived 64 per 512 MiB.
 
 ## Per commit
 
@@ -294,6 +295,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(log,db): a roll in place that loses the head CAS to a fencer is final` (eg-s6/roll3): not built; run `cargo check --locked -p rtdb-log -p rtdb-db --tests`, then `cargo test --locked -p rtdb-log seat_writer::tests::a_roll_that_loses_the_head_to_a_fencer_after_its_check_is_final_and_loses_nothing`; proofs: P24 (todo).
 
 - `fix(log,db): a fence answered after the roll's check refuses the roll in place` (eg-s6/roll3): not built; run `cargo check --locked -p rtdb-log -p rtdb-db --tests`, then `cargo test --locked -p rtdb-log seat_writer::tests::a_fence_answered_after_the_check_refuses_the_roll_in_place_and_keeps_the_capability`; proofs: P24 clause (8) (open).
+- `feat(multi): a node's open cap and per-open memory default from its memory budget` (eg-s6/idle): built: no. Run `cargo check --locked -p rtdb-multi -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-multi agent::admission`.
 
 ## Regressions
 

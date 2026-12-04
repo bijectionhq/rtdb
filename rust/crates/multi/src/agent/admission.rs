@@ -71,7 +71,7 @@ pub struct Budgets {
     /// The memory one more open database needs free.
     pub memory_per_open: u64,
     pub open: usize,
-    pub max_open: Option<usize>,
+    pub max_open: usize,
     /// Splices and calls in flight on the databases the node writes.
     pub writes_in_flight: usize,
     pub max_writes_in_flight: Option<usize>,
@@ -90,7 +90,7 @@ pub struct Budgets {
 /// Admission. Pure.
 pub fn decide(activation: Activation, budgets: &Budgets) -> Decision {
     if budgets.memory_available <= budgets.memory_per_open
-        || budgets.max_open.is_some_and(|max| budgets.open >= max)
+        || budgets.open >= budgets.max_open
     {
         return Decision::Refuse(OverloadCause::AwakeState);
     }
@@ -120,9 +120,11 @@ pub struct AdmissionOptions {
     pub max_activations: usize,
     /// The share of `max_activations` only failovers may use (O5: 20%).
     pub failover_share: f32,
-    /// The most databases this node writes; `None` leaves only memory.
-    pub max_open: Option<usize>,
+    /// The most databases this node writes ([`max_open_for`] of the node's memory by default). Past it an activation
+    /// refuses `AwakeState`, and idle parking frees slots.
+    pub max_open: usize,
     pub max_writes_in_flight: Option<usize>,
+    /// The memory one more open database needs free: [`AWAKE_IDLE_FOOTPRINT`] by default.
     pub memory_per_open: u64,
     pub kms_unwraps_per_second: f64,
     pub geneses_per_second: f64,
@@ -135,14 +137,35 @@ pub struct AdmissionOptions {
     pub queue_within: Duration,
 }
 
-impl Default for AdmissionOptions {
-    fn default() -> Self {
+/// The fixed footprint of one awake, idle database, estimated from its bounded structures: the `MultiServing` with its
+/// write pipeline's command queues and driver tasks (under 256 KiB), the `BoundedCatalog`'s root image, top-table list and
+/// sketch images, whose pages live in the node's shared page cache (a table entry per `FoldMetaLimits::tables`, 16,384,
+/// at about 64 B: 1 MiB), the `FoldMeta` under `FoldMetaLimits`' linear bounds (table definitions 1 MiB, custody
+/// placements 65,536 at about 64 B: 4 MiB, holds, pins and writer transitions under 256 KiB), and the live index's
+/// empty tables (under 1 MiB). Rounded up to 8 MiB.
+pub const AWAKE_IDLE_FOOTPRINT: u64 = 8 << 20;
+
+/// The fewest databases a node admits by default, however small its memory.
+pub const MIN_OPEN: usize = 8;
+
+/// The most databases a node admits by default, however large its memory: the drain and the collection audit still
+/// walk every held database.
+pub const MAX_OPEN: usize = 4_096;
+
+/// How many awake databases `memory_bytes` holds at `per_open` each, within [`MIN_OPEN`] and [`MAX_OPEN`].
+pub fn max_open_for(memory_bytes: u64, per_open: u64) -> usize {
+    usize::try_from(memory_bytes / per_open.max(1)).unwrap_or(usize::MAX).clamp(MIN_OPEN, MAX_OPEN)
+}
+
+impl AdmissionOptions {
+    /// The default limits for a node whose execution memory is `memory_bytes`.
+    pub fn for_memory(memory_bytes: u64) -> Self {
         Self {
             max_activations: 64,
             failover_share: 0.2,
-            max_open: None,
+            max_open: max_open_for(memory_bytes, AWAKE_IDLE_FOOTPRINT),
             max_writes_in_flight: None,
-            memory_per_open: 0,
+            memory_per_open: AWAKE_IDLE_FOOTPRINT,
             kms_unwraps_per_second: 50.0,
             geneses_per_second: 100.0,
             prefix_reads_per_second: 200.0,
@@ -151,6 +174,11 @@ impl Default for AdmissionOptions {
             queue_within: Duration::from_secs(30),
         }
     }
+}
+
+impl Default for AdmissionOptions {
+    /// The limits for the default node's execution memory.
+    fn default() -> Self { Self::for_memory(rtdb_node::NodeOptions::default().execution_memory_bytes as u64) }
 }
 
 /// The node's own load, which the agent reads at each decision.
@@ -368,7 +396,7 @@ mod tests {
 
     fn roomy() -> Budgets {
         Budgets {
-            memory_available: 1 << 30, memory_per_open: 1 << 20, open: 10, max_open: Some(100),
+            memory_available: 1 << 30, memory_per_open: 1 << 20, open: 10, max_open: 100,
             writes_in_flight: 0, max_writes_in_flight: Some(1_000), activations: 0, max_activations: 10, failover_reserved: 2,
             unwrap: Pace::Ready, genesis: Pace::Ready, prefix: Pace::Ready, queued: 0, max_queued: 4,
         }
@@ -421,6 +449,32 @@ mod tests {
     }
 
     fn load() -> Load { Load { memory_available: 1 << 30, open: 0, writes_in_flight: 0 } }
+
+    #[test]
+    fn the_default_open_cap_is_the_nodes_memory_over_the_idle_footprint_within_its_floor_and_ceiling() {
+        assert_eq!(max_open_for(512 << 20, AWAKE_IDLE_FOOTPRINT), 64);
+        assert_eq!(max_open_for(16 << 30, AWAKE_IDLE_FOOTPRINT), 2_048);
+        assert_eq!(max_open_for(16 << 20, AWAKE_IDLE_FOOTPRINT), MIN_OPEN);
+        assert_eq!(max_open_for(1 << 40, AWAKE_IDLE_FOOTPRINT), MAX_OPEN);
+        assert_eq!(max_open_for(1 << 30, 0), MAX_OPEN, "a zero footprint leaves the ceiling");
+        let options = AdmissionOptions::for_memory(512 << 20);
+        assert_eq!((options.max_open, options.memory_per_open), (64, AWAKE_IDLE_FOOTPRINT));
+        assert_eq!(AdmissionOptions::default().max_open, 64, "the default node's 512 MiB");
+    }
+
+    /// No park-to-admit path exists: an activation past the cap refuses `AwakeState`, so the caller tries the next node of
+    /// the ring, and the node's idle parking is what frees a slot.
+    #[tokio::test]
+    async fn an_activation_past_the_default_open_cap_refuses_and_one_below_it_is_admitted() {
+        let options = AdmissionOptions::for_memory(512 << 20);
+        let admission = Admission::new(options);
+        let at = |open| move || Load { memory_available: 1 << 30, open, writes_in_flight: 0 };
+        for activation in [Activation::Wake, Activation::Failover] {
+            assert_eq!(admission.admit(activation, Lineage(Uuid::from_u128(1)), 0, at(options.max_open)).await.err(),
+                Some(OverloadCause::AwakeState));
+        }
+        assert!(admission.admit(Activation::Wake, Lineage(Uuid::from_u128(1)), 0, at(options.max_open - 1)).await.is_ok());
+    }
 
     #[tokio::test]
     async fn activations_of_one_lineage_share_one_kms_unwrap() {

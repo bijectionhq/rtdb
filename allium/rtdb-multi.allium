@@ -1146,6 +1146,8 @@ rule NodeAdmitsByOneBudgetFunction {
     -- Its inputs are the node's free memory, its open databases, the writes in flight on them, the activations in flight, and three paces: KMS unwraps, keeper geneses and reads of a storage prefix.
     -- An unwrap is paced per lineage: an activation whose lineage key the node unwrapped within the key lease, or is unwrapping, costs no unwrap.
     -- A node short of memory or open slots refuses, so the caller tries the next node of the ring.
+    -- A node's open slots default to its execution memory divided by the fixed footprint of an awake idle database, within a floor and a ceiling, and an operator may set them.
+    -- No activation parks another database to make room: past the open slots it refuses, and only idle parking frees a slot.
     -- A wake refuses past its share of the activations, and a failover, being a recovery, queues there instead.
     -- A spent pace queues either kind.
     -- A queue is bounded in length and in wait, and a request past either refuses.

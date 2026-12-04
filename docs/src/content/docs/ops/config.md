@@ -401,6 +401,17 @@ Set `XTDB_JOIN_SPILL_THRESHOLD` (default `100000`) to control the build-row thre
 On RTDB, `--memory-limit` or `RTDB_MEMORY_LIMIT_BYTES` sets the allocation ceiling shared by the cache and query execution regions.
 When neither is set, RTDB defaults to half of the memory available to the process: physical memory capped by the tightest cgroup memory limit (`memory.max` on cgroup v2 or `memory.limit_in_bytes` on cgroup v1), falling back to 1 GiB only when neither limit can be determined.
 
+### RTDB node residency and admission
+
+An RTDB `rtdb-multi node` admits a database it wakes, fails over or takes over against its open slots and its free execution memory.
+
+- `--max-holdings N` caps how many databases the node writes at once.
+  It defaults to the node's execution memory divided by 8 MiB, the estimated footprint of one awake idle database, and never less than 8 nor more than 4096: 64 for the default 512 MiB.
+- Each activation also needs 8 MiB of execution memory free.
+- Past either limit the node refuses the activation as overloaded (`AwakeState`), and the client is sent to the next node of its ring.
+  The node never parks one database to admit another.
+- `--park-after SECONDS` (default 300, and `0` disables it) parks a database nobody has used for that long and whose source has committed nothing in it, which frees its slot.
+
 ## Ingest-only nodes (v2.2+)
 
 An ingest-only node runs [external sources](external-sources/overview) and nothing else.

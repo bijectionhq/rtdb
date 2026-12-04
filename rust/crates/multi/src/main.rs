@@ -196,12 +196,13 @@ async fn node(arguments: &Arguments) -> Result<()> {
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();
+    let node_admission = AdmissionOptions::for_memory(memory.limit_bytes() as u64);
     let agent = AgentOptions {
         zone: arguments.optional("zone").unwrap_or(&defaults.zone).to_owned(),
         admission: AdmissionOptions {
             max_activations: arguments.number("activations", defaults.admission.max_activations)?,
-            max_open: arguments.optional("max-holdings").map(|_| arguments.required_number("max-holdings")).transpose()?,
-            ..defaults.admission
+            max_open: arguments.number("max-holdings", node_admission.max_open)?,
+            ..node_admission
         },
         park_after: match arguments.optional("park-after") {
             Some(_) => Some(Duration::from_secs(arguments.required_number("park-after")?)).filter(|after| !after.is_zero()),
