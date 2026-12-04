@@ -32,7 +32,15 @@ impl ClientSessionKeys {
     pub fn issue_store_drain(&self, session: Uuid, database: &str) -> String {
         URL_SAFE_NO_PAD.encode(self.store_drain_mac(session, database).finalize().into_bytes())
     }
-    pub fn store_watch_signer(&self, session: Uuid) -> rtdb_types::Result<rtdb_keys::storage::crypt::store_watch_drain::Signer> {
+    pub fn store_watch_public_key(&self, session: Uuid) -> rtdb_types::Result<[u8; 32]> {
+        self.store_watch_signer(session).map(|signer| signer.public_key())
+    }
+
+    pub fn sign_store_watch_drained(&self, session: Uuid) -> rtdb_types::Result<Vec<u8>> {
+        self.store_watch_signer(session).map(|signer| signer.drained())
+    }
+
+    fn store_watch_signer(&self, session: Uuid) -> rtdb_types::Result<rtdb_keys::storage::crypt::store_watch_drain::Signer> {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.store_drain_key.as_ref()).expect("HMAC key");
         mac.update(b"rtdb.flight.store-watch-signing-key.v1\0");
         mac.update(session.as_bytes());
@@ -49,6 +57,17 @@ impl ClientSessionKeys {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn store_watch_drain_is_signed_by_the_admitted_receiver() {
+        let keys = ClientSessionKeys::default();
+        let receiver = Uuid::from_u128(7);
+        let proof = keys.sign_store_watch_drained(receiver).unwrap();
+        let proof = rtdb_types::store_watch_drain::Proof::decode(&proof).unwrap();
+        assert_eq!(proof.receiver, *receiver.as_bytes());
+        proof.verify(&keys.store_watch_public_key(receiver).unwrap()).unwrap();
+        assert!(proof.verify(&keys.store_watch_public_key(Uuid::from_u128(8)).unwrap()).is_err());
+    }
 
     #[test]
     fn the_store_drain_proof_is_bound_to_its_receiver_session_and_database() {

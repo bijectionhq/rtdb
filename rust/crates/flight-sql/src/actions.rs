@@ -111,7 +111,7 @@ impl Service {
                     let store_watch_drain = if call.session.store_release.is_some()
                         && call.session.caller.verified_credential
                     {
-                        call.store_watch_signer()?.drained()
+                        call.sign_store_watch_drained()?
                     } else {
                         Vec::new()
                     };

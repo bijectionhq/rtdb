@@ -247,9 +247,14 @@ impl Call {
         }
     }
 
-    pub(crate) fn store_watch_signer(&self) -> Result<rtdb_keys::storage::crypt::store_watch_drain::Signer, Status> {
+    pub(crate) fn store_watch_public_key(&self) -> Result<[u8; 32], Status> {
         let session = Uuid::parse_str(&self.session.id).map_err(arrow)?;
-        self.service.0.auth.keys.store_watch_signer(session).map_err(status)
+        self.service.0.auth.keys.store_watch_public_key(session).map_err(status)
+    }
+
+    pub(crate) fn sign_store_watch_drained(&self) -> Result<Vec<u8>, Status> {
+        let session = Uuid::parse_str(&self.session.id).map_err(arrow)?;
+        self.service.0.auth.keys.sign_store_watch_drained(session).map_err(status)
     }
 
     pub async fn close_session(&self) {

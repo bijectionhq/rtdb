@@ -54,7 +54,7 @@ impl Service {
         }
         let permit = self.0.permits.clone().try_acquire_owned()
             .map_err(|_| Status::resource_exhausted("Flight concurrent-call limit reached"))?;
-        let store_watch_drain = self.0.auth.keys.store_watch_signer(proof.0).map_err(status)?.drained();
+        let store_watch_drain = self.0.auth.keys.sign_store_watch_drained(proof.0).map_err(status)?;
         let result = CloseResult { status: 1, store_reads_drained: true, store_watch_drain };
         let charge = self.memory().reserve(wire::add(result.encoded_len(), 256)?).map_err(status)?;
         let body = wire::retain(result.encode_to_vec(), charge);

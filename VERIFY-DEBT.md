@@ -1433,3 +1433,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): issue paging and custody evidence through read tokens` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-keys --lib page_tokens_resume_until_their_sealed_expiry`, `cargo test --locked -p rtdb-keys --lib custody_read_proof_preserves_the_full_inventory_and_selected_generation`, and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.
 - `fix(expr): complete scalar conversion imports` (query-rest): built: no. Run `cargo test --locked -p rtdb-expr --test semantics` and `cargo test --locked -p rtdb-expr --test decimal_scales`.
+
+- `refactor(session): sign the Store watch drain at the session port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib store_watch_drain_is_signed_by_the_admitted_receiver` and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.

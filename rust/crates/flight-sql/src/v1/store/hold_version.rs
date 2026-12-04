@@ -60,7 +60,7 @@ pub(super) fn retained_receiver(
         .map_err(|_| Status::internal("The Store session has no receiver identity"))?;
     Ok((reader, rtdb_format::db_log::StoreWatchReceiver {
         session: *session.as_bytes(),
-        drain_key: call.store_watch_signer()?.public_key(),
+        drain_key: call.store_watch_public_key()?,
     }))
 }
 
