@@ -51,6 +51,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(observe,plan): the observation vocabulary is rtdb-observe, below plan` (cgmove): not built; run `cargo check --locked -p rtdb-observe -p rtdb-plan -p rtdb-metrics -p rtdb-query -p rtdb-tx -p rtdb-replication -p rtdb-node -p rtdb-auth -p rtdb-pgwire -p rtdb-flight-sql -p rtdb-server -p rtdb-conformance -p rtdb-sql --tests` and `cargo test --locked -p rtdb-metrics`.
 - `refactor(multi): split rtdb-multi into the rtdb-cell, rtdb-edge and process crates`: check `cargo check --locked -p rtdb-cell -p rtdb-edge -p rtdb-multi -p rtdb-e2e --tests` and `cargo check --locked -p rtdb-cell --features test-util`, then run `cargo test --locked -p rtdb-cell`, `cargo test --locked -p rtdb-edge` and `cargo test --locked -p rtdb-multi lifecycle_api`; nothing was compiled.
 - `refactor(node): erasure, holds and the purge floor are the Lifecycle capability` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --tests`, the same with `--features multi`, `cargo test --locked -p rtdb-node --features testing purge_floor` and `cargo test --locked -p rtdb-flight-sql --features multi hold`; nothing was compiled.
+- `refactor(node): a timed Store append goes through a capability` (w5-iface): run `cargo check --locked -p rtdb-node -p rtdb-flight-sql --features multi --tests` and `cargo test --locked -p rtdb-flight-sql --features multi timed`; nothing was compiled.
 
 ## Regressions
 

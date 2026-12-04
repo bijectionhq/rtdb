@@ -106,7 +106,11 @@ impl Service {
         if database.read_only() {
             return Err(unavailable());
         }
-        if !driver.supports_timed_store_append().await {
+        let admits = match driver.timed_store() {
+            Some(timed) => timed.admits_timed_append().await,
+            None => false,
+        };
+        if !admits {
             return Err(unavailable());
         }
         Ok(())
@@ -228,8 +232,8 @@ impl Service {
         let drop_guard = call.cancellation.clone().drop_guard();
         let output: Output<FlightData> = Box::pin(async_stream::try_stream! {
             let _cancel_on_drop = drop_guard;
-            let driver = database.serving_driver().ok_or_else(unavailable)?;
-            let append = driver.append_timed_store(
+            let timed = database.serving_driver().and_then(|driver| driver.timed_store()).ok_or_else(unavailable)?;
+            let append = timed.append_timed_store(
                 TimedStoreAppend { preview, effect, application_log, decision_before, log_cutoff, authorize },
                 &call.cancellation,
             );

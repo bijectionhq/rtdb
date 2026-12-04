@@ -467,6 +467,16 @@ impl AppliedWatch {
     pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
 }
 
+/// Store appends decided before a deadline that the log's cell limits let a witness bound.
+#[cfg(feature = "multi")]
+#[async_trait]
+pub trait TimedStore: Send + Sync {
+    /// Whether a timed append is ordered here now: the attachment holds the writer seat on a log with cell limits.
+    async fn admits_timed_append(&self) -> bool;
+
+    async fn append_timed_store(&self, request: TimedStoreAppend, cancellation: &CancellationToken) -> Result<TimedStoreReceipt>;
+}
+
 /// What a database's writer orders over its history: erasure, feed and Version holds, the purge floor and key reclamation.
 #[async_trait]
 pub trait Lifecycle: Send + Sync {
@@ -632,14 +642,7 @@ pub trait ServingDriver: Send + Sync {
     fn files(&self) -> Option<Arc<BufferPool>> { None }
 
     #[cfg(feature = "multi")]
-    async fn supports_timed_store_append(&self) -> bool { false }
-
-    #[cfg(feature = "multi")]
-    async fn append_timed_store(
-        &self, _request: TimedStoreAppend, _cancellation: &CancellationToken,
-    ) -> Result<TimedStoreReceipt> {
-        Err(rtdb_tx::transact::funding_kernel_unavailable())
-    }
+    fn timed_store(&self) -> Option<&dyn TimedStore> { None }
 
     async fn managed_appointment_ready(&self, _appointment: &workload::ManagedAppointment) -> Result<bool> {
         Err(workload::denied())

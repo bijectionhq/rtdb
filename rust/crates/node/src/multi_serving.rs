@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Custody, Lifecycle, RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Custody, Lifecycle, RowVisibility, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -826,6 +826,8 @@ impl ServingDriver for MultiServing {
 
     fn lifecycle(&self) -> Option<&dyn Lifecycle> { Some(self) }
 
+    fn timed_store(&self) -> Option<&dyn TimedStore> { Some(self) }
+
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
         self.serve(async {
@@ -937,19 +939,6 @@ impl ServingDriver for MultiServing {
         self.transact_routed(request, None, cancellation).await
     }
 
-    async fn supports_timed_store_append(&self) -> bool {
-        self.database.lock().await.supports_timed_store_append()
-    }
-
-    async fn append_timed_store(
-        &self, request: TimedStoreAppend, cancellation: &CancellationToken,
-    ) -> Result<TimedStoreReceipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.writes.append_timed_store(request))
-                .await.ok_or_else(interrupted)?
-        }).await
-    }
-
     async fn check_custody_delivery(&self, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
         self.check_read_delivery(None, groups, cancellation).await
     }
@@ -1018,6 +1007,22 @@ impl ServingDriver for MultiServing {
                 })
                 .await
                 .ok_or_else(interrupted)?
+        }).await
+    }
+}
+
+#[async_trait]
+impl TimedStore for MultiServing {
+    async fn admits_timed_append(&self) -> bool {
+        self.database.lock().await.supports_timed_store_append()
+    }
+
+    async fn append_timed_store(
+        &self, request: TimedStoreAppend, cancellation: &CancellationToken,
+    ) -> Result<TimedStoreReceipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.writes.append_timed_store(request))
+                .await.ok_or_else(interrupted)?
         }).await
     }
 }
