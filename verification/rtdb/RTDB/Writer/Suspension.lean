@@ -42,16 +42,16 @@ inductive Step : Record → Record → Prop where
       Step (.resumed previous successor retired) (.suspending request retired)
   | decide (receipt : Receipt) (retired : Nat) :
       Step (.suspending receipt.request retired) (.suspended receipt receipt.fence none retired)
-  | verify (receipt : Receipt) (from verified through retired : Nat)
-      (overlap : from ≤ verified) (advance : verified ≤ through) :
+  | verify (receipt : Receipt) (startAt verified through retired : Nat)
+      (overlap : startAt ≤ verified) (advance : verified ≤ through) :
       Step (.suspended receipt verified none retired) (.suspended receipt through none retired)
   | recordNonErasure (receipt : Receipt) (verified retired position : Nat) (old : Option Nat)
       (aboveFence : receipt.fence < position) :
       Step (.suspended receipt verified old retired)
         (.suspended receipt verified (some (min position (old.getD position))) retired)
-  | clear (resume : Resume) (retired parkVersion : Nat)
-      (allRetired : retired ≤ parkVersion) (oldRetired : resume.suspension.request.epoch ≤ parkVersion) :
-      Step (.suspended resume.suspension resume.through none retired) (.resuming resume parkVersion)
+  | clear (resume : Resume) (retired observedVersion : Nat)
+      (allRetired : retired ≤ observedVersion) (oldRetired : resume.suspension.request.epoch ≤ observedVersion) :
+      Step (.suspended resume.suspension resume.through none retired) (.resuming resume observedVersion)
   | install (resume : Resume) (retired successor : Nat) (fresh : retired < successor) :
       Step (.resuming resume retired) (.resumed resume successor retired)
 
@@ -59,11 +59,11 @@ theorem a_transition_never_unretires_an_epoch {before after : Record} (step : St
     before.retiredThrough ≤ after.retiredThrough := by
   cases step <;> simp [Record.retiredThrough] <;> assumption
 
-theorem clearing_retires_the_park_and_requires_its_verified_cut (receipt : Receipt)
-    (verified retired parkVersion : Nat) (resume : Resume)
-    (step : Step (.suspended receipt verified none retired) (.resuming resume parkVersion)) :
+theorem clearing_retires_the_observed_head_and_requires_the_verified_cut (receipt : Receipt)
+    (verified retired observedVersion : Nat) (resume : Resume)
+    (step : Step (.suspended receipt verified none retired) (.resuming resume observedVersion)) :
     verified = resume.through ∧ receipt = resume.suspension ∧
-      retired ≤ parkVersion ∧ receipt.request.epoch ≤ parkVersion := by
+      retired ≤ observedVersion ∧ receipt.request.epoch ≤ observedVersion := by
   cases step
   exact ⟨rfl, rfl, by assumption, by assumption⟩
 
@@ -84,10 +84,17 @@ theorem the_successor_epoch_is_fresh (resume : Resume) (retired successor : Nat)
   cases step
   assumption
 
-def suspensionReply (record : Record) (request : Request) : Option Receipt :=
+inductive SuspendReply where
+  | receipt (value : Receipt)
+  | retired
+  | pending
+  deriving DecidableEq
+
+def suspensionReply (record : Record) (request : Request) : SuspendReply :=
+  let otherwise : SuspendReply := if request.epoch ≤ record.retiredThrough then .retired else .pending
   match record with
-  | .suspended receipt .. => if receipt.request = request then some receipt else none
-  | _ => none
+  | .suspended receipt .. => if receipt.request = request then .receipt receipt else otherwise
+  | _ => otherwise
 
 def resumeDecision (record : Record) (request : Request) (key : Nat) : Option Resume :=
   match record with
@@ -99,6 +106,19 @@ theorem verification_preserves_the_suspend_reply (receipt : Receipt) (request : 
     (before through retired : Nat) (beforeBreach afterBreach : Option Nat) :
     suspensionReply (.suspended receipt before beforeBreach retired) request =
       suspensionReply (.suspended receipt through afterBreach retired) request := rfl
+
+theorem a_matching_suspend_retry_replays_its_receipt (receipt : Receipt) (verified retired : Nat)
+    (breach : Option Nat) :
+    suspensionReply (.suspended receipt verified breach retired) receipt.request = .receipt receipt := by
+  simp [suspensionReply]
+
+theorem clearing_retires_the_original_suspend_request (resume : Resume)
+    (retired observedVersion : Nat)
+    (step : Step (.suspended resume.suspension resume.through none retired) (.resuming resume observedVersion)) :
+    suspensionReply (.resuming resume observedVersion) resume.suspension.request = .retired := by
+  obtain ⟨_, _, _, retiredEpoch⟩ :=
+    clearing_retires_the_observed_head_and_requires_the_verified_cut _ _ _ _ _ step
+  simp [suspensionReply, Record.retiredThrough, retiredEpoch]
 
 theorem installing_the_successor_preserves_the_resume_decision (resume : Resume)
     (request : Request) (key successor retired : Nat) :
@@ -124,6 +144,27 @@ theorem an_epoch_call_is_rejected_under_suspension (record : Record) (epoch : Na
 theorem a_retired_call_is_gone (record : Record) (epoch : Nat) (retired : epoch ≤ record.retiredThrough) :
     scopeDecision record (some epoch) = .gone := by
   simp [scopeDecision, retired]
+
+theorem a_writer_seen_at_clear_is_gone (resume : Resume) (observedVersion epoch : Nat)
+    (visible : epoch ≤ observedVersion) :
+    scopeDecision (.resuming resume observedVersion) (some epoch) = .gone :=
+  a_retired_call_is_gone _ _ visible
+
+inductive Route where
+  | writerAuthority | headsEvidence
+
+def routeScope (route : Route) (record : Record) (epoch : Option Nat) : ScopeDecision :=
+  match route with
+  | .writerAuthority => scopeDecision record epoch
+  | .headsEvidence => .allowed
+
+theorem suspension_blocks_bound_writer_authority_calls (record : Record) (epoch : Nat)
+    (suspended : record.blocksCommits = true) :
+    routeScope .writerAuthority record (some epoch) ≠ .allowed :=
+  an_epoch_call_is_rejected_under_suspension record epoch suspended
+
+theorem heads_evidence_uses_its_own_route (record : Record) (epoch : Option Nat) :
+    routeScope .headsEvidence record epoch = .allowed := rfl
 
 inductive Operation where
   | erase | revokeCustody | other
@@ -185,9 +226,9 @@ theorem both_park_reads_extend_the_verified_prefix (entries : Nat → Entry)
     (verification_extends_only_a_clean_prefix entries fence verified first prior beforePark) afterPark
 
 theorem rereading_from_an_earlier_segment_does_not_leave_a_gap (entries : Nat → Entry)
-    (fence from verified through : Nat) (overlap : from ≤ verified)
+    (fence startAt verified through : Nat) (overlap : startAt ≤ verified)
     (prior : ∀ pos, fence < pos → pos ≤ verified → ¬(entries pos).commitsBeyondErasure)
-    (read : ∀ pos, from < pos → pos ≤ through → ¬(entries pos).commitsBeyondErasure) :
+    (read : ∀ pos, startAt < pos → pos ≤ through → ¬(entries pos).commitsBeyondErasure) :
     ∀ pos, fence < pos → pos ≤ through → ¬(entries pos).commitsBeyondErasure :=
   verification_extends_only_a_clean_prefix entries fence verified through prior
     (fun pos after throughPos => read pos (Nat.lt_of_le_of_lt overlap after) throughPos)

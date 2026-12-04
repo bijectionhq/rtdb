@@ -1131,6 +1131,7 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
         wake = ("let admission = self.admission(db).await?;\n"
+                "            require(admission)?;\n"
                 "            match self.seal_me(db, &current).await? {\n"
                 "                Ok(sealed) => return self.install(db, sealed, current.value, admission).await,")
         after = ("match self.seal_me(db, &current).await? {\n"
@@ -1158,6 +1159,23 @@ class ShellTests(unittest.TestCase):
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("",),
         )
+
+    def test_suspension_routes_retries_and_retires_the_observed_head(self):
+        guard = "self.begin(&id, &request.digest(), None).await.map_err(|error| refusal(&error))?;\n"
+        terminal = "registers.suspensions().admission(cell, Db(log.database())).await?.require_unsuspended()?;"
+        observed = "let retired_through = self.head(db).await?.ok_or_else(busy)?.version.0;"
+        for law, original, replacement in (
+            ("the suspend retry uses its register decision after reserving the key",
+             guard + "            return self.suspend(caller, suspend).await.unwrap_or_else(|error| Err(refusal(&error)));",
+             ""),
+            ("a terminal seal checks admission after rereading the head", terminal, ""),
+            ("resume clears at the verified park before waking", observed,
+             "let retired_through = parked.head.version.0;"),
+            ("Heads goes directly to its evidence route",
+             "return self.adapter_heads_exchange(call, first, requests).await;",
+             "call.bound_scope().await?;\n            return self.adapter_heads_exchange(call, first, requests).await;"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
 
     def test_suspension_requires_verified_parks_and_fresh_resume_epochs(self):
         for law, original, replacement in (

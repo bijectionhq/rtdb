@@ -104,6 +104,7 @@
         "rust/crates/flight-sql/src/adapter.rs"
       ],
       "require": {
+        "Heads goes directly to its evidence route": "if\\s+verb\\s*==\\s*Some\\(Verb::Heads\\)\\s*\\{\\s*return\\s+self\\.adapter_heads_exchange\\(call,\\s*first,\\s*requests\\)\\.await;\\s*\\}\\s*let\\s+route\\s*=\\s*match\\s+verb",
         "reads check the writer scope before delivery": "admitted\\.bound_scope\\(\\)\\.await\\?;\\s+let\\s+read\\s+=\\s+route\\.read\\(admitted,\\s+request\\)\\.await\\?;",
         "changes check the writer scope before polling": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.changes\\(\\&self\\.call,\\s+request,\\s+wait\\)\\.await",
         "erases check the writer scope before dispatch": "self\\.call\\.bound_scope\\(\\)\\.await\\?;\\s+self\\.route\\.erase\\(\\&self\\.call,\\s+request\\)\\.await"
@@ -171,6 +172,22 @@
       ],
       "require": {
         "terminal order checks suspension after each candidate head and before its seal": "async\\s+fn\\s+seal\\([\\s\\S]*?let\\s+head\\s+=\\s+log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;[\\s\\S]*?registers\\.suspensions\\(\\)\\.admission\\(cell,\\s+Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(\\)\\?;[\\s\\S]*?log\\.heads\\.seal\\(\\&log\\.db,\\s+head\\.version,\\s+next\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/multi/src/lifecycle_api.rs"
+      ],
+      "require": {
+        "the suspend retry uses its register decision after reserving the key": "if\\s+let\\s+Request::Suspend\\(suspend\\)\\s*=\\s*&request\\s*\\{\\s*self\\.begin\\(&id,\\s*&request\\.digest\\(\\),\\s*None\\)\\.await\\.map_err\\(\\|error\\|\\s*refusal\\(&error\\)\\)\\?;\\s*return\\s+self\\.suspend\\(caller,\\s*suspend\\)\\.await\\.unwrap_or_else\\(\\|error\\|\\s*Err\\(refusal\\(&error\\)\\)\\);\\s*\\}\\s*if\\s+request\\.replays\\(\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/db/src/terminal.rs"
+      ],
+      "require": {
+        "a terminal seal checks admission after rereading the head": "let\\s+head\\s*=\\s*log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*if\\s+let\\s+Some\\(answer\\)\\s*=\\s*terminal::replayed\\(memo,\\s*expected_end,\\s*&head\\.value\\)\\s*\\{\\s*return\\s+Ok\\(answer\\);\\s*\\}\\s*log\\.check_head\\(&head\\.value\\)\\.map_err\\(\\|_\\|\\s*rtdb_log::fence_refused\\(\\)\\)\\?;\\s*registers\\.suspensions\\(\\)\\.admission\\(cell,\\s*Db\\(log\\.database\\(\\)\\)\\)\\.await\\?\\.require_unsuspended\\(\\)\\?;\\s*let\\s+next\\s*=\\s*Next::End\\(terminal::decision\\(expected_end,\\s*memo\\.encode\\(\\)\\)\\);\\s*match\\s+log\\.heads\\.seal\\(&log\\.db,\\s*head\\.version,\\s*next\\)\\.await"
       }
     }
   ]
