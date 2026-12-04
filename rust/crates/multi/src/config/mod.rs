@@ -108,6 +108,8 @@ pub struct NodeConfiguration {
     pub(crate) adapter_handoff: Option<std::sync::Arc<dyn rtdb_adapter_server::AdapterHandoffHook>>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_heads: Option<std::sync::Arc<dyn rtdb_adapter_server::AdapterHeadsRoute>>,
+    #[cfg(feature = "multi")]
+    pub(crate) workload_scope: Option<std::sync::Arc<dyn rtdb_session::auth::WorkloadScopeLookup>>,
     pub health: Option<HealthSettings>,
     pub remotes: BTreeMap<String, RemoteConfig>,
     pub primary: DatabaseConfig,
@@ -270,6 +272,8 @@ impl NodeConfiguration {
                 adapter_handoff: None,
                 #[cfg(feature = "multi")]
                 adapter_heads: None,
+                #[cfg(feature = "multi")]
+                workload_scope: None,
                 health, remotes, primary, fixed_databases: Some(fixed_databases), memory_cache, disk_cache, peer_cache,
                 default_timezone: None, host_timezone, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync,
@@ -308,6 +312,8 @@ impl NodeConfiguration {
                 adapter_handoff: None,
                 #[cfg(feature = "multi")]
                 adapter_heads: None,
+                #[cfg(feature = "multi")]
+                workload_scope: None,
                 health, remotes, primary, fixed_databases: None, memory_cache, disk_cache, peer_cache, default_timezone, host_timezone, indexer, compactor, garbage, search, auth, tracing, modules, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, node_id, local_log_uses_clock, kafka_auto_create_topic, join_build_rows, generate_series_end_exclusive, object_sort: Default::default(), apple_sync,
                 #[cfg(feature = "multi")]
                 domain_storage }

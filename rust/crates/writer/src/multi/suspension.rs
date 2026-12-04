@@ -39,9 +39,17 @@ impl MultiDatabase {
 
     /// Checks the current scope before serving a writer-bound call.
     pub async fn require_scope(&self, writer_epoch: u64) -> Result<()> {
+        self.require_scope_in_pool(writer_epoch, None).await
+    }
+
+    pub async fn require_scope_in_pool(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
         self.require_locally_clear()?;
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
+        if pool.is_some_and(|pool| pool != log.db.pool.as_str()) {
+            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+                "The workload grant names a different writer pool"));
+        }
         let admission = match self.options.domain_storage.directory_registers() {
             Some(registers) => {
                 registers.suspensions().suspension(&Cell::new(log.db.cell.as_str()), Db(self.options.database)).await?

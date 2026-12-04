@@ -15,7 +15,8 @@ pub trait Adapter: AdapterReader {
     /// The adapter's submit, under the writer epoch its exchange bound.
     /// With `exact`, an applied submission's seal of the batch it ends, signed before any later write.
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, cancellation: &CancellationToken,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool,
+        grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
     ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_log::WriterSeal>)>;
 
     /// The adapter's handoff of the writer epoch from `from_epoch`.
@@ -29,7 +30,7 @@ pub trait Adapter: AdapterReader {
     async fn adapter_exact_seal(&self, position: u64, cancellation: &CancellationToken) -> Result<Option<rtdb_log::WriterSeal>>;
 
     /// Checks the exact writer epoch, reporting scope changes and suspensions before serving the call.
-    async fn adapter_scope(&self, writer_epoch: u64) -> Result<()>;
+    async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()>;
 }
 
 /// The attachment operations that maintain an adapter feed and its protected rows.

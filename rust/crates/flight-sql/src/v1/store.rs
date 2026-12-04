@@ -9,12 +9,10 @@
 //! `outside` is a receipt under its key, a write-free validation included, so a
 //! retry returns the first one.
 //!
-//! A store grant's caller (a placement fence or a provisioning grant,
-//! `rtdb_types::store::scope::StoreScope`) is confined to its scope: every read range,
-//! append guard, watch range and ranked scan lies inside one read prefix,
-//! every written key and bounded counter under one write prefix, and its appends carry no
-//! derives, whose keys the scope cannot bound. Anything else refuses with
-//! `rtdb.store/outside-grant` before it is read or ordered.
+//! A scoped Store call checks every accessed range and written key against its
+//! granted prefixes. Scoped appends disallow derives, whose written keys
+//! the grant cannot bound. Declaration Read and Append additionally carry
+//! a serving grant for the current pool, database and writer epoch.
 //!
 //! `Rank` runs the linked Store engine over RTDB's ordered entries.
 
@@ -26,7 +24,8 @@ use rtdb_fold::store::{KeyRange, MAX_PAGE_ENTRIES, Projection, StorePage, StoreR
 use rtdb_fold::store::StoreChanges;
 use rtdb_session::StoreWatch;
 use rtdb_session::serving::StoreSurface;
-use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
+use rtdb_session::auth::{DatabaseAccess, SessionIdentity, ServingGrantRoute, VerifiedWorkloadGrant};
+use rtdb_session::AdapterAttachment;
 use rtdb_types::store::scope::StoreScope;
 use rtdb_metrics::dst_trace;
 use rtdb_types::{Timestamp, rtdb_v1::{At, Basis}};
@@ -194,14 +193,33 @@ fn read_batch_basis(at: At, database_id: [u8; 16], expected_pages: usize, pages:
 
 impl Service {
     pub(crate) async fn serve_store_action(
-        &self, call: Call, action: arrow_flight::Action,
+        &self, mut call: Call, action: arrow_flight::Action,
     ) -> Result<tonic::Response<crate::service::Output<arrow_flight::Result>>, Status> {
-        let outcome = self.store_action(&call, &action.r#type, action.body).await;
+        let outcome = async {
+            let action = StoreAction::decode(&action.r#type, action.body, cfg!(feature = "multi"))?;
+            if call.session.caller.principal.workload_grant().is_some_and(|grant| grant.is_provisioning()) {
+                let (route, stated) = match &action {
+                    StoreAction::Read(request) => (ServingGrantRoute::StoreRead, &request.database_id),
+                    StoreAction::Append(request) => (ServingGrantRoute::StoreAppend, &request.database_id),
+                    _ => return Err(Status::permission_denied("The workload grant admits declaration reads and submits")),
+                };
+                let epoch = rtdb_native_api::flight::wire::require_writer_epoch(call.store_epoch)?;
+                let admitted = VerifiedWorkloadGrant::admit_serving(
+                    &call.session.caller.principal, self.0.config.workload_scope.as_deref(),
+                    &call.database, epoch, route, self.0.node.clock().as_ref(),
+                ).await.map_err(error::anomaly)?;
+                admitted.check(database_id(stated)?, self.0.node.now()).map_err(error::anomaly)?;
+                let database = self.0.node.catalog().database(&call.database).map_err(error::anomaly)?;
+                call.hold_attachment(&database);
+                call.store_admission = Some((admitted, database));
+            }
+            self.store_action(&call, action).await
+        }.await;
         self.action_body_response(call, outcome)
     }
 
-    async fn store_action(&self, call: &Call, name: &str, body: Bytes) -> Result<Vec<u8>, Status> {
-        match StoreAction::decode(name, body, cfg!(feature = "multi"))? {
+    async fn store_action(&self, call: &Call, action: StoreAction) -> Result<Vec<u8>, Status> {
+        match action {
             StoreAction::Read(request) => self.store_read(call, request).await,
             StoreAction::Append(request) => self.store_append(call, request).await,
             StoreAction::Watch(request) => self.store_watch(call, request).await,
@@ -230,7 +248,9 @@ impl Service {
         if call.session.caller.principal.label_scope().is_some() {
             return Err(error::unsupported("rtdb.store.v1 on a scoped route"));
         }
-        let database = if self.follower_only() || call.session.fresh_replica {
+        let database = if let Some((_, database)) = &call.store_admission {
+            database.clone()
+        } else if self.follower_only() || call.session.fresh_replica {
             if call.session.store_release.is_none() || !matches!(access, DatabaseAccess::Read) {
                 return Err(error::unsupported("rtdb.v1.route"));
             }
@@ -247,9 +267,13 @@ impl Service {
         {
             return Err(Status::failed_precondition("The timed Store session's writer attachment changed"));
         }
-        let scope = match call.session.caller.principal.workload_grant().filter(|grant| grant.is_store_grant()) {
-            Some(grant) => Some(grant.admit_store(&call.database, current, self.0.node.now()).map_err(error::anomaly)?),
-            None => None,
+        let scope = match call.session.caller.principal.workload_grant() {
+            Some(grant) if grant.is_provisioning() => {
+                Some(self.check_declaration_attachment(call, &database).await?)
+            }
+            Some(grant) if grant.is_store_grant() =>
+                Some(grant.admit_store(&call.database, current, self.0.node.now()).map_err(error::anomaly)?),
+            _ => None,
         };
         if let Some(stated) = stated.filter(|stated| !stated.is_empty())
             && database_id(stated)? != current
@@ -257,6 +281,17 @@ impl Service {
             return Err(Status::failed_precondition("The store database id changed"));
         }
         Ok((database, current, scope))
+    }
+
+    async fn check_declaration_attachment<'c>(
+        &self, call: &'c Call, database: &rtdb_node::Database,
+    ) -> Result<&'c StoreScope, Status> {
+        let (admission, _) = call.store_admission.as_ref()
+            .ok_or_else(|| Status::permission_denied("A serving grant must admit this declaration call"))?;
+        let adapter = database.adapter().ok_or_else(|| error::unsupported("rtdb.store.v1 declaration writer"))?;
+        adapter.adapter_scope(admission.writer_epoch(), Some(admission.pool())).await.map_err(error::anomaly)?;
+        admission.check(database.database_id(), self.0.node.now()).map_err(error::anomaly)?;
+        admission.declaration_keys().ok_or_else(|| Status::permission_denied("Declaration access needs a provisioning grant"))
     }
 
     async fn read_store_batch(
@@ -302,6 +337,9 @@ impl Service {
         #[cfg(feature = "multi")]
         self.check_follower_store_reply(guard.delivery.as_ref(), &guard.ranges, &call.cancellation).await?;
         self.check_local_store_reply(surface, guard.basis, &guard.ranges, &call.cancellation, guard.hold.as_ref()).await?;
+        if call.store_admission.is_some() {
+            self.check_declaration_attachment(call, &guard.database).await?;
+        }
         self.check_attachment(call, &guard.database)
     }
 
@@ -471,7 +509,13 @@ impl Service {
         if let Some(key_sha256) = &trace_key {
             dst_trace::record("store_request", || serde_json::json!({"key_sha256": key_sha256}));
         }
-        let decided = crate::v1::writer(driver, "rtdb.store.v1")?.transact(transaction, &call.cancellation).await;
+        let writer = crate::v1::writer(driver, "rtdb.store.v1")?;
+        let decided = match &call.store_admission {
+            Some((admission, _)) => writer.transact_at_epoch(
+                transaction, admission.writer_epoch(), admission.expires_at(), &call.cancellation,
+            ).await,
+            None => writer.transact(transaction, &call.cancellation).await,
+        };
         let reply = (|| {
             if decided.is_ok() {
                 self.check_attachment(call, &database)?;

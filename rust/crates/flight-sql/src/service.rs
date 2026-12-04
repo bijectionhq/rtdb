@@ -122,6 +122,8 @@ pub(crate) struct Call {
     admission: Arc<Admission>,
     _lease: Option<AcquiredSession>,
     _active_call: Option<Arc<dyn Send + Sync>>,
+    pub(crate) store_epoch: Option<u64>,
+    pub(crate) store_admission: Option<(rtdb_session::auth::ServingAdmission, Arc<rtdb_node::Database>)>,
     #[cfg(feature = "multi")]
     pub(crate) adapter_attachment: Option<Arc<rtdb_node::Database>>,
     store_read: Option<Arc<StoreReadLease>>,
@@ -153,8 +155,7 @@ impl Drop for Call {
 }
 impl Call {
     pub(crate) fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { self.service.0.node.runtime_clock() }
-    #[cfg(feature = "multi")]
-    pub(crate) fn hold_adapter_attachment(&mut self, database: &rtdb_node::Database) {
+    pub(crate) fn hold_attachment(&mut self, database: &rtdb_node::Database) {
         if self._active_call.is_none() {
             self._active_call = self.service.0.node.hold_active_call(database).map(Arc::from);
         }
@@ -292,7 +293,7 @@ impl rtdb_native_api::flight::exchange::ExchangeCall<rtdb_node::Database, rtdb_s
                 ))))
             })?,
         };
-        self.call.hold_adapter_attachment(&database);
+        self.call.hold_attachment(&database);
         self.check_attachment(&database)?;
         Ok(database)
     }
@@ -428,8 +429,15 @@ impl Service {
             if let Some(grant) = principal.workload_grant() {
                 let allowed = if grant.is_placement_fence() {
                     matches!(kind, CallKind::Handshake | CallKind::StoreWriter)
-                } else if grant.is_store_grant() {
+                } else if grant.is_provisioning() || grant.is_store_grant() {
                     kind.allows_store_grant()
+                } else if grant.is_serving_grant() {
+                    match kind {
+                        CallKind::Handshake | CallKind::SessionClose => true,
+                        #[cfg(feature = "multi")]
+                        CallKind::Adapter => true,
+                        _ => false,
+                    }
                 } else if grant.is_original_custody_control() {
                     kind.allows_original_custody_control()
                 } else if grant.is_funded_appointment() {
@@ -627,6 +635,8 @@ impl Service {
             } else if let Some(attachment) = follower_attachment {
                 caller.principal.authorize_database(attachment.name(), DatabaseAccess::Read).map_err(status)?;
                 Some(SessionPlacement::catalog(attachment.name().into(), &attachment, false))
+            } else if caller.principal.workload_grant().is_some_and(|grant| grant.is_serving_grant()) {
+                None
             } else if let Some(grant) = caller.principal.workload_grant()
                 .filter(|grant| grant.is_placement_fence())
             {
@@ -652,7 +662,7 @@ impl Service {
             let timed_store_session = None;
             let store_release = if store_handshake {
                 if caller.principal.label_scope().is_some()
-                    || caller.principal.workload_grant().is_some_and(|grant| !grant.is_store_grant() && !grant.is_placement_fence())
+                    || caller.principal.workload_grant().is_some_and(|grant| !grant.is_store_grant() && !grant.is_placement_fence() && !grant.is_provisioning())
                     || (self.follower_only() || fresh_replica) && placement.is_none()
                 {
                     return Err(Status::permission_denied("This credential or route does not serve the store contract"));
@@ -701,7 +711,13 @@ impl Service {
         let store_read = store_read.then(|| session.enter_store_read()).transpose()?;
         let delivery_route = request.metadata().get(crate::GATEWAY_ANSWER_DEADLINE_HEADER);
         let isolated_watch = delivery_route.is_some_and(|header| header == crate::ISOLATED_WATCH_FORWARD);
+        let store_epoch = if store_action && session.caller.principal.workload_grant().is_some_and(|grant| grant.is_provisioning()) {
+            wire::writer_epoch_header(request.metadata())?
+        } else {
+            None
+        };
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
+            store_epoch, store_admission: None,
             admission, _lease: Some(lease), _active_call: active_call, store_read, _reservation: reservation,
             #[cfg(feature = "multi")]
             adapter_attachment: if matches!(kind, CallKind::Adapter) { attachment } else { None },

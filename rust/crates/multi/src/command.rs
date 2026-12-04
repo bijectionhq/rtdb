@@ -129,7 +129,8 @@ pub async fn start_node(arguments: &Arguments, configuration: NodeConfiguration,
     let heads = crate::heads::NodeHeads::new(
         registers.clone(), Arc::clone(&logs) as Arc<dyn rtdb_cell::Logs>, rtdb_store::directory::Cell::new(identity.scope().cell.to_string()),
     );
-    let configuration = configuration.with_adapter_heads(Arc::new(crate::heads::HeadsRoute(Arc::clone(&heads))));
+    let mut configuration = configuration.with_adapter_heads(Arc::new(crate::heads::HeadsRoute(Arc::clone(&heads))));
+    configuration.workload_scope = Some(heads.clone());
     let allocation_limit_bytes = arguments.number("memory-limit", usize::MAX)?;
     let memory = execution_memory(&configuration, allocation_limit_bytes)?;
     let defaults = AgentOptions::default();

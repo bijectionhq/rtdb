@@ -188,7 +188,10 @@ impl ServerDriver {
                     hold: Some(Arc::new(rtdb_adapter_server::NodeHold)),
                     lifecycle: config.adapter_lifecycle.clone(),
                     heads: config.adapter_heads.clone(),
+                    workload_scope: config.workload_scope.clone(),
                 })),
+                #[cfg(feature = "multi")]
+                workload_scope: config.workload_scope.clone(),
                 #[cfg(feature = "multi")]
                 deployment_lifecycle: config.adapter_lifecycle.clone()
                     .map(|route| -> Arc<dyn rtdb_native_api::deployment::DeploymentLifecycle> { route }),

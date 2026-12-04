@@ -192,6 +192,27 @@ async fn serving_scope_reads_only_the_head_register_of_the_authorized_database()
 }
 
 #[tokio::test]
+async fn workload_scope_tracks_a_wake_without_waking_the_parked_database() {
+    let fixture = Fixture::new();
+    let db = fixture.create("parked", 19).await;
+    let id = *db.0.as_bytes();
+    let principal = reader(&["parked"]).await;
+    let before = fixture.log.head(&address(db)).await.unwrap().unwrap();
+    fixture.take();
+
+    let parked = fixture.heads.current(&principal, "parked", id).await.unwrap();
+    assert_eq!((parked.pool.as_str(), parked.database_id, parked.writer_epoch), ("pool", id, before.version.0));
+    assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
+    assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold { .. }));
+    assert!(fixture.heads.current(&principal, "other", id).await.is_err());
+
+    let (_, writer) = fixture.log.seal(&address(db), before.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let _writer = writer.expect("the wake installed a writer");
+    let awake = fixture.heads.current(&principal, "parked", id).await.unwrap();
+    assert!(awake.writer_epoch > parked.writer_epoch);
+}
+
+#[tokio::test]
 async fn a_heads_read_of_parked_databases_wakes_none() {
     let fixture = Fixture::new();
     let mut queries = Vec::new();

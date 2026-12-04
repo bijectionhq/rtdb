@@ -168,6 +168,29 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
 }
 
 #[tokio::test]
+async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let request = rtdb_tx::transact::Transact::adapter(PRINCIPAL, submit);
+    let expired = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MIN).await.unwrap_err();
+    assert_eq!(expired.code, "rtdb.auth/workload-grant");
+
+    let committed = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MAX).await.unwrap();
+    assert!(!committed.replayed);
+    let replayed = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MAX).await.unwrap();
+    assert!(replayed.replayed);
+    let expired_retry = writer.writes().transact_at_epoch(&request, epoch, Timestamp::MIN).await.unwrap_err();
+    assert_eq!(expired_retry.code, "rtdb.auth/workload-grant");
+
+    writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let stale = successor.writes().transact_at_epoch(&request, epoch, Timestamp::MAX).await.unwrap_err();
+    assert_eq!(stale.code, rtdb_types::WRITER_EPOCH_STALE);
+}
+
+#[tokio::test]
 async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

@@ -19,8 +19,11 @@ package rtdb.adapter.v1;
 // database that reaches a name now bound to another is refused Gone, with the
 // rescope naming the database the name binds now.
 //
-// A call bound to a serving writer epoch (ServingScope) carries it as the
-// header x-rtdb-writer-epoch, in decimal.
+// Managed Read, Changes and Submit require a version 8 workload serving
+// grant and exactly one decimal x-rtdb-writer-epoch header. Read and Changes
+// require the read operation, and Submit requires the submit operation.
+// Every request, including a retry, must match the grant's pool, database id
+// and writer epoch. Other calls bound to a ServingScope carry the same header.
 // The named epoch must match the current writer epoch, including when a read
 // serves a retained cut, a range batch, a changes page or a head confirmation.
 // A retired epoch is refused Gone. Any other mismatch is refused WriterEpochStale.

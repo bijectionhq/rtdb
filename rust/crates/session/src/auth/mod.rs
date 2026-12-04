@@ -26,7 +26,7 @@ pub use oidc::{DeviceAuthorization, OidcConfig};
 pub use password::PasswordHash;
 pub use session::{Clock, DatabaseAccess, SessionIdentity, SystemClock, process_monotonic_micros};
 pub use visibility_scope::VerifiedLabelScope;
-pub use workload_grant::{OriginalCustodyOperation, PlacementFence, StoreFence, StoreProvisioning, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
+pub use workload_grant::{OriginalCustodyOperation, PlacementFence, StoreFence, CurrentWorkloadScope, ServingAdmission, ServingGrantRoute, WorkloadScopeLookup, VerifiedWorkloadGrant, WorkloadGrantConfig, WorkloadOperation};
 
 #[derive(Clone)]
 pub struct Secret(Zeroizing<String>);

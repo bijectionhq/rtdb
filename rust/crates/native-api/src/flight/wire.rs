@@ -1299,3 +1299,41 @@ mod tests {
         assert_eq!(memory.used_bytes(), 0);
     }
 }
+
+
+pub const WRITER_EPOCH_HEADER: &str = "x-rtdb-writer-epoch";
+
+pub fn writer_epoch_header(metadata: &tonic::metadata::MetadataMap) -> Result<Option<u64>, tonic::Status> {
+    let mut named = metadata.get_all(WRITER_EPOCH_HEADER).iter();
+    let Some(epoch) = named.next() else { return Ok(None) };
+    let invalid = || tonic::Status::invalid_argument("x-rtdb-writer-epoch names one writer epoch in decimal");
+    let epoch = epoch.to_str().map_err(|_| invalid())?;
+    if named.next().is_some() || !epoch.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(invalid());
+    }
+    epoch.parse::<u64>().map(Some).map_err(|_| invalid())
+}
+
+pub fn require_writer_epoch(epoch: Option<u64>) -> Result<u64, tonic::Status> {
+    epoch.ok_or_else(|| tonic::Status::invalid_argument("x-rtdb-writer-epoch is required"))
+}
+
+
+#[cfg(test)]
+mod writer_epoch_tests {
+    use super::*;
+
+    #[test]
+    fn writer_epoch_header_requires_one_decimal_value() {
+        let mut metadata = tonic::metadata::MetadataMap::new();
+        assert_eq!(require_writer_epoch(writer_epoch_header(&metadata).unwrap()).unwrap_err().code(), tonic::Code::InvalidArgument);
+        for bad in ["+9", "-9", "9.0", "18446744073709551616"] {
+            metadata.insert(WRITER_EPOCH_HEADER, bad.parse().unwrap());
+            assert!(writer_epoch_header(&metadata).is_err(), "{bad}");
+        }
+        metadata.insert(WRITER_EPOCH_HEADER, "9".parse().unwrap());
+        assert_eq!(require_writer_epoch(writer_epoch_header(&metadata).unwrap()).unwrap(), 9);
+        metadata.append(WRITER_EPOCH_HEADER, "9".parse().unwrap());
+        assert!(writer_epoch_header(&metadata).is_err());
+    }
+}

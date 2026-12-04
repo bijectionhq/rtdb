@@ -1431,6 +1431,22 @@ rule CreateWithASourceIsBornBound {
         NameBindsOnlyABoundDatabase(name, spec)
 }
 
+rule ManagedCallsRequireTheCurrentWorkloadGrant {
+    -- The assignment issuer authenticates a version 8 serving grant for one audience, pool, database id, writer epoch, operation set and exclusive expiry.
+    -- The adapter requires the requested writer epoch and a matching grant for managed reads, changes and submits.
+    -- A declaration provisioning grant carries the same database id and writer epoch and confines Store reads and appends to its declaration keys.
+    -- Serving admission resolves the database binding and checks the scope even while parked.
+    -- A parked lookup leaves the database parked.
+    -- A retry or a call after wake or writer replacement compares its grant with the current epoch.
+    -- The current writer rechecks epoch and expiry before deciding a submit, including a receipt replay.
+    when: ManagedServingRequested(database, operation, grant)
+
+    requires: CurrentWorkloadGrantAdmits(database, operation, grant)
+
+    ensures:
+        OnlyAdmittedServingCompletes(database, operation, grant)
+}
+
 rule DeploymentAdministrationIsTheLifecycleApi {
     -- `rtdb.admin.v1` CreateDeployment and DeleteDeployment are the lifecycle API's create and drop, naming a deployment rather than a database id.
     -- The node admits the call, by the host's deployment administration grant or a workload grant for that create alone, and relays it to the control process, which serves it as it serves those verbs.

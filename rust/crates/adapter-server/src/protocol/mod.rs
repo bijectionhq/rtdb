@@ -16,7 +16,6 @@ pub mod seal_evidence;
 mod validate;
 
 /// The header a call bound to a serving writer epoch names it in, in decimal ([`proto::ServingScope`]).
-pub const WRITER_EPOCH_HEADER: &str = "x-rtdb-writer-epoch";
 
 pub use anomaly::anomaly_refusal;
 pub use database::{DatabaseId, gone};

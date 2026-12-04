@@ -14,7 +14,7 @@ use futures::{StreamExt, stream};
 use logkeeper_contract::{BatchSeal, DbRef, EndCause, Head, Lsn, Refusal, SegmentGenesis, SegmentId, SegmentRef, Versioned};
 use rtdb_adapter_server::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use rtdb_adapter_server::protocol::{HeadsBackend, Outcome as Reply, gone, seal_evidence::seal_evidence};
-use rtdb_session::auth::{DatabaseAccess, Principal, SessionIdentity};
+use rtdb_session::auth::{CurrentWorkloadScope, DatabaseAccess, Principal, SessionIdentity, WorkloadScopeLookup};
 use rtdb_cell::Logs;
 use rtdb_cell::seam::Fut;
 use rtdb_log::WriterSeal;
@@ -67,7 +67,7 @@ impl NodeHeads {
     async fn answer(&self, principal: &Principal, queries: Vec<proto::HeadQuery>, writer_epoch: Option<u64>) -> Vec<proto::HeadEvidence> {
         let resolved: Vec<_> = stream::iter(queries.iter().cloned())
             .map(|query| async move {
-                match self.resolve(principal, &query.database_id).await {
+                match self.resolve(principal, &query.database_id, None).await {
                     Ok(resolved) => resolved,
                     Err(error) => Err(refusal(&error)),
                 }
@@ -118,14 +118,18 @@ impl NodeHeads {
     }
 
     /// The database and its pool, once its name binds it there and `principal` may read it.
-    async fn resolve(&self, principal: &Principal, database_id: &[u8]) -> Result<std::result::Result<(Db, Pool), Reason>> {
+    async fn resolve(&self, principal: &Principal, database_id: &[u8], expected_name: Option<&str>) -> Result<std::result::Result<(Db, Pool), Reason>> {
         let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
         let Some(named) = self.registers.named_records().named(&self.cell, db).await? else {
             return Ok(Err(gone(GoneCause::Unspecified)));
         };
         let name = named.value.name.clone();
-        if principal.authorize_database(&name, DatabaseAccess::Read).is_err() {
+        let may_read = match expected_name {
+            Some(expected) => expected == name,
+            None => principal.authorize_database(&name, DatabaseAccess::Read).is_ok(),
+        };
+        if !may_read {
             return Ok(Err(Reason::Unauthorized(Empty {})));
         }
         let Some(route) = self.registers.routes().route(&self.cell, &name).await? else {
@@ -262,7 +266,7 @@ impl HeadsBackend for BoundHeads {
     }
 
     async fn serving_scope(&self, database_id: Bytes) -> Reply<proto::ServingScope> {
-        let (db, pool) = self.heads.resolve(&self.principal, &database_id).await.map_err(|error| refusal(&error))??;
+        let (db, pool) = self.heads.resolve(&self.principal, &database_id, None).await.map_err(|error| refusal(&error))??;
         let log = self.heads.logs.of(&pool).map_err(|error| refusal(&error))?.database(db.0);
         let (head, epoch) = match log.head_with_epoch().await {
             Ok(head) => head,
@@ -276,6 +280,19 @@ impl HeadsBackend for BoundHeads {
             pool: pool.to_string(),
             cell: self.heads.cell.to_string(),
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl WorkloadScopeLookup for NodeHeads {
+    async fn current(&self, principal: &Principal, database: &str, database_id: [u8; 16]) -> Result<CurrentWorkloadScope> {
+        let (db, pool) = self.resolve(principal, &database_id, Some(database)).await?
+            .map_err(|_| Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+                "The workload grant has no current database binding"))?;
+        let log = self.logs.of(&pool)?.database(db.0);
+        let (head, writer_epoch) = log.head_with_epoch().await.map_err(log_error)?;
+        if matches!(head.value, Head::End { .. }) { return Err(log_error(Refusal::NotFound)); }
+        Ok(CurrentWorkloadScope { pool: pool.to_string(), database_id: *db.0.as_bytes(), writer_epoch })
     }
 }
 

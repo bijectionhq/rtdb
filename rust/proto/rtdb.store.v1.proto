@@ -34,6 +34,11 @@ syntax = "proto3";
 // so encoded stamps sort in commit order.
 package rtdb.store.v1;
 
+// Declaration Read and Append calls using a version 8 provisioning grant
+// require exactly one decimal x-rtdb-writer-epoch header. The database id
+// and epoch must match the grant, the request and the current serving scope.
+// Read requires the read operation and Append requires submit, including on retry.
+
 // A half-open key range [start, end). An absent end is unbounded.
 message KeyRange {
   bytes start = 1;

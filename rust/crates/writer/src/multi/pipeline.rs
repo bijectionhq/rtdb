@@ -75,6 +75,7 @@ enum ScanStep {
 
 enum Command {
     Transact(Work),
+    ServingSubmit { request: Box<Transact>, epoch: u64, expiry: Timestamp, reply: Reply<Receipt> },
     Funded {
         transaction: Transact,
         scope: Option<Scope>,
@@ -123,6 +124,7 @@ enum Command {
         principal: [u8; 32],
         submit: Box<rtdb_tx::adapter::Submit>,
         exact: bool,
+        grant_expiry: Option<Timestamp>,
         reply: Reply<(Receipt, Option<rtdb_log::WriterSeal>)>,
     },
     TimedStore(Box<super::TimedStoreAppend>, Reply<super::TimedStoreReceipt>),
@@ -256,9 +258,9 @@ impl WritePipeline {
     /// The adapter's submit, applied in its own batch; with `exact`, an applied one's seal of that batch, signed before
     /// any later write.
     pub async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, grant_expiry: Option<Timestamp>,
     ) -> Result<(Receipt, Option<rtdb_log::WriterSeal>)> {
-        self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), exact, reply }).await
+        self.request(|reply| Command::AdapterSubmit { epoch, principal, submit: Box::new(submit), exact, grant_expiry, reply }).await
     }
 
     /// Orders a Kernel authorization and its timed Store effect between writes, admitted by signed time.
@@ -288,6 +290,10 @@ impl WritePipeline {
 
     pub async fn transact(&self, request: Transact) -> Result<Receipt> {
         self.submit(request, None).await
+    }
+
+    pub async fn transact_at_epoch(&self, request: Transact, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
+        self.request(|reply| Command::ServingSubmit { request: Box::new(request), epoch, expiry, reply }).await
     }
 
     pub async fn transact_scoped(
@@ -723,6 +729,12 @@ async fn run(
                 .await;
                 let _ = work.reply.send(result);
             }
+            Command::ServingSubmit { request, epoch, expiry, reply } => {
+                let result = Box::pin(async {
+                    database.lock().await.writes().transact_at_epoch(&request, epoch, expiry).await
+                }).await;
+                let _ = reply.send(result);
+            }
             Command::Workload(request, reply) => {
                 let result = Box::pin(async { database.lock().await.writes().managed_workload(*request).await }).await;
                 let _ = reply.send(result);
@@ -789,11 +801,14 @@ async fn run(
                 let result = Box::pin(async { database.lock().await.flush_writer().park().await }).await;
                 let _ = reply.send(result);
             }
-            Command::AdapterSubmit { epoch, principal, submit, exact, reply } => {
+            Command::AdapterSubmit { epoch, principal, submit, exact, grant_expiry, reply } => {
                 let result = Box::pin(async {
                     let key = rtdb_tx::adapter::receipt_key(&principal, &submit.retry_key);
                     let mut database = database.lock().await;
-                    let receipt = database.writes().adapter_submit(epoch, principal, *submit).await?;
+                    let receipt = match grant_expiry {
+                        Some(expiry) => database.writes().transact_at_epoch(&Transact::adapter(principal, *submit), epoch, expiry).await?,
+                        None => database.writes().adapter_submit(epoch, principal, *submit).await?,
+                    };
                     let seal = database.write_view().adapter_seal(&receipt, &key, exact).await?;
                     Ok((receipt, seal))
                 }).await;
@@ -2050,7 +2065,7 @@ impl Writes<'_> {
         request: &Transact,
         scope: Option<ScopedTransact<'_>>,
     ) -> Result<Receipt> {
-        let result = Box::pin(self.transact_serial(request, scope)).await;
+        let result = Box::pin(self.transact_serial(request, scope, None)).await;
         let revoked = obligation_sink::revoked_groups(request);
         if result.is_err() {
             Box::pin(self.recover_after_failure()).await;
@@ -2067,12 +2082,33 @@ impl Writes<'_> {
         self.database.write_view().project_receipt(result?, scope).await
     }
 
+    pub(super) async fn transact_at_epoch(&mut self, request: &Transact, epoch: u64, expiry: Timestamp) -> Result<Receipt> {
+        let result = Box::pin(self.transact_serial(request, None, Some((epoch, expiry)))).await;
+        if result.is_err() {
+            Box::pin(self.recover_after_failure()).await;
+        }
+        result
+    }
+
+    async fn require_serving_grant(&self, epoch: u64, expiry: Timestamp) -> Result<()> {
+        self.database.require_scope(epoch).await?;
+        if (self.database.clock)() >= expiry {
+            return Err(Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb.auth/workload-grant",
+                "The workload grant expired before the writer decision"));
+        }
+        Ok(())
+    }
+
     async fn transact_serial(
         &mut self,
         request: &Transact,
         scope: Option<ScopedTransact<'_>>,
+        serving: Option<(u64, Timestamp)>,
     ) -> Result<Receipt> {
         self.database.refresh().await?;
+        if let Some((epoch, expiry)) = serving {
+            self.require_serving_grant(epoch, expiry).await?;
+        }
         if request.uses_erasure() {
             self.database.erasure_work().finish_pending_erasure().await?;
         }
@@ -2090,6 +2126,14 @@ impl Writes<'_> {
             }
             planned => planned?,
         };
+        if let Some((epoch, expiry)) = serving
+            && let Err(error) = self.require_serving_grant(epoch, expiry).await
+        {
+            return Err(match planned {
+                Planned::Answer(_) => error,
+                Planned::Append(_) => self.begin_write_recovery(AttemptError::BeforeAppend(error)),
+            });
+        }
         let write = match planned {
             Planned::Answer(receipt) => return self.database.erasure_work().complete_erase_receipt(receipt, scope).await,
             Planned::Append(write) => write,

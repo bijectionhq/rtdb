@@ -8,14 +8,14 @@ use prost::Message;
 use crate::protocol::{
     ChangePoll, ChangeResponse, ChangeWait, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
     SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
-    lifecycle_exchange, lower_data_submit, WRITER_EPOCH_HEADER,
+    lifecycle_exchange, lower_data_submit,
     feed_history::{Effect, GroupAdmission, KeyRange, Poll, Retained},
     proto::{self, ChangesRequest, EraseRecorded, EraseRequest, HandoffRequest, ReadRequest, SubmitRequest, refusal::Reason},
     read_exchange, read_refusal_frame, receipt_submit, select_changes, submit_exchange,
 };
 use rtdb_types::kernel::Epoch;
 use sha2::{Digest, Sha256};
-use rtdb_session::auth::Principal;
+use rtdb_session::auth::{Clock, Principal, ServingAdmission, ServingGrantRoute, VerifiedWorkloadGrant, WorkloadScopeLookup};
 use rtdb_columnar::MemoryBudget;
 use rtdb_session::{Adapter, AdapterAttachment, AdapterLifecycle};
 use rtdb_session::{AdapterRow, AdapterWork, auth::{DatabaseAccess, SessionIdentity}};
@@ -42,6 +42,7 @@ pub struct AdapterServer<D: AdapterAttachment> {
     pub hold: Option<Arc<dyn AdapterHoldRoute<D>>>,
     pub lifecycle: Option<Arc<dyn AdapterLifecycleRoute>>,
     pub heads: Option<Arc<dyn AdapterHeadsRoute>>,
+    pub workload_scope: Option<Arc<dyn WorkloadScopeLookup>>,
 }
 
 impl<D: AdapterAttachment> Default for AdapterServer<D> {
@@ -55,6 +56,7 @@ impl<D: AdapterAttachment> Default for AdapterServer<D> {
             hold: None,
             lifecycle: None,
             heads: None,
+            workload_scope: None,
         }
     }
 }
@@ -70,6 +72,7 @@ impl<D: AdapterAttachment> Debug for AdapterServer<D> {
             .field("hold", &self.hold)
             .field("lifecycle", &self.lifecycle)
             .field("heads", &self.heads)
+            .field("workload_scope", &self.workload_scope)
             .finish()
     }
 }
@@ -83,18 +86,9 @@ impl<D: AdapterAttachment> FlightExchange<D, Principal> for AdapterServer<D> {
     async fn exchange(
         &self, call: Call<D>, request: Request<Streaming<FlightData>>,
     ) -> Result<Response<Output<FlightData>>, Status> {
-        let writer_epoch = writer_epoch_header(request.metadata()).map_err(|error| call.error(error))?;
+        let writer_epoch = wire::writer_epoch_header(request.metadata()).map_err(|error| call.error(error))?;
         self.adapter_exchange(call, writer_epoch, request.into_inner()).await
     }
-}
-
-/// The writer epoch a call names in [`WRITER_EPOCH_HEADER`], once and in decimal; `None` when it names none.
-fn writer_epoch_header(metadata: &tonic::metadata::MetadataMap) -> Result<Option<u64>, Status> {
-    let mut named = metadata.get_all(WRITER_EPOCH_HEADER).iter();
-    let Some(epoch) = named.next() else { return Ok(None) };
-    let invalid = || Status::invalid_argument("x-rtdb-writer-epoch names one writer epoch in decimal");
-    if named.next().is_some() { return Err(invalid()); }
-    epoch.to_str().ok().and_then(|epoch| epoch.parse::<u64>().ok()).map(Some).ok_or_else(invalid)
 }
 
 /// The database a call's attachment serves: the id requests must name.
@@ -521,7 +515,8 @@ impl<D: AdapterAttachment> AdapterSubmitRoute<D> for NodeSubmit {
         let principal = rtdb_tx::adapter::principal_digest(&call.principal.user_id().unwrap_or_default());
         let kind = request.seal_evidence();
         let (receipt, exact) = call.adapter("rtdb/adapter-submit", "This attachment has no adapter writer")?
-            .adapter_submit(writer.epoch.0, principal, submit, kind == proto::SealKind::Exact, &call.cancellation).await
+            .adapter_submit(writer.epoch.0, principal, submit, kind == proto::SealKind::Exact,
+                call.serving_admission.as_ref().map(ServingAdmission::expires_at), &call.cancellation).await
             .map_err(|error| refusal_of(&error))?;
         match receipt_submit(writer.database, &receipt)? {
             SubmitResult::Applied(applied) => {
@@ -807,7 +802,8 @@ pub struct AdapterCall<D: AdapterAttachment> {
     pub database: Arc<D>,
     pub principal: Arc<Principal>,
     pub cancellation: CancellationToken,
-    /// The writer epoch the call is bound to ([`WRITER_EPOCH_HEADER`]); `None` for a call under the database's own
+    serving_admission: Option<ServingAdmission>,
+    /// The writer epoch the call is bound to; `None` for a call under the database's own
     /// authority.
     pub writer_epoch: Option<u64>,
 }
@@ -817,7 +813,11 @@ impl<D: AdapterAttachment> AdapterCall<D> {
     async fn bound_scope(&self) -> Outcome<()> {
         let Some(epoch) = self.writer_epoch else { return Ok(()) };
         self.adapter("rtdb/adapter-scope", "This attachment has no adapter writer")?
-            .adapter_scope(epoch).await.map_err(|error| refusal_of(&error))
+            .adapter_scope(epoch, self.serving_admission.as_ref().map(ServingAdmission::pool)).await.map_err(|error| refusal_of(&error))?;
+        if let Some(admission) = &self.serving_admission {
+            admission.check(self.database.database_id(), self.clock.now()).map_err(|error| refusal_of(&error))?;
+        }
+        Ok(())
     }
 
     fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn AdapterLifecycle> {
@@ -873,6 +873,23 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             .flight_descriptor
             .as_ref()
             .and_then(Verb::from_descriptor);
+        let principal = call.principal().clone();
+        let scoped = principal.workload_grant().is_some();
+        let serving_admission = match verb {
+            Some(verb @ (Verb::Read | Verb::Submit | Verb::Changes)) if scoped || self.workload_scope.is_some() => {
+                let route = match verb {
+                    Verb::Read => ServingGrantRoute::AdapterRead,
+                    Verb::Changes => ServingGrantRoute::AdapterChanges,
+                    _ => ServingGrantRoute::AdapterSubmit,
+                };
+                let epoch = wire::require_writer_epoch(writer_epoch).map_err(|error| call.error(error))?;
+                Some(VerifiedWorkloadGrant::admit_serving(
+                    &principal, self.workload_scope.as_deref(), call.database_name(), epoch, route, &call.runtime_clock(),
+                ).await.map_err(|error| call.error(status(error)))?)
+            }
+            _ if scoped => return Err(call.error(Status::permission_denied("The workload grant does not admit this adapter command"))),
+            _ => None,
+        };
         if verb.is_some_and(Verb::is_lifecycle) {
             return self.adapter_lifecycle_exchange(call, first, requests).await;
         }
@@ -901,11 +918,15 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             _ => None,
         }
         .ok_or_else(|| call.error(unsupported()))?;
-        let principal = call.principal().clone();
-        principal
-            .authorize_database(call.database_name(), route.access())
-            .map_err(|error| call.error(status(error)))?;
+        if serving_admission.is_none() {
+            principal.authorize_database(call.database_name(), route.access())
+                .map_err(|error| call.error(status(error)))?;
+        }
         let database = call.attachment()?;
+        if let Some(admission) = &serving_admission {
+            admission.check(database.database_id(), call.runtime_clock().now())
+                .map_err(|error| call.error(status(error)))?;
+        }
         let first = retain_frame(first, call.memory(), 32).map_err(|error| call.error(error))?;
 
         let admitted = AdapterCall {
@@ -913,6 +934,7 @@ impl<D: AdapterAttachment> AdapterServer<D> {
             database,
             principal,
             cancellation: call.cancellation().clone(),
+            serving_admission,
             writer_epoch,
         };
         let memory = call.memory().clone();

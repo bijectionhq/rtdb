@@ -863,6 +863,15 @@ impl Writer for MultiServing {
         self.transact_routed(request, None, cancellation).await
     }
 
+    async fn transact_at_epoch(
+        &self, request: Transact, epoch: u64, expiry: Timestamp, cancellation: &CancellationToken,
+    ) -> Result<Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.writes.transact_at_epoch(request, epoch, expiry))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -1028,10 +1037,11 @@ impl Adapter for MultiServing {
     }
 
     async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool, cancellation: &CancellationToken,
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, exact: bool,
+        grant_expiry: Option<Timestamp>, cancellation: &CancellationToken,
     ) -> Result<(rtdb_tx::transact::Receipt, Option<rtdb_log::WriterSeal>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit, exact))
+            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit, exact, grant_expiry))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -1054,8 +1064,8 @@ impl Adapter for MultiServing {
         }).await
     }
 
-    async fn adapter_scope(&self, writer_epoch: u64) -> Result<()> {
-        self.database.lock().await.require_scope(writer_epoch).await
+    async fn adapter_scope(&self, writer_epoch: u64, pool: Option<&str>) -> Result<()> {
+        self.database.lock().await.require_scope_in_pool(writer_epoch, pool).await
     }
 }
 

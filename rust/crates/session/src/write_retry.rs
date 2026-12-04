@@ -13,6 +13,12 @@ use tokio_util::sync::CancellationToken;
 pub trait Writer: Send + Sync {
     async fn transact(&self, request: Transact, cancellation: &CancellationToken) -> Result<Receipt>;
 
+    async fn transact_at_epoch(
+        &self, _: Transact, _: u64, _: rtdb_types::Timestamp, _: &CancellationToken,
+    ) -> Result<Receipt> {
+        Err(Anomaly::unsupported("rtdb/serving-grant-writer", "The writer cannot order a scoped submit"))
+    }
+
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
 }
 

@@ -69,6 +69,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
+        "rtdb.auth/workload-grant" => Some(Reason::Unauthorized(Empty {})),
         ERASE_FAMILY_FORBIDDEN => Some(Reason::Forbidden(Empty {})),
         "rtdb/idempotency-key" => Some(Reason::KeyConflict(Empty {})),
         KEY_EXPIRED => Some(Reason::KeyExpired(Empty {})),

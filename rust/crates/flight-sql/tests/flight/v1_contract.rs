@@ -2,6 +2,106 @@ use super::*;
 use rtdb_keys::storage::cache::BufferPool;
 
 #[tokio::test]
+async fn declaration_store_reads_require_an_epoch_and_separate_submit_permission() {
+    use base64::Engine as _;
+    use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
+    use rtdb_session::auth::{CurrentWorkloadScope, Method, MethodRule, OidcConfig, Principal, WorkloadGrantConfig, WorkloadScopeLookup};
+    use rtdb_store_api::v1 as store;
+    use serde_json::{Value, json};
+    use tonic::Code;
+
+    struct AssignmentIssuer(Value, Arc<MemoryBudget>);
+    #[async_trait]
+    impl HttpTransport for AssignmentIssuer {
+        async fn request(&self, request: HttpRequest) -> Result<HttpResponse> {
+            let body = match request {
+                HttpRequest::Get { bearer: None, .. } => json!({
+                    "token_endpoint": "https://issuer.example/token",
+                    "userinfo_endpoint": "https://issuer.example/userinfo",
+                }),
+                HttpRequest::Form { .. } => json!({"access_token": "credential", "expires_in": 60}),
+                HttpRequest::Get { bearer: Some(_), .. } => self.0.clone(),
+            };
+            HttpResponse::new(200, body, &self.1)
+        }
+    }
+
+    #[derive(Debug)]
+    struct ObservedScope { database_id: [u8; 16], epoch: u64 }
+    #[async_trait]
+    impl WorkloadScopeLookup for ObservedScope {
+        async fn current(&self, _: &Principal, _: &str, _: [u8; 16]) -> Result<CurrentWorkloadScope> {
+            Ok(CurrentWorkloadScope { pool: "pool".into(), database_id: self.database_id, writer_epoch: self.epoch })
+        }
+    }
+
+    let running = Running::start(Some("secret"), FlightConfig::default()).await;
+    let database_id = running.database_id("xtdb");
+    let epoch = running.serving("xtdb").local_writer_epoch().await.unwrap();
+    let clock = running.node.clock().clone();
+    let expiry = clock.now().0 + 30_000_000;
+    let prefix = [0, 1, b'd', b'/'];
+    let body = json!({
+        "sub": "declaration-reader",
+        "rtdb_workload_grant": {
+            "version": 8, "audience": "assignment", "database": "xtdb",
+            "database_id": database_id, "grant_id": [2; 16], "expires_at_micros": expiry,
+            "scope": { "audience": "assignment", "pool": "pool", "database_id": database_id,
+                "writer_epoch": epoch, "ops": ["read"], "expiry": expiry },
+            "store_provisioning": { "role": "install-declarations", "database_id": database_id, "writer_epoch": epoch,
+                "scope": { "reads": [prefix], "writes": [] } },
+        },
+    });
+    let config = WorkloadGrantConfig::new("assignment".into(), "assignment-".into()).unwrap()
+        .with_assignment(rtdb_tx::transact::workload::Point::new("public.writer", "authority".into(), Timestamp(0)).unwrap());
+    let memory = MemoryBudget::new(8 << 20);
+    let auth = Authenticator::open(AuthConfig::OpenIdConnect(OidcConfig {
+        issuer_url: "https://issuer.example".parse().unwrap(),
+        issuer_ca_pem: None,
+        client_id: "rtdb".into(),
+        client_secret: Secret::new("secret"),
+        rules: vec![MethodRule::any(Method::ClientCredentials)],
+        workload_grants: Some(config),
+    }), memory.clone(), clock, Arc::new(AssignmentIssuer(body, memory))).await.unwrap();
+
+    let (server, driver) = ServerDriver::bind(FlightConfig {
+        address: "127.0.0.1:0".parse().unwrap(),
+        store_only: true,
+        workload_scope: Some(Arc::new(ObservedScope { database_id, epoch })),
+        ..Default::default()
+    }, running.node.clone(), auth).await.unwrap();
+    let driver = tokio::spawn(driver.run());
+    let channel = Channel::from_shared(format!("http://{}", server.address())).unwrap().connect().await.unwrap();
+    let mut client = Client { client: FlightServiceClient::new(channel), headers: MetadataMap::new() };
+    let mut handshake = Request::new(futures::stream::iter([arrow_flight::HandshakeRequest::default()]));
+    let credentials = base64::engine::general_purpose::STANDARD.encode("assignment-reader:secret");
+    handshake.metadata_mut().insert("authorization", format!("Client {credentials}").parse().unwrap());
+    handshake.metadata_mut().insert("x-rtdb-store-release", ::store::CONTRACT_VERSION.parse().unwrap());
+    let response = client.client.handshake(handshake).await.unwrap();
+    client.headers.insert("authorization", response.metadata().get("authorization").unwrap().clone());
+    let _: Vec<_> = response.into_inner().try_collect().await.unwrap();
+
+    let read = store::ReadRequest {
+        database_id: database_id.to_vec(),
+        ranges: vec![store::KeyRange { start: prefix.to_vec(), end: Some(vec![0, 1, b'd', b'0']) }],
+        ..Default::default()
+    };
+    let read = Bytes::from(read.encode_to_vec());
+    assert_eq!(client.action("rtdb.store.v1.Read", read.clone()).await.unwrap_err().code(), Code::InvalidArgument);
+    client.headers.insert(WRITER_EPOCH_HEADER, (epoch + 1).to_string().parse().unwrap());
+    assert_eq!(client.action("rtdb.store.v1.Read", read.clone()).await.unwrap_err().code(), Code::PermissionDenied);
+    client.headers.insert(WRITER_EPOCH_HEADER, epoch.to_string().parse().unwrap());
+    let reply = client.action("rtdb.store.v1.Read", read).await.unwrap();
+    assert_eq!(store::ReadReply::decode(reply[0].body.clone()).unwrap().database_id, database_id);
+    assert_eq!(client.action("rtdb.store.v1.Append", Bytes::new()).await.unwrap_err().code(), Code::PermissionDenied);
+    assert_eq!(client.action("rtdb.store.v1.Watch", Bytes::new()).await.unwrap_err().code(), Code::PermissionDenied);
+
+    server.shutdown();
+    driver.await.unwrap().unwrap();
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn store_changed_keys_resumes_within_one_commit_and_covers_the_quiet_tail() {
     use rtdb_store_api::v1 as store;
     let running = Running::start(Some("secret"), FlightConfig { store_only: true, ..Default::default() }).await;

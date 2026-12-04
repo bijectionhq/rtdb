@@ -83,6 +83,47 @@ fn adapter_request(
         .collect()
 }
 
+#[derive(Debug)]
+struct NoScopeLookup;
+
+#[async_trait::async_trait]
+impl rtdb_session::auth::WorkloadScopeLookup for NoScopeLookup {
+    async fn current(
+        &self, _: &rtdb_session::auth::Principal, _: &str, _: [u8; 16],
+    ) -> rtdb_types::Result<rtdb_session::auth::CurrentWorkloadScope> {
+        panic!("a request missing its grant or epoch must be refused before the head lookup")
+    }
+}
+
+#[tokio::test]
+async fn managed_adapter_reads_and_submits_require_the_header_and_grant() {
+    let running = Running::start_with_placements(
+        Some("secret"),
+        FlightConfig {
+            adapter: Some(Arc::new(AdapterServer {
+                read: Some(Arc::new(SurvivingRead)),
+                submit: Some(Arc::new(OrderedSubmit::default())),
+                changes: Some(Arc::new(rtdb_adapter_server::NodeChanges)),
+                workload_scope: Some(Arc::new(NoScopeLookup)),
+                ..Default::default()
+            })),
+            ..Default::default()
+        },
+        &["tenant"],
+    ).await;
+    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    for command in ["read", "submit", "changes"] {
+        let frames = || adapter_request(&format!("rtdb.adapter.v1.{command}"), [proto::Empty {}]);
+        let request = client.request(stream::iter(frames()));
+        assert_eq!(client.client.do_exchange(request).await.unwrap_err().code(), Code::InvalidArgument, "{command}");
+
+        let mut request = client.request(stream::iter(frames()));
+        request.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "9".parse().unwrap());
+        assert_eq!(client.client.do_exchange(request).await.unwrap_err().code(), Code::PermissionDenied, "{command}");
+    }
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn adapter_read_returns_the_surviving_cut_on_its_authenticated_placement() {
     let running = Running::start_with_placements(
@@ -510,7 +551,8 @@ async fn a_create_relayed_through_the_lifecycle_route_reaches_the_backend_under_
 mod writer_scope {
     use super::*;
     use proto::{changes_reply, read_reply, refusal::{Gone, Reason, WriterEpochStale}};
-    use rtdb_adapter_server::{NodeChanges, NodeRead, protocol::WRITER_EPOCH_HEADER};
+    use rtdb_adapter_server::{NodeChanges, NodeRead};
+    use rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER;
     use rtdb_node::NodeOptions;
     use rtdb_cell::PlacementAt;
     use rtdb_session::serving::MultiServing;
@@ -873,7 +915,7 @@ mod erase {
 
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let mut bound = client.request(stream::iter(adapter_request("rtdb.adapter.v1.erase", [erase(9, "ints", keys(1))])));
-        bound.metadata_mut().insert(rtdb_adapter_server::protocol::WRITER_EPOCH_HEADER, "1".parse().unwrap());
+        bound.metadata_mut().insert(rtdb_native_api::flight::wire::WRITER_EPOCH_HEADER, "1".parse().unwrap());
         let response: Vec<_> = client.client.do_exchange(bound).await.unwrap().into_inner().try_collect().await.unwrap();
         let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
         match proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap() {

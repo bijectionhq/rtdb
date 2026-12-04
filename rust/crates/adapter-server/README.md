@@ -108,7 +108,8 @@ The `SuspensionReceipt` fixes the parked head as `fence_cut`, with its frame dig
 A retry with the same scope and retry key answers the same receipt while `Suspended` and answers `Gone` once `Resuming` retires the scope.
 Another suspend while one stands refuses `Suspended{scope, fence_cut}`.
 While suspended, submits, SQL writes, Store appends, source ingest and binding changes, history window changes, restores, handoffs and terminal seal orders refuse `Suspended`.
-Calls with the `x-rtdb-writer-epoch` header require an exact match to the current writer epoch.
+Managed Read, Changes and Submit require a version 8 serving grant and the `x-rtdb-writer-epoch` header.
+The requested epoch must match both the grant and the current writer epoch, and the grant must name the current pool and database id.
 Reads, retained reads, range batches, changes pages and head confirmations recheck the epoch before they return data or evidence.
 A matching scope refuses `Suspended` while the database is suspended.
 Scoped head confirmations require the writer and may return `NotWriter` on other nodes.
