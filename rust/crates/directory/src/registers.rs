@@ -8,7 +8,7 @@
 //! | `member/<pool>/<ring>/<node>` | [`MemberRecord`](member::MemberRecord): a hint, of a node or a worker | that node or worker | its own key; delete on drain |
 //! | `domain/<pool>/domain` | [`PoolDomainRecord`](pool_domain::PoolDomainRecord): the storage domain the pool's nodes serve | a node of that pool | create-only, never changed |
 //! | `due/<pool>/<hh>/<at>/<kind>/<id>` | [`DueMarker`]: a timer | a node of that pool | create only; delete once done |
-//! | `named/<cell>/<db>` | [`NamedRecord`]: the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
+//! | `named/<cell>/<db>` | [`NamedRecord`](named::NamedRecord): the name a database was born under, and its declared-loss successor | the control plane | create-only, then CAS |
 //! | `retry/<cell>/<hh>/<principal>/<key>` | [`RetryRecord`]: one lifecycle request under its retry key | the control plane | create-only, then one CAS; delete on expiry unless kept |
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`]: a retry record's expiry | the control plane | create only, before the record; delete once done |
 //!
@@ -52,6 +52,7 @@ pub mod name;
 pub mod pool_domain;
 pub mod member;
 pub mod masking_mark;
+pub mod named;
 pub mod terminal;
 
 /// The format every record this module writes carries (L8).
@@ -321,6 +322,10 @@ impl Registers {
 
     pub fn store(&self) -> &Arc<dyn ConditionalStore> { &self.store }
 
+    pub fn named_records(&self) -> named::NamedRegisters<'_> {
+        named::NamedRegisters { store: self.store.as_ref() }
+    }
+
     pub fn masking_marks(&self) -> masking_mark::MaskingMarkRegisters<'_> {
         masking_mark::MaskingMarkRegisters { store: self.store.as_ref() }
     }
@@ -430,29 +435,6 @@ impl Registers {
         self.store.delete(&marker.key()).await
     }
 
-    // named/<cell>/<db>
-
-    pub fn named_key(cell: &Cell, db: Db) -> Result<String> {
-        component("cell", cell.as_str())?;
-        Ok(format!("named/{cell}/{db}"))
-    }
-
-    /// The name `db` was born under, as the control plane recorded it.
-    pub async fn named(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<NamedRecord>>> {
-        read(self.store.as_ref(), &Self::named_key(cell, db)?).await
-    }
-
-    /// The control plane's CAS on `named/<cell>/<db>` (absent `observed`: create-only).
-    pub async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<Put> {
-        component("name", &record.name)?;
-        cas(self.store.as_ref(), &Self::named_key(cell, db)?, observed, record).await
-    }
-
-    /// Deletes `db`'s `named/` record: a loss successor whose declaration was refused, which no name ever bound.
-    pub async fn forget_named(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&Self::named_key(cell, db)?).await
-    }
-
     // retry/<cell>/<hh>/<principal>/<key>
 
     /// One lifecycle request's retry record.
@@ -501,60 +483,6 @@ impl Registers {
         }
         self.store.delete(&timer.key()?).await
     }
-}
-
-/// `named/<cell>/<db>`: the name a database was born under, written by the control plane when it plans a create or a
-/// fork, and when a restore's kept fork or a declared loss's successor is born. A hint, like a route (T9): the
-/// adapter's lifecycle API names databases by id, and resolves the id through this record to a name whose
-/// `name/<pool>/<name>` it then reads; only that name record says whether the name still binds the database.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NamedRecord {
-    pub name: String,
-    /// The declared loss of this database, recorded before the seal that decides it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loss: Option<LossRecord>,
-    /// The kept retry record of the fork that made this database, which its drop deletes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fork_decision: Option<RetryId>,
-    /// For a loss successor, the lost database whose `loss` names it: a declaration retried once the name binds this
-    /// database finds the loss to complete through it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub succeeds: Option<Db>,
-}
-
-impl NamedRecord {
-    pub fn new(name: impl Into<String>) -> Self { Self { name: name.into(), loss: None, fork_decision: None, succeeds: None } }
-}
-
-/// A declared loss: the successor that continues the history, and the prefix the lost database and the successor
-/// share, fixed by the successor's birth root before the seal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LossRecord {
-    pub successor: Db,
-    pub surviving: SurvivingCut,
-    pub stage: LossStage,
-}
-
-/// Whether the `End{successor, lost}` that decides a [`LossRecord`] is known to be sealed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LossStage {
-    /// Recorded before the seal, which may or may not have happened.
-    Pending,
-    /// The seal happened, and the name moved to the successor.
-    Decided,
-}
-
-/// The highest commit position a lost database and its successor share, and the system time of its last batch at or
-/// below it. Position zero is the empty prefix, with no time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SurvivingCut {
-    pub position: u64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub time_micros: Option<i64>,
 }
 
 /// The kind component of a retry record's expiry timer, `due/<cell>/retry/<hh>/<at>/<principal>.<key>`. Pool timers
@@ -794,18 +722,5 @@ mod tests {
         registers.expire_retry(&timer).await.unwrap();
         assert_eq!(registers.retry(&cell, &id).await.unwrap().unwrap().value, kept, "the decision stays");
         assert!(registers.due_retries(&cell, id.prefix(), i64::MAX, 10).await.unwrap().is_empty(), "the timer is gone");
-    }
-
-    #[tokio::test]
-    async fn a_named_record_is_created_once_and_carries_a_loss() {
-        let registers = registers();
-        let cell = Cell::new("c");
-        registers.put_named(&cell, db(1), None, &NamedRecord::new("orders")).await.unwrap().applied().unwrap();
-        assert_eq!(registers.put_named(&cell, db(1), None, &NamedRecord::new("other")).await.unwrap(), Put::Conflict);
-        let observed = registers.named(&cell, db(1)).await.unwrap().unwrap();
-        let loss = LossRecord { successor: db(2), surviving: SurvivingCut { position: 7, time_micros: Some(70) }, stage: LossStage::Decided };
-        let lost = NamedRecord { loss: Some(loss), ..observed.value.clone() };
-        registers.put_named(&cell, db(1), Some(&observed.tag), &lost).await.unwrap().applied().unwrap();
-        assert_eq!(registers.named(&cell, db(1)).await.unwrap().unwrap().value, lost);
     }
 }

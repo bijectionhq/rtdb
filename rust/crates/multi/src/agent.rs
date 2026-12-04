@@ -29,6 +29,7 @@ use rtdb_db::{
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
 use rtdb_directory::registers::member::{MemberKey, MemberRecord};
+use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::ring_position;
 use rtdb_identity::{NodeIdentity, Standing};
 use logkeeper_contract::{DurablePoint, EndCause, Head, HeadVersion, KeyDigest, Lsn, Predecessor, Refusal, Versioned, Writer as LogWriter};
@@ -865,13 +866,13 @@ impl Storage for NodeStorage {
         })
     }
 
-    fn birth_cut(&self, db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> {
+    fn birth_cut(&self, db: Db) -> Fut<'_, SurvivingCut> {
         Box::pin(async move {
             let mut database = self.agent()?.databases.reader_database(LineageDbId(db.0)).await?;
             database.load_birth_root().await?;
             let cut = database.head().cut();
             let position = cut.basis.position();
-            Ok(rtdb_directory::SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })
+            Ok(SurvivingCut { position, time_micros: (position > 0).then_some(cut.system_time.0) })
         })
     }
 

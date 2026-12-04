@@ -67,7 +67,8 @@ use prost::Message;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
-use rtdb_directory::{Cell, Db, LossRecord, LossStage, Millis, NamedRecord, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, now_ms};
+use rtdb_directory::{Cell, Db, Millis, Pool, Put, Registers, RetryId, RetryRecord, RetryTimer, Tagged, now_ms};
+use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;
@@ -468,10 +469,10 @@ impl LifecycleApi {
     async fn point_at_decision(&self, child: &[u8], id: &RetryId) -> bool {
         let Ok(child) = uuid::Uuid::from_slice(child).map(Db) else { return false };
         for _ in 0..4 {
-            let Ok(Some(observed)) = self.registers().named(self.cell(), child).await else { return false };
+            let Ok(Some(observed)) = self.registers().named_records().named(self.cell(), child).await else { return false };
             if observed.value.fork_decision.as_ref() == Some(id) { return true; }
             let record = NamedRecord { fork_decision: Some(id.clone()), ..observed.value.clone() };
-            match self.registers().put_named(self.cell(), child, Some(&observed.tag), &record).await {
+            match self.registers().named_records().put_named(self.cell(), child, Some(&observed.tag), &record).await {
                 Ok(Put::Applied(_)) => return true,
                 Ok(Put::Conflict) => continue,
                 Err(_) => return false,
@@ -740,7 +741,7 @@ impl LifecycleApi {
     async fn resolve(&self, caller: &Caller, database_id: &[u8]) -> Result<std::result::Result<Resolved, Reason>> {
         let db = Db(uuid::Uuid::from_slice(database_id)
             .map_err(|_| Anomaly::incorrect("rtdb.multi/database-id", "A database id is 16 bytes"))?);
-        let Some(named) = self.registers().named(self.cell(), db).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
+        let Some(named) = self.registers().named_records().named(self.cell(), db).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
         let name = named.value.name.clone();
         let Some(route) = self.registers().routes().route(self.cell(), &name).await? else { return Ok(Err(gone(GoneCause::Dropped))) };
         if !caller.admits(&route.value.pool) { return Ok(Err(Reason::Forbidden(Empty {}))) }
@@ -945,10 +946,10 @@ pub(crate) async fn name_database(registers: &Registers, cell: &Cell, pool: &Poo
         return Ok(());
     }
     for _ in 0..4 {
-        let observed = registers.named(cell, db).await?;
+        let observed = registers.named_records().named(cell, db).await?;
         if observed.as_ref().is_some_and(|observed| observed.value.name == name) { return Ok(()); }
         let record = NamedRecord::new(name);
-        if let Put::Applied(_) = registers.put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
+        if let Put::Applied(_) = registers.named_records().put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
             return Ok(());
         }
     }
@@ -969,7 +970,7 @@ pub(crate) async fn drop_named(registers: &Registers, cell: &Cell, acts: &dyn Ac
 /// Deletes the kept fork decision of `db`, once dropped: a fork's decision lives as long as its child. A failure is
 /// returned, so a retried drop deletes it.
 pub(crate) async fn forget_fork_decision(registers: &Registers, cell: &Cell, db: Db) -> Result<()> {
-    if let Some(id) = registers.named(cell, db).await?.and_then(|observed| observed.value.fork_decision) {
+    if let Some(id) = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.fork_decision) {
         registers.forget_retry(cell, &id).await?;
     }
     Ok(())
@@ -1001,14 +1002,14 @@ pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn 
     let Some(db) = registers.names().name(pool, name).await?.and_then(|observed| observed.value.serving()) else {
         return acts.act(pool, None, &act(Db(uuid::Uuid::new_v4()), LossStep::Prepare)).await?.outcome.outcome();
     };
-    if let Some(lost) = registers.named(cell, db).await?.and_then(|observed| observed.value.succeeds)
-        && registers.named(cell, lost).await?.and_then(|observed| observed.value.loss)
+    if let Some(lost) = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.succeeds)
+        && registers.named_records().named(cell, lost).await?.and_then(|observed| observed.value.loss)
             .is_some_and(|loss| loss.successor == db && loss.stage == LossStage::Pending)
     {
         decide_loss(registers, cell, lost, name).await?;
         return Ok(Outcome::Created { db });
     }
-    let pending = registers.named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
+    let pending = registers.named_records().named(cell, db).await?.and_then(|observed| observed.value.loss).filter(|loss| loss.stage == LossStage::Pending);
     let successor = pending.map_or_else(|| Db(uuid::Uuid::new_v4()), |loss| loss.successor);
     let prepared = acts.act(pool, Some(db), &act(successor, LossStep::Prepare)).await?;
     match prepared.outcome.outcome()? {
@@ -1028,7 +1029,7 @@ pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn 
         // The node ended `D′` and armed its disposal; nothing names it once its record goes.
         Err(error) if error.code == NOT_LOST || error.code == LOSS_SUCCESSOR_ENDED => {
             update_named(registers, cell, db, name, |record| record.loss = None).await?;
-            registers.forget_named(cell, successor).await?;
+            registers.named_records().forget_named(cell, successor).await?;
             return Err(error);
         }
         Err(error) => return Err(error),
@@ -1039,7 +1040,7 @@ pub(crate) async fn declare_loss(registers: &Registers, cell: &Cell, acts: &dyn 
 
 /// Step 4 of [`declare_loss`]: `lost`'s kept fork decision moves to the successor, then the loss is `Decided`.
 async fn decide_loss(registers: &Registers, cell: &Cell, lost: Db, name: &str) -> Result<()> {
-    let Some(record) = registers.named(cell, lost).await?.map(|observed| observed.value) else { return Ok(()) };
+    let Some(record) = registers.named_records().named(cell, lost).await?.map(|observed| observed.value) else { return Ok(()) };
     let Some(loss) = record.loss else { return Ok(()) };
     update_named(registers, cell, loss.successor, name, |successor| {
         successor.succeeds = Some(lost);
@@ -1051,11 +1052,11 @@ async fn decide_loss(registers: &Registers, cell: &Cell, lost: Db, name: &str) -
 /// Applies `change` to `db`'s `named/` record, created for `name` when absent, by compare-and-set.
 async fn update_named(registers: &Registers, cell: &Cell, db: Db, name: &str, change: impl Fn(&mut NamedRecord)) -> Result<()> {
     for _ in 0..4 {
-        let observed = registers.named(cell, db).await?;
+        let observed = registers.named_records().named(cell, db).await?;
         let mut record = observed.as_ref().map_or_else(|| NamedRecord::new(name), |observed| observed.value.clone());
         change(&mut record);
         if observed.as_ref().is_some_and(|observed| observed.value == record) { return Ok(()); }
-        if let Put::Applied(_) = registers.put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
+        if let Put::Applied(_) = registers.named_records().put_named(cell, db, observed.as_ref().map(|observed| &observed.tag), &record).await? {
             return Ok(());
         }
     }
@@ -1181,7 +1182,7 @@ fn not_hex() -> Anomaly { Anomaly::incorrect("rtdb.multi/lifecycle-request", "A 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_directory::SurvivingCut;
+    use rtdb_directory::registers::named::SurvivingCut;
 
     #[test]
     fn replies_round_trip_through_their_encoding() {

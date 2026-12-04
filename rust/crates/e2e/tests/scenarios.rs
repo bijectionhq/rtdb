@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rtdb_directory::{Db, DueKind, DueMarker, SurvivingCut};
+use rtdb_directory::{Db, DueKind, DueMarker};
+use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_e2e::{Cell, MEMBER_TTL, Node, NodeOptions, OTHER_POOL, POOL, Q, SegRefusal, SegReply, SegRequest, SegmentKey, cut, now_micros, segment_members};
 use logkeeper_contract::{
     EndCause, Head, Head as Register, HeadRecord, HeadVersion, Lsn, Predecessor, Record, Refusal, RootBasis, SegmentId, SegmentRef,

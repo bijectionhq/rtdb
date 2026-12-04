@@ -10,6 +10,7 @@ use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Expect, FileStore, Millis, NodeId, Pool, Registers, now_ms};
 use rtdb_directory::registers::member::MemberRecord;
+use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{
@@ -178,7 +179,7 @@ pub async fn parked_checkpoint(node: &Node, db: Db) -> Checkpoint {
 pub fn cut_time_at(position: u64) -> Option<i64> { (position > 0).then(|| position as i64 * 100) }
 
 /// The cut the storage double reads every birth root at.
-pub const ROOT_CUT: rtdb_directory::SurvivingCut = rtdb_directory::SurvivingCut { position: 42, time_micros: Some(4_200) };
+pub const ROOT_CUT: SurvivingCut = SurvivingCut { position: 42, time_micros: Some(4_200) };
 
 /// The root bytes the fakes cut through `through`: a park's and a flush's alike, so a checkpoint's root is known from
 /// its position.
@@ -531,7 +532,7 @@ impl Storage for FakeStorage {
         })
     }
 
-    fn birth_cut(&self, _db: Db) -> Fut<'_, rtdb_directory::SurvivingCut> { ok(ROOT_CUT) }
+    fn birth_cut(&self, _db: Db) -> Fut<'_, SurvivingCut> { ok(ROOT_CUT) }
 
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> {
         if self.refuse_close.load(Ordering::SeqCst) {

@@ -10,7 +10,8 @@ use rtdb_adapter::LifecycleBackend;
 use rtdb_adapter::proto::{self, Empty};
 use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_db::CredentialRef;
-use rtdb_directory::{Cell, Db, LossRecord, LossStage, NamedRecord, Pool, Registers, RetryId, SurvivingCut, now_ms};
+use rtdb_directory::{Cell, Db, Pool, Registers, RetryId, now_ms};
+use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord, SurvivingCut};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{EndCause, Head, KeyDigest};
@@ -134,7 +135,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     // Parked on a root of its own: a database forks once it has one.
     testing::parked_checkpoint(&local.node, orders).await;
     assert_eq!(registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
-    assert_eq!(registers.named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
+    assert_eq!(registers.named_records().named(&Cell::new("c"), orders).await.unwrap().unwrap().value.name, "orders");
     assert_eq!(registers.routes().route(&Cell::new("c"), "orders").await.unwrap().unwrap().value.tier, Tier::Standard, "born at the API's tier");
 
     let forked = backend.fork(proto::ForkRequest {
@@ -526,7 +527,7 @@ async fn a_fork_decision_lives_until_its_child_is_dropped() {
     let forked = api.bind("alice").fork(fork(proto::LifecycleMode::Order)).await.expect("fork");
     let child = db_of(&forked.database_id);
     let id = RetryId::new("alice", &retry_key(2));
-    assert_eq!(registers.named(&Cell::new("c"), child).await.unwrap().unwrap().value.fork_decision, Some(id.clone()));
+    assert_eq!(registers.named_records().named(&Cell::new("c"), child).await.unwrap().unwrap().value.fork_decision, Some(id.clone()));
 
     api.bind("alice").drop_database(drop_request(child, 3)).await.expect("drop the child");
     assert!(registers.retry(&Cell::new("c"), &id).await.unwrap().is_none(), "the child's drop deletes its decision");
@@ -552,7 +553,7 @@ async fn retry_records_expire_by_their_timer() {
 /// A database named `n` in pool `p`, bound to `db`, as the registers resolve an adapter id.
 async fn bound(registers: &Registers, db: Db) {
     Control { registers: registers.clone(), cell: Cell::new("c") }.route_new("n", &pool("p"), Tier::Standard).await.unwrap();
-    registers.put_named(&Cell::new("c"), db, None, &NamedRecord::new("n")).await.unwrap();
+    registers.named_records().put_named(&Cell::new("c"), db, None, &NamedRecord::new("n")).await.unwrap();
     registers.names().put_name(&pool("p"), "n", None, &NameRecord::bound(db)).await.unwrap();
 }
 
@@ -600,7 +601,7 @@ async fn outcomes_map_to_the_adapters_refusals() {
     Control { registers: registers.clone(), cell: cell.clone() }.route_new("l", &pool("p"), Tier::Standard).await.unwrap();
     registers.names().put_name(&pool("p"), "l", None, &NameRecord::bound(successor)).await.unwrap();
     let loss = LossRecord { successor, surviving, stage: LossStage::Decided };
-    registers.put_named(&cell, lost, None, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
+    registers.named_records().put_named(&cell, lost, None, &NamedRecord { loss: Some(loss), ..NamedRecord::new("l") }).await.unwrap();
     let lost_to = Err(Reason::Gone(Gone {
         cause: GoneCause::Lost.into(),
         rescope: Some(Rescope {
@@ -628,7 +629,7 @@ async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_
     // The name bound D, and the control process "crashed" before `named/` was written.
     assert_eq!(api.bind("alice").create(create("orders", 1)).await, Err(Reason::Unavailable(Empty {})));
     let old = registers.names().name(&pool("p"), "orders").await.unwrap().unwrap().value.serving().expect("bound");
-    assert!(registers.named(&cell, old).await.unwrap().is_none(), "named/ follows the bind, and the crash came between");
+    assert!(registers.named_records().named(&cell, old).await.unwrap().is_none(), "named/ follows the bind, and the crash came between");
     // The name is dropped and rebound to D′ outside the API.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
     let rebound = match local.node.lifecycle.create("orders", rtdb_db::DEFAULT_HISTORY_WINDOW).await.expect("create") {
@@ -638,7 +639,7 @@ async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_
     let id = Bytes::copy_from_slice(old.0.as_bytes());
     assert_eq!(api.bind("bob").drop_database(drop_request(old, 2)).await, Err(Reason::Gone(Gone { cause: GoneCause::Unspecified.into(), rescope: None })));
     // Even a stale hint naming D (as a crash in another order would leave) never resolves D to the name.
-    registers.put_named(&cell, old, None, &NamedRecord::new("orders")).await.unwrap();
+    registers.named_records().put_named(&cell, old, None, &NamedRecord::new("orders")).await.unwrap();
     assert_eq!(api.bind("bob").drop_database(drop_request(old, 3)).await, Err(gone_with(GoneCause::Rebound, None, Some(rebound))));
     let fork = proto::ForkRequest { database_id: id, retry_key: retry_key(4), child_name: "copy".into(), at: 1, ..Default::default() };
     assert_eq!(api.bind("bob").fork(fork).await, Err(gone_with(GoneCause::Rebound, None, Some(rebound))));
@@ -647,7 +648,7 @@ async fn a_crash_between_the_bind_and_named_then_a_rebind_never_answers_the_old_
     // A named/ write for a database its name does not bind writes nothing.
     let stray = Db(uuid::Uuid::from_u128(42));
     crate::lifecycle_api::name_database(&registers, &cell, &pool("p"), stray, "orders").await.unwrap();
-    assert!(registers.named(&cell, stray).await.unwrap().is_none());
+    assert!(registers.named_records().named(&cell, stray).await.unwrap().is_none());
 }
 
 #[tokio::test]
@@ -656,7 +657,7 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
     let (api, local) = local(&registers);
     let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
     let db = db_of(&created.database_id);
-    assert_eq!(registers.named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "orders");
+    assert_eq!(registers.named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "orders");
     // Dropped outside the API: the hint stays.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
     let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(2), to_micros: 1, keep_undone: None };
@@ -717,7 +718,7 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
 
     let crashed = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
     assert_eq!(crashed.code, "rtdb.multi/peer-io", "the seal ran, and its answer was lost");
-    let pending = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded before the seal");
+    let pending = registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded before the seal");
     assert_eq!((pending.stage, pending.surviving), (LossStage::Pending, ROOT_CUT));
     assert!(matches!(head(&local.node.log, db).await.value, Head::End { cause: EndCause::Lost { .. }, .. }), "sealed");
     assert_eq!(api.bind("a").drop_database(drop_request(db, 11)).await, lost_to(db, pending.successor), "a pending loss the name reached is LOST");
@@ -725,9 +726,9 @@ async fn a_loss_sealed_before_a_crash_answers_lost_with_its_prefix_and_a_retry_d
     local.fault(SealFault::None);
     let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
     assert_eq!(retried, rtdb_cell::decide::Outcome::Created { db: pending.successor }, "the same successor, not another");
-    let decided = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
+    let decided = registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("kept");
     assert_eq!(decided, LossRecord { stage: LossStage::Decided, ..pending });
-    assert_eq!(registers.named(&cell, pending.successor).await.unwrap().unwrap().value.succeeds, Some(db));
+    assert_eq!(registers.named_records().named(&cell, pending.successor).await.unwrap().unwrap().value.succeeds, Some(db));
     assert_eq!(api.bind("a").drop_database(drop_request(db, 12)).await, lost_to(db, pending.successor), "the same answer once decided");
 }
 
@@ -739,14 +740,14 @@ async fn a_loss_retried_after_a_crash_before_its_seal_resumes_the_same_successor
     let claim = awake_then_silenced(&shared, &x, db, true).await;
 
     lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.unwrap_err();
-    let pending = registers.named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded");
+    let pending = registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss.expect("recorded");
     assert!(matches!(head(&local.node.log, db).await.value, Head::Hot { .. }), "nothing sealed");
 
     local.fault(SealFault::None);
     let retried = lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "n", &claim).await.expect("retried");
     assert_eq!(retried, rtdb_cell::decide::Outcome::Created { db: pending.successor });
     assert_eq!(*storage.successors.lock(), vec![pending.successor], "one D′, prepared once");
-    assert_eq!(registers.named(&cell, db).await.unwrap().unwrap().value.loss,
+    assert_eq!(registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss,
         Some(LossRecord { stage: LossStage::Decided, ..pending }), "the same birth cut");
 }
 
@@ -756,8 +757,8 @@ async fn assert_successor_disposed(registers: &Registers, storage: &Arc<FakeStor
     let cell = Cell::new("c");
     let successors = storage.successors.lock().clone();
     let [successor] = successors.as_slice() else { panic!("one D′ was made: {successors:?}") };
-    assert_eq!(registers.named(&cell, db).await.unwrap().unwrap().value.loss, None, "the pending loss is forgotten");
-    assert!(registers.named(&cell, *successor).await.unwrap().is_none(), "D′'s named/ record is gone");
+    assert_eq!(registers.named_records().named(&cell, db).await.unwrap().unwrap().value.loss, None, "the pending loss is forgotten");
+    assert!(registers.named_records().named(&cell, *successor).await.unwrap().is_none(), "D′'s named/ record is gone");
     assert!(matches!(head(&local.node.log, *successor).await.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()), "D′ ended by a drop");
     let mut kinds: Vec<String> = registers.markers_of(&pool("p"), &successor.to_string()).await.unwrap()
         .into_iter().map(|marker| format!("{:?}", marker.kind)).collect();
@@ -806,17 +807,17 @@ async fn a_lost_fork_childs_decision_moves_to_its_successor_once_and_goes_at_its
     let child = db_of(&forked.database_id);
     let id = RetryId::new("alice", &retry_key(2));
     let claim = awake_then_silenced(&shared, &x, child, true).await;
-    let decision = |db: Db| { let registers = registers.clone(); async move { registers.named(&Cell::new("c"), db).await.unwrap().unwrap().value.fork_decision } };
+    let decision = |db: Db| { let registers = registers.clone(); async move { registers.named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.fork_decision } };
 
     lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "copy", &claim).await.unwrap_err();
-    let successor = registers.named(&cell, child).await.unwrap().unwrap().value.loss.expect("pending").successor;
+    let successor = registers.named_records().named(&cell, child).await.unwrap().unwrap().value.loss.expect("pending").successor;
     assert_eq!(decision(successor).await, None, "the crash came before the move");
     assert_eq!(api.bind("alice").fork(fork(proto::LifecycleMode::ReplayOnly)).await, Ok(forked.clone()), "the decision is kept");
 
     local.fault(SealFault::None);
     lifecycle_api::declare_loss(&registers, &cell, local.as_ref(), &pool("p"), "copy", &claim).await.expect("retried");
     assert_eq!(decision(successor).await, Some(id.clone()), "moved by the retry");
-    assert_eq!(registers.named(&cell, child).await.unwrap().unwrap().value.loss.map(|loss| loss.stage), Some(LossStage::Decided),
+    assert_eq!(registers.named_records().named(&cell, child).await.unwrap().unwrap().value.loss.map(|loss| loss.stage), Some(LossStage::Decided),
         "decided, so no later retry moves it again");
     assert!(registers.retry(&cell, &id).await.unwrap().is_some(), "the kept record stays");
     assert_eq!(api.bind("alice").fork(fork(proto::LifecycleMode::ReplayOnly)).await, Ok(forked.clone()));

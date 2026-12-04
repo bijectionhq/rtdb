@@ -19,7 +19,8 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use rtdb_directory::registers::name::NameRecord;
-use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, SurvivingCut, Tagged};
+use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, Tagged};
+use rtdb_directory::registers::named::SurvivingCut;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::{Head, HeadVersion, KeyDigest, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
