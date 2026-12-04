@@ -23,6 +23,15 @@ pub struct PointRead<'a> {
     pub check_cancelled: &'a (dyn Fn() -> Result<()> + Sync),
 }
 
+pub struct PointRowRead<'a> {
+    pub slug: &'a TableSlug,
+    pub trie: &'a CatalogTrie,
+    pub pages: &'a BTreeSet<u32>,
+    pub put_columns: &'a [String],
+    pub memory: &'a Arc<MemoryBudget>,
+    pub check_cancelled: &'a (dyn Fn() -> Result<()> + Sync),
+}
+
 pub struct PointEvent {
     pub header: EventHeader,
     pub origin: Option<EventOrigin>,
@@ -37,6 +46,7 @@ pub trait ScanSource: Send + Sync {
     fn cached_page(&self, key: &ObjectKey, page: usize) -> Option<Arc<ScanPage>>;
     fn cache_page(&self, key: &ObjectKey, page: usize, rows: Arc<ScanPage>) -> bool;
     async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>>;
+    async fn point_rows(&self, read: PointRowRead<'_>, loaded: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()>;
 }
 
 pub struct ScanPage {

@@ -180,7 +180,7 @@ The host reads the sealing store’s retry counters into its metrics registry.
   The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.
 - `rtdb-query-scan` owns IID page planning, merge ordering, identity predicate narrowing, page metadata tests and resolved batch projection for scans.
   The scan task plan and queue are passive, caller-owned transients.
-  Its passive scan-source port reads primary point events and shares admitted decoded pages between point and range reads.
+  Its passive scan-source port reads primary point events and selected point pages, and shares admitted decoded pages between point and range reads.
   Delegated requests and IID prefixes are passive values, and the funded Arrow IPC frame writer is caller-owned.
   The executor opens fragment scans at the admitted basis and the node supplies dispatch.
 - `rtdb-index-reader` implements the scan-source port over its funded page reader and buffer pool.

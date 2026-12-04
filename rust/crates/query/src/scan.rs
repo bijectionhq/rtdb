@@ -5,7 +5,7 @@ mod visibility;
 
 use self::{basis::bounds, visibility::covers_history};
 use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
-use rtdb_query_scan::{POINT_READ_AHEAD_WORKSPACE, PointPages, PointRead, ScanPage, check_page_order, visit_buffered_pages, id_selection, Head, IdentityParameters, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
+use rtdb_query_scan::{PointPages, PointRead, PointRowRead, ScanPage, check_page_order, id_selection, Head, IdentityParameters, PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, VecDeque};
@@ -34,9 +34,11 @@ use rtdb_index_inventory::{CatalogTrie, TrieState};
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::{LiveTable, LocatedRows};
 use rtdb_index_live::{IndexBatch, RowSource};
-use rtdb_index_reader::{DataProjection, MAX_IID_DEPTH, PageReader, file_iid_range, page_buffer, path_range, point_cancelled, read_metadata, read_point_directory};
+use rtdb_index_reader::{MAX_IID_DEPTH, PageReader, file_iid_range, path_range, point_cancelled, read_metadata};
 #[cfg(test)]
-use rtdb_index_reader::arrow_footer_length;
+use rtdb_index_reader::{arrow_footer_length, read_point_directory};
+#[cfg(test)]
+use rtdb_query_scan::visit_buffered_pages;
 use rtdb_plan::{BinaryOp, Expr, Scan, Schema, TemporalFilter, UnaryOp};
 use rtdb_store::FrameRange;
 use rtdb_types::store::ObjectKey;
@@ -1735,60 +1737,14 @@ impl ScanVerifier<'_> {
                 pages = missing;
                 if pages.is_empty() { return Ok(loaded); }
             }
-            let reused_pages = loaded.len();
             let entry = entry.ok_or_else(|| invalid("search-row", "Resolved search row has no table entry"))?;
             let record = self.partition.trie_catalog().trie(table, &trie).filter(|entry| entry.state == TrieState::Live)
                 .ok_or_else(|| invalid("search-row", "Resolved search row has no live source in this snapshot"))?;
-            let metadata_key = record.metadata_key(&entry.slug)?;
             let source = self.execution.context.catalog.database(&scan.table.name.database)?.source_for(self.storage);
-            let mut file = PageReader::for_trie(self.storage, &entry.slug, record)?;
-            file = match read_point_directory(self.storage, &metadata_key, Some(record), memory).await? {
-                Some((point, charge)) => file.with_point_directory(&point, charge)?,
-                None => {
-                    let metadata = read_metadata(self.storage, metadata_key, Some(record), ReadPriority::Interactive, memory).await?;
-                    file.with_metadata(&metadata, record.metadata_file_size.is_some(), memory)?
-                }
-            };
-            if pages.len() > 1 && memory.snapshot_budget().is_some()
-                && let Ok(buffering) = memory.reserve(POINT_READ_AHEAD_WORKSPACE) && file.open_cached_layout(memory)
-            {
-                let opened_file = &file;
-                let source = source.as_ref();
-                let result = visit_buffered_pages(pages.iter().map(|page| *page as usize), |page| Box::pin(async move {
-                    opened_file.storage().record_batch_requested();
-                    if let Some(cached) = source.cached_page(opened_file.view_key(), page) {
-                        return Ok(Arc::clone(&cached.batch));
-                    }
-                    let (batch, lease) = opened_file.decode_opened_event_page(page, memory, DataProjection::PutColumns(put_columns), true).await?;
-                    IndexBatch::from_owned(OwnedBatch::with_reservation(batch, lease)?)
-                }), |page, batch| {
-                    self.execution.context.check_cancelled()?;
-                    loaded.push(((trie.clone(), page as u32), batch));
-                    Ok(true)
-                }).await;
-                drop(buffering);
-                match result {
-                    Err(error) if error.is(AnomalyKind::ResourceExhausted) => {
-                        loaded.truncate(reused_pages);
-                        file.clear_layout();
-                    }
-                    result => { result?; return Ok(loaded); }
-                }
-            }
-            for page in pages {
-                let cached = (!memory.is_prepaid()).then(|| source.cached_page(file.view_key(), page as usize)).flatten();
-                let batch = match cached {
-                    Some(cached) => {
-                        file.storage().record_batch_requested();
-                        Arc::clone(&cached.batch)
-                    }
-                    None => {
-                        let (batch, lease) = file.decode_event_page(page as usize, memory, DataProjection::PutColumns(put_columns), true).await?;
-                        IndexBatch::from_owned(OwnedBatch::with_reservation(batch, lease)?)?
-                    }
-                };
-                loaded.push(((trie.clone(), page), batch));
-            }
+            source.point_rows(PointRowRead {
+                slug: &entry.slug, trie: record, pages: &pages, put_columns, memory,
+                check_cancelled: &|| self.execution.context.check_cancelled(),
+            }, &mut loaded).await?;
             Ok::<_, Anomaly>(loaded)
         }).buffered(8).try_collect::<Vec<_>>().await?;
         let mut sources = Vec::new();

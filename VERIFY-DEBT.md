@@ -1093,3 +1093,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(plan): own the funded cursor contracts` (codex-split-query2): Run `cargo check --locked -p rtdb-plan -p rtdb-query --tests`, `cargo test --locked -p rtdb-query --lib pages::tests`, and `cargo test --locked -p rtdb-query --lib cursor::tests`.
 
 - `refactor(aggregate): own grouped scalar reductions` (codex-split-query2): Run `cargo test --locked -p rtdb-query-aggregate --lib` and `cargo test --locked -p rtdb-query --lib aggregate::page_tests`.
+
+- `refactor(scan): delegate retained point page reads` (codex-split-query2): Run `cargo check --locked -p rtdb-index-reader -p rtdb-query --tests`, `cargo test --locked -p rtdb-query --lib primary_point`, and `cargo test --locked -p rtdb-query --test scan`.

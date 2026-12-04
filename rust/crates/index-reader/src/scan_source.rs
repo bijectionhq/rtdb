@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
 use rtdb_cache::cache::{BufferPool, Cached, View};
-use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::EventBatch;
-use crate::page_reader::{PageReader, RoutedPages, page_buffer, route_pages};
+use crate::page_reader::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
 use rtdb_index_live::IndexBatch;
-use rtdb_query_scan::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
+use rtdb_query_scan::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
 use rtdb_storage::ReadPriority;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, EventOp, Iid, Result};
+use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, Result, object_keys::TrieKey};
 
 struct CachedPage(Arc<ScanPage>);
 
@@ -131,6 +131,60 @@ impl ScanSource for IndexScanSource {
             if !visit_page(page, &batch, charge, held.as_deref())? { return Ok(None); }
         }
         Ok(Some(inspected))
+    }
+
+    async fn point_rows(&self, read: PointRowRead<'_>, loaded: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()> {
+        let PointRowRead { slug, trie, pages, put_columns, memory, check_cancelled } = read;
+        let reused_pages = loaded.len();
+        let metadata_key = trie.metadata_key(slug)?;
+        let mut file = PageReader::for_trie(&self.storage, slug, trie)?;
+        file = match read_point_directory(&self.storage, &metadata_key, Some(trie), memory).await? {
+            Some((point, charge)) => file.with_point_directory(&point, charge)?,
+            None => {
+                let metadata = read_metadata(&self.storage, metadata_key, Some(trie), ReadPriority::Interactive, memory).await?;
+                file.with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?
+            }
+        };
+        if pages.len() > 1 && memory.snapshot_budget().is_some()
+            && let Ok(buffering) = memory.reserve(POINT_READ_AHEAD_WORKSPACE) && file.open_cached_layout(memory)
+        {
+            let opened_file = &file;
+            let result = visit_buffered_pages(pages.iter().map(|page| *page as usize), |page| Box::pin(async move {
+                opened_file.storage().record_batch_requested();
+                if let Some(cached) = self.cached_page(opened_file.view_key(), page) {
+                    return Ok(Arc::clone(&cached.batch));
+                }
+                let (batch, lease) = opened_file.decode_opened_event_page(page, memory, DataProjection::PutColumns(put_columns), true).await?;
+                IndexBatch::from_owned(OwnedBatch::with_reservation(batch, lease)?)
+            }), |page, batch| {
+                check_cancelled()?;
+                loaded.push(((trie.key.clone(), page as u32), batch));
+                Ok(true)
+            }).await;
+            drop(buffering);
+            match result {
+                Err(error) if error.is(AnomalyKind::ResourceExhausted) => {
+                    loaded.truncate(reused_pages);
+                    file.clear_layout();
+                }
+                result => { result?; return Ok(()); }
+            }
+        }
+        for &page in pages {
+            let cached = (!memory.is_prepaid()).then(|| self.cached_page(file.view_key(), page as usize)).flatten();
+            let batch = match cached {
+                Some(cached) => {
+                    file.storage().record_batch_requested();
+                    Arc::clone(&cached.batch)
+                }
+                None => {
+                    let (batch, lease) = file.decode_event_page(page as usize, memory, DataProjection::PutColumns(put_columns), true).await?;
+                    IndexBatch::from_owned(OwnedBatch::with_reservation(batch, lease)?)?
+                }
+            };
+            loaded.push(((trie.key.clone(), page), batch));
+        }
+        Ok(())
     }
 }
 
