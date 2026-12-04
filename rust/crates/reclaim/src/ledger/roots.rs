@@ -11,6 +11,7 @@ use crate::{
 use rtdb_types::{
     Anomaly,
     kernel::{Cut, Pos},
+    object_keys::legacy_database_id,
 };
 use uuid::Uuid;
 
@@ -20,7 +21,6 @@ use super::{
     allocate::AllocationWriter,
     ReclamationLedger,
     authenticated::{SessionWrite, refused as refusal},
-    names::legacy_database_id,
     trace::{LocalChange, observe_local},
 };
 

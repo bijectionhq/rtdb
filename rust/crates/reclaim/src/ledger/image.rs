@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use crate::{
-    AllocationRecord, AllocationStatus, Cuts, Digest, Edge, EdgeSet, Epoch,
+    AllocationRecord, AllocationStatus, Cuts, Digest, EdgeSet, Epoch,
     DatabaseId, Name, Owner, Position, Reason, Root, RootId, Scope, SourcePosition, Src, State,
     StateImage, Target,
 };
 use rtdb_types::{
     Anomaly, Result, Timestamp,
-    kernel::{Coord, Cut, Intake, KeyName, ObjectName, Pos},
+    kernel::{Coord, Cut, Edge, Intake, KeyName, ObjectName, Pos},
 };
 use serde::{Deserialize, Serialize};
 
