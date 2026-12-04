@@ -437,8 +437,10 @@ A new publication against the retired table is refused.
 The [retained receipt law](rtdb/RTDB/System/Execution/CatalogReceipts.lean) checks a single-record publication in the retained suffix against the physical slots before its receipt.
 CL-21 states compaction progress under fair scheduling.
 Placement, scheduling and encoded output can vary while answers at admissible cuts agree.
-The [catalog range refinement](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean) preserves erasure refusals and the IID, committed coordinate and image observed at each admitted point in the query window.
-The [selected-version theorem](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean#L62) preserves canonical valid spans and their system ends under the admission, canonical output and query-window premises.
+The [range refinement](rtdb/RTDB/Repr/Range.lean) answers with the winners at the read cut after erasure admitted at the observed head.
+The [catalog range laws](rtdb/RTDB/Repr/Catalog/RangeRefinement.lean) preserve the point observations and the selected version's canonical valid spans when the physical and logical masked winners agree.
+Clipping versions covered by an erase known at the floor preserves that agreement.
+The full catalog replay proof still uses the earlier point relation, which does not establish agreement on masked winners.
 For ordered input spans, the [range system-time law](rtdb/RTDB/Repr/Range.lean) derives each successful projection’s start at the committed version coordinate and its end below the read cap or at the unbounded sentinel.
 The [range version audit](rtdb/evidence/W5-range-answer-time-landed.md) includes the derived system bounds and the unified RTDB root.
 The catalogue's previous COMPACT-1 obligation maps to these laws and to the composed compaction fragment.

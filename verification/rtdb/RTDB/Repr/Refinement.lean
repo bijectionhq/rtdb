@@ -133,9 +133,52 @@ theorem reference_live_factors (pieces : List (Piece Image)) (piece : Piece Imag
   · rintro ⟨visible, write, beforeCap, clear⟩
     exact ⟨visible, ⟨Or.inr (decide_eq_true beforeCap), write⟩, clear⟩
 
+theorem reference_admitted_live_factors (pieces : List (Piece Image)) (piece : Piece Image)
+    (member : piece ∈ pieces) (time : Nat → Int) (aligned : Aligned pieces time)
+    (cut seen : Nat) (cutSeen : cut ≤ seen) (cap : Int) :
+    referenceEvent piece ∈ Temporal.liveAdmitted (pieces.map referenceEvent) ⟨time cut, time seen, cap⟩ ↔
+      piece.event.pos ≤ cut ∧ piece.event.op.isErase = false ∧
+        piece.event.prec.system < cap ∧ ¬ Masked (den pieces) seen piece.event := by
+  let basis : Temporal.Basis := ⟨time cut, time seen, cap⟩
+  let events := pieces.map referenceEvent
+  let event := referenceEvent piece
+  have onPage : event ∈ events := List.mem_map.mpr ⟨piece, member, rfl⟩
+  have maskSame : events.any (Temporal.admittedMask basis · event) =
+      (events.filter (Temporal.inCut ⟨time seen, time seen, cap⟩)).any (Temporal.erases · event) := by
+    rw [List.any_filter] <;> rfl
+  have clear : events.any (Temporal.admittedMask basis · event) = false ↔
+      ¬ Masked (den pieces) seen piece.event := by
+    rw [maskSame, Bool.eq_false_iff]
+    have mask := reference_mask_factors pieces piece time aligned seen (time seen) cap
+    exact ⟨fun unmasked masked => unmasked (mask.mpr masked), fun unmasked masked => unmasked (mask.mp masked)⟩
+  have captured (ordinary : event.op.isErase = false) :
+      event ∈ Temporal.capturedHistory events basis ↔ ¬ Masked (den pieces) seen piece.event := by
+    simp only [Temporal.capturedHistory, List.mem_filter, onPage, true_and, ordinary, Bool.false_or,
+      Bool.not_eq_true', clear]
+  change event ∈ Temporal.liveAdmitted events basis ↔ _
+  constructor
+  · intro live
+    have checks := (List.mem_filter.mp live).2
+    simp only [Temporal.liveIn, Bool.and_eq_true, Bool.not_eq_true'] at checks
+    have ordinary := checks.1.2
+    obtain ⟨retained, _, visible, beforeCap⟩ :=
+      (Temporal.live_admitted_ordinary_iff events basis event ordinary).mp live
+    exact ⟨(aligned piece member cut).mp visible, by simpa only [event, reference_event_erases] using ordinary,
+      beforeCap, (captured ordinary).mp retained⟩
+  · rintro ⟨visible, write, beforeCap, unmasked⟩
+    have ordinary : event.op.isErase = false := by simpa only [event, reference_event_erases] using write
+    apply (Temporal.live_admitted_ordinary_iff events basis event ordinary).mpr
+    exact ⟨(captured ordinary).mpr unmasked, (aligned piece member seen).mpr (Nat.le_trans visible cutSeen),
+      (aligned piece member cut).mpr visible, beforeCap⟩
+
 def pointCandidates (events : List (Temporal.Event Nat Image)) (basis : Temporal.Basis)
     (iid : Nat) (system valid : Int) : List (Temporal.Event Nat Image) :=
   (Temporal.liveEvents events basis).filter fun event =>
+    event.iid == iid && event.time ≤ system && event.covers valid
+
+def admittedPointCandidates (events : List (Temporal.Event Nat Image)) (basis : Temporal.Basis)
+    (iid : Nat) (system valid : Int) : List (Temporal.Event Nat Image) :=
+  (Temporal.liveAdmitted events basis).filter fun event =>
     event.iid == iid && event.time ≤ system && event.covers valid
 
 def withinSystem (denotation : Den Image) (cap system : Int) : Den Image :=
@@ -206,6 +249,33 @@ theorem reference_candidates_factor (pieces : List (Piece Image))
     simp only [pointCandidates, List.mem_filter, Bool.and_eq_true, beq_iff_eq,
       reference_event_key, reference_event_time, reference_event_covers,
       reference_live_factors pieces p member time aligned cut seen cap]
+    constructor
+    · rintro ⟨⟨visible, write, beforeCap, unmasked⟩, ⟨key, beforeSystem⟩, _, covers⟩
+      exact ⟨visible, write, beforeCap, unmasked, key, of_decide_eq_true beforeSystem, covers⟩
+    · rintro ⟨visible, write, beforeCap, unmasked, key, beforeSystem, covers⟩
+      exact ⟨⟨visible, write, beforeCap, unmasked⟩, ⟨key, decide_eq_true beforeSystem⟩, write, covers⟩
+  constructor
+  · rintro ⟨p, present, rfl, included⟩
+    obtain ⟨visible, write, beforeCap, unmasked, key, beforeSystem, covers⟩ := (point p present).mp included
+    exact ⟨key, visible, ⟨⟨write, p, present, rfl, covers⟩, beforeCap, beforeSystem⟩, unmasked⟩
+  · rintro ⟨key, visible, ⟨⟨write, p, present, rfl, covers⟩, beforeCap, beforeSystem⟩, clear⟩
+    exact ⟨p, present, rfl, (point p present).mpr ⟨visible, write, beforeCap, clear, key, beforeSystem, covers⟩⟩
+
+theorem reference_admitted_candidates_factor (pieces : List (Piece Image))
+    (time : Nat → Int)
+    (aligned : Aligned pieces time)
+    (cut seen iid : Nat) (cutSeen : cut ≤ seen) (cap system valid : Int) (event : Event Image) :
+    (∃ piece ∈ pieces, piece.event = event ∧ referenceEvent piece ∈
+      admittedPointCandidates (pieces.map referenceEvent) ⟨time cut, time seen, cap⟩ iid system valid) ↔
+      Candidate (withinSystem (den pieces) cap system) cut seen iid valid event := by
+  have point (p : Piece Image) (member : p ∈ pieces) :
+      referenceEvent p ∈ admittedPointCandidates (pieces.map referenceEvent) ⟨time cut, time seen, cap⟩ iid system valid ↔
+        p.event.pos ≤ cut ∧ p.event.op.isErase = false ∧ p.event.prec.system < cap ∧
+          ¬ Masked (den pieces) seen p.event ∧ p.event.iid = iid ∧
+          p.event.prec.system ≤ system ∧ p.span.contains valid := by
+    simp only [admittedPointCandidates, List.mem_filter, Bool.and_eq_true, beq_iff_eq,
+      reference_event_key, reference_event_time, reference_event_covers,
+      reference_admitted_live_factors pieces p member time aligned cut seen cutSeen cap]
     constructor
     · rintro ⟨⟨visible, write, beforeCap, unmasked⟩, ⟨key, beforeSystem⟩, _, covers⟩
       exact ⟨visible, write, beforeCap, unmasked, key, of_decide_eq_true beforeSystem, covers⟩

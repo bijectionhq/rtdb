@@ -105,7 +105,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: resolve the cut on one head and check erasure on another; skip the erasure check.
 
 ## P11 A later erase masks; it no longer refuses
-- status: todo (captured reference, ordered fold, scan, held-view and trace written; range refinement open)
+- status: todo (captured reference, ordered fold, scan, range rows, held-view and trace written; catalog replay agreement open)
 - claimed: codex-rtdb 2026-12-04T17:02:26+01:00
 - proof: a captured erase masks exactly the matching versions through its `(time, ordinal)` once the erase position is at or below the observed head.
   The shell binds that pair from capture through every snapshot partition and the maximum mark for each table and IID.
@@ -114,6 +114,9 @@ No prover runs until the final pass: a written task names its checker command in
 - proof: the ordered fold uses the two-way admission decision and preserves the exact reference masking predicate.
   The table-qualified scan projection admits erases through its captured head and drops the versions those erases cover.
 - proof: clipping an admitted marker's covered versions preserves the captured row answer, and a view held at its original head still has the ordinary cut's rows before the delivery deadline.
+- proof: normalized range rows observe the surviving winner at the read cut and observed head.
+  The former refusal-based catalog range theorems are retired.
+  The replacement laws preserve point observations and canonical segments under masked-winner agreement, and clipping erases known at the floor preserves that agreement.
 - question: `Repr.PointTrace.SamePoint` gives no winner correspondence when a later erasure is visible.
   The range counterexample has the same crossed `eraseBefore 10` on both sides, but only one side retains a version at time 20.
   Should the full catalog trace be re-proved with masked winners at every admitted point, or should the old refusal-based catalog correspondence be retired while that representation proof is replaced?

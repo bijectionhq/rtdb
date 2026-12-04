@@ -110,12 +110,12 @@ private theorem coalescing_preserves_system_time [DecidableEq Image] (rows : Lis
 
 private def laterEvents (events : List (RTDB.Core.Temporal.Event Nat Image)) (basis : Basis) (event : RTDB.Core.Temporal.Event Nat Image) :
     List (RTDB.Core.Temporal.Event Nat Image) :=
-  ((liveEvents events basis).mergeSort newestFirst).filter
+  ((liveAdmitted events basis).mergeSort newestFirst).filter
     (fun newer => newer.iid == event.iid && event.earlier newer)
 
 private theorem mem_later_events (events : List (RTDB.Core.Temporal.Event Nat Image)) (basis : Basis) (event newer : RTDB.Core.Temporal.Event Nat Image) :
     newer ∈ laterEvents events basis event ↔
-      newer ∈ liveEvents events basis ∧ newer.iid = event.iid ∧ event.earlier newer = true := by
+      newer ∈ liveAdmitted events basis ∧ newer.iid = event.iid ∧ event.earlier newer = true := by
   simp [laterEvents]
 
 private theorem fold_ceiling_after (events : List (RTDB.Core.Temporal.Event Nat Image)) (system valid top : Int) :
@@ -146,33 +146,33 @@ private theorem put_before_projection (piece : Piece Image) (value : Image) (spa
       piece.event.op = .put value ∧ span = ⟨piece.span.lower, piece.span.upper⟩ := by
   cases op : piece.event.op <;> simp [referenceEvent, op, eq_comm]
 
-def Probe.winningPut (point : Probe Image) (denotation : Den Image) (cut : Nat) (cap : Int) : Prop :=
+def Probe.winningPut (point : Probe Image) (denotation : Den Image) (cut seen : Nat) (cap : Int) : Prop :=
   ∃ event, (⟨event.prec.system, event.prec.ordinal⟩ : RTDB.Core.Coord) = point.coord ∧
     event.op = .put point.image ∧
-    Winner (withinSystem denotation cap point.system) cut cut point.iid point.valid event
+    Winner (withinSystem denotation cap point.system) cut seen point.iid point.valid event
 
-theorem range_row_coverage_factors (pieces : List (Piece Image)) (time : Nat → Int) (cut : Nat)
-    (seen cap : Int) (point : Probe Image) (aligned : Aligned pieces time)
+theorem range_row_coverage_factors (pieces : List (Piece Image)) (time : Nat → Int)
+    (cut seen : Nat) (cutSeen : cut ≤ seen) (cap : Int) (point : Probe Image) (aligned : Aligned pieces time)
     (proper : ∀ piece ∈ pieces, piece.span.lower ≤ piece.span.upper)
     (addressable : point.system < RTDB.Core.tMax) :
-    point.observed (rows (pieces.map referenceEvent) ⟨time cut, seen, cap⟩) ↔
-      point.winningPut (den pieces) cut cap := by
+    point.observed (admittedRows (pieces.map referenceEvent) ⟨time cut, time seen, cap⟩) ↔
+      point.winningPut (den pieces) cut seen cap := by
   let events := pieces.map referenceEvent
-  let basis : Basis := ⟨time cut, seen, cap⟩
-  let factor := reference_candidates_factor pieces time aligned cut point.iid seen cap point.system point.valid
+  let basis : Basis := ⟨time cut, time seen, cap⟩
+  let factor := reference_admitted_candidates_factor pieces time aligned cut seen point.iid cutSeen cap point.system point.valid
   have candidates (piece : Piece Image) :
-      referenceEvent piece ∈ pointCandidates events basis point.iid point.system point.valid ↔
-        referenceEvent piece ∈ liveEvents events basis ∧ piece.event.iid = point.iid ∧
+      referenceEvent piece ∈ admittedPointCandidates events basis point.iid point.system point.valid ↔
+        referenceEvent piece ∈ liveAdmitted events basis ∧ piece.event.iid = point.iid ∧
         piece.event.prec.system ≤ point.system ∧ (referenceEvent piece).covers point.valid = true := by
-    simp [pointCandidates, reference_event_key, reference_event_time, and_assoc]
+    simp [admittedPointCandidates, reference_event_key, reference_event_time, and_assoc]
     exact fun _ _ _ => ⟨of_decide_eq_true, decide_eq_true⟩
   have contributed (event : RTDB.Core.Temporal.Event Nat Image) (row : Row Nat Image) :
-      event ∈ liveEvents events basis → row ∈ rowsFor event (laterEvents events basis event) →
-        row ∈ rows events basis := by
+      event ∈ liveAdmitted events basis → row ∈ rowsFor event (laterEvents events basis event) →
+        row ∈ admittedRows events basis := by
     intro live output
     exact List.mem_flatMap.mpr ⟨event, List.mem_mergeSort.mpr live, output⟩
   have fromInput (event : RTDB.Core.Temporal.Event Nat Image) :
-      event ∈ liveEvents events basis → ∃ piece ∈ pieces, referenceEvent piece = event := by
+      event ∈ liveAdmitted events basis → ∃ piece ∈ pieces, referenceEvent piece = event := by
     intro live
     apply List.mem_map.mp
     exact (List.mem_filter.mp (List.mem_filter.mp live).1).1
@@ -256,10 +256,18 @@ theorem projection_keeps_coverage_inside_window (window : Window) (rows : List (
         ⟨row, input, by simp [project, hit covered, clipped]⟩, covered⟩
 
 def answerPieces [DecidableEq Image] (pieces : List (Piece Image)) (basis : Basis)
-    (meets : Nat → Bool) (window : Window) : Except Refusal (List (Row Nat Image)) :=
-  let events := pieces.map referenceEvent
-  if events.any (erasureTouches basis meets) then .error .erasedUnderView
-  else .ok ((normalizeRows (rows events basis)).filterMap (project window))
+    (meets : Nat → Bool) (window : Window) : List (Row Nat Image) :=
+  ((normalizeRows (admittedRows (pieces.map referenceEvent) basis)).filter
+    (fun row => meets row.iid)).filterMap (project window)
+
+private theorem selecting_keeps_a_matching_probe (rows : List (Row Nat Image))
+    (meets : Nat → Bool) (point : Probe Image) (matchesEntity : meets point.iid = true) :
+    point.observed (rows.filter (fun row => meets row.iid)) ↔ point.observed rows := by
+  constructor
+  · rintro ⟨row, member, covers⟩
+    exact ⟨row, (List.mem_filter.mp member).1, covers⟩
+  · rintro ⟨row, member, covers⟩
+    exact ⟨row, List.mem_filter.mpr ⟨member, covers.1.symm ▸ matchesEntity⟩, covers⟩
 
 private theorem fold_ceiling_bound (events : List (RTDB.Core.Temporal.Event Nat Image))
     (valid cap top : Int) (bounded : top ≤ RTDB.Core.tMax)
@@ -283,14 +291,14 @@ private theorem fold_ceiling_bound (events : List (RTDB.Core.Temporal.Event Nat 
 private theorem answered_rows_keep_system_time [DecidableEq Image] (pieces : List (Piece Image)) (basis : Basis)
     (meets : Nat → Bool) (window : Window) (output : List (Row Nat Image))
     (proper : ∀ piece ∈ pieces, piece.span.lower ≤ piece.span.upper)
-    (answered : answerPieces pieces basis meets window = .ok output) :
+    (answered : answerPieces pieces basis meets window = output) :
     ∀ row ∈ output, row.system.lo = row.coord.t ∧ row.system.lo < row.system.hi ∧
       row.system.hi ≤ RTDB.Core.tMax ∧ (row.system.hi < basis.cap ∨ row.system.hi = RTDB.Core.tMax) := by
   let events := pieces.map referenceEvent
   let holds (coord : RTDB.Core.Coord) (system : RTDB.Core.Span) :=
     system.lo = coord.t ∧ system.lo < system.hi ∧ system.hi ≤ RTDB.Core.tMax ∧
       (system.hi < basis.cap ∨ system.hi = RTDB.Core.tMax)
-  have generated (row : Row Nat Image) (member : row ∈ rows events basis) : holds row.coord row.system := by
+  have generated (row : Row Nat Image) (member : row ∈ admittedRows events basis) : holds row.coord row.system := by
     obtain ⟨event, source, produced⟩ := List.mem_flatMap.mp member
     have live := List.mem_mergeSort.mp source
     obtain ⟨piece, inPieces, rfl⟩ := List.mem_map.mp (List.mem_filter.mp (List.mem_filter.mp live).1).1
@@ -320,53 +328,30 @@ private theorem answered_rows_keep_system_time [DecidableEq Image] (pieces : Lis
       (sysTo later cell.lo < basis.cap ∨ sysTo later cell.lo = RTDB.Core.tMax) at ends
     rw [← keptRow]
     exact ⟨rfl, nonempty, computed ▸ ends⟩
-  have normalized : ∀ row ∈ normalizeRows (rows events basis), holds row.coord row.system :=
+  have normalized : ∀ row ∈ normalizeRows (admittedRows events basis), holds row.coord row.system :=
     coalescing_preserves_system_time _ holds
       (fun row member => generated row (List.mem_mergeSort.mp member))
   intro row member
-  change (if events.any (erasureTouches basis meets) then Except.error Refusal.erasedUnderView
-    else Except.ok ((normalizeRows (rows events basis)).filterMap (project window))) =
-      Except.ok output at answered
-  by_cases erased : events.any (erasureTouches basis meets) = true
-  · simp [erased] at answered
-  · have equal : (normalizeRows (rows events basis)).filterMap (project window) = output := by
-      simpa [erased] using answered
-    obtain ⟨source, included, selected⟩ := List.mem_filterMap.mp (equal.symm ▸ member)
-    have before := normalized source included
-    simp only [project, Option.ite_none_right_eq_some, Option.some.injEq] at selected
-    obtain ⟨_, rfl⟩ := selected
-    cases window.clampValid <;> exact before
+  rw [← answered] at member
+  unfold answerPieces at member
+  obtain ⟨source, included, selected⟩ := List.mem_filterMap.mp member
+  have before := normalized source (List.mem_filter.mp included).1
+  simp only [project, Option.ite_none_right_eq_some, Option.some.injEq] at selected
+  obtain ⟨_, rfl⟩ := selected
+  cases window.clampValid <;> exact before
 
 theorem range_answer_factors [DecidableEq Image] (pieces : List (Piece Image)) (time : Nat → Int)
-    (cut seen : Nat) (cap : Int) (meets : Nat → Bool) (window : Window) (point : Probe Image)
+    (cut seen : Nat) (cutSeen : cut ≤ seen) (cap : Int) (meets : Nat → Bool) (window : Window)
+    (point : Probe Image) (matchesEntity : meets point.iid = true)
     (aligned : Aligned pieces time) (proper : ∀ piece ∈ pieces, piece.span.lower ≤ piece.span.upper)
     (addressable : point.system < RTDB.Core.tMax)
     (validWindow : window.valid.mem point.valid) (systemWindow : window.system.mem point.system) :
-    let result := answerPieces pieces ⟨time cut, time seen, cap⟩ meets window
-    let refusal := ∃ iid, meets iid = true ∧ ErasedUnderView (den pieces) cut seen iid
-    (result = .error .erasedUnderView ↔ refusal) ∧
-      ((∃ output, result = .ok output ∧ point.observed output) ↔
-        ¬ refusal ∧ point.winningPut (den pieces) cut cap) := by
-  let basis : Basis := ⟨time cut, time seen, cap⟩
-  let events := pieces.map referenceEvent
-  have refusal : events.any (erasureTouches basis meets) = true ↔
-      ∃ iid, meets iid = true ∧ ErasedUnderView (den pieces) cut seen iid := by
-    rw [← erase_refusal_factors pieces time aligned cut seen cap meets]
-    simp [RTDB.Core.Temporal.Erased, events, basis, List.any_eq_true, erasureTouches, and_assoc]
-    exact ⟨fun ⟨piece, member, touches⟩ => ⟨referenceEvent piece, ⟨piece, member, rfl⟩, touches⟩,
-      fun ⟨_, ⟨piece, member, rfl⟩, touches⟩ => ⟨piece, member, touches⟩⟩
-  have factor : point.observed ((normalizeRows (rows events basis)).filterMap (project window)) ↔
-      point.winningPut (den pieces) cut cap :=
-    (projection_keeps_coverage_inside_window window _ point validWindow systemWindow).trans
+    point.observed (answerPieces pieces ⟨time cut, time seen, cap⟩ meets window) ↔
+      point.winningPut (den pieces) cut seen cap :=
+  (projection_keeps_coverage_inside_window window _ point validWindow systemWindow).trans
+    ((selecting_keeps_a_matching_probe _ meets point matchesEntity).trans
       ((normalization_preserves_visible_points _ point).trans
-        (range_row_coverage_factors pieces time cut (time seen) cap point aligned proper addressable))
-  by_cases erased : events.any (erasureTouches basis meets) = true
-  · simp [answerPieces, show (pieces.map referenceEvent).any (erasureTouches basis meets) = true from erased,
-      show ∃ iid, meets iid = true ∧ ErasedUnderView (den pieces) cut seen iid from refusal.mp erased, basis]
-  · have clear : ¬ ∃ iid, meets iid = true ∧ ErasedUnderView (den pieces) cut seen iid :=
-      fun witness => erased (refusal.mpr witness)
-    simp [answerPieces, show ¬ (pieces.map referenceEvent).any (erasureTouches basis meets) = true from erased,
-      clear, factor, basis, events]
+        (range_row_coverage_factors pieces time cut seen cutSeen cap point aligned proper addressable)))
 
 structure Version (Image : Type) where
   iid : Nat
@@ -391,7 +376,7 @@ def Version.probe (version : Version Image) (valid system : Int) : Probe Image :
 theorem answered_version_uses_system_time [DecidableEq Image] (pieces : List (Piece Image)) (basis : Basis)
     (meets : Nat → Bool) (window : Window) (output : List (Row Nat Image)) (version : Version Image)
     (proper : ∀ piece ∈ pieces, piece.span.lower ≤ piece.span.upper)
-    (answered : answerPieces pieces basis meets window = .ok output) :
+    (answered : answerPieces pieces basis meets window = output) :
     (∀ row ∈ output, version.matches row → row.system.lo = version.coord.t) ∧
       CeilingsAtCut (version.segments output) version.coord.t basis.cap RTDB.Core.tMax := by
   have metadata := answered_rows_keep_system_time pieces basis meets window output proper answered
@@ -497,6 +482,18 @@ theorem split_write_coalesces_to_the_original_range :
   cbv
 
 private def narrowUnclamped : Window := ⟨⟨0, 1⟩, ⟨10, 11⟩, false⟩
+
+private def eraseAfterCut : Piece Nat where
+  event := ⟨7, 2, ⟨12, 0⟩, Span.all, .erase⟩
+  span := Span.all
+  withinEvent := by intro impossible; cases impossible
+  eraseAll := by intro _; rfl
+
+theorem a_later_erase_masks_a_range_only_when_observed :
+    answerPieces [whole, eraseAfterCut] ⟨10, 12, 11⟩ (fun _ => true) narrowUnclamped = [] ∧
+      answerPieces [whole, eraseAfterCut] ⟨10, 10, 11⟩ (fun _ => true) narrowUnclamped =
+        answerPieces [whole] ⟨10, 10, 11⟩ (fun _ => true) narrowUnclamped := by
+  constructor <;> cbv
 
 theorem split_write_preserves_the_unclamped_valid_period :
     answerPieces [right, left] ⟨10, 10, 11⟩ (fun _ => true) narrowUnclamped =
