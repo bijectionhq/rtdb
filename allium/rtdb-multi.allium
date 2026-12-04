@@ -202,6 +202,11 @@ contract DomainCollection {
         -- A database follows the successor, on any page of a file's data object, scoped to it or to the nearest of its ancestors, and reads every other file itself; a copy of a punctured page, a replica included, no longer opens.
         -- A reader resolves a file's successor across every page of its data object before it opens any page of it, so a page past the first of an object replaced whole is read through the successor recorded on the first.
         -- A family-wide erase is an erase by the lineage root, whose descendants are the whole family; only the root, or the declared successor of a lost root, issues one.
+        -- Target, ahead of the code (dev/doc/erase-page-patch.md): the job patches the pages its footprint reached, never a whole file.
+        -- Each erased data page becomes a page of the same rows, in the same order and of the same plaintext length, each version the erase hides replaced by a payload-free erase of the same iid at the same system time over all valid time.
+        -- The successor on that page's own leaf names the patch page that replaces it, the metadata's record-batch page gets one naming a metadata object rebuilt over the patched pages, and the swap punctures exactly those leaves where no root outside the subtree reaches the object.
+        -- Every other page of the data object stays readable by every database, under its original key.
+        -- A reader resolves each page's successor, nearest scope first and through the patch's own pages, so a patch composes page by page across scopes and a file is never emptied.
 
     @invariant PredicateEraseReachesDescendants
         -- An erase may name its rows by a predicate, a set of typed ranges over the entity ids of one table, as well as by ids; it covers every version at or below t_e of every entity whose id a range holds, in the issuer and in every one of its fork descendants, as an erase by ids does (EraseCoversTheIssuerAndItsDescendants).

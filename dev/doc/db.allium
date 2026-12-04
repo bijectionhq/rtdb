@@ -343,6 +343,9 @@
 -- A page whose key is punctured or destroyed reads as absent only where the read's erases and revocations mask every version its unsealed summary admits.
 -- A page only some of whose versions are masked has to be decrypted, so a lost key there refuses `rtdb/unit-unreadable`, and so does any page where nothing masks it, once the read's masks re-read once past its ancestors' moved masking marks still do not (rtdb-multi `MissingKeyNeedsAnExplanation`).
 -- Storage itself never answers absent, because it cannot tell an erase from a lost key.
+-- Target, ahead of the code (dev/doc/erase-page-patch.md): an erase patches pages, so a database in the issuer's subtree reads each erased page through the successor on its own leaf and every other page of the file as stored.
+-- A patched page holds the same rows in the same order, each erased version a payload-free erase at its own iid and system time, so a read at any cut answers as it did before the patch.
+-- No erased value survives in a patched page, nor in the statistics, blooms, byte bounds or bounds of its leaf, which are rebuilt from the page's surviving rows, nor in the file's column sketches, which a patched file's metadata drops.
 -- The masks of a read are built once per fold-metadata version, erase set and table catalog, and shared by every read over them.
 -- A serving view holds a `Read`, which only `read` makes, and a query's database is built from `Read`s alone, so no serving path can scan an unfiltered snapshot.
 -- The local SQL path reads each captured partition through `read` under the root installed on it, so its `SNAPSHOT_TIME` below the floor is refused too.
