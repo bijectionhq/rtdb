@@ -42,6 +42,7 @@ const MAX_CHANGE_GROUPS: u32 = 256;
 const MAX_WAIT: Duration = Duration::from_secs(30);
 pub(crate) const CAPABILITIES: &str = "rtdb.v1.Capabilities";
 pub(crate) const MANAGED_WORKLOAD: &str = "rtdb.v1.ManagedWorkload";
+pub(crate) const MANAGED_CREATE: &str = "rtdb.admin.v1.CreateDeployment";
 pub(crate) const TRANSACT: &str = "rtdb.v1.Transact";
 pub(crate) const TX_STATUS: &str = "rtdb.v1.TxStatus";
 pub(crate) const OFFER_DECISION_CLOCK: &str = "rtdb.v1.OfferDecisionClock";
@@ -557,7 +558,7 @@ mod store_only_tests {
 
     #[test]
     fn a_store_only_listener_admits_the_store_and_administration_alone() {
-        for action in [store::READ, store::APPEND, store::WATCH, store::STORAGE_SIZES, crate::admin::RECLAIM_KEYS] {
+        for action in [store::READ, store::APPEND, store::WATCH, store::STORAGE_SIZES, MANAGED_CREATE, crate::admin::DELETE, crate::admin::RECLAIM_KEYS] {
             assert!(store_only_admits(action), "{action}");
         }
         for action in [CAPABILITIES, TX_STATUS, MANAGED_WORKLOAD, "rtdb.v1.Transact", custody::RELEASE] {

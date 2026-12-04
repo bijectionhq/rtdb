@@ -74,6 +74,7 @@ The lifecycle actions `create`, `drop`, `fork`, `restore`, `bind_source` and `un
 A create, fork or kept restore whose name another database holds or is moving refuses `NameTaken` with the name; `Forbidden` is kept for authorization.
 `create` makes a parked database with its history window, `fork` makes a child at a cut, and `restore` goes back in place, keeping the undone head as a fork when `keep_undone` names one.
 A create's `SourceSpec` is bound by the new database's writer before its name binds, so the create exists bound to its source or not at all.
+`drop` answers `Dropped` with its legal deadline `unreadable_by_micros`: the time the control plane first stored its retry record plus the 30-day legal erasure bound, the same on every retry.
 `bind_source` binds the database's external source, at an explicit cursor or from upstream's start, replacing the one it runs, and `unbind_source` stops it; both run on the database's writer, waking it.
 A `SourceSpec` names its credential in the storage domain's key home and never carries a secret.
 Ranked reads use a read of ranked index rows.

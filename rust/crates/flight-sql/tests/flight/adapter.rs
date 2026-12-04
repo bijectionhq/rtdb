@@ -11,6 +11,7 @@ use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
 use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
 use rtdb_flight_sql::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterSubmitRoute, FlightConfig};
+use rtdb_flight_sql::rtdb::admin::v1 as admin;
 use rtdb_node::SessionIdentity;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 use tonic::Code;
@@ -372,6 +373,7 @@ async fn adapter_hold_is_served_by_its_registered_route_and_one_for_another_data
 #[derive(Debug, Default)]
 struct RecordedLifecycle {
     creates: Arc<std::sync::Mutex<Vec<(String, String)>>>,
+    deployments: Arc<std::sync::Mutex<Vec<String>>>,
 }
 
 struct BoundLifecycle {
@@ -383,6 +385,69 @@ impl AdapterLifecycleRoute for RecordedLifecycle {
     fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_adapter::LifecycleBackend>> {
         Some(Box::new(BoundLifecycle { principal: principal.user_id()?.to_owned(), creates: Arc::clone(&self.creates) }))
     }
+}
+
+const DROPPED_DEADLINE: i64 = 1_000_000 + 30 * 24 * 3600 * 1_000_000;
+
+#[async_trait::async_trait]
+impl rtdb_flight_sql::DeploymentLifecycle for RecordedLifecycle {
+    async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> rtdb_types::Result<admin::Deployment> {
+        self.deployments.lock().unwrap().push(format!("create {}", request.deployment));
+        Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: request.database_id.unwrap_or_default() })
+    }
+
+    async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> rtdb_types::Result<admin::ErasureProof> {
+        self.deployments.lock().unwrap().push(format!("delete {}", request.deployment));
+        let dropped = proto::Dropped { database_id: TENANT.to_wire(), unreadable_by_micros: DROPPED_DEADLINE };
+        Ok(admin::ErasureProof { deployment: request.deployment, proof: dropped.encode_to_vec(), unreadable_by_micros: DROPPED_DEADLINE })
+    }
+}
+
+#[derive(Debug)]
+struct Administrators;
+
+impl rtdb_flight_sql::DeploymentAdminAuthority for Administrators {
+    fn authorize(&self, principal: &rtdb_auth::Principal, action: rtdb_flight_sql::DeploymentAdminAction<'_>) -> rtdb_types::Result<()> {
+        assert_eq!(principal.user_id(), Some("xtdb"));
+        assert!(matches!(action,
+            rtdb_flight_sql::DeploymentAdminAction::Create { deployment: "ledger" } | rtdb_flight_sql::DeploymentAdminAction::Delete { deployment: "ledger" }));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn an_administrators_create_and_delete_reach_the_control_plane_through_the_lifecycle_route() {
+    let route = Arc::new(RecordedLifecycle::default());
+    let config = FlightConfig { adapter_lifecycle: Some(route.clone()), deployment_admin: Some(Arc::new(Administrators)), ..Default::default() };
+    let running = Running::start_with_placements(Some("secret"), config, &["tenant"]).await;
+    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+
+    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(TENANT.to_wire().to_vec()) };
+    let reply = client.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap();
+    let deployment = admin::Deployment::decode(reply[0].body.clone()).unwrap();
+    assert_eq!(deployment, admin::Deployment { deployment: "ledger".into(), basis: None, database_id: TENANT.to_wire().to_vec() });
+
+    let zero = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: Some(vec![0; 16]) };
+    assert_eq!(client.action("rtdb.admin.v1.CreateDeployment", zero.encode_to_vec().into()).await.unwrap_err().code(), Code::InvalidArgument);
+
+    let delete = admin::DeleteDeploymentRequest { deployment: "ledger".into() };
+    let reply = client.action("rtdb.admin.v1.DeleteDeployment", delete.encode_to_vec().into()).await.unwrap();
+    let proof = admin::ErasureProof::decode(reply[0].body.clone()).unwrap();
+    assert_eq!(proof.unreadable_by_micros, DROPPED_DEADLINE);
+    assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap().unreadable_by_micros, DROPPED_DEADLINE);
+    assert_eq!(*route.deployments.lock().unwrap(), ["create ledger", "delete ledger"]);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
+    let config = FlightConfig { deployment_admin: Some(Arc::new(Administrators)), ..Default::default() };
+    let running = Running::start_with_placements(Some("secret"), config, &["tenant"]).await;
+    let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+    let create = admin::CreateDeploymentRequest { deployment: "ledger".into(), database_id: None };
+    let refused = client.action("rtdb.admin.v1.CreateDeployment", create.encode_to_vec().into()).await.unwrap_err();
+    assert_eq!(refused.code(), Code::Unimplemented);
+    running.stop().await;
 }
 
 #[async_trait::async_trait]

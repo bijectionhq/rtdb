@@ -20,6 +20,8 @@
 //! | bind_source | resolve the id | `BindSource{retry_key, source, cursor?}` on the writer | `SourceBound{bound_at}` |
 //! | unbind_source | resolve the id | `UnbindSource{retry_key}` on the writer | `SourceUnbound` |
 //! | seal_terminal | resolve the id; the decision from the request | `SealTerminal{decision, replay}` on a node of the pool | `TerminalSealed`, or `HeadMoved`, `NotForkedAt`, `Terminal`, `NoDecision` |
+//! | `rtdb.admin.v1` CreateDeployment | refuse an id another name binds | as create, born under the request's id | `Created{db}` |
+//! | `rtdb.admin.v1` DeleteDeployment | resolve the name, bound or dropped | as drop | `Dropped{db, unreadable_by}` |
 //!
 //! A create's `SourceSpec` rides its `Create` act: the new database's writer binds it before the name binds, so the
 //! create exists bound or not at all ([`CellLifecycle::create_as`](rtdb_cell::lifecycle::CellLifecycle::create_as)).
@@ -32,6 +34,12 @@
 //! `name/<pool>/<name>` binds the database, and every reader confirms it by following the route to the pool and
 //! reading that `name/` record; a stale entry (a crash, a rebind, a drop) is never answered as the database's name.
 //! A restore that undoes nothing (at or past the head's time) succeeds with no marker.
+//!
+//! **The admin verbs.** `rtdb.admin.v1` names a deployment, not a database id, and its caller keeps no retry key, so the
+//! control process keeps the retry record under [`ADMIN_PRINCIPAL`], keyed by the database id the request names (the
+//! name, for a create that names none). A deployment's id is so claimed for one name across every administrator: a
+//! create of another name under it is refused, and a retry answers the first call's decision. A delete's record is
+//! keyed by the database it drops, so a retry answers the same `Dropped`, deadline included.
 //!
 //! Tier and window are fixed at birth, as the admin API fixes them: a create takes [`LifecycleOptions::tier`] and the
 //! request's window (else the tier's default); a fork and a kept fork take the parent's tier and window.
@@ -73,6 +81,8 @@ use rtdb_directory::registers::named::{LossRecord, LossStage, NamedRecord};
 use rtdb_directory::registers::name::NameRecord;
 use rtdb_directory::registers::route::Tier;
 use logkeeper_contract::KeyDigest;
+use rtdb_flight_sql::rtdb::admin::v1 as admin;
+use rtdb_index::fold_meta::LEGAL_ERASURE_BOUND;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -94,6 +104,10 @@ pub const RETRY_FOR: Duration = Duration::from_secs(24 * 3600);
 
 /// How often the control process fires due retry timers.
 pub const EXPIRE_EVERY: Duration = Duration::from_secs(300);
+
+/// The principal every `rtdb.admin.v1` create and delete keeps its retry record under, whoever sent it. No
+/// authenticated principal's id holds a NUL.
+pub const ADMIN_PRINCIPAL: &str = "\0rtdb.admin.v1";
 
 /// What the lifecycle API needs from the control process: one act sent to a node of a pool (following redirects, as
 /// `ControlPlane` does), and the member a writer key names.
@@ -252,6 +266,9 @@ impl Request {
             Verb::BindSource => Self::BindSource(proto::BindSourceRequest::decode(bytes).map_err(invalid)?),
             Verb::UnbindSource => Self::UnbindSource(proto::UnbindSourceRequest::decode(bytes).map_err(invalid)?),
             Verb::SealTerminal => Self::SealTerminal(proto::SealTerminalRequest::decode(bytes).map_err(invalid)?),
+            Verb::CreateDeployment | Verb::DeleteDeployment => {
+                return Err(Anomaly::incorrect("rtdb.multi/lifecycle-request", "An admin verb carries an rtdb.admin.v1 request"));
+            }
         })
     }
 
@@ -294,14 +311,14 @@ impl Request {
 pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
     let refusal = |reason: &Reason| proto::Refusal { reason: Some(reason.clone()), recorded_cut: None };
     match verb {
-        Verb::Create => proto::CreateReply {
+        Verb::Create | Verb::CreateDeployment => proto::CreateReply {
             outcome: Some(match reply {
                 Ok(Done::Created(created)) => proto::create_reply::Outcome::Created(created.clone()),
                 Ok(_) => proto::create_reply::Outcome::Refusal(refusal(&unavailable())),
                 Err(reason) => proto::create_reply::Outcome::Refusal(refusal(reason)),
             }),
         }.encode_to_vec(),
-        Verb::Drop => proto::DropReply {
+        Verb::Drop | Verb::DeleteDeployment => proto::DropReply {
             outcome: Some(match reply {
                 Ok(Done::Dropped(dropped)) => proto::drop_reply::Outcome::Dropped(dropped.clone()),
                 Ok(_) => proto::drop_reply::Outcome::Refusal(refusal(&unavailable())),
@@ -350,11 +367,11 @@ pub fn encode_reply(verb: Verb, reply: &Reply<Done>) -> Vec<u8> {
 pub fn decode_reply(verb: Verb, bytes: &[u8]) -> Option<Reply<Done>> {
     let reason = |refusal: proto::Refusal| Err(refusal.reason.unwrap_or_else(unavailable));
     Some(match verb {
-        Verb::Create => match proto::CreateReply::decode(bytes).ok()?.outcome? {
+        Verb::Create | Verb::CreateDeployment => match proto::CreateReply::decode(bytes).ok()?.outcome? {
             proto::create_reply::Outcome::Created(created) => Ok(Done::Created(created)),
             proto::create_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
-        Verb::Drop => match proto::DropReply::decode(bytes).ok()?.outcome? {
+        Verb::Drop | Verb::DeleteDeployment => match proto::DropReply::decode(bytes).ok()?.outcome? {
             proto::drop_reply::Outcome::Dropped(dropped) => Ok(Done::Dropped(dropped)),
             proto::drop_reply::Outcome::Refusal(refusal) => reason(refusal),
         },
@@ -418,48 +435,127 @@ impl LifecycleApi {
 
     /// Answers one `peer::Request::Lifecycle` from `caller`: the verb's reply, encoded.
     pub async fn call(&self, caller: &Caller, call: LifecycleCall) -> Result<Vec<u8>> {
-        let request = Request::decode(call.verb, &unhex(&call.request).ok_or_else(not_hex)?)?;
-        Ok(encode_reply(call.verb, &self.serve(caller, &call.principal, request).await))
+        let bytes = unhex(&call.request).ok_or_else(not_hex)?;
+        let invalid = |error: prost::DecodeError| Anomaly::incorrect("rtdb.multi/lifecycle-request", error.to_string());
+        let reply = match call.verb {
+            Verb::CreateDeployment => self.create_deployment(caller, &admin::CreateDeploymentRequest::decode(bytes.as_slice()).map_err(invalid)?).await,
+            Verb::DeleteDeployment => self.delete_deployment(caller, &admin::DeleteDeploymentRequest::decode(bytes.as_slice()).map_err(invalid)?).await,
+            verb => self.serve(caller, &call.principal, Request::decode(verb, &bytes)?).await,
+        };
+        Ok(encode_reply(call.verb, &reply))
+    }
+
+    /// `rtdb.admin.v1.CreateDeployment`: the lifecycle create of the deployment, born under the request's database id
+    /// when it names one, under [`ADMIN_PRINCIPAL`]'s retry record for that id. An id whose `named/` record another
+    /// name confirms binding is refused `Forbidden` before anything is written, and one whose database ended is `Gone`,
+    /// since a chosen id is never planned again.
+    pub async fn create_deployment(&self, caller: &Caller, request: &admin::CreateDeploymentRequest) -> Reply<Done> {
+        let chosen = match request.database_id.as_deref().map(chosen_id).transpose() {
+            Ok(chosen) => chosen,
+            Err(error) => return Err(refusal(&error)),
+        };
+        if let Some(db) = chosen {
+            match self.bound_elsewhere(db, &request.deployment).await {
+                Ok(false) => {}
+                Ok(true) => return Err(Reason::Forbidden(Empty {})),
+                Err(error) => return Err(refusal(&error)),
+            }
+        }
+        let retry_key = match chosen {
+            Some(db) => admin_key(b"create/id", db.0.as_bytes()),
+            None => admin_key(b"create/name", request.deployment.as_bytes()),
+        };
+        let create = proto::CreateRequest { name: request.deployment.clone(), retry_key, window_micros: None, source: None };
+        let planning = chosen.map_or(Planning::Fresh, Planning::Chosen);
+        self.decide(caller, &RetryId::new(ADMIN_PRINCIPAL, &create.retry_key), &Request::Create(create), Some(planning)).await
+    }
+
+    /// `rtdb.admin.v1.DeleteDeployment`: the lifecycle drop of the database the deployment's name binds, or last bound
+    /// when an earlier delete dropped it, under [`ADMIN_PRINCIPAL`]'s retry record for that database.
+    pub async fn delete_deployment(&self, caller: &Caller, request: &admin::DeleteDeploymentRequest) -> Reply<Done> {
+        let db = match self.deployment_database(caller, &request.deployment).await {
+            Ok(Ok(db)) => db,
+            Ok(Err(reason)) => return Err(reason),
+            Err(error) => return Err(refusal(&error)),
+        };
+        let drop = proto::DropRequest { database_id: wire(db), retry_key: admin_key(b"delete/id", db.0.as_bytes()) };
+        self.decide(caller, &RetryId::new(ADMIN_PRINCIPAL, &drop.retry_key), &Request::Drop(drop), None).await
+    }
+
+    /// Whether `db`'s `named/` record names another deployment than `name`, whose `name/` record binds `db`.
+    async fn bound_elsewhere(&self, db: Db, name: &str) -> Result<bool> {
+        let Some(named) = self.registers().named_records().named(self.cell(), db).await? else { return Ok(false) };
+        let other = named.value.name;
+        if other == name { return Ok(false); }
+        let Some(route) = self.registers().routes().route(self.cell(), &other).await? else { return Ok(false) };
+        Ok(self.registers().names().name(&route.value.pool, &other).await?.and_then(|observed| observed.value.serving()) == Some(db))
+    }
+
+    /// The database the deployment `name` binds, with its `named/` record written so the drop resolves it, or the one
+    /// its `Dropped` record names; else the `Gone` to answer. A pool `caller` may not act for is `Forbidden`.
+    async fn deployment_database(&self, caller: &Caller, name: &str) -> Result<std::result::Result<Db, Reason>> {
+        rtdb_lineage::validate_deployment_name(name)?;
+        let Some(route) = self.registers().routes().route(self.cell(), name).await? else { return Ok(Err(gone(GoneCause::Unspecified))) };
+        let pool = route.value.pool;
+        if !caller.admits(&pool) { return Ok(Err(Reason::Forbidden(Empty {}))) }
+        Ok(match self.registers().names().name(&pool, name).await?.map(|observed| observed.value) {
+            Some(NameRecord::Bound { db, .. }) => {
+                name_database(self.registers(), self.cell(), &pool, db, name).await?;
+                Ok(db)
+            }
+            Some(NameRecord::Dropped { db }) => Ok(db),
+            moved @ Some(NameRecord::Moved { .. }) => Err(gone_for(None, moved)),
+            None => Err(gone(GoneCause::Unspecified)),
+        })
     }
 
     /// One lifecycle request under its retry key, for `principal` as `caller` sent it.
     pub async fn serve(&self, caller: &Caller, principal: &str, request: Request) -> Reply<Done> {
-        let verb = request.verb();
         // A terminal seal's decision is the terminal register's, keyed by the decision itself: it keeps no retry record.
         if let Request::SealTerminal(request) = &request {
             return self.seal_terminal(caller, request).await.map(Done::TerminalSealed);
         }
         let id = RetryId::new(&caller.principal(principal), request.retry_key());
         if request.replays()? { return self.replay(&id, &request).await; }
-        let planned = request.plans().then(fresh);
-        let (mut record, again) = match self.begin(&id, &request.digest(), planned).await {
+        self.decide(caller, &id, &request, request.plans().then_some(Planning::Fresh)).await
+    }
+
+    /// Decides `request` under the retry record `id`: answers its recorded outcome, or drives it with the database
+    /// `planning` plans and records what it decided.
+    async fn decide(&self, caller: &Caller, id: &RetryId, request: &Request, planning: Option<Planning>) -> Reply<Done> {
+        let verb = request.verb();
+        let (mut record, again) = match self.begin(id, &request.digest(), planning.map(Planning::db)).await {
             Ok(Begun::Recorded(outcome)) => {
                 return unhex(&outcome).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()));
             }
             Ok(Begun::Drive { record, again }) => (record, again),
             Err(error) => return Err(refusal(&error)),
         };
-        let mut driven = self.drive(caller, &id, &request, record.value.planned, again).await;
+        let admitted = record.value.expires_at.saturating_sub(millis(self.options.retry_for));
+        let mut driven = self.drive(caller, id, request, record.value.planned, again, admitted).await;
         // The earlier attempt's planned head was ended by its timer before its name bound: it made nothing, so plan
-        // another database and drive once more.
+        // another database and drive once more. A chosen id is the caller's, and its database ended.
         if matches!(&driven, Err(error) if error.code == PLANNED_ENDED) {
-            driven = match self.replan(&id, &record).await {
-                Ok(replanned) => {
-                    record = replanned;
-                    self.drive(caller, &id, &request, record.value.planned, false).await
-                }
-                Err(error) => Err(error),
+            driven = match planning {
+                Some(Planning::Chosen(_)) => Ok(Err(gone(GoneCause::Dropped))),
+                _ => match self.replan(id, &record).await {
+                    Ok(replanned) => {
+                        record = replanned;
+                        self.drive(caller, id, request, record.value.planned, false, admitted).await
+                    }
+                    Err(error) => Err(error),
+                },
             };
         }
         let reply = driven.unwrap_or_else(|error| Err(refusal(&error)));
         if decided(&reply) {
             // Kept only once the child's `named/` record points at it, so that the child's drop finds and deletes it.
             let kept = match &reply {
-                Ok(Done::Forked(forked)) => self.point_at_decision(&forked.database_id, &id).await,
+                Ok(Done::Forked(forked)) => self.point_at_decision(&forked.database_id, id).await,
                 _ => false,
             };
             let value = RetryRecord { outcome: Some(hex(&encode_reply(verb, &reply))), kept, ..record.value.clone() };
-            if let Err(error) = self.registers().retries().put_retry(self.cell(), &id, Some(&record.tag), &value).await {
+            if let Err(error) = self.registers().retries().put_retry(self.cell(), id, Some(&record.tag), &value).await {
                 tracing::debug!(target: "rtdb_multi::lifecycle", code = %error.code, "An outcome was not recorded; a retry drives the request again");
             }
         }
@@ -533,11 +629,12 @@ impl LifecycleApi {
         }
     }
 
-    /// Drives one request with its planned database. `again` when an earlier attempt may have acted.
-    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Db>, again: bool) -> Result<Reply<Done>> {
+    /// Drives one request with its planned database. `again` when an earlier attempt may have acted; `admitted` when
+    /// its retry record was first stored.
+    async fn drive(&self, caller: &Caller, id: &RetryId, request: &Request, planned: Option<Db>, again: bool, admitted: Millis) -> Result<Reply<Done>> {
         match request {
             Request::Create(request) => self.create(caller, request, planned).await,
-            Request::Drop(request) => self.drop_database(caller, request, again).await,
+            Request::Drop(request) => self.drop_database(caller, request, again, admitted).await,
             Request::Fork(request) => self.fork(caller, request, planned).await,
             Request::Restore(request) => self.restore(caller, request, planned).await,
             Request::BindSource(request) => self.bind_source(caller, id, request).await,
@@ -569,8 +666,8 @@ impl LifecycleApi {
         })
     }
 
-    async fn drop_database(&self, caller: &Caller, request: &proto::DropRequest, again: bool) -> Result<Reply<Done>> {
-        let dropped = || Done::Dropped(proto::Dropped { database_id: request.database_id.clone() });
+    async fn drop_database(&self, caller: &Caller, request: &proto::DropRequest, again: bool, admitted: Millis) -> Result<Reply<Done>> {
+        let dropped = || Done::Dropped(proto::Dropped { database_id: request.database_id.clone(), unreadable_by_micros: unreadable_by(admitted) });
         let resolved = match self.resolve(caller, &request.database_id).await? {
             Ok(resolved) => resolved,
             // Dropped, by an earlier attempt that may have stopped before deleting the kept fork decision or recording
@@ -891,11 +988,11 @@ impl rtdb_flight_sql::AdapterLifecycleRoute for LifecycleRelay {
     }
 }
 
-impl BoundRelay {
-    async fn call(&self, request: Request) -> Reply<Done> {
-        let verb = request.verb();
-        let call = LifecycleCall { principal: self.principal.clone(), verb, request: hex(&request.encode()) };
-        match self.relay.dialer.request(&self.relay.control, &peer::Request::Lifecycle(call)).await {
+impl LifecycleRelay {
+    /// One `verb` call to the control process for `principal`, `request` encoded.
+    async fn relay(&self, principal: &str, verb: Verb, request: &[u8]) -> Reply<Done> {
+        let call = LifecycleCall { principal: principal.to_owned(), verb, request: hex(request) };
+        match self.dialer.request(&self.control, &peer::Request::Lifecycle(call)).await {
             Ok((Answer::Lifecycle(reply), _, answered)) if answered.scope.is_control() => {
                 unhex(&reply).and_then(|bytes| decode_reply(verb, &bytes)).unwrap_or_else(|| Err(unavailable()))
             }
@@ -905,6 +1002,60 @@ impl BoundRelay {
             }
             _ => Err(unavailable()),
         }
+    }
+}
+
+impl BoundRelay {
+    async fn call(&self, request: Request) -> Reply<Done> {
+        self.relay.relay(&self.principal, request.verb(), &request.encode()).await
+    }
+}
+
+/// The node's end of `rtdb.admin.v1` CreateDeployment and DeleteDeployment, which the host's
+/// `DeploymentAdminAuthority` or the caller's workload grant admitted: relayed to the control process, which keys
+/// them under [`ADMIN_PRINCIPAL`].
+#[async_trait::async_trait]
+impl rtdb_flight_sql::DeploymentLifecycle for LifecycleRelay {
+    async fn create_deployment(&self, request: admin::CreateDeploymentRequest) -> Result<admin::Deployment> {
+        match self.relay(ADMIN_PRINCIPAL, Verb::CreateDeployment, &request.encode_to_vec()).await {
+            Ok(Done::Created(created)) => deployment(request, created),
+            Ok(_) => Err(admin_refusal(&unavailable())),
+            Err(reason) => Err(admin_refusal(&reason)),
+        }
+    }
+
+    async fn delete_deployment(&self, request: admin::DeleteDeploymentRequest) -> Result<admin::ErasureProof> {
+        match self.relay(ADMIN_PRINCIPAL, Verb::DeleteDeployment, &request.encode_to_vec()).await {
+            Ok(Done::Dropped(dropped)) => Ok(erasure_proof(request.deployment, &dropped)),
+            Ok(_) => Err(admin_refusal(&unavailable())),
+            Err(reason) => Err(admin_refusal(&reason)),
+        }
+    }
+}
+
+/// The `Deployment` a create answers: the database it created, which is the request's id when it named one.
+fn deployment(request: admin::CreateDeploymentRequest, created: proto::Created) -> Result<admin::Deployment> {
+    if request.database_id.as_deref().is_some_and(|id| id != created.database_id.as_ref()) {
+        return Err(Anomaly::fault("rtdb.multi/database-id", "The control process created another database than the id asked"));
+    }
+    Ok(admin::Deployment { deployment: request.deployment, basis: None, database_id: created.database_id.to_vec() })
+}
+
+/// The `ErasureProof` a delete answers: the recorded `Dropped`, encoded, and its deadline.
+fn erasure_proof(deployment: String, dropped: &proto::Dropped) -> admin::ErasureProof {
+    admin::ErasureProof { deployment, proof: dropped.encode_to_vec(), unreadable_by_micros: dropped.unreadable_by_micros }
+}
+
+/// The anomaly an admin call answers for the control process's refusal.
+fn admin_refusal(reason: &Reason) -> Anomaly {
+    match reason {
+        Reason::NameTaken(taken) => Anomaly::new(AnomalyCategory::Conflict, "rtdb/name-taken", format!("{} binds another database", taken.name))
+            .with_context("name", taken.name.clone().into()),
+        Reason::KeyConflict(_) => Anomaly::new(AnomalyCategory::Conflict, RETRY_KEY_REUSED, "The database id was asked for another deployment"),
+        Reason::Gone(_) => Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/deployment-gone", "The deployment, or the database its id names, no longer exists"),
+        Reason::Forbidden(_) => Anomaly::new(AnomalyCategory::Forbidden, "rtdb.multi/deployment-forbidden", "The database id is another deployment's, or the deployment is in a pool this node may not administer"),
+        Reason::Unsupported(unsupported) => Anomaly::incorrect(unsupported.feature.clone(), format!("The control process refused {}", unsupported.feature)),
+        _ => Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/admin-unavailable", "The control process did not decide the request; retry"),
     }
 }
 
@@ -1133,6 +1284,46 @@ fn terminal_decision(request: &proto::SealTerminalRequest) -> Result<TerminalDec
 fn unplanned() -> Anomaly { Anomaly::fault("rtdb.multi/unplanned", "A create or fork reached its act with no planned database") }
 
 fn fresh() -> Db { Db(uuid::Uuid::new_v4()) }
+
+/// How a request that makes a database chooses its id.
+#[derive(Clone, Copy, Debug)]
+enum Planning {
+    /// A new random id, and another if the planned database ended before its name bound.
+    Fresh,
+    /// The caller's id, never replaced.
+    Chosen(Db),
+}
+
+impl Planning {
+    fn db(self) -> Db {
+        match self {
+            Planning::Fresh => fresh(),
+            Planning::Chosen(db) => db,
+        }
+    }
+}
+
+/// An admin create's database id: 16 nonzero bytes.
+fn chosen_id(bytes: &[u8]) -> Result<Db> {
+    uuid::Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil()).map(Db)
+        .ok_or_else(|| Anomaly::incorrect("rtdb.multi/database-id", "A deployment's database id is 16 nonzero bytes"))
+}
+
+/// An admin verb's retry key: the SHA-256 of what it is derived from, under the verb's own domain.
+fn admin_key(kind: &[u8], from: &[u8]) -> Bytes {
+    let mut hash = Sha256::new();
+    hash.update(b"rtdb.admin.v1.retry-key\0");
+    hash.update(kind);
+    hash.update(b"\0");
+    hash.update(from);
+    Bytes::copy_from_slice(&hash.finalize())
+}
+
+/// The legal deadline of a drop whose retry record was first stored at `admitted`, which every retry under it reads
+/// back: [`LEGAL_ERASURE_BOUND`] past it, as an erase's `erase_by`.
+fn unreadable_by(admitted: Millis) -> i64 {
+    admitted.saturating_mul(1_000).saturating_add(i64::try_from(LEGAL_ERASURE_BOUND.as_micros()).unwrap_or(i64::MAX))
+}
 
 fn wire(db: Db) -> Bytes { Bytes::copy_from_slice(db.0.as_bytes()) }
 

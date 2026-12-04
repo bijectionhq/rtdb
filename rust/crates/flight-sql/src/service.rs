@@ -46,7 +46,7 @@ pub(crate) struct Inner {
 }
 
 #[derive(Clone, Copy)]
-enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1Appointment, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
+enum CallKind { Ordinary, Handshake, Action, SessionClose, V1Query, V1Changes, V1Capabilities, V1ExactRead, V1Action, V1CustodyRelease, V1Appointment, ManagedCreate, ManagedWorkload, TxStatus, Store, StoreRead, StoreWriter,
     #[cfg(feature = "multi")]
     Adapter,
     #[cfg(feature = "multi")]
@@ -80,7 +80,7 @@ impl CallKind {
     }
 
     fn allows_workload_grant(self) -> bool {
-        matches!(self, Self::Handshake | Self::ManagedWorkload | Self::TxStatus)
+        matches!(self, Self::Handshake | Self::ManagedCreate | Self::ManagedWorkload | Self::TxStatus)
     }
 
     /// A store grant (a placement fence or a provisioning grant) reaches only
@@ -386,6 +386,7 @@ impl Service {
                     kind.allows_workload_grant()
                 };
                 if !allowed
+                    || matches!(kind, CallKind::ManagedCreate) && grant.is_assignment()
                     || matches!(kind, CallKind::ManagedWorkload | CallKind::TxStatus)
                         && !grant.is_assignment() && !grant.is_funded_appointment()
                     || self.follower_only()
@@ -933,6 +934,7 @@ impl FlightService for Service {
             let kind = match name {
                 crate::v1::CAPABILITIES => CallKind::V1Capabilities,
                 crate::v1::exact_read::OPEN | crate::v1::exact_read::CLOSE => CallKind::V1ExactRead,
+                crate::v1::MANAGED_CREATE => CallKind::ManagedCreate,
                 crate::v1::MANAGED_WORKLOAD => CallKind::ManagedWorkload,
                 crate::v1::TX_STATUS => CallKind::TxStatus,
                 crate::v1::custody::RELEASE => CallKind::V1CustodyRelease,
@@ -1029,7 +1031,7 @@ mod tests {
         for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Changes, CallKind::V1Capabilities, CallKind::V1Action, CallKind::TxStatus] {
             assert!(kind.allows_label_scope());
         }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::ManagedWorkload] {
+        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::ManagedCreate, CallKind::ManagedWorkload] {
             assert!(!kind.allows_label_scope());
         }
     }
@@ -1039,7 +1041,7 @@ mod tests {
         for kind in [CallKind::Handshake, CallKind::V1Query, CallKind::V1Capabilities, CallKind::V1ExactRead] {
             assert!(kind.serves_assigned_follower());
         }
-        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Changes, CallKind::V1Action, CallKind::ManagedWorkload, CallKind::TxStatus] {
+        for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Changes, CallKind::V1Action, CallKind::ManagedCreate, CallKind::ManagedWorkload, CallKind::TxStatus] {
             assert!(!kind.serves_assigned_follower());
         }
     }
@@ -1051,14 +1053,14 @@ mod tests {
         }
         for kind in [CallKind::Ordinary, CallKind::Action,
             CallKind::V1Action, CallKind::ManagedWorkload,
-            CallKind::TxStatus] {
+            CallKind::ManagedCreate, CallKind::TxStatus] {
             assert!(!kind.allows_workload_root_read());
         }
     }
 
     #[test]
     fn workload_scope_has_a_positive_managed_action_allowlist() {
-        for kind in [CallKind::Handshake, CallKind::ManagedWorkload, CallKind::TxStatus] {
+        for kind in [CallKind::Handshake, CallKind::ManagedCreate, CallKind::ManagedWorkload, CallKind::TxStatus] {
             assert!(kind.allows_workload_grant());
         }
         for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query, CallKind::V1Changes, CallKind::V1Capabilities, CallKind::V1Action] {
@@ -1073,7 +1075,7 @@ mod tests {
         }
         for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query,
             CallKind::V1Changes, CallKind::V1Action, CallKind::V1CustodyRelease,
-            CallKind::ManagedWorkload] {
+            CallKind::ManagedCreate, CallKind::ManagedWorkload] {
             assert!(!kind.allows_funded_appointment());
         }
         assert!(!CallKind::V1Appointment.allows_workload_grant());
@@ -1085,7 +1087,7 @@ mod tests {
             assert!(kind.allows_original_custody_control());
         }
         for kind in [CallKind::Ordinary, CallKind::Action, CallKind::V1Query,
-            CallKind::V1Changes, CallKind::V1Capabilities, CallKind::V1Action,
+            CallKind::V1Changes, CallKind::V1Capabilities, CallKind::V1Action, CallKind::ManagedCreate,
             CallKind::ManagedWorkload, CallKind::TxStatus] {
             assert!(!kind.allows_original_custody_control());
         }

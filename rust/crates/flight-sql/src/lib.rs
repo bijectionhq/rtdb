@@ -47,7 +47,7 @@ mod trace_scope;
 #[cfg(feature = "multi")]
 mod admin;
 #[cfg(feature = "multi")]
-pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority};
+pub use admin::{DeploymentAdminAction, DeploymentAdminAuthority, DeploymentLifecycle};
 #[cfg(feature = "multi")]
 pub use v1::custody::CustodyProviderRoute;
 pub use v1::{STORE_API, STORE_SCOPED_GRANTS_FEATURE};

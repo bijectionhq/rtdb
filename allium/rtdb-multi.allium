@@ -1354,6 +1354,24 @@ rule CreateWithASourceIsBornBound {
         NameBindsOnlyABoundDatabase(name, spec)
 }
 
+rule DeploymentAdministrationIsTheLifecycleApi {
+    -- `rtdb.admin.v1` CreateDeployment and DeleteDeployment are the lifecycle API's create and drop, naming a deployment rather than a database id.
+    -- The node admits the call, by the host's deployment administration grant or a workload grant for that create alone, and relays it to the control process, which serves it as it serves those verbs.
+    -- A create is born under the database id the request names, or one the control process plans, and a chosen id is never planned again, so a create whose chosen id's database ended is Gone.
+    -- Its retry record is kept under one admin principal and keyed by that id, so an id is claimed for one name across every administrator, and a retry answers the first call's decision.
+    -- A create refuses an id whose `named/` record another name confirms binding, before anything is written.
+    -- Past the retry record, the name that binds the chosen id answers the create, as a retried create of a planned id is answered.
+    -- A delete drops the database the name binds, or answers the drop of the one its `Dropped` record names, under a retry record keyed by that database.
+    -- A drop answers its legal deadline, the time its retry record was first stored plus the legal erasure bound, and a retry reads the same deadline back from the record.
+    -- See: proto/rtdb.admin.v1.proto, flight-sql/src/admin.rs, multi/src/lifecycle_api.rs (create_deployment, delete_deployment, LifecycleRelay)
+    when: DeploymentAdministered(name, verb)
+
+    requires: AdmittedOnTheNode(name, verb)
+
+    ensures:
+        ServedAsTheLifecycleVerb(name, verb)
+}
+
 rule SourceCredentialIsDereferencedFromTheKeyHome {
     -- A binding's credential reference names an entry of its storage domain's key home, kept in the home's two buckets beside its own objects: a data key wrapped by the home's KMS and the credential sealed under it, both bound to the domain and the name.
     -- The entry belongs to the domain, not to a lineage, since a create names its source's credential before the database exists.
@@ -1421,3 +1439,5 @@ deferred PageKeysFromGgmSeed
   -- L_key bounds when an erasure is final; no read's correctness depends on it.
   -- Every sealing of a page has its own key, derived from the page key and a fresh salt, so a counter nonce never repeats under one key.
   -- Every unit is sealed under its publication's keyring in the key home, and an RootPublish names no keys.
+
+open question "What pages a dropped database whose disposal is still deferred as its legal deadline nears? An erase pages within `DEADLINE_MARGIN` of its deadline, but a drop answers its deadline with nothing judging it."

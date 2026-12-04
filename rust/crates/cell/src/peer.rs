@@ -115,10 +115,11 @@ pub enum Request {
     Lifecycle(LifecycleCall),
 }
 
-/// The verb of a [`LifecycleCall`].
+/// The verb of a [`LifecycleCall`]. `CreateDeployment` and `DeleteDeployment` carry an `rtdb.admin.v1` request and are
+/// answered with a `CreateReply` and a `DropReply`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Verb { Create, Drop, Fork, Restore, BindSource, UnbindSource, SealTerminal }
+pub enum Verb { Create, Drop, Fork, Restore, BindSource, UnbindSource, SealTerminal, CreateDeployment, DeleteDeployment }
 
 /// `Request::Lifecycle`: one lifecycle request, for `principal`, its protobuf in hex. Answered
 /// `Answer::Lifecycle` with the verb's reply (`CreateReply`, ...) in hex.

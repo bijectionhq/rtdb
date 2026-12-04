@@ -22,7 +22,9 @@ use rtdb_cell::testing::{self, AppliedSourceCommand, BoundSource, FakeStorage, N
 use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
-use crate::lifecycle_api::{self, Acts, Caller, LifecycleApi, LifecycleOptions, LossClaim, RETRY_FOR};
+use crate::lifecycle_api::{self, Acts, Caller, Done, LifecycleApi, LifecycleOptions, LossClaim, RETRY_FOR};
+use prost::Message;
+use rtdb_flight_sql::rtdb::admin::v1 as admin;
 use rtdb_cell::peer::NodeRef;
 
 /// The control process's acts, run on one node of the pool. `fail_after_acting` answers `Unavailable` after that many
@@ -967,4 +969,88 @@ async fn a_terminal_seal_of_a_head_with_no_recorded_time_is_decided_with_none() 
     let sealed = api.bind("a").seal_terminal(order).await.expect("sealed");
     assert_eq!(sealed.r#final, Some(untimed), "the final cut is the expected head, with no time");
     assert!(matches!(acts.acts.lock().unwrap().as_slice(), [Act::SealTerminal { decision: asked, .. }] if *asked == decision));
+}
+
+fn create_deployment(name: &str, id: Option<[u8; 16]>) -> admin::CreateDeploymentRequest {
+    admin::CreateDeploymentRequest { deployment: name.into(), database_id: id.map(Vec::from) }
+}
+
+fn delete_deployment(name: &str) -> admin::DeleteDeploymentRequest { admin::DeleteDeploymentRequest { deployment: name.into() } }
+
+const LEDGER: [u8; 16] = [9; 16];
+
+#[tokio::test]
+async fn an_admin_create_then_delete_round_trips_the_deployment_under_its_requested_id() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let db = db_of(&LEDGER);
+    let created = api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await;
+    assert_eq!(created, Ok(Done::Created(proto::Created { database_id: Bytes::copy_from_slice(&LEDGER) })));
+    assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db));
+    assert_eq!(registers.named_records().named(&Cell::new("c"), db).await.unwrap().unwrap().value.name, "ledger");
+
+    let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
+        panic!("expected the deployment dropped");
+    };
+    assert_eq!(dropped.database_id.as_ref(), LEDGER);
+    assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value, NameRecord::Dropped { db });
+}
+
+#[tokio::test]
+async fn a_retried_admin_create_answers_the_same_database_and_its_id_binds_no_other_name() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    let request = create_deployment("ledger", Some(LEDGER));
+    let first = api.create_deployment(&Caller::Control, &request).await;
+    assert!(matches!(first, Ok(Done::Created(_))), "{first:?}");
+    assert_eq!(api.create_deployment(&Caller::Pool(pool("p")), &request).await, first, "a retry from a node answers the record");
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("other", Some(LEDGER))).await, Err(Reason::Forbidden(Empty {})));
+    assert!(registers.names().name(&pool("p"), "other").await.unwrap().is_none());
+
+    let later = now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1;
+    api.expire_due(later).await.unwrap();
+    assert_eq!(api.create_deployment(&Caller::Control, &request).await, first, "past its record, the name that binds the id answers");
+}
+
+#[tokio::test]
+async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
+    api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await.expect("delete");
+    api.expire_due(now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert!(registers.names().name(&pool("p"), "ledger2").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_admin_delete_answers_the_legal_deadline_from_its_admission_on_every_retry() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
+    let Ok(Done::Dropped(dropped)) = api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await else {
+        panic!("expected the deployment dropped");
+    };
+    let id = RetryId::new(lifecycle_api::ADMIN_PRINCIPAL, &lifecycle_api::admin_key(b"delete/id", &LEDGER));
+    let record = registers.retries().retry(&Cell::new("c"), &id).await.unwrap().expect("the delete's retry record").value;
+    let admitted = record.expires_at - rtdb_cell::lifecycle::millis(RETRY_FOR);
+    let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
+    assert_eq!(dropped.unreadable_by_micros, admitted * 1_000 + bound);
+    assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Ok(Done::Dropped(dropped.clone())));
+
+    let proof = lifecycle_api::erasure_proof("ledger".into(), &dropped);
+    assert_eq!(proof.unreadable_by_micros, dropped.unreadable_by_micros);
+    assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap(), dropped, "the proof is the recorded Dropped");
+
+    api.expire_due(now_ms() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
+    assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+}
+
+#[tokio::test]
+async fn an_admin_delete_of_another_pools_deployment_is_forbidden() {
+    let registers = registers();
+    let (api, _) = local(&registers);
+    api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
+    assert_eq!(api.delete_deployment(&Caller::Pool(pool("q")), &delete_deployment("ledger")).await, Err(Reason::Forbidden(Empty {})));
+    assert_eq!(registers.names().name(&pool("p"), "ledger").await.unwrap().unwrap().value.serving(), Some(db_of(&LEDGER)));
 }

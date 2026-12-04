@@ -150,7 +150,10 @@ impl rtdb_flight_sql::DeploymentAdminAuthority for DeploymentAdministrators {
     fn authorize(
         &self, principal: &rtdb_auth::Principal, action: rtdb_flight_sql::DeploymentAdminAction<'_>,
     ) -> Result<()> {
-        if principal.user_id().is_some_and(|user| self.administrators.contains(user)) {
+        if principal.user_id().is_some_and(|user| {
+            self.administrators.contains(user)
+                || matches!(action, rtdb_flight_sql::DeploymentAdminAction::Create { .. }) && self.creators.contains(user)
+        }) {
             return Ok(());
         }
         Err(Anomaly::new(

@@ -4,25 +4,45 @@ package rtdb.admin.v1;
 import "rtdb.v1.proto";
 
 // DoAction types use rtdb.admin.v1.<verb> with serialized protobuf request and result bodies.
+// The node relays CreateDeployment and DeleteDeployment to the cell's control process, which serves them as the
+// lifecycle API's create and drop (rtdb.adapter.v1) under retry keys derived from the request, so a retry answers the
+// first call's outcome.
 service Admin {
+  // Idempotent: the same deployment and database id answer the same Deployment, from the first call's retry record or
+  // from the name already binding that id. Refused when the name binds another database, or the id names another
+  // deployment's database or one that ended.
   rpc CreateDeployment(CreateDeploymentRequest) returns (Deployment);
+  // Afterwards the name serves nothing, and disposal deletes what no live root reaches. A retry answers the same
+  // ErasureProof for 24 hours; after that, a deleted deployment is refused NOT_FOUND.
   rpc DeleteDeployment(DeleteDeploymentRequest) returns (ErasureProof);
   // Runs one key reclamation pass on the deployment's Multi writer. Every flush already runs one.
   rpc ReclaimKeys(ReclaimKeysRequest) returns (ReclaimedKeys);
 }
 message CreateDeploymentRequest {
+  // Born parked under this name, at the tier's default history window.
   string deployment = 1;
-  // The owner's 16-byte nonzero UUID. When omitted, use the catalog identity.
+  // The owner's 16-byte nonzero UUID, under which the database is born. When omitted, the control process picks one.
+  // A workload grant's create names it.
   optional bytes database_id = 2;
 }
 message Deployment {
   string deployment = 1;
+  // Absent: a created database has committed nothing.
   rtdb.v1.Basis basis = 2;
   // The attached database id confirmed by Create.
   bytes database_id = 3;
 }
 message DeleteDeploymentRequest { string deployment = 1; }
-message ErasureProof { string deployment = 1; bytes proof = 2; sint64 unreadable_by_micros = 3; }
+message ErasureProof {
+  string deployment = 1;
+  // The encoded rtdb.adapter.v1.Dropped the control process recorded under the drop's retry key: the dropped database
+  // id and unreadable_by_micros. A retry answers the same bytes while the record lasts. It is the control process's
+  // record, not a signature.
+  bytes proof = 2;
+  // The legal deadline by which the deployment's data is unreadable: the drop's admission time plus the legal erasure
+  // bound of 30 days, as Dropped.unreadable_by_micros.
+  sint64 unreadable_by_micros = 3;
+}
 message ReclaimKeysRequest { string deployment = 1; }
 // What one pass destroyed.
 message ReclaimedKeys {

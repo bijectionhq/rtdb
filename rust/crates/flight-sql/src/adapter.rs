@@ -295,8 +295,9 @@ fn unmatched_key(key: rtdb_node::EraseKey) -> proto::UnmatchedKey {
 }
 
 /// The adapter's lifecycle actions, which name no admitted database: the route hands each authenticated principal a
-/// backend that forwards to the control plane, which authorizes and acts.
-pub trait AdapterLifecycleRoute: Debug + Send + Sync {
+/// backend that forwards to the control plane, which authorizes and acts. It also serves `rtdb.admin.v1`'s
+/// CreateDeployment and DeleteDeployment, which reach the same control plane.
+pub trait AdapterLifecycleRoute: crate::DeploymentLifecycle + Debug {
     /// The backend for `principal`, or `None` when the principal names no one the control plane can vouch for.
     fn bind(&self, principal: &Principal) -> Option<Box<dyn LifecycleBackend>>;
 }
