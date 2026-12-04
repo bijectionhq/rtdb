@@ -20,22 +20,24 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rtdb_directory::registers::NameRecord;
 use rtdb_directory::{Cell, Db, DueKind, DueMarker, Millis, NodeId, Pool, Put, Registers, SurvivingCut, Tagged, Tier};
-use rtdb_logkeeper::log::{DbId, Head, HeadVersion, Log, LogError, Next, RootBasis, SegmentRef, Versioned, WriterKey};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
+use rtdb_log::{DatabaseLog, PoolLog, address, log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use super::decide::{
-    self, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, check_loss_evidence, check_window,
+    self, AfterUnknown, Continued, Loss, LossEvidence, Outcome, ParkRefused, Place, check_loss_evidence, check_window,
     not_lost, successor_ended,
 };
 use super::seam::{RestorePoints, SourceDeclaration, Storage, Writer};
 use super::timers::{arm_owed, awake_marker, disposal_marker, orphan_marker, segment_subject};
-use super::{Logs, db_id, pool_id};
+use super::{Logs, pool_id};
 use rtdb_directory::now_ms;
 
 mod create;
 mod fork;
 mod handoff;
 mod restore;
+mod terminal;
 mod wake;
 
 /// How long a create or fork may take before its timer ends what it left, and how far ahead an awake cover fires.
@@ -58,7 +60,7 @@ pub struct Options {
     /// This node's id, as its certificate names it: who armed a timer.
     pub node: NodeId,
     /// This node's writer key digest: what a `Hot` head names it by.
-    pub me: WriterKey,
+    pub me: KeyDigest,
     pub timing: Timing,
 }
 
@@ -72,7 +74,7 @@ struct Held {
 pub struct CellLifecycle {
     registers: Registers,
     logs: Arc<dyn Logs>,
-    own: Arc<dyn Log>,
+    own: PoolLog,
     storage: Arc<dyn Storage>,
     options: Options,
     held: Mutex<HashMap<Db, Held>>,
@@ -86,9 +88,12 @@ impl CellLifecycle {
     }
 
     pub fn pool(&self) -> &Pool { &self.options.pool }
-    pub fn me(&self) -> WriterKey { self.options.me }
+    pub fn me(&self) -> KeyDigest { self.options.me }
     pub fn registers(&self) -> &Registers { &self.registers }
-    pub fn log(&self) -> &Arc<dyn Log> { &self.own }
+    pub fn log(&self) -> &PoolLog { &self.own }
+
+    /// `db`'s log in this node's pool.
+    fn db_log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
 
     /// The head version this node's CAS installed for `db`, if it writes it.
     pub fn version(&self, db: Db) -> Option<HeadVersion> { self.held.lock().get(&db).map(|held| held.version) }
@@ -131,15 +136,45 @@ impl CellLifecycle {
     }
 
     /// `db`'s head in this pool, checked ([`checked`]) before anything here acts on it.
-    async fn head(&self, db: Db) -> Result<Option<Versioned>> {
-        match self.own.head(db_id(db)).await {
+    async fn head(&self, db: Db) -> Result<Option<Versioned<Head>>> {
+        let log = self.db_log(db);
+        match log.head().await {
             Ok(head) => {
-                checked(self.own.as_ref(), db_id(db), &head.head)?;
+                checked(&log, &head.value)?;
                 Ok(Some(head))
             }
-            Err(LogError::NotFound) => Ok(None),
+            Err(Refusal::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
+    }
+
+    /// Seals `db`'s head from `expected` to `next`. A seal Logkeeper could not settle (`WriteError::Unknown`) is never
+    /// answered as a refusal (API-v1 §5.3): the head is read again, and a head still at `expected` is sealed again (the
+    /// CAS admits one winner), an ending the head records is the seal landed, and any other move answers `HeadMoved`
+    /// with the head read, which the act decides from as from any moved head. A `Hot` seal that may have landed with no
+    /// capability returned leaves the head `Hot{me}` with no writer here, which the next wake seals onward from the
+    /// observed version, fencing that orphan.
+    async fn seal(&self, db: Db, expected: HeadVersion, next: Next) -> Result<std::result::Result<Sealed, Refusal>> {
+        let log = self.db_log(db);
+        for _ in 0..SEAL_ATTEMPTS {
+            match log.heads.seal(&log.db, expected, next.clone()).await {
+                Ok(sealed) => return Ok(Ok(sealed)),
+                Err(WriteError::Definite(refusal)) => return Ok(Err(refusal)),
+                Err(WriteError::Unknown(unknown)) => {
+                    let current = log.head().await.map_err(log_error)?;
+                    checked(&log, &current.value)?;
+                    match decide::after_unknown_seal(&next, expected, &current) {
+                        AfterUnknown::Retry => {
+                            tracing::debug!(target: "rtdb_multi::cell", %db, cause = ?unknown.cause, "A seal's outcome was unknown and the head did not move; sealing again");
+                        }
+                        AfterUnknown::Landed => return Ok(Ok(Sealed::Settled(current))),
+                        AfterUnknown::Moved => return Ok(Err(Refusal::HeadMoved { current: Box::new(current) })),
+                    }
+                }
+            }
+        }
+        Err(Anomaly::new(AnomalyCategory::Unavailable, rtdb_log::LOG_UNKNOWN,
+            format!("{db}: the log could not settle a seal's outcome; retry")))
     }
 
     /// What `name` binds in this pool.
@@ -196,8 +231,8 @@ impl CellLifecycle {
     /// CAS, the timer fences the segment again and a head that still names it fails over. The `awake` timer covers the
     /// writer the CAS installs: if this node dies after winning, it finds the database `Hot` with a silent writer and
     /// fails it over. A losing CAS leaves only these timers, which find another writer or a parked head and settle.
-    async fn seal_me(&self, db: Db, current: &Versioned) -> Result<std::result::Result<Versioned, LogError>> {
-        if let Head::Hot { genesis, .. } = &current.head {
+    async fn seal_me(&self, db: Db, current: &Versioned<Head>) -> Result<std::result::Result<Sealed, Refusal>> {
+        if let Head::Hot { genesis, .. } = &current.value {
             let orphan = orphan_marker(&self.options.pool, genesis, now_ms(), self.options.timing.awake);
             self.registers.arm_segment(&orphan, self.options.node.as_str(), &segment_subject(db, genesis)).await?;
         }
@@ -205,21 +240,25 @@ impl CellLifecycle {
         self.arm(&awake, None).await?;
         // The log checks a `Cold` head's checkpoint against the root bytes it names before it seals `Hot` over it, and
         // the parking node, which alone cached them, may be gone.
-        if let (Head::Cold { .. }, Some(roots)) = (&current.head, self.logs.parent_roots()) {
-            roots.remember(self.own.db_ref(db_id(db)), &current.head, self.own.verifier());
+        if let (Head::Cold { .. }, Some(roots)) = (&current.value, self.logs.parent_roots()) {
+            roots.remember(self.db_log(db).db, &current.value, self.own.verifier.as_ref());
         }
-        Ok(self.own.seal(db_id(db), current.version, Next::Hot { writer: self.options.me, checkpoint: None }).await)
+        // The writer is always the sealer (API-v1 OQ-4): the seal returns this node's capability to write the segment.
+        self.seal(db, current.version, Next::Hot { checkpoint: None }).await
     }
 
     /// After winning: install the writer, then re-arm every obligation the fold holds (the crash cover for an
     /// obligation whose commit-time timer was lost), and only then serve. A failed install or arm leaves the head
     /// `Hot{me}` with no writer, which the next request self-seals, or the `awake` timer fails over.
-    async fn install(&self, db: Db, won: Versioned, previous: Head) -> Result<Outcome> {
-        let Head::Hot { .. } = won.head else {
+    ///
+    /// The capability the seal returned goes to storage, which alone appends with it; dropping it on a refusal
+    /// zeroizes its keys without fencing the segment.
+    async fn install(&self, db: Db, sealed: Sealed, previous: Head) -> Result<Outcome> {
+        let Sealed::Hot { head: won, writer } = sealed else {
             return Err(Anomaly::fault("rtdb.multi/wake", "A wake installed a head that is not Hot"));
         };
         let version = won.version;
-        let writer = self.storage.open_writer(db, Arc::clone(&self.own), won, previous).await?;
+        let writer = self.storage.open_writer(db, self.db_log(db), won, writer, previous).await?;
         self.adopt_writer(db, version, writer).await
     }
 
@@ -276,12 +315,12 @@ impl CellLifecycle {
     /// Park under the turn: the parked head, or an error with the writer dropped (its segment is fenced, so the head
     /// stays `Hot{me}` and the next request or the `awake` timer seals it onward). Once the `Cold` head is confirmed,
     /// the parker drops the segment the `Hot` head named ([`CellLifecycle::drop_parked_segment`]).
-    async fn park_locked(&self, db: Db) -> Result<Versioned> {
+    async fn park_locked(&self, db: Db) -> Result<Versioned<Head>> {
         let Some(writer) = self.writer(db) else {
             return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/park", format!("{db}: this node does not write it")));
         };
         // The segment this park leaves behind: the one the `Hot{me}` head names as the park begins.
-        let segment = self.own.head(db_id(db)).await.ok().and_then(|read| decide::parked_segment(&read.head, self.options.me));
+        let segment = self.db_log(db).head().await.ok().and_then(|read| decide::parked_segment(&read.value, self.options.me));
         let parked = async {
             let due = writer.park_cold().await?;
             // Timers before the decision: once Cold, nothing runs for the database but its timers.
@@ -301,11 +340,12 @@ impl CellLifecycle {
     /// chain, never from the segment's bytes. The drop fails closed and its refusal is the park's: the head stays
     /// `Cold`, and the next writer, which finds the segment from its genesis's checkpoint, drops it. Nothing is dropped
     /// after a failed or ambiguous seal, since no `Cold` head is confirmed.
-    async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned) -> Result<()> {
-        let Head::Cold { .. } = &parked.head else { return Ok(()) };
-        let coverage = parked.head.checkpoint()
+    async fn drop_parked_segment(&self, segment: &SegmentRef, parked: &Versioned<Head>) -> Result<()> {
+        let Head::Cold { .. } = &parked.value else { return Ok(()) };
+        let coverage = parked.value.checkpoint()
             .ok_or_else(|| Anomaly::fault("rtdb.multi/park-unchecked", "A park from a Hot head carries no checkpoint"))?;
-        self.own.drop_segment(segment, coverage).await.map_err(log_error)
+        // Idempotent: an unknown outcome is the park's refusal, and the next writer drops the segment again.
+        self.own.maintenance.drop_segment(segment, coverage).await.map_err(write_error)
     }
 
     /// Ends this node's writing of `db`: out of the map, then closed. Called after any seal that moves the head away
@@ -355,6 +395,11 @@ impl CellLifecycle {
         // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Done) };
         match decide::place(&current, self.options.me) {
+            // A `seal_terminal` decision's `End` is disposed of only after its drop: its terminal register moves
+            // `Sealed → Dropped` here, which `LogEnded::read` then admits. A drop's own `End` needs nothing more.
+            Place::Ended { moved: None } if matches!(&current.value, Head::End { cause: logkeeper_contract::EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()) => {
+                self.registers.drop_terminal(&self.options.cell, db).await?;
+            }
             Place::Ended { .. } => {}
             Place::Writer(writer) => return Ok(Outcome::Redirect { writer }),
             Place::Here => {
@@ -362,22 +407,22 @@ impl CellLifecycle {
                     self.wake_locked(db, false).await?;
                 }
                 // Every `End`'s basis is a checkpoint (IDEAL §0.2), so a `Hot` head ends from a root exact at its
-                // recovered end: park first (storage's `park_cold` and `seal_parked`), then end the parked head with
-                // that root, as a pool move does.
+                // recovered end: park first (storage's `park_cold` and `seal_parked`), then end the parked head
+                // terminally at that root's `through`, as a pool move does.
                 let parked = self.park_locked(db).await?;
-                let Head::Cold { root, .. } = parked.head else {
+                let Head::Cold { through, .. } = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/drop", "A park installed a head that is not Cold"));
                 };
-                ended(self.own.seal(db_id(db), parked.version, decide::end(root, None)).await)?;
+                ended(self.seal(db, parked.version, decide::end(through)).await?)?;
             }
-            Place::Parked { version, root } => {
+            Place::Parked { version, .. } => {
                 // A backstop before the decision: a parked database has no `awake` marker (the park cleared them), so
                 // nothing would read the `End` if this crashed between the seal and the disposal marker below and the
                 // drop were never retried. An `awake` marker on a `Cold` head settles without waking it, and on the
                 // `End` runs the disposal backstop (`Runner::backstop_disposal`). If the drop never seals and the
                 // database is woken later, it is one more cover of that writer, under the wake's own window key.
                 self.arm(&awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake), None).await?;
-                ended(self.own.seal(db_id(db), version, decide::end(root, None)).await)?;
+                ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;
             }
         }
         // After the decision: the database's disposal marker, of its own key, which a runner that read the head before
@@ -404,7 +449,7 @@ impl CellLifecycle {
     /// [`CellLifecycle::move_out`] for `db`, whatever names it.
     pub async fn move_db_out(&self, db: Db, to: &Pool) -> Result<Outcome> {
         if *to == self.options.pool { return Ok(Outcome::Done); }
-        let successor = Some((pool_id(to)?, db_id(db)));
+        let successor = address::successor_ref(pool_id(to)?, db.0);
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Gone) };
@@ -419,13 +464,13 @@ impl CellLifecycle {
                 // Park first (storage's park_cold and seal_parked: a root exact at the recovered end), then end the
                 // parked head with that root: one more CAS, on the same path as a cold database's move.
                 let parked = self.park_locked(db).await?;
-                let Head::Cold { root, .. } = parked.head else {
+                let Head::Cold { .. } = parked.value else {
                     return Err(Anomaly::fault("rtdb.multi/move", "A park installed a head that is not Cold"));
                 };
-                ended(self.own.seal(db_id(db), parked.version, decide::end(root, successor)).await)?;
+                ended(self.seal(db, parked.version, decide::moved_out(successor)).await?)?;
             }
-            Place::Parked { version, root } => {
-                ended(self.own.seal(db_id(db), version, decide::end(root, successor)).await)?;
+            Place::Parked { version, .. } => {
+                ended(self.seal(db, version, decide::moved_out(successor)).await?)?;
             }
         }
         Ok(Outcome::Elsewhere { pool: to.clone() })
@@ -438,10 +483,10 @@ impl CellLifecycle {
     /// inspect it, so a forged certificate is refused `rtdb/fence-certificate` here, before `B` has a head or a name.
     /// The adopt carries the `End`'s chain and certificate on, and `B`'s log checks them again.
     pub async fn adopt_moved(&self, name: &str, from: &Pool, db: Db) -> Result<Outcome> {
-        let from_log = self.logs.of(from)?;
-        let old = from_log.head(db_id(db)).await.map_err(log_error)?;
-        checked(from_log.as_ref(), db_id(db), &old.head)?;
-        let moved = decide::moved_in(old.head, db, from, &self.options.pool)?;
+        let from_log = self.logs.of(from)?.database(db.0);
+        let old = from_log.head().await.map_err(log_error)?;
+        checked(&from_log, &old.value)?;
+        let moved = decide::moved_in(old.value, db, from, &self.options.pool)?;
         // Timers before the decision: what the database owes was armed in `A`, whose runners settle a sweep or pin
         // expiry on its `End` without acting, so it is owed here, at the time it was due.
         for marker in self.registers.markers_of(from, &db.to_string()).await? {
@@ -449,9 +494,12 @@ impl CellLifecycle {
             let name = self.registers.marker_name(&marker).await?;
             self.arm(&DueMarker { pool: self.options.pool.clone(), ..marker }, name.as_deref()).await?;
         }
-        match self.own.adopt(db_id(db), moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {
-            Ok(_) | Err(LogError::Exists) => {}
-            Err(error) => return Err(log_error(error)),
+        let log = self.db_log(db);
+        match log.heads.adopt(&log.db, moved.root, moved.end, moved.chain, moved.basis, moved.last_masking, old.version).await {
+            Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
+            // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
+            Err(error @ WriteError::Unknown(_)) => if self.head(db).await?.is_none() { return Err(write_error(error)) },
+            Err(error) => return Err(write_error(error)),
         }
         self.bind(name, db).await?;
         Ok(Outcome::Done)
@@ -640,7 +688,7 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        match decide::loss(name, db, current.head, successor, evidence) {
+        match decide::loss(name, db, current.value.clone(), successor, evidence) {
             Loss::Declare { .. } => {}
             Loss::Declared => return self.prepared(successor).await,
             // No `D′`.
@@ -650,12 +698,12 @@ impl CellLifecycle {
         // What survives the lost database is its newest checkpoint, else its birth basis (Logkeeper's ruling 5); a
         // successor continues it from either.
         let Some(durable) = self.storage.durable(db).await? else {
-            return match self.own.seal(db_id(db), current.version, decide::lost(evidence, None)).await {
+            return match self.seal(db, current.version, decide::lost(evidence, None)).await? {
                 Ok(_) => {
                     self.drop_writer(db).await;
                     Ok((Outcome::Gone, None))
                 }
-                Err(LogError::NotLost) => {
+                Err(Refusal::NotLost) => {
                     self.fail_over_not_lost(db).await;
                     Err(not_lost(name, db))
                 }
@@ -669,12 +717,13 @@ impl CellLifecycle {
                 let edge = self.timer(DueKind::ForkEdge, successor, self.options.timing.bind);
                 self.arm(&edge, Some(&db.to_string())).await?;
                 let point = self.storage.loss_successor_root(db, durable.point, successor).await?;
+                let child = self.db_log(successor);
                 match point.basis {
-                    RootBasis::Empty => self.own.create(db_id(successor), point.fork_root).await.map(drop).map_err(log_error)?,
-                    basis => rtdb_db::adopt_child(self.own.as_ref(), db_id(successor), point.fork_root, basis).await.map(drop).map_err(log_error)?,
+                    RootBasis::Empty => child.heads.create(&child.db, point.fork_root).await.map(drop).map_err(write_error)?,
+                    basis => rtdb_db::adopt_child(&child, point.fork_root, basis).await.map(drop).map_err(write_error)?,
                 }
             }
-            Some(Versioned { head: Head::Cold { .. }, .. }) => {}
+            Some(Versioned { value: Head::Cold { .. }, .. }) => {}
             Some(_) => return Err(successor_ended(successor)),
         }
         self.prepared(successor).await
@@ -701,7 +750,7 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(current) = self.head(db).await? else { return Err(unknown(name)) };
-        let (segment, genesis) = match decide::loss(name, db, current.head, successor, evidence) {
+        let (segment, genesis) = match decide::loss(name, db, current.value.clone(), successor, evidence) {
             Loss::Declare { segment, genesis } => (segment, genesis),
             Loss::Declared => {
                 self.registers.put_name(&self.options.pool, name, Some(&observed), &NameRecord::bound(successor)).await?;
@@ -713,7 +762,7 @@ impl CellLifecycle {
             }
             Loss::Refused(refused) => return Err(refused),
         };
-        if !matches!(self.head(successor).await?, Some(Versioned { head: Head::Cold { .. }, .. })) {
+        if !matches!(self.head(successor).await?, Some(Versioned { value: Head::Cold { .. }, .. })) {
             self.clear_fork_timer(successor).await;
             return Err(successor_ended(successor));
         }
@@ -723,14 +772,14 @@ impl CellLifecycle {
         let fence = DueMarker::of_segment(self.options.pool.clone(), now_ms(), DueKind::Fence, segment.0);
         self.registers.arm_segment(&fence, self.options.node.as_str(), &segment_subject(db, &genesis)).await?;
         let continued = Continued {
-            successor: (pool_id(&self.options.pool)?, db_id(successor)),
+            successor: address::successor_ref(pool_id(&self.options.pool)?, successor.0),
             root: durable.root,
             durable: durable.point.checkpoint().cloned(),
         };
-        match self.own.seal(db_id(db), current.version, decide::lost(evidence, Some(continued))).await {
+        match self.seal(db, current.version, decide::lost(evidence, Some(continued))).await? {
             Ok(_) => {}
             // A quorum answered the fence: nothing was lost, and nothing was written. The segment is fenced.
-            Err(LogError::NotLost) => {
+            Err(Refusal::NotLost) => {
                 self.abandon_successor(name, successor).await;
                 self.fail_over_not_lost(db).await;
                 return Err(not_lost(name, db));
@@ -783,54 +832,24 @@ impl CellLifecycle {
     }
 }
 
-fn ended(sealed: std::result::Result<Versioned, LogError>) -> Result<()> {
+fn ended(sealed: std::result::Result<Sealed, Refusal>) -> Result<()> {
     match sealed {
-        Ok(_) | Err(LogError::Ended) => Ok(()),
+        Ok(_) | Err(Refusal::Ended { .. }) => Ok(()),
         Err(error) => Err(log_error(error)),
     }
 }
 
+/// How many times a seal whose outcome is unknown is sent again from a head that did not move.
+const SEAL_ATTEMPTS: usize = 3;
+
 pub fn millis(duration: Duration) -> Millis { i64::try_from(duration.as_millis()).unwrap_or(i64::MAX) }
 
-/// The code of a seal whose root and the recovered end disagree (`TailBeyondRoot`, `RootBeyondTail`): not a user error,
-/// but a park to retry through storage, which folds the recovered tail into a new root and seals again.
-pub const ROOT_UNSETTLED: &str = "rtdb.multi/root-unsettled";
-
-pub use rtdb_db::FENCE_CERTIFICATE;
-
-pub(crate) fn fence_refused() -> Anomaly {
-    Anomaly::fault(FENCE_CERTIFICATE, "A head's root basis does not admit the end and chain it records")
-}
+pub use rtdb_log::{FENCE_CERTIFICATE, ROOT_UNSETTLED};
 
 /// [`rtdb_db::checked_head`] under `log`'s verifier, the cell CA's: every reader of a head, in the control plane and in
 /// storage, checks it the same way.
-pub fn checked(log: &dyn Log, db: DbId, head: &Head) -> Result<()> {
-    rtdb_db::checked_head(log, db, head)
-}
-
-pub fn log_error(error: LogError) -> Anomaly {
-    if let LogError::InvalidFence | LogError::InvalidBasis = &error {
-        return fence_refused();
-    }
-    if let LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } = &error {
-        return Anomaly::new(AnomalyCategory::Busy, ROOT_UNSETTLED, format!("{error:?}; the park retries"));
-    }
-    let category = match &error {
-        LogError::Moved { .. } | LogError::Exists | LogError::Gap { .. } | LogError::StaleRoot { .. } | LogError::NotFenced
-        | LogError::Needed { .. } | LogError::NotLost => AnomalyCategory::Conflict,
-        LogError::TailBeyondRoot { .. } | LogError::RootBeyondTail { .. } | LogError::Busy | LogError::Full => AnomalyCategory::Busy,
-        LogError::NotFound | LogError::Ended | LogError::Trimmed { .. } | LogError::Punctured => AnomalyCategory::NotFound,
-        LogError::NotWriter | LogError::NotSilent { .. } | LogError::NotInScope | LogError::Fenced | LogError::Expired => {
-            AnomalyCategory::Forbidden
-        }
-        LogError::UnprovenLoss | LogError::TooLarge { .. } => AnomalyCategory::Incorrect,
-        LogError::FormatUnsupported | LogError::Corrupted | LogError::ChainMismatch { .. } | LogError::InvalidFence
-        | LogError::InvalidBasis | LogError::ForkParent => {
-            AnomalyCategory::Fault
-        }
-        LogError::Unavailable | LogError::RootUnavailable => AnomalyCategory::Unavailable,
-    };
-    Anomaly::new(category, "rtdb.multi/log", format!("{error:?}"))
+pub fn checked(log: &DatabaseLog, head: &Head) -> Result<()> {
+    rtdb_db::checked_head(log, head)
 }
 
 fn not_writing() -> Anomaly {

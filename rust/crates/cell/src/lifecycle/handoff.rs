@@ -1,10 +1,11 @@
 use rtdb_directory::Db;
-use rtdb_logkeeper::log::{Head, HeadVersion, Versioned, WriterKey};
+use logkeeper_contract::{Head, HeadVersion, KeyDigest, Versioned};
+use rtdb_log::{log_error, write_error};
 use rtdb_types::Result;
 
 use crate::decide::{self, Outcome};
 
-use super::{CellLifecycle, log_error};
+use super::CellLifecycle;
 
 impl CellLifecycle {
     /// Planned move, the old writer's half: storage's `MultiDatabase::fence_for_move` stops and drains, fences this
@@ -13,7 +14,7 @@ impl CellLifecycle {
     /// the caller's), so `to` performs the CAS itself: the caller sends it the `Takeover` peer request, and `to` seals
     /// `Hot{itself}` ([`CellLifecycle::wake`] with `failover`; keepers let anyone fence a fenced segment, so it need
     /// not wait out `q`). If that never comes, the `awake` timer fails the database over to a ranked node.
-    pub async fn move_writer(&self, db: Db, to: WriterKey) -> Result<Outcome> {
+    pub async fn move_writer(&self, db: Db, to: KeyDigest) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         let Some(writer) = self.writer(db) else { return Ok(Outcome::Done) };
@@ -21,11 +22,12 @@ impl CellLifecycle {
             Ok(_) => Ok(()),
             // Storage withdrew already (an append failed): fence through the head, if it still names this node.
             Err(error) => match self.head(db).await? {
-                Some(Versioned { head, .. }) if matches!(head, Head::Hot { writer, .. } if writer == self.options.me) => {
+                Some(Versioned { value: head, .. }) if matches!(head, Head::Hot { writer, .. } if writer == self.options.me) => {
                     let segment = head.segment().expect("a Hot head names a segment");
-                    self.own.fence(&segment).await.map(drop).map_err(|fenced| {
+                    // Fencing is idempotent: an unknown outcome is this move's refusal, and its retry fences again.
+                    self.own.maintenance.fence(&segment).await.map(drop).map_err(|fenced| {
                         tracing::debug!(target: "rtdb_multi::cell", %db, code = %error.code, "fence_for_move failed; fenced through the head");
-                        log_error(fenced)
+                        write_error(fenced)
                     })
                 }
                 // The head moved away already: nothing of this node's is left to fence.
@@ -51,7 +53,7 @@ impl CellLifecycle {
     /// are not retried as a handoff seal: the head is read again and the request follows it as an ordinary wake does
     /// (`Redirect` to its writer, a wake of a parked head, `Gone`, `Elsewhere`). If this node dies before its seal, the
     /// head still names the old writer, and the old writer's `awake` timer seals it onward.
-    pub async fn seal_handoff(&self, db: Db, handed: HeadVersion, last_writer: WriterKey) -> Result<Outcome> {
+    pub async fn seal_handoff(&self, db: Db, handed: HeadVersion, last_writer: KeyDigest) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         if self.held.lock().contains_key(&db) {
@@ -62,7 +64,7 @@ impl CellLifecycle {
             return self.wake_locked(db, false).await;
         }
         match self.seal_me(db, &current).await? {
-            Ok(won) => self.install(db, won, current.head).await,
+            Ok(sealed) => self.install(db, sealed, current.value).await,
             Err(error) if decide::handoff_follows(&error) => self.wake_locked(db, false).await,
             Err(error) => Err(log_error(error)),
         }

@@ -1,15 +1,15 @@
 use std::time::Duration;
 
 use rtdb_directory::{Db, DueKind};
-use rtdb_logkeeper::log::LogError;
+use logkeeper_contract::{Refusal, WriteError};
+use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::db_id;
 use crate::seam::SourceDeclaration;
 use crate::decide::{self, Outcome, Unbound, create_window, unended};
 use crate::timers::disposal_marker;
 
-use super::{CellLifecycle, log_error, not_writing, unknown};
+use super::{CellLifecycle, not_writing, unknown};
 
 impl CellLifecycle {
     /// Create (born `Cold{empty}` keeping `window` from its first cut): `unbound` timer, then the head, then the name,
@@ -43,10 +43,14 @@ impl CellLifecycle {
             Some(existing) => unended(name, existing)?,
             None => {
                 let root = self.storage.empty_root(db, window).await?;
-                match self.own.create(db_id(db), root).await {
+                let log = self.db_log(db);
+                match log.heads.create(&log.db, root).await {
                     Ok(created) => created,
-                    Err(LogError::Exists) => unended(name, self.head(db).await?.ok_or_else(|| unknown(name))?)?,
-                    Err(error) => return Err(log_error(error)),
+                    // Another attempt's head, or this one's whose answer was lost (`Unknown`): read it back.
+                    Err(WriteError::Definite(Refusal::Exists) | WriteError::Unknown(_)) => {
+                        unended(name, self.head(db).await?.ok_or_else(|| unknown(name))?)?
+                    }
+                    Err(error) => return Err(write_error(error)),
                 }
             }
         };
@@ -94,10 +98,10 @@ impl CellLifecycle {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         match decide::unbound(self.head(db).await?.as_ref()) {
-            Unbound::End { version, root } => {
-                match self.own.seal(db_id(db), version, decide::end(root, None)).await {
+            Unbound::End { version, through } => {
+                match self.seal(db, version, decide::end(through)).await? {
                     Ok(_) => self.arm(&disposal_marker(&self.options.pool, db), None).await?,
-                    Err(LogError::Ended | LogError::Moved { .. }) => {}
+                    Err(Refusal::Ended { .. } | Refusal::HeadMoved { .. }) => {}
                     Err(error) => return Err(log_error(error)),
                 }
                 Ok(Outcome::Gone)

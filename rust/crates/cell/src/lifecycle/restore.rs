@@ -1,4 +1,3 @@
-use std::sync::Arc;
 
 use rtdb_directory::Db;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
@@ -50,7 +49,7 @@ impl CellLifecycle {
                 writer.restore_to(as_of_micros).await?
             }
             // One CAS to a catalog-only root, done by storage on an opened database with no writer (step 1c).
-            Place::Parked { .. } => self.storage.cold_restore(db, Arc::clone(&self.own), as_of_micros).await?,
+            Place::Parked { .. } => self.storage.cold_restore(db, self.db_log(db), as_of_micros).await?,
         };
         Ok((Outcome::Done, kept, mark))
     }

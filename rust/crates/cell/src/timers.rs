@@ -25,16 +25,16 @@ use std::time::Duration;
 
 use rtdb_directory::registers::DUE_PREFIXES;
 use rtdb_directory::{Db, DueKind, DueMarker, MemberKey, Millis, Pool, Registers, SegmentSubject, SubjectMember};
-use rtdb_logkeeper::log::{Head, KeeperId, Log, LogError, Member, SegmentGenesis, SegmentId, WriterKey};
+use logkeeper_contract::{EndCause, Head, KeeperId, KeyDigest, Member, Refusal, SegmentGenesis, SegmentId, WriteError};
+use rtdb_log::{PoolLog, log_error, write_error};
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::decide::Outcome;
-use super::lifecycle::{CellLifecycle, checked, log_error, millis};
+use super::lifecycle::{CellLifecycle, checked, millis};
 use super::rank::{self, K, Neighbourhood};
 use super::seam::{Fut, Owed, SourcePoll};
-use super::db_id;
 use rtdb_directory::now_ms;
 
 /// How long a parked database's `source` timer waits before it polls upstream again, while upstream is caught up.
@@ -85,7 +85,7 @@ pub fn segment_subject(db: Db, genesis: &SegmentGenesis) -> SegmentSubject {
     }
 }
 
-/// A segment timer's members, as `Log::genesis` takes them.
+/// A segment timer's members, as `Reads::genesis` takes them.
 fn subject_members(marker: &DueMarker, subject: &SegmentSubject) -> Result<Vec<Member>> {
     subject.members.iter().map(|member| {
         let keeper = u128::from_str_radix(&member.keeper, 16).map_err(|_| {
@@ -169,7 +169,7 @@ pub trait Requests: Send + Sync {
     fn reclaim(&self, db: Db) -> Fut<'_, ()>;
     /// Whether this node is `writer` and writes `db` now: its own live segment, which a segment timer must not fence
     /// (a writer's own fence always passes, S1).
-    fn writes(&self, _db: Db, _writer: WriterKey) -> bool { false }
+    fn writes(&self, _db: Db, _writer: KeyDigest) -> bool { false }
 }
 
 /// The node's own lifecycle as the act's executor: the runner is a node of the pool, and the act re-reads the head.
@@ -197,7 +197,7 @@ impl Requests for LocalRequests {
         })
     }
 
-    fn writes(&self, db: Db, writer: WriterKey) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
+    fn writes(&self, db: Db, writer: KeyDigest) -> bool { writer == self.lifecycle.me() && self.lifecycle.writer(db).is_some() }
 
     fn erase(&self, db: Db) -> Fut<'_, ()> { self.storage.erase(db) }
 
@@ -215,7 +215,7 @@ pub struct Runner {
     pub pool: Pool,
     /// This node's place on the ring, as its member record advertises it.
     pub me: MemberKey,
-    pub log: Arc<dyn Log>,
+    pub log: PoolLog,
     pub requests: Arc<dyn Requests>,
     /// How far ahead a live writer's `awake` timer is re-armed.
     pub awake: Duration,
@@ -269,15 +269,19 @@ impl Runner {
     /// settles on it: an `End` whose certificate is forged would otherwise clear a sweep or `awake` marker unrun, or have
     /// a `dispose` marker dispose its database. A refusal leaves the marker to fire again.
     async fn head(&self, db: Db) -> Result<Option<Head>> {
-        match self.log.head(db_id(db)).await {
+        let log = self.log.database(db.0);
+        match log.head().await {
             Ok(head) => {
-                checked(self.log.as_ref(), db_id(db), &head.head)?;
-                Ok(Some(head.head))
+                checked(&log, &head.value)?;
+                Ok(Some(head.value))
             }
-            Err(LogError::NotFound) => Ok(None),
+            Err(Refusal::NotFound) => Ok(None),
             Err(error) => Err(log_error(error)),
         }
     }
+
+    /// The cell the runner's log is scoped to, as the directory names it: where `terminal/` registers live.
+    fn cell(&self) -> rtdb_directory::Cell { rtdb_directory::Cell::new(self.log.scope.cell.as_str()) }
 
     /// Fires one marker, then deletes it. An act that fails leaves the marker to fire again.
     pub async fn fire(&self, marker: &DueMarker, now: Millis) -> Result<()> {
@@ -318,10 +322,13 @@ impl Runner {
             }
             DueKind::Dispose => {
                 let db = subject()?;
-                // Disposal cannot be undone: only a checked `End` of a drop disposes. A refused head leaves the marker.
+                // Disposal cannot be undone: only a checked `End` of a drop disposes, a terminal seal's decision only
+                // once its drop moved its terminal register to `Dropped` (`LogEnded::read`). A refused head leaves the
+                // marker.
                 match self.head(db).await? {
-                    Some(head @ Head::End { successor: None, lost: false, .. }) => {
-                        if let Some(at) = self.requests.dispose(rtdb_db::LogEnded::checked(db.0, &head)?).await? {
+                    Some(head @ Head::End { cause: EndCause::Terminal { .. }, .. }) => {
+                        let ended = rtdb_db::LogEnded::read(&self.registers, &self.cell(), db.0, &head).await?;
+                        if let Some(at) = self.requests.dispose(ended).await? {
                             self.registers.arm(&DueMarker::of_db(self.pool.clone(), at, DueKind::Dispose, db), self.me.node.as_str()).await?;
                         }
                     }
@@ -331,7 +338,8 @@ impl Runner {
                     Some(Head::Hot { .. } | Head::Cold { .. }) => {}
                     // A pool move's `End`: the database lives on under the same id in the successor pool, and
                     // disposal is by id in the shared domain, so nothing here is disposed. A declared loss's: its
-                    // successor forks from its roots and erasure follows the link; it is not a drop.
+                    // successor forks from its roots and erasure follows the link; it is not a drop, and a stray
+                    // marker settles here once, arming nothing.
                     Some(Head::End { .. }) => {}
                     // No head: nothing a checked `End` backs.
                     None => {}
@@ -382,9 +390,8 @@ impl Runner {
             None => marker.at,
         };
         let nonce = fresh_nonce();
-        let witnessed = self.log.witness(nonce).await.map_err(log_error)?;
-        let cell = self.log.db_ref(db_id(db)).cell;
-        let time = witnessed.check(&cell, &nonce, self.log.verifier()).map_err(|error| {
+        let witnessed = self.log.clock.witness(&self.log.scope, nonce).await.map_err(log_error)?;
+        let time = witnessed.check(&self.log.scope.cell, &nonce, self.log.verifier.as_ref()).map_err(|error| {
             rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/witness-unchecked",
                 format!("The keepers' time witness for {db}'s pin expiry does not check ({error}); the next pass asks again"))
         })?;
@@ -425,7 +432,9 @@ impl Runner {
     /// move's or a declared loss's `End`, and a disposed database, arm nothing. While storage cannot answer
     /// ([`super::seam::DISPOSED_UNKNOWN`]), it arms nothing and the marker that fired settles.
     async fn backstop_disposal(&self, db: Db, head: Option<&Head>) -> Result<()> {
-        if !matches!(head, Some(Head::End { successor: None, lost: false, .. })) { return Ok(()); }
+        let Some(Head::End { cause: EndCause::Terminal { memo, .. }, .. }) = head else { return Ok(()) };
+        // A terminal seal's decision is disposed of only after its drop: until its register reads `Dropped`, no marker.
+        if !memo.is_empty() && self.registers.terminal_dropped(&self.cell(), db).await?.is_none() { return Ok(()); }
         match self.requests.disposed(db).await {
             Ok(true) => Ok(()),
             Ok(false) => self.registers.arm(&disposal_marker(&self.pool, db), self.me.node.as_str()).await,
@@ -453,20 +462,21 @@ impl Runner {
             return Ok(());
         };
         let members = subject_members(marker, &subject)?;
-        let segment = match self.log.genesis(id, &members).await {
+        let segment = match self.log.reads.genesis(id, &members).await {
             Ok(segment) => segment,
             // Dropped: its keepers keep a fenced tombstone, so nothing is left to fence.
-            Err(LogError::NotFound) => return Ok(()),
+            Err(Refusal::NotFound) => return Ok(()),
             Err(error) => return Err(log_error(error)),
         };
         // This node writing the segment is alive: its own key's fence would pass, so never fence it from here.
-        if marker.kind == DueKind::Orphan && self.requests.writes(subject.db, WriterKey(segment.genesis.writer)) {
+        if marker.kind == DueKind::Orphan && self.requests.writes(subject.db, segment.genesis.writer) {
             return Ok(());
         }
-        match self.log.fence(&segment).await {
-            Ok(_) | Err(LogError::NotFound) => {}
-            Err(LogError::NotSilent { .. } | LogError::NotWriter) if marker.kind == DueKind::Orphan => return Ok(()),
-            Err(error) => return Err(log_error(error)),
+        // A fence is idempotent: an unknown outcome leaves the marker, which fences again next pass.
+        match self.log.maintenance.fence(&segment).await {
+            Ok(_) | Err(WriteError::Definite(Refusal::NotFound)) => {}
+            Err(WriteError::Definite(Refusal::NotSilent { .. } | Refusal::NotWriter)) if marker.kind == DueKind::Orphan => return Ok(()),
+            Err(error) => return Err(write_error(error)),
         }
         if let Some(Head::Hot { segment: named, .. }) = self.head(subject.db).await?
             && named == id

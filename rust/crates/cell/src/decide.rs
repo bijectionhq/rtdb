@@ -9,13 +9,14 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_directory::{Db, DueKind, Pool, Tier};
-use rtdb_logkeeper::log::{
-    Checkpoint, DbId, Digest32, Head, HeadVersion, LogError, Lsn, Member, Next, PoolId, Predecessor, RootBasis, SegmentGenesis,
-    SegmentId, SegmentRef, Versioned, WriterKey,
+use logkeeper_contract::{
+    Checkpoint, DbId, Digest32, EndCause, Ending, Head, HeadVersion, KeyDigest, Lsn, Member, Next, PoolId, Predecessor, Refusal,
+    RootBasis, SegmentGenesis, SegmentId, SegmentRef, Versioned,
 };
+use rtdb_log::address;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::{db_id, pool_of};
+use crate::pool_of;
 
 /// What a lifecycle request answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +28,7 @@ pub enum Outcome {
     /// This node writes `db` now.
     Writing { db: Db },
     /// `writer` writes the database: send the request there.
-    Redirect { writer: WriterKey },
+    Redirect { writer: KeyDigest },
     /// The name or database lives in another pool.
     Elsewhere { pool: Pool },
     /// The database ended (dropped, or its name no longer binds one).
@@ -66,7 +67,7 @@ pub enum Place {
     /// Ended. `moved` is the pool a pool move sent it to; a dropped or declared-lost database names none.
     Ended { moved: Option<Pool> },
     /// Another node writes it.
-    Writer(WriterKey),
+    Writer(KeyDigest),
     /// Its `Hot` head names this node: the act runs on this node's writer.
     Here,
     /// Parked at `version` on `root`.
@@ -74,9 +75,9 @@ pub enum Place {
 }
 
 /// Where `current` leaves an act of the node `me`.
-pub fn place(current: &Versioned, me: WriterKey) -> Place {
-    match &current.head {
-        Head::End { successor: Some((pool, _)), lost: false, .. } => Place::Ended { moved: Some(pool_of(pool)) },
+pub fn place(current: &Versioned<Head>, me: KeyDigest) -> Place {
+    match &current.value {
+        Head::End { cause: EndCause::Moved { to: (pool, _) }, .. } => Place::Ended { moved: Some(pool_of(pool)) },
         Head::End { .. } => Place::Ended { moved: None },
         Head::Hot { writer, .. } if *writer != me => Place::Writer(*writer),
         Head::Hot { .. } => Place::Here,
@@ -92,8 +93,8 @@ pub fn place(current: &Versioned, me: WriterKey) -> Place {
 pub const PLANNED_ENDED: &str = "rtdb.multi/planned-ended";
 
 /// A planned database's head from an earlier attempt, unless its timer ended it.
-pub fn unended(name: &str, existing: Versioned) -> Result<Versioned> {
-    if matches!(existing.head, Head::End { .. }) {
+pub fn unended(name: &str, existing: Versioned<Head>) -> Result<Versioned<Head>> {
+    if matches!(existing.value, Head::End { .. }) {
         return Err(Anomaly::new(AnomalyCategory::Conflict, PLANNED_ENDED, format!("{name}: the planned database ended before its name bound")));
     }
     Ok(existing)
@@ -101,32 +102,32 @@ pub fn unended(name: &str, existing: Versioned) -> Result<Versioned> {
 
 /// Whether the head a create or fork made at `created` was ended or replaced by the time its name bound (`observed`,
 /// read after the bind): the timer may end it between the two, and success is never reported on an ended database.
-pub fn ended_before_bind(observed: Option<&Versioned>, created: HeadVersion) -> bool {
+pub fn ended_before_bind(observed: Option<&Versioned<Head>>, created: HeadVersion) -> bool {
     observed.is_none_or(|head| head.version != created)
 }
 
 /// Whether a created database's head had ended by the time its name bound (`observed`, read after the bind). Unlike
 /// [`ended_before_bind`] it reads a head that moved on without ending as live: once the name binds, a wake on any node
 /// may seal the head onward before the re-read, and the create is decided all the same.
-pub fn ended_by_bind(observed: Option<&Versioned>) -> bool {
-    observed.is_none_or(|head| matches!(head.head, Head::End { .. }))
+pub fn ended_by_bind(observed: Option<&Versioned<Head>>) -> bool {
+    observed.is_none_or(|head| matches!(head.value, Head::End { .. }))
 }
 
 /// What an `unbound` or `fork` timer does with the head of a database no name binds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unbound {
-    /// Parked: end it at `version` on `root`, and dispose of it like any dropped database.
-    End { version: HeadVersion, root: Bytes },
+    /// Parked at `through`: end it terminally at `version`, and dispose of it like any dropped database.
+    End { version: HeadVersion, through: Lsn },
     /// Dropped already, by a seal whose disposal marker failed: arm that marker.
     Disposal,
     /// Never created, already ended otherwise, or awake (so it was bound once and woken): nothing to undo.
     Nothing,
 }
 
-pub fn unbound(current: Option<&Versioned>) -> Unbound {
+pub fn unbound(current: Option<&Versioned<Head>>) -> Unbound {
     match current {
-        Some(Versioned { version, head: Head::Cold { root, .. } }) => Unbound::End { version: *version, root: root.clone() },
-        Some(Versioned { head: Head::End { successor: None, lost: false, .. }, .. }) => Unbound::Disposal,
+        Some(Versioned { version, value: Head::Cold { through, .. } }) => Unbound::End { version: *version, through: *through },
+        Some(Versioned { value: Head::End { cause, .. }, .. }) if dropped(cause) => Unbound::Disposal,
         _ => Unbound::Nothing,
     }
 }
@@ -168,11 +169,12 @@ pub enum WakeRefused {
     Fail,
 }
 
-/// After the seal of the head at `place` was refused `error`, by the node `me`.
-pub fn wake_refused(error: &LogError, place: &Place, me: WriterKey) -> WakeRefused {
+/// After the seal of the head at `place` was refused `error`, definitely, by the node `me`. A seal whose outcome is
+/// unknown is no refusal: the act re-reads the head first ([`after_unknown_seal`]).
+pub fn wake_refused(error: &Refusal, place: &Place, me: KeyDigest) -> WakeRefused {
     match error {
-        LogError::Moved { .. } | LogError::Ended => WakeRefused::Again,
-        LogError::NotWriter | LogError::NotSilent { .. } | LogError::Fenced => match place {
+        Refusal::HeadMoved { .. } | Refusal::Ended { .. } => WakeRefused::Again,
+        Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced => match place {
             Place::Writer(writer) => WakeRefused::Answer(Outcome::Redirect { writer: *writer }),
             Place::Here => WakeRefused::Answer(Outcome::Redirect { writer: me }),
             Place::Ended { .. } | Place::Parked { .. } => WakeRefused::Again,
@@ -183,14 +185,39 @@ pub fn wake_refused(error: &LogError, place: &Place, me: WriterKey) -> WakeRefus
 
 /// Whether `current` is still the head an adapter handoff left: `Hot{last_writer}` at `handed`. Only then does the
 /// successor seal it with `handed` as the expected version; otherwise the request follows the head as a wake does.
-pub fn handed_off(current: &Versioned, handed: HeadVersion, last_writer: WriterKey) -> bool {
-    current.version == handed && matches!(&current.head, Head::Hot { writer, .. } if *writer == last_writer)
+pub fn handed_off(current: &Versioned<Head>, handed: HeadVersion, last_writer: KeyDigest) -> bool {
+    current.version == handed && matches!(&current.value, Head::Hot { writer, .. } if *writer == last_writer)
 }
 
 /// Whether a handoff seal refused `error` follows the head as an ordinary wake does: someone else's CAS won, or the
 /// old writer's segment is not fenced and its keepers still hear it. Any other refusal fails the handoff.
-pub fn handoff_follows(error: &LogError) -> bool {
-    matches!(error, LogError::Moved { .. } | LogError::Ended | LogError::NotWriter | LogError::NotSilent { .. } | LogError::Fenced)
+pub fn handoff_follows(error: &Refusal) -> bool {
+    matches!(error, Refusal::HeadMoved { .. } | Refusal::Ended { .. } | Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::Fenced)
+}
+
+/// What a seal whose outcome Logkeeper could not settle (`WriteError::Unknown`) leaves, by the head read after it
+/// (API-v1 §5.3). Never a refusal: the seal may have landed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AfterUnknown {
+    /// The head is still at the version the seal expected: nothing landed, so the same seal is safe to send again.
+    Retry,
+    /// The head moved and records the seal's ending: it landed.
+    Landed,
+    /// The head moved otherwise: a `Hot` seal's head is `Hot` on a segment this node's seal may have installed but
+    /// holds no capability for, or another act won. The act reads the head again and decides from it; a wake seals
+    /// `Hot` again from the observed version, which fences that orphan.
+    Moved,
+}
+
+/// [`AfterUnknown`] for a seal of `next` from `expected`, by the head `current` read after it.
+pub fn after_unknown_seal(next: &Next, expected: HeadVersion, current: &Versioned<Head>) -> AfterUnknown {
+    if current.version == expected {
+        return AfterUnknown::Retry;
+    }
+    match next {
+        Next::End(ending) if ending.settled_by(&current.value) => AfterUnknown::Landed,
+        _ => AfterUnknown::Moved,
+    }
 }
 
 /// The code a declared-loss successor answers until its parent's `End` names it as a lost successor.
@@ -254,9 +281,15 @@ pub fn park_refused(code: &str) -> ParkRefused {
     }
 }
 
+/// Whether an `End` was a drop: terminal, with no memo (a `seal_terminal` decision carries one). Only a drop is
+/// disposed of.
+pub fn dropped(cause: &EndCause) -> bool {
+    matches!(cause, EndCause::Terminal { memo, .. } if memo.is_empty())
+}
+
 /// The segment a park of `head` leaves behind, which the parker drops once the `Cold` head is confirmed: the one a
 /// `Hot{me}` head names as the park begins.
-pub fn parked_segment(head: &Head, me: WriterKey) -> Option<SegmentRef> {
+pub fn parked_segment(head: &Head, me: KeyDigest) -> Option<SegmentRef> {
     match head {
         Head::Hot { writer, genesis, .. } if *writer == me => Some(SegmentRef::new(genesis.clone())),
         _ => None,
@@ -266,10 +299,16 @@ pub fn parked_segment(head: &Head, me: WriterKey) -> Option<SegmentRef> {
 // -------------------------------------------------------------------------------------------------
 // Drop, pool move
 
-/// The `End` a drop seals (no `successor`) or a pool move (`successor` names the pool and database that continue it),
-/// on `root`: every `End`'s basis is a checkpoint (IDEAL §0.2), so a `Hot` head is parked first and ends on that root.
-pub fn end(root: Bytes, successor: Option<(PoolId, DbId)>) -> Next {
-    Next::End { root: Some(root), successor, lost: false, evidence: None, durable: None }
+/// The `End` a drop seals from the parked head at `through`: terminal, with no memo (API-v1 OQ-13). Every `End`'s
+/// basis is a checkpoint (IDEAL §0.2), so a `Hot` head is parked first and ends on that root, which carries over.
+pub fn end(through: Lsn) -> Next {
+    Next::End(Ending::Terminal { expected_end: through, memo: Bytes::new() })
+}
+
+/// The `End` a pool move seals from the parked head: `to` names the pool and database that continue it, and the cold
+/// root and basis carry over.
+pub fn moved_out(to: (PoolId, DbId)) -> Next {
+    Next::End(Ending::Moved { to, checkpoint: None })
 }
 
 /// What a pool move's `B` adopts from `A`'s `End`: the head `head/<B>/<db> = Cold{root, through: end}`, carrying the
@@ -285,10 +324,11 @@ pub struct MovedIn {
 
 /// `A`'s checked `End` of `db`, read by `B` (the pool `to`): what `B` adopts, if `A` moved `db` out to `B`.
 pub fn moved_in(head: Head, db: Db, from: &Pool, to: &Pool) -> Result<MovedIn> {
-    let Head::End { end, root: Some(root), chain, basis, successor: Some((pool, successor)), lost: false, last_masking } = head else {
+    let Head::End { end, root: Some(root), chain, basis, cause: EndCause::Moved { to: moved }, last_masking } = head else {
         return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} has not been moved out of {from}")));
     };
-    if pool_of(&pool) != *to || successor != db_id(db) {
+    let (pool, successor) = address::successor(&moved);
+    if pool_of(&pool) != *to || successor != db.0 {
         return Err(Anomaly::incorrect("rtdb.multi/move", format!("{db} moved to {pool}, not to {to}")));
     }
     Ok(MovedIn { root, end, chain, basis, last_masking })
@@ -331,7 +371,7 @@ pub fn loss(name: &str, db: Db, head: Head, successor: Db, evidence: &LossEviden
     match head {
         Head::Hot { genesis, .. } if sealed_by_quorum(&genesis.predecessor, &evidence.keepers) => Loss::SealedOnward,
         Head::Hot { segment, genesis, .. } => Loss::Declare { segment, genesis },
-        Head::End { successor: Some((_, named)), lost: true, .. } if named == db_id(successor) => Loss::Declared,
+        Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if address::successor(&named).1 == successor.0 => Loss::Declared,
         // A retry after a refused declaration whose failover the database has since parked lands here too.
         Head::Cold { .. } => Loss::Refused(not_lost(name, db)),
         Head::End { .. } => Loss::Refused(not_hot(name)),
@@ -347,19 +387,20 @@ pub struct Continued {
     pub durable: Option<Checkpoint>,
 }
 
-/// The `End` a declared loss seals: the CAS without a quorum fence, carrying `evidence`. Without `continued`, the
-/// database had no durable point, and nothing continues it.
+/// The `End` a declared loss seals: the CAS without a quorum fence, carrying `evidence`, at the durable point
+/// `continued` names (its checkpoint, or the birth basis). Without `continued`, the database had no durable point, and
+/// nothing continues it.
 pub fn lost(evidence: &LossEvidence, continued: Option<Continued>) -> Next {
-    let evidence = Some(log_evidence(evidence));
+    let evidence = log_evidence(evidence);
     match continued {
-        Some(Continued { successor, root, durable }) => Next::End { root: Some(root), successor: Some(successor), lost: true, evidence, durable },
-        None => Next::End { root: None, successor: None, lost: true, evidence, durable: None },
+        Some(Continued { successor, durable, .. }) => Next::End(Ending::Lost { evidence, durable, successor: Some(successor) }),
+        None => Next::End(Ending::Lost { evidence, durable: None, successor: None }),
     }
 }
 
-fn log_evidence(evidence: &LossEvidence) -> rtdb_logkeeper::log::LossEvidence {
-    rtdb_logkeeper::log::LossEvidence {
-        keepers: evidence.keepers.iter().copied().map(rtdb_logkeeper::log::KeeperId).collect(),
+fn log_evidence(evidence: &LossEvidence) -> logkeeper_contract::LossEvidence {
+    logkeeper_contract::LossEvidence {
+        keepers: evidence.keepers.iter().copied().map(logkeeper_contract::KeeperId).collect(),
         statement: Bytes::from(evidence.statement.clone()),
     }
 }

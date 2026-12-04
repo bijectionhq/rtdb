@@ -3,11 +3,12 @@ use std::time::Duration;
 use rtdb_directory::{Db, DueKind};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
-use crate::db_id;
+use logkeeper_contract::WriteError;
+use rtdb_log::write_error;
 use crate::decide::{self, Outcome, Place, check_window, unended};
 use crate::seam::{ChildWindow, ForkAt, ForkPoint};
 
-use super::{CellLifecycle, log_error, unknown};
+use super::{CellLifecycle, unknown};
 
 impl CellLifecycle {
     /// Fork `parent → child` at `as_of_micros`, or at the head: `fork` timer, then storage's edge and root (which wakes
@@ -93,7 +94,14 @@ impl CellLifecycle {
     /// Fork steps 5 and 6: the child's `Cold{ForkRoot}` head, adopted on the point's `RootBasis::Fork`, its name, and
     /// the adopt's head re-check.
     async fn settle_child(&self, child: &str, db: Db, point: ForkPoint) -> Result<()> {
-        let created = rtdb_db::adopt_child(self.own.as_ref(), db_id(db), point.fork_root, point.basis).await.map_err(log_error)?;
+        let created = match rtdb_db::adopt_child(&self.db_log(db), point.fork_root, point.basis).await {
+            Ok(created) => created,
+            // The create-only adopt may have landed with its answer lost: the head it left, if any, is this one's.
+            Err(error @ WriteError::Unknown(_)) => {
+                self.head(db).await?.ok_or_else(|| write_error(error))?
+            }
+            Err(error) => return Err(write_error(error)),
+        };
         self.bind(child, db).await?;
         if decide::ended_before_bind(self.head(db).await?.as_ref(), created.version) {
             self.unbind(child, db).await?;

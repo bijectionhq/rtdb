@@ -1,12 +1,11 @@
-use std::sync::Arc;
-
 use rtdb_directory::{Db, now_ms};
+use rtdb_log::log_error;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place, Reseal, Wake, WakeRefused, loss_undeclared};
 use crate::timers::awake_marker;
 
-use super::{CellLifecycle, log_error};
+use super::CellLifecycle;
 
 impl CellLifecycle {
     /// Wake (`Cold → Hot{me}`), or, with `failover`, take over from a writer silent for `q` (`Hot → Hot{me}`).
@@ -39,7 +38,7 @@ impl CellLifecycle {
                 return Err(loss_undeclared(db));
             }
             match self.seal_me(db, &current).await? {
-                Ok(won) => return self.install(db, won, current.head).await,
+                Ok(sealed) => return self.install(db, sealed, current.value).await,
                 Err(error) => match decide::wake_refused(&error, &place, self.options.me) {
                     WakeRefused::Again => continue,
                     WakeRefused::Answer(outcome) => return Ok(outcome),
@@ -53,9 +52,15 @@ impl CellLifecycle {
     /// Self-seal (SPEC r4 §3.3, keeper loss; storage's `MultiDatabase::needs_reseal`): when a member fenced this node's
     /// segment of `db` (a failed fencer's partial fence, an append refused `Fenced`) or was lost, the writer seals onto
     /// fresh members with itself as writer and keeps serving:
-    /// 1. withdraw the writer of the old segment;
-    /// 2. `Won::reseal(log, store, db)`: fence the segment as its writer, recover, and CAS `Hot{S, me} → Hot{S′, me}`;
+    /// 1. withdraw the writer of the old segment, taking its capability to write the segment out of its database
+    ///    (`seam::Writer::withdraw`), once every append in flight returned;
+    /// 2. `Withdrawn::reseal(store)`: the capability fences its own segment, recovers its end, and CASes
+    ///    `Hot{S, me} → Hot{S′, me}`, consuming itself and returning the new segment's;
     /// 3. open a fresh writer on the returned `Won` (`open_writer`), and re-arm what its fold owes.
+    ///
+    /// An append whose outcome was unknown (`Unknown(Append)`, a post-send `Fenced` among them) is settled here: the
+    /// recovered end decides whether it landed, and the client's retry under its key answers from the receipt or
+    /// appends it on the new segment, never "not applied".
     ///
     /// Checked on every writer tick and after an append error. Returns whether it resealed. A failure after step 1
     /// leaves the head `Hot{me}` with no writer here, which the next request self-seals through a wake, or the `awake`
@@ -90,8 +95,12 @@ impl CellLifecycle {
         // Timer before decision: the reseal's CAS installs a segment of this node.
         let awake = awake_marker(&self.options.pool, db, now_ms(), self.options.timing.awake);
         self.arm(&awake, None).await?;
+        let withdrawn = writer.withdraw().await;
         self.drop_writer(db).await;
-        let (version, writer) = self.storage.reseal_writer(db, Arc::clone(&self.own)).await?;
+        // No capability to reseal with (an adapter handoff took it, or an earlier withdrawal): the head stays `Hot{me}`
+        // with no writer here, which the next request seals onward through a wake, or the `awake` timer fails over.
+        let Some(withdrawn) = withdrawn? else { return Ok(false) };
+        let (version, writer) = self.storage.reseal_writer(db, withdrawn).await?;
         self.adopt_writer(db, version, writer).await?;
         Ok(true)
     }
