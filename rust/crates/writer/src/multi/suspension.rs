@@ -5,10 +5,10 @@
 use logkeeper_contract::Lsn;
 use rtdb_directory::registers::suspension::WriterAdmission;
 use rtdb_format::db_log::Record;
-use rtdb_tx::transact::TransactionRecord;
+use rtdb_log::db_log::Scan;
 use rtdb_types::{Anomaly, Result};
 
-use rtdb_tx::log_entry::RecordLog;
+use rtdb_tx::log_entry::{RecordLog, commits_beyond_erasure};
 
 use super::{MultiDatabase, pipeline::WriteView, seat::SeatLifecycle};
 
@@ -171,29 +171,20 @@ impl WriteView<'_> {
         let state = self.database.state();
         let (head, floor) = (state.head.min(state.coordinates.lsn(through)?), state.log_floor);
         let read = state.coordinates.position(head)?;
-        let mut at = Lsn(after.saturating_add(1));
-        if at > head { return Ok(Some(read.max(after))); }
-        if at < floor { return Ok(None); }
-        while at <= head {
-            let page = self.database.db_log.read(at).await.map_err(rtdb_log::db_log::db_log_error)?;
-            let before = at;
-            for (lsn, bytes) in page.records {
-                if lsn < at { continue; }
-                if lsn > head { break; }
-                if lsn != at { return Ok(None); }
-                if commits(&self.database.db_log.decode(lsn, &bytes)?.record)? {
-                    rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();
-                    tracing::error!(metric = rtdb_maintenance::gc::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
-                        database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
-                    return Err(Anomaly::fault(SUSPENSION_NON_ERASE_RECORD,
-                        format!("The record at {} commits more than erasure under a suspension", lsn.0))
-                        .with_context("position", lsn.0.into()));
-                }
-                at = Lsn(lsn.0.saturating_add(1));
+        match self.database.db_log.scan(after, floor, head, |lsn, bytes|
+            commits_beyond_erasure(&self.database.db_log.decode(lsn, bytes)?.record)
+        ).await? {
+            Scan::Complete => Ok(Some(read.max(after))),
+            Scan::Gap => Ok(None),
+            Scan::Match(lsn) => {
+                rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();
+                tracing::error!(metric = rtdb_maintenance::gc::writer_incidents::SUSPENSION_NON_ERASE_RECORD_TOTAL,
+                    database = %self.database.options.database, position = lsn.0, "A record past a suspension's fence commits more than erasure");
+                Err(Anomaly::fault(SUSPENSION_NON_ERASE_RECORD,
+                    format!("The record at {} commits more than erasure under a suspension", lsn.0))
+                    .with_context("position", lsn.0.into()))
             }
-            if at == before { return Ok(None); }
         }
-        Ok(Some(read))
     }
 }
 
@@ -204,7 +195,7 @@ impl WriteView<'_> {
         let admission = self.database.seat_state.admission;
         match admission {
             WriterAdmission::Serving { .. } => Ok(()),
-            WriterAdmission::Suspended { .. } if commits(record)? => Err(suspended(&admission)),
+            WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => Err(suspended(&admission)),
             WriterAdmission::Suspended { .. } => Ok(()),
         }
     }
@@ -217,21 +208,4 @@ impl WriteView<'_> {
         let position = self.database.state().coordinates.position(head)?;
         Ok(Some((position, self.adapter_frame_digest(position).await?)))
     }
-}
-
-/// Whether `record` commits more than an erase: a transaction with any other effect, a history window or a restore.
-fn commits(record: &Record) -> Result<bool> {
-    Ok(match record {
-        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
-            TransactionRecord::Tx(tx) => tx.writes_beyond_erasure(),
-            TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
-        },
-        Record::HistoryWindow { .. } | Record::Restored { .. } => true,
-        Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
-        | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::StorePurgeFloor { .. }
-        | Record::StorePurgeReclaim { .. } | Record::StoreHold { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
-        | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
-        | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
-        | Record::Beacon | Record::SketchesDropped { .. } => false,
-    })
 }

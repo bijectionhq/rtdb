@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(log): own bounded scans of suspended segments` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-log -p rtdb-tx -p rtdb-writer --tests and cargo test --locked -p rtdb-writer --lib tests::suspension.
+
 - `fix(erasure): use the moved disposal check for ancestors` (codex-writer-split): built: no. Run cargo check --locked -p rtdb-erasure --tests.
 
 - `refactor(fold): own disposal tombstone retention` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-writer --lib tests::reclamation and cargo check --locked -p rtdb-erasure --tests.

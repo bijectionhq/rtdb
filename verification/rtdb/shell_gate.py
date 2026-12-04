@@ -1226,7 +1226,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop", append, ("",),
         )
-        filter_record = "WriterAdmission::Suspended { .. } if commits(record)? => Err(suspended(&admission)),"
+        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => Err(suspended(&admission)),"
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("",),

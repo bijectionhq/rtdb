@@ -72,13 +72,28 @@
       "require": {
         "the retired floor is checked before suspended scope": "if\\s+writer_epoch\\s+<=\\s+admission\\.retired_through\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(Anomaly::gone[\\s\\S]*?match\\s+admission\\s+\\{\\s+WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
         "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!erasure_only\\s+=>\\s+Err\\(suspended\\(\\&self\\.seat_state\\.admission\\)\\),",
-        "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits\\(record\\)\\?\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
-        "the scan rejects pruned records gaps and non erasure": "let\\s+mut\\s+at\\s+=\\s+Lsn\\(after\\.saturating_add\\(1\\)\\);[\\s\\S]*?if\\s+at\\s+<\\s+floor\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?if\\s+lsn\\s+!=\\s+at\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?if\\s+commits\\(\\&self\\.database\\.db_log\\.decode\\(lsn,\\s+\\&bytes\\)\\?\\.record\\)\\?\\s+\\{[\\s\\S]*?at\\s+=\\s+Lsn\\(lsn\\.0\\.saturating_add\\(1\\)\\);[\\s\\S]*?if\\s+at\\s+==\\s+before\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}[\\s\\S]*?Ok\\(Some\\(read\\)\\)",
-        "a non erasure increments the incident metric and names its position": "if\\s+commits\\(\\&self\\.database\\.db_log\\.decode\\(lsn,\\s+\\&bytes\\)\\?\\.record\\)\\?\\s+\\{\\s+rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record\\(\\);[\\s\\S]*?Anomaly::fault\\(SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
-        "the scan classifies resolved writes history windows and restores": "TransactionRecord::Tx\\(tx\\)\\s+=>\\s+tx\\.writes_beyond_erasure\\(\\),[\\s\\S]*?Record::HistoryWindow\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Record::Restored\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,",
+        "the append backstop rejects records that commit more than an erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+commits_beyond_erasure\\(record\\)\\?\\s+=>\\s+Err\\(suspended\\(\\&admission\\)\\),",
+        "a non erasure increments the incident metric and names its position": "Scan::Match\\(lsn\\) => \\{\\s*rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record\\(\\);[\\s\\S]*?Anomaly::fault\\(SUSPENSION_NON_ERASE_RECORD,[\\s\\S]*?\\.with_context\\(\"position\",\\s+lsn\\.0\\.into\\(\\)\\)",
         "a decided suspension limits drop to the read head or the existing floor": "WriterAdmission::Suspended\\s+\\{\\s+fence:\\s+Some\\(_\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+Lsn\\(self\\.seat_state\\.segments_read\\.max\\(self\\.state\\(\\)\\.log_floor\\.0\\.saturating_sub\\(1\\)\\)\\)\\s+\\}",
         "a writer extends the release cut without regression": "self\\.database\\.seat_state\\.segments_read\\s+=\\s+self\\.database\\.seat_state\\.segments_read\\.max\\(through\\);",
-        "a rolled scan succeeds only through its requested end": "self\\.erasures_only_between\\(from,\\s+end\\)\\.await\\s+\\{\\s+Ok\\(Some\\(through\\)\\)\\s+if\\s+through\\s+>=\\s+end\\s+=>\\s+SegmentReading::Erasure\\s+\\{\\s+from,\\s+end\\s+\\},"
+        "a rolled scan succeeds only through its requested end": "self\\.erasures_only_between\\(from,\\s+end\\)\\.await\\s+\\{\\s+Ok\\(Some\\(through\\)\\)\\s+if\\s+through\\s+>=\\s+end\\s+=>\\s+SegmentReading::Erasure\\s+\\{\\s+from,\\s+end\\s+\\},",
+        "a suspended scan supplies the transaction classifier and treats a gap as unread": "self\\.database\\.db_log\\.scan\\(after, floor, head, \\|lsn, bytes\\|\\s*commits_beyond_erasure\\(&self\\.database\\.db_log\\.decode\\(lsn, bytes\\)\\?\\.record\\)\\s*\\)\\.await\\? \\{\\s*Scan::Complete => Ok\\(Some\\(read\\.max\\(after\\)\\)\\),\\s*Scan::Gap => Ok\\(None\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/db_log/scan.rs"
+      ],
+      "require": {
+        "the scan rejects pruned records and gaps and returns the first matching position": "let mut at = Lsn\\(after\\.saturating_add\\(1\\)\\);[\\s\\S]*?if at < floor \\{ return Ok\\(Scan::Gap\\); \\}[\\s\\S]*?if lsn != at \\{ return Ok\\(Scan::Gap\\); \\}\\s*if matches\\(lsn, &bytes\\)\\? \\{ return Ok\\(Scan::Match\\(lsn\\)\\); \\}\\s*at = Lsn\\(lsn\\.0\\.saturating_add\\(1\\)\\);[\\s\\S]*?if at == before \\{ return Ok\\(Scan::Gap\\); \\}[\\s\\S]*?Ok\\(Scan::Complete\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "the scan classifies resolved writes history windows and restores": "TransactionRecord::Tx\\(tx\\)\\s+=>\\s+tx\\.writes_beyond_erasure\\(\\),[\\s\\S]*?Record::HistoryWindow\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Record::Restored\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+true,"
       }
     },
     {

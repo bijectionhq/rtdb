@@ -104,6 +104,23 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
     }
 }
 
+/// Whether `record` commits more than an erase: a transaction with any other effect, a history window or a restore.
+pub fn commits_beyond_erasure(record: &Record) -> Result<bool> {
+    Ok(match record {
+        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
+            TransactionRecord::Tx(tx) => tx.writes_beyond_erasure(),
+            TransactionRecord::Settle { .. } | TransactionRecord::Refuse { .. } => false,
+        },
+        Record::HistoryWindow { .. } | Record::Restored { .. } => true,
+        Record::Publish(_) | Record::RootPublish(_) | Record::Removed { .. } | Record::Pin(_) | Record::Unpin { .. }
+        | Record::Settle { .. } | Record::Refuse { .. } | Record::Commissioned | Record::StorePurgeFloor { .. }
+        | Record::StorePurgeReclaim { .. } | Record::StoreHold { .. } | Record::Fork { .. } | Record::ForkReleased { .. }
+        | Record::Forked { .. } | Record::ForkMaterialized { .. } | Record::HistoryPin { .. } | Record::HistoryPinReleased { .. }
+        | Record::FormatFloor { .. } | Record::EraseRecorded { .. } | Record::Punctured { .. } | Record::FlushCut { .. }
+        | Record::Beacon | Record::SketchesDropped { .. } => false,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use rtdb_format::db_log::BATCH_SEAL_BYTES;

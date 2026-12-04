@@ -71,6 +71,8 @@ mod record_frame;
 pub mod replay_order;
 mod retained;
 pub use retained::Retained;
+mod scan;
+pub use scan::Scan;
 use record_frame::{COMPRESSED_RECORD_HEADER, Frame, MAX_DECODED_RECORD_BYTES};
 
 pub fn retained_charge(payload_len: usize) -> u64 {
