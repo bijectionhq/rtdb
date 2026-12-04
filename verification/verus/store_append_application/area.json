@@ -182,14 +182,14 @@
       "defect": "Scope violation: allow a 16-byte key stamp placeholder to overlap the grant's partition prefix in write_within.",
       "mutate": [
         {
-          "file": "rust/crates/auth/src/store_scope/prefix.rs",
+          "file": "rust/crates/session/src/auth/store_scope/prefix.rs",
           "find": "        Some(offset) => (offset as usize) >= prefix.len(),",
           "replace": "        Some(_) => true,"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/auth/src/store_scope/prefix.rs",
+          "file": "rust/crates/session/src/auth/store_scope/prefix.rs",
           "function": "write_within",
           "category": "postcondition not satisfied"
         }

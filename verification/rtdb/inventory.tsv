@@ -26,7 +26,7 @@ dev/tla/RTDBRecoveryLostQuorum.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel law
 dev/tla/RTDBRecoveryPartialSync.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryRepeatedRestart.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 dev/tla/RTDBRecoveryWitness.cfg	-	tla	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
-rust/crates/auth/src/store_scope/prefix.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
+rust/crates/session/src/auth/store_scope/prefix.rs	store_append_application	verus	move	r-w9-retire-docs	Bijection Store adapter	design	active
 rust/crates/keys/src/storage/crypt/aad.rs	envelope	verus	keep	r-w7-erase	RTDB.Erase.Envelope	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 rust/crates/keys/src/storage/crypt/key_state.rs	key_state	verus	keep	r-w7-erase	RTDB.Erase.Keys	design	active

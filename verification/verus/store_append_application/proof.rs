@@ -49,7 +49,7 @@ mod store_apply;
 #[path = "../../../rust/crates/flight-sql/src/v1/store/append_decode.rs"]
 mod append_decode;
 
-#[path = "../../../rust/crates/auth/src/store_scope/prefix.rs"]
+#[path = "../../../rust/crates/session/src/auth/store_scope/prefix.rs"]
 mod prefix;
 
 #[path = "../../../rust/crates/fold/src/writer_fence.rs"]
