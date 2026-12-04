@@ -234,7 +234,7 @@ pub trait ServingDriver: Send + Sync {
 
     async fn release_read(
         &self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
+    ) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
         self.check_read_delivery(generation, groups, cancellation).await?;
         Ok(None)
     }

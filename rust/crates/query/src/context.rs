@@ -608,7 +608,7 @@ pub struct QueryContext {
 #[async_trait::async_trait]
 pub trait QueryDeliveryGuard: Send + Sync {
     async fn check(&self, cancellation: &CancellationToken) -> Result<()>;
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
         self.check(cancellation).await?;
         Ok(None)
     }

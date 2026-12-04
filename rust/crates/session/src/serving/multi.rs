@@ -636,7 +636,7 @@ impl ServingDriver for MultiServing {
 
     async fn release_read(
         &self, _generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken,
-    ) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
+    ) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
         cancellation.run_until_cancelled(async {
             let work = self.work_gate.as_ref().map(|gate| gate.enter()).transpose()?;
             let writer = self.writer_gate.as_ref().map(WriterWorkGate::enter).transpose()?;
@@ -646,8 +646,7 @@ impl ServingDriver for MultiServing {
                 self.tokens.custody_keys().check_delivery(&head, groups).await?;
             }
             if work.is_none() && writer.is_none() { return Ok(None); }
-            let deadline = started + rtdb_keys::storage::sealing::PLAINTEXT_DELIVERY_WINDOW;
-            Ok(Some(rtdb_keys::storage::sealing::ReleasePermit::new(deadline, (work, writer), self.clock)))
+            Ok(Some(rtdb_cell::delivery::release_permit(started, (work, writer), self.clock)))
         }).await.ok_or_else(interrupted)?
     }
 }

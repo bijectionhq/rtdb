@@ -12,7 +12,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use rtdb_types::{MemoryBudget, MemoryReservation};
+use rtdb_types::{MemoryBudget, MemoryReservation, plaintext_delivery::{PlaintextReleaseCheck, ReleasePermit}};
 use rtdb_observe::storage_trace::CertifiedRead;
 use rtdb_types::HostClock;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, time::Instant};
@@ -96,16 +96,6 @@ struct Unit {
     read_lease: Mutex<Option<Arc<ReadLease>>>,
     _allocation: Arc<MemoryReservation>,
 }
-
-/// An original authority for plaintext that is not tracked by an object key.
-#[async_trait::async_trait]
-pub trait PlaintextReleaseCheck: Send + Sync {
-    async fn require_current(&self) -> rtdb_types::Result<()>;
-}
-
-
-
-
 
 /// A conservative inventory of the exact keys and checks for an execution's answer.
 pub struct PlaintextView {
@@ -407,17 +397,6 @@ pub struct PlaintextDelivery {
     _allocation: Arc<MemoryReservation>,
 }
 
-pub struct ReleasePermit {
-    lease: Arc<ReadLease>,
-    hold: Arc<dyn Send + Sync>,
-}
-
-impl ReleasePermit {
-    pub fn new(deadline: Instant, hold: impl Send + Sync + 'static, clock: &'static dyn HostClock) -> Self {
-        Self { lease: Arc::new(ReadLease::until(deadline.into_std(), clock)), hold: Arc::new(hold) }
-    }
-}
-
 impl PlaintextDelivery {
     pub fn observe_answer(&self) {
         let Some(trace) = rtdb_observe::storage_trace::trace() else { return; };
@@ -433,8 +412,9 @@ impl PlaintextDelivery {
     }
 
     pub fn with_release_permit(mut self, permit: ReleasePermit) -> Self {
-        self.limit(permit.lease);
-        self._custody.push(permit.hold);
+        let (deadline, hold, clock) = permit.into_parts();
+        self.limit(Arc::new(ReadLease::until(deadline, clock)));
+        self._custody.push(hold);
         self
     }
 

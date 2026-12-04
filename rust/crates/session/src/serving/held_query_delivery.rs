@@ -69,7 +69,7 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
         self.catalog.with_current_attachment(&attachment, || Ok(()))
     }
 
-    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_keys::storage::sealing::ReleasePermit>> {
+    async fn release_permit(&self, cancellation: &CancellationToken) -> Result<Option<rtdb_types::plaintext_delivery::ReleasePermit>> {
         let attachment = self.delivering().await?;
         self.catalog.with_current_attachment(&attachment, || Ok(()))?;
         let driver = attachment.serving_driver();
@@ -79,10 +79,9 @@ impl<A: ServingAttachment> rtdb_query::QueryDeliveryGuard for HeldQueryDelivery<
     }
 }
 
-#[async_trait]
-impl<A: ServingAttachment> rtdb_keys::storage::sealing::PlaintextReleaseCheck for HeldQueryDelivery<A> {
-    async fn require_current(&self) -> Result<()> {
-        rtdb_query::QueryDeliveryGuard::check(self, &CancellationToken::new()).await
+impl<A: ServingAttachment> rtdb_types::plaintext_delivery::PlaintextReleaseCheck for HeldQueryDelivery<A> {
+    fn require_current(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send + '_>> {
+        Box::pin(async { rtdb_query::QueryDeliveryGuard::check(self, &CancellationToken::new()).await })
     }
 }
 

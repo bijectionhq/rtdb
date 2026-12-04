@@ -1,7 +1,7 @@
 use std::{future::Future, sync::Arc};
 
-use rtdb_keys::storage::sealing::{DeliveryDeadline, PlaintextDelivery, PlaintextView};
-use rtdb_types::{HostClock, MemoryBudget, Result};
+use rtdb_keys::storage::sealing::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView};
+use rtdb_types::{HostClock, MemoryBudget, Result, plaintext_delivery::ReleasePermit};
 use tokio::time::Instant;
 
 /// Applies the current answer's custody fence at each socket write and flush.
@@ -10,6 +10,10 @@ where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin,
 {
     rtdb_keys::storage::sealing::DeliveryIo::new(socket)
+}
+
+pub fn release_permit(started: Instant, hold: impl Send + Sync + 'static, clock: &'static dyn HostClock) -> ReleasePermit {
+    ReleasePermit::new((started + PLAINTEXT_DELIVERY_WINDOW).into_std(), hold, clock)
 }
 
 pub fn current_answer_cutoff() -> Option<DeliveryCutoff> {
@@ -21,6 +25,10 @@ pub fn current_answer_cutoff() -> Option<DeliveryCutoff> {
 pub struct DeliveryCutoff(DeliveryDeadline);
 
 impl DeliveryCutoff {
+    pub fn from_wire_nanos(until: u64, clock: &'static dyn HostClock) -> Option<Self> {
+        DeliveryDeadline::from_wire_nanos(until, clock).map(Self)
+    }
+
     pub fn answer_window(clock: &'static dyn HostClock) -> Self {
         Self(DeliveryDeadline::answer_window(clock))
     }

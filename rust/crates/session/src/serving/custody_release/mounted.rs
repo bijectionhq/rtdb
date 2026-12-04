@@ -6,7 +6,7 @@ use std::{
 
 use parking_lot::Mutex;
 use rtdb_columnar::MemoryBudget;
-use rtdb_keys::storage::sealing::DeliveryDeadline;
+use rtdb_cell::delivery::DeliveryCutoff;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
     NativeClosureCoverage, OriginalClosureRequest, TrustedCustodyAdmission,
@@ -532,7 +532,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
         reads: &[&CapturedCustodyRank],
         registrations: &[CustodyReleaseRegistration],
         frame: &[u8],
-        enqueue: impl FnOnce(&[u8], DeliveryDeadline) -> Result<()>,
+        enqueue: impl FnOnce(&[u8], DeliveryCutoff) -> Result<()>,
     ) -> Result<()> {
         let first = reads.first().ok_or_else(release_unavailable)?;
         let mut contributors = CustodyContributors::new();
@@ -714,12 +714,12 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
         Ok(receipt)
     }
 
-    fn response_deadline(&self, first: CustodyReleaseRegistration) -> Result<DeliveryDeadline> {
+    fn response_deadline(&self, first: CustodyReleaseRegistration) -> Result<DeliveryCutoff> {
         first.require_live_time(self.clock.now())?;
         u64::try_from(first.expires_at.0)
             .ok()
             .and_then(|micros| micros.checked_mul(1_000))
-            .and_then(|until| DeliveryDeadline::from_wire_nanos(until, self.runtime_clock))
+            .and_then(|until| DeliveryCutoff::from_wire_nanos(until, self.runtime_clock))
             .ok_or_else(release_unavailable)
     }
 
@@ -754,7 +754,7 @@ impl<'mount, A: CustodyAttachment> MountedResponseRelease<'mount, A> {
     fn finish_response(
         &self,
         first: CustodyReleaseRegistration,
-        cutoff: DeliveryDeadline,
+        cutoff: DeliveryCutoff,
     ) -> Result<()> {
         self.owner.with_live_mount(|| {
             self.release().require_authority(first.authority)?;

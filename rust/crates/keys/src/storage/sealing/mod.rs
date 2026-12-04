@@ -8,7 +8,7 @@ mod publication;
 use rtdb_store::ObjectStore as _;
 pub use passthrough::{Passthrough, Register};
 pub use publication::{PublicationSealing, PUBLICATION_ID_BYTES};
-pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextReleaseCheck, PlaintextScopes, PlaintextView, ReleasePermit, PLAINTEXT_DELIVERY_WINDOW};
+pub use delivery::{DeliveryDeadline, DeliveryIo, current_delivery_deadline, PlaintextDelivery, PlaintextDependencies, PlaintextScopes, PlaintextView, PLAINTEXT_DELIVERY_WINDOW};
 pub use local_erasure::LocalErasureCustody;
 
 use std::{ops::Range, path::Path, sync::Arc};

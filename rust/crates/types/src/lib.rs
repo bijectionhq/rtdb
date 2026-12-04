@@ -47,6 +47,7 @@ pub mod scoped_hold;
 pub mod transaction_api;
 pub mod copy_format;
 pub mod read_tokens;
+pub mod plaintext_delivery;
 mod frame_digest;
 pub use frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 mod id;
