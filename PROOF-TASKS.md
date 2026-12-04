@@ -599,7 +599,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Classic source resolution after the placed cutover
 
-- status: written
+- status: written decdf5bd83
 - claimed: codex-rtdb 2026-12-04T18:02:15+01:00
 - proof: The Verus correspondence sources and funded shell bind placed transaction ordering, original booking and certificate checks, and tracked session claims.
   The writer replay regression regresses the clock after a takeover and checks that the new receipt advances the applied predecessor before replaying the committed head.
