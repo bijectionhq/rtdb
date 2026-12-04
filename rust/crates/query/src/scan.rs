@@ -4492,7 +4492,7 @@ mod tests {
             let observed = Arc::new(ScanStore { inner: Arc::clone(&inner), data: key.clone(), ranged: true, shares_plaintext: true,
                 reject_data_head: true, reads: Default::default() });
             let directory = tempfile::tempdir().unwrap();
-            let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20)).unwrap();
+            let cache = rtdb_storage::disk_cache::DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(64 << 20), &rtdb_metrics::ProcessClock).unwrap();
             let scoped = cache.scope(ObjectKey::new("db").unwrap(), observed.clone()).unwrap();
             let storage = Arc::new(BufferPool::new(scoped, 8 << 20));
             let (scan, execution, _) = descriptor_scan(snapshot.clone(), table.clone(), storage);

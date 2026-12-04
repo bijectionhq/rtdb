@@ -484,7 +484,7 @@ mod tests {
         let mut waiting = Box::pin(child.admit_scheduled(1));
         assert!(futures::poll!(&mut waiting).is_pending());
         let directory = tempfile::tempdir().unwrap();
-        let store = LocalStore::open_in(directory.path(), peer).unwrap();
+        let store = LocalStore::open_in(directory.path(), peer, &rtdb_metrics::ProcessClock).unwrap();
         let key = ObjectKey::new("peer-object").unwrap();
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             let bytes = bytes::Bytes::from_static(b"peer data");

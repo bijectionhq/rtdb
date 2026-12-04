@@ -17,7 +17,7 @@ pub(crate) fn open_disk_cache(
         Some(bytes) => bytes,
         None => (fs2::total_space(&settings.path).map_err(disk_error)? as f64 * settings.maximum_ratio) as u64,
     };
-    let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory))?;
+    let cache = DiskCache::open(&settings.path, capacity, Arc::clone(memory), &rtdb_metrics::ProcessClock)?;
     let registration = rtdb_storage::cache_metrics::register_disk_cache(metrics, Arc::clone(&cache))?;
     Ok((Some(cache), vec![registration]))
 }

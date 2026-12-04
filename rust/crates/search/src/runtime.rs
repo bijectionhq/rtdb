@@ -1374,7 +1374,7 @@ mod tests {
     async fn a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory() {
         use rtdb_storage::{LocalStore, ObjectKey, ObjectStore};
         let directory = tempfile::tempdir().unwrap();
-        let store = Arc::new(LocalStore::open(directory.path()).unwrap());
+        let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         let pool = Arc::new(BufferPool::new(store.clone(), 1 << 24));
         let columns = vec!["body".to_string()];
         let rows = vec![crate::SearchRow { position: None, identity: None, iid: [1; 16], system_from: 0, valid_from: 0, valid_to: i64::MAX, op: rtdb_types::EventOp::Put, values: vec![Some(rtdb_text::Analyzer::Simple.tokens("an overdue invoice"))] }];

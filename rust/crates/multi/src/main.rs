@@ -182,7 +182,7 @@ async fn worker(arguments: &Arguments) -> Result<()> {
     // The worker's disk cache: its jobs read their inputs through it, its lifetime orders the worker in `rank`, and the
     // zone's peers read it over mTLS.
     let disk = match &configuration.disk_cache {
-        Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory))?),
+        Some(settings) => Some(DiskCache::open(&settings.path, settings.maximum_bytes.unwrap_or(WORKER_CACHE_BYTES), Arc::clone(&memory), &rtdb_metrics::ProcessClock)?),
         None => None,
     };
     let jobs = rtdb_cell::databases::jobs(rtdb_server::multi::domain_storage(&configuration, &identity.scope(), &memory, disk.as_ref()).await?);

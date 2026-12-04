@@ -1313,7 +1313,7 @@ mod tests {
     #[tokio::test]
     async fn io_region_classifies_a_missing_object_using_the_current_session_coverage() {
         let directory = tempfile::tempdir().unwrap();
-        let local = LocalStore::open(directory.path()).unwrap();
+        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         let (ledger, roots) = acknowledged_session_at(Ledger::local(&local)).await;
         let root = roots.admit(2, 0).unwrap();
         let view = HeldView::rooted(Arc::new(()), root.clone());
@@ -1362,7 +1362,7 @@ mod tests {
     async fn ledger_native_trace_captures_session_coverage_expiry_and_drain() {
         capture_native_trace();
         let directory = tempfile::tempdir().unwrap();
-        let local = LocalStore::open(directory.path()).unwrap();
+        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::local(&local),
             DatabaseId([11; 32]),
@@ -1676,7 +1676,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let stores: Vec<Arc<dyn ObjectStore>> = vec![
             Arc::new(MemoryStore::default()),
-            Arc::new(LocalStore::open(directory.path()).unwrap()),
+            Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap()),
         ];
         #[cfg(feature = "remote")]
         let stores = {
@@ -1721,7 +1721,7 @@ mod tests {
     async fn delete_granted_retires_late_bytes_without_deleting_an_equal_allocation() {
         capture_native_trace();
         let directory = tempfile::tempdir().unwrap();
-        let local = Arc::new(LocalStore::open(directory.path()).unwrap());
+        let local = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         let ledger = Arc::new(ReclamationLedger::new(
             Ledger::local(&local),
             DatabaseId([4; 32]),
@@ -2590,9 +2590,9 @@ mod tests {
         let cipher = Arc::new(Cipher::new(&[2; 32]).unwrap());
         let directory = tempfile::tempdir().unwrap();
         let memory: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let local: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(directory.path()).unwrap());
+        let local: Arc<dyn ObjectStore> = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         let local_reopened: Arc<dyn ObjectStore> =
-            Arc::new(LocalStore::open(directory.path()).unwrap());
+            Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         for (original, reopened) in [(Arc::clone(&memory), memory), (local, local_reopened)] {
             let first = original
                 .reclamation().unwrap().open_ledger(database, Arc::clone(&cipher))
@@ -2775,7 +2775,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let cipher = Arc::new(Cipher::new(&[5; 32]).unwrap());
         let open = || {
-            let store = LocalStore::open(directory.path()).unwrap();
+            let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
             ReclamationLedger::new(Ledger::local(&store), database, Arc::clone(&cipher))
         };
         let first = open();

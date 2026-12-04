@@ -1,7 +1,7 @@
 use std::{
     collections::{BTreeSet, VecDeque}, ops::Range,
     sync::{Arc, atomic::{AtomicU64, Ordering}},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use bytes::Bytes;
@@ -308,7 +308,7 @@ impl DiskCache {
         let length = (range.end - range.start) as usize;
         if self.served_by_peer(object, fetch, &range, &ends, &mut verifier).await? { return Ok(()); }
         let provider_admits = object.remote.has_provider_admission();
-        let queued_at = (!provider_admits && rtdb_metrics::authority_trace::enabled()).then(Instant::now);
+        let queued_at = (!provider_admits && rtdb_metrics::authority_trace::enabled()).then(|| self.clock.steady_now());
         let permit = if provider_admits {
             None
         } else {
@@ -317,15 +317,15 @@ impl DiskCache {
         };
         if fetch.idle.is_cancelled() { return Err(cache_closed()); }
         if let Some(queued_at) = queued_at {
-            let elapsed_ns = queued_at.elapsed().as_nanos() as u64;
-            let end_ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
+            let elapsed_ns = self.clock.steady_now().saturating_duration_since(queued_at).as_nanos() as u64;
+            let end_ns = self.clock.wall_now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
             rtdb_metrics::authority_trace::record("provider-read-queue", || serde_json::json!({
                 "key": object.remote_key.as_str(), "bytes": length, "elapsed_ns": elapsed_ns, "end_ns": end_ns,
             }));
         }
         let allowance = object.remote.reserved_reads().scan_range_allocation(&object.remote_key, length)?;
         let reservation = crate::cache::reserve_read(length, allowance, |bytes| self.reserve(bytes))?;
-        let started = Instant::now();
+        let started = self.clock.steady_now();
         let request = ScanFetch {
             key: object.remote_key.clone(), length: object.length, version: object.version.clone(), range, ends, reservation,
         };
@@ -338,7 +338,7 @@ impl DiskCache {
                 self.cancelled(IoRegion::in_class(class, work)).await?;
             }
         }
-        self.fetch_cost.observe(length, started.elapsed());
+        self.fetch_cost.observe(length, self.clock.steady_now().saturating_duration_since(started));
         self.fetched(length as u64);
         Ok(())
     }

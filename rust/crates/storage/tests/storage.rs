@@ -6,7 +6,7 @@ use std::sync::Arc;
 #[tokio::test]
 async fn local_checkpoint_read_retains_the_byte_charge_until_the_result_drops() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("blocks/b00.binpb").unwrap();
     store.put(&key, Bytes::from_static(b"catalog")).await.unwrap();
 
@@ -46,7 +46,7 @@ async fn memory_objects_are_immutable_and_ranges_are_exact() {
 #[tokio::test]
 async fn local_objects_are_immutable_and_ranges_are_exact() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(LocalStore::open(directory.path()).unwrap());
+    let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
     immutable_objects(store.clone()).await; store.close_and_wait().await;
 }
 
@@ -54,7 +54,7 @@ async fn local_objects_are_immutable_and_ranges_are_exact() {
 async fn local_delete_requires_a_retained_namespace_even_for_an_absent_object() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path().join("objects");
-    let store = LocalStore::open(&root).unwrap();
+    let store = LocalStore::open(&root, &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("new/partition/absent").unwrap();
     store.delete(&key).await.unwrap();
     std::fs::remove_dir(&root).unwrap();
@@ -87,7 +87,7 @@ async fn immutable_file_upload(store: Arc<dyn ObjectStore>) {
 #[tokio::test]
 async fn local_streamed_publication_accepts_exact_retries_and_rejects_same_size_conflicts() {
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(LocalStore::open(directory.path()).unwrap());
+    let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
     immutable_file_upload(store.clone()).await; store.close_and_wait().await;
 }
 
@@ -104,13 +104,13 @@ async fn local_nested_publication_survives_reopen_and_accepts_exact_retries() {
     let root = Bytes::from_static(b"root block");
     std::fs::write(&source, data).unwrap();
 
-    let store = LocalStore::open(&storage).unwrap();
+    let store = LocalStore::open(&storage, &rtdb_metrics::ProcessClock).unwrap();
     store.put_file(&data_key, &source).await.unwrap();
     store.put(&table_key, table.clone()).await.unwrap();
     store.put(&root_key, root.clone()).await.unwrap();
     store.close_and_wait().await;
 
-    let reopened = LocalStore::open(&storage).unwrap();
+    let reopened = LocalStore::open(&storage, &rtdb_metrics::ProcessClock).unwrap();
     assert_eq!(reopened.read_object(&data_key, ObjectRead::Whole).await.unwrap().as_ref(), data);
     assert_eq!(reopened.read_object(&table_key, ObjectRead::Whole).await.unwrap(), table);
     assert_eq!(reopened.read_object(&root_key, ObjectRead::Whole).await.unwrap(), root);
@@ -133,7 +133,7 @@ async fn concurrent_local_file_publishers_never_replace_the_winner() {
     std::fs::write(&first, vec![1u8; 1 << 20]).unwrap();
     std::fs::write(&second, vec![2u8; 1 << 20]).unwrap();
     let directory = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(directory.path()).unwrap();
+    let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("winner").unwrap();
     let (a, b) = tokio::join!(store.put_file(&key, &first), store.put_file(&key, &second));
     assert_eq!(usize::from(a.is_ok()) + usize::from(b.is_ok()), 1);
@@ -196,11 +196,11 @@ async fn local_objects_survive_reopening() {
     let directory = tempfile::tempdir().unwrap();
     let key = ObjectKey::new("deep/tree/object").unwrap();
     {
-        let store = LocalStore::open(directory.path()).unwrap();
+        let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         store.put(&key, Bytes::from_static(b"persisted")).await.unwrap();
         store.close_and_wait().await;
     }
-    let reopened = LocalStore::open(directory.path()).unwrap();
+    let reopened = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
     assert_eq!(reopened.read_object(&key, ObjectRead::Whole).await.unwrap().as_ref(), b"persisted");
     reopened.close_and_wait().await;
 }
@@ -225,7 +225,7 @@ fn cancelled_local_reads_retain_the_charge_until_the_blocking_read_finishes() {
 
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("object"), b"retained").unwrap();
-    let store = LocalStore::open(directory.path()).unwrap();
+    let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("object").unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().unwrap();
     runtime.block_on(async {
@@ -260,19 +260,19 @@ fn cancelled_local_reads_retain_the_charge_until_the_blocking_read_finishes() {
 #[tokio::test]
 async fn sibling_local_stores_close_through_their_shared_region() {
     let first = tempfile::tempdir().unwrap(); let second = tempfile::tempdir().unwrap();
-    let region = rtdb_storage::IoRegion::new(); let a = LocalStore::open_in(first.path(), region.clone()).unwrap(); let b = LocalStore::open_in(second.path(), region.clone()).unwrap();
+    let region = rtdb_storage::IoRegion::new(); let a = LocalStore::open_in(first.path(), region.clone(), &rtdb_metrics::ProcessClock).unwrap(); let b = LocalStore::open_in(second.path(), region.clone(), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("object").unwrap();
     a.put(&key, Bytes::from_static(b"first")).await.unwrap(); b.put(&key, Bytes::from_static(b"second")).await.unwrap();
     region.close_and_wait().await;
     assert!(matches!(a.read_object(&key, ObjectRead::Whole).await, Err(Error::Closed(_)))); assert!(matches!(b.read_object(&key, ObjectRead::Whole).await, Err(Error::Closed(_))));
-    assert!(LocalStore::open_in(first.path(), region).is_err());
+    assert!(LocalStore::open_in(first.path(), region, &rtdb_metrics::ProcessClock).is_err());
 }
 
 #[tokio::test]
 async fn local_copies_publish_into_an_explicit_sibling_root_and_preserve_conflicts() {
     let directory = tempfile::tempdir().unwrap();
-    let source = LocalStore::open(directory.path().join("source")).unwrap();
-    let destination = LocalStore::open(directory.path().join("outside")).unwrap();
+    let source = LocalStore::open(directory.path().join("source"), &rtdb_metrics::ProcessClock).unwrap();
+    let destination = LocalStore::open(directory.path().join("outside"), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("original.arrow").unwrap();
     let target = ObjectKey::new("subdir/copy.arrow").unwrap();
     let mut data = vec![7u8; 2 * 1024 * 1024 + 17];
@@ -295,8 +295,8 @@ async fn local_copies_publish_into_an_explicit_sibling_root_and_preserve_conflic
 fn cancelled_cross_root_copy_is_retained_by_both_regions_until_publication() {
     use std::{future::{Future, poll_fn}, task::Poll};
     let directory = tempfile::tempdir().unwrap();
-    let source = LocalStore::open(directory.path().join("source")).unwrap();
-    let destination = LocalStore::open(directory.path().join("destination")).unwrap();
+    let source = LocalStore::open(directory.path().join("source"), &rtdb_metrics::ProcessClock).unwrap();
+    let destination = LocalStore::open(directory.path().join("destination"), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("object").unwrap();
     std::fs::write(directory.path().join("source/object"), b"copied after unlink").unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().unwrap();
@@ -327,7 +327,7 @@ fn cancelled_cross_root_copy_is_retained_by_both_regions_until_publication() {
 #[test]
 fn cancelled_file_publication_keeps_its_open_source_until_region_drain() {
     use std::{future::{Future, poll_fn}, task::Poll};
-    let directory = tempfile::tempdir().unwrap(); let store = LocalStore::open(directory.path()).unwrap();
+    let directory = tempfile::tempdir().unwrap(); let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
     let source = tempfile::NamedTempFile::new().unwrap(); std::fs::write(source.path(), b"published after unlink").unwrap();
     let key = ObjectKey::new("object").unwrap();
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).max_blocking_threads(1).enable_all().build().unwrap();
@@ -377,7 +377,7 @@ async fn database_pools_share_one_ceiling_while_a_detached_pool_lease_remains_li
 async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
     use std::io::Read;
     let directory = tempfile::tempdir().unwrap();
-    let store = Arc::new(LocalStore::open(directory.path()).unwrap());
+    let store = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
     let key = ObjectKey::new("tables/docs/artefacts/file.bin").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"search file")).await.unwrap();
     let local = store.local_file(&key).await.unwrap().expect("a local store's objects are files");
@@ -393,7 +393,7 @@ async fn a_local_objects_file_reads_its_bytes_even_after_a_delete() {
 #[tokio::test]
 async fn local_scan_reads_follow_removed_and_republished_objects() {
     let location = tempfile::tempdir().unwrap();
-    let store = std::sync::Arc::new(rtdb_storage::LocalStore::open(location.path()).unwrap());
+    let store = std::sync::Arc::new(rtdb_storage::LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap());
     let pool = rtdb_storage::cache::BufferPool::new(store.clone(), 1 << 20);
     let key = rtdb_storage::ObjectKey::new("tables/orders/data/l00-rc-b00.arrow").unwrap();
     store.put(&key, bytes::Bytes::from_static(b"first version of the page")).await.unwrap();
@@ -418,7 +418,7 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
     use std::io::Write;
 
     let root = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(root.path()).unwrap();
+    let store = LocalStore::open(root.path(), &rtdb_metrics::ProcessClock).unwrap();
     let first = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let second = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
     let mut abandoned = store.begin_checkpoint_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
@@ -439,7 +439,7 @@ async fn local_checkpoint_publication_batch_keeps_staged_names_private_and_retri
         batch.finish().await.unwrap();
     }
     store.close_and_wait().await;
-    let reopened = LocalStore::open(root.path()).unwrap();
+    let reopened = LocalStore::open(root.path(), &rtdb_metrics::ProcessClock).unwrap();
     assert_eq!(reopened.read_object(&first, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow data");
     assert_eq!(reopened.read_object(&second, ObjectRead::Whole).await.unwrap().as_ref(), b"arrow metadata");
 
@@ -456,7 +456,7 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
     use std::io::Write;
 
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let keys = (0..20).map(|index| ObjectKey::new(format!("blocks/b{index:02x}.binpb")).unwrap())
         .collect::<Vec<_>>();
     let groups = keys.chunks(5).map(<[_]>::to_vec).collect::<Vec<_>>();
@@ -496,7 +496,7 @@ async fn local_checkpoint_publication_batch_failed_writer_leaves_the_group_priva
 #[tokio::test]
 async fn local_checkpoint_publication_batch_close_drains_the_staging_owner() {
     let root = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(root.path()).unwrap();
+    let store = LocalStore::open(root.path(), &rtdb_metrics::ProcessClock).unwrap();
     let mut batch = store.begin_checkpoint_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(ObjectKey::new("tables/test/catalog").unwrap(), Bytes::from_static(b"payload")).await.unwrap();
     let close = store.close_and_wait();
@@ -516,7 +516,7 @@ async fn local_checkpoint_publication_batch_prepares_next_phase_during_install()
     use std::{io::Write, time::{Duration, Instant}};
 
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
     let mut batch = store.begin_checkpoint_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
@@ -543,7 +543,7 @@ async fn local_checkpoint_publication_batch_prepares_next_phase_during_install()
 #[tokio::test]
 async fn local_checkpoint_publication_batch_preserves_first_install_on_same_namespace_conflict() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let conflicting = ObjectKey::new("tables/public$first/blocks/b00.binpb").unwrap();
     let root = ObjectKey::new("blocks/b00.binpb").unwrap();
     let first = Bytes::from_static(b"first");
@@ -565,7 +565,7 @@ async fn local_checkpoint_publication_batch_preserves_first_install_on_same_name
 #[tokio::test]
 async fn local_checkpoint_publication_batch_conflicting_table_never_exposes_root() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let l0 = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
     let root = ObjectKey::new("blocks/b00.binpb").unwrap();
@@ -620,7 +620,7 @@ async fn publish_segment_checkpoint(store: &LocalStore, fresh: bool, l0: &[(&Obj
 #[tokio::test]
 async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_exact_retries() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let meta = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
     let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
@@ -633,7 +633,7 @@ async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_ex
     store.close_and_wait().await;
     drop(store);
 
-    let reopened = LocalStore::open(location.path()).unwrap();
+    let reopened = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     for (key, bytes) in [(&data, &b"data"[..]), (&meta, b"meta"), (&table, b"table"), (&root, b"root")] {
         assert_eq!(reopened.read_object(key, ObjectRead::Whole).await.unwrap().as_ref(), bytes);
     }
@@ -651,7 +651,7 @@ async fn local_checkpoint_segments_publish_a_block_as_two_segments_and_accept_ex
 #[tokio::test]
 async fn local_checkpoint_segments_publish_nothing_from_a_conflicting_group() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let table = ObjectKey::new("tables/public$test/blocks/b00.binpb").unwrap();
     let root = ObjectKey::new("blocks/b00.binpb").unwrap();
@@ -669,7 +669,7 @@ async fn local_checkpoint_segments_publish_nothing_from_a_conflicting_group() {
 #[tokio::test]
 async fn checkpoint_segment_byte_members_stage_without_object_files() {
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let key = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let mut batch = store.begin_segment_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
     batch.stage_bytes(key.clone(), Bytes::from_static(b"arrow")).await.unwrap();
@@ -691,7 +691,7 @@ async fn checkpoint_segment_accepts_file_and_buffer_members_together() {
     use std::io::Write;
 
     let location = tempfile::tempdir().unwrap();
-    let store = LocalStore::open(location.path()).unwrap();
+    let store = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     let data = ObjectKey::new("tables/public$test/data/l00-rc-b00.arrow").unwrap();
     let meta = ObjectKey::new("tables/public$test/meta/l00-rc-b00.arrow").unwrap();
     let mut batch = store.begin_segment_publication(rtdb_format::keys::is_compacted_primary_file).await.unwrap().unwrap();
@@ -706,7 +706,7 @@ async fn checkpoint_segment_accepts_file_and_buffer_members_together() {
     store.close_and_wait().await;
     drop(store);
 
-    let reopened = LocalStore::open(location.path()).unwrap();
+    let reopened = LocalStore::open(location.path(), &rtdb_metrics::ProcessClock).unwrap();
     assert_eq!(reopened.read_object(&data, ObjectRead::Whole).await.unwrap().as_ref(), b"data");
     assert_eq!(reopened.read_object(&meta, ObjectRead::Whole).await.unwrap().as_ref(), b"metadata");
     reopened.close_and_wait().await;

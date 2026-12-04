@@ -101,7 +101,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 22);
         let registry = Registry::new("node", Arc::clone(&memory)).unwrap();
         let directory = tempfile::tempdir().unwrap();
-        let cache = DiskCache::open(directory.path(), 128, memory).unwrap();
+        let cache = DiskCache::open(directory.path(), 128, memory, &rtdb_metrics::ProcessClock).unwrap();
         let registration = register_disk_cache(&registry, Arc::clone(&cache)).unwrap();
         let snapshot = registry.metrics().unwrap();
         drop(cache);

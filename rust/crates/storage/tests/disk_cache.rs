@@ -294,7 +294,7 @@ fn fixture() -> (Vec<u8>, ObjectKey) {
 }
 
 fn open(directory: &Path, maximum_bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<DiskCache> {
-    DiskCache::open_with(directory, maximum_bytes, Arc::clone(memory), GEOMETRY).unwrap()
+    DiskCache::open_with(directory, maximum_bytes, Arc::clone(memory), GEOMETRY, &rtdb_metrics::ProcessClock).unwrap()
 }
 
 async fn observed(objects: &[(&ObjectKey, &[u8])]) -> Arc<ObservedStore> {
@@ -931,7 +931,7 @@ async fn a_reopen_with_another_geometry_reads_no_block_of_the_old_one() {
         scan(&store, &key, 0..4000).await;
         cache.close_and_wait().await;
     }
-    let cache = DiskCache::open_with(directory.path(), 8 << 20, Arc::clone(&memory), Geometry { block_bytes: 128, extent_bytes: 1024 }).unwrap();
+    let cache = DiskCache::open_with(directory.path(), 8 << 20, Arc::clone(&memory), Geometry { block_bytes: 128, extent_bytes: 1024 }, &rtdb_metrics::ProcessClock).unwrap();
     assert_eq!(cache.stats().used_bytes, 0);
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();
     assert_eq!(scan(&store, &key, 1500..1600).await, bytes[1500..1600]);
@@ -968,18 +968,18 @@ async fn opening_removes_earlier_layouts_and_nothing_else_and_holds_the_director
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, b"bytes").unwrap();
     }
-    let cache = DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20)).unwrap();
+    let cache = DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20), &rtdb_metrics::ProcessClock).unwrap();
     let mut left: Vec<_> = std::fs::read_dir(directory.path()).unwrap().map(|item| item.unwrap().file_name().into_string().unwrap()).collect();
     left.sort();
     assert_eq!(left, [".lock", "kept", "regions", "tombstones"]);
-    assert!(DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20)).is_err(), "the directory has one owner");
+    assert!(DiskCache::open(directory.path(), 8 << 20, MemoryBudget::new(8 << 20), &rtdb_metrics::ProcessClock).is_err(), "the directory has one owner");
     cache.close_and_wait().await;
 }
 
 #[tokio::test]
 async fn a_cache_too_small_for_a_region_keeps_nothing_and_reads_through() {
     let directory = tempfile::tempdir().unwrap();
-    let cache = DiskCache::open(directory.path(), 1000, MemoryBudget::new(8 << 20)).unwrap();
+    let cache = DiskCache::open(directory.path(), 1000, MemoryBudget::new(8 << 20), &rtdb_metrics::ProcessClock).unwrap();
     let (bytes, key) = fixture();
     let remote = observed(&[(&key, &bytes)]).await;
     let store = cache.scope(ObjectKey::new("db").unwrap(), remote.clone()).unwrap();

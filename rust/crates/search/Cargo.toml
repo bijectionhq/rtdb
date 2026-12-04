@@ -45,6 +45,7 @@ tempfile.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
+rtdb-metrics.workspace = true
 rtdb-vector.workspace = true
 rtdb-testkit.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }

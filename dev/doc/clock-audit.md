@@ -63,16 +63,16 @@ Status:
 | `cell/src/zone_peers.rs:98` | `Instant::now` | pacing | Same, after a failed read. | runtime clock |
 | `replication/src/appender.rs:504` | `Utc::now` | pacing | The production `ReplicationClock` the driver is given; it stamps an ordering hint, and `store_clock` holds it above the inherited floor. | kept: it is the injected clock's production source |
 | `replication/src/driver/apply.rs:122` | `Instant::now` | metrics | The replica process timer. | kept |
-| `storage/src/cache.rs:481` | `Instant::now` | metrics | Scan-range read timing. | kept |
-| `storage/src/cache.rs:534` | `Instant::now` | metrics | Same. | kept |
-| `storage/src/disk_cache/ranges.rs:306` | `Instant::now` | metrics | Provider read queue trace. | kept |
-| `storage/src/disk_cache/ranges.rs:316` | `SystemTime::now` | metrics | Same trace's end stamp. | kept |
-| `storage/src/disk_cache/ranges.rs:323` | `Instant::now` | metrics | Fetch timing. | kept |
-| `storage/src/object_store.rs:1053` | `Instant::now` | pacing | At most one sweep of the mapped objects a second. | runtime clock |
-| `storage/src/publication_batch/segments.rs:23` | `Instant::now` | metrics | `checkpoint-bench` admission wait. | kept |
-| `storage/src/publication_batch/segments.rs:101` | `Instant::now` | metrics | `checkpoint-bench` origin. | kept |
-| `storage/src/publication_batch/segments.rs:103` | `Instant::now` | metrics | `checkpoint-bench` start. | kept |
-| `storage/src/publication_batch/segments.rs:212` | `Instant::now` | metrics | `checkpoint-bench` phase timing. | kept |
+| `storage/src/cache.rs:481` | `Instant::now` | metrics | Scan-range read timing. | injected host clock |
+| `storage/src/cache.rs:534` | `Instant::now` | metrics | Same. | injected host clock |
+| `storage/src/disk_cache/ranges.rs:306` | `Instant::now` | metrics | Provider read queue trace. | injected host clock |
+| `storage/src/disk_cache/ranges.rs:316` | `SystemTime::now` | metrics | Same trace's end stamp. | injected host clock |
+| `storage/src/disk_cache/ranges.rs:323` | `Instant::now` | metrics | Fetch timing. | injected host clock |
+| `storage/src/object_store.rs:1053` | `Instant::now` | pacing | At most one sweep of the mapped objects a second. | injected host clock |
+| `storage/src/publication_batch/segments.rs:23` | `Instant::now` | metrics | `checkpoint-bench` admission wait. | injected host clock |
+| `storage/src/publication_batch/segments.rs:101` | `Instant::now` | metrics | `checkpoint-bench` origin. | injected host clock |
+| `storage/src/publication_batch/segments.rs:103` | `Instant::now` | metrics | `checkpoint-bench` start. | injected host clock |
+| `storage/src/publication_batch/segments.rs:212` | `Instant::now` | metrics | `checkpoint-bench` phase timing. | injected host clock |
 | `storage/src/read_lease.rs:44` | `Instant::now` | lease | Converts the lease's cutoffs to a local wakeup for work holding plaintext. | injected host clock |
 | `storage/src/read_lease.rs:52` | `Instant::now` | lease | Remaining allowance of the provider cutoff. | injected host clock |
 | `storage/src/read_lease.rs:89` | `Instant::now` | lease | Refuses work past the provider cutoff. | injected host clock |

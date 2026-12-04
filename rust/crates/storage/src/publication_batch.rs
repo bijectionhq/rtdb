@@ -300,11 +300,12 @@ impl<'a> LocalPublicationBatch<'a> {
         let policy = self.store.apple_sync();
         if self.segmented {
             let store_segments = Arc::clone(self.store.segments());
+            let clock = self.store.clock();
             let bytes = std::mem::take(&mut self.segment_bytes);
             #[cfg(feature = "checkpoint-bench")]
-            let admission = segments::admit_publication().await?;
+            let admission = segments::admit_publication(clock).await?;
             self.store.io_region().run(move || segments::publish(
-                &root, &store_segments, pending, bytes, policy,
+                &root, &store_segments, pending, bytes, policy, clock,
                 #[cfg(feature = "checkpoint-bench")]
                 admission,
             )).await?;

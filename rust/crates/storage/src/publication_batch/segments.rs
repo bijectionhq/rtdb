@@ -4,6 +4,7 @@
 use std::{fs::{self, File}, io::{BufWriter, Read}, path::PathBuf};
 
 use bytes::Bytes;
+use rtdb_types::HostClock;
 #[cfg(feature = "checkpoint-bench")]
 use tokio::sync::{Semaphore, SemaphorePermit};
 
@@ -19,15 +20,15 @@ pub(super) struct PublicationAdmission<'a> {
 
 #[cfg(feature = "checkpoint-bench")]
 impl<'a> PublicationAdmission<'a> {
-    async fn acquire(slots: &'a Semaphore) -> Result<Self> {
-        let started = std::time::Instant::now();
+    async fn acquire(slots: &'a Semaphore, clock: &dyn HostClock) -> Result<Self> {
+        let started = clock.steady_now();
         let permit = slots.acquire().await.map_err(|error| Error::Task(error.to_string()))?;
-        Ok(Self { _permit: permit, waited_ns: started.elapsed().as_nanos() as u64 })
+        Ok(Self { _permit: permit, waited_ns: clock.steady_now().saturating_duration_since(started).as_nanos() as u64 })
     }
 }
 
 #[cfg(feature = "checkpoint-bench")]
-pub(super) async fn admit_publication() -> Result<Option<PublicationAdmission<'static>>> {
+pub(super) async fn admit_publication(clock: &dyn HostClock) -> Result<Option<PublicationAdmission<'static>>> {
     static SLOTS: std::sync::OnceLock<std::result::Result<Option<Semaphore>, &'static str>> = std::sync::OnceLock::new();
     let slots = SLOTS.get_or_init(|| {
         let limit = match std::env::var("RTDB_BENCH_SEGMENT_PUBLISHERS") {
@@ -42,7 +43,7 @@ pub(super) async fn admit_publication() -> Result<Option<PublicationAdmission<'s
         }
     }).as_ref().map_err(|error| Error::Task((*error).into()))?;
     match slots {
-        Some(slots) => Ok(Some(PublicationAdmission::acquire(slots).await?)),
+        Some(slots) => Ok(Some(PublicationAdmission::acquire(slots, clock).await?)),
         None => Ok(None),
     }
 }
@@ -93,25 +94,26 @@ impl PublicationTiming {
 
 pub(super) fn publish(
     root: &Directory, segments: &Segments, staged: Vec<StagedObject>, bytes: Vec<(ObjectKey, Bytes)>, policy: AppleSync,
+    clock: &dyn HostClock,
     #[cfg(feature = "checkpoint-bench")] admission: Option<PublicationAdmission<'_>>,
 ) -> Result<()> {
     #[cfg(feature = "checkpoint-bench")]
     static ORIGIN: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     #[cfg(feature = "checkpoint-bench")]
-    let origin = ORIGIN.get_or_init(std::time::Instant::now);
+    let origin = ORIGIN.get_or_init(|| clock.steady_now());
     #[cfg(feature = "checkpoint-bench")]
-    let started = std::time::Instant::now();
+    let started = clock.steady_now();
     let mut timing = PublicationTiming::default();
     #[cfg(feature = "checkpoint-bench")]
     let mut vectored_packs = 0;
-    let _publishing = measure(&mut timing.lock_wait_ns, || segments.publishing());
+    let _publishing = measure(clock, &mut timing.lock_wait_ns, || segments.publishing());
     #[cfg(feature = "checkpoint-bench")]
-    let publish_entered_ns = origin.elapsed().as_nanos() as u64;
+    let publish_entered_ns = clock.steady_now().saturating_duration_since(*origin).as_nanos() as u64;
     let mut data = Vec::new();
     let mut collected = Vec::new();
     let files = staged.into_iter().map(|object| (object.key, Payload::File(object.upload)));
     for (key, payload) in files.chain(bytes.into_iter().map(|(key, bytes)| (key, Payload::Bytes(bytes)))) {
-        if measure(&mut timing.member_checks_ns, || already_stored(root, segments, &key, &payload))? { continue; }
+        if measure(clock, &mut timing.member_checks_ns, || already_stored(root, segments, &key, &payload))? { continue; }
         if collected_with_block(&key) { collected.push((key, payload)) } else { data.push((key, payload)) }
     }
     #[cfg(feature = "checkpoint-bench")]
@@ -120,16 +122,16 @@ pub(super) fn publish(
     if groups.is_empty() { return Ok(()); }
 
     let directory = segments.directory();
-    measure(&mut timing.directory_setup_ns, || fs::create_dir_all(&directory))
+    measure(clock, &mut timing.directory_setup_ns, || fs::create_dir_all(&directory))
         .map_err(|error| Error::io(&directory, error))?;
     let scratch = root.path.join(".tmp");
     // Each segment's bytes and name reach the device with ordinary syncs; one full flush at the end settles them all.
     let ordinary = if policy == AppleSync::Full { AppleSync::Fsync } else { policy };
     let mut written: Vec<(PathBuf, crate::pack::PackIndex)> = Vec::with_capacity(groups.len());
-    let segment_directory = measure(&mut timing.directory_setup_ns, || Directory::open(directory.clone()))?;
+    let segment_directory = measure(clock, &mut timing.directory_setup_ns, || Directory::open(directory.clone()))?;
     let result = (|| {
         for (position, group) in groups.into_iter().enumerate() {
-            let (upload, index) = measure(&mut timing.pack_ns, || {
+            let (upload, index) = measure(clock, &mut timing.pack_ns, || {
                 let mut upload = tempfile::NamedTempFile::new_in(&scratch).map_err(|error| Error::io(&scratch, error))?;
                 if vectored_packing_enabled()
                     && let Some(members) = group.iter().map(|(key, payload)| match payload {
@@ -151,14 +153,14 @@ pub(super) fn publish(
                 Ok::<_, Error>((upload, index))
             })?;
             // A segment's contents must reach the device before its name does.
-            measure(&mut timing.payload_ordering_ns, || crate::durability::order_before_later_writes(upload.as_file(), policy))
+            measure(clock, &mut timing.payload_ordering_ns, || crate::durability::order_before_later_writes(upload.as_file(), policy))
                 .map_err(|error| Error::io(upload.path(), error))?;
             if position > 0 {
                 // The block's L0 name must reach the device before the catalog name that refers to it.
-                measure(&mut timing.namespace_ordering_ns, || crate::durability::order_before_later_writes(&segment_directory.file, policy))
+                measure(clock, &mut timing.namespace_ordering_ns, || crate::durability::order_before_later_writes(&segment_directory.file, policy))
                     .map_err(|error| Error::io(&directory, error))?;
             }
-            let path = measure(&mut timing.install_names_ns, || {
+            let path = measure(clock, &mut timing.install_names_ns, || {
                 let path = SegmentFile::first(&directory);
                 upload.persist_noclobber(&path).map_err(|error| Error::io(&path, error.error))?;
                 Ok::<_, Error>(path)
@@ -166,23 +168,23 @@ pub(super) fn publish(
             written.push((path, index));
         }
         if segments.root_unsynced() {
-            measure(&mut timing.initial_directory_sync_ns, || sync_file(&segment_directory.file, ordinary))
+            measure(clock, &mut timing.initial_directory_sync_ns, || sync_file(&segment_directory.file, ordinary))
                 .map_err(|error| Error::io(&directory, error))?;
-            measure(&mut timing.final_sync_ns, || sync_file(&root.file, policy))
+            measure(clock, &mut timing.final_sync_ns, || sync_file(&root.file, policy))
                 .map_err(|error| Error::io(&root.path, error))?;
             segments.note_root_synced();
         } else {
-            measure(&mut timing.final_sync_ns, || sync_file(&segment_directory.file, policy))
+            measure(clock, &mut timing.final_sync_ns, || sync_file(&segment_directory.file, policy))
                 .map_err(|error| Error::io(&directory, error))?;
         }
-        measure(&mut timing.install_index_ns, || segments.install(&written))
+        measure(clock, &mut timing.install_index_ns, || segments.install(&written))
     })();
     if result.is_err() {
         for (path, _) in &written { let _ = fs::remove_file(path); }
     }
     #[cfg(feature = "checkpoint-bench")]
     if let Some(block) = block.filter(|_| result.is_ok()) {
-        let storage_wall_ns = started.elapsed().as_nanos() as u64;
+        let storage_wall_ns = clock.steady_now().saturating_duration_since(started).as_nanos() as u64;
         eprintln!("RTDB_CHECKPOINT_STORAGE {}", serde_json::json!({
             "block": block,
             "pack_ns": timing.pack_ns,
@@ -207,12 +209,12 @@ fn vectored_packing_enabled() -> bool {
 #[cfg(not(feature = "checkpoint-bench"))]
 fn vectored_packing_enabled() -> bool { true }
 
-fn measure<T>(_elapsed_ns: &mut u64, operation: impl FnOnce() -> T) -> T {
+fn measure<T>(_clock: &dyn HostClock, _elapsed_ns: &mut u64, operation: impl FnOnce() -> T) -> T {
     #[cfg(feature = "checkpoint-bench")]
-    let started = std::time::Instant::now();
+    let started = _clock.steady_now();
     let result = operation();
     #[cfg(feature = "checkpoint-bench")]
-    { *_elapsed_ns += started.elapsed().as_nanos() as u64; }
+    { *_elapsed_ns += _clock.steady_now().saturating_duration_since(started).as_nanos() as u64; }
     result
 }
 
@@ -254,9 +256,9 @@ mod tests {
         use std::{future::{Future, poll_fn}, pin::pin, task::Poll};
 
         let slots = super::Semaphore::new(2);
-        let first = super::PublicationAdmission::acquire(&slots).await.unwrap();
-        let second = super::PublicationAdmission::acquire(&slots).await.unwrap();
-        let mut queued = pin!(super::PublicationAdmission::acquire(&slots));
+        let first = super::PublicationAdmission::acquire(&slots, &rtdb_metrics::ProcessClock).await.unwrap();
+        let second = super::PublicationAdmission::acquire(&slots, &rtdb_metrics::ProcessClock).await.unwrap();
+        let mut queued = pin!(super::PublicationAdmission::acquire(&slots, &rtdb_metrics::ProcessClock));
         assert!(poll_fn(|cx| Poll::Ready(queued.as_mut().poll(cx).is_pending())).await);
         drop(first);
         let third = queued.await.unwrap();

@@ -121,7 +121,7 @@ async fn a_stored_artefact_build_registers_no_catalog() {
     state.publish_catalog_cut(selected, rtdb_types::CatalogCheckpoint { boundary: selected.through, root: [1; 32] }).unwrap();
 
     let directory = tempfile::tempdir().unwrap();
-    let open = || Arc::new(LocalStore::open(directory.path()).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_format::keys::is_compacted_primary_file));
+    let open = || Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_format::keys::is_compacted_primary_file));
     let collector = open();
     let builder = Arc::new(HeldBuild::default());
     let (driver, handle) = ArtefactDriver::new(state, builder.clone(), Arc::new(Applying),

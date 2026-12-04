@@ -547,17 +547,17 @@ mod tests {
     #[tokio::test]
     async fn local_ledger_rejects_stale_snapshots_across_opens() {
         let directory = tempfile::tempdir().unwrap();
-        let first = Ledger::local(&LocalStore::open(directory.path()).unwrap());
-        let second = Ledger::local(&LocalStore::open(directory.path()).unwrap());
+        let first = Ledger::local(&LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
+        let second = Ledger::local(&LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         competing_ledger_snapshots(&first, &second).await;
-        let reopened = Ledger::local(&LocalStore::open(directory.path()).unwrap());
+        let reopened = Ledger::local(&LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
         assert_eq!(reopened.read().await.unwrap().revision(), 2);
     }
 
     #[tokio::test]
     async fn local_ledger_refuses_a_malformed_file() {
         let directory = tempfile::tempdir().unwrap();
-        let store = LocalStore::open(directory.path()).unwrap();
+        let store = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
         let state_directory = directory.path().join(".tmp");
         fs::create_dir_all(&state_directory).unwrap();
         fs::write(state_directory.join(LEDGER_KEY), MAGIC).unwrap();

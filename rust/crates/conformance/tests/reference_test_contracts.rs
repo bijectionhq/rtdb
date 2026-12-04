@@ -28,7 +28,7 @@ async fn cache_inputs() -> (Arc<MemoryStore>, [ObjectKey; 3]) {
 async fn native_disk_cache_serves_kept_objects_without_the_provider_within_its_capacity() {
     let directory = tempfile::tempdir().unwrap();
     let (store, keys) = cache_inputs().await;
-    let cache = DiskCache::open(directory.path(), 64 << 10, MemoryBudget::new(4 << 20)).unwrap();
+    let cache = DiskCache::open(directory.path(), 64 << 10, MemoryBudget::new(4 << 20), &rtdb_metrics::ProcessClock).unwrap();
     let cached = cache.scope(ObjectKey::new("db").unwrap(), store).unwrap();
     let mut bodies = Vec::new();
     for key in &keys { bodies.push(cached.read_object(key, ObjectRead::Whole).await.unwrap()); }

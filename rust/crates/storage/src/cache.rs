@@ -4,6 +4,7 @@ use crate::{Error, FrameRange, ObjectKey, ObjectStore, ReadPriority, Result, obj
 use futures::{StreamExt, stream::BoxStream};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::HostClock;
 use std::any::Any;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -135,6 +136,7 @@ impl Lru {
 /// An allocation ceiling shared by every pool drawing on it, over their objects' bytes and their decoded views alike.
 /// A reservation that does not fit evicts the least recently used idle entries of any of those pools until it does.
 pub struct CacheBudget {
+    clock: &'static dyn HostClock,
     memory: Arc<MemoryBudget>,
     lru: Mutex<Lru>,
     pools: AtomicU64,
@@ -147,7 +149,11 @@ pub struct CacheBudget {
 impl CacheBudget {
     pub fn new(limit: usize) -> Arc<Self> { Self::with_memory(MemoryBudget::new(limit)) }
     pub fn with_memory(memory: Arc<MemoryBudget>) -> Arc<Self> {
-        Arc::new(Self { memory, lru: Mutex::new(Lru::new()), pools: AtomicU64::new(0), misses: AtomicU64::new(0), record_batch_requests: AtomicU64::new(0) })
+        Self::with_clock(memory, &rtdb_metrics::ProcessClock)
+    }
+
+    pub fn with_clock(memory: Arc<MemoryBudget>, clock: &'static dyn HostClock) -> Arc<Self> {
+        Arc::new(Self { clock, memory, lru: Mutex::new(Lru::new()), pools: AtomicU64::new(0), misses: AtomicU64::new(0), record_batch_requests: AtomicU64::new(0) })
     }
     pub fn retained_bytes(&self) -> usize { self.memory.used_bytes() }
     pub fn limit_bytes(&self) -> usize { self.memory.limit_bytes() }
@@ -490,10 +496,10 @@ impl BufferPool {
             return Err(Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length });
         }
         if version.is_none() && let Some(lease) = self.held_range(key, &range) { return Ok(lease); }
-        let started = std::time::Instant::now();
+        let started = self.budget.clock.steady_now();
         let lease = self.scan_ranges_at_priority(key, length, version, [(range, digest)], priority, fallback)?.next().await
             .ok_or_else(|| Error::Task("scan returned no range".into()))??;
-        self.scan_timing.observe(lease.as_slice().len(), started.elapsed());
+        self.scan_timing.observe(lease.as_slice().len(), self.budget.clock.steady_now().saturating_duration_since(started));
         Ok(lease)
     }
 
@@ -543,9 +549,9 @@ impl BufferPool {
         let allocation = self.store.reserved_reads().scan_range_allocation(key, length)?;
         let reservation = reserve_read(length, allocation, reserve)?;
         self.budget.missed();
-        let started = std::time::Instant::now();
+        let started = self.budget.clock.steady_now();
         let allocation = self.store.reserved_reads().get_reserved_scan_range(key, range, reservation).await?;
-        self.scan_timing.observe(length, started.elapsed());
+        self.scan_timing.observe(length, self.budget.clock.steady_now().saturating_duration_since(started));
         Ok(CacheLease { allocation: Arc::new(allocation), range: 0..length })
     }
 
@@ -723,6 +729,35 @@ mod fairness_tests {
         let cut = CatalogCut { storage_version: StorageVersion(6), storage_epoch: StorageEpoch(1),
             replica_epoch: StorageEpoch(3), through: ReplicaPosition(10) };
         assert!(pool.admit_catalog(Some(cut), None).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn a_scan_samples_its_budget_clock_for_the_merge_gap() {
+        use std::{sync::OnceLock, time::{Duration, Instant, SystemTime}};
+
+        struct ScanClock {
+            origin: OnceLock<Instant>,
+            samples: AtomicU64,
+        }
+
+        impl HostClock for ScanClock {
+            fn runtime_now(&self) -> Instant { self.steady_now() }
+            fn steady_now(&self) -> Instant {
+                let origin = *self.origin.get_or_init(Instant::now);
+                origin + Duration::from_millis(8 * self.samples.fetch_add(1, Ordering::Relaxed))
+            }
+            fn wall_now(&self) -> SystemTime { SystemTime::UNIX_EPOCH }
+        }
+
+        static CLOCK: ScanClock = ScanClock { origin: OnceLock::new(), samples: AtomicU64::new(0) };
+        let budget = CacheBudget::with_clock(MemoryBudget::new(100), &CLOCK);
+        let store = Arc::new(MemoryStore::default());
+        let key = ObjectKey::new("scan").unwrap();
+        store.put(&key, Bytes::from_static(b"scan")).await.unwrap();
+        let pool = BufferPool::with_budget(store, budget);
+        assert_eq!(pool.scan_merge_gap(), 65_536);
+        pool.get_scan_range(&key, 0..4).await.unwrap();
+        assert_eq!(pool.scan_merge_gap(), 73_728);
     }
 
     #[tokio::test]

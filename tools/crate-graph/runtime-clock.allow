@@ -8,5 +8,4 @@ pacing	rust/crates/db/src/multi/timed_store.rs	runtime-clock	1
 pacing	rust/crates/multi/src/agent.rs	runtime-clock	4
 pacing	rust/crates/multi/src/agent/admission.rs	runtime-clock	4
 pacing	rust/crates/multi/src/agent/watch.rs	runtime-clock	4
-pacing	rust/crates/storage/src/object_store.rs	runtime-clock	1
 pacing	rust/crates/tx/src/transact/store_clock.rs	runtime-clock	1

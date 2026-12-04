@@ -22,6 +22,7 @@ use bytes::Bytes;
 use fs2::FileExt;
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
+use rtdb_types::HostClock;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -138,6 +139,7 @@ fn reserve(memory: &Arc<MemoryBudget>, bytes: usize) -> Result<Arc<MemoryReserva
 struct Keeping { shared: Arc<Shared>, writer: Writer }
 
 pub struct DiskCache {
+    clock: &'static dyn HostClock,
     maximum_bytes: u64,
     memory: Arc<MemoryBudget>,
     /// `None` for a cache too small to keep a region, which reads through to the provider.
@@ -207,14 +209,14 @@ enum Hand { Memory(RetainedBytes), Disk { end: u64, stored: Stored } }
 
 impl DiskCache {
     /// Opens the cache with the default [`Geometry`].
-    pub fn open(root: impl AsRef<Path>, maximum_bytes: u64, memory: Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        Self::open_with(root, maximum_bytes, memory, Geometry::default())
+    pub fn open(root: impl AsRef<Path>, maximum_bytes: u64, memory: Arc<MemoryBudget>, clock: &'static dyn HostClock) -> Result<Arc<Self>> {
+        Self::open_with(root, maximum_bytes, memory, Geometry::default(), clock)
     }
 
     /// Reopens the regions under `root` and evicts to fit `maximum_bytes`.
     /// The index, at most a sixteenth of `memory`, and the write buffer, at most an eighth, draw on the node's budget.
     /// Holds an exclusive lock on `root` until the cache is dropped; the owner calls `close_and_wait` first.
-    pub fn open_with(root: impl AsRef<Path>, maximum_bytes: u64, memory: Arc<MemoryBudget>, geometry: Geometry) -> Result<Arc<Self>> {
+    pub fn open_with(root: impl AsRef<Path>, maximum_bytes: u64, memory: Arc<MemoryBudget>, geometry: Geometry, clock: &'static dyn HostClock) -> Result<Arc<Self>> {
         if maximum_bytes == 0 { return Err(Error::Task("Disk cache capacity must be positive".into())); }
         let root = root.as_ref();
         fs::create_dir_all(root).map_err(|error| Error::io(root, error))?;
@@ -239,7 +241,7 @@ impl DiskCache {
         let scan_bytes = (memory.limit_bytes() / 4).max(minimum_fetch_bytes);
         let transfer_bytes = memory.limit_bytes().max(scan_bytes.saturating_add(minimum_fetch_bytes));
         let fetches = Scheduler::new(MAX_CONCURRENT_FETCHES, transfer_bytes, scan_bytes);
-        Ok(Arc::new(Self { maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
+        Ok(Arc::new(Self { clock, maximum_bytes, memory, keeping, operations: IoRegion::new(), cancellation: CancellationToken::new(),
             fetches, fetch_cost: ranges::FetchCost::default(), traffic: Traffic::default(), peers: OnceLock::new(), staging, staged: Arc::default(),
             _lock: lock }))
     }
@@ -795,7 +797,7 @@ mod tests {
     #[test]
     fn staging_counts_against_capacity_and_leftovers_are_removed_on_open() {
         let directory = tempfile::tempdir().unwrap();
-        let open = || DiskCache::open(directory.path(), 64 << 20, MemoryBudget::new(256 << 20)).unwrap();
+        let open = || DiskCache::open(directory.path(), 64 << 20, MemoryBudget::new(256 << 20), &rtdb_metrics::ProcessClock).unwrap();
         let cache = open();
         let staged = cache.stage(40 << 20).unwrap().expect("room for the first object");
         assert!(staged.path().starts_with(directory.path().canonicalize().unwrap().join(STAGING)));
