@@ -695,7 +695,7 @@ surface FullTextSearch {
 }
 
 -- Black box helpers used in rule expressions:
---   search_publication(job)            — the derived publication adding the file to its trie, or to every member of its group, and retiring the files of its definition version it rebuilds (index/src/derived.rs)
+--   search_publication(job)            — the derived publication adding the file to its trie, or to every member of its group, and retiring the files of its definition version it rebuilds (index-io/src/derived.rs)
 --   planned_mark(job)                  — the newest entry of each erase ledger of the lineage chain when the job or retirement was planned (db.allium: WriterPublishesDerived)
 --   search_candidates(scan, predicate)  — steps 1–4 of the query plan
 --   BuildAndUploadSearchFile(job)       — tokenise the data file's rows and upload the bundled index under the owner's artefact key

@@ -941,7 +941,7 @@ impl SearchBuilder {
         let base = planned.head()?.catalog.at();
         let staged = super::Staged::new(file._dir, file.path, change.to_artefact()?)?;
         let entry = planned.table_catalog().require_entry(&index.table)?;
-        settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &[TrieKey::l0(anchor)?],
+        settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, catalog.as_ref(), entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires, None).await)
     }
 }
@@ -1000,7 +1000,7 @@ fn run_object(run: &SearchRun) -> Result<ObjectName> {
 async fn retire_runs(publisher: &dyn ArtefactPublisher, planned: &PartitionValue, table: &TableRef, runs: Vec<ObjectName>) -> Result<()> {
     let base = planned.head()?.catalog.at();
     let entry = planned.table_catalog().require_entry(table)?;
-    settle(rtdb_index::retire_derived(publisher, entry, base, runs.into_iter().map(Retirement::File).collect()).await)
+    settle(rtdb_index_io::retire_derived(publisher, entry, base, runs.into_iter().map(Retirement::File).collect()).await)
 }
 
 /// The outcome of a logical publication: `InputNotLive` means a trie left the catalog after the plan, and

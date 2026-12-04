@@ -803,3 +803,27 @@ mod restoring_tests {
         assert!(view.restoring_indexes().is_empty() && !view.fork_capped());
     }
 }
+
+impl rtdb_index_artefact::DerivedCatalog for TrieCatalog {
+    fn derived_input(&self, table: &TableRef, trie: &TrieKey) -> Option<rtdb_index_artefact::DerivedInput> {
+        use rtdb_index_artefact::DerivedInput;
+
+        self.trie(table, trie).map(|trie| match &trie.objects {
+            TrieObjects::Keyed => DerivedInput::Keyed,
+            TrieObjects::Published { data, .. } => DerivedInput::Published(data.name),
+        })
+    }
+
+    fn rebuilt_files(&self, table: &TableRef, trie: &TrieKey, definition: &log_pb::ArtefactRecord) -> Vec<ObjectName> {
+        match self.trie(table, trie).map(|trie| &trie.objects) {
+            Some(TrieObjects::Published { derived, .. }) => derived.iter()
+                .filter(|(record, _)| same_definition_version(record, definition))
+                .map(|(_, object)| object.name).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn same_definition_version(left: &log_pb::ArtefactRecord, right: &log_pb::ArtefactRecord) -> bool {
+    left.kind() == right.kind() && left.artefact_id() == right.artefact_id() && left.definition_version() == right.definition_version()
+}

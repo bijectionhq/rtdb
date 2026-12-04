@@ -7,23 +7,19 @@ use rtdb_storage::{ObjectKey, ObjectStore, UnitName, allocation::ObjectAllocator
 use rtdb_format::catalog::TableEntry;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{ObjectName, Pos}};
-use rtdb_index_artefact::StagedDerived;
+use rtdb_index_artefact::{DerivedCatalog, DerivedInput, StagedDerived};
 
-use crate::{TrieCatalog, TrieObjects};
 use rtdb_index_catalog::{Decision, DerivedPublisher};
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
 /// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition
 /// version: a rebuild replaces the file it rebuilds.
 /// Returns the catalog's decision: on `InputNotLive` a trie was compacted away meanwhile, and the stored object is an orphan.
-pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
+pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
     table: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>) -> Result<Decision>
 {
-    let rebuilt = tries.iter().filter_map(|key| catalog.trie(&table.table, key)).flat_map(|trie| match &trie.objects {
-        TrieObjects::Published { derived, .. } => derived.iter()
-            .filter(|(record, _)| same_definition_version(record, &staged.record)).map(|(_, object)| object.name).collect(),
-        TrieObjects::Keyed => Vec::new(),
-    }).collect::<std::collections::BTreeSet<_>>();
+    let rebuilt = tries.iter().flat_map(|key| catalog.rebuilt_files(&table.table, key, &staged.record))
+        .collect::<std::collections::BTreeSet<_>>();
     publish_derived_run(store, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect(), None).await
 }
 
@@ -31,13 +27,13 @@ pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn Deriv
 /// already hold, retiring exactly the derived files named in `retires` in the same publication: a merge names its inputs. A rebuild that masks an erase names it as its witness.
 /// Returns the catalog's decision, as `publish_derived_file` does.
 #[allow(clippy::too_many_arguments)]
-pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
+pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &dyn DerivedCatalog,
     entry: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>, erase: Option<Pos>) -> Result<Decision>
 {
     let table = &entry.table;
-    let extends = tries.iter().map(|key| match catalog.trie(table, key).map(|trie| &trie.objects) {
-        Some(TrieObjects::Published { data, .. }) => Ok(data.name),
-        Some(TrieObjects::Keyed) => Err(Anomaly::incorrect("rtdb.index/derived-over-keyed-trie",
+    let extends = tries.iter().map(|key| match catalog.derived_input(table, key) {
+        Some(DerivedInput::Published(data)) => Ok(data),
+        Some(DerivedInput::Keyed) => Err(Anomaly::incorrect("rtdb.index/derived-over-keyed-trie",
             format!("Trie {key} of {table} was not published with object names, so no derived file can extend it"))),
         None => Err(Anomaly::incorrect("rtdb.index/derived-over-unknown-trie", format!("Trie {key} is not in {table}'s catalog"))),
     }).collect::<Result<Vec<_>>>()?;
@@ -71,10 +67,6 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     publisher.publish_derived(record).await
 }
 
-fn same_definition_version(left: &ArtefactRecord, right: &ArtefactRecord) -> bool {
-    left.kind() == right.kind() && left.artefact_id() == right.artefact_id() && left.definition_version() == right.definition_version()
-}
-
 /// Publishes the retirement of every derived file each of `retirements` names from the live tries of `table`, planned
 /// against the catalog at `base`: a definition version that has left force, or single files.
 /// The dropped files' objects are reachable from the catalog no longer, so garbage collection reclaims them.
@@ -86,8 +78,8 @@ pub async fn retire_derived(publisher: &dyn DerivedPublisher, table: &TableEntry
 
 /// Whether any of `tries` was published with object names, so that a file derived from it has to enter the catalog
 /// through `publish_derived_file` rather than under a key the table's slug derives.
-pub fn any_published(catalog: &TrieCatalog, table: &TableRef, tries: &[TrieKey]) -> bool {
-    tries.iter().any(|key| catalog.trie(table, key).is_some_and(|trie| matches!(trie.objects, TrieObjects::Published { .. })))
+pub fn any_published(catalog: &dyn DerivedCatalog, table: &TableRef, tries: &[TrieKey]) -> bool {
+    tries.iter().any(|key| matches!(catalog.derived_input(table, key), Some(DerivedInput::Published(_))))
 }
 
 #[cfg(test)]
@@ -104,7 +96,7 @@ mod tests {
 
     use super::*;
     use rtdb_storage::ReservedReads;
-    use crate::CatalogTrie;
+    use rtdb_index::{CatalogTrie, TrieCatalog};
 
     #[derive(Default)]
     struct Recording(Mutex<Vec<PublishRecord>>);

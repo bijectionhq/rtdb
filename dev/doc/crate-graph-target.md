@@ -306,6 +306,9 @@ Mutable binder state is scoped to the preparation call.
 
 ## Fold crate cuts
 
+`rtdb-index-io` also writes derived files and submits their publication or retirement.
+The passive derived-catalog port supplies the input objects and the files a rebuild replaces.
+
 The passive publication port and its decision belong to `rtdb-index-catalog`.
 Builders submit derived publications through that port to the writer that owns the catalog.
 
