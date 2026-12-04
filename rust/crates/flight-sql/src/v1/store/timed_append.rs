@@ -5,11 +5,9 @@ use std::{sync::Arc, time::Duration};
 use arrow_flight::FlightData;
 use bytes::Bytes;
 use prost::Message as _;
-use rtdb_log::LogId;
 use rtdb_session::node_runtime::Database;
-use rtdb_writer::{TimedStoreAppend, TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt};
+use rtdb_session::serving::{TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt, TimedStoreRequest, WitnessedInterval};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
-use rtdb_log::SignedTime;
 use rtdb_tx::CertifiedDecisionClock;
 use rtdb_types::{Anomaly, AnomalyCategory, TimedLogCutoff, Timestamp};
 use tokio::sync::oneshot;
@@ -180,8 +178,8 @@ impl Service {
         if validation || effect_validation {
             return Err(error::incorrect("The timed Store pair requires two appends with effects"));
         }
-        let application_log = LogId(u128::from_be_bytes(fixed_bytes(begin.application_log, "application log ID")?));
-        if application_log.0 == 0 {
+        let application_log = u128::from_be_bytes(fixed_bytes(begin.application_log, "application log ID")?);
+        if application_log == 0 {
             return Err(error::incorrect("Missing pinned application log ID"));
         }
         let decision_before = Timestamp(begin.decision_before_micros);
@@ -228,7 +226,7 @@ impl Service {
             let _cancel_on_drop = drop_guard;
             let timed = database.serving_driver().timed_store().ok_or_else(unavailable)?;
             let append = timed.append_timed_store(
-                TimedStoreAppend { preview, effect, application_log, decision_before, log_cutoff, authorize },
+                TimedStoreRequest { preview, effect, application_log, decision_before, log_cutoff, authorize },
                 &call.cancellation,
             );
             tokio::pin!(append);
@@ -278,14 +276,14 @@ fn fixed_bytes<const N: usize>(bytes: Vec<u8>, field: &str) -> Result<[u8; N], S
 
 fn wire_commitment(commitment: TimedStoreCommitment) -> proto::TimedAppendCommitment {
     proto::TimedAppendCommitment {
-        db_log: commitment.db_log.0.to_be_bytes().to_vec(),
-        database_id: commitment.database_id.as_bytes().to_vec(),
-        position: commitment.position,
-        effect_sha256: commitment.effect.to_vec(),
+        db_log: commitment.log().to_be_bytes().to_vec(),
+        database_id: commitment.database().to_vec(),
+        position: commitment.position(),
+        effect_sha256: commitment.effect().to_vec(),
     }
 }
 
-fn wire_time(time: SignedTime) -> proto::SignedTimeInterval {
+fn wire_time(time: WitnessedInterval) -> proto::SignedTimeInterval {
     proto::SignedTimeInterval { lower_micros: time.lower.0, upper_micros: time.upper.0 }
 }
 

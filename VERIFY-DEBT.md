@@ -1389,3 +1389,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(adapter): lower byte submissions onto the session receipt port` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-tx --lib adapter`, `cargo test --locked -p rtdb-adapter-server --lib protocol::native`, and `cargo test --locked -p rtdb-session --lib an_exact_adapter_read`.
 
 - `refactor(session): own the adapter read custody grant` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-session --lib adapter_read` and `cargo test --locked -p rtdb-adapter-server --lib`.
+
+- `refactor(flight-sql): use serving ports for Store turns and timed append` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-flight-sql --lib timed_append`, `cargo test --locked -p rtdb-session --lib store_read`, and `cargo check --locked -p rtdb-flight-sql --all-features --tests`.

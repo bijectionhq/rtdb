@@ -25,7 +25,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::serving::{AttachmentHealth, Custody, Health, Lifecycle, ServingDriver, StoreSurface, TimedStore};
-use rtdb_writer::{StoreReadTurn, TimedStoreAppend, TimedStoreReceipt};
+use rtdb_cell::history::StoreReadTurn;
+use super::{TimedStoreReceipt, TimedStoreRequest};
 use rtdb_cell::AdapterLifecycle;
 use crate::{Adapter, CustodyScan, FollowerStoreDelivery, MultiFollowerProgress, QueryHead, QueryView, RowVisibility, ServingScope, Workload, cut::{self, QuerySource}, require_plain_follower, require_unlabelled_store};
 
@@ -1106,11 +1107,11 @@ impl TimedStore for MultiServing {
     }
 
     async fn append_timed_store(
-        &self, request: TimedStoreAppend, cancellation: &CancellationToken,
+        &self, request: TimedStoreRequest, cancellation: &CancellationToken,
     ) -> Result<TimedStoreReceipt> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.writes.append_timed_store(request))
-                .await.ok_or_else(interrupted)?
+            cancellation.run_until_cancelled(self.writes.append_timed_store(request.into_writer()))
+                .await.ok_or_else(interrupted)?.map(TimedStoreReceipt::from)
         }).await
     }
 }
@@ -1177,7 +1178,7 @@ impl StoreSurface for MultiServing {
     async fn check_local_store_basis(&self, basis: Basis, ranges: &[KeyRange], cancellation: &CancellationToken, turn: Option<&StoreReadTurn>) -> Result<()> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.writes.check_local_store_basis(basis, ranges, turn).await
+                self.writes.check_local_store_basis(basis, ranges, turn.map(StoreReadTurn::writer)).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1185,7 +1186,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_read(&self, at: At, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.store_retention().enter_local_store_read(at).await.map(Some)
+                self.database.lock().await.store_retention().enter_local_store_read(at).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1193,7 +1194,7 @@ impl StoreSurface for MultiServing {
     async fn enter_local_store_watch(&self, after: Basis, cancellation: &CancellationToken) -> Result<Option<StoreReadTurn>> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
-                self.database.lock().await.store_retention().enter_local_store_watch(after).await.map(Some)
+                self.database.lock().await.store_retention().enter_local_store_watch(after).await.map(|turn| Some(StoreReadTurn::from_writer(turn)))
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1202,14 +1203,14 @@ impl StoreSurface for MultiServing {
         &self, at: At, retention_window: bool, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_read(at, retention_window, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?
+            .await.ok_or_else(interrupted)?.map(StoreReadTurn::from_writer)
     }
 
     async fn enter_held_store_watch(
         &self, after: Basis, reader: [u8; 32], hold: StoreVersionHoldKey, receiver: rtdb_format::db_log::StoreWatchReceiver, cancellation: &CancellationToken,
     ) -> Result<StoreReadTurn> {
         cancellation.run_until_cancelled(self.serve(self.writes.enter_held_store_watch(after, reader, hold, receiver)))
-            .await.ok_or_else(interrupted)?
+            .await.ok_or_else(interrupted)?.map(StoreReadTurn::from_writer)
     }
 
     async fn store_sizes(&self, epoch: Option<u64>, now: Timestamp, cancellation: &CancellationToken) -> Result<StorageSizes> {

@@ -6,7 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-multi = ["dep:rtdb-log", "tonic/tls-ring", "tonic/tls-native-roots"]
+multi = ["tonic/tls-ring", "tonic/tls-native-roots"]
 
 [dependencies]
 rtdb-cell.workspace = true
@@ -26,9 +26,7 @@ rtdb-query.workspace = true
 rtdb-query-functions.workspace = true
 rtdb-expr.workspace = true
 rtdb-sql.workspace = true
-rtdb-log = { workspace = true, optional = true }
 rtdb-erasure.workspace = true
-rtdb-writer.workspace = true
 rtdb-keys.workspace = true
 rtdb-tx.workspace = true
 arrow-array.workspace = true
@@ -57,6 +55,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-log.workspace = true
 rtdb-host.workspace = true
 rtdb-metrics.workspace = true
 rtdb-store.workspace = true

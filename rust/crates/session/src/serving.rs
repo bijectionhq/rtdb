@@ -13,7 +13,7 @@ use rtdb_fold::store::{StoreChangedKeys, StoreChanges};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_tx::transact::{CustodyWriterFence, Receipt, TrustedCustodyCommand};
 use rtdb_fold::meta::CustodyGroupId;
-use rtdb_writer::{StoreReadTurn, TimedStoreAppend, TimedStoreReceipt};
+use rtdb_cell::history::StoreReadTurn;
 use rtdb_types::{
     Anomaly, MemoryReservation, Result, Timestamp,
     rtdb_v1::{At, Basis},
@@ -25,6 +25,8 @@ mod batches;
 mod custody;
 mod held_query_delivery;
 pub use held_query_delivery::HeldQueryDelivery;
+mod timed_store;
+pub use timed_store::{TimedStoreAuthorizer, TimedStoreCommitment, TimedStoreReceipt, TimedStoreRequest, WitnessedInterval};
 mod multi;
 pub use multi::{MultiFollower, MultiServing, MultiWriteAdmission, MultiWriteRoute};
 pub mod custody_release;
@@ -42,7 +44,7 @@ pub trait TimedStore: Send + Sync {
     /// Whether a timed append is ordered here now: the attachment holds the writer seat on a log with cell limits.
     async fn admits_timed_append(&self) -> bool;
 
-    async fn append_timed_store(&self, request: TimedStoreAppend, cancellation: &CancellationToken) -> Result<TimedStoreReceipt>;
+    async fn append_timed_store(&self, request: TimedStoreRequest, cancellation: &CancellationToken) -> Result<TimedStoreReceipt>;
 }
 
 /// What a database's writer orders over its history: erasure, feed and Version holds, the purge floor and key reclamation.

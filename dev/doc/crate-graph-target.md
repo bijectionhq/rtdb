@@ -233,13 +233,11 @@ The `path` row gives the source file and the file it mounts.
 | normal | `rtdb-flight-sql` | `rtdb-expr` | `cut-wiring` | Move scalar evaluation and normalization behind the request port. |
 | normal | `rtdb-flight-sql` | `rtdb-fold` | `cut-wiring` | Get index and catalog state through session or cell ports. |
 | normal | `rtdb-flight-sql` | `rtdb-keys` | `cut-wiring` | Get custody and delivery through session or cell ports. |
-| normal | `rtdb-flight-sql` | `rtdb-log` | `cut-wiring` | Get log evidence and witnessed time through session or cell ports. |
 | normal | `rtdb-flight-sql` | `rtdb-metrics` | `cut-wiring` | Use observation ports with the recorder installed by a root. |
 | normal | `rtdb-flight-sql` | `rtdb-query` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-query-functions` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-sql` | `cut-wiring` | Put binding, parameters and execution behind the session port. |
 | normal | `rtdb-flight-sql` | `rtdb-tx` | `cut-wiring` | Send writes and receive results through session ports. |
-| normal | `rtdb-flight-sql` | `rtdb-writer` | `cut-wiring` | Send write and lifecycle operations through session or cell ports. |
 | normal | `rtdb-kafka-connect` | `rtdb-expr` | `cut-query` | Move Java regular-expression compatibility to its non-query owner. |
 | normal | `rtdb-kafka-connect` | `rtdb-fold` | `cut-wiring` | Expose source position and binding through the ingest contract. |
 | normal | `rtdb-kafka-connect` | `rtdb-kafka` | `cut-wiring` | Inject Kafka transport into the source adapter at the root. |
