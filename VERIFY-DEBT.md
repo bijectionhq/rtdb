@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(cell): import native reservations from types` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-cell --lib native_request`.
+
 - `refactor(native-api): decode native values through cell and session ports` (cut-wiring): built: no. Run `cargo test --locked -p rtdb-native-api --lib`, `cargo test --locked -p rtdb-cell --lib native_request` and `cargo test --locked -p rtdb-flight-sql --lib`.
 
 - `refactor(edge): resolve routing through the cell` (wire-ingest): built: no. Run `cargo test --locked -p rtdb-host --features hosted --test edge_ingress` and `cargo test --locked -p rtdb-edge --lib ingress`.

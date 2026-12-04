@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_columnar::MemoryReservation;
+use rtdb_types::MemoryReservation;
 use rtdb_fold::meta;
 use rtdb_tx::transact as tx;
 use rtdb_types::transaction_api::request as wire;
@@ -143,7 +143,7 @@ fn declaration(change: wire::Declaration) -> tx::Declaration {
 #[cfg(test)]
 #[test]
 fn native_request_preserves_erase_and_alternate_operations() {
-    let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+    let memory = rtdb_types::MemoryBudget::new(1 << 20);
     let reservation = memory.reserve(64).unwrap();
     let table = rtdb_types::TableRef::parse("events").unwrap();
     let request = wire::Transact {
