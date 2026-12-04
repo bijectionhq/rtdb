@@ -1,131 +1,86 @@
-use std::{cmp::Ordering, sync::Arc};
-use rtdb_columnar::MemoryReservation;
-use rtdb_expr::{ordered_compare_in_timezone, validate_order_type};
+use std::sync::Arc;
+
+use rtdb_columnar::MemoryBudget;
 use rtdb_plan::{Schema, SortExpr};
-use rtdb_query_operators::{legacy_sort, sort_size_error, timsort};
-use rtdb_types::{LogicalType, Result, ScalarType, Value};
-use crate::{context::Execution, invalid};
+use rtdb_query_columnar::{BatchWork, ColumnBatch};
+use rtdb_query_operators::sort_size_error;
+use rtdb_query_sort::{RunFile, RunReader, RunWriter, SortOptions, SortWork};
+use rtdb_types::{LogicalType, Result};
 
-pub(crate) mod batches;
+use crate::{QueryContext, context::Execution, spill::{SpillFile, SpillReader, SpillWriter}};
 
-const BLOCK_ROWS: usize = 102_400;
-const MERGE_FAN_IN: usize = 4;
+pub(crate) struct SortRuntime(Execution);
 
-struct SortPlan { schema: Schema, order: Vec<SortExpr>, limit: u64, execution: Execution }
-impl SortPlan {
-    #[cfg(test)]
-    fn compare(&self, left: &[Value], right: &[Value]) -> Result<Ordering> {
-        for (index, order) in self.order.iter().enumerate() {
-            let left = left.get(index).ok_or_else(|| invalid("invalid-spill", "Sort key is absent"))?;
-            let right = right.get(index).ok_or_else(|| invalid("invalid-spill", "Sort key is absent"))?;
-            let comparison = self.compare_cell(left, right, order)?;
-            if comparison != Ordering::Equal { return Ok(comparison); }
-        }
-        Ok(Ordering::Equal)
-    }
-
-    fn compare_cell(&self, left: &Value, right: &Value, order: &SortExpr) -> Result<Ordering> {
-        let comparison = ordered_compare_in_timezone(left, right, order.nulls_first, &self.execution.context.timezone)?;
-        if order.descending && !matches!(left, Value::Null | Value::Undefined) && !matches!(right, Value::Null | Value::Undefined) {
-            Ok(comparison.reverse())
-        } else {
-            Ok(comparison)
-        }
-    }
+impl SortRuntime {
+    pub(crate) fn new(execution: Execution) -> Arc<Self> { Arc::new(Self(execution)) }
 }
 
-pub(crate) struct Indices { pub(crate) values: Vec<usize>, _reservation: Arc<MemoryReservation> }
-pub(crate) fn sort_ordinals(len: usize, context: &crate::QueryContext, mut compare: impl FnMut(usize, usize) -> Result<Ordering>) -> Result<Indices> {
-    let scratch = match context.options.object_sort {
-        rtdb_types::ObjectSort::TimSort => timsort::scratch_bytes(len)?,
-        rtdb_types::ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
-    };
-    let bytes = len.checked_mul(std::mem::size_of::<usize>()).and_then(|size|size.checked_add(scratch)).and_then(|size|size.checked_add(256)).ok_or_else(sort_size_error)?;
-    let reservation = context.memory.reserve(bytes)?;
-    let mut indices: Vec<_> = (0..len).collect();
-    let compare = |left: usize,right: usize| {
-        context.check_cancelled()?;
-        compare(left,right)
-    };
-    match context.options.object_sort {
-        rtdb_types::ObjectSort::TimSort => timsort::sort(&mut indices,compare)?,
-        rtdb_types::ObjectSort::LegacyMergeSort => legacy_sort::sort(&mut indices,compare)?,
-    }
-    Ok(Indices { values: indices,_reservation: reservation })
+impl BatchWork for SortRuntime {
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.0.context.memory }
+    fn check_cancelled(&self) -> Result<()> { self.0.context.check_cancelled() }
 }
 
-enum KeyObservation {
-    Utf8(usize),
-    Binary(usize),
-    Decoded(Value),
-}
-
-impl KeyObservation {
-    fn logical_type(&self) -> LogicalType {
-        match self {
-            Self::Utf8(_) => LogicalType::Scalar(ScalarType::Utf8),
-            Self::Binary(_) => LogicalType::Scalar(ScalarType::Binary),
-            Self::Decoded(value) => value.logical_type(),
+impl SortWork for SortRuntime {
+    fn options(&self) -> SortOptions {
+        let options = &self.0.context.options;
+        SortOptions {
+            algorithm: options.object_sort,
+            batch_rows: options.batch_rows,
+            memory_bytes: options.sort_memory_bytes,
+            top_k_rows: options.top_k_rows,
         }
     }
 
-    fn retained_bytes(&self) -> Result<usize> {
-        match self {
-            Self::Utf8(len) | Self::Binary(len) => len.checked_add(std::mem::size_of::<Value>()).ok_or_else(sort_size_error),
-            Self::Decoded(value) => value.retained_bytes(),
-        }
-    }
-}
+    fn timezone(&self) -> &str { &self.0.context.timezone }
 
-/// The declared key types joined with every key observed; `seen` holds key-type tuples already joined, which change nothing.
-struct KeyTypes { values: Vec<LogicalType>, seen: Vec<Vec<LogicalType>>, _reservation: Arc<MemoryReservation> }
-impl KeyTypes {
-    fn declared(plan: &SortPlan) -> Result<Self> {
-        let mut bound = rtdb_plan::schema_allocation_bound(&plan.schema)?;
-        for order in &plan.order { bound = bound.checked_add(rtdb_plan::expression_allocation_bound(&order.expr)?).ok_or_else(sort_size_error)?; }
-        for ty in plan.execution.parameters.types() { bound = bound.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error)?; }
-        for schema in plan.execution.outer.schemas() { bound = bound.checked_add(rtdb_plan::schema_allocation_bound(schema)?).ok_or_else(sort_size_error)?; }
-        let scope = plan.execution.scope()?;
+    fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {
+        let mut bound = rtdb_plan::schema_allocation_bound(schema)?;
+        for order in order { bound = bound.checked_add(rtdb_plan::expression_allocation_bound(&order.expr)?).ok_or_else(sort_size_error)?; }
+        for ty in self.0.parameters.types() { bound = bound.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error)?; }
+        for schema in self.0.outer.schemas() { bound = bound.checked_add(rtdb_plan::schema_allocation_bound(schema)?).ok_or_else(sort_size_error)?; }
+        let scope = self.0.scope()?;
         scope.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
-        let values = plan.order.iter().map(|order| plan.execution.expression_type(&scope, &order.expr, &plan.schema)).collect::<Result<Vec<_>>>()?;
-        Self::new(values, plan)
+        order.iter().map(|order| self.0.expression_type(&scope, &order.expr, schema)).collect()
     }
-    fn new(values: Vec<LogicalType>, plan: &SortPlan) -> Result<Self> {
-        let reservation = plan.execution.context.memory.reserve(type_bytes(&values)?.saturating_mul(17))?;
-        Ok(Self { values, seen: Vec::new(), _reservation: reservation })
+
+    fn create_run(&self) -> Result<Box<dyn RunWriter>> {
+        let writer = self.0.context.spill.create()?;
+        Ok(Box::new(SortWriter { writer, context: Arc::clone(&self.0.context) }))
     }
-    fn observe(&mut self, values: &[KeyObservation], plan: &SortPlan) -> Result<()> {
-        if values.len() != self.values.len() { return Err(invalid("sort-state", "Sort key metadata width changed")); }
-        let types: Vec<LogicalType> = values.iter().map(KeyObservation::logical_type).collect();
-        if self.seen.contains(&types) { return Ok(()); }
-        let bound = values.iter().try_fold(type_bytes(&self.values)?, |sum, value| sum.checked_add(value.retained_bytes()?).ok_or_else(sort_size_error))?;
-        let _temporary = plan.execution.context.memory.reserve(bound.checked_mul(16).and_then(|n| n.checked_add(4096)).ok_or_else(sort_size_error)?)?;
-        let values = self.values.iter().zip(&types).map(|(ty, value)| ty.join(value)).collect();
-        let mut seen = std::mem::take(&mut self.seen);
-        *self = Self::new(values, plan)?;
-        if seen.len() == 16 { seen.remove(0); }
-        seen.push(types);
-        self.seen = seen;
-        Ok(())
+}
+
+struct SortWriter {
+    writer: SpillWriter,
+    context: Arc<QueryContext>,
+}
+
+impl RunWriter for SortWriter {
+    fn write_columns(&mut self, batch: &ColumnBatch, schema: &Schema) -> Result<()> {
+        self.writer.write_columns(batch, schema, &self.context.memory)
     }
-    fn validate(&self) -> Result<()> { for ty in &self.values { validate_order_type(ty)?; } Ok(()) }
+
+    fn finish(self: Box<Self>) -> Result<Box<dyn RunFile>> {
+        let Self { writer, context } = *self;
+        Ok(Box::new(SortRun { file: writer.finish()?, context }))
+    }
 }
-/// Whether comparing keys of these types is a total preorder that never fails.
-/// Only then does the stable sort of a block's first rows and the remaining input place first what a stable sort of everything does.
-/// Interval comparisons can refuse months, and integers compare exactly among themselves but through doubles against inexact numbers.
-fn orders_consistently(types: &[LogicalType]) -> bool {
-    use rtdb_types::ScalarType as S;
-    types.iter().all(|ty| {
-        let legs = ty.legs();
-        let interval = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro)));
-        let exact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64)));
-        let inexact = legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(S::F16 | S::F32 | S::F64 | S::Decimal { .. })));
-        !interval && !(exact && inexact)
-    })
+
+struct SortRun {
+    file: Arc<SpillFile>,
+    context: Arc<QueryContext>,
 }
-fn type_bytes(types: &Vec<LogicalType>) -> Result<usize> {
-    let base = types.capacity().checked_mul(std::mem::size_of::<LogicalType>()).and_then(|n| n.checked_add(256)).ok_or_else(sort_size_error)?;
-    types.iter().try_fold(base, |sum, ty| sum.checked_add(ty.retained_bytes()?).ok_or_else(sort_size_error))
+
+impl RunFile for SortRun {
+    fn reader(&self) -> Result<Box<dyn RunReader>> {
+        Ok(Box::new(self.file.reader(&self.context)?))
+    }
 }
+
+impl RunReader for SpillReader {
+    fn read_columns(&mut self, width: usize) -> Result<Option<ColumnBatch>> {
+        SpillReader::read_columns(self, width)
+    }
+}
+
 #[cfg(test)]
 mod object_sort_tests;

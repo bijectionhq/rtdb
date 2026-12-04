@@ -66,7 +66,7 @@ async fn build_batches_at(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<crate::pushdown::Pushdowns>>, output: BatchOutput,
     count_join_rows: bool, row_number_limit: Option<RowNumberLimit>,
 ) -> Result<Option<(rtdb_query_columnar::BoxBatchCursor, bool)>> {
-    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, crate::columnar::single_batch, crate::sort::batches::BatchSort};
+    use {rtdb_query_columnar::{BoxBatchCursor, ColumnBatch}, crate::columnar::single_batch, rtdb_query_sort::BatchSort};
 
     let relation = Arc::clone(runtime.relation());
     match relation.node() {
@@ -323,12 +323,12 @@ async fn build_batches_at(
                 let positions = (0..schema.len()).collect();
                 let memory = Arc::clone(&execution.context.memory);
                 let Some((input, schema, order)) = project_sort_keys(batches, schema, order_by, &execution)? else { return Ok(None); };
-                let sort = BatchSort::new(input, schema, order, execution, true, offset, limit)?;
+                let sort = BatchSort::new(input, schema, order, crate::sort::SortRuntime::new(execution), true, offset, limit)?;
                 let sort = Box::new(if output.semantic_pages() { sort.preserving_pages() } else { sort });
                 let output = Box::new(crate::columnar::BatchProject::new(sort, positions, memory));
                 return Ok(Some((output, true)));
             }
-            let sort = BatchSort::new(batches, schema, order_by.clone(), execution, projected, offset, limit)?;
+            let sort = BatchSort::new(batches, schema, order_by.clone(), crate::sort::SortRuntime::new(execution), projected, offset, limit)?;
             let sort = if output.semantic_pages() { sort.preserving_pages() } else { sort };
             Ok(Some((Box::new(sort), projected)))
         }
@@ -430,12 +430,12 @@ async fn build_batches_at(
             let batches: BoxBatchCursor = if order_by.is_empty() {
                 batches
             } else if BatchSort::supports(&schema, order_by) {
-                Box::new(BatchSort::new(batches, schema, order_by.clone(), sort_execution.clone(), projected, 0, i64::MAX as u64)?.preserving_pages())
+                Box::new(BatchSort::new(batches, schema, order_by.clone(), crate::sort::SortRuntime::new(sort_execution.clone()), projected, 0, i64::MAX as u64)?.preserving_pages())
             } else {
                 let positions = (0..schema.len()).collect();
                 let memory = Arc::clone(&sort_execution.context.memory);
                 let Some((input, schema, order)) = project_sort_keys(batches, schema, order_by, &sort_execution)? else { return Ok(None); };
-                let sort = BatchSort::new(input, schema, order, sort_execution.clone(), true, 0, i64::MAX as u64)?.preserving_pages();
+                let sort = BatchSort::new(input, schema, order, crate::sort::SortRuntime::new(sort_execution.clone()), true, 0, i64::MAX as u64)?.preserving_pages();
                 Box::new(crate::columnar::BatchProject::new(Box::new(sort), positions, memory))
             };
             let batches = crate::analysis::wrap_batches(batches, sort_execution.analysis, &sort_execution.context.memory);
@@ -703,12 +703,12 @@ fn batch_shape_at(runtime: &Arc<EmittedRelation>) -> Result<Option<bool>> {
         RelationNode::Window { partition_by, order_by, expressions, .. } => {
             let child = runtime.child(0)?;
             if !crate::window::BatchWindow::supports(child.schema(), partition_by, &[], expressions) { return Ok(None); }
-            let computed = !order_by.is_empty() && !crate::sort::batches::BatchSort::supports(child.schema(), order_by);
+            let computed = !order_by.is_empty() && !rtdb_query_sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }
         RelationNode::Sort { order_by, .. } | RelationNode::SortLimit { order_by, .. } => {
             let child = runtime.child(0)?;
-            let computed = !order_by.is_empty() && !crate::sort::batches::BatchSort::supports(child.schema(), order_by);
+            let computed = !order_by.is_empty() && !rtdb_query_sort::BatchSort::supports(child.schema(), order_by);
             batch_shape(&child)?.map(|projected| projected || computed)
         }
     })

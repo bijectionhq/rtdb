@@ -8,7 +8,7 @@ use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch, gat
 use rtdb_query_columnar::{WindowSpan, lend_window_spans};
 use rtdb_query_set_keys::{BatchKeyIndex, KeyColumns};
 use rtdb_query_set_keys::ScalarKey;
-use crate::sort::batches::BatchSort;
+use rtdb_query_sort::BatchSort;
 
 mod order;
 pub(crate) use order::InputOrder;
@@ -207,7 +207,7 @@ struct WindowSort {
 impl WindowSort {
     fn open(self, input: BoxBatchCursor, execution: &Execution) -> Result<BoxBatchCursor> {
         if self.order_by.is_empty() { return Ok(input); }
-        Ok(Box::new(BatchSort::new(input, self.schema, self.order_by, execution.clone(), self.projected, 0, i64::MAX as u64)?))
+        Ok(Box::new(BatchSort::new(input, self.schema, self.order_by, crate::sort::SortRuntime::new(execution.clone()), self.projected, 0, i64::MAX as u64)?))
     }
 }
 

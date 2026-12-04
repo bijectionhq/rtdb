@@ -40,3 +40,12 @@ pub struct ProjectionInputs<'a> {
 fn invalid(code: &str, message: impl std::fmt::Display) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect(format!("rtdb.query/{code}"), message.to_string())
 }
+
+pub fn expression_value(
+    column: &rtdb_query_columnar::Column, row: usize, admit_dates: bool, allocation: Option<&rtdb_expr::EvaluationScope>,
+) -> rtdb_types::Result<rtdb_types::Value> {
+    if let Some(scope) = allocation { scope.reserve(column.bound(row)?)?; }
+    let mut value = column.value(row)?;
+    if admit_dates { value.admit_expression_dates()?; }
+    Ok(value)
+}

@@ -425,7 +425,7 @@ impl PushdownBuilder {
                     scope.reserve(column.bound(row)?)?;
                     Cow::Borrowed(value)
                 }
-                None => Cow::Owned(crate::columnar::expression_value(column, row, true, Some(&scope))?),
+                None => Cow::Owned(rtdb_query_functions::expression_value(column, row, true, Some(&scope))?),
             };
             key.add(BloomFilter::value_positions(&value, seed)?);
             if !matches!(value.as_ref(), Value::Null | Value::Undefined)

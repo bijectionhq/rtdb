@@ -6526,6 +6526,7 @@ dependencies = [
  "rtdb-query-operators",
  "rtdb-query-scan",
  "rtdb-query-set-keys",
+ "rtdb-query-sort",
  "rtdb-query-system",
  "rtdb-session",
  "rtdb-sql",
@@ -6703,6 +6704,24 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query-columnar",
  "rtdb-testkit",
+ "rtdb-types",
+]
+
+[[package]]
+name = "rtdb-query-sort"
+version = "0.1.0"
+dependencies = [
+ "arrow-array",
+ "arrow-schema",
+ "async-trait",
+ "rtdb-columnar",
+ "rtdb-expr",
+ "rtdb-observe",
+ "rtdb-plan",
+ "rtdb-query-columnar",
+ "rtdb-query-functions",
+ "rtdb-query-operators",
+ "rtdb-query-set-keys",
  "rtdb-types",
 ]
 

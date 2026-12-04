@@ -345,15 +345,6 @@ impl<'a> ArrowPredicate<'a> {
 
 pub(crate) struct BatchRow<'a> { pub batch: &'a ColumnBatch, pub row: usize, pub admit_dates: bool }
 
-pub(crate) fn expression_value(
-    column: &Column, row: usize, admit_dates: bool, allocation: Option<&rtdb_expr::EvaluationScope>,
-) -> Result<Value> {
-    if let Some(scope) = allocation { scope.reserve(column.bound(row)?)?; }
-    let mut value = column.value(row)?;
-    if admit_dates { value.admit_expression_dates()?; }
-    Ok(value)
-}
-
 impl rtdb_expr::RowInput for BatchRow<'_> {
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {
         self.batch.columns.get(index)?.expression_cell(self.row)
@@ -366,7 +357,7 @@ impl rtdb_expr::RowInput for BatchRow<'_> {
 
     fn value(&self, index: usize, allocation: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
         self.batch.columns.get(index)
-            .map(|column| expression_value(column, self.row, self.admit_dates, allocation)).transpose()
+            .map(|column| rtdb_query_functions::expression_value(column, self.row, self.admit_dates, allocation)).transpose()
     }
 }
 

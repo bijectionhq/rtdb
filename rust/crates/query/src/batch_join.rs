@@ -449,7 +449,7 @@ impl rtdb_expr::RowInput for JoinRow<'_> {
     }
 
     fn value(&self, index: usize, allocation: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
-        self.column(index).map(|(column, row, admit_dates)| crate::columnar::expression_value(column, row, admit_dates, allocation)).transpose()
+        self.column(index).map(|(column, row, admit_dates)| rtdb_query_functions::expression_value(column, row, admit_dates, allocation)).transpose()
     }
 }
 

@@ -1,0 +1,4 @@
+= rtdb-query-sort
+
+Stable batch ordering, bounded prefix selection and run merging.
+The executor supplies funded work, key typing and a spill adapter.

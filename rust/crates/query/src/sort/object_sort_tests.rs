@@ -1,4 +1,6 @@
 use super::*;
+use rtdb_query_sort::{BatchSort, sort_ordinals};
+use rtdb_types::Value;
 use std::collections::BTreeMap;
 use rtdb_columnar::MemoryBudget;
 use rtdb_testkit::memory_store::MemoryStore;
@@ -21,7 +23,7 @@ fn ordinal_sort_preserves_each_configured_comparison_schedule() {
     ] {
         let context = context(algorithm);
         let mut trace = Vec::new();
-        let indices = sort_ordinals(7, &context, |left, right| {
+        let indices = sort_ordinals(7, &context, context.options.object_sort, |left, right| {
             trace.push((left, right));
             Ok(left.cmp(&right))
         }).unwrap();
@@ -37,7 +39,7 @@ fn ordinal_sort_propagates_the_first_comparator_error_and_releases_scratch() {
     for algorithm in [ObjectSort::TimSort, ObjectSort::LegacyMergeSort] {
         let context = context(algorithm);
         let mut comparisons = 0;
-        let error = sort_ordinals(4, &context, |_, _| {
+        let error = sort_ordinals(4, &context, context.options.object_sort, |_, _| {
             comparisons += 1;
             Err(Anomaly::fault("test/first-comparison", "original failure"))
         }).err().unwrap();
@@ -51,7 +53,7 @@ fn ordinal_sort_reserves_scratch_before_the_first_comparison() {
     for algorithm in [ObjectSort::TimSort, ObjectSort::LegacyMergeSort] {
         let context = context(algorithm);
         let blocker = context.memory.reserve(context.memory.limit_bytes()).unwrap();
-        let error = sort_ordinals(3, &context, |_, _| panic!("sort compared before reserving its scratch")).err().unwrap();
+        let error = sort_ordinals(3, &context, context.options.object_sort, |_, _| panic!("sort compared before reserving its scratch")).err().unwrap();
         assert_eq!(error.code, "rtdb/memory-budget-exceeded");
         drop(blocker);
         assert_eq!(context.memory.used_bytes(), 0);
@@ -108,9 +110,9 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
             })
         }) {
             let order = vec![SortExpr { expr: key.expression(), descending, nulls_first }];
-            let plan = SortPlan { schema: schema.clone(), order: order.clone(), limit, execution: execution.clone() };
+
             let mut expected = (0..input.len()).collect::<Vec<_>>();
-            expected.sort_by(|&a, &b| plan.compare(&input[a..=a], &input[b..=b]).unwrap());
+            expected.sort_by(|&a, &b| compare_keys(&order, &input[a..=a], &input[b..=b], &context.timezone));
             expected.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
             let mut batches = VecDeque::new();
             for (chunk, values) in input.chunks(3).enumerate() {
@@ -126,7 +128,7 @@ async fn arrow_wave4_sort_matches_scalar_keys_for_decimals_in_memory_and_spill()
                 }).collect();
                 batches.push_back(ColumnBatch::settled(columns, values.len(), context.memory.reserve(4096).unwrap()).unwrap());
             }
-            let mut sort = batches::BatchSort::new(Box::new(Batches(batches)), schema.clone(), order, execution.clone(), false, 0, limit).unwrap();
+            let mut sort = BatchSort::new(Box::new(Batches(batches)), schema.clone(), order, SortRuntime::new(execution.clone()), false, 0, limit).unwrap();
             let mut actual = Vec::new();
             while let Some(batch) = sort.next_batch().await.unwrap() {
                 for row in 0..batch.len {
@@ -190,7 +192,7 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
             ColumnBatch::settled(columns, 3, context.memory.reserve(4096).unwrap()).unwrap()
         };
         let input = Batches(VecDeque::from([make_page(0), make_page(3)]));
-        let sort = batches::BatchSort::new(Box::new(input), schema, order, execution.clone(), false, 0, u64::MAX).unwrap();
+        let sort = BatchSort::new(Box::new(input), schema, order, SortRuntime::new(execution.clone()), false, 0, u64::MAX).unwrap();
         let mut sort = if preserving_pages { sort.preserving_pages() } else { sort };
         let mut actual = Vec::new();
         let mut sizes = Vec::new();
@@ -209,6 +211,8 @@ async fn sorted_output_keeps_equal_key_order_and_memory_and_spill_page_sizes() {
 
 mod limited {
     use super::*;
+use rtdb_query_sort::{BatchSort, sort_ordinals};
+use rtdb_types::Value;
     use std::collections::VecDeque;
     use async_trait::async_trait;
     use rtdb_plan::{ColumnId, Field};
@@ -253,7 +257,7 @@ mod limited {
         let ordinal = field(1, "ordinal", LogicalType::Scalar(ScalarType::I64));
         let schema = Schema::new(vec![key.clone(), ordinal]).unwrap();
         let input = pages(execution, &key, keys, 64);
-        let mut sort = batches::BatchSort::new(Box::new(input), schema, vec![order], execution.clone(), false, 0, limit)?;
+        let mut sort = BatchSort::new(Box::new(input), schema, vec![order], SortRuntime::new(execution.clone()), false, 0, limit)?;
         let mut ids = Vec::new();
         while let Some(batch) = sort.next_batch().await? {
             for row in 0..batch.len {
@@ -351,9 +355,9 @@ mod limited {
                     SortExpr { expr: key.expression(), descending, nulls_first },
                     SortExpr { expr: secondary.expression(), descending: false, nulls_first: false },
                 ];
-                let plan = SortPlan { schema: schema.clone(), order: order.clone(), limit: u64::MAX, execution: execution.clone() };
+
                 let mut expected: Vec<_> = (0..rows.len()).collect();
-                expected.sort_by(|&a, &b| plan.compare(&rows[a], &rows[b]).unwrap());
+                expected.sort_by(|&a, &b| compare_keys(&order, &rows[a], &rows[b], &context.timezone));
                 for limit in [5, u64::MAX] {
                     let pages = rows.chunks(64).map(|page| {
                         let columns = schema.fields().iter().enumerate().map(|(index, field)| {
@@ -366,8 +370,8 @@ mod limited {
                         }).collect();
                         ColumnBatch::settled(columns, page.len(), context.memory.reserve(0).unwrap()).unwrap()
                     }).collect();
-                    let mut sort = batches::BatchSort::new(
-                        Box::new(Batches(pages)), schema.clone(), order.clone(), execution.clone(), false, 2, limit,
+                    let mut sort = BatchSort::new(
+                        Box::new(Batches(pages)), schema.clone(), order.clone(), SortRuntime::new(execution.clone()), false, 2, limit,
                     ).unwrap();
                     let mut actual = Vec::new();
                     while let Some(batch) = sort.next_batch().await.unwrap() {
@@ -423,7 +427,7 @@ mod limited {
     async fn sorted_lazily(execution: &Execution, key: &Field, keys: &Arc<[Value]>, order: SortExpr, limit: u64, cancel_after: Option<usize>) -> Result<Vec<usize>> {
         let schema = Schema::new(vec![key.clone(), field(1, "ordinal", LogicalType::Scalar(ScalarType::I64))]).unwrap();
         let input = Generated { keys: Arc::clone(keys), key: key.clone(), next: 0, cancel_after, context: Arc::clone(&execution.context) };
-        let mut sort = batches::BatchSort::new(Box::new(input), schema, vec![order], execution.clone(), false, 0, limit)?;
+        let mut sort = BatchSort::new(Box::new(input), schema, vec![order], SortRuntime::new(execution.clone()), false, 0, limit)?;
         let mut ids = Vec::new();
         while let Some(batch) = sort.next_batch().await? {
             for row in 0..batch.len {
@@ -519,4 +523,15 @@ mod limited {
         assert_eq!(limited.code, full.code);
         assert_eq!(limited.code, "xtdb.expression/cannot-compare-mdn-interval-with-months");
     }
+}
+
+fn compare_keys(order: &[SortExpr], left: &[Value], right: &[Value], timezone: &str) -> std::cmp::Ordering {
+    for ((order, left), right) in order.iter().zip(left).zip(right) {
+        let mut comparison = rtdb_expr::ordered_compare_in_timezone(left, right, order.nulls_first, timezone).unwrap();
+        if order.descending && !matches!(left, Value::Null | Value::Undefined) && !matches!(right, Value::Null | Value::Undefined) {
+            comparison = comparison.reverse();
+        }
+        if !comparison.is_eq() { return comparison; }
+    }
+    std::cmp::Ordering::Equal
 }

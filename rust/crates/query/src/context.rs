@@ -906,7 +906,7 @@ struct OuterInput { batch: Arc<rtdb_query_columnar::ColumnBatch>, row: usize }
 
 impl rtdb_expr::RowInput for OuterInput {
     fn value(&self, index: usize, scope: Option<&rtdb_expr::EvaluationScope>) -> Result<Option<Value>> {
-        self.batch.columns.get(index).map(|column| crate::columnar::expression_value(column, self.row, false, scope)).transpose()
+        self.batch.columns.get(index).map(|column| rtdb_query_functions::expression_value(column, self.row, false, scope)).transpose()
     }
 
     fn arrow_cell(&self, index: usize) -> Option<rtdb_columnar::ArrowCell<'_>> {

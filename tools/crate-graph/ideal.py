@@ -61,6 +61,7 @@ MAP = {
     'rtdb-xtql': ('fold', 3, 'XTQL front end'),
     'rtdb-expr': ('fold', 4, 'scalar expression kernels'),
     'rtdb-sql': ('fold', 4, 'SQL front end'),
+    'rtdb-query-sort': ('fold', 4, 'Funded batch sorting, prefix selection and spill run merging.'),
     'rtdb-query-system': ('fold', 4, 'System-table definitions, catalog bindings and allocation bounds.'),
     'rtdb-query-scan': ('fold', 4, 'IID page planning and merge ordering for scans.'),
     'rtdb-query-accelerate': ('fold', 4, 'Candidate IID selections and passive search and ordered scan ports.'),

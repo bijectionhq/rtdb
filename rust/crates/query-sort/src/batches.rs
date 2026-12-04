@@ -7,14 +7,14 @@ use rtdb_plan::{Expr, Schema, SortExpr};
 use rtdb_query_operators::{legacy_sort, select_prefix, sort_size_error, timsort};
 use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
 
-use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid, crate::spill::{SpillFile, SpillReader, SpillWriter}};
-use rtdb_query_set_keys::{ScalarColumn, ScalarKey, ordered::{ByteKey, BytePrefix, Key, NativeKeyKind, NativeOrder}};
+use rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch};
+use rtdb_query_set_keys::{ScalarColumn, ScalarKey, ordered::{ByteKey, BytePrefix, Key as NativeKey, NativeKeyKind, NativeOrder}};
 
 use super::{
-    BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, SortPlan, orders_consistently,
+    BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, RunFile, RunReader, SortPlan, SortWork, invalid, orders_consistently,
 };
 
-pub(crate) struct BatchSort {
+pub struct BatchSort {
     plan: SortPlan,
     key_columns: Vec<usize>,
     native: Option<NativeOrder>,
@@ -42,7 +42,7 @@ impl BatchSort {
         input: BoxBatchCursor,
         schema: Schema,
         order: Vec<SortExpr>,
-        execution: Execution,
+        work: Arc<dyn SortWork>,
         projected: bool,
         offset: u64,
         limit: u64,
@@ -62,7 +62,7 @@ impl BatchSort {
                 schema,
                 order,
                 limit,
-                execution,
+                work,
             },
             key_columns,
             native,
@@ -101,17 +101,17 @@ impl BatchSort {
     }
 
     async fn sort(&mut self, mut input: BoxBatchCursor) -> Result<Sorted> {
-        let context = &self.plan.execution.context;
-        let mut block = Block::new(&context.memory, self.native.is_some())?;
-        let mut runs = Runs::new(&context.memory)?;
+        let context = self.plan.work.as_ref();
+        let mut block = Block::new(context.memory(), self.native.is_some())?;
+        let mut runs = Runs::new(context.memory())?;
         let mut key_types = KeyTypes::declared(&self.plan)?;
         let mut logical_runs = 0;
         let mut logical_run_rows = 0;
         let mut total_rows = 0usize;
         let limit = usize::try_from(self.plan.limit).unwrap_or(usize::MAX);
         // A small limit keeps only its candidates between batches, so the block stays bounded whatever the input size.
-        let retained_rows = (limit != 0 && limit <= context.options.top_k_rows)
-            .then(|| limit.saturating_mul(2).max(context.options.batch_rows));
+        let retained_rows = (limit != 0 && limit <= context.options().top_k_rows)
+            .then(|| limit.saturating_mul(2).max(context.options().batch_rows));
         while let Some(batch) = input.next_batch().await? {
             context.check_cancelled()?;
             if batch.len == 0 {
@@ -125,18 +125,18 @@ impl BatchSort {
                     logical_run_rows = 0;
                 }
             }
-            let payload_bytes = batch.working_set_bytes(&context.memory)?;
+            let payload_bytes = batch.working_set_bytes(context.memory())?;
             let rows = block.positions.len().saturating_add(batch.len);
             if !self.in_memory && !block.positions.is_empty()
                 && (block.charged().saturating_add(payload_bytes).saturating_add(ordering_bytes(rows))
-                    > context.options.sort_memory_bytes
+                    > context.options().memory_bytes
                     || (retained_rows.is_none() || !self.orders_consistently(&block, &key_types))
                         && rows > BLOCK_ROWS)
             {
                 key_types.validate()?;
                 let full = std::mem::replace(
                     &mut block,
-                    Block::new(&context.memory, self.native.is_some())?,
+                    Block::new(context.memory(), self.native.is_some())?,
                 );
                 self.used_native |= full.native;
                 runs.push(
@@ -164,12 +164,12 @@ impl BatchSort {
                 key_types.validate()?;
                 let full = std::mem::replace(
                     &mut block,
-                    Block::new(&context.memory, self.native.is_some())?,
+                    Block::new(context.memory(), self.native.is_some())?,
                 );
                 self.used_native |= full.native;
                 let mut candidates = full.order(&self.plan, &self.key_columns, self.native.as_ref(), self.projected)?;
                 while let Some(rows) = candidates.next(&self.plan, &self.projection, limit)? {
-                    let payload_bytes = rows.working_set_bytes(&context.memory)?;
+                    let payload_bytes = rows.working_set_bytes(context.memory())?;
                     block.append(
                         rows,
                         payload_bytes,
@@ -192,7 +192,7 @@ impl BatchSort {
             key_types.validate()?;
         }
         self.used_native |= block.native && !block.positions.is_empty();
-        let spill_tail = !self.in_memory && !block.positions.is_empty() && block.charged() > context.options.sort_memory_bytes;
+        let spill_tail = !self.in_memory && !block.positions.is_empty() && block.charged() > context.options().memory_bytes;
         let tail = block.order(&self.plan, &self.key_columns, self.native.as_ref(), self.projected)?;
         if runs.files.is_empty() && !spill_tail {
             return Ok(Sorted::Memory(tail));
@@ -207,7 +207,7 @@ impl BatchSort {
                 reservation: _inputs,
             } = runs;
             let mut files = files.into_iter();
-            let mut merged = Runs::new(&context.memory)?;
+            let mut merged = Runs::new(context.memory())?;
             while files.len() > 0 {
                 context.check_cancelled()?;
                 let count = files.len().min(MERGE_FAN_IN);
@@ -235,17 +235,17 @@ impl BatchSort {
             .files
             .pop()
             .ok_or_else(|| invalid("sort-state", "Sort spill has no output run"))?;
-        Ok(Sorted::Spill(file.reader(context)?))
+        Ok(Sorted::Spill(file.reader()?))
     }
 
     async fn spill(
         plan: &SortPlan,
         projection: &[usize],
         mut run: MemoryRun,
-    ) -> Result<Arc<SpillFile>> {
-        let mut writer = plan.execution.context.spill.create()?;
-        while let Some(batch) = run.next(plan, projection, plan.execution.context.options.batch_rows)? {
-            write_batch(&mut writer, batch, plan)?;
+    ) -> Result<Box<dyn RunFile>> {
+        let mut writer = plan.work.create_run()?;
+        while let Some(batch) = run.next(plan, projection, plan.work.options().batch_rows)? {
+            writer.write_columns(&batch, &plan.schema)?;
             rtdb_expr::consume_budget().await;
         }
         writer.finish()
@@ -256,13 +256,13 @@ impl BatchSort {
         projection: &[usize],
         key_columns: &[usize],
         native: Option<&NativeOrder>,
-        files: &[Arc<SpillFile>],
-    ) -> Result<Arc<SpillFile>> {
-        let context = &plan.execution.context;
-        let mut writer = context.spill.create()?;
-        let _scratch = context.memory.reserve(
+        files: &[Box<dyn RunFile>],
+    ) -> Result<Box<dyn RunFile>> {
+        let context = plan.work.as_ref();
+        let mut writer = context.create_run()?;
+        let _scratch = context.memory().reserve(
             context
-                .options
+                .options()
                 .batch_rows
                 .saturating_mul(64)
                 .saturating_add(8192),
@@ -271,7 +271,7 @@ impl BatchSort {
             .iter()
             .map(|file| {
                 Ok(Run {
-                    reader: file.reader(context)?,
+                    reader: file.reader()?,
                     batch: None,
                     row: 0,
                     key: None,
@@ -287,7 +287,7 @@ impl BatchSort {
                 run.fill(plan, key_columns, native)?;
             }
             let size = context
-                .options
+                .options()
                 .batch_rows
                 .min(usize::try_from(remaining).unwrap_or(usize::MAX));
             let mut positions = Vec::with_capacity(size);
@@ -338,7 +338,7 @@ impl BatchSort {
             if positions.is_empty() {
                 break;
             }
-            let batch = gather(positions.iter().copied(), projection, &context.memory, |lane| {
+            let batch = gather(positions.iter().copied(), projection, context.memory(), |lane| {
                 runs[lane]
                     .batch
                     .as_ref()
@@ -350,7 +350,7 @@ impl BatchSort {
                 }
             }
             remaining -= batch.len as u64;
-            write_batch(&mut writer, batch, plan)?;
+            writer.write_columns(&batch, &plan.schema)?;
             rtdb_expr::consume_budget().await;
         }
         writer.finish()
@@ -363,11 +363,11 @@ impl BatchCursor for BatchSort {
         if let Some(input) = self.input.take() {
             self.output = Some(self.sort(input).await?);
         }
-        let context = &self.plan.execution.context;
+        let context = self.plan.work.as_ref();
         while let Some(output) = &mut self.output {
             context.check_cancelled()?;
             let batch = match output {
-                Sorted::Memory(run) => run.next(&self.plan, &self.projection, self.semantic_page_rows.unwrap_or(context.options.batch_rows))?,
+                Sorted::Memory(run) => run.next(&self.plan, &self.projection, self.semantic_page_rows.unwrap_or(context.options().batch_rows))?,
                 Sorted::Spill(reader) => match self.semantic_page_rows {
                     Some(rows) => read_semantic_page(reader, &mut self.spill_pending, rows, self.projection.len(), context)?,
                     None => reader.read_columns(self.projection.len())?,
@@ -385,9 +385,9 @@ impl BatchCursor for BatchSort {
             if start == 0 {
                 return Ok(Some(batch));
             }
-            let _mask = context.memory.reserve(batch.len.saturating_add(256))?;
+            let _mask = context.memory().reserve(batch.len.saturating_add(256))?;
             let mask: Vec<_> = (0..batch.len).map(|row| row >= start).collect();
-            return batch.select(&mask, &context.memory).map(Some);
+            return batch.select(&mask, context.memory()).map(Some);
         }
         Ok(None)
     }
@@ -407,7 +407,7 @@ impl BatchCursor for BatchSort {
 
 enum Sorted {
     Memory(MemoryRun),
-    Spill(SpillReader),
+    Spill(Box<dyn RunReader>),
 }
 
 /// The scratch ordering a block of `rows` takes beside the block itself, which counts against the sort's share so that a
@@ -484,8 +484,8 @@ impl Block {
         native: Option<&NativeOrder>,
         projected: bool,
     ) -> Result<MemoryRun> {
-        let context = &plan.execution.context;
-        let algorithm = context.options.object_sort;
+        let context = plan.work.as_ref();
+        let algorithm = context.options().algorithm;
         let len = self.positions.len();
         let row_at = |index: usize| {
             let (source, row) = self.positions[index];
@@ -499,7 +499,7 @@ impl Block {
         let prefixed = native.filter(|order| selects && order.has_leading_bytes());
         let mut comparisons = 0usize;
         let order = if let Some(order) = prefixed {
-            let _temporary = context.memory.reserve(select_prefix::scratch_bytes::<ByteKey<'_>>(limit)?)?;
+            let _temporary = context.memory().reserve(select_prefix::scratch_bytes::<ByteKey<'_>>(limit)?)?;
             select_prefix::first(len, limit, |index| {
                 let (batch, row) = row_at(index);
                 order.leading_bytes(batch, row)
@@ -514,7 +514,7 @@ impl Block {
                 )
             })?
         } else if let Some(order) = native.filter(|_| selects) {
-            let _temporary = context.memory.reserve(select_prefix::scratch_bytes::<Key<'_>>(limit)?)?;
+            let _temporary = context.memory().reserve(select_prefix::scratch_bytes::<NativeKey<'_>>(limit)?)?;
             select_prefix::first(len, limit, |index| {
                 let (batch, row) = row_at(index);
                 order.leading_key(batch, row)
@@ -530,8 +530,8 @@ impl Block {
                 ObjectSort::TimSort => timsort::scratch_bytes(len)?,
                 ObjectSort::LegacyMergeSort => legacy_sort::scratch_bytes(len)?,
             };
-            let _temporary = context.memory.reserve(bytes)?;
-            let mut keys = if self.native { None } else { Some(BlockKeys::new(len, &context.memory)?) };
+            let _temporary = context.memory().reserve(bytes)?;
+            let mut keys = if self.native { None } else { Some(BlockKeys::new(len, context.memory())?) };
             let compare = |left_index, right_index| {
                 context.check_cancelled_at(comparisons)?;
                 comparisons += 1;
@@ -598,15 +598,15 @@ impl Block {
 fn observe_scalar_keys(
     batch: &ColumnBatch, columns: &[usize], projected: bool, types: &mut KeyTypes, plan: &SortPlan,
 ) -> Result<()> {
-    let context = &plan.execution.context;
+    let context = plan.work.as_ref();
     if columns.len() == types.values.len() && columns.iter().zip(&types.values).all(|(&column, known)| {
-        covered_arrow_key(&batch.columns[column], batch.len, known, &context.memory)
+        covered_arrow_key(&batch.columns[column], batch.len, known, context.memory())
     }) {
         return context.check_cancelled();
     }
     for row in 0..batch.len {
         context.check_cancelled_at(row)?;
-        let _scratch = context.memory.reserve(key_bound(batch, columns, row, size_of::<KeyObservation>())?)?;
+        let _scratch = context.memory().reserve(key_bound(batch, columns, row, size_of::<KeyObservation>())?)?;
         let values = columns.iter().map(|&column| observe_key(&batch.columns[column], row, projected))
             .collect::<Result<Vec<_>>>()?;
         types.observe(&values, plan)?;
@@ -626,7 +626,7 @@ fn observe_key(column: &Column, row: usize, projected: bool) -> Result<KeyObserv
             _ => (),
         }
     }
-    crate::columnar::expression_value(column, row, projected, None).map(KeyObservation::Decoded)
+    rtdb_query_functions::expression_value(column, row, projected, None).map(KeyObservation::Decoded)
 }
 
 fn covered_arrow_key(column: &Column, rows: usize, known: &LogicalType, memory: &Arc<MemoryBudget>) -> bool {
@@ -692,11 +692,11 @@ impl MemoryRun {
         if self.order.len() == 0 {
             return Ok(None);
         }
-        let context = &plan.execution.context;
+        let context = plan.work.as_ref();
         let count = self.order.len().min(maximum);
-        let _scratch = context.memory.reserve(256 + count.saturating_mul(128))?;
+        let _scratch = context.memory().reserve(256 + count.saturating_mul(128))?;
         let positions = self.order.as_slice()[..count].iter().map(|&index| self.positions[index]);
-        let batch = gather(positions, columns, &context.memory, |source| {
+        let batch = gather(positions, columns, context.memory(), |source| {
             &self.batches[source].as_ref().expect("selected page still exists").batch
         })?;
         for index in self.order.by_ref().take(count) {
@@ -755,7 +755,7 @@ fn key_bound(batch: &ColumnBatch, columns: &[usize], row: usize, slot: usize) ->
 }
 
 struct Runs {
-    files: Vec<Arc<SpillFile>>,
+    files: Vec<Box<dyn RunFile>>,
     reservation: Arc<MemoryReservation>,
 }
 impl Runs {
@@ -765,7 +765,7 @@ impl Runs {
             reservation: memory.reserve(256)?,
         })
     }
-    fn push(&mut self, file: Arc<SpillFile>) -> Result<()> {
+    fn push(&mut self, file: Box<dyn RunFile>) -> Result<()> {
         if self.files.len() == self.files.capacity() {
             let capacity = self
                 .files
@@ -793,9 +793,9 @@ enum ComparisonCell {
 }
 
 impl ComparisonCell {
-    fn number(&self) -> Option<Key<'_>> {
+    fn number(&self) -> Option<NativeKey<'_>> {
         match self {
-            Self::Decimal(value) => Some(Key::Float(*value)),
+            Self::Decimal(value) => Some(NativeKey::Float(*value)),
             Self::Scalar(value) => NativeKeyKind::Number.value(value),
         }
     }
@@ -861,7 +861,7 @@ impl BlockKeys {
 }
 
 struct Run {
-    reader: SpillReader,
+    reader: Box<dyn RunReader>,
     batch: Option<ColumnBatch>,
     row: usize,
     key: Option<Key>,
@@ -940,13 +940,13 @@ impl Run {
 }
 
 fn comparison_key(batch: &ColumnBatch, row: usize, plan: &SortPlan, columns: &[usize], projected: bool) -> Result<Key> {
-    let reservation = plan.execution.context.memory.reserve(key_bound(batch, columns, row, size_of::<ComparisonCell>())?)?;
+    let reservation = plan.work.memory().reserve(key_bound(batch, columns, row, size_of::<ComparisonCell>())?)?;
     let cells = columns.iter().map(|&column| {
         let column = &batch.columns[column];
         if let Some(key) = decimal_comparison_key(column, row) {
             return Ok(ComparisonCell::Decimal(key));
         }
-        Ok(match crate::columnar::expression_value(column, row, projected, None)? {
+        Ok(match rtdb_query_functions::expression_value(column, row, projected, None)? {
             Value::Decimal(decimal) => ComparisonCell::Decimal(rtdb_expr::decimal_to_f64(&decimal)),
             value => ComparisonCell::Scalar(value),
         })
@@ -984,17 +984,13 @@ fn decimal_at(cell: ArrowCell<'_>, logical: Option<&LogicalType>) -> Option<f64>
     Some(rtdb_types::decimal_bytes_to_f64(&bytes[bytes.len() - width..], scale))
 }
 
-fn write_batch(writer: &mut SpillWriter, batch: ColumnBatch, plan: &SortPlan) -> Result<()> {
-    writer.write_columns(&batch, &plan.schema, &plan.execution.context.memory)
-}
-
 fn read_semantic_page(
-    reader: &mut SpillReader, pending: &mut Option<(Arc<ColumnBatch>, usize)>, limit: usize, width: usize, context: &crate::QueryContext,
+    reader: &mut Box<dyn RunReader>, pending: &mut Option<(Arc<ColumnBatch>, usize)>, limit: usize, width: usize, context: &dyn SortWork,
 ) -> Result<Option<ColumnBatch>> {
     let mut sources = Vec::new();
     let mut spans = Vec::new();
     let mut rows = 0;
-    let mut reservation = context.memory.reserve(256)?;
+    let mut reservation = context.memory().reserve(256)?;
     while rows < limit {
         context.check_cancelled()?;
         let (batch, offset) = match pending.take() {
@@ -1013,7 +1009,7 @@ fn read_semantic_page(
         spans.push(offset..offset + count);
         rows += count;
     }
-    ColumnBatch::take_ranges(sources, &spans, rows, &context.memory)
+    ColumnBatch::take_ranges(sources, &spans, rows, context.memory())
 }
 
 #[test]
@@ -1076,23 +1072,18 @@ fn sparse_sorted_span_releases_large_variable_width_backing() {
 
 #[test]
 fn limited_block_drops_unselected_payload_and_releases_each_consumed_source() {
-    use {rtdb_query_columnar::Column, crate::context::OuterRows, rtdb_query_functions::parameters::BoundParameters};
+    use rtdb_query_columnar::Column;
     use rtdb_plan::{ColumnId, Field};
     use rtdb_types::{LogicalType, ScalarType};
 
-    let context = super::object_sort_tests::context(ObjectSort::TimSort);
-    let memory = &context.memory;
-    let execution = Execution {
-        parameters: Arc::new(BoundParameters::infer(vec![], memory).unwrap()),
-        outer: OuterRows::empty(memory).unwrap(),
-        context: Arc::clone(&context), bindings: None, analysis: None,
-    };
+    let memory = &MemoryBudget::new(1 << 24);
+    let work = Arc::new(TestWork(Arc::clone(memory)));
     let key = Field { id: ColumnId(0), name: "key".into(), qualifier: None, qualified_only: false,
         unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) };
     let payload = Field { id: ColumnId(1), name: "payload".into(),
         data_type: LogicalType::Scalar(ScalarType::Utf8), ..key.clone() };
     let plan = SortPlan { schema: Schema::new(vec![key.clone(), payload]).unwrap(), limit: 2,
-        order: vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }], execution };
+        order: vec![SortExpr { expr: key.expression(), descending: false, nulls_first: false }], work };
     let native = NativeOrder::bind(&plan.schema, &[0]).unwrap();
     let mut key_types = KeyTypes::declared(&plan).unwrap();
     let mut block = Block::new(memory, true).unwrap();
@@ -1185,23 +1176,16 @@ fn declared_arrow_sort_key_types_cover_only_infallible_scalar_reads() {
 #[test]
 fn mixed_sort_observes_byte_keys_without_copying_and_reports_the_reached_uri_error() {
     use arrow_array::{ArrayRef, BinaryArray, StringArray};
-    use rtdb_query_functions::parameters::BoundParameters;
-    use crate::{context::OuterRows};
     use rtdb_plan::{ColumnId, Field};
 
-    let context = super::object_sort_tests::context(ObjectSort::TimSort);
-    let memory = &context.memory;
-    let execution = Execution {
-        parameters: Arc::new(BoundParameters::infer(vec![], memory).unwrap()),
-        outer: OuterRows::empty(memory).unwrap(),
-        context: Arc::clone(&context), bindings: None, analysis: None,
-    };
+    let memory = &MemoryBudget::new(1 << 24);
+    let work = Arc::new(TestWork(Arc::clone(memory)));
     let fields = [ScalarType::Utf8, ScalarType::Binary, ScalarType::Uri].into_iter().enumerate().map(|(index, scalar)| {
         Field { id: ColumnId(index as u32), name: format!("k{index}"), qualifier: None, qualified_only: false,
             unnamed: false, data_type: LogicalType::Scalar(scalar).maybe() }
     }).collect::<Vec<_>>();
     let order = fields.iter().map(|field| SortExpr { expr: field.expression(), descending: false, nulls_first: false }).collect();
-    let plan = SortPlan { schema: Schema::new(fields.clone()).unwrap(), order, limit: 2, execution };
+    let plan = SortPlan { schema: Schema::new(fields.clone()).unwrap(), order, limit: 2, work };
     let arrays: [ArrayRef; 3] = [
         Arc::new(StringArray::from(vec![Some("été"), None])),
         Arc::new(BinaryArray::from(vec![Some(&[0x00, 0xff][..]), None])),
@@ -1269,5 +1253,34 @@ fn encoded_decimal_sort_keys_use_the_active_scalar_without_decoding_it() {
         assert!(decimal_comparison_key(&column, 2).is_none());
         assert_eq!(decimal_comparison_key(&column, 3).unwrap().to_bits(), 0.0f64.to_bits());
         assert!(decimal_comparison_key(&column, 4).is_none());
+    }
+}
+
+#[cfg(test)]
+struct TestWork(Arc<MemoryBudget>);
+
+#[cfg(test)]
+impl rtdb_query_columnar::BatchWork for TestWork {
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.0 }
+    fn check_cancelled(&self) -> Result<()> { Ok(()) }
+}
+
+#[cfg(test)]
+impl SortWork for TestWork {
+    fn options(&self) -> super::SortOptions {
+        super::SortOptions { algorithm: ObjectSort::TimSort, batch_rows: 100, memory_bytes: 1 << 20, top_k_rows: 100 }
+    }
+
+    fn timezone(&self) -> &str { "UTC" }
+
+    fn declared_key_types(&self, schema: &Schema, order: &[SortExpr]) -> Result<Vec<LogicalType>> {
+        order.iter().map(|order| {
+            let Expr::Column { id, .. } = &order.expr else { return Err(invalid("sort-state", "Expected sort key columns")); };
+            Ok(schema.get(*id).ok_or_else(|| invalid("sort-state", "Sort key is absent"))?.data_type.clone())
+        }).collect()
+    }
+
+    fn create_run(&self) -> Result<Box<dyn super::RunWriter>> {
+        panic!("this kernel fixture sorts a block without spill")
     }
 }

@@ -178,6 +178,8 @@ The `rtdb-multi` launcher and `rtdb-ffi` both call this library.
   The ranked scan monitor tracks outstanding work and funded winners for caller-run partition tasks.
 - `rtdb-query-scan` owns IID page planning, merge ordering, identity predicate narrowing, page metadata tests and resolved batch projection for scans.
   The scan task plan and queue are passive, caller-owned transients.
+- `rtdb-query-sort` owns stable batch ordering, bounded prefix selection and run merging.
+  A passive sort retains funded batches and advances its spill runs on the caller’s task through a spill port.
 - `rtdb-query-system` owns system-table definitions, catalog bindings, allocation bounds and Arrow page construction.
   Definitions and bindings are passive values, and page builders are caller-owned transients.
 - `rtdb-query` assembles physical scans over index snapshots and drives prepared queries and cursors.
