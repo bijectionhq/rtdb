@@ -658,6 +658,8 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
         fn database_id(&self) -> [u8; 16] { self.inner.database_id() }
         fn token_authority(&self) -> Option<rtdb_crypt::tokens::TokenAuthority> { self.inner.token_authority() }
         fn features(&self) -> &[&str] { self.inner.features() }
+        fn writer(&self) -> Option<&dyn rtdb_node::serving::Writer> { Some(self.inner.as_ref()) }
+        fn feed(&self) -> Option<&dyn rtdb_node::serving::Feed> { Some(self.inner.as_ref()) }
 
         async fn query(
             &self,
@@ -687,30 +689,6 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
                 return Err(rtdb_crypt::erased_under_view());
             }
             Ok(())
-        }
-
-        async fn transact(
-            &self,
-            request: rtdb_tx::transact::Transact,
-            cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<rtdb_tx::transact::Receipt> {
-            self.inner.transact(request, cancellation).await
-        }
-
-        async fn tx_status(
-            &self,
-            key: &[u8],
-            cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<rtdb_tx::transact::Receipt> {
-            self.inner.tx_status(key, cancellation).await
-        }
-
-        async fn changes(
-            &self,
-            request: rtdb_node::serving::Changes,
-            cancellation: &tokio_util::sync::CancellationToken,
-        ) -> Result<rtdb_node::serving::ChangePage> {
-            self.inner.changes(request, cancellation).await
         }
     }
 
@@ -3203,6 +3181,10 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
         ]
     }
 
+    fn writer(&self) -> Option<&dyn rtdb_node::serving::Writer> { Some(self) }
+
+    fn feed(&self) -> Option<&dyn rtdb_node::serving::Feed> { Some(self) }
+
     async fn query(
         &self,
         source: rtdb_node::serving::QuerySource,
@@ -3224,7 +3206,10 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             claim: None,
         })
     }
+}
 
+#[async_trait]
+impl rtdb_node::serving::Writer for AppliedFixture {
     async fn transact(
         &self,
         request: rtdb_tx::transact::Transact,
@@ -3245,7 +3230,7 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
         };
         let mut reads = self.applied.read(state.head(), &state.read_keys(&request, None), cut).await?;
         loop {
-            match state.resolve(&request, &reads, cut.basis.position() + 1, now, self.features(), &claims)? {
+            match state.resolve(&request, &reads, cut.basis.position() + 1, now, rtdb_node::serving::ServingDriver::features(self), &claims)? {
                 Resolved::Answered(receipt) => return Ok(receipt),
                 Resolved::NeedReads(more) => {
                     let more = self.applied.read(state.head(), &more, reads.cut()).await?;
@@ -3282,7 +3267,10 @@ impl rtdb_node::serving::ServingDriver for AppliedFixture {
             }
         }
     }
+}
 
+#[async_trait]
+impl rtdb_node::serving::Feed for AppliedFixture {
     async fn changes(
         &self,
         request: rtdb_node::serving::Changes,

@@ -10,7 +10,7 @@ use rtdb_tx::transact::{CustodyGroupId, CustodyWriterFence, ROW_CUSTODY, Receipt
 use rtdb_types::{Anomaly, Result, Timestamp, rtdb_v1::{At, Basis, ClaimEvidence}};
 use tokio_util::sync::CancellationToken;
 
-use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, Custody, RankedIvf, RowVisibility, ServingDriver, StoreSurface, ServingScope, StoreChangedKeys,
+use super::{ChangePage, ChangeSource, Changes, QueryHead, QuerySource, QueryView, Custody, Feed, RankedIvf, RowVisibility, ServingDriver, StoreSurface, Writer, ServingScope, StoreChangedKeys,
     StoreChanges, StoreWatch, StoreWatchResult, change_page, claim_scope, CustodyScan, cut::{self, Reads}, ranked_ivf, require_unlabelled_store};
 use crate::Clock;
 
@@ -77,6 +77,8 @@ impl ServingDriver for DefaultServing {
     fn uses_database_tokens(&self) -> bool { true }
     fn custody(&self) -> Option<&dyn Custody> { Some(self) }
     fn store(&self) -> Option<&dyn StoreSurface> { Some(self) }
+    fn writer(&self) -> Option<&dyn Writer> { Some(self) }
+    fn feed(&self) -> Option<&dyn Feed> { Some(self) }
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { self.tokens.supported().then_some(self as &dyn RowVisibility) }
 
     fn features(&self) -> &[&str] {
@@ -102,22 +104,6 @@ impl ServingDriver for DefaultServing {
         (cfg!(feature = "search") && self.handle.supports_ranked_catalog()).then_some(self as &dyn RankedIvf)
     }
 
-    async fn transact(&self, mut request: Transact, cancellation: &CancellationToken) -> Result<Receipt> {
-        if !self.writable {
-            return Err(Anomaly::unsupported("rtdb/default-serving-read-only", "The default serving attachment is read-only"));
-        }
-        if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
-            let vault = self.tokens.authority().await?.custody_vault();
-            super::custody::prepare(&mut request, &vault).await?;
-        }
-        let claims = if request.claims().next().is_some() {
-            self.tokens.authority().await?.verify_claims(request.claims()).await
-        } else {
-            VerifiedClaims::default()
-        };
-        self.handle.transact(request, claims, None, cancellation).await
-    }
-
     async fn check_read_delivery(&self, generation: Option<u64>, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
         let Some(generation) = generation else {
             return if groups.is_empty() { Ok(()) } else { Err(super::custody_release::release_unavailable()) };
@@ -129,11 +115,10 @@ impl ServingDriver for DefaultServing {
         }
         self.handle.check_read_generation(generation).await
     }
+}
 
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
-        self.handle.tx_status(key.to_vec(), None, cancellation).await
-    }
-
+#[async_trait]
+impl Feed for DefaultServing {
     async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage> {
         let deadline = tokio::time::Instant::now() + request.wait;
         loop {
@@ -152,6 +137,29 @@ impl ServingDriver for DefaultServing {
                 Err(_) => return self.open_change_page(&view, page).await,
             }
         }
+    }
+}
+
+#[async_trait]
+impl Writer for DefaultServing {
+    async fn transact(&self, mut request: Transact, cancellation: &CancellationToken) -> Result<Receipt> {
+        if !self.writable {
+            return Err(Anomaly::unsupported("rtdb/default-serving-read-only", "The default serving attachment is read-only"));
+        }
+        if request.uses_custody() && self.features().contains(&ROW_CUSTODY) {
+            let vault = self.tokens.authority().await?.custody_vault();
+            super::custody::prepare(&mut request, &vault).await?;
+        }
+        let claims = if request.claims().next().is_some() {
+            self.tokens.authority().await?.verify_claims(request.claims()).await
+        } else {
+            VerifiedClaims::default()
+        };
+        self.handle.transact(request, claims, None, cancellation).await
+    }
+
+    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
+        self.handle.tx_status(key.to_vec(), None, cancellation).await
     }
 }
 

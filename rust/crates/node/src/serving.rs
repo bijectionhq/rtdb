@@ -651,6 +651,25 @@ pub trait Workload: Send + Sync {
     async fn managed_appointment_status(
         &self, appointment: &workload::ManagedAppointment, key: &[u8], cancellation: &CancellationToken,
     ) -> Result<Receipt>;
+
+    /// Watches the log position this attachment has applied, and the log past it; a long poll over
+    /// `changes_workload_root` waits on it between pages.
+    async fn watch_applied(&self) -> AppliedWatch;
+}
+
+/// Transactions submitted to the attachment's database, and their receipts.
+#[async_trait]
+pub trait Writer: Send + Sync {
+    async fn transact(&self, request: Transact, cancellation: &CancellationToken) -> Result<Receipt>;
+
+    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
+}
+
+/// The attachment's change feed.
+#[async_trait]
+pub trait Feed: Send + Sync {
+    /// A cursor below the retained effect floor reports `rtdb/cursor-expired`.
+    async fn changes(&self, request: Changes, cancellation: &CancellationToken) -> Result<ChangePage>;
 }
 
 /// The refusal of a managed workload request by an attachment without the Workload capability.
@@ -699,6 +718,10 @@ pub trait ServingDriver: Send + Sync {
     #[cfg(feature = "multi")]
     fn adapter(&self) -> Option<&dyn Adapter> { None }
 
+    fn writer(&self) -> Option<&dyn Writer> { None }
+
+    fn feed(&self) -> Option<&dyn Feed> { None }
+
     fn workload(&self) -> Option<&dyn Workload> { None }
 
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { None }
@@ -737,12 +760,6 @@ pub trait ServingDriver: Send + Sync {
         Err(Anomaly::unsupported("rtdb/query-head", "The attachment cannot capture a query head"))
     }
 
-    /// Watches the log position this attachment has applied, and the log past it; a long
-    /// poll over `changes_workload_root` waits on it between pages.
-    async fn watch_applied(&self) -> Option<AppliedWatch> {
-        None
-    }
-
     async fn query(
         &self,
         source: QuerySource,
@@ -758,21 +775,6 @@ pub trait ServingDriver: Send + Sync {
     }
 
     fn ranked_ivf(&self) -> Option<&dyn RankedIvf> { None }
-
-    async fn transact(
-        &self,
-        request: Transact,
-        cancellation: &CancellationToken,
-    ) -> Result<Receipt>;
-
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
-
-    /// A cursor below the retained effect floor reports `rtdb/cursor-expired`.
-    async fn changes(
-        &self,
-        request: Changes,
-        cancellation: &CancellationToken,
-    ) -> Result<ChangePage>;
 }
 
 /// The bytes one Store page may prefetch; a page whose range reads more refuses `Overloaded` before any effect.

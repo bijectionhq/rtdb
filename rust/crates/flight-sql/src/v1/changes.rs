@@ -1033,7 +1033,10 @@ impl Service {
             };
             let (page, context) = if call.session.caller.principal.workload_grant().is_some() {
                 let started = tokio::time::Instant::now();
-                let mut applied = driver.watch_applied().await;
+                let mut applied = match driver.workload() {
+                    Some(workload) => Some(workload.watch_applied().await),
+                    None => None,
+                };
                 let (page, cut) = loop {
                     if let Some(applied) = &mut applied { applied.mark_seen(); }
                     let (admitted, cut) = self.workload_root_cut(&call).await?;
@@ -1067,7 +1070,7 @@ impl Service {
                 (page, self.scoped_wire_context(&call, snapshot, now)?.with_plaintext())
             } else {
                 let context = self.wire_context(&call, &database, false).await?.with_plaintext();
-                let page = context.reading(driver.changes(change, &call.cancellation)).await.map_err(error::anomaly)?;
+                let page = context.reading(super::feed(driver)?.changes(change, &call.cancellation)).await.map_err(error::anomaly)?;
                 (page, context)
             };
             let mut page = page;

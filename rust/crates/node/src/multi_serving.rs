@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Adapter, Custody, Lifecycle, RowVisibility, Workload, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Adapter, Custody, Feed, Lifecycle, RowVisibility, Workload, Writer, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -806,6 +806,10 @@ impl ServingDriver for MultiServing {
 
     fn workload(&self) -> Option<&dyn Workload> { Some(self) }
 
+    fn writer(&self) -> Option<&dyn Writer> { Some(self) }
+
+    fn feed(&self) -> Option<&dyn Feed> { Some(self) }
+
     fn timed_store(&self) -> Option<&dyn TimedStore> { Some(self) }
 
     async fn query(
@@ -816,18 +820,6 @@ impl ServingDriver for MultiServing {
 
     async fn query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.open_query_head(at, now, cancellation).await
-    }
-
-    async fn watch_applied(&self) -> Option<rtdb_db::AppliedWatch> {
-        Some(self.database.lock().await.watch_applied())
-    }
-
-    async fn transact(
-        &self,
-        request: Transact,
-        cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
-        self.transact_routed(request, None, cancellation).await
     }
 
     async fn check_custody_delivery(&self, groups: &BTreeSet<CustodyGroupId>, cancellation: &CancellationToken) -> Result<()> {
@@ -854,15 +846,10 @@ impl ServingDriver for MultiServing {
             Ok(Some(rtdb_storage::sealing::ReleasePermit::new(deadline, (work, writer))))
         }).await.ok_or_else(interrupted)?
     }
+}
 
-    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.tx_status(key).await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
+#[async_trait]
+impl Feed for MultiServing {
     async fn changes(
         &self,
         request: Changes,
@@ -901,7 +888,30 @@ impl ServingDriver for MultiServing {
 }
 
 #[async_trait]
+impl Writer for MultiServing {
+    async fn transact(
+        &self,
+        request: Transact,
+        cancellation: &CancellationToken,
+    ) -> Result<Receipt> {
+        self.transact_routed(request, None, cancellation).await
+    }
+
+    async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.tx_status(key).await
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+}
+
+#[async_trait]
 impl Workload for MultiServing {
+    async fn watch_applied(&self) -> rtdb_db::AppliedWatch {
+        self.database.lock().await.watch_applied()
+    }
+
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
         self.serve(async {

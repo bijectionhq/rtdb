@@ -770,7 +770,8 @@ impl Node {
             other => return Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.e2e/not-accepted", format!("{other:?}"))),
         }
         let database = self.server.node().catalog().database(&catalog_name(LineageDbId(db.0)))?;
-        let driver = database.serving_driver().ok_or_else(|| Anomaly::fault("rtdb.e2e/no-driver", "A placed database serves through a driver"))?;
+        let writer = database.serving_driver().and_then(|driver| driver.writer())
+            .ok_or_else(|| Anomaly::fault("rtdb.e2e/no-writer", "A placed database takes transactions through its driver"))?;
         let request = Transact {
             custody_request_digest: None,
             request_memory: None,
@@ -782,7 +783,7 @@ impl Node {
             otherwise: vec![],
             requires: vec![],
         };
-        driver.transact(request, &CancellationToken::new()).await
+        writer.transact(request, &CancellationToken::new()).await
     }
 
     /// Declares the search index `name` over `docs.v`.

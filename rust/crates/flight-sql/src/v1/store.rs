@@ -567,7 +567,7 @@ impl Service {
         if let Some(key_sha256) = &trace_key {
             dst_trace::record("store_request", || serde_json::json!({"key_sha256": key_sha256}));
         }
-        let decided = driver.transact(transaction, &call.cancellation).await;
+        let decided = super::writer(driver, "rtdb.store.v1")?.transact(transaction, &call.cancellation).await;
         let reply = (|| {
             if decided.is_ok() {
                 self.check_attachment(call, &database)?;

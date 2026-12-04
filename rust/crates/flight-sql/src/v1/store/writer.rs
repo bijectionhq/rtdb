@@ -179,7 +179,7 @@ impl Service {
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         command.request_memory = Some(call.request_reservation());
-        let receipt = driver.transact(command, &call.cancellation).await.map_err(error::anomaly)?;
+        let receipt = crate::v1::writer(driver, FENCE_WRITER)?.transact(command, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         caller.principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         match &receipt.outcome {

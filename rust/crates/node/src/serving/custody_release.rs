@@ -419,7 +419,7 @@ mod tests {
     use tokio::sync::Mutex;
 
     use super::*;
-    use crate::serving::{ChangePage, Changes, QuerySource, QueryView, reads::apply_test_transaction};
+    use crate::serving::{QuerySource, QueryView, Writer, reads::apply_test_transaction};
 
     const DATABASE_ID: [u8; 16] = [1; 16];
     const GROUP: CustodyGroupId = [2; 16];
@@ -454,7 +454,23 @@ mod tests {
         fn custody(&self) -> Option<&dyn Custody> {
             Some(self)
         }
+        fn writer(&self) -> Option<&dyn Writer> {
+            Some(self)
+        }
 
+        async fn query(
+            &self,
+            _: QuerySource,
+            _: bool,
+            _: Timestamp,
+            _: &CancellationToken,
+        ) -> Result<QueryView> {
+            unreachable!()
+        }
+    }
+
+    #[async_trait]
+    impl Writer for Driver {
         async fn transact(&self, request: Transact, _: &CancellationToken) -> Result<Receipt> {
             let mut state = self.state.lock().await;
             let claims = ClaimSealer::new(DATABASE_ID, [3; 32]);
@@ -469,18 +485,6 @@ mod tests {
             Ok(receipt)
         }
 
-        async fn query(
-            &self,
-            _: QuerySource,
-            _: bool,
-            _: Timestamp,
-            _: &CancellationToken,
-        ) -> Result<QueryView> {
-            unreachable!()
-        }
-        async fn changes(&self, _: Changes, _: &CancellationToken) -> Result<ChangePage> {
-            unreachable!()
-        }
         async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
             let state = self.state.lock().await;
             let keys = BTreeSet::from([ReadKey::Receipt { key: key.to_vec(), namespace: None }]);
