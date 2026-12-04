@@ -727,7 +727,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Rebind the provider version step to keys
 
-- status: written
+- status: written 5f668492d6
 - claimed: codex-rtdb 2026-12-04T20:13:59+0100
 - proof: The provider version source and all active reclaim bindings follow keys.
 - In `verification/verus/reclaim_kernel/proof.rs`, find `../../../rust/crates/storage/src/remote_version_step.rs` and replace it with `../../../rust/crates/keys/src/storage/remote_version_step.rs`.
