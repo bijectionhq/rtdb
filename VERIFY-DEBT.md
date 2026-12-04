@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `docs(rtdb): record the consolidated crate map` (codex-consolidate): built: no. Documentation only.
+- `refactor(cell): own the local attachment command loop` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native reopen`, `cargo test --locked -p rtdb-node --test native attachment`, and `cargo check --locked -p rtdb-cell -p rtdb-node -p rtdb-host --all-features --tests`.
 
 - `refactor(types): own Store key scopes` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types --lib store::scope, cargo test --locked -p rtdb-session --lib workload_grant, cargo test --locked -p rtdb-flight-sql --test flight v1_contract.
 - `refactor(session): own placed SQL write submission` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native transaction`, `cargo test --locked -p rtdb-node --test native retry` and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --tests`.

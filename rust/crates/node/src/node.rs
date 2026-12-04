@@ -4,6 +4,7 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use rtdb_cell::{LocalCatalogCommand, LocalCatalogDriver};
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::basis::decode_tx_basis;
 use rtdb_plan::CatalogUsers;
@@ -20,7 +21,7 @@ use rtdb_session::{CatalogReadCut, PlacedSession, REOPEN_WAIT, LogQueryCapture, 
 
 use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
-use crate::{Database, DatabaseCatalog, NodeOptions, catalog::CatalogCommand, database::DatabaseFactory};
+use crate::{Database, DatabaseCatalog, NodeOptions, database::{DatabaseFactory, PlacedServingAttachment}};
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 
 
@@ -138,7 +139,7 @@ pub struct Node {
     runtime_clock: &'static dyn rtdb_types::HostClock,
     catalog: Arc<DatabaseCatalog>,
     factory: Arc<DatabaseFactory>,
-    commands: mpsc::Sender<CatalogCommand>,
+    commands: mpsc::Sender<LocalCatalogCommand<Database, PlacedServingAttachment>>,
     run: Arc<NodeRun>,
     pub(crate) runtime: Arc<crate::runtime::RuntimeProviders>,
     scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
@@ -148,7 +149,7 @@ pub struct Node {
 
 pub struct NodeDriver {
     node: Node,
-    commands: mpsc::Receiver<CatalogCommand>,
+    catalog: LocalCatalogDriver<Database, PlacedServingAttachment>,
 }
 
 pub struct PlacedOpenPermit(OwnedSemaphorePermit);
@@ -190,14 +191,14 @@ impl Node {
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, decision_clock: services.decision_clock, write_event_origins,
             accelerators: Arc::from(if options.scan_acceleration { services.scan_accelerators } else { Vec::new() }), options });
-        let (commands, receiver) = mpsc::channel(factory.options.command_capacity);
+        let (commands, catalog_driver) = LocalCatalogDriver::channel(Arc::clone(&catalog.local), factory.options.command_capacity);
         let placement_slots = Arc::new(Semaphore::new(MAXIMUM_PLACED_OPENS));
         let shared_plans = Arc::new(rtdb_query::SharedPlans::new(&factory.memory));
         let run = Arc::new(NodeRun::new());
         let runtime = Arc::new(crate::runtime::RuntimeProviders { users: services.catalog_users, metrics: services.catalog_metrics,
             catalog: Arc::clone(&catalog), factory: Arc::clone(&factory), owner: run.token.clone() });
         let node = Self { runtime_clock: services.runtime_clock, catalog, factory, commands, run, runtime, scan_fragmenter, placement_slots, shared_plans };
-        Ok((node.clone(), NodeDriver { node, commands: receiver }))
+        Ok((node.clone(), NodeDriver { node, catalog: catalog_driver }))
     }
     pub fn catalog(&self) -> &Arc<DatabaseCatalog> { &self.catalog }
     pub fn memory(&self) -> &Arc<MemoryBudget> { &self.factory.memory }
@@ -461,7 +462,7 @@ impl Node {
             return same_serving_attachment(database, &serving);
         }
         let (completion, result) = oneshot::channel();
-        self.commands.send(CatalogCommand::AttachLocal { name, serving, slot: permit.0, completion }).await.map_err(|_| closed())?;
+        self.commands.send(LocalCatalogCommand::Attach { name, request: serving, slot: permit.0, completion }).await.map_err(|_| closed())?;
         result.await.map_err(|_| closed())?
     }
 
@@ -494,7 +495,7 @@ impl Node {
     pub async fn detach_local(&self, name: String) -> Result<()> {
         self.ensure_open()?;
         let (completion, result) = oneshot::channel();
-        self.commands.send(CatalogCommand::DetachLocal { name, completion }).await.map_err(|_| closed())?;
+        self.commands.send(LocalCatalogCommand::Detach { name, completion }).await.map_err(|_| closed())?;
         result.await.map_err(|_| closed())?
     }
 }
@@ -515,56 +516,21 @@ impl NodeDriver {
     /// Use after listener setup fails; `run` consumes this same owner.
     pub async fn close_without_run(mut self) -> Result<()> {
         self.node.shutdown();
-        self.close();
+        self.catalog.close(closed);
         Ok(())
     }
 
-    /// Applies attach and detach commands, one at a time, until the node shuts down.
+    /// Applies attach and detach commands until the node shuts down.
     pub async fn run(mut self) -> Result<()> {
-        loop {
-            tokio::select! {
-                biased;
-                _ = self.node.run.token.cancelled() => break,
-                command = self.commands.recv() => match command {
-                    Some(command) => self.command(command),
-                    None => break,
-                },
-            }
-        }
+        let node = &self.node;
+        self.catalog.run(
+            &node.run.token,
+            |name, serving| node.factory.open(name, serving, &node.run.token),
+            same_serving_attachment,
+        ).await;
         self.node.shutdown();
-        self.close();
+        self.catalog.close(closed);
         Ok(())
-    }
-
-    fn close(&mut self) {
-        self.commands.close();
-        while let Ok(command) = self.commands.try_recv() {
-            match command {
-                CatalogCommand::AttachLocal { completion, .. } => { let _ = completion.send(Err(closed())); }
-                CatalogCommand::DetachLocal { completion, .. } => { let _ = completion.send(Err(closed())); }
-            }
-        }
-        self.node.catalog.cancel_all();
-        self.node.catalog.clear();
-    }
-
-    fn command(&mut self, command: CatalogCommand) {
-        match command {
-            CatalogCommand::AttachLocal { name, serving, slot, completion } => {
-                let result = match self.node.catalog.database(&name) {
-                    Ok(database) => same_serving_attachment(database, &serving),
-                    Err(_) => self.node.factory.open(name, serving, &self.node.run.token).and_then(|database| {
-                        self.node.catalog.insert_open(Arc::clone(&database))?;
-                        Ok(database)
-                    }),
-                };
-                drop(slot);
-                let _ = completion.send(result);
-            }
-            CatalogCommand::DetachLocal { name, completion } => {
-                let _ = completion.send(self.node.catalog.detach(&name));
-            }
-        }
     }
 }
 

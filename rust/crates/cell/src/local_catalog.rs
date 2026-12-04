@@ -1,3 +1,6 @@
+mod driver;
+pub use driver::{LocalCatalogCommand, LocalCatalogDriver};
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use parking_lot::RwLock;

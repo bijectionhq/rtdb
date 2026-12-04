@@ -39,7 +39,7 @@ pub mod format_gate;
 pub mod fresh;
 pub mod lifecycle;
 mod local_catalog;
-pub use local_catalog::{LocalAttachment, LocalCatalog, OpenDatabases, PlacementAt, PlacementToken};
+pub use local_catalog::{LocalAttachment, LocalCatalog, LocalCatalogCommand, LocalCatalogDriver, OpenDatabases, PlacementAt, PlacementToken};
 pub mod peer;
 pub mod rank;
 pub mod seam;
