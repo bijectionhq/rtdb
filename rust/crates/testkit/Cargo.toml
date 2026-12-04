@@ -23,6 +23,7 @@ rtdb-index.workspace = true
 rtdb-log.workspace = true
 rtdb-search.workspace = true
 rtdb-storage.workspace = true
+rtdb-tx.workspace = true
 rtdb-types.workspace = true
 tokio.workspace = true
 uuid.workspace = true

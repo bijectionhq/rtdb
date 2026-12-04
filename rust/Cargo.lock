@@ -6561,6 +6561,7 @@ dependencies = [
  "rtdb-log",
  "rtdb-search",
  "rtdb-storage",
+ "rtdb-tx",
  "rtdb-types",
  "serde_json",
  "tokio",
