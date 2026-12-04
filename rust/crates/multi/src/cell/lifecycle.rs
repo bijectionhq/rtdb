@@ -947,7 +947,7 @@ impl CellLifecycle {
             if !writer.reclaim_due() { continue; }
             match writer.reclaim().await {
                 Ok(()) => passed += 1,
-                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A revoked custody key is still not destroyed; the next tick retries"),
+                Err(error) => tracing::warn!(target: "rtdb_multi::cell", %db, code = %error.code, "A revoked custody group's key is still not destroyed; the next tick retries"),
             }
         }
         passed

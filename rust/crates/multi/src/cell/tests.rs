@@ -766,7 +766,7 @@ async fn the_commit_sink_arms_a_root_cuts_collection_as_a_collect_timer() {
 }
 
 #[tokio::test]
-async fn the_commit_sink_arms_a_failed_custody_revocation_as_a_sweep_that_reaches_the_writer() {
+async fn the_commit_sink_arms_a_failed_custody_group_revocation_as_a_sweep_that_reaches_the_writer() {
     use rtdb_db::ObligationSink;
     let registers = registers();
     let p = pool("p");
