@@ -407,7 +407,7 @@ impl Changes {
         columns: &[String],
         memory: &Arc<MemoryBudget>,
         cancellation: &CancellationToken,
-        retain: impl Fn(EventHeader, AddressRef<'_>) -> bool,
+        mut retain: impl FnMut(EventHeader, AddressRef<'_>) -> Result<bool>,
     ) -> Result<()> {
         if batch.has_entity_keys() {
             return Err(format_error("Ordered source events have the wrong physical identity layout"));
@@ -438,7 +438,7 @@ impl Changes {
                 let event = event_at(index)?;
                 let header = event.header();
                 let address = AddressRef { iid: header.iid, key: &[] };
-                if !retain(header, address) { continue; }
+                if !retain(header, address)? { continue; }
                 if header.op == EventOp::Redacted {
                     return Err(format_error("Ordered source events have a retired redaction marker"));
                 }
@@ -540,7 +540,7 @@ mod tests {
                 &["key".into()],
                 memory,
                 cancellation,
-                |_, _| true,
+                |_, _| Ok(true),
             )
             .unwrap();
         changes

@@ -200,6 +200,8 @@ macro_rules! named_by_artefact_id {
 
 named_by_artefact_id!(crate::log::proto::ArtefactRecord, crate::log::proto::SearchRun, crate::log::proto::TermDirectoryRoot);
 
+pub const ORDERED_INDEX_ARTEFACT_KIND: &str = "ordered-index";
+
 pub const SPATIAL_ARTEFACT_KIND: &str = "spatial";
 const SPATIAL_POSTING_ENCODING: &str = "f3";
 

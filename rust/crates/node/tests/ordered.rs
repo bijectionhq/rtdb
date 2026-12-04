@@ -1,7 +1,10 @@
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::read_value;
+use rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND;
+use rtdb_index::catalog::Decision;
+use rtdb_maintenance::jobs::JobKind;
 use rtdb_node::*;
 use rtdb_session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
@@ -9,7 +12,8 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_query::QueryCursor;
 use rtdb_tx::TransactionAuthorization;
 use rtdb_tx::{TxOp};
-use rtdb_types::{Result, TableRef, Timestamp, Value};
+use rtdb_types::{Result, TableRef, Timestamp, Value, kernel::ObjectName};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 #[path = "support/placed.rs"]
@@ -58,12 +62,15 @@ const ORDERED: &str = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY prio
 
 fn orders() -> TableRef { TableRef::new("public", "orders") }
 
-/// The ordered-index packs the live tries of `name`'s `orders` record.
-async fn packs(placed: &Placed, name: &str) -> usize {
+async fn pack_names(placed: &Placed, name: &str) -> BTreeSet<ObjectName> {
     let catalog = placed.trie_catalog(name).await;
-    catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
-        .filter(|(record, _)| record.kind() == rtdb_ordered_index::KIND)
-        .map(|(_, object)| object.name).collect::<std::collections::BTreeSet<_>>().len()
+    catalog.current_tries(&orders()).into_iter().flat_map(|trie| trie.derived_files())
+        .filter(|(record, _)| record.kind() == ORDERED_INDEX_ARTEFACT_KIND)
+        .map(|(_, object)| object.name).collect()
+}
+
+async fn packs(placed: &Placed, name: &str) -> usize {
+    pack_names(placed, name).await.len()
 }
 
 async fn indexed_orders(placed: &Placed, session: &mut NativeSession) {
@@ -85,6 +92,66 @@ async fn an_ordered_index_built_on_multi_serves_keyset_pages() {
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
     assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 13]);
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn ordered_packs_extend_across_repeated_l0_compaction() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    indexed_orders(&placed, &mut session).await;
+    let mut previous = pack_names(&placed, "xtdb").await;
+    assert!(!previous.is_empty());
+
+    for (id, priority, expected) in [(13, 2, [11, 13]), (14, 1, [11, 14])] {
+        commit(&mut session, &format!("INSERT INTO orders RECORDS {{_id: {id}, customer: 'a', priority: {priority}}}")).await;
+        placed.flush("xtdb").await;
+        placed.compact_all("xtdb").await;
+
+        let catalog = placed.trie_catalog("xtdb").await;
+        assert!(catalog.current_tries(&orders()).iter().all(|trie| trie.key.level() > 0));
+        let current = pack_names(&placed, "xtdb").await;
+        assert!(previous.is_subset(&current));
+        assert_eq!(current.len(), previous.len() + 1);
+        assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, expected);
+        previous = current;
+    }
+    drop(session);
+    placed.stop().await;
+}
+
+#[tokio::test]
+async fn an_ordered_pack_is_rebuilt_from_patched_tries_before_data_compaction() {
+    let placed = Placed::start(local()).await;
+    let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
+    indexed_orders(&placed, &mut session).await;
+    let previous = pack_names(&placed, "xtdb").await;
+    assert!(!previous.is_empty());
+
+    commit(&mut session, "ERASE FROM orders WHERE _id = 11").await;
+    placed.flush("xtdb").await;
+    let db_id = placed.database_id("xtdb");
+    let storage = placed.cell.storage();
+    let outcomes = rtdb_erasure::Collector::over(storage).run_erasures(db_id).await.unwrap();
+    assert!(!outcomes.is_empty());
+    let serving = placed.serving("xtdb");
+    let (root, catalog) = {
+        let database = serving.database().lock().await;
+        (database.flush_read().job_root().unwrap(), database.head().catalog)
+    };
+    let tries = catalog.tries(&orders()).await.unwrap();
+    assert!(tries.descriptors().iter().any(|file| file.data.as_ref().and_then(|data| data.sealed.as_ref())
+        .is_some_and(|seal| seal.overlay.is_some())));
+    let cancellation = CancellationToken::new();
+    let pass = storage.artefact_requests(db_id, root, &cancellation).await.unwrap().into_iter()
+        .find(|request| matches!(&request.job, JobKind::Pass { kind } if kind == ORDERED_INDEX_ARTEFACT_KIND)).unwrap();
+    assert_eq!(placed.apply_job("xtdb", pass).await, Some(Decision::Applied));
+    let current = pack_names(&placed, "xtdb").await;
+    assert_eq!(current.len(), 1);
+    assert!(previous.is_disjoint(&current));
+    assert_eq!(ids(session.query_sql(KEYSET, vec![]).await.unwrap()).await, [12]);
+
     drop(session);
     placed.stop().await;
 }
@@ -129,7 +196,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
 
     let child_catalog = Arc::clone(serving.database().lock().await.head().snapshot.trie_catalog_ref());
     let inherited = child_catalog.iter_tries(&orders()).flat_map(|trie| trie.derived_files())
-        .any(|(record, _)| record.kind() == rtdb_ordered_index::KIND);
+        .any(|(record, _)| record.kind() == ORDERED_INDEX_ARTEFACT_KIND);
     assert!(inherited, "the child's root records its parent's packs");
     let mut child = placed.node.session("child", Arc::new(Authority)).unwrap();
     assert_eq!(ids(child.query_sql(KEYSET, vec![]).await.unwrap()).await, [11, 12]);

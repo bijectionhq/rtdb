@@ -602,7 +602,9 @@ rule DecideDerivedPublication {
     -- Applied iff every trie it extends is still live and none of its new files reuses an object name the catalog knows.
     -- Already applied once no live trie holds a file it retires and every file it adds is recorded on its trie.
     -- Any other decision leaves the catalog unchanged, and the writer does not append the record.
-    -- One that adds a file is refused when it was planned before the table's latest erase, or when a trie it adds to was admitted before that erase: it carries no erasure witness, so nothing says its files omit the erased entities.
+    -- A publication adding files must be planned at or after the table's latest erase.
+    -- An ordered-index rebuild can extend a trie admitted before that erase when it witnesses that erase.
+    -- A later erase overtakes the rebuild's witness.
     when: DecideDerivedPublication(table, at, publication)
 
     ensures:

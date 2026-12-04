@@ -564,6 +564,7 @@ impl FlushWriter<'_> {
         }
         let decision = state.transactions.head().catalog.decide(at, &record);
         if decision == Decision::Applied {
+            let record = carry_ordered_packs(state.transactions.head(), record).await?;
             crate::domain::record_unrooted(self.database.store.as_ref(), self.database.options.database, at.0, &published_keys(&record)?).await?;
             let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
                 .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
@@ -891,6 +892,51 @@ pub fn page_cache(bytes: u64, memory: &Arc<MemoryBudget>) -> Arc<PageCache> {
 
 pub(crate) fn cut_in_progress() -> Anomaly {
     Anomaly::new(AnomalyCategory::Busy, "rtdb/cut-in-progress", "The catalog waits for the flush cut in progress to be published")
+}
+
+/// Carries the current ordered packs in the same record that replaces their L0 anchors.
+async fn carry_ordered_packs(head: &HeadState, record: PublishRecord) -> Result<PublishRecord> {
+    use rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND;
+    use rtdb_format::log::proto::Publication;
+
+    let publication = record.publication();
+    if publication.inputs.is_empty() || publication.tail.is_some() || publication.absorbs_erase.is_some()
+        || publication.horizon.is_some() || record.files().iter().any(|file| file.level != 1)
+    {
+        return Ok(record);
+    }
+    let Some(anchor) = record.files().iter().position(|file| file.class == rtdb_trie::FileClass::Current) else {
+        return Ok(record);
+    };
+    let table = head.catalog.published_table(&record).map_err(|refusal|
+        Anomaly::fault("rtdb.maintenance/publication-table", format!("A compaction names no registered table: {:?}", refusal.0)))?;
+    let tries = head.catalog.tries(table).await?;
+    let mut carried = BTreeMap::new();
+    let mut takes_l0 = false;
+    for input in &publication.inputs {
+        let Some(index) = tries.files().iter().position(|file| file.object.name == *input) else { return Ok(record); };
+        let file = &tries.files()[index];
+        takes_l0 |= file.class == rtdb_trie::FileClass::L0;
+        if (file.class != rtdb_trie::FileClass::L0 && (file.level != 1 || file.class != rtdb_trie::FileClass::Current))
+            || tries.revoked()[index]
+            || head.meta.lineage().inherited_cap(tries.capped_at()[index]).is_some()
+        {
+            return Ok(record);
+        }
+        for file in &tries.descriptors()[index].artefacts {
+            if file.metadata.as_ref().is_some_and(|metadata| metadata.kind() == ORDERED_INDEX_ARTEFACT_KIND)
+                && let Some(name) = file.object.as_ref().and_then(|object| object.name.clone())
+            {
+                carried.insert(ObjectName::try_from(name)?, file.clone());
+            }
+        }
+    }
+    if !takes_l0 || carried.is_empty() {
+        return Ok(record);
+    }
+    let mut wire = Publication::from(&record);
+    wire.outputs[anchor].artefacts.extend(carried.into_values());
+    PublishRecord::try_from(wire)
 }
 
 /// The store keys of every object `record` adds: its outputs' data, metadata and derived files, and its derivations'.

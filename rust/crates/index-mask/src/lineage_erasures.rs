@@ -115,6 +115,10 @@ impl ErasedIids {
         self.revoked.get(&iid).is_some_and(|versions| versions.iter().any(|version| version.system_from == system_from))
     }
 
+    pub fn marks(&self) -> impl Iterator<Item = (Iid, EraseMark)> + '_ {
+        self.erased.iter().map(|(iid, mark)| (*iid, *mark))
+    }
+
     pub fn t_e(&self, iid: Iid) -> Option<Timestamp> { self.erased.get(&iid).map(|mark| mark.time) }
 
     /// The latest erase mark of `iid`, at or below which its versions read as absent.

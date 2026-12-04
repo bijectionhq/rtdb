@@ -12,13 +12,15 @@ use rtdb_index::{
 use rtdb_types::{Result, StorageEpoch, StorageVersion, Timestamp};
 use tokio_util::sync::CancellationToken;
 
-use super::{OrderedIndexMaintenance, pack::KIND};
+use rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND;
+
+use super::OrderedIndexMaintenance;
 
 /// The ordered-index artefact kind: install it in a domain's kinds to maintain its databases' ordered indexes.
 pub struct OrderedIndexArtefacts;
 
 impl ArtefactKind for OrderedIndexArtefacts {
-    fn name(&self) -> &str { KIND }
+    fn name(&self) -> &str { ORDERED_INDEX_ARTEFACT_KIND }
 
     fn builder(&self, database: ArtefactDatabase) -> Result<Arc<dyn ArtefactBuilder>> {
         Ok(Arc::new(OrderedIndexBuilder {
@@ -37,7 +39,7 @@ struct OrderedIndexBuilder {
 
 #[async_trait]
 impl ArtefactBuilder for OrderedIndexBuilder {
-    fn retire_with_owner(&self, record: &ArtefactRecord) -> bool { record.kind() == KIND }
+    fn retire_with_owner(&self, record: &ArtefactRecord) -> bool { record.kind() == ORDERED_INDEX_ARTEFACT_KIND }
 
     async fn definitions(&self, _: &Arc<PartitionValue>, _: &CancellationToken) -> Result<Vec<ArtefactDefinition>> {
         Ok(Vec::new())

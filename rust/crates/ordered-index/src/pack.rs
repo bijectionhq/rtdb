@@ -11,16 +11,15 @@ use std::{collections::BTreeMap, io::Write, path::Path, sync::Arc};
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_format::{keys::ArtefactId, log::proto::ArtefactRecord};
+use rtdb_format::{keys::{ArtefactId, ORDERED_INDEX_ARTEFACT_KIND}, log::proto::ArtefactRecord};
 use rtdb_index::TrieCatalog;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Result, kernel::ObjectName};
 
 use super::{Definition, format_error};
 
-pub const KIND: &str = "ordered-index";
-const SPAN_VERSION: u8 = 1;
-const SPAN_BYTES: usize = 1 + 4 * 8;
+const SPAN_VERSION: u8 = 2;
+const SPAN_BYTES: usize = 1 + 4 * 8 + 32;
 const MAGIC: &[u8; 8] = b"RTDBOIX1";
 const FOOTER_BYTES: u64 = 4 * 8 + 8;
 const DIGEST_BYTES: usize = 64;
@@ -34,6 +33,7 @@ pub(super) struct PackSpan {
     pub after: i64,
     pub through: i64,
     pub source_rows: i64,
+    pub erase_mask: [u8; 32],
 }
 
 impl PackSpan {
@@ -44,6 +44,7 @@ impl PackSpan {
         bytes.extend_from_slice(&self.after.to_le_bytes());
         bytes.extend_from_slice(&self.through.to_le_bytes());
         bytes.extend_from_slice(&self.source_rows.to_le_bytes());
+        bytes.extend_from_slice(&self.erase_mask);
         bytes
     }
 
@@ -58,6 +59,7 @@ impl PackSpan {
             after: i64::from_le_bytes(word(1)),
             through: i64::from_le_bytes(word(2)),
             source_rows: i64::from_le_bytes(word(3)),
+            erase_mask: bytes[33..].try_into().expect("a 32-byte erase mask"),
         };
         if span.after < -1 || span.after >= span.through || span.source_rows < 0 || span.scope > span.through as u64 + 1 {
             return Err(invalid());
@@ -70,7 +72,7 @@ impl PackSpan {
 pub(super) fn record(definition: &Definition, span: PackSpan, length: u64) -> Result<ArtefactRecord> {
     let id = definition.artefact_id()?;
     Ok(ArtefactRecord {
-        kind: Some(KIND.into()),
+        kind: Some(ORDERED_INDEX_ARTEFACT_KIND.into()),
         definition_ordinal: Some(id.ordinal),
         encoding: Some(id.encoding),
         definition_version: Some(definition.version),
@@ -96,7 +98,7 @@ struct Directory {
 }
 
 /// Every pack of `definition`'s version the table's live tries record, by object name, whatever its rebuild.
-pub(super) fn recorded(catalog: &TrieCatalog, definition: &Definition) -> Result<BTreeMap<ObjectName, Arc<Pack>>> {
+fn recorded(catalog: &TrieCatalog, definition: &Definition) -> Result<BTreeMap<ObjectName, Arc<Pack>>> {
     let id = definition.artefact_id()?;
     let mut packs = BTreeMap::new();
     for trie in catalog.iter_tries(&definition.table) {
@@ -115,7 +117,7 @@ pub(super) fn recorded(catalog: &TrieCatalog, definition: &Definition) -> Result
 
 /// Whether `record` is a pack of the definition `id` names at `version`.
 pub(super) fn names(record: &ArtefactRecord, id: &ArtefactId, version: i64) -> bool {
-    record.kind() == KIND && record.names(id) && record.definition_version() == version
+    record.kind() == ORDERED_INDEX_ARTEFACT_KIND && record.names(id) && record.definition_version() == version
 }
 
 /// The packs of one complete chain, from its rebuild to its newest, oldest first.
@@ -131,8 +133,9 @@ impl Chain {
 
 /// `definition`'s newest chain through at most `through` whose every pack a live trie still records.
 /// A pack whose trie compaction replaced, or whose file an erase punctured, breaks every chain through it.
-pub(super) fn chain(catalog: &TrieCatalog, definition: &Definition, through: i64) -> Result<Option<Chain>> {
-    let packs = recorded(catalog, definition)?;
+pub(super) fn chain(catalog: &TrieCatalog, definition: &Definition, through: i64, erase_mask: [u8; 32]) -> Result<Option<Chain>> {
+    let mut packs = recorded(catalog, definition)?;
+    packs.retain(|_, pack| pack.span.erase_mask == erase_mask);
     let by_end: BTreeMap<(u64, i64), &Arc<Pack>> = packs.values().map(|pack| ((pack.span.scope, pack.span.through), pack)).collect();
     let mut heads: Vec<&Arc<Pack>> = packs.values().filter(|pack| pack.span.through <= through).collect();
     heads.sort_by_key(|pack| std::cmp::Reverse((pack.span.through, pack.span.scope)));
@@ -313,11 +316,19 @@ mod tests {
 
     #[test]
     fn a_pack_span_round_trips_and_refuses_an_empty_range() -> Result<()> {
-        let span = PackSpan { scope: 4, after: 3, through: 9, source_rows: 12 };
+        let span = PackSpan { scope: 4, after: 3, through: 9, source_rows: 12, erase_mask: [0; 32] };
         assert_eq!(PackSpan::decode(&span.encode())?, span);
         assert!(PackSpan::decode(&PackSpan { after: 9, ..span }.encode()).is_err());
         assert!(PackSpan::decode(&PackSpan { scope: 11, ..span }.encode()).is_err());
         Ok(())
+    }
+
+    #[test]
+    fn a_pack_span_refuses_the_format_without_an_erase_mask() {
+        let mut old = vec![0; 1 + 4 * 8];
+        old[0] = 1;
+        old[9..17].copy_from_slice(&(-1i64).to_le_bytes());
+        assert!(PackSpan::decode(&old).is_err());
     }
 
     #[tokio::test]
@@ -332,7 +343,7 @@ mod tests {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let key = ObjectKey::new("test/ordered-pack")?;
         store.put(&key, Bytes::from(std::fs::read(&path).map_err(format_error)?)).await?;
-        let span = PackSpan { scope: 0, after: -1, through: 6, source_rows: 2 };
+        let span = PackSpan { scope: 0, after: -1, through: 6, source_rows: 2, erase_mask: [0; 32] };
         let pages = PackPages::of_packs(&store, vec![(span, key, length)]);
         assert_eq!(pages.read(6, &digest(2), 6, &memory).await?, Bytes::from_static(b"second"));
         assert_eq!(pages.read(4, &digest(1), 5, &memory).await?, Bytes::from_static(b"first"));

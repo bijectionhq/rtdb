@@ -210,8 +210,8 @@ impl TableCat {
     /// name the catalog knows; it is already applied once no live trie records a file of a definition version it retires
     /// and every derived file it adds is recorded on its trie.
     /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
-    /// to a trie admitted before it: a derived publication carries no erasure witness, so nothing says its files omit
-    /// what the erase removed. One that adds to a trie a custody revocation taints is refused alike, since the trie still
+    /// to a trie admitted before it without a witness to the erasure it masked. A trie a custody revocation taints is
+    /// refused even with an erase witness, since the trie still
     /// holds the revoked group's clear columns.
     fn decide_derived(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
@@ -230,13 +230,19 @@ impl TableCat {
             .any(|retirement| self.live_files().any(|live| live.descriptor.artefacts.iter().any(|file| retirement.matches(file))));
         if fresh.is_empty() && !retiring { return Decision::AlreadyApplied; }
         if at <= record.publication().base { return Decision::BaseNotBeforePublication; }
+        let witness = record.ordered_index_erase();
+        if let Some(witness) = witness
+            && (at <= witness || self.last_erase.is_none_or(|erase| witness > erase))
+        {
+            return Decision::InvalidErasureWitness(witness);
+        }
         if !fresh.is_empty() && let Some(erase) = self.last_erase {
             if at <= erase || erase_since_plan(record.publication().base.0, erase.0, at.0, None) {
                 return Decision::ErasedSincePlan(erase);
             }
             let adds = |derivation: &rtdb_format::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
             if let Some(name) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live)).map(|(derivation, _)| derivation.trie())
-                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, None)))
+                .find(|trie| self.life_of(trie).is_some_and(|life| !erase_witness_covers_input(life.admitted_in(own).0, erase.0, witness.map(|position| position.0))))
             {
                 return Decision::TaintedInput { name, erase };
             }
@@ -656,6 +662,28 @@ mod tests {
         assert_eq!(catalog.decide(Pos(9), PRODUCER, &derive(9, &[(1, derived(1, 50, 1))])), Decision::BaseNotBeforePublication);
         assert_eq!(catalog.decide(Pos(9), PRODUCER, &derive(8, &[(1, derived(1, 50, 1)), (2, derived(2, 50, 1))])), Decision::Applied,
             "a group artefact is one object recorded on each trie it covers");
+    }
+
+    #[test]
+    fn an_ordered_index_can_publish_over_a_patched_trie_with_the_current_erase_witness() {
+        let mut catalog = TableCat::default().publish(Pos(6), PRODUCER, &record(flush(0, 5, 1))).unwrap();
+        catalog.last_erase = Some(Pos(8));
+        let mut pack = derived(1, 50, 1);
+        pack.metadata.as_mut().unwrap().kind = Some(rtdb_format::keys::ORDERED_INDEX_ARTEFACT_KIND.into());
+        let build = derive(9, &[(1, pack)]);
+        let witnessed = |erase| {
+            let mut wire = rtdb_format::log::proto::Publication::from(&build);
+            wire.ordered_index_erase = Some(erase);
+            PublishRecord::try_from(wire).unwrap()
+        };
+        assert_eq!(catalog.decide(Pos(10), PRODUCER, &build), Decision::TaintedInput { name: name(1), erase: Pos(8) });
+        assert_eq!(catalog.decide(Pos(10), PRODUCER, &witnessed(7)), Decision::TaintedInput { name: name(1), erase: Pos(8) });
+        assert_eq!(catalog.decide(Pos(10), PRODUCER, &witnessed(9)), Decision::InvalidErasureWitness(Pos(9)));
+
+        let rebuilt = catalog.publish(Pos(10), PRODUCER, &witnessed(8)).unwrap();
+        assert_eq!(artefacts_of(&rebuilt, 1), [name(50)]);
+        catalog.last_erase = Some(Pos(10));
+        assert_eq!(catalog.decide(Pos(11), PRODUCER, &witnessed(8)), Decision::ErasedSincePlan(Pos(10)));
     }
 
     #[test]

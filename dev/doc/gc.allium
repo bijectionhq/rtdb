@@ -239,6 +239,7 @@ rule CollectionPass {
     -- Tags do not bound an erase: the issuer's erase job punctures what only its subtree reads, and collection deletes nothing a current root reaches.
     -- An erase punctures the data pages it patched, and the file's metadata and derived files whole, so none of them opens again whatever collection has yet to delete, and the original stays reachable and readable for its other pages.
     -- Those derived files are every one the subtree's views of the file show, and each the footprint reaches whose planned ledger mark predates the erase makes the pass patch the file again, so a derived file built before the erase and published after an earlier patch is punctured all the same.
+    -- An ordered pack can contain history from beyond the trie that records it, so any erase of the table reaches the pack regardless of the trie's row bounds.
     -- A patch, and the metadata object rebuilt beside it, are reachable while a reachable file's leaves name them, read fresh from the key home, and go with the original once compaction supersedes it.
     -- A pass that stops after its upload and before its swap leaves a pending upload that no successor names, which collection keeps until the issuer's disposal and a later pass supersedes.
     -- The job punctures a sketch page that a current root names as soon as it reaches that root, without waiting for the root to retire, since the root commits to the page by its digest alone and a replica opening from it reads no sketch there.

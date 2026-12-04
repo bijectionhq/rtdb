@@ -26,6 +26,7 @@ pub(super) struct Checkpoint {
     pub through: i64,
     pub scope: u64,
     pub source_rows: i64,
+    erase_mask: [u8; 32],
     revisions: Option<Arc<Pointer>>,
     manifest_bytes: u64,
 }
@@ -35,6 +36,7 @@ impl Checkpoint {
         if self.through != span.through
             || self.scope != span.scope
             || self.source_rows != span.source_rows
+            || self.erase_mask != span.erase_mask
             || self.through < 0
             || self.scope > self.through as u64 + 1
             || self.source_rows < 0
@@ -138,13 +140,12 @@ pub(super) async fn store_roots(
 /// The checkpoint at `through` over `archive`, and its encoded manifest, which the pack publishing it carries.
 pub(super) fn encode(
     tree: &Tree,
-    through: i64,
-    source_rows: i64,
+    span: PackSpan,
     archive: Root,
     cancellation: &CancellationToken,
-) -> Result<(PackSpan, Vec<u8>)> {
+) -> Result<Vec<u8>> {
     let revisions = match archive {
-        Some(Link::Stored(pointer)) if pointer.exists_by(through) => Some(pointer),
+        Some(Link::Stored(pointer)) if pointer.exists_by(span.through) => Some(pointer),
         Some(Link::Stored(_)) => {
             return Err(format_error(
                 "Ordered index checkpoint refers to a later block",
@@ -158,9 +159,10 @@ pub(super) fn encode(
         None => None,
     };
     let checkpoint = Checkpoint {
-        through,
+        through: span.through,
         scope: tree.scope,
-        source_rows,
+        source_rows: span.source_rows,
+        erase_mask: span.erase_mask,
         revisions,
         manifest_bytes: 0,
     };
@@ -169,16 +171,17 @@ pub(super) fn encode(
     if cancellation.is_cancelled() {
         return Err(cancelled());
     }
-    let span = PackSpan { scope: tree.scope, after: -1, through, source_rows };
-    Ok((span, encoded))
+    checkpoint.validate(span)?;
+    Ok(encoded)
 }
 
-fn manifest_fields(revisions: DataType) -> [Field; 5] {
+fn manifest_fields(revisions: DataType) -> [Field; 6] {
     [
         Field::new("through", DataType::Int64, false),
         Field::new("scope", DataType::UInt64, false),
         Field::new("source_rows", DataType::Int64, false),
         Field::new("checksum", DataType::FixedSizeBinary(32), false),
+        Field::new("erase_mask", DataType::FixedSizeBinary(32), false),
         Field::new("revisions", revisions, true),
     ]
 }
@@ -189,6 +192,7 @@ fn manifest_checksum(checkpoint: &Checkpoint) -> Result<[u8; 32]> {
     digest.update(checkpoint.through.to_le_bytes());
     digest.update(checkpoint.scope.to_le_bytes());
     digest.update(checkpoint.source_rows.to_le_bytes());
+    digest.update(checkpoint.erase_mask);
     if let Some(root) = &checkpoint.revisions {
         let (Key::Revision(first), Key::Revision(last)) = (&root.first, &root.last) else {
             return Err(format_error(
@@ -218,6 +222,8 @@ fn encode_manifest(checkpoint: &Checkpoint) -> Result<RecordBatch> {
     checksum
         .append_value(manifest_checksum(checkpoint)?)
         .map_err(format_error)?;
+    let mut erase_mask = FixedSizeBinaryBuilder::with_capacity(1, 32);
+    erase_mask.append_value(checkpoint.erase_mask).map_err(format_error)?;
     let revisions = match checkpoint.revisions.as_deref() {
         Some(pointer) => ipc::list(references::encode(&[(None, Some(pointer))])?)?,
         None => Arc::new(NullArray::new(1)) as ArrayRef,
@@ -230,6 +236,7 @@ fn encode_manifest(checkpoint: &Checkpoint) -> Result<RecordBatch> {
             Arc::new(UInt64Array::from(vec![checkpoint.scope])),
             Arc::new(Int64Array::from(vec![checkpoint.source_rows])),
             Arc::new(checksum.finish()),
+            Arc::new(erase_mask.finish()),
             revisions,
         ],
     )
@@ -238,7 +245,7 @@ fn encode_manifest(checkpoint: &Checkpoint) -> Result<RecordBatch> {
 
 fn decode_manifest(batch: RecordBatch, backing: &Buffer, opening: &mut MemoryReservation) -> Result<Checkpoint> {
     let invalid = || format_error("Invalid ordered index checkpoint");
-    let Some(revisions) = batch.columns().get(4) else {
+    let Some(revisions) = batch.columns().get(5) else {
         return Err(invalid());
     };
     let fields = manifest_fields(revisions.data_type().clone());
@@ -250,7 +257,7 @@ fn decode_manifest(batch: RecordBatch, backing: &Buffer, opening: &mut MemoryRes
             .iter()
             .zip(fields)
             .any(|(actual, expected)| actual.as_ref() != &expected)
-        || batch.columns()[..4]
+        || batch.columns()[..5]
             .iter()
             .any(|column| column.null_count() != 0)
     {
@@ -269,6 +276,7 @@ fn decode_manifest(batch: RecordBatch, backing: &Buffer, opening: &mut MemoryRes
         through: arrow::<Int64Array>(batch.column(0).as_ref())?.value(0),
         scope: arrow::<UInt64Array>(batch.column(1).as_ref())?.value(0),
         source_rows: arrow::<Int64Array>(batch.column(2).as_ref())?.value(0),
+        erase_mask: arrow::<FixedSizeBinaryArray>(batch.column(4).as_ref())?.value(0).try_into().map_err(format_error)?,
         revisions: root,
         manifest_bytes: 0,
     };
@@ -326,9 +334,10 @@ mod tests {
             allocation: None,
         };
         let root = store_roots(&tree, 7, &revisions, &token).await?;
-        let error = encode(&tree, 6, 129, root.clone(), &token).err().unwrap();
+        let span_record = PackSpan { scope: 0, after: -1, through: 7, source_rows: 129, erase_mask: [5; 32] };
+        let error = encode(&tree, PackSpan { through: 6, ..span_record }, root.clone(), &token).err().unwrap();
         assert_eq!(error.message.as_deref(), Some("Ordered index checkpoint refers to a later block"));
-        let (span_record, manifest) = encode(&tree, 7, 129, root, &token)?;
+        let manifest = encode(&tree, span_record, root, &token)?;
         assert!(manifest.starts_with(&ipc::CONTINUATION));
 
         let directory = tempfile::tempdir().map_err(format_error)?;
@@ -340,6 +349,7 @@ mod tests {
         let pages = PackPages::of_packs(&store, vec![(span_record, key, length)]);
         assert!(latest(&pages, Some(PackSpan { source_rows: 128, ..span_record }), &memory).await.is_err(),
             "a pack record that disagrees with its manifest is refused");
+        assert!(latest(&pages, Some(PackSpan { erase_mask: [0; 32], ..span_record }), &memory).await.is_err());
         let reopened = latest(&pages, Some(span_record), &memory).await?.unwrap();
         assert_eq!((reopened.through, reopened.source_rows), (7, 129));
         let reader = Tree::new(&storage, &pages, &memory, reopened.scope).await?;

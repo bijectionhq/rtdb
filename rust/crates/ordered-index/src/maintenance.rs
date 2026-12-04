@@ -10,13 +10,14 @@ use std::{
 
 use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder, keys::TrieKey};
+use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder, keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey}};
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionValue, Snapshot, StagedDerived, TrieCatalog, TrieState, catalog::Decision};
 use rtdb_index_io::read_page;
 use rtdb_query::DatabaseSnapshot;
 use rtdb_storage::{ObjectKey, ObjectStore, ReadReservation, cache::BufferPool};
 use rtdb_types::{Anomaly, AnomalyCategory, EventHeader, Iid, PhysicalObjectVersion, Result, TableRef, Timestamp, kernel::ObjectName};
 use rtdb_types::AnomalyKind;
+use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -65,8 +66,8 @@ impl OrderedIndexMaintenance {
         if cancellation.is_cancelled() {
             return Err(cancelled());
         }
-        let snapshot = value.snapshot();
-        let read = DatabaseSnapshot::new(vec![value.read(value.snapshot())?], Arc::clone(&self.storage));
+        let read = DatabaseSnapshot::from_read(value.read(value.snapshot())?, Arc::clone(&self.storage));
+        let snapshot = &read.partitions()[0];
         let now = snapshot
             .tx_basis()
             .map_or_else(current_time, |basis| basis.system_time);
@@ -85,7 +86,7 @@ impl OrderedIndexMaintenance {
             self.retire_dropped(value, &active, basis.tx_id.0, publisher).await?;
         }
         for definition in active {
-            self.refresh_index(value, &snapshot, definition, publisher, cancellation).await?;
+            self.refresh_index(value, snapshot, definition, publisher, cancellation).await?;
         }
         Ok(())
     }
@@ -104,7 +105,7 @@ impl OrderedIndexMaintenance {
             for trie in catalog.iter_tries(table) {
                 for (record, object) in trie.derived_files() {
                     let version = record.definition_version();
-                    if record.kind() == pack::KIND && version <= basis
+                    if record.kind() == ORDERED_INDEX_ARTEFACT_KIND && version <= basis
                         && !in_force.contains(&(table.clone(), record.artefact_id(), version)) {
                         retired.insert(object.name);
                     }
@@ -131,9 +132,10 @@ impl OrderedIndexMaintenance {
         if through < 0 {
             return Ok(());
         }
-        if let Some(chain) = pack::chain(catalog, definition, through)?
-            && let Some(tail) = tail_after(catalog, &definition.table, chain.head().through)
-        {
+        if let Some(chain) = pack::chain(catalog, definition, through, erase_mask(snapshot, &definition.table))? {
+            let tail: Vec<_> = live_tries(catalog, &definition.table).into_iter()
+                .filter(|trie| trie.key.through().0 as i64 > chain.head().through)
+                .collect();
             if tail.is_empty() {
                 return Ok(());
             }
@@ -146,8 +148,7 @@ impl OrderedIndexMaintenance {
         self.rebuild(value, snapshot, definition, through, publisher, cancellation).await
     }
 
-    /// Replays the level-0 tries after `chain`'s checkpoint onto it and publishes the next pack of the chain, or
-    /// declines, for a rebuild, when an erase reaches them.
+    /// Publishes the next pack after replaying events beyond the checkpoint, including any moved into compacted tries.
     #[expect(clippy::too_many_arguments, reason = "the step's planned root, its index and its inputs")]
     async fn advance(
         &self,
@@ -164,16 +165,26 @@ impl OrderedIndexMaintenance {
         let checkpoint = checkpoint::latest(&pages, Some(head), &self.memory).await?
             .ok_or_else(incomplete_source)?;
         let tree = Tree::new(&self.storage, &pages, &self.memory, checkpoint.scope).await?;
-        let sources = trie_sources(snapshot, &definition.table, tail)?;
+        let mut sources = trie_sources(snapshot, &definition.table, tail)?;
+        for (trie, source) in tail.iter().zip(&mut sources) {
+            if trie.key.level() != 0 && trie.first.is_none_or(|first| first.0 as i64 <= head.through) {
+                source.after = Some(head.through);
+            }
+        }
         let cuts = erase_cuts(&self.storage, &self.memory, &sources, definition.columns.as_slice(), cancellation).await?;
         if cuts.cuts.scope != 0 {
             return Ok(false);
         }
         let mut roots = checkpoint.roots();
-        let rows = replay_flushed(&tree, definition, &sources, cuts, &mut roots, cancellation).await?;
-        let source_rows = checkpoint.source_rows.checked_add(rows).ok_or_else(incomplete_source)?;
         let through = sources.last().map(|source| source.block).ok_or_else(incomplete_source)?;
-        let span = PackSpan { scope: checkpoint.scope, after: head.through, through, source_rows };
+        let masks = Some(snapshot);
+        let rows = if tail.iter().all(|trie| trie.key.level() == 0) {
+            replay_flushed(&tree, definition, &sources, cuts, &mut roots, cancellation, masks).await?
+        } else {
+            replay_merged(&tree, definition, &sources, cuts, through, &mut roots, cancellation, masks).await?
+        };
+        let source_rows = checkpoint.source_rows.checked_add(rows).ok_or_else(incomplete_source)?;
+        let span = PackSpan { after: head.through, through, source_rows, ..head };
         self.publish(value, definition, &tree, span, roots.archived, Vec::new(), publisher, cancellation).await?;
         Ok(true)
     }
@@ -190,6 +201,12 @@ impl OrderedIndexMaintenance {
         cancellation: &CancellationToken,
     ) -> Result<()> {
         let catalog = snapshot.trie_catalog();
+        let head = value.head()?;
+        if let Some(erase) = head.catalog.last_erase(&definition.table)
+            && !snapshot.lineage_erasures().hold_erase_at(head.meta.lineage().ancestors(), erase.0)
+        {
+            return Ok(());
+        }
         let live = live_tries(catalog, &definition.table);
         if let Err(refusal) = admit_rebuild(&live, &self.memory) {
             rtdb_index::artefact::refusals::record_ordered_index_rebuild_refused();
@@ -204,9 +221,15 @@ impl OrderedIndexMaintenance {
         let scope = u64::try_from(through).map_err(format_error)? + 1;
         let tree = Tree::new(&self.storage, &pages, &self.memory, scope).await?;
         let mut roots = RevisionRoots::default();
-        let rows = replay_merged(&tree, definition, &sources, inputs, through, &mut roots, cancellation).await?;
-        let retires = pack::recorded(catalog, definition)?.into_keys().collect();
-        let span = PackSpan { scope, after: -1, through, source_rows: rows };
+        let masks = Some(snapshot);
+        let rows = replay_merged(&tree, definition, &sources, inputs, through, &mut roots, cancellation, masks).await?;
+        let raw = head.catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors)).tries(&definition.table).await?;
+        let id = definition.artefact_id()?;
+        let retires = raw.descriptors().iter().flat_map(|file| &file.artefacts)
+            .filter(|file| file.metadata.as_ref().is_some_and(|record| pack::names(record, &id, definition.version)))
+            .filter_map(|file| file.object.as_ref()?.name.clone()).map(ObjectName::try_from)
+            .collect::<Result<BTreeSet<_>>>()?.into_iter().collect();
+        let span = PackSpan { scope, after: -1, through, source_rows: rows, erase_mask: erase_mask(snapshot, &definition.table) };
         self.publish(value, definition, &tree, span, roots.archived, retires, publisher, cancellation).await
     }
 
@@ -224,8 +247,7 @@ impl OrderedIndexMaintenance {
         publisher: &dyn DerivedPublisher,
         cancellation: &CancellationToken,
     ) -> Result<()> {
-        let (encoded, manifest) = checkpoint::encode(tree, span.through, span.source_rows, archive, cancellation)?;
-        let span = PackSpan { after: span.after, ..encoded };
+        let manifest = checkpoint::encode(tree, span, archive, cancellation)?;
         let directory = tempfile::tempdir().map_err(format_error)?;
         let path = directory.path().join("ordered-index.pack");
         let length = tree.pages.write_pack(&path, &manifest)?;
@@ -237,9 +259,11 @@ impl OrderedIndexMaintenance {
             return Ok(());
         }
         let entry = value.table_catalog().require_entry(&definition.table)?;
-        let base = value.head()?.catalog.at();
+        let head = value.head()?;
+        let base = head.catalog.at();
+        let erase = (span.after == -1).then(|| head.catalog.last_erase(&definition.table)).flatten();
         settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &anchors,
-            StagedDerived { file: &path, sha256, length, record }, retires).await)
+            StagedDerived { file: &path, sha256, length, record }, retires, erase).await)
     }
 }
 
@@ -284,8 +308,7 @@ fn newest_live(catalog: &TrieCatalog, table: &TableRef) -> Vec<TrieKey> {
     live.into_iter().filter(|trie| Some(trie.key.through()) == newest).map(|trie| trie.key.clone()).collect()
 }
 
-/// The level-0 tries a checkpoint through `through` lacks, in source order, or `None` once compaction has written a
-/// trie past it: the tries it covers then no longer separate from the ones it lacks, and only a rebuild covers them.
+/// The read-time tail of a checkpoint. Compacted tails wait for the maintenance pass to reconcile them.
 pub(super) fn tail_after<'a>(catalog: &'a TrieCatalog, table: &TableRef, through: i64) -> Option<Vec<&'a CatalogTrie>> {
     let mut tail = Vec::new();
     for trie in live_tries(catalog, table) {
@@ -435,13 +458,14 @@ struct ErasureCuts {
 type EraseCut = ((Timestamp, i128), Arc<MemoryReservation>);
 
 impl ErasureCuts {
-    fn record(&mut self, block: i64, batch: &EventBatch, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
+    fn record(&mut self, source: &SourceFile, batch: &EventBatch, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken) -> Result<()> {
         batch.visit_erasures(|| {
             if cancellation.is_cancelled() { Err(cancelled()) } else { Ok(()) }
         }, |row, erased| {
             if erased.is_some() {
                 let header = batch.header(row)?;
-                self.scope = (block as u64 + 1).max(self.scope);
+                if !source.includes(header)? { return Ok(()); }
+                self.scope = (source.block as u64 + 1).max(self.scope);
                 let key = batch.entity_key(row)?.unwrap_or_default();
                 let existing = if key.is_empty() {
                     self.by_iid.get_mut(&header.iid)
@@ -481,7 +505,6 @@ struct ReplayInputs {
 }
 
 struct RetainedSource {
-    rows: i64,
     pages: Vec<(EventBatch, Arc<MemoryReservation>)>,
     _opening: Option<Arc<MemoryReservation>>,
 }
@@ -505,8 +528,16 @@ async fn erase_cuts(
         }
         // A retained page will also supply the later ordered-key replay.
         let columns = if inputs.decoded.is_some() { retained_columns } else { &[] };
+        if source.after.is_some() && retained > budget && storage.object_store().reserved_reads().supports_scan_ranges(&source.object) {
+            let store = storage.object_store().as_ref();
+            if read_replay_ranges(store, memory, source, columns, cancellation,
+                |batch| inputs.cuts.record(source, &batch, memory, cancellation)).await?.is_some()
+            {
+                continue;
+            }
+        }
         let mut visit = |batch, page: &Arc<MemoryReservation>, opening: &Arc<MemoryReservation>| {
-            inputs.cuts.record(source.block, &batch, memory, cancellation)?;
+            inputs.cuts.record(source, &batch, memory, cancellation)?;
             if inputs.decoded.is_some() {
                 retained = retained.saturating_add(page.bytes());
                 if footer.is_none() {
@@ -523,12 +554,60 @@ async fn erase_cuts(
             }
             Ok(())
         };
-        let rows = read_flushed(storage, memory, source, columns, cancellation, &mut visit).await?;
+        read_flushed(storage, memory, source, columns, cancellation, &mut visit).await?;
         if let Some(decoded) = &mut inputs.decoded {
-            decoded.push(RetainedSource { rows, pages, _opening: footer });
+            decoded.push(RetainedSource { pages, _opening: footer });
         }
     }
     Ok(inputs)
+}
+
+#[expect(clippy::too_many_arguments, reason = "the batch, its replay filter, and the changes it contributes to")]
+fn project_source(
+    tree: &Tree,
+    definition: &Definition,
+    source: &SourceFile,
+    batch: &EventBatch,
+    changes: &mut Changes,
+    cuts: Option<&ErasureCuts>,
+    masks: Option<&Snapshot>,
+    cancellation: &CancellationToken,
+) -> Result<i64> {
+    let mut rows = 0i64;
+    changes.add_batch(batch, 0, &definition.columns, &tree.memory, cancellation, |header, address| {
+        if !source.includes(header)? { return Ok(false); }
+        rows = rows.checked_add(1).ok_or_else(incomplete_source)?;
+        Ok(cuts.is_none_or(|cuts| cuts.retains(header, address))
+            && (header.op == rtdb_types::EventOp::Erase
+                || masks.is_none_or(|masks| !masks.lineage_erasures().hides(&definition.table, header.iid, header.system_from, header.ordinal(), header.valid_time))))
+    })?;
+    Ok(rows)
+}
+
+async fn read_source_changes(
+    tree: &Tree,
+    definition: &Definition,
+    source: &SourceFile,
+    changes: &mut Changes,
+    cuts: Option<&ErasureCuts>,
+    masks: Option<&Snapshot>,
+    cancellation: &CancellationToken,
+) -> Result<i64> {
+    let columns = definition.columns.as_slice();
+    let mut rows = 0i64;
+    let mut visit = |batch: EventBatch| {
+        let count = project_source(tree, definition, source, &batch, changes, cuts, masks, cancellation)?;
+        rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
+        Ok(())
+    };
+    let store = tree.storage.object_store().as_ref();
+    if cuts.is_some() && store.reserved_reads().supports_scan_ranges(&source.object)
+        && read_replay_ranges(store, &tree.memory, source, columns, cancellation, &mut visit).await?.is_some()
+    {
+        return Ok(rows);
+    }
+    read_flushed(&tree.storage, &tree.memory, source, columns, cancellation, |batch, _, _| visit(batch)).await?;
+    Ok(rows)
 }
 
 async fn flushed_changes(
@@ -537,30 +616,30 @@ async fn flushed_changes(
     source: &SourceFile,
     cancellation: &CancellationToken,
     cuts: Option<&ErasureCuts>,
+    masks: Option<&Snapshot>,
 ) -> Result<(i64, Changes)> {
-    let columns = definition.columns.as_slice();
-    let add = |changes: &mut Changes, batch: EventBatch| {
-        changes.add_batch(
-            &batch,
-            0,
-            &definition.columns,
-            &tree.memory,
-            cancellation,
-            |header, address| cuts.is_none_or(|cuts| cuts.retains(header, address)),
-        )
-    };
     let store = tree.storage.object_store().as_ref();
     if cuts.is_some() && store.reserved_reads().supports_scan_ranges(&source.object) {
         let mut changes = Changes::default();
-        match read_replay_ranges(store, &tree.memory, source, &columns, cancellation, |batch| add(&mut changes, batch)).await {
-            Ok(Some(rows)) => return Ok((rows, changes)),
+        let mut rows = 0i64;
+        match read_replay_ranges(store, &tree.memory, source, &definition.columns, cancellation, |batch| {
+            let count = project_source(tree, definition, source, &batch, &mut changes, cuts, masks, cancellation)?;
+            rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
+            Ok(())
+        }).await {
+            Ok(Some(_)) => return Ok((rows, changes)),
             Ok(None) => (),
             Err(error) if error.is(AnomalyKind::ResourceExhausted) => (),
             Err(error) => return Err(error),
         }
     }
     let mut changes = Changes::default();
-    let rows = read_flushed(&tree.storage, &tree.memory, source, &columns, cancellation, |batch, _, _| add(&mut changes, batch)).await?;
+    let mut rows = 0i64;
+    read_flushed(&tree.storage, &tree.memory, source, &definition.columns, cancellation, |batch, _, _| {
+        let count = project_source(tree, definition, source, &batch, &mut changes, cuts, masks, cancellation)?;
+        rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
+        Ok(())
+    }).await?;
     Ok((rows, changes))
 }
 
@@ -571,6 +650,7 @@ async fn replay_flushed(
     inputs: ReplayInputs,
     roots: &mut RevisionRoots,
     cancellation: &CancellationToken,
+    masks: Option<&Snapshot>,
 ) -> Result<i64> {
     let mut rows = 0_i64;
     let ReplayInputs { cuts, decoded } = inputs;
@@ -579,13 +659,14 @@ async fn replay_flushed(
         let (count, changes) = if let Some(decoded) = &mut decoded {
             let held = decoded.next().ok_or_else(incomplete_source)?;
             let mut changes = Changes::default();
+            let mut count = 0i64;
             for (batch, _page) in held.pages {
-                changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
-                    |header, address| cuts.retains(header, address))?;
+                let projected = project_source(tree, definition, source, &batch, &mut changes, Some(&cuts), masks, cancellation)?;
+                count = count.checked_add(projected).ok_or_else(incomplete_source)?;
             }
-            (held.rows, changes)
+            (count, changes)
         } else {
-            flushed_changes(tree, definition, source, cancellation, Some(&cuts)).await?
+            flushed_changes(tree, definition, source, cancellation, Some(&cuts), masks).await?
         };
         rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
         apply_block(tree, source.block, roots, changes, cancellation).await?;
@@ -593,8 +674,8 @@ async fn replay_flushed(
     Ok(rows)
 }
 
-/// Replays every source into one set of changes and applies it as one block at `through`: the live tries of a table
-/// hold its events across many blocks, which no order of whole files separates.
+/// Replays files whose revisions can interleave as one block.
+#[expect(clippy::too_many_arguments, reason = "the replay sources, current roots, and their captured masks")]
 async fn replay_merged(
     tree: &Tree,
     definition: &Definition,
@@ -603,25 +684,23 @@ async fn replay_merged(
     through: i64,
     roots: &mut RevisionRoots,
     cancellation: &CancellationToken,
+    masks: Option<&Snapshot>,
 ) -> Result<i64> {
     let ReplayInputs { cuts, decoded } = inputs;
     let mut changes = Changes::default();
     let mut rows = 0_i64;
     let mut decoded = decoded.map(Vec::into_iter);
-    let columns = definition.columns.as_slice();
     for source in sources {
         let count = if let Some(decoded) = &mut decoded {
             let held = decoded.next().ok_or_else(incomplete_source)?;
+            let mut count = 0i64;
             for (batch, _page) in held.pages {
-                changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
-                    |header, address| cuts.retains(header, address))?;
+                let projected = project_source(tree, definition, source, &batch, &mut changes, Some(&cuts), masks, cancellation)?;
+                count = count.checked_add(projected).ok_or_else(incomplete_source)?;
             }
-            held.rows
+            count
         } else {
-            read_flushed(&tree.storage, &tree.memory, source, &columns, cancellation, |batch, _, _| {
-                changes.add_batch(&batch, 0, &definition.columns, &tree.memory, cancellation,
-                    |header, address| cuts.retains(header, address))
-            }).await?
+            read_source_changes(tree, definition, source, &mut changes, Some(&cuts), masks, cancellation).await?
         };
         rows = rows.checked_add(count).ok_or_else(incomplete_source)?;
     }
@@ -651,14 +730,15 @@ async fn tail_changes(
 ) -> Result<(i64, Arc<Changes>)> {
     let load = || async {
         if let Some(source) = source {
-            let (rows, changes) = flushed_changes(tree, definition, source, cancellation, None).await?;
+            let (rows, changes) = flushed_changes(tree, definition, source, cancellation, None, Some(snapshot)).await?;
             return Ok((rows, Arc::new(changes)));
         }
         let mut changes = Changes::default();
         for segment in snapshot.segments(&definition.table).iter().rev() {
             for (batch, skip) in segment.batches_from(0) {
                 changes.add_batch(batch.view(), skip, &definition.columns, &tree.memory, cancellation,
-                    |_, _| true)?;
+                    |header, _| Ok(header.op == rtdb_types::EventOp::Erase
+                        || !snapshot.lineage_erasures().hides(&definition.table, header.iid, header.system_from, header.ordinal(), header.valid_time)))?;
             }
         }
         Ok((0, Arc::new(changes)))
@@ -690,7 +770,7 @@ pub(super) async fn open_index(
     memory: &Arc<MemoryBudget>,
 ) -> Result<(Arc<PackPages>, Option<checkpoint::Checkpoint>)> {
     let through = source_frontier(snapshot, &definition.table);
-    let chain = pack::chain(snapshot.trie_catalog(), definition, through)?;
+    let chain = pack::chain(snapshot.trie_catalog(), definition, through, erase_mask(snapshot, &definition.table))?;
     let pages = PackPages::over(storage.object_store(), chain.as_ref());
     let checkpoint = checkpoint::latest(&pages, chain.as_ref().map(Chain::head), memory).await?;
     Ok((pages, checkpoint))
@@ -771,11 +851,35 @@ pub(super) fn source_frontier(snapshot: &Snapshot, table: &TableRef) -> i64 {
     live_tries(snapshot.trie_catalog(), table).last().map_or(-1, |trie| trie.key.through().0 as i64)
 }
 
+fn erase_mask(snapshot: &Snapshot, table: &TableRef) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    for (iid, mark) in snapshot.lineage_erasures().table(table).into_iter().flat_map(|masks| masks.marks()) {
+        hash.update(iid.0);
+        hash.update(mark.time.0.to_le_bytes());
+        hash.update(mark.ordinal.to_le_bytes());
+    }
+    hash.finalize().into()
+}
+
 struct SourceFile {
     block: i64,
     object: ObjectKey,
     size: usize,
     rows: Option<i64>,
+    after: Option<i64>,
+    fork_cap: Option<Timestamp>,
+}
+
+impl SourceFile {
+    fn includes(&self, header: EventHeader) -> Result<bool> {
+        if header.op != rtdb_types::EventOp::Erase && self.fork_cap.is_some_and(|cap| header.system_from > cap) {
+            return Ok(false);
+        }
+        match self.after {
+            None => Ok(true),
+            Some(after) => Ok(header.position.ok_or_else(incomplete_source)?.transaction.0 > after),
+        }
+    }
 }
 
 struct ReplayCoverage<'a> {
@@ -813,6 +917,8 @@ fn trie_sources(snapshot: &Snapshot, table: &TableRef, tries: &[&CatalogTrie]) -
             object: trie.data_key(&storage.slug)?,
             size: usize::try_from(trie.data_file_size).map_err(format_error)?,
             rows: trie.metadata.as_ref().and_then(|metadata| metadata.row_count),
+            after: None,
+            fork_cap: trie.fork_cap,
         })
     }).collect()
 }
@@ -873,7 +979,8 @@ mod tests {
         let mut cuts = ErasureCuts::default();
         let mut record = |block, events: &[StoredEvent]| {
             let batch = EventBatch::new(build_event_batch(events, None, None)?)?;
-            cuts.record(block, &batch, &memory, &cancellation)
+            let source = SourceFile { block, object: ObjectKey::new("test/ordered-cuts")?, size: 0, rows: None, after: None, fork_cap: None };
+            cuts.record(&source, &batch, &memory, &cancellation)
         };
         record(4, std::slice::from_ref(&plain))?;
         record(5, &[keyed.clone(), duplicate.clone(), keyed.clone()])?;
@@ -914,7 +1021,7 @@ mod tests {
         ]);
         let batch = build_event_batch(std::slice::from_ref(&event), Some(fields), None)?;
         let bytes = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch))?;
-        let source = SourceFile { block: 4, object: ObjectKey::new("test/order-index/projected")?, size: bytes.len(), rows: Some(1) };
+        let source = SourceFile { block: 4, object: ObjectKey::new("test/order-index/projected")?, size: bytes.len(), rows: Some(1), after: None, fork_cap: None };
         storage.object_store().put(&source.object, bytes.into()).await?;
 
         let read = read_flushed(&storage, &memory, &source, &["key".to_owned()], &CancellationToken::new(), |batch, _, _| {
@@ -938,13 +1045,12 @@ mod tests {
         let batch = build_event_batch(std::slice::from_ref(&event), None, None)?;
         let bytes = rtdb_format::ipc::write_file(batch.schema_ref(), &[batch.clone()])?;
         let object = ObjectKey::new("test/order-index/input")?;
-        let source = SourceFile { block: 4, object, size: bytes.len(), rows: Some(1) };
+        let source = SourceFile { block: 4, object, size: bytes.len(), rows: Some(1), after: None, fork_cap: None };
         storage.object_store().put(&source.object, bytes.into()).await?;
         let inputs = erase_cuts(&storage, &memory, &[source], &[], &CancellationToken::new()).await?;
         assert_eq!(inputs.cuts.scope, 5);
         assert_eq!(inputs.cuts.by_iid[&event.iid].0, event.header().precedence());
         let decoded = inputs.decoded.as_ref().expect("the selected replay fits the retention budget");
-        assert_eq!(decoded[0].rows, 1);
         assert_eq!(decoded[0].pages[0].0.arrow(), &batch);
         assert!(memory.used_bytes() > 128);
         drop(inputs);
@@ -1057,7 +1163,7 @@ mod tests {
             build_event_batch(&[winner.clone(), erased], Some(fields), None)?,
         ];
         let bytes = rtdb_format::ipc::write_file(pages[0].schema_ref(), &pages)?;
-        let source = SourceFile { block: 4, object: ObjectKey::new("test/order-index/source")?, size: bytes.len(), rows: Some(4) };
+        let source = SourceFile { block: 4, object: ObjectKey::new("test/order-index/source")?, size: bytes.len(), rows: Some(4), after: None, fork_cap: None };
         let input = ArrowFile::from_buffer(Buffer::from(bytes.clone()), None)?;
         let size = source.size as u64;
         let trailer = size - 10;
@@ -1085,7 +1191,7 @@ mod tests {
 
             let tree = Tree::new(&storage, &PackPages::empty(), &memory, inputs.cuts.scope).await?;
             let mut roots = RevisionRoots::default();
-            assert_eq!(replay_flushed(&tree, &definition, &sources, inputs, &mut roots, &cancellation).await?, 4);
+            assert_eq!(replay_flushed(&tree, &definition, &sources, inputs, &mut roots, &cancellation, None).await?, 4);
             let reads = std::mem::take(&mut *store.reads.lock());
             if ranged {
                 assert_eq!(reads, expected_ranges);
@@ -1110,7 +1216,7 @@ mod tests {
     async fn unversioned_replay_uses_the_complete_file_reader() -> Result<()> {
         let store = rtdb_storage::MemoryStore::default();
         let source = SourceFile {
-            block: 4, object: ObjectKey::new("test/order-index/unversioned")?, size: 1, rows: None,
+            block: 4, object: ObjectKey::new("test/order-index/unversioned")?, size: 1, rows: None, after: None, fork_cap: None,
         };
         store.put(&source.object, bytes::Bytes::from_static(&[0])).await?;
         let memory = MemoryBudget::new(1 << 20);
@@ -1131,7 +1237,7 @@ mod tests {
         let pages = [batch.clone(), batch];
         let bytes = rtdb_format::ipc::write_file(pages[0].schema_ref(), &pages)?;
         let input = rtdb_format::ipc::ArrowFile::from_buffer(Buffer::from(bytes.clone()), None)?;
-        let source = SourceFile { block: 4, object: ObjectKey::new("test/order-index/version")?, size: bytes.len(), rows: Some(2) };
+        let source = SourceFile { block: 4, object: ObjectKey::new("test/order-index/version")?, size: bytes.len(), rows: Some(2), after: None, fork_cap: None };
         let store = Arc::new(ReplayStore {
             inner: rtdb_storage::MemoryStore::default(), source: source.object.clone(),
             ranges: std::sync::atomic::AtomicBool::new(true), reads: parking_lot::Mutex::new(Vec::new()),
@@ -1144,7 +1250,7 @@ mod tests {
         let definition = Definition { name: "ordered".into(), table: TableRef::new("public", "orders"), columns: vec!["key".into()], version: 0 };
         let tree = Tree::new(&storage, &PackPages::empty(), &memory, 5).await?;
         let cuts = ErasureCuts::default();
-        let result = flushed_changes(&tree, &definition, &source, &cancellation, Some(&cuts)).await;
+        let result = flushed_changes(&tree, &definition, &source, &cancellation, Some(&cuts), None).await;
         let error = result.err().expect("the replacement range must be refused");
         assert_eq!(error.message.as_deref(), Some("An ordered source range differs from its observed file"));
         assert_eq!(store.reads.lock().len(), 4);

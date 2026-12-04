@@ -938,7 +938,7 @@ impl SearchBuilder {
         let staged = super::Staged::new(file._dir, file.path, change.to_artefact()?)?;
         let entry = planned.table_catalog().require_entry(&index.table)?;
         settle(rtdb_index::publish_derived_run(self.store.as_ref(), publisher, catalog, entry, base, &[TrieKey::l0(anchor)?],
-            StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires).await)
+            StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires, None).await)
     }
 }
 

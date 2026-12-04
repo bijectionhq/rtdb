@@ -52,8 +52,10 @@ entity Checkpoint {
 -- A point read merges bucket prefixes in key order.
 -- Ordered-index checkpoint manifests, revision directories, and branch pages use Arrow IPC on every store.
 -- Posting and correction pages carry Arrow IPC payloads.
--- The checkpoint checksum binds its frontier, page scope, source row count, and optional revision root reference.
--- Maintenance advances a checkpoint over the level-0 tries after it, and rebuilds from every live trie once compaction has written one past it.
+-- The checkpoint checksum binds its frontier, page scope, source row count, erase mask digest, and optional revision root reference.
+-- Maintenance advances a checkpoint over the events after its frontier.
+-- When a compacted trie spans that frontier, maintenance uses its event positions to project only the uncovered events.
+-- Maintenance merges overlapping tail sources in revision order before applying their edits.
 -- A rebuild is refused while its table's live data files exceed a quarter of the maintenance memory budget, counted under `rtdb_ordered_index_rebuild_refused_total` with a warning naming the table and index, and the table is read without the index.
 -- A reader finds a page in the pack whose span holds its generation, and validates its size and digest before decoding its contents.
 -- Arrow references bind the measured subtree count, domain, and coefficient alongside the full key fences.
@@ -85,7 +87,10 @@ entity Checkpoint {
 -- All participating equality classes must be adjacent in the index order.
 -- On the ordinary fallback plan, an input-opening error takes precedence over an OFFSET or FETCH error.
 -- After the input opens, OFFSET is checked before FETCH.
--- An erasure removes the IID's old membership from every affected root, and the rebuild that follows retires the packs that held it.
+-- A usable chain binds the same table erase mask in every pack.
+-- An erasure removes the IID's old membership from every affected root.
+-- The rebuild reads the catalog's patched trie views, applies the captured lineage mask, and retires the packs it replaces.
+-- A rebuild can publish on a trie admitted before the latest table erase using the erase it masked as a witness.
 -- Replay discovers captured erase cuts before it writes pages, and projects each IID from its latest erase onward.
 -- Replay can retain decoded input pages through erase discovery and key projection within its memory budget.
 -- Replay validates every input row's event controls before projecting selected rows in bounded chunks.
@@ -95,7 +100,8 @@ entity Checkpoint {
 -- A rebuild's scope is one past its frontier, and every pack of its chain carries that scope.
 -- Page addresses within a chain retain their source block, which names the one pack whose span holds it.
 -- A rebuild retires every pack its definition version records in its own publication, and collection takes them once no root reaches them.
--- Compaction that replaces a pack's tries breaks every chain through it, and the next step rebuilds.
+-- L0 compaction carries each ordered pack of its inputs onto the current L1 output in the publication that replaces the inputs.
+-- Rewrites that materialize an erase, a custody revocation, a cap, or a history horizon can discard their inputs' packs.
 -- A millisecond date key uses the UTC day containing its value, including for negative milliseconds.
 -- Date32 and Date64 values on the same day use the same epoch-day key.
 -- The layout version participates in every definition's derived address.

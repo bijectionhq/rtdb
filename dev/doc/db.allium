@@ -1873,19 +1873,22 @@ contract OrderedIndexReplay {
         -- Each step publishes one pack: a derived file holding the pages it wrote and the checkpoint it reached, recorded on the table's live tries at its newest source position.
         -- A pack covers the source positions after its predecessor's through its own, and its record carries that span, its rebuild scope and its replayed source rows, never a value.
         -- A checkpoint reads through the chain of packs from its rebuild to itself, and a chain missing any pack is not read.
-        -- So compaction of a pack's tries, or an erase puncturing it, breaks every chain through it, and the next step rebuilds.
+        -- The writer carries ordered packs from the live inputs of an L0 compaction to its current L1 output.
+        -- An erase reaches the ordered packs of its tables wherever the packs are anchored.
 
     @invariant StructuralCoverage
         -- A checkpoint through a position covers every live trie at or before it.
         -- It advances by replaying the level-0 tries after it, and a reader replays them after it too.
-        -- Once compaction has written a live trie past the checkpoint, neither advances on it: maintenance rebuilds and a read is not accelerated.
+        -- When compaction writes a trie past the checkpoint, maintenance advances over the uncovered events in revision order.
+        -- A read leaves replay of a compacted tail to maintenance.
         -- A rebuild replays every live trie of the table as one block at the newest source position, and retires every pack the definition version still records in the same publication.
         -- A rebuild is refused, and the table read without the index, while its live data files exceed a quarter of the maintenance memory budget.
 
     @invariant ErasureBeforePublication
         -- A step identifies the last erase of each entity across its inputs before projecting events into the ordered index.
         -- An advance whose inputs hold an erase declines, and the rebuild that follows excludes events from before each erase from its historical roots.
-        -- A read replays the erases after its checkpoint, which cut the historical roots they reach.
+        -- A read checks the checkpoint's erase mask and replays the erases after it, which cut the historical roots they reach.
+        -- A rebuild uses the patched trie views and witnesses the latest table erase it masked.
 
     @invariant RetiredWithTheirDefinition
         -- A pass retires every pack of a definition version at or below its basis that is no longer in force.
@@ -2697,7 +2700,7 @@ rule FoldPublish {
     -- A file publication applies when its inputs are live and admitted at or below its base, its outputs are fresh, and any tail it claims starts at the table's flushed position.
     -- A publication of any kind, ordinary compaction, horizon rewrite, cap rewrite or derived file, is refused when it was planned before its table's latest erase, or when it consumes or extends a file admitted before that erase, unless it witnesses that erase as the one whose mask it applied.
     -- The table's latest erase is enough: an erase names entities of particular tables, and a publication only rewrites one table's files.
-    -- A derived publication carries no witness, so one adding files over such data is refused, and its builder plans again over the erasure rewrite's output.
+    -- An ordered-index rebuild can witness the latest erase after applying its captured mask over the followed trie views.
     -- A derived publication is appended by WriterPublishesDerived, decided by trie_cat/DecideDerivedPublication and applied by trie_cat/ApplyDerivedPublication.
     -- A record the catalog does not decide `Applied` leaves it unchanged; the writer appends only records it decided `Applied`, so replay never meets a refusal it did not see first.
     when: FoldPublish(at, record)

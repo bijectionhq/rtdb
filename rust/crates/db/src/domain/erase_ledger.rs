@@ -773,8 +773,13 @@ pub(crate) async fn overtaken(store: &dyn ObjectStore, domain: &str, chain: &[Uu
 /// Refuses `Overloaded{erase}` once they cost more than `limit` bytes.
 pub(crate) async fn chain_erasures(store: &dyn ObjectStore, domain: &str, chain: &[Uuid], mark: &LedgerMark, limit: u64) -> Result<LineageErasures> {
     let mut erased = LineageErasures::default();
-    for db in chain {
+    for (index, db) in chain.iter().enumerate() {
         let through = mark.newest(*db.as_bytes());
+        if index == 0 {
+            erased.read_own_through(through);
+        } else {
+            erased.read_through(*db.as_bytes(), through);
+        }
         for position in listed(store, domain, *db).await? {
             if through.is_none_or(|through| position > through) { continue; }
             erased.add(&subjects(store, domain, *db, position).await?.1);

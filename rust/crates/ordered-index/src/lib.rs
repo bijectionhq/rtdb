@@ -30,7 +30,6 @@ use tokio_util::sync::CancellationToken;
 pub use accelerate::OrderedIndexAccelerator;
 pub use lane::OrderedIndexArtefacts;
 pub use maintenance::OrderedIndexMaintenance;
-pub use pack::KIND;
 pub use usage::Inventory;
 
 const LEAF_LAYOUT_VERSION: u8 = 11;

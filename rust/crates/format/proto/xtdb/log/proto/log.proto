@@ -199,6 +199,8 @@ message Publication {
     int64 horizon = 10;
     // The custody groups the plan masked whose revocations still tainted an input: an output may exclude only these.
     CustodyGroups filtered_custody = 12;
+    // The latest table erase a rebuilt ordered index masks over its followed trie views.
+    uint64 ordered_index_erase = 1000;
 }
 
 // Files garbage collection deleted, folded only by the catalog.

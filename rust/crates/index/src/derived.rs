@@ -47,15 +47,15 @@ pub async fn publish_derived_file(store: &dyn ObjectStore, publisher: &dyn Deriv
             .filter(|(record, _)| same_definition_version(record, &staged.record)).map(|(_, object)| object.name).collect(),
         TrieObjects::Keyed => Vec::new(),
     }).collect::<std::collections::BTreeSet<_>>();
-    publish_derived_run(store, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect()).await
+    publish_derived_run(store, publisher, catalog, table, base, tries, staged, rebuilt.into_iter().collect(), None).await
 }
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries` beside the files they
-/// already hold, retiring exactly the derived files named in `retires` in the same publication: a merge names its inputs.
+/// already hold, retiring exactly the derived files named in `retires` in the same publication: a merge names its inputs. A rebuild that masks an erase names it as its witness.
 /// Returns the catalog's decision, as `publish_derived_file` does.
 #[allow(clippy::too_many_arguments)]
 pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn DerivedPublisher, catalog: &TrieCatalog,
-    entry: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>) -> Result<Decision>
+    entry: &TableEntry, base: Pos, tries: &[TrieKey], staged: StagedDerived<'_>, retires: Vec<ObjectName>, erase: Option<Pos>) -> Result<Decision>
 {
     let table = &entry.table;
     let extends = tries.iter().map(|key| match catalog.trie(table, key).map(|trie| &trie.objects) {
@@ -86,6 +86,11 @@ pub async fn publish_derived_run(store: &dyn ObjectStore, publisher: &dyn Derive
     };
     let record = derived_retirement(entry.oid, base, retires.into_iter().map(Retirement::File).collect(),
         extends.into_iter().map(|trie| (trie, vec![file.clone()])).collect())?;
+    let record = if let Some(erase) = erase {
+        let mut wire = rtdb_format::log::proto::Publication::from(&record);
+        wire.ordered_index_erase = Some(erase.0);
+        rtdb_format::PublishRecord::try_from(wire)?
+    } else { record };
     publisher.publish_derived(record).await
 }
 
@@ -177,7 +182,7 @@ mod tests {
         publish_derived_file(&store, &publisher, &rebuilt_over, &entry, Pos(4), &[key.clone()], staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_run(&store, &publisher, &rebuilt_over, &entry, Pos(4), &[key.clone()], staged, Vec::new()).await.unwrap();
+        publish_derived_run(&store, &publisher, &rebuilt_over, &entry, Pos(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
         assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
 
         let keyed = TrieCatalog::default();
@@ -234,10 +239,10 @@ mod tests {
             record: ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() } };
 
         let refused = publish_derived_run(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()],
-            staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new()).await.unwrap_err();
+            staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new(), None).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.index/search-publication");
         assert!(publisher.0.lock().is_empty());
-        assert_eq!(publish_derived_run(&store, &publisher, &catalog, &entry, Pos(3), &[key], staged("spatial"), Vec::new()).await.unwrap(),
+        assert_eq!(publish_derived_run(&store, &publisher, &catalog, &entry, Pos(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
             Decision::Applied, "only search runs need a provider publication");
         std::fs::remove_file(&file).unwrap();
     }

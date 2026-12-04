@@ -14,7 +14,7 @@ use rtdb_db::{DomainId, JobDispatcher, WorkerDirectory};
 use rtdb_identity::NodeId;
 use rtdb_index::{HeadState, TrieCatalog, artefact::ArtefactKind, catalog::Decision};
 use rtdb_log::{SignedTime, WitnessSource};
-use rtdb_maintenance::jobs::JobReply;
+use rtdb_maintenance::jobs::{JobReply, JobRequest};
 use rtdb_node::{
     ApplicationPlacement, Clock, Database, MultiServing, Node, NodeOptions, NodeServices,
     SearchFileFormat, default_artefact_kinds,
@@ -250,6 +250,12 @@ impl Placed {
                 return;
             }
         }
+    }
+
+    pub async fn apply_job(&self, name: &str, request: JobRequest) -> Option<Decision> {
+        let reply = self.jobs.dispatch(request.clone()).await.unwrap()?;
+        let serving = self.serving(name);
+        serving.database().lock().await.flush_writer().accept_job(&request, reply).await.unwrap()
     }
 
     /// `name`'s applied head, as its writer last folded it.
