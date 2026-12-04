@@ -696,7 +696,7 @@ mod reclaim_tests {
     fn pipeline(store: &Arc<dyn ObjectStore>) -> TransactPipeline {
         let head = HeadState::empty(DatabaseId([3; 32]), FoldMeta::new([1; 16]), store, PageCache::new(MemoryBudget::new(1 << 20)),
             rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests());
-        TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 20)), 4).unwrap()
+        TransactPipeline::new(TransactState::new(head, MemoryBudget::new(1 << 24)), 8).unwrap()
     }
 
     fn delete(key: &[u8]) -> Transact {

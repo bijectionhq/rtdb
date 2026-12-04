@@ -353,12 +353,12 @@ fn stage_over(
             Effect::StoreSize { bucket, balance } => {
                 let table = store_sizes_table();
                 if !std::mem::replace(&mut sizes_declared, true) { buffer.declare_table(table.clone(), SIZE_COLUMNS.map(str::to_owned))?; }
-                if balance.is_empty() { buffer.delete(table, &bucket.id(), Interval::ALL)?; } else { buffer.put(table, balance.cells(bucket)?, Interval::ALL)?; }
+                if balance.is_empty() { buffer.delete(table, &bucket.id(), Interval::ALL)?; } else { buffer.put_byte_key(table, balance.cells(bucket)?, Interval::ALL)?; }
             }
             Effect::CountGroup { group, count } => {
                 let table = group_counts_table();
                 if !std::mem::replace(&mut counts_declared, true) { buffer.declare_table(table.clone(), GROUP_COUNT_COLUMNS.map(str::to_owned))?; }
-                if count.is_empty() { buffer.delete(table, &group.id(), Interval::ALL)?; } else { buffer.put(table, count.cells(group), Interval::ALL)?; }
+                if count.is_empty() { buffer.delete(table, &group.id(), Interval::ALL)?; } else { buffer.put_byte_key(table, count.cells(group), Interval::ALL)?; }
             }
             Effect::Meta(change) => {
                 if let FoldMetaEffect::Define { table, definition } = change {
