@@ -220,7 +220,8 @@ The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` fo
 `NativeVectorPath` is the passive value naming the declared index that a native vector shortlist opens.
 `PreparedPath` is the passive value pairing an owned relation and its spatial path with the region prepared for refinement.
 `PageProjection` is the passive value for a spatial page’s selected columns and its optional probe with deferred fields.
-About a hundred functions across the workspace still take eight or more, most of them in `tx`'s resolvers and `search`'s ranking; each takes its value type as it is next changed.
+`RangeSelection` is the passive value for the retained identities and document layout of a spatial range page.
+Functions elsewhere in the workspace with eight or more explicit parameters take their value types as each subsystem changes.
 
 ### SQL binding composes passive objects
 

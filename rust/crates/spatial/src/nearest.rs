@@ -203,18 +203,23 @@ impl PreparedNearest {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct RangeSelection<'a> {
+    pub(super) document_columns: &'a DocumentColumns,
+    pub(super) selection: &'a [(EntityIdRef<'a>, Iid)],
+    pub(super) more: bool,
+}
+
 pub(super) async fn gather_range(
     context: Arc<QueryContext>,
     owner: &str,
     relation: &OwnedRelation,
     valid_at: Timestamp,
-    projection: Projection<'_>,
-    document_columns: &DocumentColumns,
-    selection: &[(EntityIdRef<'_>, Iid)],
-    more: bool,
-    probe: Option<crate::Probe<'_>>,
-    defer: bool,
+    range: RangeSelection<'_>,
+    output: PageProjection<'_>,
 ) -> Result<Page> {
+    let RangeSelection { document_columns, selection, more } = range;
+    let PageProjection { projection, probe, defer } = output;
     let reservation = context.memory.reserve(4096 + selection.len() * 256)?;
     let positions = selection.iter().enumerate().map(|(rank, (id, _))| (*id, rank))
         .collect::<BTreeMap<_, _>>();

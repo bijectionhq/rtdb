@@ -813,14 +813,15 @@ impl PreparedRange {
         let selection = (start..end)
             .map(|position| self.matches.get(position))
             .collect::<Result<Vec<_>>>()?;
-        let result = super::nearest::gather_range(
-            Arc::clone(&context), owner, &self.relation, self.valid_at, projection,
-            &self.columns, &selection, end < self.matches.len(), probe, true,
-        ).await;
+        let range = super::nearest::RangeSelection {
+            document_columns: &self.columns, selection: &selection, more: end < self.matches.len(),
+        };
+        let output = PageProjection { projection, probe, defer: true };
+        let result = super::nearest::gather_range(Arc::clone(&context), owner, &self.relation, self.valid_at, range, output).await;
         match result {
             Err(error) if probe.is_some_and(|probe| !probe.fields.is_empty()) && error.is(AnomalyKind::ResourceExhausted) =>
-                super::nearest::gather_range(context, owner, &self.relation, self.valid_at, projection,
-                    &self.columns, &selection, end < self.matches.len(), probe, false).await,
+                super::nearest::gather_range(context, owner, &self.relation, self.valid_at, range,
+                    PageProjection { defer: false, ..output }).await,
             result => result,
         }
     }

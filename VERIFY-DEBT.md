@@ -46,6 +46,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(spatial): group the retained matches for spatial range gathering` (codex-params): built: no. Run `cargo check --locked -p rtdb-spatial --tests` and `cargo test --locked -p rtdb-spatial --lib tests::spatial_`. The placed node’s held spatial integration cases are currently ignored.
 - `refactor(spatial): share the prepared path and projection with spatial refinement` (codex-params): built: no. Run `cargo check --locked -p rtdb-spatial --tests` and `cargo test --locked -p rtdb-spatial --lib tests::spatial_`. The placed node’s held spatial integration cases are currently ignored.
 - `refactor(spatial): group the projection of a spatial page` (codex-params): built: no. Run `cargo check --locked -p rtdb-spatial --tests` and `cargo test --locked -p rtdb-spatial --lib tests::spatial_`. The placed node’s held spatial integration cases are currently ignored.
 - `refactor(spatial): use the prepared path when opening a spatial probe` (codex-params): built: no. Run `cargo check --locked -p rtdb-spatial -p rtdb-node --features rtdb-node/search --tests` and `cargo test --locked -p rtdb-spatial --lib tests::spatial_`. The placed node’s held spatial integration cases are currently ignored.
