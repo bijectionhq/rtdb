@@ -8,7 +8,7 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::TrieKey;
 use rtdb_index_snapshot::Snapshot;
 use rtdb_index_live::RowSource;
-use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedScan, PreparedSearchQuery};
+use rtdb_query_accelerate::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedIidBuffer, OrderedScan, PreparedSearchQuery};
 use rtdb_plan::{ColumnId, Expr, Scan, Schema};
 use rtdb_cache::cache::BufferPool;
 use rtdb_types::{EventHeader, EventOrigin, Iid, Result, RowVersion, TemporalBounds, Value};
@@ -86,7 +86,9 @@ impl<'a> ScanRequest<'a> {
     pub async fn ranked_selection(&self, rows: Vec<crate::VerifiedRankRow>) -> Result<Option<ScanSelection>> {
         let scores = rows.iter().map(|winner| (winner.row.version.iid, winner.key.score)).collect();
         let Some(scores) = CandidateScores::from_verified(scores, self.memory)? else { return Ok(None); };
-        let iids = CandidateIids::build(scores.iids.len(), scores.iter().map(|(iid, _)| iid), self.memory)?;
+        let mut candidates = OrderedIidBuffer::with_capacity(scores.iids.len(), self.memory)?;
+        for (iid, _) in scores.iter() { candidates.push(iid); }
+        let iids = candidates.into_sorted_membership()?;
         let rows = match self.verifier.gather_ranked(rows).await {
             Ok(rows) => rows,
             // Rows the budget cannot hold here are read by the scan XTDB runs, which these scores only narrow.
