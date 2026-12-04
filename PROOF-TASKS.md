@@ -610,7 +610,7 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Store writer fence source after the index split
 
-- status: written
+- status: written 3c1f71581e
 - claimed: codex-rtdb 2026-12-04T18:34:04+0100
 - proof: The writer-fence source and existing mutation controls now bind the owning index-writer crate.
 - Move `rust/crates/index/src/store/writer_fence.rs` to `rust/crates/index-writer/src/writer_fence.rs` with its contents intact.
