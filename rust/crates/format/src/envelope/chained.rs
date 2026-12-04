@@ -8,7 +8,7 @@ use rtdb_types::{
 use super::{ReplicaBody, ReplicaEnvelope, ReplicaFrame, decoder::replica_coordinates};
 use crate::{RTDB_EXTENSION_LOG_HEADER, log::proto};
 
-pub use super::control::{ControlBatch, ControlOp, DropTableBatch};
+pub use super::control::DropTableBatch;
 
 const PREFIX: [u8; 3] = [RTDB_EXTENSION_LOG_HEADER, 0, 1];
 const KERNEL_TAG: u8 = 0;
@@ -74,7 +74,6 @@ pub fn decode_header(frame: &[u8]) -> Result<(Header, &[u8])> {
 pub enum ChainedBody {
     Replica(ReplicaBody),
     RootPublish(RootPublish),
-    Control(ControlBatch),
     DropTables(DropTableBatch),
     Claim([u8; 16]),
     Publication(crate::PublishRecord),
@@ -151,10 +150,6 @@ impl ChainedReplicaFrame {
                 require_writer_sequence(Some(sequence))?;
                 Record::RootPublish(root_publish.try_into()?)
             }
-            ChainedBody::Control(control) => {
-                require_writer_sequence(Some(sequence))?;
-                Record::Control(control.into())
-            }
             ChainedBody::DropTables(tables) => {
                 require_writer_sequence(Some(sequence))?;
                 Record::DropTables(tables.into())
@@ -221,10 +216,6 @@ impl ChainedReplicaFrame {
                     Some(Record::RootPublish(root_publish)) => (
                         require_writer_sequence(sequence)?,
                         ChainedBody::RootPublish(root_publish.try_into()?),
-                    ),
-                    Some(Record::Control(control)) => (
-                        require_writer_sequence(sequence)?,
-                        ChainedBody::Control(control.try_into()?),
                     ),
                     Some(Record::DropTables(tables)) => (
                         require_writer_sequence(sequence)?,
@@ -311,11 +302,6 @@ fn encode_ordinary_body(
 }
 
 fn require_ordinary_body(body: &ReplicaBody) -> Result<()> {
-    if matches!(body, ReplicaBody::ResolvedTx(tx) if tx.db_op.is_some()) {
-        return Err(super::invalid(
-            "Chained database operation requires a control batch",
-        ));
-    }
     if matches!(body, ReplicaBody::ResolvedTx(tx) if tx.external_source_token.is_some()) {
         return Err(super::invalid(
             "Chained external outcome requires an intake batch",

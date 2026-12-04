@@ -42,7 +42,7 @@ impl SourceMessage {
         let mut cursor = 0;
         while cursor < payload.len() {
             let (field, wire, body) = wire_key(payload, cursor).map_err(invalid)?;
-            if matches!(field, 1 | 3 | 4 | SOURCE_TX | SOURCE_SERVING_TRANSACT) {
+            if matches!(field, 1 | SOURCE_TX | SOURCE_SERVING_TRANSACT) {
                 if wire != 2 { return Err(invalid("Source message body must be length-delimited")); }
                 transaction = matches!(field, SOURCE_TX | SOURCE_SERVING_TRANSACT);
             }
@@ -96,7 +96,7 @@ impl SourceMessage {
     }
 }
 
-// `SourceLogMessage`'s oneof members in log.proto, beyond upstream's 1 to 4.
+// `SourceLogMessage`'s oneof members in log.proto beyond upstream's `flush_block`.
 const SOURCE_TX: u32 = 6;
 const SOURCE_SERVING_TRANSACT: u32 = 1002;
 
@@ -219,7 +219,7 @@ impl crate::log::proto::ResolvedTx {
         if attempt != Some(admission.attempt)
             || !self.tx_id.is_some_and(|at| at > 0) || self.src_msg_id != position || self.system_time_micros.is_none()
             || self.committed.is_none() || self.placed_slot_terminal.is_some() || self.acceptance_stage.is_some()
-            || self.db_op.is_some() || self.external_source_token.is_some()
+            || self.external_source_token.is_some()
             || !self.table_data.contains_key("xt/placed_attempt_outcomes")
         {
             return Err(invalid("The direct placed admission does not match the transaction outcome"));
@@ -250,7 +250,7 @@ impl crate::log::proto::ResolvedTx {
                 self.committed,
                 self.tx_id,
                 attempt.position().0,
-                self.db_op.is_some(),
+                false,
                 stage.log_cutoff_micros,
                 stage.clock_certificate_sha256.as_deref(),
             )

@@ -71,7 +71,7 @@ impl FrozenLive {
 
 The block-numbered model (`BlockIndex`, `seal_block`, `next_block`, `sealed`) is replaced by positions: a live index is "everything above `flushed`", and a flush absorbs at `hi`.
 
-### 2.3 Flush cut (`rust/crates/replication/src/flush.rs`, shared by both modes)
+### 2.3 Flush cut (`rust/crates/db/src/flush_cut.rs`)
 
 ```rust
 pub struct FlushPolicy { pub bytes: u64, pub max_age: Duration }
@@ -554,6 +554,7 @@ The register of formats:
 | 83 | a session's SQL and document writes to a Multi database are decided by its writer as `rtdb.v1.Transact` requests, and `DROP INDEX` / `DROP SEARCH INDEX` record a `Declaration::DropIndex`, a new declaration variant appended after every other, which removes the table's ordered or ranked index of that name; a format 82 node cannot decode the drop; refused. |
 | 84 | The format crate drops the unused Arrow IPC point-value index and its two Prost message types. The writer refuses earlier format floors. |
 | 85 | a lineage manifest (format 2) records a fork child's birth with its cut, `Birth::Fork { at, as_of }`, which `seal_terminal` reads to check that its successor is a direct fork at the expected cut wherever the successor is placed (`rtdb_db::child_birth`); a format 84 node writes and reads format 1 manifests, whose fork birth names no cut, and a format 85 node refuses them `rtdb/lineage-manifest-format`; refused. |
+| 86 | the classic engine is gone, and its persisted names with it: the replication crate's error codes and `crashes/` keys, the classic node's codes, and ATTACH and DETACH DATABASE, whose source-log `attach_database` and `detach_database` records, resolved transaction `db_op`, chained `control` kernel record and messages are reserved, and whose `FoldMetaEffect::{AttachDatabase,DetachDatabase}` and catalog attached databases are dropped; a chained frame carrying the retired `control` record is refused; a format 84 node can still hold attached databases in its catalog and fold their records; refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

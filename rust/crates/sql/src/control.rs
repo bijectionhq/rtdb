@@ -188,7 +188,7 @@ fn probe_control(source: &str, tokens: &mut Vec<TokenWithSpan>) -> Result<bool> 
 }
 
 fn is_control_head(first: &TokenWithSpan) -> bool {
-    ["BEGIN", "START", "SET", "COMMIT", "ROLLBACK", "DISCARD", "SHOW", "PREPARE", "EXECUTE", "ATTACH", "DETACH", "COPY"]
+    ["BEGIN", "START", "SET", "COMMIT", "ROLLBACK", "DISCARD", "SHOW", "PREPARE", "EXECUTE", "COPY"]
         .into_iter().any(|head| word(Some(first), head))
 }
 
@@ -477,12 +477,6 @@ impl ControlParser<'_> {
             }
             return Ok(ControlStatement::Execute { name, arguments });
         }
-        if self.eat("ATTACH") {
-            self.expect("DATABASE")?; let name = self.grammar_identifier()?.normalized();
-            let configuration_yaml = if self.eat("WITH") { Some(self.string()?) } else { None };
-            return Ok(ControlStatement::AttachDatabase { name, configuration_yaml, source: self.source.trim().to_owned() });
-        }
-        if self.eat("DETACH") { self.expect("DATABASE")?; return Ok(ControlStatement::DetachDatabase { name: self.grammar_identifier()?.normalized() }); }
         self.expect("COPY")?;
         if self.token(Token::LParen) {
             let start = self.index;
@@ -606,7 +600,7 @@ mod tests {
         for source in [
             "/* outer /* nested */ comment */ sHoW TIME -- ;\n ZONE; -- end",
             "SET application_name = E'café\\nexample'",
-            "ATTACH DATABASE example WITH $body$clé: valeur$body$",
+            "COPY example FROM STDIN WITH (FORMAT $body$arrow-stream$body$)",
             "PREPARE p AS SELECT /* retained café */ 1;",
             "SET TIME ZONE POSITION(POSITION('a' IN ('ba'))::VARCHAR IN '1')::VARCHAR",
             "BEGIN READ ONLY WITH (CLOCK_TIME TIMESTAMP 'bad', CLOCK_TIME TIMESTAMP '2020-01-01T00:00:00Z')",

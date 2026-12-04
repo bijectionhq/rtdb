@@ -306,7 +306,7 @@ pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
 #[cfg(test)]
 mod tests {
     use rtdb_index::{catalog::pages::read::PageCache, fold_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits}, head::Cut};
-    use rtdb_replication::flush::write_root;
+    use crate::flush_cut::write_root;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
 
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn the_unit_envelope_format_is_registered_with_the_writer_format() {
-        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (3, 85),
+        assert_eq!((rtdb_storage::sealing::unit::FORMAT, rtdb_format::FORMAT_VERSION), (3, 86),
             "a unit envelope change raises FORMAT_VERSION and registers both here");
     }
 

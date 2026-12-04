@@ -78,8 +78,6 @@ pub enum ControlStatement<E = Expr> {
     Execute { name: String, arguments: Vec<E> },
     CopyIn { table: Vec<Identifier>, format: Option<CopyFormat> },
     CopyOut { query: String, format: CopyOutFormat },
-    AttachDatabase { name: String, configuration_yaml: Option<String>, source: String },
-    DetachDatabase { name: String },
     ShowSessionParameter { name: String },
 }
 
@@ -105,8 +103,6 @@ impl<E> ControlStatement<E> {
             Self::Execute { name, arguments } => ControlStatement::Execute { name, arguments: arguments.into_iter().map(map).collect::<Result<_>>()? },
             Self::CopyIn { table, format } => ControlStatement::CopyIn { table, format },
             Self::CopyOut { query, format } => ControlStatement::CopyOut { query, format },
-            Self::AttachDatabase { name, configuration_yaml, source } => ControlStatement::AttachDatabase { name, configuration_yaml, source },
-            Self::DetachDatabase { name } => ControlStatement::DetachDatabase { name },
             Self::ShowSessionParameter { name } => ControlStatement::ShowSessionParameter { name },
         })
     }

@@ -24,7 +24,6 @@ impl ExternalBatch {
                 .external_source_token
                 .as_ref()
                 .is_none_or(Vec::is_empty)
-            || outcome.db_op.is_some()
             || outcome.placed_attempt.is_some()
             || outcome.acceptance_stage.is_some()
             || outcome.placed_slot_terminal.is_some()

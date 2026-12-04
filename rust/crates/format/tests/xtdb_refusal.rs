@@ -13,18 +13,17 @@ const LOG_PROTO: &str = include_str!("../proto/xtdb/log/proto/log.proto");
 const REPLICA_PROTO: &str = include_str!("../proto/xtdb/log/proto/replica-log.proto");
 
 /// The field numbers of each message the fork shares with XTDB, as upstream (0b9fa440f2) declares them,
-/// less the block-catalog records RTDB retired: TriesAdded, BlockUploaded and BlockBoundary.
+/// less the block-catalog records RTDB retired, TriesAdded, BlockUploaded and BlockBoundary, and the database attach
+/// and detach records it retired, AttachDatabase and DetachDatabase with their fields.
 const UPSTREAM: &[(&str, &str, &[u32])] = &[
-    (LOG_PROTO, "SourceLogMessage", &[1, 3, 4, 6]),
+    (LOG_PROTO, "SourceLogMessage", &[1, 6]),
     (LOG_PROTO, "Tx", &[1, 2, 3, 4, 5, 6]),
     (LOG_PROTO, "FlushBlock", &[2]),
     (LOG_PROTO, "TemporalMetadata", &[1, 2, 3, 4, 5, 6]),
     (LOG_PROTO, "TrieMetadata", &[1, 2]),
-    (LOG_PROTO, "AttachDatabase", &[1, 2]),
-    (LOG_PROTO, "DetachDatabase", &[1]),
     (REPLICA_PROTO, "ReplicaLogMessage", &[1, 5, 6, 7, 8, 9]),
     (REPLICA_PROTO, "TriesDeleted", &[1, 2]),
-    (REPLICA_PROTO, "ResolvedTx", &[1, 2, 3, 4, 5, 6, 7, 8, 9]),
+    (REPLICA_PROTO, "ResolvedTx", &[1, 2, 3, 4, 5, 8, 9]),
     (REPLICA_PROTO, "NoOp", &[1]),
     (REPLICA_PROTO, "OversizedMessage", &[1, 2, 3, 4]),
 ];

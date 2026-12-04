@@ -566,8 +566,7 @@ fn check_publication(meta: &FoldMeta, head: Cut, receipt: &Receipt, tx: &Resolve
                     return Err(invalid_record());
                 }
             }
-            FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::AttachDatabase { .. }
-            | FoldMetaEffect::DetachDatabase { .. } | FoldMetaEffect::SetHistoryWindow { .. }
+            FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. }
             | FoldMetaEffect::RetainStoreHold { .. }
             | FoldMetaEffect::ReleaseStoreHold { .. } | FoldMetaEffect::ExpireStoreHolds { .. }
             | FoldMetaEffect::ForkMaterialized { .. } | FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. }

@@ -46,10 +46,9 @@ message ResolvedTx {
     bytes error = 4;
     map<string, bytes> table_data = 5;
 
-    oneof db_op {
-        AttachDatabase attach_database = 6;
-        DetachDatabase detach_database = 7;
-    }
+    // 6 and 7 were the db_op oneof's attach_database and detach_database, retired with database attachment.
+    reserved 6, 7;
+    reserved attach_database, detach_database;
 
     bytes external_source_token = 8;
 
@@ -125,9 +124,11 @@ message CheckpointPublish {
 message SequencedKernelRecord {
     int64 term_id = 1;
     int64 term_seq = 2;
+    // 4 was control, the database attach and detach batch, retired with database attachment.
+    reserved 4;
+    reserved control;
     oneof record {
         CheckpointPublish root_publish = 3;
-        DefaultControlBatch control = 4;
         bytes claim_nonce = 5;
         Publication publication = 6;
         ExternalIntakeBatch external_intake = 7;
@@ -179,16 +180,3 @@ message ExternalResumeEntry {
     bytes token = 4;
 }
 
-message DefaultControlBatch {
-    ResolvedTx outcome = 1;
-    oneof operation {
-        AttachControl attach = 2;
-        DetachDatabase detach = 3;
-    }
-}
-
-message AttachControl {
-    AttachDatabase database = 1;
-    bytes database_id = 2;
-    string log = 3;
-}

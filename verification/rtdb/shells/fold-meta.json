@@ -25,8 +25,6 @@
         "RetainStoreHold routes only to the Store fence": "^ {12}FoldMetaEffect::RetainStoreHold\\s+\\{\\s+held,\\s+lower\\s+\\}\\s+=>\\s+self\\.store\\.retain_hold\\(held,\\s+lower\\),$",
         "ReleaseStoreHold routes only to the Store fence": "^ {12}FoldMetaEffect::ReleaseStoreHold\\s+\\{\\s+id,\\s+lower\\s+\\}\\s+=>\\s+self\\.store\\.release_hold\\(&id,\\s+lower\\),$",
         "ExpireStoreHolds routes only to the Store fence": "^ {12}FoldMetaEffect::ExpireStoreHolds\\s+\\{\\s+lower\\s+\\}\\s+=>\\s+self\\.store\\.expire_holds\\(lower\\),$",
-        "AttachDatabase routes only to attachments": "^ {12}FoldMetaEffect::AttachDatabase\\s+\\{\\s+name,\\s+config\\s+\\}\\s+=>\\s+self\\.attachments\\.attach\\(name,\\s+config\\)\\?,$",
-        "DetachDatabase routes only to attachments": "^ {12}FoldMetaEffect::DetachDatabase\\s+\\{\\s+name\\s+\\}\\s+=>\\s+self\\.attachments\\.detach\\(name\\)\\?,$",
         "ForkMaterialized routes only to lineage": "^ {12}FoldMetaEffect::ForkMaterialized\\s+\\{\\s+at\\s+\\}\\s+=>\\s+self\\.lineage\\.materialize\\(at\\),$",
         "BindSource routes only to source": "^ {12}FoldMetaEffect::BindSource\\s+\\{\\s+binding,\\s+cursor\\s+\\}\\s+=>\\s+self\\.source\\.bind\\(binding,\\s+cursor,\\s+head\\)\\?,$",
         "AdvanceSource routes only to source": "^ {12}FoldMetaEffect::AdvanceSource\\s+\\{\\s+bound_at,\\s+end,\\s+reinstated\\s+\\}\\s+=>\\s+self\\.source\\.advance\\(own,\\s+bound_at,\\s+end,\\s+reinstated\\)\\?,$",

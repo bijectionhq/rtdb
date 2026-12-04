@@ -9,7 +9,7 @@ use async_trait::async_trait;
 use arrow_array::{Array, ArrayRef, RecordBatch, cast::AsArray};
 use arrow_schema::{DataType, Schema};
 use rtdb_columnar::{ArrowCell, EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_format::{data::{StoredEvent, StoredOperation}, generated::xtdb::log::proto::resolved_tx::DbOp};
+use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_format::transit::{self, TransitValue as T};
 use rtdb_index::{Snapshot, StagedWrite, TransactionBuffer};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryCursor, QueryOptions};
@@ -230,12 +230,6 @@ impl TxResolver {
     /// Transfers the oldest staged value before the read-back caller validates and applies it.
     pub fn take_head(&mut self) -> Option<Arc<ResolvedTx>> { self.queue.pop_front() }
     pub fn discard_staged(&mut self) { self.queue.clear(); }
-    pub fn staged_db_op(&self, name: &str) -> Option<&DbOp> {
-        self.queue.iter().rev().filter_map(|tx| tx.db_op()).find(|operation| match operation {
-            DbOp::AttachDatabase(attach) => attach.db_name.as_deref() == Some(name),
-            DbOp::DetachDatabase(detach) => detach.db_name.as_deref() == Some(name),
-        })
-    }
     pub fn resolving_snapshot(&self, durable: Snapshot) -> Result<Snapshot> {
         let writes = self.queue.iter().map(|tx| Arc::clone(tx.writes())).collect::<Vec<_>>();
         let snapshot = durable.with_staged(&writes)?;
@@ -270,19 +264,18 @@ impl TxResolver {
     pub async fn resolve_source_for_writer(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext,
         writer: Option<WriterPublication<'_>>,
     ) -> Result<Arc<ResolvedTx>> {
-        rtdb_types::boxed_with(self, |this| this.resolve_source_with_authority(durable, at, position, log_time, request, context, writer, None)).await
+        rtdb_types::boxed_with(self, |this| this.resolve_source_at(durable, at, position, log_time, request, context, writer)).await
             .map_err(Anomaly::from)
     }
 
     /// `at` is the log position reserved for the batch, which is its transaction id; `position` is where its request
     /// was read from the source log.
-    pub async fn resolve_source_with_authority(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp,
+    async fn resolve_source_at(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp,
         request: SourceTransaction, context: &ResolveContext, writer: Option<WriterPublication<'_>>,
-        classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<Arc<ResolvedTx>, SourceFailure> {
         let snapshot = self.resolving_snapshot(durable)?;
         let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
-        let input = ResolveInput::Source { position, log_time, request, writer, classic_authority };
+        let input = ResolveInput::Source { position, log_time, request, writer };
         let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
         self.stage_resolved(outcome.resolved, outcome.receipt_time).map_err(SourceFailure::from)
     }
@@ -300,14 +293,6 @@ impl TxResolver {
         let snapshot = self.resolving_snapshot(durable)?;
         let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
         let input = ResolveInput::External { position: self.source_position, now, system_time, token, writer };
-        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
-        self.stage_resolved(outcome.resolved, outcome.receipt_time)
-    }
-
-    pub async fn resolve_db_op(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, operation: DbOp, verdict: Result<()>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
-        let snapshot = self.resolving_snapshot(durable)?;
-        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
-        let input = ResolveInput::DbOp { position, log_time, operation, verdict };
         let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
         self.stage_resolved(outcome.resolved, outcome.receipt_time)
     }
@@ -376,12 +361,10 @@ impl Resolve for SqlResolve<'_> {
         let ResolveRequest { snapshot, at, predecessor, input } = request;
         let resolving = Resolving { context: self.context, plans: self.plans, predecessor };
         let (resolved, receipt_time) = match input {
-            ResolveInput::Source { position, log_time, request, writer, classic_authority } =>
-                resolving.build_source(snapshot, at, position, log_time, request, writer, classic_authority).await?,
+            ResolveInput::Source { position, log_time, request, writer } =>
+                resolving.build_source(snapshot, at, position, log_time, request, writer).await?,
             ResolveInput::SourceAbort { position, log_time, attempt, reason, fenced } =>
                 resolving.source_abort(snapshot, at, position, log_time, attempt, reason, fenced).await?,
-            ResolveInput::DbOp { position, log_time, operation, verdict } =>
-                resolving.db_op(snapshot, at, position, log_time, operation, verdict).await?,
             ResolveInput::External { position, now, system_time, token, writer } =>
                 resolving.external(snapshot, at, position, now, system_time, token, writer).await?,
         };
@@ -424,7 +407,7 @@ impl Resolving<'_> {
             tx.write_attempt_outcome(attempt, &result, log_time, Default::default(), Vec::new(), false)?;
         }
         let input = attempt.map_or(ResolvedInput::Position(position), ResolvedInput::Placed);
-        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, None, &context.memory, context.write_event_origins)?;
+        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, &context.memory, context.write_event_origins)?;
         Ok((resolved, receipt_time))
     }
 
@@ -436,7 +419,6 @@ impl Resolving<'_> {
         log_time: Timestamp,
         mut request: SourceTransaction,
         writer: Option<WriterPublication<'_>>,
-        classic_authority: Option<&rtdb_index::fold_meta::FoldMeta>,
     ) -> std::result::Result<(ResolvedTx, Timestamp), SourceFailure> {
         let context = self.context;
         let _sample = rtdb_plan::ExecutionSample::new(context.execution_observer.clone(), rtdb_observe::ExecutionTimer::TxOp);
@@ -681,18 +663,6 @@ impl Resolving<'_> {
                 result
             }
         };
-        if outcome.is_ok() && let Some(authority) = classic_authority {
-            let mut tables = tx.buffer.pending_tables().chain(prepared_writes.iter().flat_map(|write| write.tables().keys()));
-            outcome = tables.try_for_each(|table| authority.require_classic_write(table, &base.addresses()));
-            if outcome.is_ok() {
-                outcome = tx.buffer.pending_tables()
-                    .try_for_each(|table| authority.require_declared_columns(table, &tx.buffer.pending_put_types(table)));
-            }
-            if outcome.is_ok() {
-                outcome = prepared_writes.iter().flat_map(|write| write.tables())
-                    .try_for_each(|(table, write)| authority.require_declared_columns(table, write.column_types()));
-            }
-        }
         let ss8_debit = primary.iter().find_map(|operation| match operation {
             Operation::Public(TxOp::OwnedFootprintGrant(crate::OwnedFootprintGrantOp::DebitOnConflict {
                 work_key,
@@ -812,28 +782,8 @@ impl Resolving<'_> {
         tx.write_result(&result, metadata.as_ref(), None, None, clock.time)?;
         context.check_cancelled()?;
         let input = ResolvedInput::Position(position);
-        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, token, None, &context.memory, context.write_event_origins)?;
+        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, token, &context.memory, context.write_event_origins)?;
         Ok((resolved, clock.time))
-    }
-
-    async fn db_op(&self, base: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, operation: DbOp, verdict: Result<()>) -> Result<(ResolvedTx, Timestamp)> {
-        let context = self.context;
-        let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
-        let (result, operation) = match verdict {
-            Ok(()) => (TransactionResult::Committed { tx_key: key }, Some(operation)),
-            Err(error) if error.is_caller_error() => (TransactionResult::Aborted { tx_key: key, error: Some(crate::RetainedAnomaly::new(error, &context.memory)?) }, None),
-            Err(error) => return Err(error),
-        };
-        let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
-        let mut tx = OpenTransaction::new(base, key, &options, context)?;
-        let clock = tx.observe_retention_clock(log_time, self.latest_receipt_time()).await?;
-        let receipt_time = clock.time;
-        tx.retire_expired_receipts(clock).await?;
-        tx.write_result(&result, None, Some(position), Some(log_time), receipt_time)?;
-        context.check_cancelled()?;
-        let input = ResolvedInput::Position(position);
-        let resolved = ResolvedTx::new(tx.buffer.stage()?, result, input, None, operation, &context.memory, context.write_event_origins)?;
-        Ok((resolved, receipt_time))
     }
 
     fn supplied_time(
@@ -1013,7 +963,7 @@ impl<'a> OpenTransaction<'a> {
                 replay.rank(), writes.tables(), result.tx_key(), &self.context.memory, &lineage_keys,
             )?;
         }
-        ResolvedTx::new(writes, result, input, None, None, &self.context.memory, self.context.write_event_origins)
+        ResolvedTx::new(writes, result, input, None, &self.context.memory, self.context.write_event_origins)
     }
 
     async fn finish_owned_effects(&mut self, operations: &[Operation]) -> Result<()> {
@@ -5774,7 +5724,7 @@ mod tests {
             let options = SubmitOptions { system_time: Some(Timestamp(900)), ..SubmitOptions::default() };
             let operations = vec![crate::TxOp::Sql { sql: "INSERT INTO docs RECORDS {_id: 1, v: 'one'}".into(), args: None }];
             let request = SourceTransaction::new(operations, options, &memory).unwrap();
-            let input = ResolveInput::Source { position: SourcePosition(0), log_time: Timestamp(1_000), request, writer: None, classic_authority: None };
+            let input = ResolveInput::Source { position: SourcePosition(0), log_time: Timestamp(1_000), request, writer: None };
             let predecessor = PredecessorHead { head: None, receipt_time: Some(None), staged: false, system_time_lead_micros: DEFAULT_SYSTEM_TIME_LEAD_MICROS };
             let outcome = port.resolve(ResolveRequest { snapshot: state.snapshot(), at: Pos(0), predecessor, input }).await.unwrap();
             assert!(outcome.resolved.result().committed(), "{:?}", outcome.resolved.result().error());

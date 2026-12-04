@@ -15,7 +15,7 @@ pub fn source_uses_extension(body: &SourceBody) -> bool {
     match body {
         SourceBody::ServingTransact(_) => true,
         SourceBody::Tx(tx) => tx_uses_extension(tx),
-        SourceBody::FlushBlock(_) | SourceBody::AttachDatabase(_) | SourceBody::DetachDatabase(_) => false,
+        SourceBody::FlushBlock(_) => false,
     }
 }
 

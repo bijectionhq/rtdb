@@ -131,32 +131,22 @@ fn sql_parser_prepare_retains_original_inner_sql_and_execute_parameter_positions
 }
 
 #[test]
-fn sql_parser_copy_attach_and_show_are_shared_typed_controls() {
+fn sql_parser_copy_and_show_are_shared_typed_controls() {
     let ControlStatement::CopyIn { table, format } = parse("COPY foo.bar FROM STDIN WITH (FORMAT = 'arrow-stream')") else { panic!() };
     assert_eq!(table.iter().map(|name| name.normalized()).collect::<Vec<_>>(), ["foo", "bar"]);
     assert_eq!(format, Some(CopyFormat::ArrowStream));
-    assert_eq!(parse("ATTACH DATABASE \"MyDb\" WITH 'log: !InMemory'"), ControlStatement::AttachDatabase { name: "MyDb".into(), configuration_yaml: Some("log: !InMemory".into()), source: "ATTACH DATABASE \"MyDb\" WITH 'log: !InMemory'".into() });
+    assert_eq!(parse_control("ATTACH DATABASE \"MyDb\" WITH 'log: !InMemory'", &Default::default()).unwrap(), None, "ATTACH DATABASE is not a control statement");
+    assert_eq!(parse_control("DETACH DATABASE \"MyDb\"", &Default::default()).unwrap(), None, "DETACH DATABASE is not a control statement");
     assert!(parse("SHOW TIME ZONE").requires_read_transaction());
     assert!(!parse("SHOW latest_submitted_tx").requires_read_transaction());
     assert_eq!(parse_control("SELECT 1", &Default::default()).unwrap(), None);
 }
 
 #[test]
-fn copy_and_attach_use_control_character_string_bodies() {
+fn copy_uses_control_character_string_bodies() {
     for literal in ["'arrow-stream'", "$$arrow-stream$$", "$fmt$arrow-stream$fmt$", "E'arrow-stream'", "e'arrow-stream'"] {
         let ControlStatement::CopyIn { format, .. } = parse(&format!("COPY docs FROM STDIN WITH (FORMAT {literal})")) else { panic!() };
         assert_eq!(format, Some(CopyFormat::ArrowStream));
-    }
-    for (literal, expected) in [
-        ("'it''s yaml'", "it's yaml"),
-        ("$$key: 'value'; -- body\nnext: x$$", "key: 'value'; -- body\nnext: x"),
-        ("$cfg$é: 値\n$other$$cfg$", "é: 値\n$other$"),
-        (r"E'key: \n\t\x41\u0042'", r"key: \n\t\x41\u0042"),
-        (r"e'it''s \'quoted\''", r"it''s \'quoted\'"),
-        ("E'é\nline'", "é\nline"),
-    ] {
-        let source = format!("/* é\n */ ATTACH DATABASE db WITH {literal}");
-        assert_eq!(parse(&source), ControlStatement::AttachDatabase { name: "db".into(), configuration_yaml: Some(expected.into()), source: source.clone() });
     }
     let ControlStatement::CopyIn { format, .. } = parse(r"COPY docs FROM STDIN WITH (FORMAT E'arrow\x2dstream')") else { panic!() };
     assert_eq!(format, None);

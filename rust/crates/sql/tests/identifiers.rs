@@ -228,8 +228,6 @@ fn quoted_query_names_and_control_names_retain_doubled_delimiters() {
             assert_eq!(spans.len(), 1);
             assert_eq!(&source[spans[0].start..spans[0].end], source);
         }
-        let rtdb_plan::ControlStatement::AttachDatabase { name: actual, .. } = parse_control(&format!("ATTACH DATABASE {name}"), &PrepareOptions::default()).unwrap().unwrap() else { panic!() };
-        assert_eq!(actual, expected);
         let rtdb_plan::ControlStatement::CopyIn { table, .. } = parse_control(&format!("COPY {name} FROM STDIN WITH ()"), &PrepareOptions::default()).unwrap().unwrap() else { panic!() };
         assert_eq!(table[0].text, expected);
         assert!(table[0].quoted);

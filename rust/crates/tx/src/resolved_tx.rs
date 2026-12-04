@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
-use prost::Message;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_format::{PlacedAttempt, envelope::{ReplicaBody, ReplicaEnvelope}};
-use rtdb_format::generated::xtdb::log::proto::{self, AcceptanceStage, resolved_tx::DbOp};
+use rtdb_format::generated::xtdb::log::proto::{self, AcceptanceStage};
 use rtdb_index::StagedWrite;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, SourcePosition, Timestamp};
 
@@ -38,7 +37,6 @@ pub struct ResolvedTx {
     result: TransactionResult,
     input: ResolvedInput,
     external_token: Option<Vec<u8>>,
-    db_op: Option<DbOp>,
     inline_replica: Option<OwnedReplicaBody>,
     _reservation: Arc<MemoryReservation>,
 }
@@ -47,12 +45,12 @@ impl ResolvedTx {
     /// Retains the resolved deltas and assigns event origins when the writer records them.
     pub fn new(
         writes: StagedWrite, result: TransactionResult, input: ResolvedInput, token: Option<Vec<u8>>,
-        db_op: Option<DbOp>, memory: &Arc<MemoryBudget>, write_event_origins: bool,
+        memory: &Arc<MemoryBudget>, write_event_origins: bool,
     ) -> Result<Self> {
-        let bound = 4096usize.checked_add(token.as_ref().map_or(0, Vec::capacity)).and_then(|bytes| bytes.checked_add(db_op_bytes(db_op.as_ref()).ok()?)).and_then(|bytes| bytes.checked_add(result.error().map(crate::values::anomaly_bytes).transpose().ok()?.unwrap_or(0))).ok_or_else(overflow)?;
+        let bound = 4096usize.checked_add(token.as_ref().map_or(0, Vec::capacity)).and_then(|bytes| bytes.checked_add(result.error().map(crate::values::anomaly_bytes).transpose().ok()?.unwrap_or(0))).ok_or_else(overflow)?;
         let reservation = memory.reserve(bound)?;
         let writes = if write_event_origins && writes.row_count()? > 0 { writes.assign_event_origins(memory)? } else { writes };
-        Ok(Self { writes: Arc::new(writes), result, input, external_token: token, db_op, inline_replica: None, _reservation: reservation })
+        Ok(Self { writes: Arc::new(writes), result, input, external_token: token, inline_replica: None, _reservation: reservation })
     }
 
     pub fn writes(&self) -> &Arc<StagedWrite> { &self.writes }
@@ -63,7 +61,6 @@ impl ResolvedTx {
     }
     pub fn external_token(&self) -> Option<&[u8]> { self.external_token.as_deref() }
     pub(crate) fn external_token_buffer(&self) -> Option<&Vec<u8>> { self.external_token.as_ref() }
-    pub fn db_op(&self) -> Option<&DbOp> { self.db_op.as_ref() }
     pub fn inline_replica_body(&self) -> Option<&ReplicaBody> { self.inline_replica.as_ref().map(OwnedReplicaBody::body) }
     pub fn staging_clock_upper(&self) -> Option<Timestamp> {
         self.inline_replica.as_ref()?.acceptance_stage()?.clock_upper_micros.map(Timestamp)
@@ -115,7 +112,7 @@ impl ResolvedTx {
     fn encode_replica_body(&self, memory: &Arc<MemoryBudget>, acceptance_stage: Option<AcceptanceStage>) -> Result<OwnedReplicaBody> {
         let mut tables = Vec::new();
         let mut table_reservations = Vec::new();
-        let mut bound = 65_536usize.checked_add(db_op_bytes(self.db_op.as_ref())?).ok_or_else(overflow)?;
+        let mut bound = 65_536usize;
         for (table, write) in self.writes.tables() {
             let batch = write.batch().ok_or_else(|| Anomaly::fault("rtdb.tx/missing-table-batch", "Resolved table declaration has no Arrow batch"))?;
             let declaration_page;
@@ -155,14 +152,10 @@ impl ResolvedTx {
         let body = ReplicaBody::ResolvedTx(proto::ResolvedTx {
             tx_id: Some(key.tx_id.0), system_time_micros: Some(key.system_time.0), committed: Some(self.result.committed()), error: error.map(|error| bytes::Bytes::copy_from_slice(error.as_slice())),
             table_data: tables.into_iter().collect(),
-            db_op: self.db_op.clone(), external_source_token: self.external_token.clone(), src_msg_id: Some(self.source_position().0),
+            external_source_token: self.external_token.clone(), src_msg_id: Some(self.source_position().0),
             placed_attempt, acceptance_stage, search_delta: None, placed_slot_terminal: None, placed_direct_admission: None,
         });
         Ok(OwnedReplicaBody { body, _reservation: reservation, _table_reservations: table_reservations })
     }
 }
 
-fn db_op_bytes(operation: Option<&DbOp>) -> Result<usize> {
-    let encoded = match operation { Some(DbOp::AttachDatabase(value)) => value.encoded_len(), Some(DbOp::DetachDatabase(value)) => value.encoded_len(), None => 0 };
-    encoded.checked_mul(4).and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)
-}

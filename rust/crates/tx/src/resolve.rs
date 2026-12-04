@@ -1,7 +1,6 @@
 //! The writer's port to resolution: the one boundary at which a logged input and a snapshot become a decision.
 
 use async_trait::async_trait;
-use rtdb_format::generated::xtdb::log::proto::resolved_tx::DbOp;
 use rtdb_index::Snapshot;
 use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
 use rtdb_format::PlacedAttempt;
@@ -63,7 +62,6 @@ pub enum ResolveInput<'a> {
         log_time: Timestamp,
         request: SourceTransaction,
         writer: Option<WriterPublication<'a>>,
-        classic_authority: Option<&'a rtdb_index::fold_meta::FoldMeta>,
     },
     /// A source record that aborts with `reason` without resolving its operations; a fenced one retires nothing.
     SourceAbort {
@@ -72,13 +70,6 @@ pub enum ResolveInput<'a> {
         attempt: Option<PlacedAttempt>,
         reason: Anomaly,
         fenced: bool,
-    },
-    /// A database operation whose admission the node decided as `verdict`.
-    DbOp {
-        position: SourcePosition,
-        log_time: Timestamp,
-        operation: DbOp,
-        verdict: Result<()>,
     },
     /// A transaction `writer` writes into the open transaction, observed at `now`.
     External {

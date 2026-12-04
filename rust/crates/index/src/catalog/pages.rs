@@ -4,7 +4,7 @@
 //! entries. Every reference carries its page's digest, so `σ_cat` is the top page's digest.
 //!
 //! Names are values (a schemaless document's keys become column names), so the top, table and leaf pages hold none:
-//! table, column and index names, column types, table definitions, attached databases and pin names live only in the
+//! table, column and index names, column types, table definitions and pin names live only in the
 //! schema page, a catalog page sealed like any other.
 //! Statistics live in the stats page, sealed the same way: each table's row count and the marks of its sketch drops
 //! and changes, none of which a value derives. A table's per-column HLL sketches, which values do derive, live only in
@@ -1619,27 +1619,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn attached_databases_are_restored_by_install_and_covered_by_sigma_cat() {
-        use crate::fold_meta::{AttachedConfig, FoldMetaEffect};
-        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
-        let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
-        let bare = FoldMeta::new([1; 16]);
-        let attached = bare.apply(FoldMetaEffect::AttachDatabase {
-            name: "secondary".into(), config: AttachedConfig(rtdb_format::database::proto::DatabaseConfig::default()),
-        }).unwrap();
-        let stepped = empty.step(Pos(2), &flush(0, 1, 100)).unwrap();
-        let without = stepped.with_fold_meta(&bare).unwrap();
-        let with = stepped.with_fold_meta(&attached).unwrap();
-        assert_ne!(with.fold_digest().unwrap(), without.fold_digest().unwrap());
-
-        let root = written(&with, &empty, &store).await;
-        let installed = BoundedCatalog::install(root, &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20))).await.unwrap();
-        let restored = installed.fold_meta().unwrap().unwrap();
-        assert_eq!(restored.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
-        assert_eq!(installed.fold_digest().unwrap(), with.fold_digest().unwrap());
-    }
-
-    #[tokio::test]
     async fn the_format_floor_is_restored_by_install_and_covered_by_sigma_cat() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
@@ -1703,7 +1682,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_through_the_schema_page() {
-        use crate::fold_meta::{AttachedConfig, BranchTable, FoldMetaEffect, IndexDefinition};
+        use crate::fold_meta::{BranchTable, FoldMetaEffect, IndexDefinition};
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let empty = BoundedCatalog::empty(database_id(), registry(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(1 << 20)));
         let secret = TableRef::new("public", "secret_table");
@@ -1715,16 +1694,13 @@ mod tests {
         };
         let meta = FoldMeta::new([1; 16])
             .apply(FoldMetaEffect::Define { table: secret.clone(), definition: definition.clone() }).unwrap()
-            .apply(FoldMetaEffect::AttachDatabase {
-                name: "secret_database".into(), config: AttachedConfig(rtdb_format::database::proto::DatabaseConfig::default()),
-            }).unwrap()
             .apply(FoldMetaEffect::Pin { name: "secret_pin".into(), time: Timestamp(0), expires: Timestamp(1_000), at: None, after: None }).unwrap();
         let catalog = empty.step(Pos(1), &CatalogEvent::BatchTouch { tables: vec![secret.clone()], at: Pos(1) }).unwrap()
             .with_fold_meta(&meta).unwrap();
         let delta = catalog.write_delta(&empty, Pos(1)).unwrap();
         let schema = catalog.root.schema_page.page.expect("a catalog with a table names its schema page");
 
-        let names = ["secret_table", "secret_index", "secret_column", "secret_database", "secret_pin"];
+        let names = ["secret_table", "secret_index", "secret_column", "secret_pin"];
         for (name, bytes) in &delta.pages {
             if *name == schema.name { continue; }
             for needle in names { assert!(!holds(bytes, needle), "only the schema page holds {needle}"); }
@@ -1738,7 +1714,6 @@ mod tests {
         assert_eq!(installed.table_catalog().entry(&secret), catalog.table_catalog().entry(&secret));
         let restored = installed.fold_meta().unwrap().unwrap();
         assert_eq!(restored.definitions().definition(&secret, restored.head().basis), Some(&definition));
-        assert_eq!(restored.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secret_database"]);
         assert_eq!(restored.pins().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["secret_pin"]);
         assert_eq!(installed.top_digest().unwrap(), catalog.top_digest().unwrap());
     }

@@ -15,9 +15,6 @@
 -- On an Apple volume shared by a Classic source and replica, each full-sync writer selects its ready batch after taking its turn to append.
 -- Each writer acknowledges its batch after its own durability fence succeeds.
 -- A source writer that waits for a replica fence gives additional arrivals a bounded interval to join a partially filled batch.
--- Installed standalone keeps its source intake in process and uses the local replica log for durability.
--- The standalone replica carries resolved transactions and source coordinates for applied control messages.
--- On reopen, the standalone source allocates new positions above the replica's durable frame byte offset.
 -- Every advance of a durable source position has a replica frame, so no reopened source position can reuse a committed coordinate.
 -- The source reports the actual position restored from a checkpoint, advanced by replay or application admission.
 -- Opening a partition refuses a configured source epoch older than the restored intake or a same-epoch log ending before that intake, including followers and partitions with indexing disabled.
@@ -62,12 +59,10 @@
 -- A freshly flushed file's publication covers every page's IID, temporal and event position ranges.
 -- A flush for ordinal-format readers stores each row's frozen batch time and assigned event ordinal.
 -- Its publication retains the replica position range of those same rows.
--- In bounded Rust mode, a source flush request without an expected block index schedules a cut at the applied head.
 -- When a page lacks an authenticated event position, the file's event position range is unknown.
 -- Certified replay accepts a projected catalog publication or removal only when its effect equals the one carried in the stored frame.
 -- An applied catalog publication or removal updates the serving catalog on its ordered read-back.
 -- Typed and legacy table retirement records apply the same catalog transition at their admitted position.
--- The Rust replica driver refuses classic trie-deletion records that carry no committed reclamation grant.
 -- An admitted table-drop batch retires every named table in one catalog step at its replica position and recorded effective time.
 -- The writer refuses a retirement request before append if any named table lacks a registry entry at the applied cut.
 -- Source resolution after a queued table retirement waits for the retirement's ordered application.
@@ -171,7 +166,6 @@
 -- An authenticated Classic migration preserves retained literal event clocks, bounds and their known written identity in the private native fold.
 -- Native candidate recovery reads the imported byte commitment from a committed restore checkpoint before reporting its mapped cut.
 -- An attachment without a shared write projection can serve an empty branch fold from the exact published Classic catalog.
--- A valid standalone v1 checkpoint retains its canonical receipts and native rows through the legacy fold.
 -- A terminal shared decision records its original source position and term-admitted replica position as evidence on the canonical receipt.
 -- A checkpoint covers only receipt positions within its authenticated source and replica prefix.
 -- A replayed reply preserves the original receipt position.
@@ -229,7 +223,7 @@
 -- The admission context preserves the receipt namespace, label scope, verified claims and any sealed custody request digest.
 -- A source with a generation authority seals new admission payloads under that generation and binds the seal to its database history and admission identity.
 -- Every source admission is sealed under a key service generation: the checkpoint generation where one is configured, otherwise generation 1 of the database's own domain in the node's key service.
--- No admission secret is stored; a node with persistent storage and no key service attaches no native serving, and a record sealed under the admission key earlier formats stored refuses as `rtdb/source-admission`.
+-- No admission secret is stored, and a record sealed under the admission key earlier formats stored refuses as `rtdb/source-admission`.
 -- The confirmed writer resolves source requests in source order and stamps the replica transaction decision with its own admission time.
 -- Each replica transaction decision carries the scoped key, canonical request and decided outcome with its effects.
 -- The canonical request is the request's deterministic binary encoding, and a decoder refuses bytes that do not re-encode to themselves.
@@ -721,7 +715,6 @@ variant Detach : DbOp {
 -- A writable, unsealed, unbound Classic replica log may discard a structurally incomplete final append after opening its paired source log.
 -- With intact framing, reopening after an interrupted append preserves the complete prefix, including every previously acknowledged frame.
 -- Classic source logs and read-only opens report an incomplete final frame at its offset.
--- Installed standalone authenticates the original log lineage before removing a structurally incomplete final append.
 -- Detected framing inconsistencies stop recovery and preserve the file.
 -- A native development node opens the ordinary local source and replica logs and filesystem storage under its selected data directory.
 -- Restarting a development node with the same directory recovers committed data through ordinary local replay.
@@ -1250,27 +1243,15 @@ config {
 -- A closed region cannot start a repair read. Pending provider mutations retain their archive obligations through settlement.
 -- Local archive copies and forks retain their maintenance witness through completion of admitted provider work.
 -- Other admission failures end startup with the provider error.
--- The replication driver consumes the admitted cursor for that same log and boundary.
 -- Coordinated native local startup checks the selected checkpoint's live and nascent primary inventory while its recovery gate is held.
--- In the Rust partition owner, a query captures the catalog and its installed replica cut in the same partition value.
--- Ordinary recovery with a matching log boundary seeds the cut after the driver opens its replica tail.
 -- A restored checkpoint with a verified root receipt seeds the cut in its admitted log as replica application proceeds.
 -- Every admitted replica position is tracked in strictly increasing replica order and applied once before promotion, writer activation, or installed-prefix publication.
--- The driver advances the cut through delivered records after pending block adoption and resolution read-back buffers have drained.
--- A placed replication driver publishes its installed replica prefix and the source position covered by that same prefix together.
--- Receipt redemption uses the paired source position to know when to search for the exact attempt within an epoch.
--- On a later writer epoch, the installed recovered replica prefix establishes when the search for a previous attempt is complete.
--- A frozen attachment establishes its receipt cut when the loaded block, replica boundary and root digest match the admitted exact checkpoint.
--- An exact attempt witness in that checkpoint establishes a positive outcome at its cut.
--- Missing outcomes from a frozen checkpoint remain retryable.
 -- Snapshots captured before the advance retain their original cut.
 -- Exact or restored recovery without a verified root receipt leaves live catalog-cut publication disabled.
 -- Every published catalog cut requires a matching log boundary.
 -- An admitted unrecognized replica body consumes its position and stops installed-prefix publication and promotion on that open partition.
 -- A compactor reset prepares its primary inventory from the adopted checkpoint or rebuilds it from a retained checkpoint and the held log.
 -- It publishes the replacement compacted files under fresh names before submitting the reset against the captured block and catalog.
--- The driver suspends new cuts until it adopts the replacement checkpoint.
--- Providers that defer cursor admission can still report an advisory floor and open the tail in the replication driver.
 -- Exact recovery keeps its selected block. Archive recovery requires its anchor and probes only its contiguous successors.
 -- A successful cursor admission does not reserve the replica suffix against later trimming.
 --
@@ -1722,7 +1703,6 @@ rule LeaderProcessesArtefactsAdded {
     -- An entry under another storage version or epoch, or one that does not parse, is dropped without deleting anything, the key this node would compute for it being under its own storage root.
     -- The deletes run beside resolution, never ahead of it.
     -- After admission completes, the leader forwards the message even with no entry accepted, because it carries the source watermark forward.
-    -- See: replication/src/driver.rs (accept_artefacts, admit_search_intents)
     when: SourceArtefactsAddedMessageReceived(msg)
     requires: log_processor.mode = Leader
     requires: search_intent_admission_completed(msg)
@@ -1748,7 +1728,6 @@ rule LeaderProcessesArtefactsAdded {
 rule LeaderProcessesArtefactsRemoved {
     -- Removals from an artefact lane, forwarded to the replica log, where every node removes the records from its trie catalog, this one included.
     -- Removing a record that is absent, or whose trie is gone, changes nothing, so the leader checks only the storage version and epoch, and forwards no entry under another.
-    -- See: replication/src/driver.rs
     when: SourceArtefactsRemovedMessageReceived(msg)
     requires: log_processor.mode = Leader
 
@@ -3208,7 +3187,7 @@ surface QueryAccess {
 -- Log records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
 -- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
 -- Classic Local recovery installs the newest published catalog root and applies the retained replica log tail above its cut.
--- See: db/src/multi/flush.rs, replication/src/flush.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
+-- See: db/src/multi/flush.rs, db/src/flush_cut.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
 
 value Bytes {
     -- Opaque serialized bytes.
@@ -3299,7 +3278,6 @@ value CatalogRoot {
     -- It takes the page only where the root names it by the name the replica gave it and, where the replica reads the table's sketches, the page opens to the plaintext it folded; it folds and compares the rest of the image itself, so a root it disagrees with is still refused.
     -- A replica that cannot read the table's sketches takes them from the page.
     -- A writer holding a sketch page it cannot read drops that table's sketches by a `SketchesDropped` before it publishes any root, and a root cut with no record appended clears itself the sketches of each table whose page it cannot encode.
-    -- The replication driver's writer does the same: once a cut's last publication is read back and its head holds a sketch page it cannot read, it appends a `SketchesDropped` kernel record to the replica log and cuts the root only once that record is read back and folded.
     -- The writer reserves space for the complete table list while the sketch drop is pending and before it encodes the replica frame.
     -- It reads no other database's erase ledger, so it drops only the sketches it cannot read.
     -- Nothing replays a log to such a root and compares: a reader opens from it.
@@ -3627,9 +3605,9 @@ deferred restored -- see: ../../rust/crates/index/src/fold_meta/restore.rs
   -- A fold restored in place to its batch at a position and time (RestoreInPlace).
   -- See: index/src/fold_meta/restore.rs (FoldMeta::restored), index/src/head.rs (HeadState::restored), db/src/multi/restore.rs (Forks::restore_to)
 
-deferred write_root -- see: ../../rust/crates/replication/src/flush.rs
+deferred write_root -- see: ../../rust/crates/db/src/flush_cut.rs
   -- Write the pages the catalog named since the previous root, ending with its top page named for `through`, and return the root an RootPublish names.
-  -- See: replication/src/flush.rs (write_root), index/src/catalog/pages/root.rs (BoundedCatalog::write_delta)
+  -- See: db/src/flush_cut.rs (write_root), index/src/catalog/pages/root.rs (BoundedCatalog::write_delta)
 deferred fork_child -- see: ../../rust/crates/index/src/fold_meta/fork_child.rs
   -- A fork child's fold metadata at the fork cut, from its parent's at the pinned root (ForkReincarnatesCatalog).
   -- See: index/src/fold_meta/fork_child.rs (FoldMeta::fork_child), db/src/head.rs (open_fork)
@@ -3691,12 +3669,6 @@ deferred FoldIntoTermPosition
   -- Fold one record into this node's highest term read and its position within that term, and return the verdict: fenced, discarded, voided or admitted.
   -- See: log-processor-lifecycle.allium, Rules: fold a record into the term position
 
--- An authorized relation watcher waits on the replication driver's applied progress and samples the committed event count for a public relation.
--- Its version is the sum of the installed table catalog count and the corresponding live index count from one partition value.
--- The watcher can resume at its last observed version, and a flush preserves that version as events move from live memory to a block.
--- The version is a wakeup for a fresh relation read and can coalesce multiple applied changes.
--- A bounded wait may return the same version so the client can renew its subscription.
---
 ---- Open Questions
 
 open question "Which already-applied query bases remain available after an ingestion failure?"

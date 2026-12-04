@@ -78,14 +78,11 @@ fn decode(
 ) -> Result<ReplayedTransaction> {
     let source_position = message.src_msg_id.map(SourcePosition)
         .ok_or_else(|| invalid("Resolved transaction does not record its source position"))?;
-    if message.db_op.is_some() && message.committed != Some(true) {
-        return Err(invalid("An uncommitted transaction cannot carry a database operation"));
-    }
     let direct = message.checked_direct_placed_admission()?;
     if let Some(wire) = message.placed_slot_terminal.as_deref() {
         let terminal = crate::PlacedTerminal::decode(wire)?;
         if message.placed_attempt.is_none() || (terminal.fenced && (
-            message.committed != Some(false) || message.db_op.is_some() || message.acceptance_stage.is_some()
+            message.committed != Some(false) || message.acceptance_stage.is_some()
             || message.external_source_token.is_some() || message.search_delta.is_some()
             || message.table_data.keys().any(|table| table != "xt/txs" && table != "xt/placed_attempt_outcomes")
         )) {
@@ -138,7 +135,7 @@ fn decode(
         let schema = page.batch().schema_ref();
         let adopted = match schema.metadata().get(ADOPTED_HISTORY_METADATA).map(String::as_str) {
             None => false,
-            Some("1") if result.committed() && message.db_op.is_none() && (held || placed.is_some()) => true,
+            Some("1") if result.committed() && (held || placed.is_some()) => true,
             Some(_) => return Err(invalid("An adopted history requires a committed placed decision")),
         };
         let declarations = schema_declarations(schema)?;
@@ -191,7 +188,7 @@ fn decode(
         _ => return Err(invalid("Invalid resolved archive replay marker")),
     };
     if owned_owner.is_some() || archive_replay {
-        if !result.committed() || message.db_op.is_some() {
+        if !result.committed() {
             return Err(invalid("Resolved owned transaction mixes storage scopes"));
         }
         let controls: Vec<_> = tables
@@ -633,27 +630,6 @@ mod tests {
     use rtdb_format::data::{StoredEvent, owned_event_batch};
     use rtdb_index::{PartitionState, TransactionBuffer};
     use rtdb_types::{EntityId, Iid, OwnedRelation};
-
-    #[test]
-    fn replay_refuses_database_operations_without_a_commit() {
-        use rtdb_format::log::proto::{DetachDatabase, resolved_tx::DbOp};
-
-        let memory = MemoryBudget::new(1 << 20);
-        for committed in [None, Some(false)] {
-            let frame = ResolvedTx {
-                tx_id: Some(3),
-                src_msg_id: Some(0),
-                system_time_micros: Some(10),
-                committed,
-                db_op: Some(DbOp::DetachDatabase(DetachDatabase {
-                    db_name: Some("secondary".into()),
-                })),
-                ..Default::default()
-            };
-            let refusal = decode_replica(&frame, None, &memory, &rtdb_types::LineageKeys::for_tests()).err().unwrap();
-            assert_eq!(refusal.message.as_deref(), Some("An uncommitted transaction cannot carry a database operation"));
-        }
-    }
 
     #[test]
     fn a_replica_preserves_only_explicit_declarations_as_provenance() -> Result<()> {

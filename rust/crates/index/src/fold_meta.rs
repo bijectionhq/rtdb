@@ -5,16 +5,13 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 type Map<K, V> = imbl::OrdMap<K, V>;
 
 use rtdb_types::{
-    Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LogicalType, Result, StructFields, TableRef, Timestamp, Value,
+    Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, Result, StructFields, TableRef, Timestamp, Value,
     kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
     rtdb_v1::Basis,
 };
-use prost::Message;
-use rtdb_format::database::proto::DatabaseConfig;
 use serde::{Deserialize, Serialize};
 
 mod addresses;
-mod attachments;
 mod custody;
 mod custody_placement;
 mod custody_release;
@@ -48,7 +45,6 @@ pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_
 pub use custody::{CustodyGroupAt, CustodyGroupId, CustodyInventory, CustodyPayload};
 pub use custody::Custody;
 pub use lineage::Lineage;
-pub use attachments::Attachments;
 pub use definitions::Definitions;
 use format_floor::FormatFloor;
 pub use source::Source;
@@ -324,7 +320,6 @@ pub struct FoldMetaLimits {
     pub scoped_holds: usize,
     pub store_holds: usize,
     pub store_writer_transitions: usize,
-    pub attached_databases: usize,
     pub fork_pins: usize,
     pub pins: usize,
 }
@@ -334,7 +329,7 @@ impl Default for FoldMetaLimits {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
             custody_releases_per_group: 4096, scoped_holds: 256, store_holds: 256, store_writer_transitions: 1024,
-            attached_databases: 1024, fork_pins: 1024, pins: 64,
+            fork_pins: 1024, pins: 64,
         }
     }
 }
@@ -362,11 +357,6 @@ pub enum FoldMetaEffect {
     /// Raises the floor below which store history is no longer served; logged as a `StorePurgeReclaim`, never in a
     /// transaction.
     ReclaimStoreHistory { keep_from: u64 },
-    /// Attaches a secondary database under `name`; logged as the default database's attach record, never in a
-    /// transaction.
-    AttachDatabase { name: String, config: AttachedConfig },
-    /// Detaches the secondary database attached under `name`.
-    DetachDatabase { name: String },
     /// Sets the database's history window; logged as a `HistoryWindow` record, never in a transaction.
     SetHistoryWindow { micros: u64 },
     /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
@@ -414,35 +404,6 @@ impl FoldMetaEffect {
     }
 }
 
-/// A secondary database's configuration, serialized as its protobuf encoding.
-#[derive(Clone, Debug, PartialEq)]
-pub struct AttachedConfig(pub DatabaseConfig);
-
-impl Serialize for AttachedConfig {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.serialize_bytes(&self.0.encode_to_vec())
-    }
-}
-
-impl<'de> Deserialize<'de> for AttachedConfig {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
-        struct Bytes;
-        impl<'de> serde::de::Visitor<'de> for Bytes {
-            type Value = Vec<u8>;
-            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result { formatter.write_str("an encoded database configuration") }
-            fn visit_bytes<E: serde::de::Error>(self, bytes: &[u8]) -> std::result::Result<Self::Value, E> { Ok(bytes.to_vec()) }
-            fn visit_byte_buf<E: serde::de::Error>(self, bytes: Vec<u8>) -> std::result::Result<Self::Value, E> { Ok(bytes) }
-            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> std::result::Result<Self::Value, A::Error> {
-                let mut bytes = Vec::new();
-                while let Some(byte) = seq.next_element()? { bytes.push(byte); }
-                Ok(bytes)
-            }
-        }
-        let bytes = deserializer.deserialize_byte_buf(Bytes)?;
-        DatabaseConfig::decode(bytes.as_slice()).map(Self).map_err(serde::de::Error::custom)
-    }
-}
-
 fn is_first_format(floor: &u32) -> bool { *floor == 0 }
 
 fn is_zero(micros: &u64) -> bool { *micros == 0 }
@@ -476,14 +437,12 @@ pub const MAX_HISTORY_WINDOW: Duration = Duration::from_secs(35 * 24 * 60 * 60);
 /// The history window of a database whose log sets none (O7).
 pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// The name-bearing part of [`FoldMeta`]: table definitions, attached databases and their configurations, and pin names.
+/// The name-bearing part of [`FoldMeta`]: table definitions and pin names.
 /// A catalog keeps it in its schema page, the one page that holds names; FoldMeta's own encoding skips it.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct NamedMeta {
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     definitions: Map<TableRef, Arc<Vec<Defined>>>,
-    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
-    attached: Map<String, AttachedConfig>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     pins: Map<String, HeldPin>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
@@ -492,7 +451,7 @@ pub struct NamedMeta {
 
 impl NamedMeta {
     pub fn is_empty(&self) -> bool {
-        self.definitions.is_empty() && self.attached.is_empty() && self.pins.is_empty() && self.kept_names.is_empty()
+        self.definitions.is_empty() && self.pins.is_empty() && self.kept_names.is_empty()
     }
 }
 
@@ -522,7 +481,6 @@ pub struct FoldMeta {
     definitions: Definitions,
     custody: Custody,
     retention: Retention,
-    attachments: Attachments,
     format_floor: FormatFloor,
     erasure: Erasure,
     source: Source,
@@ -602,7 +560,7 @@ impl From<FoldMeta> for FoldMetaWire {
 impl From<FoldMetaWire> for FoldMeta {
     fn from(wire: FoldMetaWire) -> Self {
         let FoldMetaWire { head, lineage, edge, store_history_floor, last_store_reading, store_writer_fences, custody, latest_custody_revocation, used_custody_placements, scoped_holds, store_holds, format_floor, history_window_micros, fork_depth, succeeds_loss, ancestors, fork_pins, fork_caps, restores, evicted_restore, erase_by, erasures_closed_through, witnessed_lo, source, source_cursor, source_replay_below, source_reinstated, changed_catalog } = wire;
-        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, attachments: Attachments::default(), limits: Default::default(), read_masks: Default::default() }
+        Self { head: Head { cut: head, witnessed_lo }, lineage: Lineage { id: lineage, edge, depth: fork_depth, succeeds_loss, ancestors, caps: fork_caps, restores, evicted_restore, kept_names: Default::default() }, store: StoreFence { history_floor: store_history_floor, last_reading: last_store_reading, writer_fences: store_writer_fences, holds: store_holds }, custody: Custody { groups: custody, latest_revocation: latest_custody_revocation, used_placements: used_custody_placements }, retention: Retention { scoped: scoped_holds, pins: Default::default(), fork_pins, window_micros: history_window_micros }, format_floor: FormatFloor(format_floor), erasure: Erasure { deadlines: erase_by, closed_through: erasures_closed_through }, source: Source { binding: source, cursor: source_cursor, replay_below: source_replay_below, reinstated: source_reinstated }, definitions: Definitions { tables: Default::default(), changed: changed_catalog }, limits: Default::default(), read_masks: Default::default() }
     }
 }
 
@@ -613,7 +571,7 @@ impl FoldMeta {
             lineage: Lineage::genesis(database_id), store: StoreFence::default(),
             definitions: Definitions::default(), custody: Custody::default(),
             retention: Retention::default(),
-            attachments: Attachments::default(), format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
+            format_floor: FormatFloor::default(), erasure: Erasure::default(), source: Source::default(),
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
     }
@@ -631,14 +589,13 @@ impl FoldMeta {
     pub fn limits(&self) -> FoldMetaLimits { self.limits }
     pub fn named(&self) -> NamedMeta {
         NamedMeta {
-            definitions: self.definitions.tables.clone(), attached: self.attachments.databases.clone(), pins: self.retention.pins.clone(),
+            definitions: self.definitions.tables.clone(), pins: self.retention.pins.clone(),
             kept_names: self.lineage.kept_names.clone(),
         }
     }
     pub fn with_named(mut self, named: NamedMeta) -> Self {
-        let NamedMeta { definitions, attached, pins, kept_names } = named;
+        let NamedMeta { definitions, pins, kept_names } = named;
         self.definitions.tables = definitions;
-        self.attachments.databases = attached;
         self.retention.pins = pins;
         self.lineage.kept_names = kept_names;
         self
@@ -648,7 +605,6 @@ impl FoldMeta {
     /// The newest keeper-witnessed lower bound on now this fold holds.
     pub fn witnessed_lo(&self) -> Option<Timestamp> { self.head.witnessed_lo }
     pub fn lineage(&self) -> &Lineage { &self.lineage }
-    pub fn attachments(&self) -> &Attachments { &self.attachments }
     pub fn erasure(&self) -> &Erasure { &self.erasure }
     pub fn definitions(&self) -> &Definitions { &self.definitions }
     pub fn retention(&self) -> &Retention { &self.retention }
@@ -753,8 +709,6 @@ impl FoldMeta {
             FoldMetaEffect::RetainStoreHold { held, lower } => self.store.retain_hold(held, lower),
             FoldMetaEffect::ReleaseStoreHold { id, lower } => self.store.release_hold(&id, lower),
             FoldMetaEffect::ExpireStoreHolds { lower } => self.store.expire_holds(lower),
-            FoldMetaEffect::AttachDatabase { name, config } => self.attachments.attach(name, config)?,
-            FoldMetaEffect::DetachDatabase { name } => self.attachments.detach(name)?,
             FoldMetaEffect::SetHistoryWindow { micros } => self.retention.set_window(micros)?,
             FoldMetaEffect::ForkPinned { child, pin } => self.retention.pin_fork(child, pin)?,
             FoldMetaEffect::ForkReleased { child } => self.retention.release_fork(&child),
@@ -784,7 +738,6 @@ impl FoldMeta {
             ("scoped-holds", self.retention.scoped.len() > limits.scoped_holds),
             ("store-holds", self.store.holds.len() > limits.store_holds),
             ("store-writer-transitions", self.store.writer_fences.len() > limits.store_writer_transitions),
-            ("attached-databases", self.attachments.databases.len() > limits.attached_databases),
             ("fork-pins", self.retention.fork_pins.len() > limits.fork_pins),
             ("pins", self.retention.pins.len() > limits.pins),
         ];
@@ -831,14 +784,6 @@ impl FoldMeta {
     pub fn declares_accelerators(&self, table: &TableRef) -> bool {
         self.table(table).is_some_and(|definition| !definition.indexes.is_empty() || !definition.ranked_indexes.is_empty())
     }
-
-    /// Admits the column types a Classic write puts into a table at the head.
-    pub fn require_declared_columns(&self, table: &TableRef, types: &StructFields<LogicalType>) -> Result<()> {
-        match self.table(table) {
-            Some(definition) => definition.schema.admit_types(types),
-            None => Ok(()),
-        }
-    }
 }
 
 /// Maps serialize as a sequence of `(key, value)` pairs.
@@ -877,6 +822,7 @@ fn unaddressed() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_types::LogicalType;
 
     fn cut(position: u64) -> Cut {
         Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(position as i64) }
@@ -892,25 +838,6 @@ mod tests {
         assert_eq!((refused.category, refused.code.as_str()), (AnomalyCategory::Busy, "rtdb/fold-meta-full"));
         assert_eq!(meta.definitions().tables(meta.head().basis).count(), 1);
         assert!(meta.apply(define("a")).is_ok(), "a further definition of a known table takes no table slot");
-        Ok(())
-    }
-
-    #[test]
-    fn a_secondary_database_is_attached_once_and_detached_by_name() -> Result<()> {
-        let config = AttachedConfig(DatabaseConfig::default());
-        let attach = |name: &str| FoldMetaEffect::AttachDatabase { name: name.into(), config: config.clone() };
-        let detach = |name: &str| FoldMetaEffect::DetachDatabase { name: name.into() };
-        let meta = FoldMeta::new([1; 16]).advance(cut(1))?.apply(attach("secondary"))?;
-        assert_eq!(meta.attachments().attached_databases().map(|(name, _)| name).collect::<Vec<_>>(), ["secondary"]);
-        let duplicate = meta.apply(attach("secondary")).unwrap_err();
-        assert_eq!(duplicate.code, "xtdb/db-exists");
-        assert_eq!(duplicate.context["db-name"], "secondary");
-        let detached = meta.apply(detach("secondary"))?;
-        assert_eq!(detached.attachments().attached_databases().count(), 0);
-        let missing = detached.apply(detach("secondary")).unwrap_err();
-        assert_eq!(missing.code, "xtdb/no-such-db");
-        assert_eq!(missing.context["db-name"], "secondary");
-        assert!(detached.apply(attach("secondary")).is_ok(), "a detached name can be attached again");
         Ok(())
     }
 

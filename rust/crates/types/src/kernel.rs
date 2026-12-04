@@ -230,14 +230,6 @@ pub enum Op<V> {
     Assert {
         predicate: Digest,
     },
-    Attach {
-        name: String,
-        database_id: DatabaseId,
-        log: String,
-    },
-    Detach {
-        name: String,
-    },
     Receipt(Receipt),
 }
 

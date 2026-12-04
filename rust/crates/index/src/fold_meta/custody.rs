@@ -4,7 +4,6 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Time
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::store::store_table;
 
 use super::{Addresses, Cut, FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, custody_release::CustodyRelease, entries};
 
@@ -179,16 +178,6 @@ impl CustodyGroup {
 }
 
 impl FoldMeta {
-    pub fn require_classic_write(&self, table: &TableRef, addresses: &Addresses<'_>) -> Result<()> {
-        if self.table(table).is_some_and(|definition| definition.visibility.is_some())
-            || self.custody.has_relation(table, addresses)
-            || (*table == store_table() && self.store.writer_fence_position().is_some())
-        {
-            return Err(Anomaly::new(AnomalyCategory::Forbidden, "rtdb/protected-relation", "A protected relation requires canonical writer admission"));
-        }
-        Ok(())
-    }
-
     /// The groups an ancestor created that this fold has revoked: its own copies of their rows are dropped, while the
     /// ancestor's key, which it does not own, stays.
     pub fn revoked_inherited_custody(&self) -> impl Iterator<Item = CustodyGroupId> + '_ {

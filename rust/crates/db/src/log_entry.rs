@@ -97,7 +97,6 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         FoldMetaEffect::RevokeCustodyGroup { .. } => true,
         FoldMetaEffect::CustodyRelease(_) => false,
         FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. } => false,
-        FoldMetaEffect::AttachDatabase { .. } | FoldMetaEffect::DetachDatabase { .. } => false,
         // A cut below the head reads the definitions in force at its own system time.
         FoldMetaEffect::Define { .. } => false,
         FoldMetaEffect::CreateCustodyGroup { .. } | FoldMetaEffect::ReserveCustodyPlacement { .. }

@@ -14,7 +14,7 @@ impl FoldMeta {
     /// The placements, the store floor and reading and the format floor are not versioned, so the child takes the
     /// root's: each only refuses more than the cut's would have.
     /// It starts fresh with what belongs to the parent's database id or writer epoch: (2) its head, fork edge, store-writer
-    /// fences, custody transfers, scoped, Store and log holds, attached databases, fork pins and its erases' deadlines.
+    /// fences, custody transfers, scoped, Store and log holds, fork pins and its erases' deadlines.
     /// It derives (3) the ancestor and successor cursors from the parent's metadata, with the parent's cursor at the
     /// cut's position so the child applies every notice the parent wrote after the cut, including those inside the root.
     /// The child also inherits the parent's fork caps and adds its own when the cut is below the root.
@@ -59,7 +59,6 @@ impl FoldMeta {
                 fork_pins: _, // (2)
                 window_micros: history_window_micros, // (1)
             },
-            attachments: _, // (2)
             format_floor: FormatFloor(format_floor), // (1)
             erasure: _, // (2): the parent's erases before the fork are absent from the copy
             source, // (1): its owner stays the parent, so the child runs none of it
@@ -211,7 +210,6 @@ mod tests {
         assert_eq!(child.retention().fork_pins().count(), 0);
         assert_eq!(child.custody().latest_revocation(), None);
         assert!(!child.store().has_writer_fence());
-        assert_eq!(child.attachments().attached_databases().count(), 0);
         assert_eq!(child.definitions().changed_catalog(), None);
         Ok(())
     }

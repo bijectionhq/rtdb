@@ -2,8 +2,6 @@ edition = "2023";
 
 package xtdb.log.proto;
 
-import "xtdb/database/proto/db.proto";
-
 option java_multiple_files = true;
 
 // Behavioural spec: dev/doc/db.allium
@@ -15,12 +13,12 @@ message SourceLogMessage {
     // 5 was block_uploaded, only ever written by unreleased builds between 2.1 and 2.2.
     // 2 was tries_added, retired with the block catalog.
     // 1000 and 1001 were artefacts_added and artefacts_removed, retired with derived publication.
-    reserved 2, 5, 1000, 1001;
+    // 3 and 4 were attach_database and detach_database, retired with database attachment.
+    reserved 2, 3, 4, 5, 1000, 1001;
+    reserved attach_database, detach_database;
 
     oneof message {
         FlushBlock flush_block = 1;
-        AttachDatabase attach_database = 3;
-        DetachDatabase detach_database = 4;
         Tx tx = 6;
         bytes serving_transact = 1002;
     }
@@ -361,11 +359,3 @@ message RetiredSearchRun {
     int64 settled_at_replica_msg_id = 5;
 }
 
-message AttachDatabase {
-    string db_name = 1;
-    xtdb.database.proto.DatabaseConfig config = 2;
-}
-
-message DetachDatabase {
-    string db_name = 1;
-}
