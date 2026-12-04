@@ -102,4 +102,110 @@ theorem too_few_stamp_signers_rejected : (signedTimeQuorum [7]).check
 theorem repeated_stamp_signer_rejected : (signedTimeQuorum [7]).check
     [⟨digest 9, .accepted { observed with signers := [member 0 1, member 0 1] }⟩] = false := by decide
 
+structure WitnessMember where
+  keeper : Nat
+  zone : String
+  deriving DecidableEq
+
+structure KeeperTimeSample where
+  member : WitnessMember
+  cell : String
+  nonce : Digest
+  micros : Int
+
+structure WitnessedTime where
+  lowerMicros : Int
+  upperMicros : Int
+  acknowledgments : List (Nat × Int)
+  samples : List KeeperTimeSample
+
+structure WitnessObservation where
+  cell : String
+  nonce : Digest
+  members : List WitnessMember
+  reply : Option WitnessedTime
+
+private def validWitness (observation : WitnessObservation) (reply : WitnessedTime) : Prop :=
+  let samples := reply.samples
+  (samples.map fun sample => sample.member.keeper).Nodup ∧
+  2 ≤ (samples.map fun sample => sample.member.zone).eraseDups.length ∧
+  reply.acknowledgments = samples.map (fun sample => (sample.member.keeper, sample.micros)) ∧
+  (∀ sample ∈ samples, sample.member ∈ observation.members ∧
+    sample.cell = observation.cell ∧ sample.nonce = observation.nonce ∧
+    reply.lowerMicros ≤ sample.micros ∧ sample.micros ≤ reply.upperMicros) ∧
+  (∃ sample ∈ samples, sample.micros = reply.lowerMicros) ∧
+  (∃ sample ∈ samples, sample.micros = reply.upperMicros)
+
+private instance (observation : WitnessObservation) (reply : WitnessedTime) :
+    Decidable (validWitness observation reply) := by
+  unfold validWitness
+  infer_instance
+
+private def witnessHolds (observation : WitnessObservation) : Prop :=
+  match observation.reply with
+  | none => True
+  | some reply => validWitness observation reply
+
+private instance (observation : WitnessObservation) : Decidable (witnessHolds observation) := by
+  unfold witnessHolds
+  cases observation.reply <;> infer_instance
+
+/-- Observations carry the signed samples accepted by the keeper identity verifier for each call. -/
+def signedKeeperWitness : Oracle (List WitnessObservation) where
+  name := .stamp
+  Holds := fun observations =>
+    (observations.map fun observation => (observation.cell, observation.nonce)).Nodup ∧
+    ∀ observation ∈ observations, witnessHolds observation
+  check := fun observations =>
+    decide (observations.map fun observation => (observation.cell, observation.nonce)).Nodup &&
+    observations.all fun observation => decide (witnessHolds observation)
+  decides := by
+    intro observations
+    simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq]
+  antecedent := fun observations => observations.any fun observation => observation.reply.isSome
+
+private def keeperA : WitnessMember := ⟨1, "a"⟩
+private def keeperB : WitnessMember := ⟨2, "b"⟩
+private def sampleA : KeeperTimeSample := ⟨keeperA, "cell-a", digest 9, 90⟩
+private def sampleB : KeeperTimeSample := ⟨keeperB, "cell-a", digest 9, 99⟩
+private def signedTime : WitnessedTime := ⟨90, 99, [(1, 90), (2, 99)], [sampleA, sampleB]⟩
+private def witnessRound : WitnessObservation := ⟨"cell-a", digest 9, [keeperA, keeperB], some signedTime⟩
+
+example : signedKeeperWitness.check [witnessRound] = true := by decide
+
+theorem keeper_witness_wrong_cell_rejected :
+    signedKeeperWitness.check [{ witnessRound with cell := "cell-b" }] = false := by decide
+
+theorem keeper_witness_wrong_nonce_rejected :
+    signedKeeperWitness.check [{ witnessRound with nonce := digest 8 }] = false := by decide
+
+theorem keeper_witness_reused_nonce_rejected :
+    signedKeeperWitness.check [witnessRound, witnessRound] = false := by decide
+
+theorem keeper_witness_unlisted_member_rejected :
+    signedKeeperWitness.check [{ witnessRound with members := [keeperA] }] = false := by decide
+
+theorem keeper_witness_same_zone_rejected :
+    let sameZone : WitnessMember := ⟨2, "a"⟩
+    let reply := { signedTime with samples := [sampleA, { sampleB with member := sameZone }] }
+    signedKeeperWitness.check [{ witnessRound with members := [keeperA, sameZone], reply := some reply }] =
+      false := by decide
+
+theorem keeper_witness_repeated_keeper_rejected :
+    let repeated : WitnessMember := ⟨1, "b"⟩
+    let samples := [sampleA, { sampleB with member := repeated }]
+    let reply := { signedTime with acknowledgments := [(1, 90), (1, 99)], samples := samples }
+    signedKeeperWitness.check [{ witnessRound with members := [keeperA, repeated], reply := some reply }] =
+      false := by decide
+
+theorem keeper_witness_widened_interval_rejected :
+    signedKeeperWitness.check [{ witnessRound with reply := some { signedTime with lowerMicros := 89 } }] =
+      false := by decide
+
+theorem keeper_witness_changed_acknowledgment_rejected :
+    signedKeeperWitness.check [{ witnessRound with
+      reply := some { signedTime with acknowledgments := [(1, 91), (2, 99)] } }] = false := by decide
+
+example : signedKeeperWitness.antecedent [{ witnessRound with reply := none }] = false := by decide
+
 end RTDB.System.Sim
