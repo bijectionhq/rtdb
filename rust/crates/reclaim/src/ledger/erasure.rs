@@ -367,7 +367,8 @@ mod tests {
         use std::sync::Arc;
 
         use crate::ledger::ReclamationLedger;
-        use rtdb_storage::{ledger::Ledger, sealing::cipher::Cipher};
+        use rtdb_storage::ledger::Ledger;
+        use rtdb_keys::Cipher;
 
         let (_, identity, state, _) = fixture();
         let ledger = ReclamationLedger::new(

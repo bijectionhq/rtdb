@@ -2,9 +2,6 @@
 //! Each sealed value is a nonce, the ciphertext and the tag, bound to an associated name so a value cannot be passed off as another's.
 //! A log payload's nonce is random; an object's is derived from its name and contents, so the same object sealed twice is the same bytes, and put-if-absent takes a second upload of it, by a deposed writer and its successor say, as the first.
 
-#[path = "object.rs"]
-pub mod object;
-
 use rtdb_store::Error;
 use bytes::Bytes;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, Tag, UnboundKey};
@@ -97,7 +94,7 @@ impl Cipher {
         Ok(sealed.into())
     }
 
-    pub(super) fn append_deterministic(
+    pub fn append_deterministic(
         &self,
         associated: &str,
         plaintext: &[u8],
@@ -139,7 +136,7 @@ impl Cipher {
         Ok(out.into())
     }
 
-    fn append_opened(
+    pub fn append_opened(
         &self,
         associated: &str,
         sealed: &[u8],

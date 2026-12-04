@@ -15,6 +15,7 @@ kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 pg-source = ["dep:rtdb-pg-source"]
 
 [dependencies]
+rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-index-inventory.workspace = true
 rtdb-index-artefact.workspace = true

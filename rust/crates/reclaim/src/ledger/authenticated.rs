@@ -11,7 +11,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::KeyName};
 use uuid::Uuid;
 
 use rtdb_store::{Error, ObjectKey};
-use rtdb_storage::{ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot}, sealing::cipher::Cipher};
+use rtdb_storage::ledger::{CasObserver, CasOutcome, Ledger, LedgerSnapshot};
+use rtdb_keys::Cipher;
 use rtdb_types::{kernel::{Edge, Settled}, object_keys::legacy_database_id};
 use super::{
     ErasureKeyBirth, deletion::ConfirmedDeletion, erasure::encode_erasure_state,

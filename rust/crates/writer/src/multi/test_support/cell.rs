@@ -3,7 +3,7 @@ use std::{sync::{Arc, atomic::{AtomicI64, Ordering}}, time::Duration};
 use logkeeper_contract::Lsn;
 use rtdb_crypt::StorageDomain;
 use rtdb_index_catalog::Limits;
-use rtdb_storage::sealing::keyrings::UnitKeyrings;
+use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_testkit::{keyrings::ManualClock, local_key_service::LocalKeyService, memory_store::MemoryStore};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use uuid::Uuid;
@@ -128,7 +128,7 @@ impl Cell {
 
     /// Moves the lease clock on by `L_KEY`, past every masking mark and keyring the cell's node holds.
     pub fn past_lease(&self) {
-        self.lease.advance(rtdb_storage::sealing::keyrings::L_KEY);
+        self.lease.advance(rtdb_keys::keyrings::L_KEY);
     }
 
     fn with_secrets(

@@ -87,9 +87,9 @@ pub(crate) async fn domain_key_service(settings: &crate::config::DomainStorageSe
 #[cfg(feature = "multi")]
 pub(crate) async fn domain_keyrings(
     settings: &crate::config::DomainStorageSettings,
-) -> Result<Arc<rtdb_storage::sealing::keyrings::UnitKeyrings>> {
+) -> Result<Arc<rtdb_keys::keyrings::UnitKeyrings>> {
     let (home, kms) = domain_key_home(settings).await?;
-    Ok(Arc::new(rtdb_storage::sealing::keyrings::UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(home, kms)))))
+    Ok(Arc::new(rtdb_keys::keyrings::UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(home, kms)))))
 }
 
 #[cfg(feature = "multi")]

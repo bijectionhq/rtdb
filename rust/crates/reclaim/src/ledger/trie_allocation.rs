@@ -50,7 +50,8 @@ mod tests {
 
     use bytes::Bytes;
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_storage::{ledger::Ledger, sealing::cipher::Cipher};
+    use rtdb_storage::ledger::Ledger;
+    use rtdb_keys::Cipher;
     use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src, ledger::ReclamationLedger};
 
     use super::*;

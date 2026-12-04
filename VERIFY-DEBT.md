@@ -116,6 +116,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): move ranked work admission into the accelerator crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-accelerate ranking`, `cargo test --locked -p rtdb-query-accelerate rank_cutoff`, `cargo test --locked -p rtdb-query scan`, and `cargo test --locked -p rtdb-node --test search`.
 - `dev(crate-graph): place object-store backends in the process leaf band` (codex-cg-depth): built: no. No Cargo verification applies. Verified the backend mapping and its current consumers with the crate-graph ratchet.
 - `refactor(index): own catalog root opening and writing` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-index --lib catalog::roots::tests` and `cargo check --locked -p rtdb-writer -p rtdb-erasure -p rtdb-multi --tests`.
+- `refactor(keys): move unit ciphers and keyrings into the keys band` (codex-split-storage): built: no. Run `cargo test --locked -p rtdb-keys` and `cargo test --locked -p rtdb-storage sealing::unit_store::tests`.
 
 - `build(rust): disambiguate session hmac in the lockfile` (codex-cg-inversions): built: no. `cargo metadata --locked --offline --format-version 1` verified the lockfile.
 - `refactor(log): place end witnesses with their evidence` (codex-writer-split): built: no. Run `cargo test --locked -p rtdb-log --lib lost_end`, `cargo test --locked -p rtdb-directory --lib log_ended` and `cargo check --locked -p rtdb-writer -p rtdb-cell -p rtdb-erasure -p rtdb-multi -p rtdb-e2e -p rtdb-testkit --tests`.

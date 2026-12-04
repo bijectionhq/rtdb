@@ -21,7 +21,6 @@ pub mod embedded;
 pub mod handoff;
 #[cfg(feature = "hosted")]
 pub mod heads;
-pub use rtdb_storage::sealing::cipher;
 #[cfg(feature = "hosted")]
 pub mod lifecycle_api;
 #[cfg(feature = "hosted")]

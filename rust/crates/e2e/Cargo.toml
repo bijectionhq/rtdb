@@ -8,6 +8,7 @@ publish = false
 description = "RTDB Multi on Logkeeper, end to end in one process"
 
 [dev-dependencies]
+rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-index-meta.workspace = true

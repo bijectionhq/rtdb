@@ -2863,7 +2863,7 @@ mod tests {
     /// the keys of the rows it inherits: the child reads the rows, then re-reads the parent's mark afresh with a flush.
     async fn a_child_whose_key_leases_end_before_its_mark_lease(custody: bool)
         -> (TestCell, MultiServing, MultiServing) {
-        use rtdb_storage::sealing::keyrings::L_KEY;
+        use rtdb_keys::keyrings::L_KEY;
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let (parent_id, child_id) = (Uuid::from_u128(1), Uuid::from_u128(2));
         cell.create(parent_id).await;
@@ -2920,7 +2920,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_a_row_its_parent_erased_and_punctured_as_absent() {
-        use rtdb_storage::sealing::keyrings::L_KEY;
+        use rtdb_keys::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(false).await;
         let cancellation = CancellationToken::new();
         parent.transact(erase_note(5, 1), &cancellation).await.unwrap();
@@ -2933,7 +2933,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_child_whose_key_lease_ends_before_its_mark_lease_reads_its_row_of_a_group_its_parent_revoked_as_absent() {
-        use rtdb_storage::sealing::keyrings::L_KEY;
+        use rtdb_keys::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
         let mut parent = parent.database().lock().await;
@@ -2947,7 +2947,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_at_a_cut_before_its_parent_revoked_and_destroyed_a_group_reads_the_groups_rows_as_absent() {
-        use rtdb_storage::sealing::keyrings::L_KEY;
+        use rtdb_keys::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
         let before = child.query(latest(), false, Timestamp(10), &cancellation).await.unwrap().cut;
@@ -2967,7 +2967,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_childs_row_whose_key_its_parent_destroyed_without_revoking_its_group_still_refuses_unit_unreadable() {
-        use rtdb_storage::sealing::keyrings::L_KEY;
+        use rtdb_keys::keyrings::L_KEY;
         let (cell, parent, child) = a_child_whose_key_leases_end_before_its_mark_lease(true).await;
         let cancellation = CancellationToken::new();
         parent.database().lock().await.token_authority().custody_vault().revoke([5; 16]).await.unwrap();

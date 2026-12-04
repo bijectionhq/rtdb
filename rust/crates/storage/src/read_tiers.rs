@@ -115,7 +115,8 @@ mod tests {
     use crate::ReservedReads;
     use crate::memory_store::MemoryStore;
     use rtdb_store::{Error, ObjectRead, StoredObject, ExpectedObject, sha256};
-    use crate::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}, sealing::{keyrings::UnitKeyrings, unit::UnitHeader, unit_store::UnitStore}, test_keyrings::ManualClock};
+    use crate::{disk_cache::Geometry, peer_cache::{MAX_PEER_RANGE_BYTES, NodeId, PeerCacheConfig, PeerConnector, PeerFetch, PeerStream, PeerTransport, StreamTransport, ZonePeers, serve_peer_connection}, sealing::unit_store::UnitStore, test_keyrings::ManualClock};
+    use rtdb_keys::{keyrings::UnitKeyrings, unit::UnitHeader};
 
     const LINEAGE: rtdb_types::kernel::LineageId = rtdb_types::kernel::LineageId([6; 16]);
 

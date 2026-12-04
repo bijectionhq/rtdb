@@ -2,7 +2,7 @@ use rtdb_index::store::holds::{StoreVersionHoldReply, StoreVersionHoldRequest};
 use rtdb_store::ObjectRead;
 use std::{collections::BTreeSet, sync::atomic::Ordering};
 
-use rtdb_storage::sealing::keyrings::UnitKeyrings;
+use rtdb_keys::keyrings::UnitKeyrings;
 use rtdb_testkit::memory_store::MemoryStore;
 use rtdb_tx::transact::{Cell as TxCell, Erasure, Op, Receipt, Row, Transact, Window};
 use rtdb_types::{EntityId, StructFields, TableRef, Value, rtdb_v1::At};
@@ -738,7 +738,7 @@ async fn unit_rings(cell: &Cell) -> std::collections::BTreeMap<String, rtdb_type
     for name in unit_names(cell).await {
         let key = rtdb_store::ObjectKey::new(name.clone()).unwrap();
         let sealed = raw.read_object(&key, ObjectRead::Whole).await.unwrap();
-        rings.insert(name, rtdb_storage::sealing::unit::UnitHeader::parse(&key, &sealed).unwrap().seal.ring());
+        rings.insert(name, rtdb_keys::unit::UnitHeader::parse(&key, &sealed).unwrap().seal.ring());
     }
     rings
 }
@@ -2587,7 +2587,8 @@ async fn a_pass_that_failed_before_its_punctures_punctures_the_deleted_objects_o
 /// later pass punctures and deletes it: a copy taken before either pass no longer opens.
 #[tokio::test]
 async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_punctures_then_deletes() {
-    use rtdb_storage::sealing::{keyrings::PublicationKeys, unit::UnitHeader, unit_store::{UnitStore, is_unit}};
+    use rtdb_keys::{keyrings::PublicationKeys, unit::UnitHeader};
+    use rtdb_storage::sealing::unit_store::{UnitStore, is_unit};
     let (keyrings, failing) = failing_keyrings().await;
     let cell = Cell::with_keyrings(Arc::clone(&keyrings));
     cell.create(DATABASE).await;
@@ -3820,11 +3821,8 @@ fn owed(obligations: &[crate::Obligation], reason: crate::ObligationReason) -> O
 
 #[tokio::test]
 async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_keyrings_retirement_on_another() {
-    use rtdb_storage::sealing::{
-        keyrings::L_KEY,
-        plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig},
-        unit_store::UnitStore,
-    };
+    use rtdb_keys::keyrings::L_KEY;
+    use rtdb_storage::sealing::{plaintext_cache::{PageLock, PlaintextCache, PlaintextCacheConfig}, unit_store::UnitStore};
     struct Granted;
     impl PageLock for Granted {
         fn lock(&self, _: &[u8]) -> std::io::Result<()> { Ok(()) }

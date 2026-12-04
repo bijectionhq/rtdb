@@ -100,7 +100,8 @@ mod tests {
     use super::*;
     use rtdb_testkit::memory_store::MemoryStore;
     use rtdb_store::ObjectKey;
-    use rtdb_storage::{ObjectStore, ledger::Ledger, sealing::cipher::Cipher};
+    use rtdb_storage::{ObjectStore, ledger::Ledger};
+    use rtdb_keys::Cipher;
     use rtdb_format::cow_tree::{self, Edit, NoSummary, Row, page_key};
     use super::super::ReclamationLedger;
     use crate::{EdgeSet, DatabaseId, SourcePosition, SourceWatermarks, Src};

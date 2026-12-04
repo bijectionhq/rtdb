@@ -193,6 +193,12 @@ The values are passive and shared by object-store callers and implementations.
 `rtdb-page-patch` is a passive keys-band codec for payload-free slots, padded replacement blocks and metadata rebuilt from surviving rows.
 The format and trie codecs sit in the foundation band and supply the Arrow and trie encodings the patch uses.
 
+### Unit cryptography
+
+`rtdb-keys` owns the passive cipher and unit codec, the leased keyring reader and the publication keyring being assigned.
+The latter monitors assignment while the one publication acquires and renews its keyring.
+The composition that supplies unit I/O remains in `rtdb-storage`, above these key operations.
+
 ## God objects and the primitives that replace them
 
 Measured at `813756eeed` by counting inherent methods, trait methods, struct fields and parameters outside test modules.

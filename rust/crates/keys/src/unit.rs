@@ -307,7 +307,7 @@ impl<'a> Frames<'a> {
 }
 
 /// The keyring a seal encrypts under, asked for again before each chunk is encrypted.
-pub(crate) trait SealingKeyring {
+pub trait SealingKeyring {
     /// The keyring, or `None` once it may no longer seal.
     fn current(&self) -> Option<&Keyring>;
 }
@@ -319,10 +319,10 @@ impl SealingKeyring for Keyring {
 
 /// A seal stopped before a chunk because its keyring could no longer seal; nothing it wrote is a unit.
 #[derive(Debug)]
-pub(crate) struct LeaseEnded;
+pub struct LeaseEnded;
 
 /// Seals `plaintext`, laid out in `layout`'s pages, as the unit stored at `object`, as object `seal.object` of `keyring`.
-pub(crate) fn seal(
+pub fn seal(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, plaintext: &[u8],
 ) -> rtdb_store::Result<Result<Bytes, LeaseEnded>> {
     if layout.length() != plaintext.len() as u64 {
@@ -344,7 +344,7 @@ pub(crate) fn seal(
 
 /// Seals the plaintext `source` yields, laid out in `layout`'s pages, into `sink`, and returns the SHA-256 digest and
 /// length of the sealed bytes.
-pub(crate) fn seal_stream(
+pub fn seal_stream(
     keyring: &impl SealingKeyring, seal: UnitSeal, object: &ObjectKey, layout: &PageLayout, source: &mut impl Read,
     sink: &mut impl Write,
 ) -> rtdb_store::Result<Result<([u8; 32], u64), LeaseEnded>> {

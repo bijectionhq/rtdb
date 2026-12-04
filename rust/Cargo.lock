@@ -5238,6 +5238,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-catalog",
  "rtdb-index-meta",
+ "rtdb-keys",
  "rtdb-log",
  "rtdb-logkeeper",
  "rtdb-maintenance",
@@ -5292,6 +5293,7 @@ dependencies = [
  "rtdb-index-io",
  "rtdb-index-mask",
  "rtdb-index-meta",
+ "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
@@ -5613,6 +5615,7 @@ dependencies = [
  "rtdb-index-catalog",
  "rtdb-index-meta",
  "rtdb-java-date",
+ "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-metrics",
@@ -5719,6 +5722,7 @@ dependencies = [
  "rtdb-index-mask",
  "rtdb-index-meta",
  "rtdb-index-snapshot",
+ "rtdb-keys",
  "rtdb-log",
  "rtdb-metrics",
  "rtdb-storage",
@@ -5971,6 +5975,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-keys"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "futures",
+ "keyhome",
+ "parking_lot",
+ "ring",
+ "rtdb-columnar",
+ "rtdb-store",
+ "rtdb-types",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "rtdb-lineage"
 version = "0.1.0"
 dependencies = [
@@ -6153,6 +6173,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-kafka",
  "rtdb-kafka-connect",
+ "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
@@ -6613,6 +6634,7 @@ dependencies = [
  "ring",
  "rtdb-crypt",
  "rtdb-format",
+ "rtdb-keys",
  "rtdb-metrics",
  "rtdb-storage",
  "rtdb-store",
@@ -6851,6 +6873,7 @@ dependencies = [
  "rtdb-affinity",
  "rtdb-columnar",
  "rtdb-directory",
+ "rtdb-keys",
  "rtdb-metrics",
  "rtdb-observe",
  "rtdb-store",
@@ -6931,6 +6954,7 @@ dependencies = [
  "rtdb-index-catalog",
  "rtdb-index-live",
  "rtdb-index-meta",
+ "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",
@@ -7163,6 +7187,7 @@ dependencies = [
  "rtdb-index-meta",
  "rtdb-index-store",
  "rtdb-index-writer",
+ "rtdb-keys",
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-maintenance",

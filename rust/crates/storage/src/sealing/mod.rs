@@ -1,8 +1,6 @@
 //! Sealed immutable objects with provider-owned data key slots.
 
-pub mod cipher;
-pub mod keyrings;
-pub mod unit;
+pub mod object;
 pub mod unit_store;
 pub mod view;
 pub mod plaintext_cache;
@@ -25,10 +23,8 @@ use rtdb_types::Result;
 use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, StoredObject};
 use crate::{ObjectReadAllocation, ObjectStore, ReadReservation, RetainedBytes, cache::reserve_read, object_store::{ScanRange, ScanRead}};
 use crate::cache_metrics::refused_retries;
-use cipher::{
-    Cipher,
-    object::{self, FramedObject},
-};
+use rtdb_keys::Cipher;
+use object::FramedObject;
 
 #[async_trait]
 pub trait ObjectCipher: Send + Sync {

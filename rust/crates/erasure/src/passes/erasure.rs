@@ -22,7 +22,8 @@ use rtdb_types::object_keys::{TableSlug, published_object_key};
 use rtdb_index_inventory::CatalogTrie;
 use rtdb_index::catalog::Successors;
 use rtdb_store::{ObjectKey, SUCCESSOR_MOVED};
-use rtdb_storage::{ObjectStore, sealing::{keyrings::{KeyringRead, PublicationKeys, Successor}, unit_store::UnitStore, view::{PageView, PatchPage}}};
+use rtdb_storage::{ObjectStore, sealing::{unit_store::UnitStore, view::{PageView, PatchPage}}};
+use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp,
     kernel::{ObjectName, UnitSeal},

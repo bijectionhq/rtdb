@@ -15,7 +15,7 @@ use bytes::Bytes;
 use ring::digest::{Context, SHA256, digest};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
-use super::{Cipher, SEALED_OVERHEAD};
+use rtdb_keys::{Cipher, SEALED_OVERHEAD};
 
 pub const FRAME_BYTES: usize = 64 * 1024;
 const FRAME_STRIDE: usize = FRAME_BYTES + SEALED_OVERHEAD;

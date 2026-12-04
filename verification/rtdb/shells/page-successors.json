@@ -42,7 +42,7 @@
     },
     {
       "paths": [
-        "rust/crates/storage/src/sealing/keyrings.rs"
+        "rust/crates/keys/src/keyrings.rs"
       ],
       "require": {
         "the keyring compares the prior set without the idempotent successor": "if\\s+!keyring\\.successors\\(leaf\\)\\.filter\\(\\|held\\|\\s+\\*held\\s+!=\\s+successor\\)\\.eq\\(over\\.iter\\(\\)\\)\\s+\\{\\s+moved\\s+=\\s+Some\\(\\(edit\\.object\\.clone\\(\\),\\s+\\*page\\)\\);\\s+return\\s+Err\\(keyhome::Error::Conflict\\);\\s+\\}\\s+keyring\\.add_successor\\(leaf,\\s+successor\\.clone\\(\\)\\)\\?;[\\s\\S]*?\\(Err\\(keyhome::Error::Conflict\\),\\s+Some\\(\\(object,\\s+page\\)\\)\\)\\s+=>\\s+return\\s+Err\\(Error::SuccessorMoved\\s+\\{\\s+key:\\s+object\\.to_string\\(\\),\\s+page\\s+\\}\\),",

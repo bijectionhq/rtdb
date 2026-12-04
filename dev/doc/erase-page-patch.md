@@ -12,7 +12,7 @@ Every page the erase did not reach stays readable, by everyone, under its origin
 
 ## Findings that refine the brief
 
-* A data file's pages are its Arrow IPC blocks, and each block is exactly one unit page and one keyring leaf (`storage/src/sealing/unit.rs` `a_columnar_files_pages_are_its_units_pages_and_a_page_reads_alone`).
+* A data file's pages are its Arrow IPC blocks, and each block is exactly one unit page and one keyring leaf (`keys/src/unit.rs` `a_columnar_files_pages_are_its_units_pages_and_a_page_reads_alone`).
   A trie leaf's `data_page_index` is that block, so "the footprint's pages" is a set of keyring leaves with no rounding.
 * The FORMAT 25 precedent the brief cites is gone.
   A sketch page is now punctured whole with no successor (`erase_sketch_pages`, `db.allium` sketch section), and no successor in the code is read per page.

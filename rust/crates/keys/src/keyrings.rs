@@ -379,7 +379,7 @@ impl PublicationKeys {
     ///
     /// Every object after the first leases the keyring as a read does, so a keyring retired or a lineage destroyed
     /// while the publication runs refuses the next object it would seal, within [`L_KEY`].
-    pub(crate) async fn assign(&self, object: &ObjectKey) -> Result<AssignedKeyring> {
+    pub async fn assign(&self, object: &ObjectKey) -> Result<AssignedKeyring> {
         let mut objects = self.objects.lock().await;
         let name = object.as_str();
         let ordinal = match objects.ordinals.get(name) {
@@ -404,7 +404,7 @@ impl PublicationKeys {
 
     /// `assigned` as it may seal `object` now: itself while its lease holds, else the keyring read afresh from the key
     /// home and leased from before that read, which refuses a keyring retired or a lineage destroyed since.
-    pub(crate) async fn renewed(&self, object: &ObjectKey, assigned: AssignedKeyring) -> Result<AssignedKeyring> {
+    pub async fn renewed(&self, object: &ObjectKey, assigned: AssignedKeyring) -> Result<AssignedKeyring> {
         if assigned.leased().is_some() {
             return Ok(assigned);
         }
@@ -437,8 +437,8 @@ impl PublicationKeys {
 }
 
 /// The keyring a publication assigned one object, which seals it only while the lease it was read under holds.
-pub(crate) struct AssignedKeyring {
-    pub(crate) seal: UnitSeal,
+pub struct AssignedKeyring {
+    pub seal: UnitSeal,
     keyring: Arc<Keyring>,
     until: Duration,
     clock: Arc<dyn LeaseClock>,

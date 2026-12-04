@@ -104,7 +104,7 @@ async fn an_erase_reaches_the_issuer_and_a_fork_childs_inherited_and_own_version
 async fn puncture_deadline(cell: &Cell) -> i64 {
     let position = rtdb_index::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let erase_by = rtdb_index::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap().0.erase_by;
-    erase_by.0 - i64::try_from(rtdb_storage::sealing::keyrings::L_KEY.as_micros()).unwrap()
+    erase_by.0 - i64::try_from(rtdb_keys::keyrings::L_KEY.as_micros()).unwrap()
 }
 
 #[tokio::test]
@@ -1134,7 +1134,7 @@ async fn a_patched_files_metadata_is_punctured_whole_and_its_data_only_where_the
 
 #[tokio::test]
 async fn only_the_issuers_scope_follows_the_successor() {
-    use rtdb_storage::sealing::keyrings::KeyringRead;
+    use rtdb_keys::keyrings::KeyringRead;
     let (cell, _writer, data) = one_row_of_many_erased().await;
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let lineage = [*DATABASE.as_bytes()];
@@ -1170,7 +1170,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
 
 #[tokio::test]
 async fn the_audit_catches_a_leftover_page_that_still_opens_beside_punctured_ones_and_a_pass_patches_it() {
-    use rtdb_storage::sealing::keyrings::{ObjectErasure, Puncture};
+    use rtdb_keys::keyrings::{ObjectErasure, Puncture};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let position = rtdb_index::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
     let (_, subjects) = rtdb_index::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
@@ -2005,7 +2005,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
 
 #[tokio::test]
 async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issuer_replaced_still_opens() {
-    use rtdb_storage::sealing::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
+    use rtdb_keys::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
     let cell = Cell::new();
     cell.at(1_000);
     cell.create(DATABASE).await;
@@ -2347,7 +2347,7 @@ impl keyhome::KeyBucket for ContendingBucket {
         };
         Box::pin(async move {
             if let Some(rival) = racing {
-                use rtdb_storage::sealing::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
+                use rtdb_keys::keyrings::{ObjectErasure, PageSuccessor, Puncture, Successor};
                 self.rivalling.store(true, SeqCst);
                 let n = self.rivals.fetch_add(1, SeqCst);
                 let mut successors = Vec::new();
