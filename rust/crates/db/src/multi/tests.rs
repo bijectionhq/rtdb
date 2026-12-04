@@ -2754,6 +2754,36 @@ async fn a_revocation_left_owed_with_outage() -> (Cell, rtdb_crypt::CustodyVault
 }
 
 #[tokio::test]
+async fn a_revocation_acknowledged_serially_or_amid_a_batched_group_has_its_owed_destroy_durable_at_ack() {
+    let (cell, failing) = custody_outage().await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    let vault = writer.token_authority().custody_vault();
+    for (key, group) in [(5, [5; 16]), (6, [6; 16])] {
+        vault.create(group).await.unwrap();
+        writer.writes().transact(&request(key, Op::CreateCustodyGroup { group })).await.unwrap();
+    }
+    let inventory = |writer: &MultiDatabase, group: [u8; 16]| writer.head().meta.custody_inventory(group).unwrap().sha256;
+    failing.store(true, Ordering::SeqCst);
+
+    let inventory_sha256 = inventory(&writer, [5; 16]);
+    writer.writes().transact(&request(7, Op::RevokeCustodyGroup { group: [5; 16], inventory_sha256 })).await.unwrap();
+    assert_eq!(owed_destroys(&cell).await.len(), 1, "the serial route owes the destroy before it acknowledges");
+
+    let inventory_sha256 = inventory(&writer, [6; 16]);
+    let database = Arc::new(tokio::sync::Mutex::new(writer));
+    let pipeline = Arc::new(crate::WritePipeline::start(Arc::clone(&database)));
+    let puts: Vec<_> = (20..60u8).map(|key| {
+        let pipeline = Arc::clone(&pipeline);
+        tokio::spawn(async move { pipeline.transact(put(key, i64::from(key), "grouped")).await })
+    }).collect();
+    pipeline.transact(request(8, Op::RevokeCustodyGroup { group: [6; 16], inventory_sha256 })).await.unwrap();
+    assert_eq!(owed_destroys(&cell).await.len(), 2, "a revocation submitted amid a group owes its destroy before it acknowledges");
+    for put in puts {
+        put.await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test]
 async fn a_disposal_with_an_owed_destroy_executes_it_before_the_lineage_key_goes_and_a_crash_between_them_leaves_it_due() {
     let (cell, vault, failing) = a_revocation_left_owed_with_outage().await;
     let ended = cell.end(DATABASE).await;

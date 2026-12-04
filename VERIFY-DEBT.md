@@ -36,6 +36,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(db): a custody revocation never rides a batched group` (eg-s6/revoke): not run; run `cargo test --locked -p rtdb-db a_revocation_acknowledged_serially_or_amid_a_batched_group_has_its_owed_destroy_durable_at_ack` and the `revocation` filter.
 - `dev(verification,docs): references to the deleted classic files point at a pinned revision` (eg-s6/b2): docs and harness only; run `python3 verification/run.py --check-case-list` and the change-feed and view-cache shell gates; the six deregistered Verus areas still mount replication files (P25).
 - `tidy(bindings): the JVM tests alias the native namespace as `native`` (eg-s6/b2): not run; run the JVM binding tests that load `xtdb.rust-test`, `xtdb.rust.corpus` and `xtdb.rust.property-corpus` once Gradle is allowed.
 - `refactor(db): split the serialized write pipeline from the database root` (codex-multidb): built: no. Run `cargo check --locked -p rtdb-db -p rtdb-node -p rtdb-multi -p rtdb-flight-sql --tests` and `cargo test --locked -p rtdb-db --lib multi::tests::adapter`, `cargo test --locked -p rtdb-db --lib funded`, `cargo test --locked -p rtdb-db --lib timed`, `cargo test --locked -p rtdb-db --lib waiting_tests`.

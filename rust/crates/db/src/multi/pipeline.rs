@@ -167,7 +167,7 @@ impl Work {
     }
 
     fn batchable(&self) -> bool {
-        !self.request.uses_erasure() && !self.request.validates_only()
+        !self.request.uses_erasure() && !obligation_sink::revokes_custody(&self.request) && !self.request.validates_only()
     }
 
     fn timed(&self) -> bool {
@@ -1065,9 +1065,6 @@ async fn burst(
                 return;
             }
         };
-        if waiters.iter().any(|(work, original_timed)| !original_timed && super::obligation_sink::revokes_custody(&work.request)) {
-            database_guard.erasure().arm_obligations().await;
-        }
         for ((work, original_timed), position) in waiters.into_iter().zip(positions) {
             if original_timed {
                 let result = async {
