@@ -868,6 +868,7 @@ impl DomainStorage {
                         let job = successor_job(&tries, position, catalog.at(), fold.as_ref(), scoped.clone())?;
                         let value = super::jobs::partition_of(
                             catalog, catalog.at().0, Some(std::slice::from_ref(table)), self.lineage_keys(member.database).await?,
+                            self.chain_erasures_now(member.database, catalog).await?,
                         ).await?;
                         let compactor = SegmentCompactor::new(Arc::clone(&sealing), Arc::new(super::jobs::AtRoot(value)),
                             Arc::clone(&self.options.memory), rtdb_format::keys::CURRENT_STORAGE_VERSION,

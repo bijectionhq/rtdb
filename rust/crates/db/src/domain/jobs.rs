@@ -146,26 +146,36 @@ impl DomainStorage {
     /// The partition `root` of `db_id` names, with `tables` resident, or `None` once collection has removed the root.
     async fn root_partition(&self, db_id: Uuid, root: JobRoot, tables: Option<&[rtdb_types::TableRef]>) -> Result<Option<Arc<PartitionValue>>> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(None); };
-        partition_of(&catalog, root.through, tables, self.lineage_keys(db_id).await?).await.map(Some)
+        let erased = self.chain_erasures_now(db_id, &catalog).await?;
+        partition_of(&catalog, root.through, tables, self.lineage_keys(db_id).await?, erased).await.map(Some)
+    }
+
+    /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
+    pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_index::LineageErasures>> {
+        let chain = self.lineage_chain(db_id, catalog).await?;
+        let mark = super::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let erased = super::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
+        Ok(Arc::new(erased))
     }
 }
 
 /// The partition `catalog`, exact at `through`, holds, with `tables` resident, or every table where `None`.
 pub(super) async fn partition_of(
     catalog: &BoundedCatalog, through: u64, tables: Option<&[rtdb_types::TableRef]>, lineage_keys: rtdb_types::LineageKeys,
+    erased: Arc<rtdb_index::LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     {
         let meta = catalog.fold_meta()?
             .ok_or_else(|| Anomaly::fault("rtdb.jobs/root-meta", "The job's root records no fold metadata"))?;
         let all = catalog.tables().cloned().collect::<Vec<_>>();
-        let head = HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys.clone())?
-            .make_resident(tables.unwrap_or(&all)).await?;
+        let head = HeadState::from_parts(catalog.clone(), Arc::new(meta), LiveIndex::new(None, TrieConfig::default()), lineage_keys)?
+            .make_resident(tables.unwrap_or(&all)).await?
+            .with_lineage_erasures(erased);
         let flushed = TransactionKey {
             tx_id: TxId(i64::try_from(through).map_err(|_| Anomaly::incorrect("rtdb.jobs/root", "The root position overflows"))?),
             system_time: head.cut().system_time,
         };
-        Ok(Arc::new(PartitionValue::loaded(head.snapshot.trie_catalog().clone(), head.snapshot.table_catalog().clone(),
-            Some(flushed), TrieConfig::default(), lineage_keys)))
+        Ok(Arc::new(PartitionValue::at_head(&head, Some(flushed), TrieConfig::default())))
     }
 }
 
