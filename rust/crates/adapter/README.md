@@ -30,6 +30,7 @@ A retry carries the same body, explicit time, and principal-scoped retry key in 
 The ordered resolver owns durable receipt comparison.
 The server samples the clock observation used for lead checking at resolution.
 An applied receipt carries the exact requested time and the digest of the committed frame.
+A retained read at the same adapter cut reports that receipt's frame digest as its cut evidence.
 A write-free validation carries both the requested time and the confirmed cut's history time.
 
 Read, changes, hold, and handoff each send one request and half-close their input.

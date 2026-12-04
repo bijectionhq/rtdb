@@ -47,7 +47,7 @@ fn frame_unavailable() -> Anomaly {
 }
 
 impl MultiDatabase {
-    /// SHA-256 of the stored frame committed at `position`, the frame digest an adapter read's cut evidence names.
+    /// The digest named by the applied adapter receipt at `position`, or the stored frame for other cuts.
     /// Refuses `rtdb.adapter/frame-unavailable` once the log is trimmed below it.
     pub async fn adapter_frame_digest(&self, position: u64) -> Result<[u8; 32]> {
         let state = self.state();
@@ -57,6 +57,12 @@ impl MultiDatabase {
         }
         let page = self.stream.read(lsn).await.map_err(crate::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
+        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.stream.decode(lsn, &bytes).await?.record
+            && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
+            && let Some(adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
+        {
+            return Ok(batch_digest);
+        }
         Ok(rtdb_fold::digest::stored_frame_digest(&bytes))
     }
 

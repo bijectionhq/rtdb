@@ -227,10 +227,14 @@ async fn a_cut_names_the_digest_of_the_frame_committed_at_it() {
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let write = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    cell.at(write.requested.0);
     let first = submit(&mut writer, epoch, write).await;
     let write = submission(&writer, 2, vec![], vec![put_value(b"k", b"two")]);
+    cell.at(write.requested.0);
     let second = submit(&mut writer, epoch, write).await;
+    let Some(Evidence::Applied { batch_digest, .. }) = first.adapter else { panic!("a writing adapter receipt"); };
     let at_first = writer.adapter_frame_digest(first.basis.position()).await.unwrap();
+    assert_eq!(at_first, batch_digest, "a read at the cut names the digest the applied receipt returned");
     assert_eq!(writer.adapter_frame_digest(first.basis.position()).await.unwrap(), at_first, "the digest is stable");
     assert_ne!(writer.adapter_frame_digest(second.basis.position()).await.unwrap(), at_first, "each position's own frame");
     let beyond = writer.adapter_frame_digest(second.basis.position() + 1).await;
