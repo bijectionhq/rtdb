@@ -183,33 +183,40 @@ theorem fresh_erasure_independent_at_physical_cut {Value : Type} {table : TableR
     (leftMarker : eraser ∈ left) (rightMarker : eraser ∈ right)
     (sameRemaining : left.filter (Erase.Temporal.keepMarker eraser) = right.filter (Erase.Temporal.keepMarker eraser)) :
     Temporal.answer left basis meets window = Temporal.answer right basis meets window := by
+  have ordered : basis.cut ≤ basis.seen := by
+    dsimp only [physicalReadBasis] at captured
+    split at captured
+    next bounds =>
+      cases captured
+      exact bounds.2.2.1
+    next => contradiction
   have atCut := (physical_basis_has_recorded_times captured).1
-  have included : Temporal.inCut basis eraser = true := by
-    unfold Temporal.inCut
+  have byCut : eraser.time ≤ basis.cut := by
     rw [atCut]
-    exact decide_eq_true ((placement.time_matches_cut valid cut).mpr applied)
+    exact (placement.time_matches_cut valid cut).mpr applied
+  have included : Temporal.atAdmission basis eraser = true := by
+    simp [Temporal.atAdmission, placement.is_marker, Int.le_trans byCut ordered]
   exact Erase.Temporal.fresh_noninterference left right basis eraser meets window
     leftMarker rightMarker included sameRemaining
 
-/-- A touching erasure in `(cut, seen]` still refuses the old cut after clipping. -/
-theorem clipped_old_cut_refuses_observed_erasure {Value : Type} {table : TableRef}
+/-- Clipping an observed erase leaves the captured answer at an older cut unchanged. -/
+theorem clipped_old_cut_keeps_its_masked_answer {Value : Type} {table : TableRef}
     (view : Log.View (Compose.Database.Slot Value)) {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
     (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
     (captured : physicalReadBasis view cut seen cap = some basis)
     (eraser : Temporal.Event Iid Value) (placement : RecordedErasure view table eraser)
-    (afterCut : cut < placement.position) (observed : placement.position ≤ seen)
+    (observed : placement.position ≤ seen)
     (events : List (Temporal.Event Iid Value)) (meets : Iid → Bool) (window : Temporal.Window)
-    (present : eraser ∈ events) (touches : meets eraser.iid = true) :
-    Temporal.answer (events.filter (Erase.Temporal.keepMarker eraser)) basis meets window = .error .erasedUnderView := by
-  obtain ⟨atCut, atSeen⟩ := physical_basis_has_recorded_times captured
-  have cutBefore : basis.cut < eraser.time := by
-    rw [atCut]
-    exact Int.lt_of_not_ge (fun early => Nat.not_le_of_lt afterCut ((placement.time_matches_cut valid cut).mp early))
+    (present : eraser ∈ events) :
+    Temporal.answer (events.filter (Erase.Temporal.keepMarker eraser)) basis meets window =
+      .ok (Temporal.capturedAnswer events basis window) := by
+  have atSeen := (physical_basis_has_recorded_times captured).2
   have markerSeen : eraser.time ≤ basis.seen := by
     rw [atSeen]
     exact (placement.time_matches_cut valid seen).mpr observed
-  exact Erase.Temporal.clipped_old_view_refuses events basis eraser meets window present
-    (Temporal.erasureTouches_iff.mpr ⟨placement.is_marker, cutBefore, markerSeen, touches⟩)
+  have included : Temporal.atAdmission basis eraser = true := by
+    simp [Temporal.atAdmission, placement.is_marker, markerSeen]
+  exact Erase.Temporal.successor_exact events basis eraser meets window present included
 
 theorem a_barrier_preserves_the_read_cut_and_erase_bound :
     let digest : Digest := Vector.replicate 32 0

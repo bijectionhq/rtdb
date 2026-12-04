@@ -105,7 +105,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: resolve the cut on one head and check erasure on another; skip the erasure check.
 
 ## P11 A later erase masks; it no longer refuses
-- status: todo (captured reference, ordered fold, scan admission and trace written; range and held-view refinements open)
+- status: todo (captured reference, ordered fold, scan, held-view and trace written; range refinement open)
 - claimed: codex-rtdb 2026-12-04T17:02:26+01:00
 - proof: a captured erase masks exactly the matching versions through its `(time, ordinal)` once the erase position is at or below the observed head.
   The shell binds that pair from capture through every snapshot partition and the maximum mark for each table and IID.
@@ -113,6 +113,10 @@ No prover runs until the final pass: a written task names its checker command in
   The trace now makes each formerly refused case an empty answer and compares all three resolver projections against those rows.
 - proof: the ordered fold uses the two-way admission decision and preserves the exact reference masking predicate.
   The table-qualified scan projection admits erases through its captured head and drops the versions those erases cover.
+- proof: clipping an admitted marker's covered versions preserves the captured row answer, and a view held at its original head still has the ordinary cut's rows before the delivery deadline.
+- question: `Repr.PointTrace.SamePoint` gives no winner correspondence when a later erasure is visible.
+  The range counterexample has the same crossed `eraseBefore 10` on both sides, but only one side retains a version at time 20.
+  Should the full catalog trace be re-proved with masked winners at every admitted point, or should the old refusal-based catalog correspondence be retired while that representation proof is replaced?
 - answered: retained change feeds mask earlier groups covered by an erase admitted at the observed head, including when a page ends before the erase.
 - source: `594ff31602` masks those groups in `group_visible` and reserves `Refusal.erased_under_view = 2` in the adapter. The `changes_ignores_erasure` control targets the masking decision.
 - proof: `erasure_mask_projects` and `group_inside_the_latest_erasure_is_masked` replace the refusal laws. They prove masking for visible, unwithheld groups strictly before an erase at or below the observed head, including past the page's end. The Lean correspondence checks the same boundaries.

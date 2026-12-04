@@ -355,8 +355,7 @@ inductive Refusal where
   deriving DecidableEq, Repr
 
 def answer [DecidableEq Key] [Ord Key] (events : List (Event Key Value)) (basis : Basis)
-    (meets : Key → Bool) (window : Window) : Except Refusal (List (Row Key Value)) :=
-  if events.any (erasureTouches basis meets) then .error .erasedUnderView
-  else .ok ((rows events basis).filterMap (project window))
+    (_meets : Key → Bool) (window : Window) : Except Refusal (List (Row Key Value)) :=
+  .ok (capturedAnswer events basis window)
 
 end RTDB.Core.Temporal

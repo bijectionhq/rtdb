@@ -63,7 +63,7 @@ The target is **one** Lean reference `RTDB.Core.Temporal.Ref`, one budgeted Rust
 | **T1** | Kernel primitives | `assign_time`, `admit`, `step` | `assign`, `select`, `resolve` | 7 step functions | **`assign`, `admit`, `step`.** C's `select` is pure arithmetic over selectors that no guarantee needs as a separate decision, so it is a derived function with laws TB1–TB6. P's seven functions are the Verus-level decomposition of `step` and `admit` (§4.1); they are not separate primitives. |
 | **T2** | Event coordinate | Mandatory `(tx, ord)` | `(system_from, commit_position)` | `(system_from, ordinal)` | **`(t, ord)`, with `ord` = today's `EventPosition.ordinal` (u64, per transaction).** `system_from` must be stored anyway: it is the `_system_from` column. Under WF a stored `tx` is redundant, and redundant data creates a consistency obligation with no consumer. The read cut is already a time in the code: SCN `bounds` uses `snapshot.system_time_cap()`. Strictness is enforced where it originates (`assign`) and checked where it is consumed (Apply refuses a non-increasing `t`; `step` refuses a non-decreasing coordinate). `commit_position` is the owned-path counter (`index/src/live.rs:1684`, `:1735`, `:1978`) and goes with row 7. → OD-T3 |
 | **T3** | Ties inside a batch | L21 batch normalisation | `ord` kept | Correction C1 | **Keep ordinal precedence in `Ref`; record C1 against 00 OD-4.** Considered and rejected: normalising each batch at `Resolve`. It would make `H` differ from what the client submitted, which G18 signs, and compaction still needs the normal-form lemma for L0 pages. |
-| **T4** | Erase beyond the cut | Kernel `admit` → `Refuse` | Resolver has no such concept; key shell refuses after `D` | Shell `disclose` refuses on a retained later erase | **Kernel `admit`, with an explicit admission head `seen`.** This makes refusal a pure function of `(q, H[..a], c)` (TD4), which only the kernel can state. C's per-read refusal by the key shell is kept, but only for the after-`D` case (OD-T11). → OD-T1 |
+| **T4** | Erase beyond the cut | Kernel `admit` → `Apply` through the observed head | Resolver has no such concept; key shell refuses after `D` | Shell `disclose` refuses on a retained later erase | The kernel applies admitted erasures through the head `seen` to the rows at the cut. → OD-T1 |
 | **T5** | `Redacted`, `ResolvedImage::Erased`, `rtdb.temporal/erased-assertion` | Delete | Delete | Disclosure image; merge error code | **Delete from the kernel. A withheld payload refuses at fetch (TD5), and the error code merges into `rtdb/erased-under-view`.** → OD-T6 |
 | **T6** | External/CDC time hint | `Observed`, stepped | `AtLeast`, stepped | `external_time` alias, stepped | **Agreed: stepped.** All three, and SR line 33 ("stepped past the preceding system time"), contradict 00 G1.4's two-case wording. → OD-T2 |
 | **T7** | Lead of a supplied time | Unbounded (SR owner decision 2) | Bound `Λ` | Unbounded | **Bound `Λ`, applied to explicit times and to hints.** An unbounded lead falsifies G1.4's accuracy clause for every later batch that supplied nothing. → OD-T4 |
@@ -112,7 +112,7 @@ The target is **one** Lean reference `RTDB.Core.Temporal.Ref`, one budgeted Rust
 | **G4**, temporal part | Two independent axes; half-open intervals and sentinels; precedence by `(t, ord)`, which equals `(position, ordinal)` by TH1; correction scope; DELETE; ERASE masking at every cap; no resurrection; per-entity isolation; canonical rows; every specialised path equals the general fold (CAT TIME01–TIME11) | Full. Value, type and SQL semantics belong to other boundaries. |
 | **G5.1, G5.4, G5.5**, semantic half | A read evaluates exactly `H[..c]`. A cap filters within the cut and never selects another. An exact cut answers `Ref` or refuses definitely. | Resolver half (TR5, TR13, TD1–TD4). Admission, tokens and waiting belong to the read boundary. |
 | **G11.1** | Fresh views behave as if erased versions never existed, at every system and valid time | Full (A-det only) |
-| **G11.2**, non-substitution half | An answer is never a substitute: it is either `Ref(H[..c])` or `rtdb/erased-under-view` | TD1, TD5. The deadline `D` and key destruction are G12's. |
+| **G11.2**, non-substitution half | An admitted answer takes reference rows at the selected cut after applying the admission head's erasures. The delivery gate returns the selected payload or an in-flight erasure refusal. | TD1, TD5. The deadline `D` and key destruction are G12's. |
 | **G13.2**, local | Unsorted input, a non-increasing coordinate, an exhausted time, an empty event span and a withheld winner all give typed errors before any wrong row | Full for this boundary's inputs |
 | Contributions | G2 (`assign` is the first step of `Resolve`); G5.2 (query clock, OD-T5); G8 (time is data, so replay never calls `assign`: TS9); G10.4 (the retry window is measured in `t_i`) | Consumer of this boundary |
 
@@ -170,10 +170,9 @@ pub(crate) fn assign(lead: Option<u64>, prev: Option<Ts>, req: TimeReq) -> Resul
 // P-T2 (G5.1, G5.4, G5.5, G11.1) rust/crates/temporal/src/event_step.rs. Replaces applies + position_visible.
 pub(crate) fn admit(e_t: Ts, erase: bool, b: Basis, entity_erased: bool) -> Admit;
 //   e_t > b.seen                 -> Skip      (outside the read's knowledge: determinism, TD4)
-//   e_t > b.cut, erase           -> Refuse    (ERASE beyond the cut: never mask, never ignore; OD-T1)
-//   e_t > b.cut                  -> Skip
 //   entity_erased                -> Skip
-//   erase                        -> Apply     (regardless of cap: TIME07)
+//   erase                        -> Apply     (through the observed head, outside the cap as well)
+//   e_t > b.cut                  -> Skip
 //   e_t < b.cap                  -> Apply
 //   else                         -> Skip
 
@@ -345,16 +344,17 @@ Each law becomes one Lean theorem. "⇐" names what it ports, and "[new]" marks 
 - **TR18 (TIME10) `canonical_rows`**: the rows of one event are pairwise disjoint; their union is `vis E b e`; and no two of them are valid-adjacent with equal `sys`. [new; OD-T7]
 
 **Refusal and disclosure (`RTDB.Core.Temporal.Refusal`; G5.4, G11.2).**
-- **TD1 `sound`**: `answer E b m w = .ok rs → rs = (rows (E.filter (inCut b)) b).filterMap (project w)`. That is `Ref(H[..c])`, never a substitute.
-- **TD2 `justified`**: `answer … = .error _ → ∃ x` erasing an IID in `m` with `t ∈ (cut, seen]`.
-- **TD3 `fresh_never_refuses`**: `b.seen = b.cut → answer … = .ok _`. A read admitted at its own head never refuses for this reason, and before `D` neither does a view admitted earlier, because it reads its held representation at `seen = cut` (G6, G11.2).
-- **TD4 `deterministic`**: `answer` depends on `E` only through `E.filter (·.t ≤ b.seen)`, and on the query only through `m` and `w`. No representation, compaction state or clock enters.
-- **TD5 `withheld_never_substitutes`**: the shell's `fetch` of a winning row's payload returns that payload or `.error erasedUnderView`, and never another row's payload. [new; replaces `Redacted`]
+- **TD1 `sound`** says that `answer E b m w = .ok rs` implies `rs = capturedAnswer E b w`.
+- **TD2 `live_admitted_ordinary_iff`** specifies which events provide rows after admission, using the cut, the cap, and erases through `seen`.
+- **TD3 `fresh_never_refuses`** says that `b.seen = b.cut` yields the ordinary cut's reference rows.
+  A view admitted before an erase keeps its held answer until the in-flight delivery deadline.
+- **TD4 `deterministic`** says that the answer depends on the history through `b.seen` and the selected window.
+- **TD5 `withheld_never_substitutes`** says that the delivery gate returns the selected payload or an in-flight erasure refusal.
 
 **Fold and representations (`RTDB.Core.Temporal.{Ceiling,Fold}`, `RTDB.Repr.Temporal`).**
 - **TF1 `overwrite_spec`**: `(overwrite C S t).at v = if S.mem v then t else C.at v`; `overwrite` preserves `WF` and `Normal`. It mirrors CST `overwrite` ensures, plus the new `Normal` clause.
 - **TF2 `window_exact`, `clip_exact`**: these mirror CST `cell_window`/`clip_cell` and Verus `clipping_never_skips_a_queried_point`.
-- **TF3 `fold_eq_rows`** (main theorem, TIME04/TIME10): `SortedNewestFirst E → fold (admit; step) E b = .ok (rows E b)` when `¬ Erased`, and `= .error erasedUnderView` otherwise. Equality is equality of lists, not of point sets, because of `Normal`. ⇐ `lean/Ceiling.lean` `ceiling_refines_point`, `bounded_ceiling_refines_point`; multi `rangeRows_eq_ceilingRows`, `observed_range_rows_eq_chronological_replay`, `ceilingsAt_overwrite`.
+- **TF3 `fold_eq_rows`** (TIME04/TIME10) says that a newest-first fold returns the same list of canonical rows as `capturedAnswer`.
 - **TF4 `unsorted_refused`**: `¬ SortedNewestFirst E → fold … = .error unsorted`, before any row of the offending entity. ⇐ the `unordered_events_can_emit_twice` witness.
 - **TF5 simulation**, one per representation `S` with `α_S : S.State → Ceiling` restricted to its window:
   - **(a) `PointCell`**: state `(left, right)`, the nearest breakpoints around the valid point. It applies when both windows are points. The early exit after the first covering or erase event is sound by TR7 and TR9; this is today's `skip_entity`.
@@ -635,13 +635,11 @@ Rules:
 
 Each of these changes an existing product guarantee, an owner decision or specified behaviour. Recommendations argue from the strongest guarantee.
 
-**OD-T1. A read admitted at head `a` with cut `c < a` refuses `rtdb/erased-under-view` if and only if it meets an entity erased in `(c, a]`.**
-This changes EST `position_visible`, the Verus law `exact_cut_excludes_a_later_position_and_applies_erasure` and the owned exact-cut behaviour. It also clarifies G11.2: "a view admitted at a cut `< e`" means admitted *before* `e` commits, and a token re-admitted after `e` is a new admission.
-- (a) Refuse deterministically (TD1–TD4).
-- (b) Answer from whatever bytes remain until `D`, then refuse.
-- (c) Status quo: apply the later erase and return absence.
-
-**Recommend (a).** (c) silently violates G4 and G5.4. (b) makes the answer depend on compaction timing, and so on the representation, which G4 forbids. Views admitted before `e` keep their answers until `D`, because they read their held representation at `seen = cut` (TD3). **[Codex]** for the node callers.
+**OD-T1. A read applies the erasures visible at its captured admission head to the rows at its selected cut.**
+An erase admitted after the cut masks versions of the same IID through the erase's `(system time, ordinal)`.
+A later put of the same IID stays visible, including a put with a higher ordinal at the same system time.
+A token re-admitted after an erase captures an admission head again.
+The delivery deadline for a previously held view is governed by the in-flight erasure rule.
 
 **OD-T2. Restate G1.4 with three request kinds and an addressable domain** (refines 00 G1.4; confirms SR line 33 against 00's two-case wording):
 - automatic: `max(observation, prev+1)`;

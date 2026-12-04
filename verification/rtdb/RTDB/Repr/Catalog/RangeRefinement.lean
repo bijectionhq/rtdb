@@ -6,6 +6,30 @@ namespace RTDB.Repr.Catalog
 open PointTrace Refinement
 open RTDB.Core.Temporal (Refusal Row Window)
 
+theorem the_legacy_point_relation_does_not_determine_masked_winners :
+    ∃ (point : Point) (left right : Den Nat) (write : Event Nat),
+      SamePoint point left right ∧
+        Winner (withinSystem left point.cap point.system) point.cut point.seen point.iid point.valid write ∧
+        ¬ Winner (withinSystem right point.cap point.system) point.cut point.seen point.iid point.valid write := by
+  let write : Event Nat := ⟨7, 2, ⟨20, 0⟩, ⟨0, 10⟩, .put 42⟩
+  let erase : Event Nat := ⟨7, 3, ⟨30, 0⟩, Span.all, .eraseBefore 10⟩
+  let point : Point := ⟨2, 3, 7, 30, 25, 0⟩
+  let left : Den Nat := ⟨fun event => event = erase, fun _ event => event = write⟩
+  let right : Den Nat := ⟨fun event => event = erase, fun _ _ => False⟩
+  have crossed : point.refuses left := ⟨erase, rfl, rfl, by decide, by decide⟩
+  refine ⟨point, left, right, write, ⟨Iff.rfl, fun clear => False.elim (clear crossed)⟩, ?_, ?_⟩
+  · refine ⟨⟨rfl, by decide, ⟨rfl, by decide, by decide⟩, ?_⟩, ?_⟩
+    · rintro ⟨marker, recorded, _, _, _, covers⟩
+      change marker = erase at recorded
+      subst marker
+      exact (by decide : ¬ erase.op.erasesAt write.prec.system = true) covers
+    · intro other candidate
+      have same : other = write := candidate.2.2.1.1
+      subst other
+      decide
+  · intro winning
+    exact winning.1.2.2.1.1
+
 theorem range_refines_history_at_admitted_point [DecidableEq Image]
     (contents : File → List (Piece Image)) (catalog : TableCat)
     (tail history : List (Piece Image)) (floor : Floor) (head cut seen : Pos)

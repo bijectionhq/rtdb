@@ -96,20 +96,15 @@ theorem dropping_sketches_can_leave_a_count_of_erased_rows :
   decide
 
 open RTDB.Core.Temporal in
-theorem drop_marker_substitutes_absence :
+theorem dropping_an_observed_marker_can_reveal_its_old_value :
     let write : Event Nat Nat := ⟨1, ⟨1, 0⟩, .put 42 ⟨0, 10⟩⟩
     let marker : Event Nat Nat := ⟨1, ⟨2, 0⟩, .eraseBefore 2⟩
     let basis : Basis := ⟨1, 2, 2⟩
     let window : Window := ⟨⟨0, 10⟩, ⟨0, 10⟩, false⟩
-    let keep := RTDB.Erase.Temporal.keepMarker marker
-    let drop := fun event => keep event && !event.op.isErase
     let meets := fun iid => iid == 1
-    answer ([write, marker].filter keep) basis meets window = .error .erasedUnderView ∧
-      answer ([write, marker].filter drop) basis meets window = .ok [] := by
-  constructor
-  · rfl
-  · simp [answer, rows, liveEvents, RTDB.Erase.Temporal.keepMarker, erases,
-      Event.earlier, Event.time, Event.ordinal, Operation.isErase, Operation.erasesAt]
+    answer [write, marker] basis meets window = .ok [] ∧
+      (answer [write] basis meets window).toOption.map (List.map Row.value) = some [42] := by
+  constructor <;> cbv
 
 open RTDB.Core.Temporal in
 theorem newest_cut_changes_a_held_erasure_answer :

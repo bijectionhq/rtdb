@@ -32,56 +32,43 @@ private theorem any_keeps {history : List (Event Key Value)}
   | true => simp [preserved event hit]
 
 omit [Ord Key] in
-theorem clip_keeps_live_events (history : List (Event Key Value)) (basis : Basis)
+theorem clip_keeps_admitted_events (history : List (Event Key Value)) (basis : Basis)
     (eraser : Event Key Value) (member : eraser ∈ history)
-    (included : inCut basis eraser = true) :
-    liveEvents (history.filter (keepMarker eraser)) basis = liveEvents history basis := by
-  have admitted : eraser ∈ history.filter (inCut basis) :=
+    (included : atAdmission basis eraser = true) :
+    liveAdmitted (history.filter (keepMarker eraser)) basis = liveAdmitted history basis := by
+  have admitted : eraser ∈ history.filter (atAdmission basis) :=
     List.mem_filter.mpr ⟨member, included⟩
-  have prefixOrder : (history.filter (keepMarker eraser)).filter (inCut basis) =
-      (history.filter (inCut basis)).filter (keepMarker eraser) := by
-    simp only [List.filter_filter, Bool.and_comm (inCut basis _) _]
-  unfold liveEvents
+  have prefixOrder : (history.filter (keepMarker eraser)).filter (atAdmission basis) =
+      (history.filter (atAdmission basis)).filter (keepMarker eraser) := by
+    simp only [List.filter_filter, Bool.and_comm (atAdmission basis _) _]
+  unfold liveAdmitted
   rw [prefixOrder, List.filter_filter]
   congr 1
   funext event
   have sameErases :
-      ((history.filter (inCut basis)).filter (keepMarker eraser)).any (erases · event) =
-        (history.filter (inCut basis)).any (erases · event) :=
+      ((history.filter (atAdmission basis)).filter (keepMarker eraser)).any (erases · event) =
+        (history.filter (atAdmission basis)).any (erases · event) :=
     any_keeps (fun _ masks => by simp [keepMarker, only_marker_erases masks])
   cases keep : keepMarker eraser event with
   | true => simp only [liveIn, sameErases, Bool.and_true]
   | false =>
     have masks : erases eraser event = true := by
       simpa [keepMarker] using (Bool.or_eq_false_iff.mp keep).2
-    have erased : (history.filter (inCut basis)).any (erases · event) = true :=
+    have erased : (history.filter (atAdmission basis)).any (erases · event) = true :=
       List.any_eq_true.mpr ⟨eraser, admitted, masks⟩
     simp only [liveIn, erased, Bool.not_true, Bool.and_false]
 
-omit [Ord Key] in
-theorem clip_keeps_refusals (history : List (Event Key Value)) (basis : Basis)
-    (eraser : Event Key Value) (meets : Key → Bool) :
-    (history.filter (keepMarker eraser)).any (erasureTouches basis meets) =
-      history.any (erasureTouches basis meets) :=
-  any_keeps fun event touches => by
-    obtain ⟨marker, _, _, _⟩ := erasureTouches_iff.mp touches
-    simp [keepMarker, marker]
-
 theorem successor_exact (history : List (Event Key Value)) (basis : Basis)
     (eraser : Event Key Value) (meets : Key → Bool) (window : Window)
-    (member : eraser ∈ history) (included : inCut basis eraser = true) :
+    (member : eraser ∈ history) (included : atAdmission basis eraser = true) :
     answer (history.filter (keepMarker eraser)) basis meets window =
       answer history basis meets window := by
-  have sameRows : rows (history.filter (keepMarker eraser)) basis = rows history basis := by
-    unfold rows
-    rw [clip_keeps_live_events history basis eraser member included]
-  unfold answer
-  rw [clip_keeps_refusals, sameRows]
+  simp [answer, capturedAnswer, admittedRows, clip_keeps_admitted_events history basis eraser member included]
 
 theorem fresh_noninterference (left right : List (Event Key Value)) (basis : Basis)
     (eraser : Event Key Value) (meets : Key → Bool) (window : Window)
     (leftMember : eraser ∈ left) (rightMember : eraser ∈ right)
-    (included : inCut basis eraser = true)
+    (included : atAdmission basis eraser = true)
     (sameRemaining : left.filter (keepMarker eraser) = right.filter (keepMarker eraser)) :
     answer left basis meets window = answer right basis meets window := by
   calc
@@ -90,15 +77,6 @@ theorem fresh_noninterference (left right : List (Event Key Value)) (basis : Bas
     _ = answer (right.filter (keepMarker eraser)) basis meets window := by rw [sameRemaining]
     _ = answer right basis meets window :=
       successor_exact right basis eraser meets window rightMember included
-
-theorem clipped_old_view_refuses (history : List (Event Key Value)) (basis : Basis)
-    (eraser : Event Key Value) (meets : Key → Bool) (window : Window)
-    (member : eraser ∈ history) (touches : erasureTouches basis meets eraser = true) :
-    answer (history.filter (keepMarker eraser)) basis meets window = .error .erasedUnderView := by
-  have matchInHistory := List.any_eq_true.mpr ⟨eraser, member, touches⟩
-  unfold answer
-  rw [clip_keeps_refusals, matchInHistory]
-  rfl
 
 theorem unaffected_entity_exact (history : List (Event Key Value)) (basis : Basis)
     (eraser : Event Key Value) (iid : Key) (independent : iid ≠ eraser.iid)
