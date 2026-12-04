@@ -1,5 +1,7 @@
 //! A read that finds a file gone restarts on its database's newest root, so collection deletes an unreachable file
-//! without waiting for the reads begun before it became unreachable.
+//! without waiting for the reads begun before it became unreachable. A read that finds a file unreadable restarts
+//! once: an erase pass punctures a file once its successor is recorded, and a read whose root it selected before then
+//! reads the successor from the newest root.
 
 use std::future::Future;
 
@@ -33,22 +35,36 @@ pub fn after_delivery(error: Anomaly) -> Anomaly {
         "The root this read was built on was collected after part of its answer was delivered; retry")
 }
 
+/// Whether `error` is a unit a read could not open, which an erase pass's puncture leaves until the read follows the
+/// unit's successor.
+pub fn unreadable(error: &Anomaly) -> bool {
+    error.code == "rtdb/unit-unreadable"
+}
+
 /// Passive: one read's restarts so far, for a caller that cannot hand its attempts to [`on_newest_root`].
 #[derive(Debug, Default)]
-pub struct Restarts(u32);
+pub struct Restarts {
+    missing: u32,
+    unreadable: bool,
+}
 
 impl Restarts {
     /// `Ok` when the read that failed with `error` restarts; otherwise the error it fails with.
     pub fn retry(&mut self, error: Anomaly) -> Result<()> {
+        if unreadable(&error) && !self.unreadable {
+            tracing::debug!(code = %error.code, "A read found a unit unreadable; restarting once on the newest root");
+            self.unreadable = true;
+            return Ok(());
+        }
         if !restarts(&error) {
             return Err(error);
         }
-        if self.0 == READ_RESTARTS {
+        if self.missing == READ_RESTARTS {
             tracing::warn!(code = %error.code, "A read lost a file on every root it restarted on");
             return Err(restarts_exhausted());
         }
         tracing::debug!(code = %error.code, "A read lost a file; restarting on the newest root");
-        self.0 += 1;
+        self.missing += 1;
         Ok(())
     }
 }
@@ -85,6 +101,29 @@ mod tests {
         let error = on_newest_root(|| async { attempts.fetch_add(1, Ordering::Relaxed); Err::<(), _>(missing()) }).await.unwrap_err();
         assert_eq!(error.code, "rtdb/read-restarts-exhausted");
         assert_eq!(attempts.load(Ordering::Relaxed), READ_RESTARTS + 1);
+    }
+
+    fn punctured() -> Anomaly {
+        Anomaly::new(AnomalyCategory::Fault, "rtdb/unit-unreadable", "punctured")
+    }
+
+    #[tokio::test]
+    async fn a_read_that_finds_a_unit_punctured_under_its_root_answers_from_the_newest() {
+        let attempts = AtomicU32::new(0);
+        let answer = on_newest_root(|| async {
+            match attempts.fetch_add(1, Ordering::Relaxed) {
+                0 => Err(punctured()),
+                _ => Ok("from the successor"),
+            }
+        }).await.unwrap();
+        assert_eq!((answer, attempts.load(Ordering::Relaxed)), ("from the successor", 2));
+    }
+
+    #[tokio::test]
+    async fn a_unit_still_unreadable_on_the_newest_root_is_returned_after_one_restart() {
+        let attempts = AtomicU32::new(0);
+        let error = on_newest_root(|| async { attempts.fetch_add(1, Ordering::Relaxed); Err::<(), _>(punctured()) }).await.unwrap_err();
+        assert_eq!((error.code.as_str(), attempts.load(Ordering::Relaxed)), ("rtdb/unit-unreadable", 2));
     }
 
     #[tokio::test]
