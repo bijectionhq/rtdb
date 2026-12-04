@@ -156,7 +156,7 @@ No prover runs until the final pass: a written task names its checker command in
 - mutation-controls: each re-pointed rule must still fail on the mutation its claim forbids: replay decoding a frame past `end`; a mirrored head returned when the journal disagrees or a ledger moved; erasure checked on another head than the cut's; a residence opened outside its founder's family; a buffer pool over a store other than the confined unit store.
 
 ## P15 A predicate erase reaches fork descendants, and work in flight from before an erase is bounded
-- status: written 8dd5298e7c
+- status: written f86812fd9d
 - answered: `index/src/lineage_erasures.rs` `add` keeps only the latest `t_e` per IID, but `inflight_until` keeps every erase's recorded deadline by its `t_e`, so no earlier deadline is lost.
   `earliest_unheld_deadline` now takes, for each missed IID, the minimum recorded deadline over every `t_e` above what the basis masks it through, up to the retained one, falling back to `unrecorded` for the retained `t_e`.
   That covers the earlier missed erase's deadline; another erase admitted in that range may make it earlier still, which only re-bases the read sooner.
