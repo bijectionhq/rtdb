@@ -2,13 +2,11 @@ use std::sync::Arc;
 
 use rtdb_format::data::StoredOperation;
 use rtdb_fold::head::HeadState;
-use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_tx::transact::{Outcome, Receipt};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_fold::meta::{CustodyOccurrence};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, rtdb_v1::Basis};
-use crate::point_histories;
 use tokio_util::sync::CancellationToken;
 
 use super::Custody;
@@ -24,7 +22,7 @@ async fn custody_target_row(
     let unavailable = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-target", "The placed protected row is unavailable");
     let table = head.snapshot.table_catalog().table_of(occurrence.target.table).cloned().ok_or_else(unavailable)?;
     let iid = occurrence.target.iid;
-    let reads = point_histories(head, storage, head.cut(), [(table.clone(), iid)], TARGET_READ_BYTES).await?;
+    let reads = storage.point_histories(head, head.cut(), [(table.clone(), iid)], TARGET_READ_BYTES).await?;
     let id = reads.point(&table, iid)?.iter()
         .find(|row| occurrence.matches_row(group, row))
         .and_then(|row| match &row.operation {

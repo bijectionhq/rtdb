@@ -51,7 +51,7 @@ pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, 
 
 
 mod feed;
-pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, history_event_time, point_histories};
+pub use feed::{ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CustodyContributors, Feed, WorkloadFeed, WorkloadReadCut, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, history_event_time};
 
 pub mod auth;
 mod placed_write;

@@ -3,13 +3,14 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold::{
     HeadState,
     inventory::CatalogTrie,
+    meta::store_rows::StoreReads,
     persisted::{self, KeySeek, RangeSeek, ReadKey, ReadSet},
     table_catalog::Admission,
 };
 use rtdb_format::data::{EventBatch, StoredEvent};
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{
-    MemoryBudget, Result, TableRef, Timestamp,
+    Iid, MemoryBudget, Result, TableRef, Timestamp,
     applied_cut::Cut,
     object_keys::TableSlug,
     rtdb_v1::{Basis, LabelScope},
@@ -40,7 +41,23 @@ impl DatabaseFiles {
         self.0.scan_byte_limit()
     }
 
-    pub async fn read_with_limit(
+    pub async fn point_histories(
+        &self, head: &HeadState, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64,
+    ) -> Result<PointHistories> {
+        let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect();
+        self.read_with_limit(head, &keys, cut, bytes).await.map(PointHistories)
+    }
+
+    pub async fn range_histories(
+        &self, head: &HeadState, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], bytes: u64,
+    ) -> Result<RangeHistories> {
+        let keys = ranges.iter().map(|(lo, hi)| ReadKey::Range {
+            table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default(),
+        }).collect();
+        self.read_with_limit(head, &keys, cut, bytes).await.map(RangeHistories)
+    }
+
+    pub(crate) async fn read_with_limit(
         &self, head: &HeadState, keys: &BTreeSet<ReadKey>, at: Cut, bytes: u64,
     ) -> Result<ReadSet> {
         persisted::read_with_limit(head, &self.0, keys, at, bytes).await
@@ -93,5 +110,23 @@ impl DatabaseFiles {
         query: impl FnMut(&ReadSet) -> Result<rtdb_tx::transact::Lookup<T>>,
     ) -> Result<T> {
         rtdb_tx::transact::read_until(head, &self.0, admission, first, query).await.map(|(found, _)| found)
+    }
+}
+
+/// Entity histories retained for a feed or a custody lookup.
+pub struct PointHistories(ReadSet);
+
+impl PointHistories {
+    pub fn point(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> {
+        self.0.point(table, iid)
+    }
+}
+
+/// The retained histories of the keys in each requested range.
+pub struct RangeHistories(ReadSet);
+
+impl RangeHistories {
+    pub fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8]) -> Result<&[(Vec<u8>, Vec<StoredEvent>)]> {
+        self.0.range(table, lo, hi)
     }
 }

@@ -15,10 +15,8 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
-use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_fold::meta::{FeedRestore, RestoreCoverage};
 use rtdb_fold::erase_mask::EraseMark;
-use rtdb_fold::persisted::ReadKey;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, Value, rtdb_v1::{Basis, LabelScope}};
@@ -129,10 +127,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
 
     let whole = [(Vec::new(), None)];
     let ranges = if ranges.is_empty() { &whole[..] } else { ranges };
-    let keys = ranges.iter()
-        .map(|(lo, hi)| ReadKey::Range { table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default() })
-        .collect::<BTreeSet<_>>();
-    let set = storage.read_with_limit(head, &keys, current, ADAPTER_READ_BYTES).await?;
+    let set = storage.range_histories(head, current, table, ranges, ADAPTER_READ_BYTES).await?;
     let mut positions = BTreeMap::<Timestamp, u64>::new();
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();

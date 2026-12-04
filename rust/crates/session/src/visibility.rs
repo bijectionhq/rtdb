@@ -3,7 +3,6 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_fold::head::HeadState;
 use rtdb_cell::read_capture::DatabaseRead;
-use rtdb_fold::meta::store_rows::StoreReads;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::scoped_hold::ScopedHold;
 use rtdb_fold::meta::{Visibility, scoped_publication_version};
@@ -13,7 +12,7 @@ use rtdb_query::LabelFilter;
 use rtdb_tx::transact::ScopedTransact;
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
 
-use crate::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cut::{self, QuerySource}, point_histories};
+use crate::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cut::{self, QuerySource}};
 
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
@@ -159,8 +158,8 @@ impl ServingScope {
             let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = &batch.writes;
-            let before = point_histories(
-                head, storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+            let before = storage.point_histories(
+                head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
                 CHANGE_IMAGE_READ_BYTES,
             ).await?;
             let mut rows = Vec::new();
@@ -216,7 +215,7 @@ async fn scoped_hold_publication(
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref()) else {
         return Ok(None);
     };
-    let reads = point_histories(head, storage, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
+    let reads = storage.point_histories(head, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
     Ok(scoped_publication_version(hold, reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
 }
 

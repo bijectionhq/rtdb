@@ -4,10 +4,8 @@ use async_trait::async_trait;
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::applied_cut::{Cut, RestoreMark};
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_fold::meta::{store_rows::StoreReads};
 use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_fold::head::HeadState;
-use rtdb_fold::persisted::{ReadKey, ReadSet};
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::retained_batches::{AppliedBatch, read_applied_batches};
 use crate::StatementRead;
@@ -324,8 +322,8 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
             next = Some(batch.cut.basis.position());
             break;
         }
-        let before = point_histories(
-            source.head, source.storage, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
+        let before = source.storage.point_histories(
+            source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
             CHANGE_IMAGE_READ_BYTES,
         ).await?;
         let mut rows = Vec::new();
@@ -350,12 +348,4 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes) -> Result<
         custody_groups: BTreeSet::new(),
         key_generation: source.generation,
     })
-}
-
-pub async fn point_histories(
-    head: &HeadState, storage: &DatabaseFiles, at: Cut, entities: impl IntoIterator<Item = (TableRef, rtdb_types::Iid)>,
-    bytes: u64,
-) -> Result<ReadSet> {
-    let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect::<BTreeSet<_>>();
-    storage.read_with_limit(head, &keys, at, bytes).await
 }
