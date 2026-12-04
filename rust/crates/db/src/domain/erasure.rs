@@ -196,9 +196,16 @@ impl Successors for LineageSuccessors {
         let mut current = Arc::clone(file);
         for _ in 0..SUCCESSOR_CHAIN {
             let Some((key, seal, pages)) = data_object(&current)? else { return Ok(Some(current)) };
-            let Some((_, successor)) = self.keys.object_successor(&key, seal, pages, self.lineage().await?).await? else {
-                return Ok(Some(current))
+            let found = match self.keys.object_successor(&key, seal, pages, self.lineage().await?).await {
+                // Collection punctures what it deletes, so a reader still on a collected root meets the puncture
+                // first; the file's absence is what lets that read restart.
+                Err(punctured @ rtdb_storage::Error::KeyPunctured { .. }) => match self.store.head(&key).await {
+                    Err(missing @ rtdb_storage::Error::MissingObject(_)) => return Err(missing.into()),
+                    _ => return Err(punctured.into()),
+                },
+                found => found?,
             };
+            let Some((_, successor)) = found else { return Ok(Some(current)) };
             match read_patch(self.store.as_ref(), &successor).await? {
                 Some(next) => current = Arc::new(next),
                 None => return Ok(None),

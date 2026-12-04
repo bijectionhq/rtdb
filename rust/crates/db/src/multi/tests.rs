@@ -1416,12 +1416,14 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     use rtdb_index::catalog::{Limits, UnpublishedBudget};
     use rtdb_query::{CountRange, ReadKey};
     let cell = Cell::new();
-    let (time, expires) = parked_with_a_pin(&cell).await;
+    let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
     let (_, at, _) = pinned[0].clone();
     let oldest = super::roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
-    let stale = cell.logs.reader_from(DATABASE, oldest).await.unwrap();
-    let files = current_files(&stale).await;
+    // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
+    let scratch = cell.storage.scratch(DATABASE).await.unwrap();
+    let head = crate::replay::Committed::from_cold(DATABASE, &scratch.catalogs, &oldest).await.unwrap().transactions.head().clone();
+    let files = catalog_files(&head.catalog).await;
 
     cell.time_witnesses.sign(&[(expires.0, expires.0 + 1_000)]);
     cell.storage.collect_db(DATABASE).await.unwrap();
@@ -1431,11 +1433,9 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     }
     assert!(gone, "collection took a file only the expired pin held");
 
-    let head = stale.head();
-    let cut = rtdb_index::head::Cut { basis: head.cut().basis, system_time: time };
     let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
-    let refused = rtdb_query::prefetch(&head, &stale.buffers, &std::collections::BTreeSet::from([key]), cut, &mut admission).await
+    let refused = rtdb_query::prefetch(&head, &scratch.buffers, &std::collections::BTreeSet::from([key]), head.cut(), &mut admission).await
         .err().expect("a read of a collected file never answers");
     assert!(refused.is(rtdb_types::AnomalyKind::MissingObject), "it refuses as a missing object: {refused:?}");
 }
@@ -2289,7 +2289,11 @@ async fn concurrent_collectors_of_one_database_delete_nothing_reachable() {
 
 /// Every published object `writer`'s head catalog names.
 async fn current_files(writer: &MultiDatabase) -> Vec<rtdb_store::ObjectKey> {
-    let catalog = std::sync::Arc::clone(&writer.state().transactions.head().catalog);
+    catalog_files(&writer.state().transactions.head().catalog).await
+}
+
+/// The files `catalog` names.
+async fn catalog_files(catalog: &rtdb_index::catalog::BoundedCatalog) -> Vec<rtdb_store::ObjectKey> {
     let mut files = Vec::new();
     let tables: Vec<_> = catalog.tables().cloned().collect();
     for table in tables {
