@@ -292,8 +292,8 @@ impl Stream {
             (Record::RootPublish(_), _) | (_, None) => Vec::new(),
             (_, Some(seat)) => seat.witnessed.unfolded(lsn),
         };
-        let bytes = encode_entry(entry.epoch.0, &entry.witnessed, &record).into();
-        Ok(DbLogRecord { bytes, masking: masking(&entry.record, settled)? })
+        let bytes = encode_entry(entry.epoch.0, &entry.witnessed, &record);
+        Ok(if masking(&entry.record, settled)? { DbLogRecord::masking(bytes) } else { DbLogRecord::plain(bytes) })
     }
 
     pub(crate) async fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry> {
