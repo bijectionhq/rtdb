@@ -286,7 +286,7 @@ mod tests {
         let deciding = TerminalRecord::Deciding(original);
         let terminals = x.registers.terminals();
         assert!(matches!(terminals.put_terminal(&x.cell, db, None, &deciding).await.unwrap(), Put::Applied(_)));
-        assert_eq!(seal(&x.log, &memo(&original), at).await.unwrap(), Answer::Sealed { end: at });
+        assert_eq!(seal(&x.registers, &x.cell, &x.log, &memo(&original), at).await.unwrap(), Answer::Sealed { end: at });
         assert!(x.log.seal_holding(at).await.unwrap().is_none());
         let contender = decision(3, 0);
 

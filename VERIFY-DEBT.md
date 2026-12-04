@@ -814,6 +814,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `dev(verification): repoint the erasure trace and shell controls` (codex-erasure-crate): built: no. Reference-only update. The existing `cargo check --locked -p rtdb-erasure --tests` and `cargo test --locked -p rtdb-erasure --lib passes::` filters cover the linked code.
 
+- `fix(verification): rebind transaction replay after the writer split` (codex-proof-sources): isolated Python source checks and the shell gate passed. Run `cargo test --locked -p rtdb-cell --lib a_competing_terminal_request_recovers_a_dropped_segments_decision_only_with_exact_evidence` and `cargo test --locked -p rtdb-writer --lib rows_after_the_root_replay_from_the_log_into_the_live_index`. Run the ordered effect composition and mixed journal roundtrip Lean drivers in the final proof pass.
+
 ## Regressions
 
 - Resolved by deletion (`refactor(db,conformance,tools)!: delete the classic replication crate`, eg-s6/b2): flight-sql Store Append returning Internal "Source reader did not advance" lived in `replication/src/driver/intake.rs`, which no longer exists, and no node runs the classic intake.

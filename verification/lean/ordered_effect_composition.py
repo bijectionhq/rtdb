@@ -16,7 +16,7 @@ STATE = 'rust/crates/tx/src/transact/state.rs'
 WRITER = 'rust/crates/tx/src/transact/db_writer.rs'
 VISIBILITY = 'rust/crates/index/src/visibility.rs'
 PUBLICATION = 'rust/crates/tx/src/transact/publication.rs'
-REPLAY = 'rust/crates/writer/src/replay.rs'
+REPLAY = 'rust/crates/tx/src/replay.rs'
 INPUTS = (STORE, KEY, STATE, WRITER, VISIBILITY, PUBLICATION, REPLAY)
 
 POSITION = 'Some(receipt.basis.position()) != expected'
@@ -26,6 +26,7 @@ LOOKUP = '&store_table()'
 OTHER_LOOKUP = '&TableRef::new("app", "rows")'
 RECEIPT_SCOPE = 'let row = stored.row(tx.receipt_namespace)?;'
 FOREIGN_SCOPE = RECEIPT_SCOPE.replace('tx.receipt_namespace', 'Some([1; 32])')
+PUBLISHED_RECEIPT = 'let stored = StoredReceipt::of(receipt.clone(), tx);\n        ' + RECEIPT_SCOPE
 CAPTURE = 'Ok(Applied { receipt: Some(receipt), effects, staged: Some(write) })'
 PREFIX_CAPTURE = CAPTURE.replace('effects,', 'effects: effects.into_iter().take(1).collect(),')
 
@@ -54,7 +55,8 @@ def lower(files):
     namespace = {RECEIPT_SCOPE: '_receipt.namespaceKey', FOREIGN_SCOPE: 'some [1]'}[row]
     copy = {CAPTURE: 'effects', PREFIX_CAPTURE: 'effects.take 1'}[re.search(r'Ok\(Applied \{ receipt: Some\(receipt\),[^\n]+', publish)[0]]
     require_in_order(files[PUBLICATION], 'fn receipt_position(', 'if timed { original.checked_add(1) } else { Some(original) }')
-    require_in_order(files[REPLAY], 'Record::Tx { payload, .. } => {', 'let record = TransactionRecord::decode(payload)?;',
+    replay = section(files[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx_lsn }')
+    require_in_order(replay, 'let record = TransactionRecord::decode(payload)?;',
                      'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(lsn)?',
                      'receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;')
     require_in_order(files[WRITER], 'fn stage_over(', 'for effect in effects',
@@ -145,8 +147,9 @@ CONTROLS = {
     'forget_the_effect_clock': (STATE, WRITE_CUT, WRITE_BASIS,
                                 'an_effect_at_the_same_position_with_another_clock_cannot_join'),
     'capture_only_the_first_effect': (STATE, CAPTURE, PREFIX_CAPTURE, 'capture_retains_the_original_vector_at_the_valid_slot'),
-    'substitute_the_receipt_namespace': (STATE, RECEIPT_SCOPE, FOREIGN_SCOPE,
-                                         'receipt_slot_keeps_the_original_namespace_and_key'),
+    'substitute_the_receipt_namespace': (
+        STATE, PUBLISHED_RECEIPT, PUBLISHED_RECEIPT.replace(RECEIPT_SCOPE, FOREIGN_SCOPE),
+        'receipt_slot_keeps_the_original_namespace_and_key'),
     'substitute_the_other_relation_generation': (STORE, f'self.reads.point({LOOKUP}, self.iids.of',
                                                  f'self.reads.point({OTHER_LOOKUP}, self.iids.of',
                                                  'held_store_row_uses_its_generation_while_the_other_relation_reopens'),

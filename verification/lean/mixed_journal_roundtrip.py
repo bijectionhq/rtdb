@@ -1,4 +1,4 @@
-"""Load the canonical native mixed journal schema and ordered replay decisions."""
+"""Check the v14 mixed journal schema and the live transaction replay binding."""
 
 import argparse
 import ast
@@ -10,14 +10,16 @@ import subprocess
 import tarfile
 import tomllib
 
-from branch_index_store_put import ROOT, TX, require_in_order, section
+from branch_index_store_put import ROOT, TX, pinned_sources, require_in_order, section
 
 
 CLOSE = 'rust/crates/tx/src/transact/address_close.rs'
 ENCODING = 'rust/crates/tx/src/transact/encoding.rs'
 PIPELINE = 'rust/crates/tx/src/transact/pipeline.rs'
-REPLAY = 'rust/crates/writer/src/replay.rs'
-RTDB = (CLOSE, ENCODING, PIPELINE, REPLAY, TX)
+REPLAY = 'rust/crates/tx/src/replay.rs'
+STATE = 'rust/crates/tx/src/transact/state.rs'
+HISTORICAL_REVISION = '9b8edee28c0ccee8caf9f0afed5f23e9c1445cd7'
+HISTORICAL_INPUTS = (CLOSE, ENCODING, PIPELINE, TX, 'rust/Cargo.toml', 'rust/Cargo.lock')
 DEPENDENCIES = {
     'bincode': ('1.3.3', ('src/config/mod.rs', 'src/config/int.rs', 'src/ser/mod.rs', 'src/de/mod.rs', 'src/internal.rs')),
     'serde': ('1.0.229', ()),
@@ -37,9 +39,9 @@ RAW_READING = 'tx.receipt.store_reading = Some(tx.admitted_at);'
 RECOMPUTE = 'expected.receipt != tx.receipt || expected.effects != tx.effects'
 
 
-def dependency_sources(cache, out):
-    lock = tomllib.loads((ROOT / 'rust/Cargo.lock').read_text())
-    manifest = tomllib.loads((ROOT / 'rust/Cargo.toml').read_text())
+def dependency_sources(provider, cache, out):
+    lock = tomllib.loads(provider['rust/Cargo.lock'])
+    manifest = tomllib.loads(provider['rust/Cargo.toml'])
     tx = next(pkg for pkg in lock['package'] if pkg['name'] == 'rtdb-tx')
     if 'sha2 0.10.9' not in tx['dependencies']:
         raise ValueError('The selected RTDB transaction digest is not the expected pinned SHA-2 package')
@@ -65,6 +67,12 @@ def dependency_sources(cache, out):
                 checked[name, filename] = stream.read().decode().replace('\r\n', '\n')
     (out / 'dependencies.tsv').write_text('\n'.join(receipt) + '\n')
     return checked
+
+
+def source_inputs():
+    provider = pinned_sources(HISTORICAL_INPUTS, HISTORICAL_REVISION)
+    provider.update({path: (ROOT / path).read_text() for path in (REPLAY, STATE)})
+    return provider
 
 
 def lower(provider, crates, upstream_policy):
@@ -172,8 +180,15 @@ def lower(provider, crates, upstream_policy):
                'expected.effects != tx.effects': 'decide (_expectedEffects = _actualEffects)'}[
         re.search(r'let TransactionRecord::Tx\(expected\).*?\n        if ([^\n]+) \{', tx, re.S)[1]]
     require_in_order(provider[PIPELINE], 'let bytes = prepared.record.encode()?;', 'Decision::Append { position, record: bytes }')
-    require_in_order(provider[REPLAY], 'Record::Tx { payload, .. } => {', 'TransactionRecord::decode(payload)?;',
-                     'self.transactions.apply_with_effects(self.coordinates.position(lsn)?, record)?;')
+    replay = section(provider[REPLAY], 'Record::Tx { payload, .. } => {', 'Record::Settle { tx_lsn }')
+    require_in_order(replay, 'let record = TransactionRecord::decode(payload)?;',
+                     'if !matches!(&record, TransactionRecord::Tx(_))', 'if !self.rooted(lsn)?',
+                     'receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;')
+    require_in_order(provider[STATE], 'pub fn apply(', 'self.apply_staged(position, record).map(|applied| applied.receipt)',
+                     'pub fn apply_staged(', 'TransactionRecord::Tx(tx) => {', 'self.check_record(position, &tx)?;',
+                     'self.publish(tx.receipt.clone(), &tx, tx.effects.clone())', 'fn publish(',
+                     'stage(&self.head, cut, &with_store_reading(&receipt, &effects)',
+                     'snapshot: self.head.snapshot.with_applied(&write)?')
     return f'''
 def epochTag : Nat := {names.index('Address')}
 def factTag : Nat := {names.index('Fact')}
@@ -254,8 +269,8 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    crates = dependency_sources(args.crate_cache, args.output)
-    provider = {file: (ROOT / file).read_text() for file in RTDB}
+    provider = source_inputs()
+    crates = dependency_sources(provider, args.crate_cache, args.output)
     policy = (args.bijection / POLICY).read_text()
     template = Path(__file__).with_name('MixedJournalRoundtrip.lean.in').read_text()
     declarations = [*re.findall(r'^theorem (\w+)', template, re.M), *WITNESSES]

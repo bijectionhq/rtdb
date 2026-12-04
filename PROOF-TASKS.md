@@ -401,6 +401,7 @@ No prover runs until the final pass: a written task names its checker command in
 - question: Can terminal recovery use the parked seal when completing another request's `Deciding` record?
   If the original terminal attempt reached `End` and stopped before `keep_seal`, `settle_other` calls `keep_seal` with no parked evidence and can publish `Sealed` without it after the parked segment has been dropped.
 - answered: Terminal recovery looks up the parked or committed checkpoint seal at the ended head's cut, keeps the exact seal for the existing decision, and only then publishes `Sealed`. A missing exact seal returns retryable `rtdb/terminal-unsealed` and leaves the register in `Deciding`.
+- source: matches `17084dbed5` in `rust/crates/cell/src/lifecycle/terminal/order.rs:93` after the writer split.
 - proof: Recovery by a competing request leaves the decision pending unless the replayed end equals the original cut and a verified exact seal of that cut is kept.
   The controls bypass the checked write, remove the signature check, or treat a storage conflict as evidence without reading back the winner.
 - question: Should the original request's ordered retry enforce the same rule as a competing request?
@@ -546,7 +547,8 @@ No prover runs until the final pass: a written task names its checker command in
 - answered: In `286a24a01b`, a suspended park retains its segment if the tail reading did not reach the register.
   The next writer takes it as its tail under either checkpoint evidence.
   It can reread from below the verified head, and the register accepts an overlapping reading through or past that head.
-  Also, clause (6)'s retirement covers the resume park's version, but another node can wake into a suspended epoch above that version between the park and the `Resuming` CAS.
+- source: matches `d919eaa7ed` and `286a24a01b` in `rust/crates/cell/src/lifecycle.rs:330` and `rust/crates/cell/src/lifecycle.rs:411` after the writer split.
+- question: Clause (6)'s retirement covers the resume park's version, but another node can wake into a suspended epoch above that version between the park and the `Resuming` CAS.
   Does that epoch have to be `Gone` as well, or is fencing it on the next serving seal sufficient?
 - answered: (6) `Resuming` retires through the head version observed after the park. A competing suspended epoch visible in that head is `Gone` as soon as the CAS applies; the resumed writer must open above it.
 - question: Can `record_reading` distinguish an already covered or blocked reading from one that starts beyond the verified head?
@@ -559,6 +561,7 @@ No prover runs until the final pass: a written task names its checker command in
   The directory test expects that for `Resumed`, whose resume receipt is itself replaced by the next `Suspending` record.
   `LifecycleApi::decide` answers an already recorded outcome before re-driving the operation, so the question is limited to expiration and to an outcome returned after its retry-record CAS failed.
 - answered: (7) A suspend retry with the same scope and key reads the suspension decision even when a lifecycle retry record exists. It replays the receipt in `Suspended` and gets definite `Retired` from `Resuming` onward (`Gone` on the wire).
+- source: matches `rust/crates/store/src/directory/registers/suspension.rs:156` and the retry horizon documented in `rust/proto/rtdb.adapter.v1.proto:1119`.
 - answered: P35 shell mutation driver follow-up in `verification/rtdb/shell_gate.py`, `test_suspension_checks_the_wake_read_and_both_write_guards`: in the `wake` literal, find the consecutive lines `let admission = self.admission(db).await?;` and `match self.seal_me(db, &current).await? {` and insert `            require(admission)?;` between them.
 - proof: The head observed before the clearing CAS sets the retirement floor.
   The original suspend request replays its receipt in `Suspended` and is retired when the clearing CAS lands.
@@ -582,12 +585,14 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Classic source resolution after the placed cutover
 
-- status: todo (placed correspondence and guard laws written; retained format review open)
+- status: todo (placed correspondence and guard laws written; remaining correspondence cleanup)
 - claimed: codex-rtdb 2026-12-04T18:02:15+01:00
 - proof: The Verus correspondence sources and funded shell bind placed transaction ordering, original booking and certificate checks, and tracked session claims.
   The writer replay regression regresses the clock after a takeover and checks that the new receipt advances the applied predecessor before replaying the committed head.
 - question: Can FORMAT retire the classic `rtdb/attempt-fenced` outcome and its failed-attempt writer while preserving old record decoding?
   `resolve_placed_fence` has no runtime caller, but the code remains registered in persisted names.
+- answered: The retained-format review was retired with B2.
+- source: matches `51d06f2e54`, the B2 cutover to placed-only attachments.
 - question: Is continuing to verify the standalone exact range validators and the placed claim's read and range checks the intended contract after the cutover?
   The placed session writer checks a tracked `Guard::Unchanged` claim, and the classic exact durable-range token validators currently have no placed caller.
 - answered: No. After the cutover the contract consists only of the read and range checks of the placed claim, `Guard::Unchanged` (c7, 2026-12-04).
@@ -601,7 +606,6 @@ No prover runs until the final pass: a written task names its checker command in
   The P31 shell `verification/rtdb/shells/funded-clock-range.json` binds the funded slot and terms time, exclusive deadline, and changed-frontier range check to `resolver.rs`.
 - obligation: Narrow the correspondence sources to the surviving funded writer clock and the placed claim's read and range checks before removing the classic resolver branches and their exclusive dependencies.
   Preserve the Multi SQL retry and refusal paths, system-time smoothing, and the admission of retained records.
-  Review `TxResolver::resolve_placed_fence` with the format owner because the classic receiver wrote its `rtdb/attempt-fenced` outcome into replica records.
 - maps-to: `allium/rtdb-multi.allium` `SessionWritesUseTheWriter`
 - mutation-controls: Rebind the P31 shell checks to the surviving funded clock and the placed claim's range checks.
   The P7 `verify_system_time_replay` driver in `verification/run.py` mutates `self.smooth(log_time)` in `Resolving::source_abort` and runs `source_abort_stages_only_its_aborted_row_and_smooths_time`.
@@ -693,10 +697,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Transaction replay source after the writer split
 
-- status: todo
+- status: done
 - files: `verification/lean/ordered_effect_composition.py`, `verification/lean/mixed_journal_roundtrip.py`.
-- In both files replace `REPLAY = 'rust/crates/writer/src/replay.rs'` with `REPLAY = 'rust/crates/tx/src/replay.rs'`.
-- Keep the existing `Record::Tx` decode and apply witnesses and mutation controls.
-- The mixed-journal driver also names the retired `self.transactions.apply_with_effects(self.coordinates.position(lsn)?, record)?;` source expression.
-- Rebind that check to `receipt = self.transactions.apply(self.coordinates.position(lsn)?, record)?;` and trace it through `TransactState::apply_staged` and `publish` to confirm the same effects reach the head.
-- Run both source drivers with their existing Lean arguments during the final proof pass.
+- source: matches `rust/crates/tx/src/replay.rs:685` and `rust/crates/tx/src/transact/state.rs:287`.
+- Both drivers bind the `Record::Tx` decode and apply arm to the transaction fold.
+  The mixed-journal codec and decision checks use the v14 source at `9b8edee28c`, with the existing mutation controls.
+- Both baseline source checks and all eleven mutation projections passed under `python3 -I`.
+  Run the Lean drivers with their existing arguments during the final proof pass.

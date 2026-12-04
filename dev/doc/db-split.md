@@ -103,8 +103,7 @@ Azure, GCS, Kafka and Postgres retain their existing feature entry points.
 ## Remaining seams
 
 `rtdb-tx::replay::Committed` applies decoded records and supplies the state that writer admission, read-back and flush publication use.
-The Lean drivers for ordered effect composition and mixed log replay need to rebind to that source.
-The exact path changes are in [PROOF-TASKS.md](../../PROOF-TASKS.md#transaction-replay-source-after-the-writer-split).
+The ordered effect composition and mixed log replay drivers bind to that source, as recorded in [PROOF-TASKS.md](../../PROOF-TASKS.md#transaction-replay-source-after-the-writer-split).
 The live Verus areas `retained_watch_ack` and `retained_store_delivery` still mount `writer/src/acknowledged.rs` and `writer/src/multi/store_hold/admission.rs`.
 The checked-in [thin shells](../../verification/rtdb/shells/) bind each moved evidence check to its current owner.
 
