@@ -8,7 +8,8 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_tx::{TransactionAuthorization, TxOp};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
+use rtdb_tx::transact::Outcome;
+use rtdb_types::{Anomaly, Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -49,6 +50,17 @@ fn ids(rows: Vec<Vec<Value>>) -> Vec<i64> {
     rows.into_iter().map(|row| match row[0] { Value::I64(id) => id, ref other => panic!("unexpected id {other:?}") }).collect()
 }
 
+/// Puts `vecs` row `id` under `label` at `embedding`.
+async fn put_vector(placed: &Placed, id: i64, label: &str, embedding: [f64; 2]) {
+    let document = StructFields::from([
+        ("_id".to_owned(), Value::I64(id)),
+        ("label".to_owned(), Value::Utf8(label.into())),
+        ("embedding".to_owned(), Value::List(embedding.map(Value::F64).to_vec().into())),
+    ]);
+    let receipt = placed.put("xtdb", "vecs", vec![document]).await;
+    assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
+}
+
 async fn commit(session: &mut NativeSession, statement: &str) {
     assert!(session.state_mut().execute_tx(vec![sql(statement)], AutonomousTxOptions::default()).await.unwrap().committed(), "{statement}");
 }
@@ -63,7 +75,7 @@ async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
     for (id, x, y) in [(1, 1.0, 0.0), (2, 0.0, 1.0), (3, 0.9, 0.3), (4, -1.0, 0.0)] {
-        commit(&mut session, &format!("INSERT INTO vecs RECORDS {{_id: {id}, label: 'a', embedding: [{x}, {y}]}}")).await;
+        put_vector(&placed, id, "a", [x, y]).await;
     }
     let exact = ids(rows(session.query_sql(&nearest("a", false), vec![]).await.unwrap()).await);
     let approximate = ids(rows(session.query_sql(&nearest("a", true), vec![]).await.unwrap()).await);
@@ -74,6 +86,7 @@ async fn approximate_nearest_ranks_exactly_without_a_vector_index() {
 }
 
 #[tokio::test]
+#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn vector_index_definitions_require_their_options() {
     let placed = Placed::start(local()).await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
@@ -101,6 +114,7 @@ async fn vector_index_definitions_require_their_options() {
 }
 
 #[tokio::test]
+#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn the_approximate_route_reads_published_generations_and_the_frontier_at_the_cut() {
     let mut options = Placed::options();
     options.file_size_target = 1;

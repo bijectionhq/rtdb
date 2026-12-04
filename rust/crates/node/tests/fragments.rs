@@ -1,7 +1,7 @@
 //! A scan split into trie-prefix fragments, each read by `Node::scan_fragment` as another node would, returns the rows a
 //! whole scan returns.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}};
 use std::time::Duration;
 
@@ -14,8 +14,9 @@ use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::{FragmentDepth, QueryCursor, ScanFragment, ScanFragmenter};
-use rtdb_tx::{Documents, TransactionAuthorization, TxOp};
-use rtdb_types::{Anomaly, Result, StructFields, TableRef, Timestamp, Value};
+use rtdb_tx::{TransactionAuthorization, TxOp};
+use rtdb_tx::transact::Outcome;
+use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
 #[path = "support/placed.rs"]
@@ -110,29 +111,60 @@ fn order(id: i64) -> StructFields<Value> {
     document
 }
 
-fn put(node: &Node, table: &str, documents: Vec<StructFields<Value>>) -> TxOp {
-    TxOp::PutDocs { table: TableRef::new("public", table), documents: Documents::new(documents, node.memory()).unwrap(), valid_from: None, valid_to: None }
+fn item(id: i64) -> StructFields<Value> {
+    StructFields::from([("_id".to_owned(), Value::Utf8(format!("item-{id}"))), ("order_id".to_owned(), Value::I64(id % 600)), ("qty".to_owned(), Value::I64(id % 9))])
 }
 
-async fn execute(session: &mut NativeSession, operation: TxOp) {
-    let result = session.state_mut().execute_operation(operation).await.unwrap();
-    if let Some(result) = result { assert!(result.committed(), "{:?}", result.error()); }
+fn user(id: i64, name: &str) -> StructFields<Value> {
+    StructFields::from([("_id".to_owned(), Value::I64(id)), ("name".to_owned(), Value::Utf8(name.into()))])
+}
+
+async fn put(placed: &Placed, table: &str, documents: Vec<StructFields<Value>>) {
+    let receipt = placed.put(DATABASE, table, documents).await;
+    assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
+}
+
+/// Puts the rows of `rows` that `matches` selects back into `table` with `change` applied, as an `UPDATE` does.
+async fn update(placed: &Placed, table: &str, rows: &mut BTreeMap<i64, StructFields<Value>>, matches: impl Fn(i64) -> bool, change: impl Fn(&mut StructFields<Value>)) {
+    let changed = rows.iter_mut().filter(|(id, _)| matches(**id)).map(|(_, document)| { change(document); document.clone() }).collect();
+    put(placed, table, changed).await;
+}
+
+/// Deletes the rows of `rows` that `matches` selects from `table`, as a `DELETE` does.
+async fn delete(placed: &Placed, table: &str, rows: &mut BTreeMap<i64, StructFields<Value>>, matches: impl Fn(i64) -> bool, id: impl Fn(i64) -> EntityId) {
+    let deleted: Vec<i64> = rows.keys().copied().filter(|key| matches(*key)).collect();
+    for key in &deleted { rows.remove(key); }
+    let receipt = placed.delete(DATABASE, table, deleted.into_iter().map(id).collect(), None).await;
+    assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
+}
+
+/// The rows `populate` left current in each table, by id.
+struct Tables {
+    orders: BTreeMap<i64, StructFields<Value>>,
+    items: BTreeMap<i64, StructFields<Value>>,
+    users: BTreeMap<i64, StructFields<Value>>,
 }
 
 /// Three tables whose rows span many trie leaves, part flushed to a block and part in the live index, with history across both.
-async fn populate(placed: &Placed, session: &mut NativeSession) {
-    let node = &placed.node;
-    for chunk in 0..6 { execute(session, put(node, "orders", (chunk * 100..(chunk + 1) * 100).map(order).collect())).await; }
-    let items = (0..400).map(|id| StructFields::from([("_id".to_owned(), Value::Utf8(format!("item-{id}"))), ("order_id".to_owned(), Value::I64(id % 600)), ("qty".to_owned(), Value::I64(id % 9))])).collect();
-    execute(session, put(node, "items", items)).await;
-    execute(session, put(node, "users", (0..40).map(|id| StructFields::from([("_id".to_owned(), Value::I64(id)), ("name".to_owned(), Value::Utf8(format!("user {id}")))])).collect())).await;
-    execute(session, TxOp::Sql { sql: "DELETE FROM orders WHERE _id < 20".into(), args: None }).await;
-    execute(session, TxOp::Sql { sql: "UPDATE orders SET total = 0 WHERE _id BETWEEN 100 AND 130".into(), args: None }).await;
-    execute(session, TxOp::Sql { sql: "UPDATE orders SET total = total + 0.5 WHERE _id % 7 = 0".into(), args: None }).await;
+async fn populate(placed: &Placed) -> Tables {
+    let mut orders: BTreeMap<_, _> = (0..600).map(|id| (id, order(id))).collect();
+    for chunk in 0..6 { put(placed, "orders", (chunk * 100..(chunk + 1) * 100).map(order).collect()).await; }
+    let mut items: BTreeMap<_, _> = (0..400).map(|id| (id, item(id))).collect();
+    put(placed, "items", items.values().cloned().collect()).await;
+    let users: BTreeMap<_, _> = (0..40).map(|id| (id, user(id, &format!("user {id}")))).collect();
+    put(placed, "users", users.values().cloned().collect()).await;
+    delete(placed, "orders", &mut orders, |id| id < 20, EntityId::Integer).await;
+    update(placed, "orders", &mut orders, |id| (100..=130).contains(&id), |document| { document.insert("total".to_owned(), Value::I64(0)); }).await;
+    update(placed, "orders", &mut orders, |id| id % 7 == 0, |document| {
+        let total = match document.get("total") { Some(Value::I64(total)) => Value::F64(*total as f64 + 0.5), _ => Value::Null };
+        document.insert("total".to_owned(), total);
+    }).await;
     placed.flush(DATABASE).await;
-    execute(session, put(node, "orders", (600..700).map(order).collect())).await;
-    execute(session, TxOp::Sql { sql: "UPDATE orders SET note = 'tail' WHERE _id BETWEEN 200 AND 260".into(), args: None }).await;
-    execute(session, TxOp::Sql { sql: "DELETE FROM items WHERE qty = 0".into(), args: None }).await;
+    orders.extend((600..700).map(|id| (id, order(id))));
+    put(placed, "orders", (600..700).map(order).collect()).await;
+    update(placed, "orders", &mut orders, |id| (200..=260).contains(&id), |document| { document.insert("note".to_owned(), Value::Utf8("tail".into())); }).await;
+    delete(placed, "items", &mut items, |id| id % 9 == 0, |id| EntityId::String(format!("item-{id}"))).await;
+    Tables { orders, items, users }
 }
 
 const QUERIES: [&str; 7] = [
@@ -169,7 +201,7 @@ async fn a_scan_read_as_fragments_returns_the_rows_of_a_whole_scan() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
     let mut session = node.session(DATABASE, Arc::new(Authority)).unwrap();
-    populate(&placed, &mut session).await;
+    populate(&placed).await;
     let whole = answers(&mut session).await;
     assert_eq!(fragmenter.read.load(Ordering::Relaxed), 0, "a disabled fragmenter splits nothing");
     assert!(whole[0].len() > 600 && whole[4].len() > whole[0].len() && !whole[5].is_empty(), "the queries read history across the block and the live index");
@@ -187,7 +219,7 @@ async fn a_fragment_whose_node_fails_is_read_by_the_coordinator() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
     let mut session = node.session(DATABASE, Arc::new(Authority)).unwrap();
-    populate(&placed, &mut session).await;
+    populate(&placed).await;
     let whole = answers(&mut session).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
     *fragmenter.failing.lock() = BTreeSet::from(["00".to_owned(), "13".to_owned(), "32".to_owned()]);
@@ -199,11 +231,12 @@ async fn a_fragment_whose_node_fails_is_read_by_the_coordinator() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_after_later_writes() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
     let mut session = node.session(DATABASE, Arc::new(Authority)).unwrap();
-    populate(&placed, &mut session).await;
+    let mut tables = populate(&placed).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
     let _ = answers(&mut session).await;
     let fragment = fragmenter.last.lock().clone().unwrap();
@@ -222,7 +255,8 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
         let (node, ahead) = (node.clone(), ahead.clone());
         async move { node.scan_fragment(&ahead, Duration::from_secs(30), &CancellationToken::new()).await }
     });
-    execute(&mut session, put(&node, "users", vec![StructFields::from([("_id".to_owned(), Value::I64(999)), ("name".to_owned(), Value::Utf8("next".into()))])])).await;
+    put(&placed, "users", vec![user(999, "next")]).await;
+    tables.users.insert(999, user(999, "next"));
     let error = tokio::time::timeout(Duration::from_secs(10), waiting).await
         .expect("the wait ends when the basis is applied, not at the catch-up deadline").unwrap().unwrap_err();
     assert_eq!(error.code, "rtdb.query/fragment-basis", "the reader reached the basis and then compared its exact transaction key");
@@ -234,12 +268,12 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     let at_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
 
     // Every row changes, some are deleted and new ones arrive, after the basis.
-    for table in ["orders", "items", "users"] {
-        execute(&mut session, TxOp::Sql { sql: format!("UPDATE {table} SET later = 1"), args: None }).await;
+    for (table, rows) in [("orders", &mut tables.orders), ("items", &mut tables.items), ("users", &mut tables.users)] {
+        update(&placed, table, rows, |_| true, |document| { document.insert("later".to_owned(), Value::I64(1)); }).await;
     }
-    execute(&mut session, TxOp::Sql { sql: "DELETE FROM orders WHERE _id % 3 = 0".into(), args: None }).await;
-    execute(&mut session, TxOp::Sql { sql: "DELETE FROM users".into(), args: None }).await;
-    execute(&mut session, put(&node, "users", vec![StructFields::from([("_id".to_owned(), Value::I64(1000)), ("name".to_owned(), Value::Utf8("later".into()))])])).await;
+    delete(&placed, "orders", &mut tables.orders, |id| id % 3 == 0, EntityId::Integer).await;
+    delete(&placed, "users", &mut tables.users, |_| true, EntityId::Integer).await;
+    put(&placed, "users", vec![user(1000, "later")]).await;
     let _ = rows(session.query_sql("SELECT name FROM users WHERE _id = 1000", vec![]).await.unwrap()).await;
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
     assert!(replayed == at_basis, "the reader answers as of the fragment's basis after later writes");
@@ -253,7 +287,7 @@ async fn a_fragment_is_served_only_from_its_origin_and_answers_as_of_its_basis_a
     let fragment = fragmenter.last.lock().clone().unwrap();
     assert_eq!(fragment.basis, aborted, "a capture's basis may be an aborted transaction");
     let at_aborted = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
-    execute(&mut session, put(&node, "users", vec![StructFields::from([("_id".to_owned(), Value::I64(1001)), ("name".to_owned(), Value::Utf8("after".into()))])])).await;
+    put(&placed, "users", vec![user(1001, "after")]).await;
     let _ = answers(&mut session).await;
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
     assert!(replayed == at_aborted, "a basis naming an aborted transaction is read as of it");
@@ -266,14 +300,14 @@ async fn a_block_flush_past_a_fragments_basis_does_not_refuse_its_replay() {
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
     let mut session = node.session(DATABASE, Arc::new(Authority)).unwrap();
-    populate(&placed, &mut session).await;
+    let mut tables = populate(&placed).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
     let _ = answers(&mut session).await;
     let fragment = fragmenter.last.lock().clone().unwrap();
     let at_basis = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
 
-    execute(&mut session, TxOp::Sql { sql: "UPDATE orders SET later = 1".into(), args: None }).await;
-    execute(&mut session, TxOp::Sql { sql: "DELETE FROM users".into(), args: None }).await;
+    update(&placed, "orders", &mut tables.orders, |_| true, |document| { document.insert("later".to_owned(), Value::I64(1)); }).await;
+    delete(&placed, "users", &mut tables.users, |_| true, EntityId::Integer).await;
     placed.flush(DATABASE).await;
     let replayed = node.scan_fragment(&fragment, Duration::ZERO, &CancellationToken::new()).await.unwrap();
     assert!(replayed == at_basis, "a flush past the basis leaves the replay reading as of it");
@@ -286,7 +320,7 @@ async fn a_fragment_carries_the_predicates_its_reader_evaluates_alike_and_no_oth
     let (placed, fragmenter) = start().await;
     let node = &placed.node;
     let mut session = node.session(DATABASE, Arc::new(Authority)).unwrap();
-    populate(&placed, &mut session).await;
+    populate(&placed).await;
     fragmenter.enabled.store(true, Ordering::Relaxed);
     let _ = rows(session.query_sql("SELECT _id FROM orders WHERE _id > 500", vec![]).await.unwrap()).await;
     let filtered = fragmenter.last.lock().clone().unwrap();

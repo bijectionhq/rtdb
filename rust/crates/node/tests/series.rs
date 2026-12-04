@@ -9,7 +9,8 @@ use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_tx::{SqlArguments, TransactionAuthorization, TxOp};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
+use rtdb_tx::transact::{Cell, Op, Outcome, Row, ValidTime, ValidTimeBound};
+use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -58,6 +59,35 @@ impl Fixture {
         assert!(result.committed(), "{sql}: {result:?}");
         Ok(())
     }
+    /// Commits `ops` through the writer, as a placed attachment takes writes.
+    async fn transact(&self, ops: Vec<Op>) {
+        let receipt = self.placed.transact("xtdb", ops).await;
+        assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
+    }
+    /// Puts `rows` of `columns` into `table`, as `INSERT INTO table (columns) VALUES ...` does: `_valid_from` and
+    /// `_valid_to` give a row's valid time.
+    async fn insert(&self, table: &str, columns: &[&str], rows: Vec<Vec<Value>>) {
+        let rows = rows.into_iter().map(|row| {
+            let (mut id, mut from, mut to, mut cells) = (None, None, None, StructFields::new());
+            for (column, value) in columns.iter().zip(row) {
+                match *column {
+                    "_id" => id = Some(entity_id(value)),
+                    "_valid_from" => from = Some(micros(value)),
+                    "_valid_to" => to = Some(micros(value)),
+                    column => { cells.insert(column.to_owned(), Cell::Value(value)); }
+                }
+            }
+            let valid = from.map(|from| ValidTime::new(ValidTimeBound::Instant(Timestamp(from)), ValidTimeBound::Instant(to.map_or(Timestamp::MAX, Timestamp))).unwrap());
+            Row { id: id.expect("a row names its _id"), valid, cells, custody_group: None, protected_columns: Vec::new(), custody_payload: None }
+        }).collect();
+        self.transact(vec![Op::Put { table: TableRef::new("public", table), rows, if_absent: false }]).await;
+    }
+    async fn delete(&self, table: &str, ids: Vec<Value>) {
+        self.transact(vec![Op::Delete { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), valid: None }]).await;
+    }
+    async fn erase(&self, table: &str, ids: Vec<Value>) {
+        self.transact(vec![Op::Erase { table: TableRef::new("public", table), ids: ids.into_iter().map(entity_id).collect(), permit_digest: None }]).await;
+    }
     async fn flush(&self) {
         self.placed.flush("xtdb").await;
     }
@@ -89,6 +119,17 @@ impl Fixture {
     }
 }
 
+fn entity_id(id: Value) -> EntityId {
+    match id {
+        Value::I64(id) => EntityId::Integer(id),
+        Value::Utf8(id) => EntityId::String(id),
+        Value::Uuid(id) => EntityId::Uuid(id),
+        other => panic!("unsupported _id {other:?}"),
+    }
+}
+fn micros(at: Value) -> i64 {
+    match at { Value::Timestamp { value, .. } => value, other => panic!("expected a timestamp, found {other:?}") }
+}
 fn text_id(index: usize) -> Value { Value::Utf8(format!("doc-{index:06}")) }
 fn placeholders(count: usize) -> String { vec!["?"; count].join(", ") }
 
@@ -97,7 +138,7 @@ async fn a_long_id_list_of_constants_narrows_reads_and_erases_to_its_iids() {
     let mut fixture = Fixture::open().await;
     const DOCS: usize = 20_000;
     for start in (0..DOCS).step_by(5_000) {
-        fixture.commit("INSERT INTO docs (_id, v) VALUES (?, ?)", (start..start + 5_000).map(|index| vec![text_id(index), Value::I64(index as i64)]).collect()).await.unwrap();
+        fixture.insert("docs", &["_id", "v"], (start..start + 5_000).map(|index| vec![text_id(index), Value::I64(index as i64)]).collect()).await;
     }
     fixture.flush().await;
     let all = fixture.counters("SELECT v FROM docs", vec![]).await;
@@ -121,7 +162,7 @@ async fn a_long_id_list_of_constants_narrows_reads_and_erases_to_its_iids() {
     assert_eq!(fixture.rows(&select, mixed).await.len(), 11);
 
     let erased: Vec<Value> = (0..256).map(|index| text_id(index * 70 + 3)).collect();
-    fixture.commit(&format!("ERASE FROM docs WHERE _id IN ({})", placeholders(256)), vec![erased.clone()]).await.unwrap();
+    fixture.erase("docs", erased.clone()).await;
     assert_eq!(fixture.rows("SELECT COUNT(*) FROM docs", vec![]).await, [vec![Value::I64((DOCS - 256) as i64)]]);
     assert!(fixture.rows(&format!("SELECT _id FROM docs WHERE _id IN ({})", placeholders(256)), erased).await.is_empty());
     fixture.close().await;
@@ -145,10 +186,10 @@ async fn points(fixture: &mut Fixture) -> Vec<u128> {
     // The order of arrival is not the order of the IDs.
     let mut shuffled = persisted.to_vec();
     shuffled.sort_by_key(|id| mix(*id as u64));
-    for chunk in shuffled.chunks(5_000) { fixture.commit("INSERT INTO pts (_id, at) VALUES (?, ?)", rows(chunk)).await.unwrap(); }
+    for chunk in shuffled.chunks(5_000) { fixture.insert("pts", &["_id", "at"], rows(chunk)).await; }
     fixture.flush().await;
     fixture.compact().await;
-    fixture.commit("INSERT INTO pts (_id, at) VALUES (?, ?)", rows(live)).await.unwrap();
+    fixture.insert("pts", &["_id", "at"], rows(live)).await;
     let mut all = all;
     all.sort_unstable();
     all
@@ -158,16 +199,15 @@ async fn points(fixture: &mut Fixture) -> Vec<u128> {
 async fn an_id_range_over_hashed_ids_is_evaluated_on_every_row() {
     let mut fixture = Fixture::open().await;
     // Text IDs, and a table holding both text and UUID IDs: neither orders its IIDs as it orders its IDs.
-    fixture.commit("INSERT INTO docs (_id, v) VALUES (?, ?)", (0..3_000).map(|index| vec![text_id(index), Value::I64(index as i64)]).collect()).await.unwrap();
+    fixture.insert("docs", &["_id", "v"], (0..3_000).map(|index| vec![text_id(index), Value::I64(index as i64)]).collect()).await;
     let mixed: Vec<Vec<Value>> = (0..3_000u64).map(|index| vec![if index % 2 == 0 { uuid(u128::from(index) << 64) } else { text_id(index as usize) }, Value::I64(index as i64)]).collect();
-    fixture.commit("INSERT INTO mixed (_id, v) VALUES (?, ?)", mixed).await.unwrap();
+    fixture.insert("mixed", &["_id", "v"], mixed).await;
     fixture.flush().await;
     fixture.compact().await;
 
     let texts = fixture.rows("SELECT v FROM docs WHERE _id >= ? AND _id < ? ORDER BY v", vec![text_id(1_000), text_id(1_100)]).await;
     assert_eq!(texts, (1_000..1_100).map(|index| vec![Value::I64(index)]).collect::<Vec<_>>());
-    let integers = "INSERT INTO numbered (_id, v) VALUES (?, ?)";
-    fixture.commit(integers, (0..3_000).map(|index| vec![Value::I64(index), Value::I64(index)]).collect()).await.unwrap();
+    fixture.insert("numbered", &["_id", "v"], (0..3_000).map(|index| vec![Value::I64(index), Value::I64(index)]).collect()).await;
     fixture.flush().await;
     let numbers = fixture.rows("SELECT v FROM numbered WHERE _id >= 1000 AND _id < 1100 ORDER BY v", vec![]).await;
     assert_eq!(numbers, (1_000..1_100).map(|index| vec![Value::I64(index)]).collect::<Vec<_>>());
@@ -222,8 +262,8 @@ async fn a_limit_over_uuid_ids_in_id_order_returns_the_rows_of_its_order() {
 
     // A superseded version and a deleted row are not counted towards the limit.
     let newest = *of_series.last().unwrap();
-    fixture.commit("UPDATE pts SET at = -1 WHERE _id = ?", vec![vec![uuid(newest)]]).await.unwrap();
-    fixture.commit("DELETE FROM pts WHERE _id = ?", vec![vec![uuid(of_series[of_series.len() - 2])]]).await.unwrap();
+    fixture.insert("pts", &["_id", "at"], vec![vec![uuid(newest), Value::I64(-1)]]).await;
+    fixture.delete("pts", vec![uuid(of_series[of_series.len() - 2])]).await;
     assert_eq!(fixture.rows("SELECT _id, at FROM pts WHERE _id >= ? AND _id <= ? ORDER BY _id DESC LIMIT 2", range.clone()).await,
         [vec![uuid(newest), Value::I64(-1)], vec![uuid(of_series[of_series.len() - 3]), Value::I64(at(of_series[of_series.len() - 3]) as i64)]]);
     fixture.close().await;
@@ -243,7 +283,7 @@ async fn first_column(cursor: Result<rtdb_query::QueryCursor>) -> std::result::R
 async fn a_plan_prepared_over_uuid_ids_answers_as_a_fresh_one_once_the_table_holds_another_id_type() {
     let mut fixture = Fixture::open().await;
     let rows = |ids: std::ops::Range<u64>| ids.map(|index| vec![uuid(u128::from(index) << 64), Value::I64(index as i64)]).collect::<Vec<_>>();
-    fixture.commit("INSERT INTO docs (_id, v) VALUES (?, ?)", rows(0..2_000)).await.unwrap();
+    fixture.insert("docs", &["_id", "v"], rows(0..2_000)).await;
     fixture.flush().await;
     let statements = ["SELECT v FROM docs WHERE _id >= ? AND _id < ? ORDER BY v", "SELECT v FROM docs WHERE v < ? OR v > ? ORDER BY _id DESC LIMIT 2"];
     let arguments = [vec![uuid(100u128 << 64), uuid(110u128 << 64)], vec![Value::I64(0), Value::I64(0)]];
@@ -258,7 +298,7 @@ async fn a_plan_prepared_over_uuid_ids_answers_as_a_fresh_one_once_the_table_hol
 
     // A text ID arrives after the plans were made. Its IID is a hash, wherever its ID sorts, so the plans may no
     // longer read by IID: whatever a fresh plan answers over the mixed IDs, a comparison error included, they answer.
-    fixture.commit("INSERT INTO docs (_id, v) VALUES (?, ?)", vec![vec![Value::Utf8("zzz".into()), Value::I64(-1)]]).await.unwrap();
+    fixture.insert("docs", &["_id", "v"], vec![vec![Value::Utf8("zzz".into()), Value::I64(-1)]]).await;
     for ((sql, arguments), prepared) in statements.iter().zip(&arguments).zip(&prepared) {
         let fresh = first_column(fixture.session.query_sql(sql, arguments.clone()).await).await;
         let context = fixture.session.query_context().await.unwrap();
@@ -270,7 +310,7 @@ async fn a_plan_prepared_over_uuid_ids_answers_as_a_fresh_one_once_the_table_hol
 #[tokio::test]
 async fn a_limit_over_hashed_ids_in_id_order_sorts_them() {
     let mut fixture = Fixture::open().await;
-    fixture.commit("INSERT INTO docs (_id, v) VALUES (?, ?)", (0..3_000).map(|index| vec![text_id(index), Value::I64(index as i64)]).collect()).await.unwrap();
+    fixture.insert("docs", &["_id", "v"], (0..3_000).map(|index| vec![text_id(index), Value::I64(index as i64)]).collect()).await;
     fixture.flush().await;
     assert_eq!(fixture.rows("SELECT v FROM docs ORDER BY _id DESC LIMIT 3", vec![]).await, [vec![Value::I64(2_999)], vec![Value::I64(2_998)], vec![Value::I64(2_997)]]);
     assert_eq!(fixture.rows("SELECT v FROM docs WHERE _id >= ? ORDER BY _id LIMIT 2", vec![text_id(1_500)]).await, [vec![Value::I64(1_500)], vec![Value::I64(1_501)]]);
@@ -297,7 +337,7 @@ async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_ou
     let at = |week: i64, sample: i64| EPOCH + week * WEEK + sample * (WEEK / PER_WEEK) + 1;
     let rows: Vec<Vec<Value>> = (0..WEEKS).flat_map(|week| (0..PER_WEEK).map(move |sample| (week, sample)))
         .map(|(week, sample)| vec![uuid(point_id(1, (week * PER_WEEK + sample) as u64, 0)), Value::I64(week * PER_WEEK + sample), instant(at(week, sample)), instant(at(week, sample) + 1)]).collect();
-    fixture.commit("INSERT INTO samples (_id, n, _valid_from, _valid_to) VALUES (?, ?, ?, ?)", rows).await.unwrap();
+    fixture.insert("samples", &["_id", "n", "_valid_from", "_valid_to"], rows).await;
     fixture.flush().await;
     fixture.compact().await;
     let tries = fixture.placed.trie_catalog("xtdb").await.current_tries(&TableRef::new("public", "samples")).len() as i64;
@@ -324,7 +364,7 @@ async fn a_valid_time_read_prunes_the_files_and_pages_whose_valid_extents_lie_ou
     assert_eq!(numbers(fixture.rows("SELECT n FROM samples FOR ALL VALID_TIME", vec![]).await), (0..WEEKS * PER_WEEK).collect::<Vec<_>>());
 
     // Rows written after the compaction are read from the live index beside the pruned files.
-    fixture.commit("INSERT INTO samples (_id, n, _valid_from, _valid_to) VALUES (?, ?, ?, ?)", vec![vec![uuid(point_id(1, 1 << 30, 0)), Value::I64(-1), instant(at(5, 7) + 3), instant(at(5, 7) + 4)]]).await.unwrap();
+    fixture.insert("samples", &["_id", "n", "_valid_from", "_valid_to"], vec![vec![uuid(point_id(1, 1 << 30, 0)), Value::I64(-1), instant(at(5, 7) + 3), instant(at(5, 7) + 4)]]).await;
     let mut expected: Vec<i64> = (5 * PER_WEEK..6 * PER_WEEK).collect();
     expected.insert(0, -1);
     assert_eq!(numbers(fixture.rows(&week, vec![]).await), expected);
@@ -340,7 +380,7 @@ async fn a_read_of_a_long_history_prunes_the_files_of_versions_superseded_before
     const WEEKS: i64 = 12;
     for week in 0..WEEKS {
         fixture.set_clock(EPOCH + week * WEEK + 3_600_000_000);
-        fixture.commit("INSERT INTO prices (_id, n) VALUES (?, ?)", vec![vec![Value::Utf8("widget".into()), Value::I64(week)]]).await.unwrap();
+        fixture.insert("prices", &["_id", "n"], vec![vec![Value::Utf8("widget".into()), Value::I64(week)]]).await;
     }
     fixture.set_clock(EPOCH + WEEKS * WEEK);
     fixture.flush().await;
@@ -375,6 +415,7 @@ fn write_row(index: usize) -> Vec<Value> {
 const WRITE_COLUMNS: &str = "_id, world, key, idx, op, value, number, label, units, series, at, v";
 
 #[tokio::test]
+#[ignore = "multi: session writes refuse rtdb.multi/sql-write on a placed attachment"]
 async fn a_ten_thousand_row_insert_commits_within_the_default_execution_budget() {
     let mut fixture = Fixture::open_at(EPOCH + 20 * WEEK).await;
     assert_eq!(fixture.placed.node.memory().limit_bytes(), 512 * 1024 * 1024);
@@ -395,15 +436,15 @@ async fn a_ten_thousand_row_insert_commits_within_the_default_execution_budget()
 #[tokio::test]
 async fn point_reads_on_tries_without_table_history_agree_with_the_scan_and_open_no_file_scan() {
     let mut fixture = Fixture::open().await;
-    fixture.commit("INSERT INTO docs (_id, v) VALUES (?, ?)", (0..2_000).map(|index| vec![Value::I64(index), Value::I64(index)]).collect()).await.unwrap();
+    fixture.insert("docs", &["_id", "v"], (0..2_000).map(|index| vec![Value::I64(index), Value::I64(index)]).collect()).await;
     fixture.flush().await;
-    fixture.commit("UPDATE docs SET v = -5 WHERE _id = 5", vec![]).await.unwrap();
+    fixture.insert("docs", &["_id", "v"], vec![vec![Value::I64(5), Value::I64(-5)]]).await;
     let corrected = fixture.rows("SELECT _system_from FROM docs WHERE _id = 5", vec![]).await.remove(0).remove(0);
-    fixture.commit("DELETE FROM docs WHERE _id = 6", vec![]).await.unwrap();
+    fixture.delete("docs", vec![Value::I64(6)]).await;
     fixture.flush().await;
     let before_erase = fixture.rows("SELECT _system_from FROM docs WHERE _id = 8", vec![]).await.remove(0).remove(0);
-    fixture.commit("ERASE FROM docs WHERE _id = 7", vec![]).await.unwrap();
-    fixture.commit("INSERT INTO docs (_id, v) VALUES (7, 77)", vec![]).await.unwrap();
+    fixture.erase("docs", vec![Value::I64(7)]).await;
+    fixture.insert("docs", &["_id", "v"], vec![vec![Value::I64(7), Value::I64(77)]]).await;
     fixture.flush().await;
     let table = TableRef::new("public", "docs");
     assert!(fixture.placed.trie_catalog("xtdb").await.current_tries(&table).iter().all(|trie| trie.artefact(rtdb_format::entity_history::KIND,

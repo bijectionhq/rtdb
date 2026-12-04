@@ -7,8 +7,9 @@ use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_tx::{TransactionAuthorization, TxOp};
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp, Value};
+use rtdb_tx::TransactionAuthorization;
+use rtdb_tx::transact::{Op, Outcome, ValidTime, ValidTimeBound};
+use rtdb_types::{Anomaly, Result, StructFields, TableRef, Timestamp, Value};
 
 #[path = "support/placed.rs"]
 mod placed;
@@ -43,17 +44,23 @@ async fn rows(mut cursor: QueryCursor) -> Vec<Vec<Value>> {
     }
     rows
 }
-fn sql(statement: &str) -> TxOp { TxOp::Sql { sql: statement.into(), args: None } }
+fn document(id: i64, fields: impl IntoIterator<Item = (&'static str, Value)>) -> StructFields<Value> {
+    [("_id".to_owned(), Value::I64(id))].into_iter().chain(fields.into_iter().map(|(column, value)| (column.to_owned(), value))).collect()
+}
+fn valid_from(micros: i64) -> Option<ValidTime> {
+    Some(ValidTime::new(ValidTimeBound::Instant(Timestamp(micros)), ValidTimeBound::Instant(Timestamp::MAX)).unwrap())
+}
 
 #[tokio::test]
 async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_splits_them_by_recency() {
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
-    let statements = vec![
-        sql("INSERT INTO docs RECORDS {_id: 1, v: 'a', _valid_from: TIMESTAMP '2020-01-01Z'}"),
-        sql("INSERT INTO docs RECORDS {_id: 1, v: 'b', _valid_from: TIMESTAMP '2021-01-01Z'}"),
-    ];
-    assert!(session.state_mut().execute_tx(statements, AutonomousTxOptions::default()).await.unwrap().committed());
+    let docs = TableRef::new("public", "docs");
+    let put = |value: &str, from: i64| Op::Put {
+        table: docs.clone(), rows: vec![placed::row(document(1, [("v", Value::Utf8(value.into()))]), valid_from(from))], if_absent: false,
+    };
+    let receipt = placed.transact("xtdb", vec![put("a", 1_577_836_800_000_000), put("b", 1_609_459_200_000_000)]).await;
+    assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
     let queries = [
         ("SELECT v FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF TIMESTAMP '2022-06-01Z'", vec![vec![Value::Utf8("b".into())]]),
         ("SELECT v FROM docs FOR SYSTEM_TIME ALL FOR VALID_TIME AS OF TIMESTAMP '2020-06-01Z'", vec![vec![Value::Utf8("a".into())]]),
@@ -74,8 +81,9 @@ async fn versions_one_transaction_wrote_resolve_in_its_order_after_compaction_sp
 async fn compaction_merges_a_column_holding_text_numbers_and_nothing() {
     let placed = placed().await;
     let mut session = placed.node.session("xtdb", Arc::new(Authority)).unwrap();
-    for (id, record) in [(0, "body: 'text'"), (1, "body: 42"), (2, "title: 'untitled'"), (3, "body: 'more text'")] {
-        assert!(session.state_mut().execute_tx(vec![sql(&format!("INSERT INTO docs RECORDS {{_id: {id}, {record}}}"))], AutonomousTxOptions::default()).await.unwrap().committed());
+    for (id, column, value) in [(0, "body", Value::Utf8("text".into())), (1, "body", Value::I64(42)), (2, "title", Value::Utf8("untitled".into())), (3, "body", Value::Utf8("more text".into()))] {
+        let receipt = placed.put("xtdb", "docs", vec![document(id, [(column, value)])]).await;
+        assert!(matches!(receipt.outcome, Outcome::Then), "{:?}", receipt.outcome);
     }
     placed.flush("xtdb").await;
     placed.compact_all("xtdb").await;
