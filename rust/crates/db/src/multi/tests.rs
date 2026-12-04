@@ -1123,10 +1123,20 @@ async fn visible_docs(writer: &MultiDatabase) -> u64 {
 
 /// How many `docs` rows `writer`'s head reads as of `cut`.
 async fn visible_docs_at(writer: &MultiDatabase, cut: rtdb_index::head::Cut) -> u64 {
+    present_at(writer, cut, "text").await
+}
+
+/// How many adapter rows `writer`'s head reads now: those carrying the adapter's value cell.
+async fn visible_adapter_rows(writer: &MultiDatabase) -> u64 {
+    present_at(writer, writer.head().cut(), rtdb_tx::transact::ADAPTER_VALUE_CELL).await
+}
+
+/// How many `docs` rows `writer`'s head reads as of `cut` with `column` present.
+async fn present_at(writer: &MultiDatabase, cut: rtdb_index::head::Cut, column: &str) -> u64 {
     use rtdb_index::catalog::{Limits, UnpublishedBudget};
     use rtdb_query::{CountRange, ReadKey};
     let head = writer.head();
-    let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec!["text".into()], valid_at: None } };
+    let key = ReadKey::Count { table: table(), range: CountRange::Present { columns: vec![column.into()], valid_at: None } };
     let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: 1 << 20, l0_files_per_table: u32::MAX }).unwrap().admit(0, 0).unwrap();
     let reads = rtdb_query::prefetch(&head, &writer.buffers, &std::collections::BTreeSet::from([key.clone()]), cut, &mut admission)
         .await.unwrap();
@@ -3586,7 +3596,6 @@ async fn put_adapter_key(writer: &mut MultiDatabase, retry: u8, key: &'static [u
 }
 
 #[tokio::test]
-#[ignore = "adapter lane (unassigned): an adapter submission refuses rtdb/transaction-order, its batch position trailing the log position a control record took"]
 async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the_original_cut_and_deadline() {
     use crate::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
@@ -3608,7 +3617,6 @@ async fn an_adapter_erase_names_only_an_erasable_table_and_its_retry_returns_the
 }
 
 #[tokio::test]
-#[ignore = "adapter lane (unassigned): an adapter submission refuses rtdb/transaction-order, its batch position trailing the log position a control record took"]
 async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fork_from_it() {
     use crate::EraseReach::Family;
     let cell = Cell::new();
@@ -3636,7 +3644,7 @@ async fn a_family_erase_is_forbidden_below_the_lineage_root_and_reaches_every_fo
 }
 
 #[tokio::test]
-#[ignore = "adapter lane (unassigned): an adapter submission refuses rtdb/transaction-order, its batch position trailing the log position a control record took"]
+#[ignore = "§0 lane: a fork child installs its root's catalog one position past the erase it applies, so an erase on it is refused InvalidErasurePosition"]
 async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
     use crate::EraseReach::Family;
     let cell = Cell::new();
@@ -3653,7 +3661,6 @@ async fn a_lost_roots_successor_holds_the_lineage_roots_authority() {
 }
 
 #[tokio::test]
-#[ignore = "adapter lane (unassigned): an adapter submission refuses rtdb/transaction-order, its batch position trailing the log position a control record took"]
 async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry_returns_the_original_cut() {
     use crate::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
@@ -3662,20 +3669,19 @@ async fn a_predicate_erase_resolves_its_ranges_to_the_keys_present_and_its_retry
     put_adapter_key(&mut writer, 1, b"subject").await;
     put_adapter_key(&mut writer, 2, b"zzz").await;
     writer.transact(&erasable(3)).await.unwrap();
-    assert_eq!(visible_docs(&writer).await, 2);
+    assert_eq!(visible_adapter_rows(&writer).await, 2);
 
     let predicate = |key| crate::EraseRows {
         selector: crate::EraseSelector::Predicate(vec![(b"s".to_vec(), Some(b"t".to_vec()))]),
         ..adapter_erase(key, IssuerAndDescendants)
     };
     let first = writer.erase_rows(predicate(9)).await.unwrap();
-    assert_eq!(visible_docs(&writer).await, 1, "only the key inside the range is erased");
+    assert_eq!(visible_adapter_rows(&writer).await, 1, "only the key inside the range is erased");
     let retried = writer.erase_rows(predicate(9)).await.unwrap();
     assert_eq!(retried, first, "a retry answers with the recorded erase rather than resolving again");
 }
 
 #[tokio::test]
-#[ignore = "adapter lane (unassigned): an adapter submission refuses rtdb/transaction-order, its batch position trailing the log position a control record took"]
 async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict() {
     use crate::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
@@ -3697,7 +3703,6 @@ async fn a_retry_under_an_erases_key_naming_other_rows_is_refused_as_a_conflict(
 }
 
 #[tokio::test]
-#[ignore = "adapter lane (unassigned): an adapter submission refuses rtdb/transaction-order, its batch position trailing the log position a control record took"]
 async fn an_adapter_erase_past_the_erase_backlog_is_overloaded_on_erase_until_the_erase_job_covers_the_waiting_ones() {
     use crate::EraseReach::IssuerAndDescendants;
     let cell = Cell::new();
