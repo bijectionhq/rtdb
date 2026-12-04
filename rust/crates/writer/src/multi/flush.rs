@@ -24,7 +24,8 @@ use rtdb_types::{
 };
 
 use super::{Obligation, ObligationReason, ObligationSet, WriterEpoch, MultiDatabase, no_writer};
-use crate::domain::{RegisteredPin, Retirement, record_retirement};
+use crate::domain::RegisteredPin;
+use rtdb_storage::retirements::{self, Retirement};
 use super::roots::RootRef;
 use rtdb_log::db_log::next;
 
@@ -759,7 +760,7 @@ impl FlushRead<'_> {
         added.insert(super::roots::root_key(self.database.options.database, self.database.state().coordinates.lsn(root_publish.through.0)?)?);
         let retires = !retired.is_empty();
         let retirement = Retirement::new(root_publish.through.0, root.digest, retired, added);
-        record_retirement(self.database.store.as_ref(), self.database.options.database, &retirement).await?;
+        retirements::record(self.database.store.as_ref(), self.database.options.database, &retirement).await?;
         Ok(retires)
     }
 

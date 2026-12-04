@@ -4214,8 +4214,8 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
     let unlanded = super::roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
     crate::domain::tags::tag(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch.0, &unlanded).await.unwrap();
-    let record = crate::domain::Retirement::new(landed + 1, [9; 32], Default::default(), [unlanded.clone()].into());
-    crate::domain::record_retirement(cell.store.as_ref(), DATABASE, &record).await.unwrap();
+    let record = rtdb_storage::retirements::Retirement::new(landed + 1, [9; 32], Default::default(), [unlanded.clone()].into());
+    rtdb_storage::retirements::record(cell.store.as_ref(), DATABASE, &record).await.unwrap();
     publish_root(&mut writer, 2).await;
     publish_root(&mut writer, 3).await;
 

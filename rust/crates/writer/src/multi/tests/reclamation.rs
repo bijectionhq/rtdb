@@ -5,10 +5,11 @@ use logkeeper_contract::{EndCause, Head};
 use rtdb_log::{LostEnd, db_log::Epoch};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::Passthrough, versioned::delete_missing_ok};
 
+use rtdb_storage::retirements::{self, Retirement};
+
 use crate::{
     domain::{
         DisposalTombstone, disposed, forget_left_child, lineage, lineage_secrets,
-        retirements::{self, Retirement},
         root_registry::{RegisteredPin, deregister_roots, read_registry, register_roots},
     },
     erasure_test::collection::{Collected, Family, Reclamation},

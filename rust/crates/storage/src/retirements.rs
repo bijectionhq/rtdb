@@ -12,12 +12,12 @@
 //! - Collection deletes a record once every object it retires is gone; until then a retry re-deletes, which a missing
 //!   object makes a no-op.
 
-use rtdb_storage::ObjectRead;
+use crate::ObjectRead;
 use std::collections::BTreeSet;
 
 use bytes::Bytes;
-use rtdb_storage::{Error as StorageError, sealing::Passthrough};
-use rtdb_storage::{ObjectKey, ObjectStore};
+use crate::{Error as StorageError, sealing::Passthrough};
+use crate::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

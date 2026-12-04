@@ -45,7 +45,7 @@ use crate::erasure_writer::domain::{loss_released, released};
 mod retirement_seals;
 mod root_objects;
 
-use crate::erasure_writer::domain::retirements::{self, Retirement};
+use rtdb_storage::retirements::{self, Retirement};
 use crate::erasure_writer::domain::root_registry::{Registry, deregister_roots, has_registered_root, read_registry, registered_root, registry, root_ref};
 
 

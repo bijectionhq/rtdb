@@ -28,7 +28,6 @@ pub mod erase_predicate;
 mod jobs;
 pub mod lineage;
 pub mod lineage_secrets;
-pub mod retirements;
 pub mod root_registry;
 mod source_credentials;
 pub mod receipt_seals;
@@ -43,7 +42,6 @@ pub(crate) use lineage_secrets::record_birth;
 pub(crate) use lineage::{Birth, close_edge, lineage as lineage_manifest, open_edge, record_child, root_edge};
 #[cfg(test)]
 pub(crate) use lineage::{edge_key, edges as fork_edges};
-pub(crate) use retirements::{Retirement, record as record_retirement};
 pub(crate) use root_registry::{RegisteredPin, has_registered_root, register_roots, registered_root};
 pub use root_registry::{named_roots, registered_epoch};
 #[cfg(test)]

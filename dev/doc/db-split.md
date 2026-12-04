@@ -53,7 +53,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/lineage.rs` | `rtdb-writer` | Passive birth, fork edge, lineage manifest, fan-out and declared loss chain. |
 | `domain/lineage_secrets.rs` | `rtdb-writer` | Passive lineage key-home access, database birth and custody evidence. |
 | `domain/receipt_seals.rs` | `rtdb-writer` | Passive kept receipt seals and expiry. |
-| `domain/retirements.rs` | `rtdb-writer` | Passive retirement records written by the writer and read by collection. |
+| `domain/retirements.rs` | `rtdb-storage::retirements` | Passive retirement records written by the writer and read by collection. |
 | `domain/root_registry.rs` | `rtdb-writer` | Passive registered roots and pins. |
 | `domain/source_credentials.rs` | `rtdb-writer` | Passive source credential lookup and secret storage. |
 | `domain/tags.rs` | `rtdb-writer` | Passive upload tags; `EraseUploads` is the erasure lane's part if it extracts that implementation. |

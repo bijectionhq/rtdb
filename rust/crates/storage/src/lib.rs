@@ -20,6 +20,7 @@ pub mod read_tiers;
 pub mod sealing;
 pub mod versioned;
 pub mod unrooted;
+pub mod retirements;
 pub mod search_staging;
 mod local_catalog;
 mod remote_version_step;

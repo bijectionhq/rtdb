@@ -149,7 +149,7 @@ entity RetirementRecord {
     -- `added` holds what this root reaches and the superseded root does not, its own top page and root object included.
     -- It is computed from the writer's committed catalog, so it is true whether or not the `RootPublish` lands.
     -- A disposal writes one more at the greatest position, retiring everything the ended database's roots reached and every object its log names beyond them, before its tombstone.
-    -- See: writer/src/domain/retirements.rs, writer/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
+    -- See: storage/src/retirements.rs, writer/src/multi/flush.rs (record_retirement), index/src/catalog/pages.rs (changes_to)
     database: Bytes
     at: Integer
     root: Bytes
