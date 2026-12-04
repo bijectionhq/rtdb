@@ -8,7 +8,6 @@ pub mod database_keys;
 mod envelope;
 pub mod key_state;
 mod service;
-pub mod store_watch_drain;
 pub mod token_keys;
 pub mod tokens;
 
