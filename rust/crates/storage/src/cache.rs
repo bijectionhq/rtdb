@@ -276,7 +276,14 @@ impl ScanTiming {
             let rate = (len as u64).saturating_mul(1000) / micros.saturating_sub(latency).max(100);
             (&self.bytes_per_millisecond, rate.clamp(1024, 512 * 1024))
         };
-        let _ = estimate.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |old| Some((old * 7 + sample) / 8));
+        let mut old = estimate.load(Ordering::Relaxed);
+        loop {
+            let next = (old * 7 + sample) / 8;
+            match estimate.compare_exchange_weak(old, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(current) => old = current,
+            }
+        }
     }
 
     fn merge_gap(&self) -> u64 {

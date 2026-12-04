@@ -19,17 +19,19 @@ impl ObjectAllocator {
     }
 
     pub fn allocate(&self) -> Result<PhysicalObjectName> {
-        let sequence = self
-            .next
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |sequence| {
-                sequence.checked_add(1)
-            })
-            .map_err(|_| {
+        let mut sequence = self.next.load(Ordering::Relaxed);
+        loop {
+            let next = sequence.checked_add(1).ok_or_else(|| {
                 Anomaly::fault(
                     "rtdb.storage/allocation-exhausted",
                     "The object allocator exhausted its sequence numbers",
                 )
             })?;
+            match self.next.compare_exchange_weak(sequence, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(current) => sequence = current,
+            }
+        }
         Ok(PhysicalObjectName {
             database_id: self.database_id,
             sequence,

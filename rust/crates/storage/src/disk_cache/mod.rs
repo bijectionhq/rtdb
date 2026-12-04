@@ -361,10 +361,16 @@ impl DiskCache {
     pub(crate) fn stage(&self, length: u64) -> Result<Option<Staged>> {
         let Some(keeping) = &self.keeping else { return Ok(None) };
         let kept = keeping.shared.index.lock().disk_bytes();
-        let admitted = self.staged.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |staged| {
-            staged.checked_add(length).filter(|total| total.saturating_add(kept) <= self.maximum_bytes)
-        });
-        if admitted.is_err() { return Ok(None); }
+        let mut staged = self.staged.load(Ordering::Relaxed);
+        loop {
+            let Some(total) = staged.checked_add(length).filter(|total| total.saturating_add(kept) <= self.maximum_bytes) else {
+                return Ok(None);
+            };
+            match self.staged.compare_exchange_weak(staged, total, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(current) => staged = current,
+            }
+        }
         let staged = Staged { file: tempfile::NamedTempFile::new_in(&self.staging).map_err(|error| Error::io(&self.staging, error))?,
             length, staged: Arc::clone(&self.staged) };
         Ok(Some(staged))

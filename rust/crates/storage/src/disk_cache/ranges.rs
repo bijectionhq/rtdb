@@ -34,9 +34,14 @@ impl FetchCost {
             let throughput = (length as u64).saturating_mul(1000) / elapsed.saturating_sub(request_micros).max(100);
             (&self.bytes_per_millisecond, throughput.clamp(1024, 512 * 1024))
         };
-        let _ = estimate.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
-            Some(if previous == 0 { sample } else { (7 * previous + sample) / 8 })
-        });
+        let mut previous = estimate.load(Ordering::Relaxed);
+        loop {
+            let next = if previous == 0 { sample } else { (7 * previous + sample) / 8 };
+            match estimate.compare_exchange_weak(previous, next, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(current) => previous = current,
+            }
+        }
     }
 }
 

@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(storage): express atomic updates with compare-and-swap loops` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-storage --tests`, `cargo test --locked -p rtdb-storage --lib allocation::tests`, `cargo test --locked -p rtdb-storage --lib staging_counts_against_capacity`, `cargo test --locked -p rtdb-storage --lib cache::view_tests` and `cargo test --locked -p rtdb-storage --test disk_cache published_reads_share_one_provider_request_limit`.
 - `dev(format): remove the test-only search-manifest error from the persisted names` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib search_manifest::tests`.
 - `tidy(index): compile search-manifest recovery helpers for their tests` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib search_manifest::tests`.
 - `tidy(fold): remove unused fresh-token admission` (codex-dead): built: no. Run `cargo check --locked -p rtdb-fold -p rtdb-adapter --tests`, `cargo test --locked -p rtdb-fold --lib readiness_linearizable_regression_overrides_an_own_seal` and `cargo test --locked -p rtdb-flight-sql --test flight adapter_read_returns_the_surviving_cut_on_its_authenticated_placement`.

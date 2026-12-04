@@ -82,9 +82,15 @@ impl Fetch {
     }
 
     pub fn subscribe(self: &Arc<Self>, priority: ReadPriority) -> Option<Subscription> {
-        self.subscribers.fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-            (count != 0).then(|| count.checked_add(1)).flatten()
-        }).ok()?;
+        let mut count = self.subscribers.load(Ordering::Acquire);
+        loop {
+            if count == 0 { return None; }
+            let next = count.checked_add(1)?;
+            match self.subscribers.compare_exchange_weak(count, next, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => break,
+                Err(current) => count = current,
+            }
+        }
         if priority == ReadPriority::Interactive { self.interactive.fetch_add(1, Ordering::Release); }
         Some(Subscription { fetch: Arc::clone(self), priority })
     }
