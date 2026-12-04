@@ -998,16 +998,17 @@ pub async fn erased_pages_of(
 /// Every event, with its document, whose IID lies in `lower..=upper` in one persisted trie, in the trie's order.
 pub(crate) async fn trie_events_in(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    slug: &TableSlug, trie: &CatalogTrie, (lower, upper): (Iid, Iid),
+    slug: &TableSlug, trie: &CatalogTrie, (lower, upper): (Iid, Iid), put_columns: Option<&[String]>,
     mut visit: impl FnMut(rtdb_index::StoredEvent) -> Result<()>,
 ) -> Result<()> {
     let routed = route_pages(storage, memory, cancellation, slug, trie, |first, last| first <= upper && last >= lower).await?;
     let RoutedPages { mut file, pages, .. } = routed;
     if pages.is_empty() { return Ok(()); }
     file.open(memory).await?;
+    let projection = put_columns.map_or(DataProjection::Full, DataProjection::PutColumns);
     for page in pages.into_keys() {
         if cancellation.is_cancelled() { return Err(point_cancelled()); }
-        let (batch, _charge) = file.decode_event_page(page, memory, DataProjection::Full, true).await?;
+        let (batch, _charge) = file.decode_event_page(page, memory, projection, true).await?;
         let events = EventBatch::new(batch)?;
         let iids = events.iids()?;
         for row in 0..events.len() {
@@ -5495,12 +5496,25 @@ mod tests {
         assert_eq!(iids, expected);
         let (lower, upper) = (*expected.iter().min().unwrap(), *expected.iter().max().unwrap());
         let mut routed = Vec::new();
-        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, (lower, upper),
+        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, (lower, upper), None,
             |event| { routed.push(event.iid); Ok(()) }).await.unwrap();
         routed.sort();
         let mut sorted = expected.clone();
         sorted.sort();
         assert_eq!(routed, sorted, "a point read routes through the metadata file under its published name");
+
+        let identity_column = ["_id".to_owned()];
+        let mut identities = Vec::new();
+        trie_events_in(&storage, &context.memory, &context.cancellation, &slug, &published, (lower, upper), Some(&identity_column),
+            |event| {
+                let StoredOperation::Put(cells) = event.operation else { panic!("a fixture row"); };
+                assert_eq!(cells.len(), 1);
+                assert!(cells.get("_id").is_some());
+                identities.push(event.iid);
+                Ok(())
+            }).await.unwrap();
+        identities.sort();
+        assert_eq!(identities, sorted, "projecting just identity nominates the same stored rows");
     }
 
     #[tokio::test]

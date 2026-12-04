@@ -286,7 +286,13 @@ impl<'a> Reader<'a> {
     }
 
     /// Visits every event at or below the cut whose IID lies in `lower..=upper`, from the live index and then the files.
-    async fn visit(&self, table: &TableRef, (lower, upper): (Iid, Iid), visit: &mut Visit<'_>) -> Result<()> {
+    async fn visit(&self, table: &TableRef, span: (Iid, Iid), visit: &mut Visit<'_>) -> Result<()> {
+        self.visit_with_columns(table, span, None, visit).await
+    }
+
+    async fn visit_with_columns(
+        &self, table: &TableRef, (lower, upper): (Iid, Iid), put_columns: Option<&[String]>, visit: &mut Visit<'_>,
+    ) -> Result<()> {
         // An erase of the database's lineage chain hides every version of its subjects at or below its `t_e`.
         let erased = self.snapshot.lineage_erasures().table(table);
         let mut admitted = |event: StoredEvent| {
@@ -306,7 +312,7 @@ impl<'a> Reader<'a> {
         let Some(entry) = self.snapshot.table_entry(table) else { return Ok(()); };
         for trie in self.files(table, (lower == upper).then_some(lower)) {
             let mut uncapped = |event: StoredEvent| if trie.hides(&event.header()) { Ok(()) } else { admitted(event) };
-            crate::scan::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, (lower, upper), &mut uncapped).await?;
+            crate::scan::trie_events_in(self.storage, &self.memory, &self.cancellation, &entry.slug, trie, (lower, upper), put_columns, &mut uncapped).await?;
         }
         Ok(())
     }
@@ -344,24 +350,40 @@ impl<'a> Reader<'a> {
     async fn range(&self, table: &TableRef, lo: &[u8], hi: &[u8], charge: &mut ChargeEvent<'_>) -> Result<Vec<(Vec<u8>, Vec<StoredEvent>)>> {
         if *table == store_table() { return self.store_range(lo, hi, charge).await; }
         let mut scratch = self.memory.reserve(4096)?;
-        let mut keys = BTreeMap::<Iid, Vec<u8>>::new();
+        let mut entries = BTreeMap::<Iid, (Vec<u8>, Vec<StoredEvent>)>::new();
         let mut held = 4096usize;
-        self.visit(table, (Iid::MIN, Iid::MAX), &mut |event| {
+        let identity_column = ["_id".to_owned()];
+        self.visit_with_columns(table, (Iid::MIN, Iid::MAX), Some(&identity_column), &mut |event| {
             if let StoredOperation::Put(cells) = &event.operation
                 && let Some(key) = cells.get("_id").and_then(key_bytes)
                 && key >= lo && (hi.is_empty() || key < hi)
-                && !keys.contains_key(&event.iid)
+                && !entries.contains_key(&event.iid)
             {
-                held = held.saturating_add(key.len()).saturating_add(64);
+                held = held.saturating_add(key.len()).saturating_add(96);
                 grow(&mut scratch, held)?;
-                keys.insert(event.iid, key.to_vec());
+                entries.insert(event.iid, (key.to_vec(), Vec::new()));
             }
             Ok(())
         }).await?;
-        let mut entries = Vec::with_capacity(keys.len());
-        for (iid, key) in keys {
-            entries.push((key, self.events(table, (iid, iid), charge).await?));
+        // A wide range shares a second table pass rather than decoding the same
+        // live segments and Arrow file pages once per matching entity.
+        if entries.len() > 8 {
+            self.visit(table, (Iid::MIN, Iid::MAX), &mut |event| {
+                if let Some((_, events)) = entries.get_mut(&event.iid) {
+                    charge(&event)?;
+                    events.push(event);
+                }
+                Ok(())
+            }).await?;
+            for (_, events) in entries.values_mut() {
+                newest_first(events);
+            }
+        } else {
+            for (&iid, (_, events)) in &mut entries {
+                *events = self.events(table, (iid, iid), charge).await?;
+            }
         }
+        let mut entries = entries.into_values().collect::<Vec<_>>();
         entries.sort_by(|left, right| left.0.cmp(&right.0));
         Ok(entries)
     }

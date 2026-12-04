@@ -98,17 +98,27 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    let write = submission(&writer, 1, vec![], vec![put_value(b"k", b"one")]);
+    let mut original = vec![put_value(b"k", b"one")];
+    for number in 1..13 {
+        original.push(adapter::Op::Put {
+            key: Key { table: bytes_table(), bytes: Bytes::from(format!("k{number:02}")) },
+            value: Bytes::from_static(b"another row in the range"),
+        });
+    }
+    let write = submission(&writer, 1, vec![], original);
+    cell.at(write.requested.0);
     let written = submit(&mut writer, epoch, write).await;
     let since = written.basis.position();
     writer.flush().await.unwrap().expect("live rows are due");
 
     let unchanged = || Guard::Unchanged { table: bytes_table(), range: adapter::ByteRange::new(b"a".to_vec(), Some(b"z".to_vec())).unwrap(), since };
     let guarded = submission(&writer, 2, vec![unchanged()], vec![put_value(b"other", b"x")]);
+    cell.at(guarded.requested.0);
     let held = submit(&mut writer, epoch, guarded).await;
     assert!(matches!(held.adapter, Some(Evidence::Applied { .. })), "nothing in the range changed since: {held:?}");
 
     let write = submission(&writer, 3, vec![], vec![put_value(b"k", b"two")]);
+    cell.at(write.requested.0);
     submit(&mut writer, epoch, write).await;
     let guarded = submission(&writer, 4, vec![unchanged()], vec![put_value(b"other", b"y")]);
     let moved = submit(&mut writer, epoch, guarded).await;
