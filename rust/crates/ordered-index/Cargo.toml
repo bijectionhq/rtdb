@@ -7,7 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-index-live.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-query-accelerate.workspace = true
@@ -41,6 +40,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+rtdb-index-live.workspace = true
 rtdb-testkit.workspace = true
 rtdb-expr.workspace = true
 
