@@ -39,6 +39,5 @@ pub use funded_control::FundedControl;
 
 mod placed_attempt;
 
-pub use placed_attempt::{PlacedTerminal, PlacedTransferDebt, PlacedTransfer, PlacedDecision, issue_placed_attempt};
 
 pub fn overflow() -> rtdb_types::Anomaly { rtdb_types::Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }

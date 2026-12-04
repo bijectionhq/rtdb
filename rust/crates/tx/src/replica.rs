@@ -12,6 +12,7 @@ use rtdb_types::{Anomaly, EntityId, EventOp, LineageKeys, Interval, LogicalType,
 use rtdb_format::PlacedAttempt;
 
 use crate::{RetainedAnomaly, TransactionResult};
+use crate::placed_attempt::PlacedTerminal;
 
 const ADOPTED_HISTORY_METADATA: &str = "rtdb:adopted-history";
 
@@ -34,7 +35,7 @@ pub fn decode_replica(
         .ok_or_else(|| invalid("Resolved transaction does not record its source position"))?;
     let direct = message.checked_direct_placed_admission()?;
     if let Some(wire) = message.placed_slot_terminal.as_deref() {
-        let terminal = crate::PlacedTerminal::decode(wire)?;
+        let terminal = PlacedTerminal::decode(wire)?;
         if message.placed_attempt.is_none() || (terminal.fenced && (
             message.committed != Some(false) || message.acceptance_stage.is_some()
             || message.external_source_token.is_some() || message.search_delta.is_some()

@@ -114,25 +114,13 @@ impl SourceTransaction {
         Ok(self)
     }
 
-    pub fn with_placed_seed(mut self, seed: Option<PlacedAttemptSeed>) -> Self {
-        self.placed_seed = seed;
-        self
-    }
-
-    pub fn with_direct_placed_commit(mut self) -> Self {
-        self.direct_placed_commit = self.can_commit_directly();
-        self
-    }
-
     fn can_commit_directly(&self) -> bool {
         self.placed_seed.is_some() && !self.operations.is_empty()
             && !self.operations.iter().any(Operation::requires_source_order)
             && !self.requires_durable_predecessor()
     }
 
-    pub fn direct_placed_commit(&self) -> bool { self.direct_placed_commit }
-
-    pub fn direct_placed_message(message: &SourceMessage) -> Result<bool> {
+    fn direct_placed_message(message: &SourceMessage) -> Result<bool> {
         let SourceMessage::Protobuf(SourceBody::Tx(tx)) = message else { return Ok(false); };
         match tx.direct_placed_commit {
             Some(true) if tx.placed_attempt_seed.is_some() => Ok(true),
@@ -143,11 +131,6 @@ impl SourceTransaction {
 
     pub fn placed_attempt(&self, position: SourcePosition) -> Result<Option<PlacedAttempt>> {
         self.placed_seed.map(|seed| seed.identify(position, self.options.user.as_deref())).transpose()
-    }
-
-    pub fn skipped_attempt(message: &SourceMessage, position: SourcePosition) -> Result<Option<PlacedAttempt>> {
-        let SourceMessage::Protobuf(SourceBody::Tx(tx)) = message else { return Ok(None); };
-        decode_placed_seed(tx)?.map(|seed| seed.identify(position, tx.user.as_deref())).transpose()
     }
 
     /// Decodes flat transaction operations without expanding SQL.
@@ -2230,17 +2213,20 @@ mod tests {
                 ("not_after_micros".into(), Value::I64(2)),
             ]))),
         ])), &memory).unwrap();
-        let seed = crate::issue_placed_attempt(PlacedAttemptScope::new("history", 7).unwrap());
+        let scope = PlacedAttemptScope::new("history", 7).unwrap();
+        let seed = PlacedAttemptSeed::from_nonce(scope, [1; 16]).unwrap();
         let cases = |op: TxOp| {
             let new = |metadata| request(op.clone(), metadata);
             let mut replay = new(None);
             replay.guard = Some(SourceGuard::Replay(ReplaySubmission::admit(&format!("{nonce}/0"), Timestamp(1), Timestamp(2)).unwrap()));
+            let mut placed = new(None);
+            placed.placed_seed = Some(seed);
             [
                 new(Some(key.clone())),
                 new(Some(bounded.clone())),
                 new(None).with_idempotency_guard(Timestamp(1), false),
                 replay,
-                new(None).with_placed_seed(Some(seed)),
+                placed,
             ]
         };
         for (source, legacy) in cases(typed).into_iter().zip(cases(old)) {

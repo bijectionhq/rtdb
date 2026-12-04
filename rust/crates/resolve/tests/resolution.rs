@@ -27,6 +27,18 @@ fn request(ops: Vec<TxOp>, context: &ResolveContext) -> SourceTransaction { Sour
 fn put(context: &ResolveContext, value: i64, from: i64, to: i64) -> TxOp { TxOp::PutDocs { table: table(), documents: Documents::new(vec![document(value)], &context.memory).unwrap(), valid_from: Some(Timestamp(from)), valid_to: Some(Timestamp(to)) } }
 fn sql(text: &str) -> TxOp { TxOp::Sql { sql: text.into(), args: None } }
 
+fn placed_source(source: SourceTransaction, scope: rtdb_format::PlacedAttemptScope) -> SourceTransaction {
+    use rtdb_format::{PlacedAttemptSeed, envelope::{SourceBody, SourceMessage}};
+
+    let encoded = source.encode().unwrap();
+    let Some(SourceMessage::Protobuf(SourceBody::Tx(mut frame))) = SourceMessage::decode(encoded.as_slice()).unwrap() else {
+        panic!("Expected a structured source transaction");
+    };
+    let seed = PlacedAttemptSeed::from_nonce(scope, [1; 16]).unwrap();
+    frame.placed_attempt_seed = Some(seed.encode().to_vec().into());
+    SourceTransaction::decode(&SourceMessage::Protobuf(SourceBody::Tx(frame)), source.memory()).unwrap()
+}
+
 #[derive(Default)]
 struct QueryRuns(std::sync::atomic::AtomicUsize);
 impl rtdb_observe::Tracer for QueryRuns {
@@ -866,9 +878,10 @@ async fn a_bounded_identity_survives_a_writer_epoch_change_but_is_local_to_its_p
         ]))),
     ])), &context.memory).unwrap();
     let request = |history, epoch| {
-        SourceTransaction::new(vec![put(&context, 42, 0, i64::MAX)], SubmitOptions {
+        let source = SourceTransaction::new(vec![put(&context, 42, 0, i64::MAX)], SubmitOptions {
             user: Some("alice".into()), user_metadata: Some(metadata.clone()), ..Default::default()
-        }, &context.memory).unwrap().with_placed_seed(Some(rtdb_tx::issue_placed_attempt(PlacedAttemptScope::new(history, epoch).unwrap())))
+        }, &context.memory).unwrap();
+        placed_source(source, PlacedAttemptScope::new(history, epoch).unwrap())
     };
     let mut resolve = async |position, source| {
         let resolved = resolver.resolve_source(over_bare_snapshot(state.snapshot()), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100), source).await.unwrap();
@@ -1455,7 +1468,7 @@ async fn a_placed_outcome_retires_expired_receipts_and_requires_the_marked_forma
     let context = context();
     let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &context.memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
     let placed = |epoch, context: &ResolveContext| {
-        request(vec![], context).with_placed_seed(Some(rtdb_tx::issue_placed_attempt(PlacedAttemptScope::new("same/history", epoch).unwrap())))
+        placed_source(request(vec![], context), PlacedAttemptScope::new("same/history", epoch).unwrap())
     };
     let table = TableRef::new("xt", PLACED_ATTEMPT_OUTCOME_TABLE);
     let mut old = Vec::new();
