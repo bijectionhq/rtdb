@@ -2,10 +2,10 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold::{HeadState, persisted::{ReadKey, ReadSet}, table_catalog::Admission};
 use rtdb_tx::transact::{
-    CustodyWriterFence, EpochCloseRetirementRequest, FactCloseRetirementRequest, Lookup, NativeClosureCoverage,
+    custody_writer_matches, custody_writer_read_key, EpochCloseRetirementRequest, FactCloseRetirementRequest, Lookup, NativeClosureCoverage,
     OriginalClosureRequest, OriginalEpochClose, OriginalFactClose, OriginalNativeReadiness,
 };
-use rtdb_types::{MemoryBudget, Result, Timestamp};
+use rtdb_types::{MemoryBudget, Result, Timestamp, custody_release::CustodyWriterFence};
 use tokio_util::sync::CancellationToken;
 
 use crate::{custody_retirement::release_unavailable, read_capture::CapturedHead, read_files::DatabaseFiles};
@@ -26,8 +26,8 @@ impl<'a> SettlementRead<'a> {
     }
 
     pub async fn writer_matches(&self, writer: &CustodyWriterFence, now: Timestamp) -> Result<bool> {
-        let key = writer.read_key(self.head.snapshot.lineage_keys());
-        self.lookup(BTreeSet::from([key]), |set| writer.matches_at(self.head, set, now)).await
+        let key = custody_writer_read_key(writer, self.head.snapshot.lineage_keys());
+        self.lookup(BTreeSet::from([key]), |set| custody_writer_matches(writer, self.head, set, now)).await
     }
 
     pub async fn authenticate_fact_close(&self, request: &FactCloseRetirementRequest) -> Result<Option<OriginalFactClose>> {

@@ -3,7 +3,7 @@ use std::num::NonZeroU64;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
+use crate::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, rtdb_v1::Basis};
 
 pub type CustodyGroupId = [u8; 16];
 
@@ -156,4 +156,32 @@ pub fn erased_under_view() -> Anomaly {
         "rtdb/erased-under-view",
         "The view requires an erased key generation",
     )
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CustodyWriterFence {
+    pub table: TableRef,
+    pub id: EntityId,
+    pub valid_at: Timestamp,
+    pub written: Basis,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustedCustodyRelease {
+    pub release: CustodyRelease,
+    pub writer: CustodyWriterFence,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrustedCustodyAdmission {
+    pub admission: CustodyResponseAdmission,
+    pub writer: CustodyWriterFence,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub enum TrustedCustodyCommand {
+    Phase(TrustedCustodyRelease),
+    Admit(TrustedCustodyAdmission),
 }

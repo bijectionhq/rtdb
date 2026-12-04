@@ -579,7 +579,7 @@ impl Assignment<'_> {
             valid_at: self.0.valid_at,
             written: Basis::from_bytes(&expected.basis)?,
         };
-        if fence.check(state, now)? {
+        if super::custody_release::check_writer_fence(&fence, state, now)? {
             Ok(())
         } else {
             Err(stale())

@@ -21,7 +21,7 @@ use rtdb_types::applied_cut::Cut;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
-use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand};
+use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_types::{
     Anomaly, AnomalyCategory, AnomalyKind, EntityId, MemoryBudget, MemoryReservation, Result, TableRef, Timestamp,
@@ -1012,7 +1012,7 @@ impl Custody for MultiServing {
 
     async fn submit_custody_release(&self, command: TrustedCustodyCommand, cancellation: &CancellationToken) -> Result<OrderedReceipt> {
         self.serve(async {
-            let request = command.into_request()?.into();
+            let request = rtdb_cell::transaction::custody_command(command)?;
             cancellation.run_until_cancelled(async {
                 if let Some(route) = &self.route
                     && let Some(receipt) = route.forward(

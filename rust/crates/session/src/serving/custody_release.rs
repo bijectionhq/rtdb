@@ -4,7 +4,7 @@ use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::read_capture::CapturedHead;
 use rtdb_cell::custody_reads::settlement::SettlementRead;
 use rtdb_types::custody_release::{CustodyGroupId, CustodyRelease};
-use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
+use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand, TrustedCustodyRelease};
 use rtdb_types::transaction_api::settlement::Outcome;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use std::collections::BTreeSet;
@@ -463,7 +463,7 @@ mod tests {
             command: TrustedCustodyCommand,
             cancellation: &CancellationToken,
         ) -> Result<OrderedReceipt> {
-            self.transact(command.into_request()?.into(), cancellation).await
+            self.transact(rtdb_cell::transaction::custody_command(command)?, cancellation).await
         }
 
         async fn check_custody_release_delivery(

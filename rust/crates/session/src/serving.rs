@@ -14,7 +14,7 @@ use rtdb_cell::{AdapterLifecycle, database_handle::AttachmentHealth};
 use crate::{Adapter, Feed, StoreWatch, Workload, Writer};
 use crate::{StoreChangedKeys, StoreChanges};
 use rtdb_cell::read_files::DatabaseFiles;
-use rtdb_tx::transact::{CustodyWriterFence, TrustedCustodyCommand};
+use rtdb_types::custody_release::{CustodyWriterFence, TrustedCustodyCommand};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::history::StoreReadTurn;
 use rtdb_types::{

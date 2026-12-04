@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
+mod custody_command;
 mod native_request;
+pub use custody_command::custody_command;
 pub use native_request::native_transaction;
 
 use rtdb_tx::transact::{FundedReceipt, Guard, Op, Receipt, Transact, Window, STORE_DENIAL_COMMITTED};

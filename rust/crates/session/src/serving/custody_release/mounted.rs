@@ -10,9 +10,9 @@ use rtdb_cell::transaction::OrderedReceipt;
 use rtdb_cell::delivery::DeliveryCutoff;
 use rtdb_tx::transact::{
     ClosureRoute, EpochCloseRetirementRequest, FactCloseRetirementRequest, OriginalEpochClose, OriginalFactClose,
-    NativeClosureCoverage, OriginalClosureRequest, TrustedCustodyAdmission,
+    NativeClosureCoverage, OriginalClosureRequest,
 };
-use rtdb_types::Timestamp;
+use rtdb_types::{Timestamp, custody_release::TrustedCustodyAdmission};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 

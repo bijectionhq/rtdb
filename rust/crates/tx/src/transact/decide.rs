@@ -347,7 +347,7 @@ pub(super) fn decide_ops(view: &View<'_>, claims: &dyn ClaimVerifier, input: Ops
             return Err(Anomaly::incorrect("rtdb/invalid-requirement", "A count requirement must use the Before phase"));
         }
         let valid = if response_release || (reviewed_custody && i == 0) {
-            CustodyWriterFence::check_requirement(requirement, view, time)?
+            super::custody_release::check_writer_requirement(requirement, view, time)?
         } else {
             evaluate(requirement, view)?
         };
