@@ -1,5 +1,6 @@
 use bytes::Bytes;
 use rtdb_fold::{Cursor, Decision, Delivery};
+use rtdb_tx::adapter::log_database_id;
 
 use crate::{DatabaseId, proto};
 
@@ -21,7 +22,10 @@ pub fn held_cut_evidence<V>(
     use HeldCutEvidenceError::{FrameUnavailable, LogRegressed, WrongCut};
     use proto::read_cut_evidence::{Anchor, Record};
 
-    if cut.database_id.as_ref() != database.0 || cut.position != cursor.cut() {
+    if cut.database_id.as_ref() != database.0
+        || cursor.database_id() != log_database_id(database.0)
+        || cut.position != cursor.cut()
+    {
         return Err(WrongCut);
     }
 

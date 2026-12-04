@@ -2176,7 +2176,7 @@ surface ConnectionLifecycle {
 -- An exhausted handoff epoch returns a typed terminal refusal.
 -- A streamed adapter read retains one admitted cut and reports complete coverage on its final successful chunk.
 -- An admitted read encountering declared log regression returns its surviving head in the same exchange.
--- Requested read evidence identifies the exact authenticated log position and stays fixed on every chunk.
+-- Requested read evidence identifies the exact position in the admitted database's authenticated log and stays fixed on every chunk.
 -- When the retained log reports the exact cut frame unavailable, an evidence-required Read refuses IncompleteHistory.
 -- A loss refusal during a streamed read reports a surviving cut in the same log as its admitted pages.
 -- Requested original write positions follow Arrow row order and carry the ancestor's database id, from the fork edge, for ancestor writes.
