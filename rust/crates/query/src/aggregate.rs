@@ -11,7 +11,7 @@ use rtdb_types::{LogicalType, Result, ScalarType, TimeUnit, Value};
 use crate::context::Execution;
 use rtdb_query_columnar::{BatchCursor, Column, ColumnBatch};
 use rtdb_query_aggregate::{
-    AggregateTypes, NumericCell, ScalarAccumulator, ScalarState, SumFactory,
+    AggregateTypes, NumericCell, ScalarAccumulator, ScalarEvaluation, ScalarState, SumFactory,
     decimal_type, duration_null, percentile_ranks, sum_state, validate_aggregate_input,
     vector_double, without_nullability,
 };
@@ -25,6 +25,29 @@ use crate::runtime_schema::{EmittedRelation};
 use rtdb_query_set_keys::{BatchKeyIndex, KeyColumns};
 use crate::sort::NativeKeyKind;
 use crate::invalid;
+
+struct AggregateScalars;
+
+impl ScalarEvaluation for AggregateScalars {
+    fn cast(value: &Value, output: &LogicalType, timezone: &str) -> Result<Value> {
+        rtdb_expr::cast(value, output, timezone)
+    }
+
+    fn compare(left: &Value, right: &Value, timezone: &str) -> Result<Ordering> {
+        rtdb_expr::compare_in_timezone(left, right, false, timezone)
+    }
+
+    fn decimal_sum(
+        previous: Option<&rtdb_types::DecimalValue>, input: Option<&rtdb_types::DecimalValue>,
+        precision: i32, scale: i32, bit_width: u16,
+    ) -> Result<rtdb_types::DecimalValue> {
+        rtdb_expr::decimal_sum(previous, input, precision, scale, bit_width)
+    }
+
+    fn decimal_text(value: &rtdb_types::DecimalValue) -> String { rtdb_expr::decimal_text(value) }
+
+    fn decimal_to_f64(value: &rtdb_types::DecimalValue) -> f64 { rtdb_expr::decimal_to_f64(value) }
+}
 
 #[derive(Clone, Copy)]
 struct Rows<'a> { batch: &'a ColumnBatch, projected: bool, memory: &'a Arc<rtdb_columnar::MemoryBudget> }
@@ -1952,7 +1975,7 @@ impl ScalarGroups {
                             }
                         } else {
                             let value = page.value(row,argument)?;
-                            state.scalar_extremum(value.as_ref(), output, minimum, &execution.context.timezone, &execution.context.memory, &self.state)?;
+                            state.scalar_extremum::<AggregateScalars>(value.as_ref(), output, minimum, &execution.context.timezone, &execution.context.memory, &self.state)?;
                         }
                     }
                 }
@@ -2051,7 +2074,7 @@ impl ScalarGroups {
                 }
             }
             let value = page.value(index,argument)?;
-            summer.add(state, value.as_ref(), index, &self.state)?;
+            summer.add::<AggregateScalars>(state, value.as_ref(), index, &self.state)?;
         }
         Ok(())
     }
@@ -2088,7 +2111,7 @@ fn square_column(page: Rows<'_>,argument: Option<usize>,input: &LogicalType,scop
         execution.context.check_cancelled()?;
         let cell = page.value(row,argument)?;
         let value = cell.as_ref();
-        squares.push(if matches!(value,Value::Null | Value::Undefined) { None } else { let value = vector_double(value)?;Some(value * value) });
+        squares.push(if matches!(value,Value::Null | Value::Undefined) { None } else { let value = vector_double::<AggregateScalars>(value)?;Some(value * value) });
     }
     Ok(squares)
 }
