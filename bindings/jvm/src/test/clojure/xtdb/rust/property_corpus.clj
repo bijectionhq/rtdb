@@ -15,7 +15,7 @@
             [xtdb.expression :as expr]
             [xtdb.log :as log]
             [xtdb.node :as xtn]
-            [xtdb.rust :as rust]
+            [xtdb.rust :as native]
             [xtdb.test-generators :as tg]
             [xtdb.test-util :as tu])
   (:import [java.io InputStream Writer]
@@ -164,7 +164,7 @@
 (defn- logical-query
   ([plan] (logical-query plan {}))
   ([plan options]
-   (let [result (rust/query-ra (native-node *scalar-node*) plan options)
+   (let [result (native/query-ra (native-node *scalar-node*) plan options)
          rows (if (:with-types? options) (:res result) result)]
      (require! (= 1 (count rows)) "Scalar property projection must yield one row" {:rows (count rows)})
      (*observe!* (cond-> {:kind :logical_query, :plan (preview plan), :sample (preview (first rows))}

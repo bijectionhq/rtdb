@@ -45,7 +45,7 @@
             [xtdb.expression.pg-test :as original-pg-expression]
             [xtdb.test-util :as tu]
             [xtdb.protocols :as protocols]
-            [xtdb.rust :as rust])
+            [xtdb.rust :as native])
   (:import [java.time InstantSource]
            [org.apache.arrow.memory RootAllocator]
            [xtdb.rust NativeConnection NativeDatabase NativeRows NativeStatement]))
@@ -166,10 +166,10 @@
           args [(byte 7) (short 8) (int 9) 10 (float 0.25) -0.0 [1.25 nil 2.5] nil]
           expected (with-open [^NativeStatement statement (.createStatement connection sql)]
                      (.prepare statement)
-                     (.bindTransit statement (#'rust/write-request [args]))
+                     (.bindTransit statement (#'native/write-request [args]))
                      (with-open [^NativeRows rows (.executeRows statement)]
-                       (vec (.readNext rows (#'rust/row-reader (serde/read-key-fn :kebab-case-keyword))))))]
-      (with-redefs-fn {#'rust/write-request (fn [_] (throw (AssertionError. "Unexpected Transit request")))}
+                       (vec (.readNext rows (#'native/row-reader (serde/read-key-fn :kebab-case-keyword))))))]
+      (with-redefs-fn {#'native/write-request (fn [_] (throw (AssertionError. "Unexpected Transit request")))}
         (fn []
           (let [[row :as actual] (xt/q connection (into [sql] args))]
             (is (= expected actual))
@@ -206,9 +206,9 @@
 (defn- run-native-logical-query [query {:keys [node] :as options}]
   (let [query (import-logical-inputs query)]
     (if node
-      (rust/query-ra node query options)
+      (native/query-ra node query options)
       (with-open [node (open-node tu/*allocator*)]
-        (rust/query-ra node query options)))))
+        (native/query-ra node query options)))))
 
 (defn- run-original-api-case [original]
   (let [fixtures (-> original meta :ns meta ::t/each-fixtures)
@@ -384,7 +384,7 @@
   (with-open [allocator (RootAllocator.)
               node (open-node allocator)]
     (is (= #{{:a 1 :up 1 :down 3} {:a 2 :up 2 :down 2} {:a 3 :up 3 :down 1}}
-           (set (rust/query-ra node
+           (set (native/query-ra node
                                '[:window {:windows {ascending {:order-specs [[a]]}
                                                    descending {:order-specs [[a {:direction :desc}]]}}
                                           :projections [{up {:window-name ascending :window-agg (row-number)}}
@@ -851,7 +851,7 @@
   (with-open [allocator (RootAllocator.)
               node (open-node allocator)]
     (is (= [{:p 30.0}]
-           (rust/query-ra node
+           (native/query-ra node
                           '[:group-by {:columns [{p (percentile_cont ?fraction [v {:direction :asc}] {:filter keep})}]}
                             [:table {:rows [{:v 10 :keep true} {:v 30 :keep true} {:v 50 :keep true} {:v 70 :keep false}]}]]
                           {:args {:fraction 0.5}})))))
@@ -908,7 +908,7 @@
   (with-open [allocator (RootAllocator.)
               node (open-node allocator)]
     (xt/execute-tx node [[:put-docs :docs {:xt/id 1, :v 42}]])
-    (let [rows (rust/query-ra node '[:scan {:db-name "xtdb", :table #xt/table docs, :columns [v]}]
+    (let [rows (native/query-ra node '[:scan {:db-name "xtdb", :table #xt/table docs, :columns [v]}]
                               {:explain? true})]
       (is (= [:scan] (mapv :op rows))))))
 

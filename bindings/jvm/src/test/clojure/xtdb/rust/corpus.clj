@@ -12,7 +12,7 @@
             [xtdb.log :as xt-log]
             [xtdb.node :as xtn]
             [xtdb.operator.list :as list-operator]
-            [xtdb.rust :as rust]
+            [xtdb.rust :as native]
             [xtdb.serde.types :as st]
             [xtdb.test-util :as tu])
   (:import [clojure.lang Compiler]
@@ -168,9 +168,9 @@
 (defn- native-query-ra [query {:keys [node] :as options}]
   (let [query (import-logical-inputs query)]
     (if node
-      (rust/query-ra node query options)
+      (native/query-ra node query options)
       (with-open [node (native-start-node)]
-        (rust/query-ra node query options)))))
+        (native/query-ra node query options)))))
 
 (defn- native-with-node [f]
   (with-open [node (native-start-node (or tu/*node-opts* {}))]
@@ -218,10 +218,10 @@
 (defn- with-native-engine
   "Routes the original fixtures and node constructors to the native engine; namespaces must load inside it."
   [f]
-  (with-redefs [rust/plan (observing :native @#'rust/plan)
-                rust/transact (observing :native @#'rust/transact)
-                rust/execute-set! (observing :native @#'rust/execute-set!)
-                rust/connect (observing :native @#'rust/connect)
+  (with-redefs [native/plan (observing :native @#'native/plan)
+                native/transact (observing :native @#'native/transact)
+                native/execute-set! (observing :native @#'native/execute-set!)
+                native/connect (observing :native @#'native/connect)
                 tu/with-node native-with-node
                 xtn/start-node native-start-node
                 xt-log/sync-node (let [jvm-sync-node @#'xt-log/sync-node]
