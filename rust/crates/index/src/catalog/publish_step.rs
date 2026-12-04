@@ -98,3 +98,11 @@ pub fn covers_cut(open: u64, close: Option<u64>, cut: u64) -> bool {
 pub fn input_available(live: bool, covers_base: bool) -> bool {
     live && covers_base
 }
+
+pub fn revocation_taints_input(admitted: u64, revoked: u64, may_hold: bool) -> bool {
+    may_hold && admitted < revoked
+}
+
+pub fn revocation_witness_covers_input(base: u64, revoked: u64, output_lists_group: bool) -> bool {
+    revoked <= base && !output_lists_group
+}

@@ -329,6 +329,7 @@ fn masked_jobs(
         .filter(|(_, tainted)| *tainted).map(|(meta, _)| meta.object.name).collect();
     let mut jobs = merge_jobs(tries, base, revoked, mask.is_some(), fold)?;
     jobs.extend(cap_rewrites(tries, base, revoked, &jobs, &tainted, fold)?);
+    jobs.extend(revocation_rewrites(tries, base, revoked, &jobs, &tainted, fold)?);
     let Some(mask) = mask else { return Ok(jobs) };
     for job in &mut jobs {
         if job.names().any(|name| tainted.contains(&name)) { job.erasure = Some(mask.clone()); }
@@ -371,6 +372,31 @@ fn cap_rewrites(
         .take(FORK_CAP_REWRITES_PER_PLAN)
         .map(|((meta, descriptor), (admitted, capped_at))| {
             let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), Some(fold))?;
+            let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+            Ok(CompactionJob {
+                table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
+                inputs: vec![input], revoked_custody: revoked.clone(), erasure: None, horizon: None, scoped_erases: Vec::new(),
+            })
+        })
+        .collect()
+}
+
+/// The files above level 0 a custody revocation taints that no job in `jobs` takes, each rewritten alone at its own
+/// level and partition under the next epoch of its trie key, so that its output writes the revoked group's versions as
+/// deletes; at most [`ERASURE_REWRITES_PER_PLAN`] of them. A file an erase taints waits for the erasure rewrite, which
+/// masks the revoked groups too.
+fn revocation_rewrites(
+    tries: &TableTries, base: Pos, revoked: &BTreeSet<[u8; 16]>, jobs: &[CompactionJob], tainted: &BTreeSet<ObjectName>,
+    fold: Option<&FoldMeta>,
+) -> Result<Vec<CompactionJob>> {
+    let taken: BTreeSet<ObjectName> = jobs.iter().flat_map(CompactionJob::names).collect();
+    tries.files().iter().zip(tries.descriptors()).zip(tries.admitted().iter().zip(tries.capped_at())).zip(tries.revoked())
+        .filter(|(((meta, _), _), revoked)| {
+            **revoked && meta.level >= 1 && !taken.contains(&meta.object.name) && !tainted.contains(&meta.object.name)
+        })
+        .take(ERASURE_REWRITES_PER_PLAN)
+        .map(|(((meta, descriptor), (admitted, capped_at)), _)| {
+            let input = CompactionInput::from_descriptor(meta, descriptor, (*admitted, *capped_at), fold)?;
             let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,

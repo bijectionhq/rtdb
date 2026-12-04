@@ -204,7 +204,7 @@ impl HeadState {
             CatalogEvent::RetireTables(batch) => batch.tables().iter().filter(|table| self.catalog.retirement(table).is_none()).cloned().collect(),
             CatalogEvent::Removed(_) => self.catalog.tables().cloned().collect(),
             CatalogEvent::BatchTouch { .. } | CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
-            | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
+            | CatalogEvent::Advance | CatalogEvent::DropSketches(_) | CatalogEvent::Revoke(_) => Vec::new(),
         }
     }
 
@@ -253,6 +253,7 @@ impl HeadState {
         // Rows the tail holds from before an erase, or from before a drop of an inherited erase's sketches, may be the
         // erased ones, which a sketch must not take in.
         if catalog.last_erase(table).is_some_and(|erase| erase > lo) { delta.hlls.clear(); }
+        if self.meta.revoked_custody_positions().any(|(_, revoked)| revoked > lo) { delta.hlls.clear(); }
         let dropped = catalog.table_catalog().metadata(table).and_then(|meta| meta.sketches_dropped);
         if dropped.is_some_and(|drop| drop.at > lo) { delta.hlls.clear(); }
         // A Classic erase folds no catalog `Erase`, so its tail is where the table's sketches are dropped.
@@ -306,6 +307,15 @@ impl HeadState {
             // Whether or not this replica can read the table's sketches, so that every replica names the same pages.
             CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some() =>
                 catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
+            CatalogEvent::Revoke(revocation) => {
+                let registry = catalog.table_catalog();
+                let reached: Vec<TableRef> = catalog.custody_tables(revocation.group())
+                    .filter(|table| registry.metadata(table).is_some()).cloned().collect();
+                if reached.is_empty() { catalog } else {
+                    let registry = reached.iter().fold(registry.as_ref().clone(), |registry, table| registry.without_sketches(table));
+                    catalog.with_table_catalog(Arc::new(registry))
+                }
+            }
             CatalogEvent::DropSketches(tables) => {
                 let mut registry = catalog.table_catalog().as_ref().clone();
                 for dropped in tables {

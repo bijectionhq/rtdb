@@ -6,9 +6,13 @@ use std::sync::Arc;
 use imbl::OrdMap;
 use rtdb_format::{PublishRecord, envelope::chained::DropTableBatch, log::proto::publication};
 use rtdb_trie::{FileClass, FileMeta};
-use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos, Publication}};
+use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
 
-use super::publish_step::{attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available};
+use super::publish_step::{
+    attaches_tail, can_close_below, covers_cut, erase_since_plan, erase_witness_covers_input, input_available,
+    revocation_witness_covers_input,
+};
+use super::Revocation;
 
 /// When a file was admitted, the lowest position of the rows it may hold, the database id whose catalog admitted it,
 /// and, once an applied publication consumed it, when it stopped being live.
@@ -60,14 +64,16 @@ impl Leaf {
     pub fn is_empty(&self) -> bool { self.live.is_empty() && self.life.is_empty() }
 }
 
-/// `TableCat := { live, life, flushed, last_write, last_erase, floor, retired }`, with `live` and `life` partitioned into
-/// leaves by IID partition prefix.
+/// `TableCat := { live, life, flushed, last_write, last_erase, revocations, floor, retired }`, with `live` and `life`
+/// partitioned into leaves by IID partition prefix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
     pub leaves: OrdMap<Vec<u8>, Arc<Leaf>>,
     pub flushed: Pos,
     pub last_write: Pos,
     pub last_erase: Option<Pos>,
+    /// The custody revocations that still taint a live file, oldest first.
+    pub revocations: Vec<Revocation>,
     pub floor: Pos,
     pub retired: Option<TableRetirement>,
 }
@@ -115,6 +121,8 @@ pub enum CatalogEvent {
     BatchTouch { tables: Vec<TableRef>, at: Pos },
     /// Steps a table's `last_erase`; only [`super::Taint`]'s constructors build one.
     Erase(super::Taint),
+    /// Taints, in every table, the files a custody revocation reaches; only [`Revocation::of`] builds one.
+    Revoke(Revocation),
     /// Advances the ordered cursor without changing any table.
     Advance,
     /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
@@ -134,7 +142,7 @@ impl CatalogEvent {
             Self::Erase(taint) => vec![taint.table()],
             Self::TableFloor { table, .. } => vec![table],
             Self::RetireTables(batch) => batch.tables().iter().collect(),
-            Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) => Vec::new(),
+            Self::Removed(_) | Self::Advance | Self::Floor(_) | Self::DropSketches(_) | Self::Revoke(_) => Vec::new(),
         }
     }
 }
@@ -165,6 +173,19 @@ impl TableCat {
     /// Files consumed by a publication but not yet `Removed`: the second term of CB-4's bound.
     pub fn retiring(&self) -> usize { self.life().filter(|(_, life)| life.removed.is_some()).count() }
 
+    /// The revocation that taints live file `name` in the catalog of `own`, the oldest where several do.
+    pub fn revoked_by(&self, name: &ObjectName, own: DatabaseId) -> Option<&Revocation> {
+        let (live, life) = (self.live_entry(name)?, self.life_of(name)?);
+        self.revocations.iter().find(|revocation| revocation.taints(life.admitted_in(own), live.descriptor()))
+    }
+
+    /// `revocations` less those that taint no live file in the catalog of `own`.
+    pub fn outstanding(&self, revocations: &[Revocation], own: DatabaseId) -> Vec<Revocation> {
+        revocations.iter().filter(|revocation| self.live_files().any(|live| {
+            self.life_of(&live.meta().object.name).is_some_and(|life| revocation.taints(life.admitted_in(own), live.descriptor()))
+        })).copied().collect()
+    }
+
     /// The custody groups the table's live files may hold rows of: the join of their indexes.
     pub fn custody(&self) -> rtdb_format::CustodyIndex {
         self.live_files().fold(rtdb_format::CustodyIndex::none(), |index, file| index.join(rtdb_format::CustodyIndex::of_file(file.descriptor())))
@@ -173,7 +194,7 @@ impl TableCat {
     /// The decision on `record` at `at` in the catalog of `own`: a derived publication's by `decide_derived`, any
     /// other's by `decide_files`.
     pub fn decide(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
-        if record.is_derived() { self.decide_derived(at, own, record) } else { self.decide_files(at, own, record.publication()) }
+        if record.is_derived() { self.decide_derived(at, own, record) } else { self.decide_files(at, own, record) }
     }
 
     /// A derived publication applies iff every trie it extends is still live and none of its new derived files reuses a
@@ -181,7 +202,8 @@ impl TableCat {
     /// and every derived file it adds is recorded on its trie.
     /// One that adds files is refused, as a data file would be, if it was planned before the table's latest erase or adds
     /// to a trie admitted before it: a derived publication carries no erasure witness, so nothing says its files omit
-    /// what the erase removed.
+    /// what the erase removed. One that adds to a trie a custody revocation taints is refused alike, since the trie still
+    /// holds the revoked group's clear columns.
     fn decide_derived(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
         if self.retired.is_some() { return Decision::TableRetired; }
         let mut extended = Vec::with_capacity(record.derivations().len());
@@ -210,13 +232,20 @@ impl TableCat {
                 return Decision::TaintedInput { name, erase };
             }
         }
+        let adds = |derivation: &rtdb_format::Derivation, live: &LiveFile| derivation.artefacts().iter().any(|(name, _)| !recorded(live, *name));
+        if let Some((name, revocation)) = extended.iter().filter(|&&(derivation, live)| adds(derivation, live))
+            .find_map(|(derivation, _)| self.revoked_by(&derivation.trie(), own).map(|revocation| (derivation.trie(), revocation.at())))
+        {
+            return Decision::TaintedInput { name, erase: revocation };
+        }
         if let Some(&name) = fresh.iter().find(|&&name| self.life_of(&name).is_some() || self.live_files().any(|live| recorded(live, name))) {
             return Decision::OutputNotFresh(name);
         }
         Decision::Applied
     }
 
-    fn decide_files(&self, at: Pos, own: DatabaseId, p: &Publication) -> Decision {
+    fn decide_files(&self, at: Pos, own: DatabaseId, record: &PublishRecord) -> Decision {
+        let p = record.publication();
         if self.retired.is_some() { return Decision::TableRetired; }
         let output_names: Vec<_> = p.outputs.iter().map(|output| output.name).collect();
         if !output_names.is_empty() && output_names.iter().all(|name| self.life_of(name).is_some())
@@ -257,6 +286,16 @@ impl TableCat {
                 return Decision::TaintedInput { name, erase };
             }
         }
+        let outputs: Vec<rtdb_format::CustodyIndex> = record.wire().outputs.iter().map(rtdb_format::CustodyIndex::of_file).collect();
+        let lists = |group: &rtdb_format::CustodyGroup| outputs.iter().any(|index| index.listed().is_some_and(|groups| groups.contains(group)));
+        if let Some((&name, revocation)) = p.inputs.iter().find_map(|name| {
+            let (live, life) = (self.live_entry(name)?, self.life_of(name)?);
+            self.revocations.iter().find(|revocation| revocation.taints(life.admitted_in(own), live.descriptor())
+                && !revocation_witness_covers_input(p.base.0, revocation.at().0, lists(revocation.group())))
+                .map(|revocation| (name, revocation.at()))
+        }) {
+            return Decision::TaintedInput { name, erase: revocation };
+        }
         if let Some(prune) = p.drop_markers_below {
             if !can_close_below(prune.0, self.floor.0, self.flushed.0) { return Decision::MarkerAboveFloor; }
             if let Some(name) = self.live().filter(|file| !p.inputs.contains(&file.object.name) && self.might_cover_below(file, prune))
@@ -291,6 +330,7 @@ impl TableCat {
             leaf.live.insert(file.object.name, LiveFile { meta: file.clone(), descriptor: Arc::new(descriptor.clone()) });
         }
         if let Some((_, hi)) = p.tail { next.flushed = hi; }
+        next.revocations = next.outstanding(&self.revocations, own);
         Ok(next)
     }
 
@@ -350,6 +390,7 @@ impl TableCat {
             }
         }
         next.retired = Some(retirement);
+        next.revocations.clear();
         next
     }
 
@@ -364,7 +405,7 @@ impl TableCat {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::kernel::{DatabaseId, ObjectRef};
+    use rtdb_types::kernel::{DatabaseId, ObjectRef, Publication};
 
     use super::*;
 

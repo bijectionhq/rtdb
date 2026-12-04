@@ -2284,6 +2284,11 @@ mod tests {
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
     }
 
+    async fn notes_revoked(writer: &MultiServing) -> bool {
+        let reply = writer.coalesced_head().await.unwrap();
+        reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().revoked().contains(&true)
+    }
+
     /// Runs, in this process, every compaction the writer's newest root offers, which includes the erasure rewrite.
     async fn rewrite_erasures(cell: &TestCell, id: Uuid, writer: &MultiServing) {
         let dispatcher = no_workers(cell);
@@ -2550,7 +2555,7 @@ mod tests {
         let inventory_sha256 = database.head().meta.custody_inventory(group).unwrap().sha256;
         database.transact(&single(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
         drop(database);
-        assert!(notes_tainted(&writer).await, "the revocation tainted the flushed file holding the row");
+        assert!(notes_revoked(&writer).await, "the revocation tainted the flushed file holding the row");
 
         let view = writer.query(notes_at(At::Exactly(written)), false, Timestamp(10), &cancellation).await.unwrap();
         assert_eq!(titles(view, &cell).await, Vec::<Value>::new());

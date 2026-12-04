@@ -127,6 +127,36 @@ async fn compact_jobs_leave_tainted_inputs_for_a_masked_rewrite() {
 }
 
 #[tokio::test]
+async fn a_revocation_rewrites_alone_only_the_files_that_may_hold_its_group() {
+    use rtdb_index::{Cut, fold_meta::{FoldMeta, FoldMetaEffect}};
+    use rtdb_types::rtdb_v1::Basis;
+    let group = [5; 16];
+    let unprotected = publication::File {
+        summary: Some(publication::Summary::default().with_custody(&rtdb_format::CustodyIndex::none())), ..file(2, 2, &[2])
+    };
+    let listed = publication::File {
+        summary: Some(publication::Summary::default().with_custody(&rtdb_format::CustodyIndex::of([group]))), ..file(3, 2, &[3])
+    };
+    let flushed = catalog(vec![file(1, 2, &[1]), unprotected, listed]);
+    assert!(available_jobs(&flushed).await.unwrap().is_empty());
+
+    let cut = |position, time| Cut { basis: Basis::new([1; 16], position), system_time: Timestamp(time) };
+    let meta = FoldMeta::new([1; 16]).advance(cut(1, 10)).unwrap()
+        .apply(FoldMetaEffect::CreateCustodyGroup { group }).unwrap()
+        .advance(cut(5, 50)).unwrap()
+        .apply(FoldMetaEffect::RevokeCustodyGroup { group }).unwrap();
+    let revoke = rtdb_index::catalog::Revocation::of(&meta, group, Pos(5)).unwrap().unwrap();
+    let revoked = flushed.step(Pos(5), &revoke).unwrap();
+    let jobs = available_jobs(&revoked).await.unwrap();
+    assert_eq!(jobs.iter().map(|job| job.names().map(|name| name.seq).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1], vec![3]],
+        "the file of any group and the file listing the group are rewritten; the file listing none is not");
+    for job in &jobs {
+        assert_eq!(job.output().epoch(), job.inputs()[0].trie().key.epoch() + 1, "the rewrite replaces the file in place");
+        assert_eq!(job.recency_mode(), RecencyMode::Preserve);
+    }
+}
+
+#[tokio::test]
 async fn job_edges_preserve_both_authenticated_objects_and_full_database_ids() {
     let mut descriptor = file(1, 0, &[]);
     let data = ObjectName { database_id: DatabaseId([0x12; 32]), seq: 1 };

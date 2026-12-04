@@ -334,8 +334,11 @@
 -- Each version a revoked custody group placed reads as absent at every cut, whether or not its envelope is ever opened.
 -- A revocation names those versions by the system time and valid time they were written with, so a later version of the same entity written outside the group stays visible.
 -- So does every protected version whose group cell names a revoked group, which no placement records: scans, point reads, change feeds and adapter reads drop it, clear columns included.
--- A revocation taints the files admitted before it of every table whose custody index may hold the group (trie-cat `CustodyIndexNeverASubset`), and their rewrite writes each version of a revoked group as a delete, so its clear columns leave the files as an erased row's do.
--- A table whose index excludes the group holds no version of it in a file, so a revocation leaves it untainted.
+-- A revocation taints each file admitted before it whose custody index may hold the group (trie-cat `RevokeCustodyGroup`, `CustodyIndexNeverASubset`), and its rewrite writes each version of a revoked group as a delete, so its clear columns leave the files as an erased row's do.
+-- A file whose index excludes the group holds no version of it, so a revocation leaves it untainted; a file whose index may hold any group is tainted.
+-- A revocation steps no table's latest erase, so it neither holds a read back as erasure-pending nor makes the erasure rewrite take a file.
+-- The planner rewrites a tainted file above level 0 alone when no other job takes it, and only a rewrite planned at or after the revocation whose outputs list the group no more clears its taint (trie-cat `DecideRevokedInput`).
+-- A table whose files a revocation reaches drops its column sketches, and a flush of rows from before any revocation keeps none of their sketches.
 -- A compaction masks only the revoked groups its inputs' indexes may hold, since no other revoked group has a version among them.
 -- A revocation records no ledger entry, so a read below it waits only on the erases before it.
 -- The writer's resolver reads the same masked view, so a revoked version is absent for constraints too.

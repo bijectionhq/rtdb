@@ -16,7 +16,7 @@ pub use pages::{BoundedCatalog, CatalogChanges, CatalogDelta, FoldImage, PageCac
 pub use pressure::{Admission, Limits, OverloadCause, UnpublishedBudget, admit_bytes};
 pub use publish::{CatalogEvent, CatalogRefusal, Decision, DerivedPublisher, Leaf, Life, LiveFile, TableCat, TableRetirement};
 pub use successors::{NoSuccessors, Successors};
-pub use taint::{OwedNotice, Taint};
+pub use taint::{OwedNotice, Revocation, Taint};
 
 pub fn absent_type(types: &StructFields<LogicalType>) -> LogicalType {
     LogicalType::absent_contribution(types.values().any(|ty| *ty != LogicalType::Nothing))

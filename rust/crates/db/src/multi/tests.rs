@@ -3048,11 +3048,16 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
     assert_eq!(&custody_vault(&parent).open(group, [9; 32], &sealed).await.unwrap().bytes[..], b"protected");
     assert!(parent.head().meta.custody_group_live(group).unwrap());
 
-    let tainted = |writer: &MultiDatabase| {
+    let revoked = |writer: &MultiDatabase| {
         let catalog = Arc::clone(&writer.state().transactions.head().catalog);
-        async move { catalog.tries(&table()).await.unwrap().tainted().filter(|tainted| *tainted).count() }
+        async move {
+            let tries = catalog.tries(&table()).await.unwrap();
+            (tries.revoked().iter().filter(|revoked| **revoked).count(), tries.files().len())
+        }
     };
-    assert!(tainted(&child).await > 0, "the revocation taints the child's files that may hold the group's rows");
+    let (tainted, files) = revoked(&child).await;
+    assert!(tainted > 0, "the revocation taints the child's files that may hold the group's rows");
+    assert!(tainted < files, "the child's own file, of no protected row, is not tainted");
     assert_eq!(child.head().meta.revoked_inherited_custody().collect::<Vec<_>>(), [group]);
     let worker = crate::domain::DomainJobs(&cell.storage);
     let cancellation = tokio_util::sync::CancellationToken::new();
@@ -3061,7 +3066,7 @@ async fn a_childs_revocation_of_an_inherited_group_drops_its_own_copies_and_leav
             child.accept_job(&request, rtdb_maintenance::jobs::JobReply::Built(built)).await.unwrap();
         }
     }
-    assert_eq!(tainted(&child).await, 0, "the erasure rewrite wrote the group's versions in the child's files as deletes");
+    assert_eq!(revoked(&child).await.0, 0, "the rewrite wrote the group's versions in the child's files as deletes");
 }
 
 #[tokio::test]

@@ -205,6 +205,7 @@ entity CompactionJob {
 -- Positioned history, owned event data and world topology are planned with no horizon.
 -- An output the horizon empties is not published.
 --
+-- A file a custody revocation taints is taken by any job, which masks the revoked groups its inputs may hold; one above level 0 that no job takes is rewritten alone at its own level and partition under the next epoch of its trie key (trie-cat `RevokeCustodyGroup`).
 -- The planner offers erasure rewrites first; then cap rewrites, one capped file each, of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions; then horizon rewrites; then the other tables' cap rewrites.
 -- A capped file's partition reads without its accelerators until the file is rewritten (db.allium: ForkReincarnatesCatalog), which is why an indexed table's cap rewrites go ahead of ordinary compaction.
 --
