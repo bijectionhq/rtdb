@@ -217,6 +217,7 @@ The first ones have landed: `CacheRead` for the disk cache's read, `Backfill` fo
 `LivePostingInput` is the passive value for a live segment’s analyzed column and row range, with its prepared tokens when available.
 `SearchBuild` is the passive value for building a trie’s search file from its data object and analyzed columns.
 `LiveMatchQuery` is the passive value for matching one live column at its captured snapshot.
+`NativeVectorPath` is the passive value naming the declared index that a native vector shortlist opens.
 About a hundred functions across the workspace still take eight or more, most of them in `tx`'s resolvers and `search`'s ranking; each takes its value type as it is next changed.
 
 ### SQL binding composes passive objects

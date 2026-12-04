@@ -20,4 +20,4 @@ pub use definition::{Approximate, CatalogDefinition, DEFINITIONS, Definitions, K
 pub use lane::{VectorArtefacts, stage_native_generation};
 pub use readiness::{committed_native_ready, mounted_native_definition, mounted_native_ready};
 pub use rows::{Partition, UnitProbe};
-pub use shortlist::{Budget, Cut, Round, Shortlist, declined};
+pub use shortlist::{Budget, Cut, NativeVectorPath, Round, Shortlist, declined};

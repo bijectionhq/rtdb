@@ -75,6 +75,12 @@ impl Opened {
     }
 }
 
+pub struct NativeVectorPath<'a> {
+    pub table: &'a TableRef,
+    pub name: &'a str,
+    pub declaration: &'a RankedIndexDeclaration,
+}
+
 /// The nearest candidates of a probe across a definition's published generations and the frontier above them.
 /// Each round probes further clusters; the caller resolves the candidates at its cut and widens the shortlist
 /// until enough of them pass its filter, every row has been considered, or the budget is spent.
@@ -120,9 +126,10 @@ impl Shortlist {
 
     /// Opens only fully proved native generations. The caller holds the catalog's read region.
     pub async fn open_native(
-        context: &Arc<QueryContext>, bounds: TemporalBounds, table: &TableRef, name: &str,
-        declaration: &RankedIndexDeclaration, probe: UnitProbe, limit: usize, partition: Option<Partition>,
+        context: &Arc<QueryContext>, bounds: TemporalBounds, path: NativeVectorPath<'_>,
+        probe: UnitProbe, limit: usize, partition: Option<Partition>,
     ) -> Result<Option<Self>> {
+        let NativeVectorPath { table, name, declaration } = path;
         if !(bounds.valid_time.is_point() && bounds.system_time.is_point()) { return Ok(None); }
         let Some(definition) = crate::readiness::native_definition(context, table, name, declaration).await? else {
             return Ok(None);

@@ -10,7 +10,7 @@ use rtdb_types::{
     Anomaly, AnomalyCategory, EntityId, FloatComponent, Interval, LogicalType, NumericCell, Result,
     ScalarType, TableRef, TemporalBounds, TimeUnit, Timestamp, Value,
 };
-use rtdb_vector::{Cut, Partition, Round, Shortlist, UnitProbe, VectorDefinition};
+use rtdb_vector::{Cut, NativeVectorPath, Partition, Round, Shortlist, UnitProbe, VectorDefinition};
 
 use super::{
     HeldVectorOverlay, MAX_NEAREST_FILTERS, NearestHit, NearestQuery, NearestWindow, identity_charge,
@@ -92,7 +92,10 @@ impl NativeNearest<'_> {
         let probe = UnitProbe::from_slice(&query.probe, &context.memory)?.ok_or_else(native_uncovered)?;
         let shortlist = match mounted {
             Some(definition) => Shortlist::open_mounted(context, bounds, definition, probe, query.k, partition).await?,
-            None => Shortlist::open_native(context, bounds, self.table, self.index, self.declaration, probe, query.k, partition).await?,
+            None => {
+                let path = NativeVectorPath { table: self.table, name: self.index, declaration: self.declaration };
+                Shortlist::open_native(context, bounds, path, probe, query.k, partition).await?
+            }
         };
         let Some(mut shortlist) = shortlist else {
             return Err(native_uncovered());
