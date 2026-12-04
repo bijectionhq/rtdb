@@ -1,11 +1,9 @@
-use std::sync::Arc;
 
 use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, TableRef, Value, rtdb_v1::{Basis, ManagedCheckpointReservation, NativeCheckpointCustody}};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{CustodyGroupId, CustodyInventory, CustodyReleasePhase, FoldMeta, Map, entries};
-use crate::store::StoreWriterState;
 
 mod dependent;
 
@@ -59,38 +57,6 @@ impl FoldMeta {
     /// Identifies owned relations and carrier encodings that need their Original custody authority.
     pub fn has_unowned_checkpoint_carrier(table: &TableRef, cells: &StructFields<Value>) -> bool {
         TableRef::owned_schema(&table.schema) || cells.iter().any(|(column, value)| unowned_carrier(column, value))
-    }
-
-    /// The destination's metadata for a native transfer of this database at its head, rebased into the target
-    /// database id with custody inherited from the source.
-    pub fn restore_native_checkpoint(&self, custody: &NativeCheckpointCustody) -> Result<Self> {
-        require_binding_shape(custody)?;
-        let reservation = custody.reservation;
-        if self.head.basis != reservation.source.basis
-            || !self.custody_transfers.is_empty()
-            || self.native_checkpoint_groups()? != custody.groups
-        {
-            return Err(transfer_conflict());
-        }
-        let database_id = reservation.target.database_id;
-        let rebase = |basis: Basis| Basis::new(database_id, basis.position());
-        let mut next = self.clone();
-        next.store_writer_fences = self.store_writer_fences.values().next_back().map_or_else(Map::new, |fence| {
-            Map::unit(self.head.basis.position(), StoreWriterState { writer: None, claim: None, handoff: None, ..*fence })
-        });
-        next.head.basis = rebase(self.head.basis);
-        next.changed_catalog = self.changed_catalog.map(rebase);
-        next.scoped_holds = Map::new();
-        next.definitions = self.definitions.iter().map(|(table, history)| {
-            let mut history = Arc::clone(history);
-            for defined in Arc::make_mut(&mut history) {
-                defined.basis = rebase(defined.basis);
-                for since in defined.carried.index_since.values_mut() { *since = rebase(*since); }
-            }
-            (table.clone(), history)
-        }).collect();
-        next.inherited_custody = Some(custody.clone());
-        Ok(next)
     }
 
     fn native_group_commitment(&self, group: CustodyGroupId) -> Result<[u8; 32]> {
