@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use rtdb_kafka::{KafkaClusterConfig, KafkaLogConfig, native_properties, parse_properties, producer_properties};
+use rtdb_kafka::{KafkaClusterConfig, native_properties, parse_properties};
 
 #[test]
 fn native_configuration_creation_and_duplication_cover_extended_property_offsets() {
@@ -9,18 +9,6 @@ fn native_configuration_creation_and_duplication_cover_extended_property_offsets
     let duplicate = native.clone();
     drop(native);
     assert_eq!(duplicate.get("client.id").unwrap(), "extended-config");
-}
-
-#[test]
-fn producer_forces_durable_acknowledgements_and_preserves_order_without_idempotence() {
-    let properties = BTreeMap::from([("acks".into(), "0".into()), ("enable.idempotence".into(), "false".into()), ("max.in.flight.requests.per.connection".into(), "5".into())]);
-    let producer = producer_properties(&properties, false);
-    assert_eq!(producer["acks"], "all");
-    assert_eq!(producer["max.in.flight.requests.per.connection"], "1");
-    assert_eq!(producer["linger.ms"], "0");
-    assert_eq!(producer["compression.type"], "snappy");
-    assert!(!producer_properties(&BTreeMap::new(), true).contains_key("linger.ms"));
-    assert_eq!(producer_properties(&BTreeMap::from([("linger.ms".into(), "20".into())]), false)["linger.ms"], "20");
 }
 
 #[test]
@@ -62,16 +50,6 @@ fn property_file_overrides_map_and_debug_does_not_expose_credentials() {
     assert_eq!(config.properties().unwrap()["bootstrap.servers"], "file:9092");
     assert_eq!(config.properties().unwrap()["sasl.password"], "secret-file");
     assert!(!format!("{config:?}").contains("secret-map"));
-}
-
-#[test]
-fn persisted_log_configuration_resolves_replica_defaults_and_retains_epoch() {
-    let config = KafkaLogConfig::new("cluster", "source");
-    let restored = KafkaLogConfig::from_proto(&config.to_proto());
-    assert_eq!(restored.replica_cluster(), "cluster");
-    assert_eq!(restored.replica_topic(), "source-replica");
-    let config = KafkaLogConfig { replica_cluster: Some("other".into()), replica_topic: Some("replica".into()), epoch: 42, ..config };
-    assert_eq!(KafkaLogConfig::from_proto(&config.to_proto()), config);
 }
 
 #[test]

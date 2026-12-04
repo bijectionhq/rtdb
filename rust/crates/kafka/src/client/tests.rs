@@ -1,12 +1,5 @@
 use super::*;
-use std::sync::Mutex;
-use rdkafka::{admin::AdminClient, client::{Client, DefaultClientContext}, producer::BaseProducer, types::RDKafkaType};
-use crate::{KafkaLog, KafkaLogOptions, KafkaObserver, KafkaWarning};
-
-#[derive(Default)]
-struct Warnings(Mutex<Vec<KafkaWarning>>);
-impl KafkaObserver for Warnings { fn warning(&self, warning: KafkaWarning) { self.0.lock().unwrap().push(warning); } }
-
+use rdkafka::{admin::AdminClient, client::{Client, DefaultClientContext}, consumer::BaseConsumer, types::RDKafkaType};
 fn ssl_options() -> BTreeMap<String, String> {
     BTreeMap::from([
         ("security.protocol".into(), "SSL".into()),
@@ -164,67 +157,28 @@ fn failed_native_client_creation_releases_the_last_tls_configuration() {
 }
 
 #[test]
-fn native_client_copies_retain_one_tls_snapshot_after_the_log_and_store_file_are_gone() {
+fn native_client_copies_retain_one_tls_snapshot_after_the_configuration_and_store_file_are_gone() {
     let directory = tempfile::tempdir().unwrap(); let file = directory.path().join("trust.jks");
     std::fs::write(&file, include_bytes!("../../../tls/tests/fixtures/empty.jks")).unwrap();
     let memory = MemoryBudget::new(32 << 20); let mut options = ssl_options();
     options.insert("ssl.truststore.location".into(), file.to_str().unwrap().into());
-    let configuration = prepare(&options, &memory).unwrap();
+    let mut configuration = prepare(&options, &memory).unwrap();
+    configuration.set("group.id", "tls-ownership");
     let retained = memory.used_bytes();
     assert!(retained > 0);
     std::fs::remove_file(file).unwrap();
-    let log_options = KafkaLogOptions::new("tls-ownership");
-    let producer_config = crate::producer_config(&configuration, &log_options, &Warnings::default(), false);
-    let native = producer_config.create_native_config().unwrap();
-    let duplicate = native.clone(); drop(native); drop(producer_config);
-    let log = KafkaLog { configuration: crate::LogConfiguration::Common(configuration), options: log_options, progress: Arc::new(crate::Progress::new(-1)), access: crate::Access::ReadOnly,
-        keys: None, generation: None, topic_id: None, replica_references: false, default_erasure: false, memory: Arc::clone(&memory) };
-    let consumer = crate::consumer(&log.configuration, &log.options).unwrap();
-    let admin: AdminClient<DefaultClientContext> = log.configuration.prepare(crate::Role::Admin).unwrap().configuration.create().unwrap();
+    let native = configuration.create_native_config().unwrap();
+    let duplicate = native.clone();
+    drop(native);
+    let consumer: BaseConsumer = configuration.create().unwrap();
+    let admin: AdminClient<DefaultClientContext> = configuration.create().unwrap();
     let producer = Client::new(&ClientConfig::new(), duplicate, RDKafkaType::RD_KAFKA_PRODUCER, DefaultClientContext).unwrap();
-    drop(log);
+    drop(configuration);
     assert_eq!(memory.used_bytes(), retained);
     drop(admin); drop(producer);
     assert_eq!(memory.used_bytes(), retained);
     drop(consumer);
     assert_eq!(memory.used_bytes(), 0);
-}
-
-#[test]
-fn producer_derivation_preserves_tls_ownership_overrides_and_warning_order() {
-    let memory = MemoryBudget::new(32 << 20); let mut options = ssl_options();
-    options.extend([("acks".into(), "0".into()), ("enable.idempotence".into(), "false".into()), ("max.in.flight.requests.per.connection".into(), "5".into()),
-        ("linger.ms".into(), "17".into()), ("compression.type".into(), "gzip".into()), ("message.max.bytes".into(), "4096".into())]);
-    let configuration = prepare(&options, &memory).unwrap(); let warnings = Warnings::default();
-    let mut log_options = KafkaLogOptions::new("log"); log_options.queue_capacity = 7; log_options.queued_bytes = 4096;
-    let derived = crate::producer_config(&configuration, &log_options, &warnings, false);
-    assert_eq!(derived.get("acks"), Some("all"));
-    assert_eq!(derived.get("enable.idempotence"), Some("false"));
-    assert_eq!(derived.get("max.in.flight.requests.per.connection"), Some("1"));
-    assert_eq!(derived.get("linger.ms"), Some("17"));
-    assert_eq!(derived.get("compression.type"), Some("gzip"));
-    assert_eq!(derived.get("message.max.bytes"), Some("4096"));
-    assert_eq!(derived.get("queue.buffering.max.messages"), Some("7"));
-    assert_eq!(derived.get("queue.buffering.max.kbytes"), Some("4"));
-    assert_eq!(*warnings.0.lock().unwrap(), [KafkaWarning::AcknowledgementsOverridden { configured: "0".into() }, KafkaWarning::IdempotenceDisabled]);
-    let producer: BaseProducer = derived.create().unwrap();
-    drop(configuration); drop(derived);
-    assert!(memory.used_bytes() > 0);
-    drop(producer); assert_eq!(memory.used_bytes(), 0);
-}
-
-#[test]
-fn producer_derivation_applies_defaults_without_changing_the_shared_base() {
-    let configuration = prepare(&BTreeMap::new(), &MemoryBudget::new(0)).unwrap();
-    for pipelined in [false, true] {
-        let mut options = KafkaLogOptions::new("log"); options.pipelined = pipelined;
-        let derived = crate::producer_config(&configuration, &options, &Warnings::default(), false);
-        assert_eq!(derived.get("acks"), Some("all"));
-        assert_eq!(derived.get("enable.idempotence"), Some("true"));
-        assert_eq!(derived.get("compression.type"), Some("snappy"));
-        assert_eq!(derived.get("linger.ms"), if pipelined { None } else { Some("0") });
-    }
-    assert!(configuration.config_map().is_empty());
 }
 
 #[test]

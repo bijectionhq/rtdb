@@ -5,7 +5,7 @@ Its construction runs on the caller before native client creation, after the Jav
 It adds no task or background I/O.
 Each raw file buffer is admitted before allocation, zeroized on release and retained with its reservation through the last native configuration or client copy.
 The fixed collection of five file slots owns their filenames and contents; no process-global registry or path cache is used.
-The main Kafka log, Connect source consumers and Registry dead-letter producer use this wrapper.
+Connect source consumers and the Registry dead-letter producer use this wrapper.
 Plaintext configurations do not construct it.
 
 The native source distinguishes bytes, an unavailable file and an unmanaged filesystem input.

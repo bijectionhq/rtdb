@@ -134,7 +134,7 @@ Nodes configured with a key vault or default erasure write encrypted logs and ob
 **Where in the code.**
 - `RC/storage/src/sealing/`
 - `RC/replication/src/default_erasure.rs`
-- `RC/kafka/src/erasure.rs`
+- `RC/kafka/src/erasure.rs` at revision `29cceced44`
 - `RC/query/src/spill.rs`
 - `RC/query/src/context.rs`
 - `RC/store/src/`

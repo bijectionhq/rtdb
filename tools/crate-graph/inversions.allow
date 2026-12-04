@@ -4,10 +4,6 @@
 # The fix that removes each is in dev/doc/crate-graph.md §4.
 rtdb-crypt rtdb-reclaim  # band: keys -> erasure
 rtdb-edge rtdb-pg-codec  # band: edge -> serve
-rtdb-kafka rtdb-crypt  # band: log -> keys
 rtdb-kafka rtdb-expr  # band: log -> fold
-rtdb-kafka rtdb-fold  # band: log -> fold
-rtdb-kafka rtdb-format  # band: log -> fold
-rtdb-kafka rtdb-storage  # band: log -> store
 rtdb-storage rtdb-format  # band: store -> fold
 rtdb-storage rtdb-reclaim  # band: store -> erasure; the store port carries erasure verbs, and removing them is the post-M4 store/erasure design change

@@ -1,5 +1,4 @@
-use std::{collections::BTreeMap, fs::File, io::Read, mem::size_of, path::PathBuf, sync::Arc, time::Duration};
-use rtdb_format::generated::xtdb::kafka::proto as pb;
+use std::{collections::BTreeMap, fs::File, io::Read, mem::size_of, path::PathBuf, sync::Arc};
 use rtdb_types::{AllocationScope, Anomaly, MemoryBudget, Result};
 use rtdb_java_date::jvm_number::Number;
 use serde::{Deserialize, Serialize};
@@ -109,15 +108,6 @@ fn read_allocated(
 
 fn property_io(error: std::io::Error) -> Anomaly { Anomaly::incorrect("xtdb.kafka/properties-file", error.to_string()) }
 pub(crate) fn property_allocation() -> Anomaly { Anomaly::incorrect("xtdb.kafka/config-allocation", "Kafka configuration exceeds addressable memory") }
-
-pub fn producer_properties(properties: &BTreeMap<String, String>, pipelined: bool) -> BTreeMap<String, String> {
-    let mut result = BTreeMap::from([("enable.idempotence".into(), "true".into()), ("compression.type".into(), "snappy".into())]);
-    if !pipelined { result.insert("linger.ms".into(), "0".into()); }
-    result.extend(properties.clone());
-    result.insert("acks".into(), "all".into());
-    if result.get("enable.idempotence").is_some_and(|value| value == "false") { result.insert("max.in.flight.requests.per.connection".into(), "1".into()); }
-    result
-}
 
 /// Java client properties librdkafka has no equivalent for.
 /// kafka-clients would apply them; the native client ignores them, and [`native_client_properties`] reports each one it drops.
@@ -435,64 +425,6 @@ fn jaas_tokens(input: &str) -> Vec<JaasToken> {
         tokens.push(JaasToken::Value(value));
     }
     tokens
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct KafkaLogOptions {
-    pub topic: String,
-    pub read_only: bool,
-    pub auto_create_topic: bool,
-    pub pipelined: bool,
-    pub queue_capacity: usize,
-    pub queued_bytes: usize,
-    pub maximum_message_bytes: usize,
-    pub maximum_poll_records: usize,
-    pub maximum_poll_bytes: usize,
-    pub poll_interval: Duration,
-    pub request_timeout: Duration,
-    pub shutdown_timeout: Duration,
-}
-
-impl KafkaLogOptions {
-    pub fn new(topic: impl Into<String>) -> Self {
-        Self { topic: topic.into(), read_only: false, auto_create_topic: true, pipelined: false, queue_capacity: 1024,
-            queued_bytes: 64 * 1024 * 1024, maximum_message_bytes: 1024 * 1024, maximum_poll_records: 1024, maximum_poll_bytes: 16 * 1024 * 1024,
-            poll_interval: Duration::from_millis(5), request_timeout: Duration::from_secs(30), shutdown_timeout: Duration::from_secs(5) }
-    }
-    pub(crate) fn validate(&self) -> Result<()> {
-        if self.topic.is_empty() || self.topic.len() > 249 || self.topic == "." || self.topic == ".." || !self.topic.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)) {
-            return Err(Anomaly::incorrect("xtdb.kafka/invalid-config", "Kafka topic name is invalid"));
-        }
-        if self.queue_capacity == 0 || self.queue_capacity > tokio::sync::Semaphore::MAX_PERMITS || self.queued_bytes == 0 || self.queued_bytes > u32::MAX as usize || self.queued_bytes > tokio::sync::Semaphore::MAX_PERMITS
-            || self.maximum_message_bytes == 0 || self.maximum_message_bytes.checked_mul(2).is_none_or(|bytes| bytes > self.queued_bytes) || self.maximum_message_bytes > i32::MAX as usize
-            || self.maximum_poll_records == 0 || self.maximum_poll_bytes < self.maximum_message_bytes || self.poll_interval.is_zero() || self.request_timeout.is_zero() || self.shutdown_timeout.is_zero() {
-            return Err(Anomaly::incorrect("xtdb.kafka/invalid-config", "Kafka capacities and timeouts must be positive and hold a maximum-size message"));
-        }
-        Ok(())
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KafkaLogConfig {
-    pub cluster: String,
-    pub topic: String,
-    pub replica_cluster: Option<String>,
-    pub replica_topic: Option<String>,
-    pub epoch: i32,
-}
-
-impl KafkaLogConfig {
-    pub fn new(cluster: impl Into<String>, topic: impl Into<String>) -> Self { Self { cluster: cluster.into(), topic: topic.into(), replica_cluster: None, replica_topic: None, epoch: 0 } }
-    pub fn replica_cluster(&self) -> &str { self.replica_cluster.as_deref().unwrap_or(&self.cluster) }
-    pub fn replica_topic(&self) -> String { self.replica_topic.clone().unwrap_or_else(|| format!("{}-replica", self.topic)) }
-    pub fn to_proto(&self) -> pb::KafkaLogConfig {
-        pb::KafkaLogConfig { log_cluster_alias: Some(self.cluster.clone()), topic: Some(self.topic.clone()), epoch: Some(self.epoch),
-            replica_cluster_alias: Some(self.replica_cluster().to_owned()), replica_topic: Some(self.replica_topic()) }
-    }
-    pub fn from_proto(config: &pb::KafkaLogConfig) -> Self {
-        Self { cluster: config.log_cluster_alias.clone().unwrap_or_default(), topic: config.topic.clone().unwrap_or_default(), epoch: config.epoch.unwrap_or_default(),
-            replica_cluster: config.replica_cluster_alias.clone(), replica_topic: config.replica_topic.clone() }
-    }
 }
 
 pub fn parse_properties(bytes: &[u8]) -> Result<BTreeMap<String, String>> {

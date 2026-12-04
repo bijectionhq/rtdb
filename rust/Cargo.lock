@@ -5593,7 +5593,6 @@ dependencies = [
 name = "rtdb-kafka"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "base64 0.22.1",
  "bytes",
  "foreign-types",
@@ -5605,17 +5604,10 @@ dependencies = [
  "libc",
  "openssl",
  "openssl-sys",
- "parking_lot",
  "rdkafka",
  "rtdb-columnar",
- "rtdb-crypt",
  "rtdb-expr",
- "rtdb-fold",
- "rtdb-format",
  "rtdb-java-date",
- "rtdb-metrics",
- "rtdb-observe",
- "rtdb-storage",
  "rtdb-tls",
  "rtdb-types",
  "rustls 0.23.46",
@@ -5624,10 +5616,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-openssl",
- "tokio-util",
  "tracing",
  "url",
- "uuid",
  "zeroize",
 ]
 

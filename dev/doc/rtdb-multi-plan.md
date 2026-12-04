@@ -382,7 +382,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | One pgwire listener choosing the database from the startup parameter | `pgwire/src/connection.rs` | Protocol layer reused by the gateway; execution moves behind an RPC |
 | Compaction on every non-read-only node; trie and block GC on the leader | `node/src/database.rs` (`MaintenanceSupervisor::start_term`), `maintenance/src/` | Compaction becomes a worker pool; deletion moves to the reaper |
 | `flush_timeout` 4 h, `rows_per_block` 100k | `replication/src/driver.rs` (`ReplicationConfig::default`) | Replaced in multi mode by size, replay-budget, age, idle and degradation triggers |
-| Kafka log, one producer and consumer per log | `kafka/src/lib.rs` (`KafkaLog`), `kafka/src/driver.rs` | Kept for classic mode and for external sources; not a multi-mode log |
+| Classic Kafka log | Retired | Kafka Connect source ingestion uses the native client in `kafka/src/client.rs` |
 | Health and driver status per database | `node/src/health.rs`, `replication/src/driver.rs` (`DriverStatus`) | Feeds the controller's load vectors |
 
 ## 3. Concept map: spec to code

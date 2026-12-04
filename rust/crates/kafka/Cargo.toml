@@ -7,10 +7,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-rtdb-metrics.workspace = true
-rtdb-observe.workspace = true
-parking_lot.workspace = true
-rtdb-storage.workspace = true
 rtdb-types.workspace = true
 rtdb-java-date.workspace = true
 rtdb-expr.workspace = true
@@ -18,9 +14,6 @@ rtdb-tls.workspace = true
 zeroize = "1.8"
 libc = "0.2"
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rtdb-format.workspace = true
-rtdb-fold = { path = "../fold" }
-rtdb-crypt = { path = "../crypt" }
 rtdb-columnar.workspace = true
 serde_json.workspace = true
 base64.workspace = true
@@ -35,12 +28,9 @@ rdkafka = { version = "=0.38.0", path = "../../vendor/rdkafka", features = ["cma
 openssl = { version = "=0.10.81", features = ["vendored"] }
 openssl-sys = "=0.9.117"
 foreign-types = "0.3.2"
-async-trait.workspace = true
 bytes.workspace = true
 serde.workspace = true
 tokio.workspace = true
-tokio-util.workspace = true
-uuid.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

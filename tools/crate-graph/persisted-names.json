@@ -1,5 +1,5 @@
 {
- "format_version": 91,
+ "format_version": 92,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -222,20 +222,6 @@
    "rtdb.jobs/root",
    "rtdb.jobs/root-meta",
    "rtdb.jobs/worker-unreachable",
-   "rtdb.kafka/barrier-log-role",
-   "rtdb.kafka/barrier-readback",
-   "rtdb.kafka/empty-sealed-frame",
-   "rtdb.kafka/erasure-history",
-   "rtdb.kafka/invalid-trim-position",
-   "rtdb.kafka/invalid-watermarks",
-   "rtdb.kafka/native-retirement",
-   "rtdb.kafka/sealed-frame-size",
-   "rtdb.kafka/sealed-length",
-   "rtdb.kafka/sealed-role",
-   "rtdb.kafka/trim-identity",
-   "rtdb.kafka/trim-reply",
-   "rtdb.kafka/trim-role",
-   "rtdb.kafka/trim-writer",
    "rtdb.lineage/key-derivation",
    "rtdb.logging/format",
    "rtdb.logging/installed",
