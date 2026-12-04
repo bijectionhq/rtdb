@@ -214,7 +214,9 @@ impl<'a> ErasureAudit<'a> {
     }
 
     /// A content-level audit of the erase of `subjects` for one pass, past the objects `clean` names.
-    pub(super) fn content_audit<'a>(&self, subjects: &'a ErasedSubjects, clean: BTreeSet<String>, record: Option<AuditRecord<'a>>) -> ContentAudit<'a> {
+    pub(super) fn content_audit<'content>(
+        &self, subjects: &'content ErasedSubjects, clean: BTreeSet<String>, record: Option<AuditRecord<'content>>,
+    ) -> ContentAudit<'content> {
         ContentAudit {
             subjects, buffers: self.storage.unshared_buffers(self.storage.options.buffer_bytes), memory: Arc::clone(&self.storage.options.memory),
             clean, held: BTreeSet::new(), record, remaining: self.storage.options.erase_audit_pages, unfinished: false,
