@@ -38,8 +38,8 @@ impl rtdb_store::ObjectStore for MemoryStore {
         let bytes = self.objects.read().get(key).cloned().ok_or_else(|| Error::MissingObject(key.to_string()))?;
         match read {
             ObjectRead::Whole | ObjectRead::Sealed(_) | ObjectRead::Fresh => Ok(bytes),
-            ObjectRead::Expecting(sha256) => {
-                if sha256(&bytes) != *sha256 { return Err(digest_mismatch(key)); }
+            ObjectRead::Expecting(expected) => {
+                if sha256(&bytes) != *expected { return Err(digest_mismatch(key)); }
                 Ok(bytes)
             }
             ObjectRead::FreshExact(length) => {
