@@ -156,7 +156,7 @@ flowchart TB
   Row and page charges live with the passive objects that retain them.
 - `rtdb-query-operators` owns relational decorrelation, child rewrites and optimizer column identifiers.
   Identifier allocation is a passive transient scoped to preparation.
-- `rtdb-query-set-keys` owns scalar and batch keys, equality hashes and funded hash indexes.
+- `rtdb-query-set-keys` owns scalar, batch and ordered keys, equality hashes and funded hash indexes.
   Keys are passive views, and each passive index owns its admitted buffers.
 - `rtdb-query-accelerate` owns candidate IID selections and passive search and ordered scan ports.
   Candidate and prepared-query values are passive, and ordered streams advance on their caller’s task.

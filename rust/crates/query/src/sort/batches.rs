@@ -7,10 +7,10 @@ use rtdb_plan::{Expr, Schema, SortExpr};
 use rtdb_types::{LogicalType, ObjectSort, Result, ScalarType, Value};
 
 use {rtdb_query_columnar::{BatchCursor, BoxBatchCursor, Column, ColumnBatch}, crate::context::Execution, crate::invalid, crate::spill::{SpillFile, SpillReader, SpillWriter}};
-use rtdb_query_set_keys::{ScalarColumn, ScalarKey};
+use rtdb_query_set_keys::{ScalarColumn, ScalarKey, ordered::{ByteKey, BytePrefix, Key, NativeKeyKind, NativeOrder}};
 
 use super::{
-    BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, SortPlan, legacy, native_keys::{self, ByteKey, BytePrefix, NativeOrder}, orders_consistently, select,
+    BLOCK_ROWS, KeyObservation, KeyTypes, MERGE_FAN_IN, SortPlan, legacy, orders_consistently, select,
     size_error, timsort,
 };
 
@@ -514,7 +514,7 @@ impl Block {
                 )
             })?
         } else if let Some(order) = native.filter(|_| selects) {
-            let _temporary = context.memory.reserve(select::scratch_bytes::<native_keys::Key<'_>>(limit)?)?;
+            let _temporary = context.memory.reserve(select::scratch_bytes::<Key<'_>>(limit)?)?;
             select::first(len, limit, |index| {
                 let (batch, row) = row_at(index);
                 order.leading_key(batch, row)
@@ -793,10 +793,10 @@ enum ComparisonCell {
 }
 
 impl ComparisonCell {
-    fn number(&self) -> Option<native_keys::Key<'_>> {
+    fn number(&self) -> Option<Key<'_>> {
         match self {
-            Self::Decimal(value) => Some(native_keys::Key::Float(*value)),
-            Self::Scalar(value) => native_keys::Kind::Number.value(value),
+            Self::Decimal(value) => Some(Key::Float(*value)),
+            Self::Scalar(value) => NativeKeyKind::Number.value(value),
         }
     }
 

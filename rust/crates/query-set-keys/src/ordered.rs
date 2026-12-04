@@ -10,7 +10,7 @@ use rtdb_types::{LogicalType, ScalarType, TimeUnit, Value};
 use rtdb_query_columnar::{Column, ColumnBatch};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub(crate) enum Kind {
+pub enum NativeKeyKind {
     Null,
     Number,
     Text,
@@ -26,8 +26,8 @@ pub(crate) enum Kind {
     MonthDay(bool),
 }
 
-impl Kind {
-    pub(crate) fn of(ty: &LogicalType) -> Option<Self> {
+impl NativeKeyKind {
+    pub fn of(ty: &LogicalType) -> Option<Self> {
         let mut kind = None;
         let mut nullable = false;
         for leg in ty.legs() {
@@ -89,7 +89,7 @@ impl Kind {
         }
     }
 
-    pub(crate) fn accepts(self, column: &Column) -> bool {
+    pub fn accepts(self, column: &Column) -> bool {
         match column {
             Column::Values(values) => values.iter().all(|value| self.value(value).is_some()),
             Column::Arrow {
@@ -174,7 +174,7 @@ impl Kind {
         }
     }
 
-    pub(super) fn value<'a>(self, value: &'a Value) -> Option<Key<'a>> {
+    pub fn value<'a>(self, value: &'a Value) -> Option<Key<'a>> {
         Some(match (self, value) {
             (_, Value::Null | Value::Undefined) => Key::Null,
             (Self::Number, Value::I8(value)) => Key::Integer(i64::from(*value)),
@@ -226,7 +226,7 @@ impl Kind {
         }
     }
 
-    pub(crate) fn compare(
+    pub fn compare(
         self, left: (&Column, usize), right: (&Column, usize), descending: bool, nulls_first: bool,
     ) -> rtdb_types::Result<Ordering> {
         self.read(left.0, left.1).compare(self.read(right.0, right.1), descending, nulls_first)
@@ -299,7 +299,7 @@ fn time_unit(unit: &ArrowTime) -> TimeUnit {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Key<'a> {
+pub enum Key<'a> {
     Null,
     Integer(i64),
     Float(f64),
@@ -308,7 +308,7 @@ pub(super) enum Key<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum BytePrefix {
+pub enum BytePrefix {
     Null,
     Bytes { bytes: [u8; PREFIX_BYTES], len: u8 },
 }
@@ -316,7 +316,7 @@ pub(super) enum BytePrefix {
 const PREFIX_BYTES: usize = 3 * size_of::<usize>() - 2;
 const TRUNCATED_LENGTH: u8 = (PREFIX_BYTES + 1) as u8;
 
-pub(super) struct ByteKey<'a> {
+pub struct ByteKey<'a> {
     pub prefix: BytePrefix,
     pub tail: &'a [u8],
 }
@@ -364,7 +364,7 @@ impl Key<'_> {
         }
     }
 
-    pub(super) fn compare(self, right: Self, descending: bool, nulls_first: bool) -> rtdb_types::Result<Ordering> {
+    pub fn compare(self, right: Self, descending: bool, nulls_first: bool) -> rtdb_types::Result<Ordering> {
         let comparison = match (self, right) {
             (Self::Null, Self::Null) => return Ok(Ordering::Equal),
             (Self::Null, _) => {
@@ -403,8 +403,8 @@ fn float_order(left: f64, right: f64) -> Ordering {
     }
 }
 
-pub(super) struct NativeOrder {
-    keys: Vec<(usize, Kind)>,
+pub struct NativeOrder {
+    keys: Vec<(usize, NativeKeyKind)>,
     total: bool,
 }
 
@@ -415,7 +415,7 @@ impl NativeOrder {
             .iter()
             .map(|&column| {
                 let ty = &schema.fields().get(column)?.data_type;
-                let kind = Kind::of(ty)?;
+                let kind = NativeKeyKind::of(ty)?;
                 total &= kind.orders_totally(ty);
                 Some((column, kind))
             })
@@ -434,7 +434,7 @@ impl NativeOrder {
     }
 
     pub fn has_leading_bytes(&self) -> bool {
-        matches!(self.keys.first(), Some((_, Kind::Text | Kind::Keyword | Kind::Binary)))
+        matches!(self.keys.first(), Some((_, NativeKeyKind::Text | NativeKeyKind::Keyword | NativeKeyKind::Binary)))
     }
 
     pub fn leading_key<'a>(&self, batch: &'a ColumnBatch, row: usize) -> Key<'a> {
@@ -608,11 +608,11 @@ fn borrowed_sort_keys_follow_selected_arrow_positions_and_missing_sources() {
         Arc::new(vec![(0, 2), (1, 0), (0, 0), (0, 1)]),
     ));
 
-    assert!(Kind::Text.accepts(&column));
-    assert!(matches!(Kind::Text.read(&column, 0), Key::Text(bytes) if bytes == b"later"));
-    assert!(matches!(Kind::Text.read(&column, 1), Key::Null));
-    assert!(matches!(Kind::Text.read(&column, 2), Key::Text(bytes) if bytes == b"earlier"));
-    assert!(matches!(Kind::Text.read(&column, 3), Key::Null));
+    assert!(NativeKeyKind::Text.accepts(&column));
+    assert!(matches!(NativeKeyKind::Text.read(&column, 0), Key::Text(bytes) if bytes == b"later"));
+    assert!(matches!(NativeKeyKind::Text.read(&column, 1), Key::Null));
+    assert!(matches!(NativeKeyKind::Text.read(&column, 2), Key::Text(bytes) if bytes == b"earlier"));
+    assert!(matches!(NativeKeyKind::Text.read(&column, 3), Key::Null));
 }
 
 #[test]
@@ -620,7 +620,7 @@ fn native_null_sort_key_accepts_sql_nulls_and_rejects_bottom_storage() {
     use arrow_array::NullArray;
     use std::sync::Arc;
 
-    let kind = Kind::of(&LogicalType::Null).unwrap();
+    let kind = NativeKeyKind::of(&LogicalType::Null).unwrap();
     let column = |nullable, logical| Column::Arrow {
         array: Arc::new(NullArray::new(2)),
         field: Arc::new(Field::new("key", DataType::Null, nullable)),
@@ -686,7 +686,7 @@ fn arrow_wave4_native_sort_matches_scalar_order_for_index_key_families() {
             field,
             logical: Some(ty.clone()),
         };
-        let kind = Kind::of(&ty).unwrap();
+        let kind = NativeKeyKind::of(&ty).unwrap();
         assert!(kind.accepts(&column));
         for (left, left_value) in values.iter().enumerate() {
             for (right, right_value) in values.iter().enumerate() {

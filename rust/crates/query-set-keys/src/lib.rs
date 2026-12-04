@@ -1,5 +1,6 @@
 mod equality;
 mod join_storage;
+pub mod ordered;
 mod scalar_key;
 
 pub use equality::{combine_equality_hash, equality_cell_hash, equality_hash, has_uri, local_micros_equality_hash};

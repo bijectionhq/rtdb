@@ -1,3 +1,4 @@
 = rtdb-query-set-keys
 
 Scalar and batch keys, equality hashes and funded hash indexes.
+Arrow sort keys borrow input cells through batch selections.

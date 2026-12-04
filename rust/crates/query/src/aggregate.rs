@@ -23,7 +23,7 @@ use rtdb_query_aggregate::{decimal128_value, vector_float};
 use rtdb_query_cursor::EmissionMode;
 use crate::runtime_schema::{EmittedRelation};
 use rtdb_query_set_keys::{BatchKeyIndex, KeyColumns};
-use crate::sort::NativeKeyKind;
+use rtdb_query_set_keys::ordered::NativeKeyKind;
 use crate::invalid;
 
 struct AggregateScalars;

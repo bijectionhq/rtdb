@@ -6395,6 +6395,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-format",
+ "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query-columnar",
  "rtdb-testkit",
