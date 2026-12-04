@@ -128,7 +128,7 @@ flowchart TB
 
 ## Edges that carry the design
 
-- The writer never depends on SQL or query: the session plans DML into resolved changes, and admission reads through fold's read interface.
+- The writer's crate never depends on SQL or query: it resolves DML in sequence through a `Resolve` port that `rtdb-resolve` implements and `rtdb-node` injects ([fix 11](crate-graph-fixes-10-12.md#fix-11-where-admission-compiles-sql)), and its own reads go through fold's read interface.
 - Query depends on fold and never on the writer; the writer exposes its live state to readers through the same fold interface.
 - Store knows nothing of erasure or reclamation: ledger state lives in fold and ledger acts in erasure.
 - Of keys, the store knows only the key home as a place and the KMS port; sealing, keyrings and page layout are keys' ([fix 10](crate-graph-fixes-10-12.md#fix-10-what-the-store-may-know-of-keys)).
