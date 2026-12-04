@@ -22,7 +22,7 @@ use prost::Message;
 use rtdb_columnar::{ArrowCell, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_cell::read_tokens::ReadTokenIssuer;
 use rtdb_types::read_tokens::PageToken;
-use rtdb_fold::meta::erase_inflight::InflightBasis;
+use rtdb_cell::read_progress::InflightBasis;
 use rtdb_session::node_runtime::Database;
 use rtdb_session::serving::ServingDriver;
 use rtdb_query::ranked_ivf;

@@ -82,52 +82,6 @@ pub trait EraseHead: EraseBasis {
     fn erases_above(&self, position: u64) -> Vec<(u64, Timestamp)>;
 }
 
-/// What one piece of work in flight reads under: the head it was opened at and the masks it holds.
-#[derive(Clone, Debug)]
-pub struct InflightBasis {
-    position: u64,
-    masks: Arc<LineageErasures>,
-}
-
-impl InflightBasis {
-    pub fn of(basis: &impl EraseBasis) -> Self {
-        Self { position: basis.erase_position(), masks: basis.erase_masks() }
-    }
-
-    /// The erases `current` holds that this basis does not: those of a ledger its masks read through an earlier
-    /// entry, by their earliest recorded deadline, `unrecorded` giving one for an erase that recorded none, and the
-    /// database's own folded above its position, whose recorded bounds its ledger holds.
-    pub fn missed(&self, current: &impl EraseHead, unrecorded: EraseInflight) -> Option<Missed> {
-        let masks = current.erase_masks();
-        let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else {
-            masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
-        };
-        let own = current.erases_above(self.position);
-        (ledgers.is_some() || !own.is_empty()).then_some(Missed { ledgers, own })
-    }
-}
-
-/// The erases a piece of work in flight misses.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Missed {
-    /// The earliest in-flight deadline of those its chain's ledgers hold.
-    pub ledgers: Option<Timestamp>,
-    /// Its own database's, by position, with their admission times.
-    pub own: Vec<(u64, Timestamp)>,
-}
-
-impl Missed {
-    /// The earliest deadline of every missed erase, `bound` giving each own erase's recorded bound by its position.
-    pub fn deadline(&self, mut bound: impl FnMut(u64) -> Result<EraseInflight>) -> Result<Timestamp> {
-        let mut earliest = self.ledgers;
-        for (position, t_e) in &self.own {
-            let deadline = bound(*position)?.deadline(*t_e);
-            earliest = Some(earliest.map_or(deadline, |earliest| earliest.min(deadline)));
-        }
-        earliest.ok_or_else(|| Anomaly::fault("rtdb.index/no-missed-erase", "Work missed no erase"))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -220,10 +174,5 @@ mod tests {
         let deadline = current.earliest_unheld_deadline(&held, |t_e| raised.deadline(t_e)).unwrap();
         assert_eq!(deadline, Timestamp(100 + hour), "a later raise of T_INFLIGHT does not extend an earlier erase's bound");
         assert_eq!(require_within(deadline, Timestamp(100 + hour + 1)).unwrap_err().code, ERASED_SINCE_BASIS);
-
-        let missed = Missed { ledgers: None, own: vec![(7, Timestamp(100))] };
-        let recorded = EraseInflight::recorded(HOUR).unwrap();
-        assert_eq!(missed.deadline(|position| { assert_eq!(position, 7); Ok(recorded) }).unwrap(), Timestamp(100 + hour));
-        assert_eq!(Missed { ledgers: Some(Timestamp(50)), ..missed }.deadline(|_| Ok(recorded)).unwrap(), Timestamp(50));
     }
 }

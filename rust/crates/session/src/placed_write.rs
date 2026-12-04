@@ -5,7 +5,8 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
-use rtdb_fold::{meta::erase_inflight::InflightBasis, read::Read};
+use rtdb_fold::read::Read;
+use rtdb_cell::read_progress::InflightBasis;
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_query::ClaimReads;
 use rtdb_sql::PreparedDml;

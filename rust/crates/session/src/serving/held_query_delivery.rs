@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::{Arc, Weak}};
 use async_trait::async_trait;
 use rtdb_cell::{LocalCatalog, PlacementToken};
 use rtdb_types::custody_release::CustodyGroupId;
-use rtdb_fold::meta::{erase_inflight::InflightBasis};
+use rtdb_cell::read_progress::InflightBasis;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;

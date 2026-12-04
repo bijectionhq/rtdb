@@ -1,8 +1,9 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_fold::{HeadState, meta::erase_inflight::{ERASED_SINCE_BASIS, InflightBasis, require_within}};
+use rtdb_fold::{HeadState, erase_mask::LineageErasures};
+use rtdb_fold::meta::erase_inflight::{ERASED_SINCE_BASIS, EraseBasis, EraseHead, EraseInflight, require_within};
 use rtdb_log::{AppliedWatch, FreshProbe, QuorumHead};
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use rtdb_writer::MultiDatabase;
 use tokio::{sync::Mutex, time::Instant};
 
@@ -41,6 +42,52 @@ impl MirrorEvidence {
     }
 }
 
+/// What one piece of work in flight reads under: the head it was opened at and the masks it holds.
+#[derive(Clone, Debug)]
+pub struct InflightBasis {
+    position: u64,
+    masks: Arc<LineageErasures>,
+}
+
+impl InflightBasis {
+    pub fn of(basis: &impl EraseBasis) -> Self {
+        Self { position: basis.erase_position(), masks: basis.erase_masks() }
+    }
+
+    /// The erases `current` holds that this basis does not: those of a ledger its masks read through an earlier
+    /// entry, by their earliest recorded deadline, `unrecorded` giving one for an erase that recorded none, and the
+    /// database's own folded above its position, whose recorded bounds its ledger holds.
+    fn missed(&self, current: &impl EraseHead, unrecorded: EraseInflight) -> Option<Missed> {
+        let masks = current.erase_masks();
+        let ledgers = if Arc::ptr_eq(&masks, &self.masks) { None } else {
+            masks.earliest_unheld_deadline(&self.masks, |t_e| unrecorded.deadline(t_e))
+        };
+        let own = current.erases_above(self.position);
+        (ledgers.is_some() || !own.is_empty()).then_some(Missed { ledgers, own })
+    }
+}
+
+/// The erases a piece of work in flight misses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Missed {
+    /// The earliest in-flight deadline of those its chain's ledgers hold.
+    pub ledgers: Option<Timestamp>,
+    /// Its own database's, by position, with their admission times.
+    pub own: Vec<(u64, Timestamp)>,
+}
+
+impl Missed {
+    /// The earliest deadline of every missed erase, `bound` giving each own erase's recorded bound by its position.
+    fn deadline(&self, mut bound: impl FnMut(u64) -> Result<EraseInflight>) -> Result<Timestamp> {
+        let mut earliest = self.ledgers;
+        for (position, t_e) in &self.own {
+            let deadline = bound(*position)?.deadline(*t_e);
+            earliest = Some(earliest.map_or(deadline, |earliest| earliest.min(deadline)));
+        }
+        earliest.ok_or_else(|| Anomaly::fault("rtdb.index/no-missed-erase", "Work missed no erase"))
+    }
+}
+
 /// Checks outstanding in-flight erasures against fresh signed keeper time.
 pub async fn check_erased_since(
     database: &Mutex<MultiDatabase>, head: &HeadState, basis: &InflightBasis,
@@ -70,4 +117,15 @@ fn mirror_evidence_rejects_a_regressed_head_and_reports_new_masking() {
     assert!(evidence.agrees_through(10).unwrap());
     assert!(!evidence.agrees_through(9).unwrap());
     assert_eq!(evidence.agrees_through(13).unwrap_err().code, "rtdb/log-regressed");
+}
+
+
+#[cfg(test)]
+#[test]
+fn missed_erase_uses_the_bound_recorded_at_its_position() {
+    let hour = std::time::Duration::from_secs(60 * 60);
+    let missed = Missed { ledgers: None, own: vec![(7, Timestamp(100))] };
+    let recorded = EraseInflight::recorded(hour).unwrap();
+    assert_eq!(missed.deadline(|position| { assert_eq!(position, 7); Ok(recorded) }).unwrap(), Timestamp(100 + i64::try_from(hour.as_micros()).unwrap()));
+    assert_eq!(Missed { ledgers: Some(Timestamp(50)), ..missed }.deadline(|_| Ok(recorded)).unwrap(), Timestamp(50));
 }

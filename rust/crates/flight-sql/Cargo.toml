@@ -11,7 +11,6 @@ multi = ["tonic/tls-ring", "tonic/tls-native-roots"]
 [dependencies]
 rtdb-cell.workspace = true
 rtdb-observe.workspace = true
-rtdb-fold.workspace = true
 rtdb-native-api.workspace = true
 rtdb-store-api.workspace = true
 rtdb-session.workspace = true
@@ -51,6 +50,7 @@ hmac = "=0.12.1"
 zeroize = "=1.9.1"
 
 [dev-dependencies]
+rtdb-fold.workspace = true
 rtdb-log.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true

@@ -144,11 +144,18 @@
         "equality at the witnessed deadline is admitted": "if\\s+witnessed_lower\\s+<=\\s+deadline\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}",
         "the configured in-flight and rewrite bounds must fit the legal deadline": "if\\s+inflight\\.checked_add\\(rewrite\\)\\.is_none_or\\(\\|total\\|\\s+total\\s+>\\s+LEGAL_ERASURE_BOUND\\)\\s+\\{",
         "configured and recorded durations must lie in the valid interval": "if\\s+!\\(Self::MIN\\.\\.=Self::MAX\\)\\.contains\\(\\&inflight\\)\\s+\\{",
-        "every missed own erase contributes its recorded bound": "let\\s+mut\\s+earliest\\s+=\\s+self\\.ledgers;\\s+for\\s+\\(position,\\s+t_e\\)\\s+in\\s+\\&self\\.own\\s+\\{\\s+let\\s+deadline\\s+=\\s+bound\\(\\*position\\)\\?\\.deadline\\(\\*t_e\\);\\s+earliest\\s+=\\s+Some\\(earliest\\.map_or\\(deadline,\\s+\\|earliest\\|\\s+earliest\\.min\\(deadline\\)\\)\\);\\s+\\}",
         "the deadline saturates at the timestamp maximum": "Timestamp\\(t_e\\.0\\.saturating_add\\(i64::try_from\\(self\\.0\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\)\\)\\)",
-        "work checks both masks and folded erases beyond its basis": "let\\s+masks\\s+=\\s+current\\.erase_masks\\(\\);\\s+let\\s+ledgers\\s+=\\s+if\\s+Arc::ptr_eq\\(\\&masks,\\s+\\&self\\.masks\\)\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+masks\\.earliest_unheld_deadline\\(\\&self\\.masks,\\s+\\|t_e\\|\\s+unrecorded\\.deadline\\(t_e\\)\\)\\s+\\};\\s+let\\s+own\\s+=\\s+current\\.erases_above\\(self\\.position\\);",
         "the configured in-flight interval is one minute through one day": "pub\\s+const\\s+MIN:\\s+Duration\\s+=\\s+Duration::from_secs\\(60\\);\\s+pub\\s+const\\s+MAX:\\s+Duration\\s+=\\s+Duration::from_secs\\(24\\s+\\*\\s+60\\s+\\*\\s+60\\);",
         "the configured rewrite bound is twenty-eight days": "pub\\s+const\\s+ERASE_REWRITE_BOUND:\\s+Duration\\s+=\\s+Duration::from_secs\\(28\\s+\\*\\s+24\\s+\\*\\s+60\\s+\\*\\s+60\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/read_progress.rs"
+      ],
+      "require": {
+        "every missed own erase contributes its recorded bound": "let\\s+mut\\s+earliest\\s+=\\s+self\\.ledgers;\\s+for\\s+\\(position,\\s+t_e\\)\\s+in\\s+\\&self\\.own\\s+\\{\\s+let\\s+deadline\\s+=\\s+bound\\(\\*position\\)\\?\\.deadline\\(\\*t_e\\);\\s+earliest\\s+=\\s+Some\\(earliest\\.map_or\\(deadline,\\s+\\|earliest\\|\\s+earliest\\.min\\(deadline\\)\\)\\);\\s+\\}",
+        "work checks both masks and folded erases beyond its basis": "let\\s+masks\\s+=\\s+current\\.erase_masks\\(\\);\\s+let\\s+ledgers\\s+=\\s+if\\s+Arc::ptr_eq\\(\\&masks,\\s+\\&self\\.masks\\)\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+masks\\.earliest_unheld_deadline\\(\\&self\\.masks,\\s+\\|t_e\\|\\s+unrecorded\\.deadline\\(t_e\\)\\)\\s+\\};\\s+let\\s+own\\s+=\\s+current\\.erases_above\\(self\\.position\\);"
       }
     },
     {

@@ -151,7 +151,7 @@ impl crate::PlacedWriteHost for Database {
     fn batch_read(batch: &Self::Batch) -> Result<crate::PlacedBatchRead> {
         Ok(crate::PlacedBatchRead {
             read: batch.read()?,
-            inflight: rtdb_fold::meta::erase_inflight::InflightBasis::of(batch.base()),
+            inflight: rtdb_cell::read_progress::InflightBasis::of(batch.base()),
             current_time: batch.system_time()?,
             claim_reads: Arc::clone(batch.claim_reads()),
         })

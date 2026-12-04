@@ -260,7 +260,7 @@ pub trait ServingDriver: Send + Sync {
 
     /// Refuses `rtdb/erased-since-basis` once work opened under `basis` has outlived `T_INFLIGHT` past an erase its
     /// masks miss; a route over no erase ledger has none to miss.
-    async fn check_erased_since(&self, _basis: &rtdb_fold::meta::erase_inflight::InflightBasis, _cancellation: &CancellationToken) -> Result<()> {
+    async fn check_erased_since(&self, _basis: &rtdb_cell::read_progress::InflightBasis, _cancellation: &CancellationToken) -> Result<()> {
         Ok(())
     }
 
