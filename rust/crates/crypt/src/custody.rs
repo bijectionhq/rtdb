@@ -103,11 +103,15 @@ impl CustodyVault {
 
     /// Fails with `erased_under_view` once the group's key is destroyed.
     pub async fn check_readable(&self, group: [u8; 16]) -> Result<()> {
-        let destroyed = match &self.keys {
-            Keys::Service(keys) => keys.destroyed(self.generation(group)).await?,
-            Keys::Home(keys) => keys.key(self.origin(group), group).await?.is_none(),
-        };
-        if destroyed { Err(erased_under_view()) } else { Ok(()) }
+        if self.destroyed(group).await? { Err(erased_under_view()) } else { Ok(()) }
+    }
+
+    /// Whether the group's key is destroyed; an error where the key home or service cannot say.
+    pub async fn destroyed(&self, group: [u8; 16]) -> Result<bool> {
+        match &self.keys {
+            Keys::Service(keys) => keys.destroyed(self.generation(group)).await,
+            Keys::Home(keys) => Ok(keys.key(self.origin(group), group).await?.is_none()),
+        }
     }
 
     /// Destroys a classic group's generation. The grant must condemn exactly that generation.

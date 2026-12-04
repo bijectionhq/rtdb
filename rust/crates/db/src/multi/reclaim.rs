@@ -68,7 +68,7 @@ impl MultiDatabase {
         let vault = self.tokens.custody_vault().with_origins(meta.custody_origins());
         let mut reclaimed = ReclaimedKeys::default();
         for (group, _) in meta.custody_revocations() {
-            if !vault.owns(group) || vault.check_readable(group).await.is_err() {
+            if !vault.owns(group) || vault.destroyed(group).await? {
                 continue;
             }
             vault.revoke(group).await?;

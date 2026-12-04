@@ -2685,6 +2685,81 @@ async fn a_revoked_custody_groups_key_is_gone_once_the_revocation_commits_and_a_
     assert!(vault.create(group).await.is_err(), "a revoked group is never created again");
 }
 
+/// A key-home bucket whose custody key reads fail as unavailable while `failing` is set.
+struct CustodyReadOutage {
+    inner: keyhome::MemoryKeyBucket,
+    failing: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl keyhome::KeyBucket for CustodyReadOutage {
+    fn name(&self) -> &str { keyhome::KeyBucket::name(&self.inner) }
+
+    fn versioning(&self) -> futures::future::BoxFuture<'_, keyhome::Result<keyhome::Versioning>> { self.inner.versioning() }
+
+    fn get<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<Option<(bytes::Bytes, keyhome::Tag)>>> {
+        if self.failing.load(Ordering::SeqCst) && path.contains("/custody/") {
+            return Box::pin(async { Err(keyhome::Error::Unavailable("the key home cannot read custody keys".into())) });
+        }
+        self.inner.get(path)
+    }
+
+    fn put<'a>(
+        &'a self, path: &'a str, bytes: bytes::Bytes, condition: Option<keyhome::Precondition>,
+    ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
+        self.inner.put(path, bytes, condition)
+    }
+}
+
+/// Every obligation set armed for a database, in order, as the control plane's due items keep each one armed.
+#[derive(Default)]
+struct ArmedSets(std::sync::Mutex<Vec<crate::ObligationSet>>);
+
+impl crate::ObligationSink for ArmedSets {
+    fn arm(&self, _database: Uuid, set: &crate::ObligationSet) -> futures::future::BoxFuture<'_, Result<()>> {
+        self.0.lock().unwrap().push(set.clone());
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl ArmedSets {
+    fn revokes(&self) -> usize {
+        self.0.lock().unwrap().iter().flat_map(|set| &set.obligations)
+            .filter(|obligation| obligation.reason == crate::ObligationReason::Revoke).count()
+    }
+}
+
+#[tokio::test]
+async fn a_revocation_the_key_home_cannot_read_arms_its_retry_and_a_later_pass_destroys_the_key() {
+    let failing = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let bucket = |name: &str| -> Arc<dyn keyhome::KeyBucket> {
+        Arc::new(CustodyReadOutage { inner: keyhome::MemoryKeyBucket::new(name), failing: Arc::clone(&failing) })
+    };
+    let home = keyhome::KeyHome::open("test", bucket("primary"), bucket("secondary")).await.unwrap();
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::random().unwrap()));
+    let cell = Cell::with_keyrings(Arc::new(UnitKeyrings::new(Arc::new(keyhome::LineageSecrets::new(Arc::new(home), kms)))));
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    let armed = Arc::new(ArmedSets::default());
+    writer.options.obligation_sink = Some(armed.clone());
+    let group = [5; 16];
+    let vault = writer.token_authority().custody_vault();
+    vault.create(group).await.unwrap();
+    writer.transact(&request(5, Op::CreateCustodyGroup { group })).await.unwrap();
+    let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
+
+    failing.store(true, Ordering::SeqCst);
+    writer.transact(&request(6, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.expect("the revocation commits");
+    assert_eq!(armed.revokes(), 1, "the failed destroy armed its retry");
+    assert_eq!(writer.reclaim_keys().await.unwrap_err().code, "rtdb/key-home", "a pass that cannot read the key does not report it done");
+    assert_eq!(armed.revokes(), 2, "the retry stays armed");
+
+    failing.store(false, Ordering::SeqCst);
+    vault.check_readable(group).await.expect("the key outlived the outage");
+    assert_eq!(writer.reclaim_keys().await.unwrap().custody_groups, vec![group]);
+    assert_eq!(vault.check_readable(group).await.unwrap_err().code, "rtdb/erased-under-view");
+    assert_eq!(armed.revokes(), 2, "a pass that destroyed the key arms no retry");
+}
+
 /// A parent with custody group `[5; 16]` and rows, and the fork child of its retained root.
 async fn custody_after_a_fork() -> (Cell, MultiDatabase, MultiDatabase, Vec<u8>) {
     let group = [5; 16];
