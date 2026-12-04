@@ -14,7 +14,6 @@ use rtdb_node::{Membership, Node, NodeOptions, NodeServices};
 use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
 use tonic::{Request, Status, metadata::MetadataMap, transport::Channel};
 
-#[cfg(feature = "multi")]
 #[path = "flight/adapter.rs"]
 mod adapter;
 

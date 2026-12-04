@@ -76,7 +76,6 @@ rtdb-index = { workspace = true, features = ["test-support"] }
 rtdb-node = { workspace = true, features = ["testing"] }
 rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-maintenance.workspace = true
-rtdb-replication.workspace = true
 
 [lints]
 workspace = true

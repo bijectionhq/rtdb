@@ -51,7 +51,6 @@ pub type StartFuture<'a> = Pin<Box<dyn Future<Output = Running> + Send + 'a>>;
 #[derive(Clone)]
 struct Setup {
     password: Option<String>, config: FlightConfig, options: NodeOptions, tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
-    resources: Option<Arc<dyn rtdb_node::ResourceFactory>>,
 }
 
 struct Placed { id: Uuid, serving: Arc<MultiServing> }
@@ -86,11 +85,7 @@ impl Running {
     }
     /// `options` is the node's, with placed membership and no background compaction, collection or artefact work.
     pub fn start_with_options<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions) -> StartFuture<'a> {
-        Self::start_with_resources(password, config, placements, tracer, options, None)
-    }
-    /// `resources` replaces the node's native resource factory; the placed databases do not open through it.
-    pub fn start_with_resources<'a>(password: Option<&'a str>, config: FlightConfig, placements: &'a [&'a str], tracer: Option<Arc<dyn rtdb_observe::Tracer>>, options: NodeOptions, resources: Option<Arc<dyn rtdb_node::ResourceFactory>>) -> StartFuture<'a> {
-        let setup = Setup { password: password.map(str::to_owned), config, options, tracer, resources };
+        let setup = Setup { password: password.map(str::to_owned), config, options, tracer };
         Box::pin(async move {
             let node_clock = Arc::new(TickClock(AtomicI64::new(1_000_000)));
             let cell = Arc::new(TestCell::new(Arc::new({
@@ -108,11 +103,11 @@ impl Running {
     async fn open(setup: Setup, cell: Arc<TestCell>, ticks: Arc<TickClock>, names: Names) -> Self {
         let node_clock: Arc<dyn Clock> = ticks.clone();
         let auth = Authenticator::open(AuthConfig::SingleRootUser { password: setup.password.as_deref().map(Secret::new) }, MemoryBudget::new(64 << 20), node_clock.clone(), Arc::new(NoHttp)).await.unwrap();
-        let resources = setup.resources.clone().unwrap_or_else(|| Arc::new(rtdb_node::NativeResources::default()
+        let resources = Arc::new(rtdb_node::NativeResources::default()
             .with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_log_clock(Arc::new({
                 let clock = node_clock.clone();
                 move || Ok(clock.now())
-            }))));
+            })));
         let services = NodeServices { clock: node_clock.clone(), tracer: setup.tracer.clone(), resources,
             ..NodeServices::local(auth.clone(), Arc::new(Observer), auth.clone(), Arc::new(Metrics)) };
         let options = NodeOptions {

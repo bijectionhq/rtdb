@@ -1552,11 +1552,9 @@ async fn an_append_whose_reads_omit_a_key_ignores_later_writes_to_it() {
     running.stop().await;
 }
 
-#[cfg(feature = "multi")]
 #[path = "managed_workload_qualification.rs"]
 mod managed_workload_qualification;
 
-#[cfg(feature = "multi")]
 #[tokio::test]
 async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database() {
     use rtdb_flight_sql::{
@@ -1597,7 +1595,6 @@ async fn key_reclamation_needs_an_administrator_and_refuses_a_default_database()
     running.stop().await;
 }
 
-#[cfg(feature = "multi")]
 #[tokio::test]
 async fn managed_workload_can_only_create_and_reopen_its_exact_deployment() {
     use base64::{Engine, engine::general_purpose::STANDARD};
@@ -3081,54 +3078,6 @@ impl rtdb_node::serving::Feed for AppliedFixture {
     }
 }
 
-#[tokio::test]
-#[ignore = "multi: a placed attachment serves its own MultiServing, so this driver-injected restore needs a Multi restore scenario"]
-async fn rtdb_v1_changes_report_a_restore_ahead_of_the_group_above_it_and_refuse_a_resume_inside_what_it_undid() {
-    let database = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
-    let tokens = fixture_tokens(database).await;
-    let mark = rtdb_index::fold_meta::RestoreMark { position: 1, cap: rtdb_types::Timestamp(5), at: 4 };
-    let driver = Arc::new(AppliedFixture {
-        applied: AppliedState::new(),
-        tokens,
-        memory: MemoryBudget::new(1 << 27),
-        admission: Default::default(),
-        hold_first: std::sync::atomic::AtomicBool::new(false),
-        waiting: Default::default(),
-        release: Default::default(),
-        restore: Some(mark),
-    });
-    let resources = Arc::new(AppliedFixtureResources { native: Default::default(), driver, provisioned: None });
-    let running = Running::start_with_resources(None, FlightConfig::default(), &[], None, Default::default(), Some(resources)).await;
-    let mut client = Client::connect(&running.server, None).await;
-    let basis = |position| Some(v1::Basis {
-        value: rtdb_types::rtdb_v1::Basis::new(FIXTURE_DATABASE_ID, position).to_bytes().to_vec(),
-    });
-    let request = v1::ChangesRequest {
-        branch: "main".into(),
-        tables: vec!["wire_applied".into()],
-        after: basis(0),
-        limit: 1,
-        ..Default::default()
-    };
-    let command = Any { type_url: v1::ChangesRequest::type_url(), value: request.encode_to_vec().into() };
-    let ticket = client.request(Ticket { ticket: command.encode_to_vec().into() });
-    let frames: Vec<FlightData> = client.client.do_get(ticket).await.unwrap().into_inner().try_collect().await.unwrap();
-    let restored = frames.iter().position(|frame| frame.data_header.is_empty() && !frame.app_metadata.is_empty()).unwrap();
-    assert!(restored < frames.len() - 1, "the discontinuity comes ahead of the trailer");
-    assert_eq!(
-        v1::ChangesFrame::decode(frames[restored].app_metadata.clone()).unwrap().frame,
-        Some(v1::changes_frame::Frame::Restored(v1::ChangesRestored { position: basis(1), cap_micros: 5, at: basis(4) })),
-    );
-    assert!(frames[restored + 1..frames.len() - 1].iter().any(|frame| !frame.data_body.is_empty()),
-        "the group above the restore follows its discontinuity");
-
-    let status = get::<_, v1::ChangesTrailer>(&mut client, v1::ChangesRequest { after: basis(2), ..request })
-        .await
-        .unwrap_err();
-    error(status, v1::AnomalyCategory::Conflict, "rtdb/feed-restored");
-    running.stop().await;
-}
-
 struct AppliedFixtureResources {
     native: rtdb_node::NativeResources,
     driver: Arc<AppliedFixture>,
@@ -3577,197 +3526,6 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
 }
 
 #[tokio::test]
-#[ignore = "multi: a placed attachment serves its own MultiServing, so this driver-injected hold needs a Multi writer it can pause"]
-async fn rtdb_v1_serving_driver_uses_one_applied_basis_for_query_claim_write_and_changes() {
-    let database = uuid::Uuid::from_bytes(FIXTURE_DATABASE_ID);
-    let tokens = fixture_tokens(database).await;
-    let driver = Arc::new(AppliedFixture {
-        applied: AppliedState::new(),
-        tokens,
-        memory: MemoryBudget::new(1 << 27),
-        admission: Default::default(),
-        hold_first: std::sync::atomic::AtomicBool::new(true),
-        waiting: Default::default(),
-        release: Default::default(),
-        restore: None,
-    });
-    let resources = Arc::new(AppliedFixtureResources {
-        native: Default::default(),
-        driver: driver.clone(),
-        provisioned: None,
-    });
-    let running = Running::start_with_resources(
-        None,
-        FlightConfig::default(),
-        &[],
-        None,
-        Default::default(),
-        Some(resources),
-    )
-    .await;
-    let mut client = Client::connect(&running.server, None).await;
-    let put = |branch: &str, id, reversed| {
-        let mut cells = vec![
-            ("_id".to_owned(), integer_cell(id)),
-            ("n".to_owned(), integer_cell(id * 10)),
-            ("m".to_owned(), integer_cell(id * 100)),
-        ];
-        if reversed {
-            cells.reverse();
-        }
-        v1::Op {
-            op: Some(v1::op::Op::Put(v1::Put {
-                branch: branch.into(),
-                table: "wire_applied".into(),
-                if_absent: true,
-                rows: vec![v1::Row {
-                    cells: cells.into_iter().collect(),
-                    custody_group: Vec::new(),
-                    protected_columns: Vec::new(),
-                }],
-            })),
-        }
-    };
-    let key = vec![1; 16];
-    let mut original = v1::TransactRequest {
-        key: key.clone(),
-        ops: vec![put("main", 1, false)],
-        ..Default::default()
-    }
-    .encode_to_vec();
-    original.extend([0xf8, 0x07, 0x01]);
-    let original: Bytes = original.into();
-    let mut same_session = Client {
-        client: client.client.clone(),
-        headers: client.headers.clone(),
-    };
-    let raw = original.clone();
-    let held =
-        tokio::spawn(async move { same_session.action("rtdb.v1.Transact", raw).await.unwrap() });
-    tokio::time::timeout(Duration::from_secs(3), driver.waiting.notified())
-        .await
-        .unwrap();
-    assert!(driver.admission.lock().unwrap().is_none());
-    let independent = tokio::time::timeout(
-        Duration::from_secs(3),
-        transact_wire(
-            &mut client,
-            v1::TransactRequest {
-                key: vec![9; 16],
-                ..Default::default()
-            },
-        ),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(independent.outcome, Some(v1::receipt::Outcome::Then(())));
-    driver.release.notify_one();
-    let first = v1::Receipt::decode(held.await.unwrap()[0].body.clone()).unwrap();
-    {
-        let admission = driver.admission.lock().unwrap();
-        let record = admission.as_ref().unwrap();
-        assert_eq!(record.admission().0, key.as_slice());
-        assert_eq!(record.admission().1, Timestamp(1));
-        let request = record.canonical_request().unwrap().decode().unwrap();
-        assert_eq!(request.key, key);
-        assert!(matches!(&request.ops[..], [rtdb_tx::transact::Op::Put { table, .. }] if table.table == "wire_applied"));
-        assert_eq!(record.effects().len(), 1);
-    }
-    let replay = transact_wire(
-        &mut client,
-        v1::TransactRequest {
-            key: key.clone(),
-            ops: vec![put("main", 1, true)],
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(first.basis, replay.basis);
-    assert!(replay.replayed);
-    let status = client
-        .action(
-            "rtdb.v1.TxStatus",
-            v1::TxStatusRequest { key }.encode_to_vec().into(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        v1::Receipt::decode(status[0].body.clone()).unwrap().basis,
-        first.basis
-    );
-
-    let mut read = input("SELECT n FROM wire_applied ORDER BY n");
-    read.track = true;
-    read.source.as_mut().unwrap().at = Some(v1::At {
-        selection: first.basis.clone().map(Selection::AtLeast),
-    });
-    let (rows, main) = query(&mut client, read.clone()).await;
-    assert_eq!(ints(&rows), [10]);
-    assert_eq!(main.basis, first.basis);
-    let basis =
-        rtdb_types::rtdb_v1::Basis::from_bytes(&main.basis.as_ref().unwrap().value).unwrap();
-    assert_eq!(basis.position(), 1);
-    assert_eq!(basis.database_id(), FIXTURE_DATABASE_ID);
-
-    let validate_key = vec![2; 16];
-    let validated = transact_wire(
-        &mut client,
-        v1::TransactRequest {
-            key: validate_key.clone(),
-            guards: vec![v1::Guard {
-                guard: Some(v1::guard::Guard::Unchanged(main.claim.unwrap())),
-            }],
-            ..Default::default()
-        },
-    )
-    .await
-    .unwrap();
-    assert_eq!(validated.outcome, Some(v1::receipt::Outcome::Then(())));
-    assert_eq!(validated.basis, main.basis);
-    let absent = client
-        .action(
-            "rtdb.v1.TxStatus",
-            v1::TxStatusRequest { key: validate_key }
-                .encode_to_vec()
-                .into(),
-        )
-        .await
-        .unwrap_err();
-    assert_eq!(absent.code(), tonic::Code::NotFound);
-
-    let fork = v1::Op {
-        op: Some(v1::op::Op::Fork(v1::Fork {
-            child: "trial".into(),
-            writable: true,
-            expires_at_micros: None,
-            from: Some(v1::BranchBasis { branch: "main".into(), basis: main.basis.clone() }),
-        })),
-    };
-    let status = transact_wire(&mut client, v1::TransactRequest { key: vec![3; 16], ops: vec![fork], ..Default::default() })
-        .await
-        .unwrap_err();
-    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
-    let reviewed = v1::Op {
-        op: Some(v1::op::Op::ReserveReviewedCustodyPlacement(v1::ReserveReviewedCustodyPlacement {
-            placement: Some(Default::default()),
-            source: Some(v1::CustodyReviewCut { branch: "review".into(), ..Default::default() }),
-            read_proof: vec![1],
-        })),
-    };
-    let status = transact_wire(&mut client, v1::TransactRequest { key: vec![4; 16], ops: vec![reviewed], ..Default::default() })
-        .await
-        .unwrap_err();
-    error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
-    for action in ["rtdb.v1.OriginalFamilyLanding", "rtdb.v1.ManagedOriginalFamilyReadback", "rtdb.v1.OriginalPrivateReplay"] {
-        let status = client.action(action, Bytes::new()).await.unwrap_err();
-        error(status, v1::AnomalyCategory::Unsupported, "rtdb/branches-retired");
-    }
-    running.stop().await;
-}
-
-#[tokio::test]
 async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     use v1::{receipt::Outcome, version::Expect};
 
@@ -3872,92 +3630,6 @@ impl rtdb_node::serving::custody_release::OriginalCarrierObservations for Custod
     ) -> Result<rtdb_node::serving::custody_release::OriginalCarrierReceipt> {
         Err(rtdb_types::Anomaly::unsupported("test/no-carrier", "This fixture only mounts the original writer"))
     }
-}
-
-#[tokio::test]
-#[ignore = "multi: the checkpoint key generations it destroys are the native checkpoint authority's; the cell's custody generations are not reachable from the fixture"]
-async fn native_original_custody_mount_rechecks_the_writer_and_withdraws_old_owners() {
-    use rtdb_crypt::{KeyService, LocalKeyService};
-    use rtdb_node::serving::{NativeServingAuthority, QuerySource, custody_release::{
-        CustodyCarrierAuthority, CustodyProviderInstallation, OriginalReceipt, OriginalWriterPoint, original_writer_commitment,
-    }};
-    use rtdb_types::rtdb_v1::{At, Basis};
-    use tokio_util::sync::CancellationToken;
-
-    let database_id = [74; 16];
-    let keys: Arc<dyn KeyService> = Arc::new(LocalKeyService::default());
-    let selected = fixture_generation(uuid::Uuid::from_bytes(database_id), 1);
-    let successor = rtdb_crypt::ServiceGeneration { generation: 2, ..selected };
-    keys.create(selected).await.unwrap();
-    keys.create(successor).await.unwrap();
-    let resources = rtdb_node::NativeResources::default().with_lineage_secrets(Arc::new(rtdb_types::TestLineageSecret)).with_native_serving_authority(
-        "xtdb", NativeServingAuthority { database_id, checkpoints: Some(rtdb_replication::NativeCheckpointAuthority {
-            keys: Arc::clone(&keys), generation: successor,
-        }), admission: Arc::clone(&keys) },
-    );
-    let running = Running::start_with_resources(
-        None, FlightConfig::default(), &[], None, Default::default(), Some(Arc::new(resources)),
-    ).await;
-    let catalog = running.node.catalog();
-    let database = catalog.database("xtdb").unwrap();
-    let mut status = database.watch_status();
-    tokio::time::timeout(Duration::from_secs(5), status.wait_for(|status| {
-        matches!(status.role, rtdb_replication::Role::Leading(_))
-    })).await.unwrap().unwrap();
-    let mut client = Client::connect(&running.server, None).await;
-    let receipt = transact_wire(&mut client, v1::TransactRequest {
-        key: vec![76; 16],
-        ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
-            branch: "main".into(), table: "public.installation".into(), if_absent: true,
-            rows: vec![v1::Row { cells: [("_id".into(), integer_cell(1)), ("writer".into(), integer_cell(1))].into(), ..Default::default() }],
-        })) }],
-        ..Default::default()
-    }).await.unwrap();
-    let observed = OriginalReceipt {
-        key: receipt.key,
-        basis: Basis::from_bytes(&receipt.basis.unwrap().value).unwrap(),
-        system_time: Timestamp(receipt.system_time_micros),
-    };
-    let installation = |proof: OriginalReceipt| CustodyProviderInstallation {
-        authority: CustodyCarrierAuthority {
-            database_id, source_history: [77; 32], installation: [78; 16], registry: [79; 32],
-            original_writer: original_writer_commitment([78; 16], &observed.key),
-        },
-        writer: OriginalWriterPoint { table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: observed.system_time },
-        observations: Arc::new(CustodyMountObservations(proof.into())),
-    };
-    let cancellation = CancellationToken::new();
-    let wrong = OriginalReceipt { system_time: observed.system_time.next().unwrap(), ..observed.clone() };
-    assert!(catalog.mount_original_custody_provider("xtdb", installation(wrong), &cancellation).await.is_err());
-    assert!(catalog.original_custody_response_owner("xtdb").is_err());
-    let mount = catalog.mount_original_custody_provider("xtdb", installation(observed.clone()), &cancellation).await.unwrap();
-    assert!(catalog.mount_original_custody_provider("xtdb", installation(observed.clone()), &cancellation).await.is_err());
-    let driver = database.serving_driver().unwrap();
-    assert!(!driver.features().contains(&rtdb_tx::transact::ROW_CUSTODY));
-    assert!(driver.check_read_delivery(None, &[[1; 16]].into(), &cancellation).await.is_err());
-    let writer = rtdb_tx::transact::CustodyWriterFence {
-        table: TableRef::new("public", "installation"), id: EntityId::Integer(1), valid_at: observed.system_time, written: observed.basis,
-    };
-    driver.custody().unwrap().check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation).await.unwrap();
-    keys.destroy(&condemn(selected)).await.unwrap();
-    assert_eq!(driver.custody().unwrap().check_custody_release_delivery(&Default::default(), &writer, Some(selected.generation), &cancellation)
-        .await.unwrap_err().code, "rtdb/erased-under-view");
-    driver.custody().unwrap().check_custody_release_delivery(&Default::default(), &writer, Some(successor.generation), &cancellation).await.unwrap();
-    let owner = catalog.original_custody_response_owner("xtdb").unwrap();
-    let release = owner.response_release(&rtdb_node::SystemClock, &cancellation).unwrap();
-    let source = || QuerySource::new(
-        At::Linearizable, rtdb_node::serving::cut::Reads::Tables(vec![TableRef::new("public", "installation")]),
-    );
-    let captured = release.capture_ranked(source()).await.unwrap();
-    assert!(captured.view().custody_contributors.as_ref().unwrap().is_empty());
-    drop(mount);
-    assert!(release.capture_ranked(source()).await.is_err());
-    assert!(catalog.original_custody_response_owner("xtdb").is_err());
-    let replacement = catalog.mount_original_custody_provider("xtdb", installation(observed.clone()), &cancellation).await.unwrap();
-    assert!(owner.response_release(&rtdb_node::SystemClock, &cancellation).is_err());
-    assert!(catalog.original_custody_response_owner("xtdb").is_ok());
-    drop(replacement);
-    running.stop().await;
 }
 
 #[tokio::test]
