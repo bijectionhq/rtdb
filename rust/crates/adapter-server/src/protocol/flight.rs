@@ -21,11 +21,11 @@ use prost::Message;
 use rtdb_fold::changes::feed::Poll;
 use rtdb_types::kernel::{Epoch, DatabaseId as KernelDatabaseId};
 
-use crate::DatabaseId;
+use crate::protocol::DatabaseId;
 use std::time::Duration;
 use tonic::Status;
 
-use crate::{
+use crate::protocol::{
     ChangeWait, FeedHoldRequest,
     feed::{poll_changes, refusal},
     proto, validate,

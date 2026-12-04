@@ -3,7 +3,7 @@ use rtdb_tx::adapter as tx;
 use rtdb_types::{TableRef, Timestamp, kernel::Digest};
 use tonic::Status;
 
-use crate::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
+use crate::protocol::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
 
 #[derive(Debug)]
 pub enum DataSubmitError {
@@ -195,7 +195,7 @@ pub fn lower_data_submit(
 ) -> Result<tx::Submit, DataSubmitError> {
     use proto::alternative::Condition;
 
-    crate::validate::submit(request, rows)?;
+    crate::protocol::validate::submit(request, rows)?;
     writer
         .database
         .admit(&request.database_id)

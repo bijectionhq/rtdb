@@ -1,6 +1,6 @@
 use bytes::Bytes;
 
-use crate::proto::refusal::{Gone, GoneCause, Reason, Rescope};
+use crate::protocol::proto::refusal::{Gone, GoneCause, Reason, Rescope};
 
 /// The 16-byte id of a database, which every adapter request names explicitly.
 /// An in-place restore keeps it; a fork, a loss successor and a re-created name each have their own.

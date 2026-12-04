@@ -73,7 +73,6 @@ MAP = {
     'rtdb-edge': ('edge', 0, 'SNI splice, client front, peer relay'),
     'rtdb-pg-codec': ('serve', 0, 'Postgres value codec'),
     'rtdb-adapter-server': ('serve', 2, 'adapter v1 Flight server and database routes'),
-    'rtdb-adapter': ('serve', 0, 'adapter protocol over Flight'),
     'rtdb-auth': ('serve', 0, 'authentication and grants'),
     'rtdb-pg-source': ('serve', 0, 'Postgres CDC ingestion'),
     'rtdb-kafka-connect': ('serve', 0, 'Kafka Connect ingestion'),

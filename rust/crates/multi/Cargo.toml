@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "dep:rtdb-index-reader", "s3", "backup-object-holds", "dep:logkeeper-contract", "dep:parking_lot", "dep:prost", "dep:rtdb-adapter", "dep:rtdb-cell", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:sha2"]
+hosted = ["multi", "dep:rtdb-index-reader", "s3", "backup-object-holds", "dep:logkeeper-contract", "dep:parking_lot", "dep:prost", "dep:rtdb-cell", "dep:rtdb-edge", "dep:rtdb-log", "dep:rtdb-store", "dep:sha2"]
 registers-s3 = ["hosted", "rtdb-store/s3"]
 aws = ["hosted", "rtdb-identity/aws"]
 azure = ["hosted", "dep:rtdb-azure"]
@@ -30,7 +30,6 @@ rtdb-keys.workspace = true
 logkeeper-contract = { workspace = true, optional = true }
 parking_lot = { workspace = true, optional = true }
 prost = { workspace = true, optional = true }
-rtdb-adapter = { workspace = true, optional = true }
 rtdb-azure = { workspace = true, optional = true }
 rtdb-cell = { workspace = true, optional = true }
 rtdb-store = { workspace = true, optional = true }

@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use arrow_flight::FlightData;
 use futures::StreamExt;
 use prost::Message;
-use rtdb_adapter::{
+use crate::protocol::{
     ChangePoll, ChangeResponse, ChangeWait, ChangesBackend, DataSubmitError, DatabaseId, EraseBackend, FeedHoldRequest, FeedValue, HandoffBackend, HeadsBackend, HoldBackend, LifecycleBackend, Outcome, ReadStream, Rows,
     SubmitBackend, SubmitResult, Verb, WriterBinding, anomaly_refusal, changes_exchange, erase_exchange, handoff_exchange, heads_exchange, hold_exchange,
     lifecycle_exchange, lower_data_submit, WRITER_EPOCH_HEADER,
@@ -240,7 +240,7 @@ fn cut_evidence(frame_digest: Option<[u8; 32]>, sealed: Option<proto::SealEviden
 async fn tip_evidence(call: &AdapterCall) -> Option<proto::SealEvidence> {
     let adapter = call.database.serving_driver().adapter()?;
     let tip = adapter.adapter_tip_seal(&call.cancellation).await.ok()??;
-    Some(rtdb_adapter::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
+    Some(crate::protocol::seal_evidence::seal_evidence(&tip.genesis, tip.seal.as_ref(), proto::SealKind::Covering))
 }
 
 /// The seal of the batch holding `cut`, from the writer or the keepers, or `SealUnavailable` naming the cut once its
@@ -255,7 +255,7 @@ async fn exact_evidence(call: &AdapterCall, cut: &proto::Cut) -> Outcome<proto::
 fn sealed_exactly(exact: Option<rtdb_log::WriterSeal>, cut: &proto::Cut) -> Outcome<proto::SealEvidence> {
     let unavailable = || Reason::SealUnavailable(proto::refusal::SealUnavailable { cut: Some(cut.clone()) });
     let exact = exact.filter(|exact| exact.seal.is_some()).ok_or_else(unavailable)?;
-    Ok(rtdb_adapter::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
+    Ok(crate::protocol::seal_evidence::seal_evidence(&exact.genesis, exact.seal.as_ref(), proto::SealKind::Exact))
 }
 
 /// The seal of the kind a request asked for at `cut`: a covering one when there is one, an exact one or a refusal. No

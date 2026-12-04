@@ -9,7 +9,7 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, IpcDataGenerator,
 use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use prost::Message;
-use rtdb_adapter::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
+use rtdb_adapter_server::protocol::{DatabaseId, Outcome, Rows, SubmitResult, WriterBinding, proto};
 use rtdb_adapter_server::{AdapterCall, AdapterHoldRoute, AdapterLifecycleRoute, AdapterRead, AdapterRoute, AdapterServer, AdapterSubmitRoute};
 use rtdb_flight_sql::FlightConfig;
 use rtdb_native_api::admin::v1 as admin;
@@ -339,7 +339,7 @@ impl AdapterHoldRoute for RecordedHold {
         Some(TENANT)
     }
 
-    async fn hold(&self, call: &AdapterCall, request: rtdb_adapter::FeedHoldRequest) -> Outcome<proto::Cut> {
+    async fn hold(&self, call: &AdapterCall, request: rtdb_adapter_server::protocol::FeedHoldRequest) -> Outcome<proto::Cut> {
         assert_eq!(call.database.name(), "tenant");
         Ok(proto::Cut { database_id: TENANT.to_wire(), position: request.after.0 + 1, time_micros: Some(request.until.0) })
     }
@@ -384,7 +384,7 @@ struct BoundLifecycle {
 }
 
 impl AdapterLifecycleRoute for RecordedLifecycle {
-    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_adapter::LifecycleBackend>> {
+    fn bind(&self, principal: &rtdb_auth::Principal) -> Option<Box<dyn rtdb_adapter_server::protocol::LifecycleBackend>> {
         Some(Box::new(BoundLifecycle { principal: principal.user_id()?.to_owned(), creates: Arc::clone(&self.creates) }))
     }
 }
@@ -453,7 +453,7 @@ async fn a_deployment_create_without_a_lifecycle_route_is_unsupported() {
 }
 
 #[async_trait::async_trait]
-impl rtdb_adapter::LifecycleBackend for BoundLifecycle {
+impl rtdb_adapter_server::protocol::LifecycleBackend for BoundLifecycle {
     async fn create(&self, request: proto::CreateRequest) -> Outcome<proto::Created> {
         self.creates.lock().unwrap().push((self.principal.clone(), request.name));
         Ok(proto::Created { database_id: TENANT.to_wire() })
@@ -503,7 +503,7 @@ mod erase {
 
     use futures::{TryStreamExt, stream};
     use prost::Message;
-    use rtdb_adapter::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
+    use rtdb_adapter_server::protocol::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
     use rtdb_adapter_server::{AdapterServer, NodeErase};
     use rtdb_flight_sql::FlightConfig;
     use rtdb_node::{ApplicationPlacement, MultiServing, NodeOptions, serving::{QuerySource, cut::Reads}};
@@ -709,7 +709,7 @@ mod erase {
 
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let mut bound = client.request(stream::iter(adapter_request("rtdb.adapter.v1.erase", [erase(9, "ints", keys(1))])));
-        bound.metadata_mut().insert(rtdb_adapter::WRITER_EPOCH_HEADER, "1".parse().unwrap());
+        bound.metadata_mut().insert(rtdb_adapter_server::protocol::WRITER_EPOCH_HEADER, "1".parse().unwrap());
         let response: Vec<_> = client.client.do_exchange(bound).await.unwrap().into_inner().try_collect().await.unwrap();
         let [_, reply] = response.as_slice() else { panic!("expected the schema and one Erase reply") };
         match proto::EraseReply::decode(reply.app_metadata.clone()).unwrap().outcome.unwrap() {

@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(maintenance): own artefact job planning` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-maintenance --test artefacts && cargo check --locked -p rtdb-node -p rtdb-writer --tests`.
+- `refactor(adapter-server): own adapter protocol framing` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-adapter-server --lib protocol; cargo check --locked -p rtdb-host -p rtdb-adapter-server --all-features --tests.
 
 - `docs(verification): record the Fold source moves` (codex-split-index2): built: no. Run the existing proof and mutation passes against the moved sources listed in PROOF-TASKS.md.
 

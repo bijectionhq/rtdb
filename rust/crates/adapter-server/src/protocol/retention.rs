@@ -7,7 +7,7 @@ use rtdb_types::{
 };
 use tonic::Status;
 
-use crate::{
+use crate::protocol::{
     DatabaseId, Outcome,
     proto::{Cut, Empty, HoldRequest, ReadRequest, refusal},
 };
@@ -96,7 +96,7 @@ fn incomplete_history() -> refusal::Reason {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::proto::{KeyRange, ReadRange, Table};
+    use crate::protocol::proto::{KeyRange, ReadRange, Table};
 
     fn request(table: &str) -> ReadRequest {
         ReadRequest {

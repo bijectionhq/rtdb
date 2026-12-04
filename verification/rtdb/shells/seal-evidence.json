@@ -2,17 +2,17 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter/src/validate.rs"
+        "rust/crates/adapter-server/src/protocol/validate.rs"
       ],
       "require": {
         "the exact seal's batch holds the requested cut, every seal's span is valid, and the covering seal reaches at least it": "let\\s+exact\\s+=\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact;\\s+let\\s+valid\\s+=\\s+match\\s+seal\\s+\\{\\s+Some\\(seal\\)\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+=>\\s+false,\\s+Some\\(seal\\)\\s+if\\s+exact\\s+=>\\s+seal\\.holds\\(logkeeper_contract::Lsn\\(covers\\)\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+>=\\s+covers,\\s+None\\s+=>\\s+!exact\\s+\\&\\&\\s+genesis\\.predecessor_end\\(\\)\\.0\\s+>=\\s+covers,\\s+\\};",
         "an exact request requires an inline genesis with an exact seal": "let\\s+valid\\s+=\\s+match\\s+asked\\s+\\{\\s+proto::SealKind::Exact\\s+=>\\s+sealed\\.is_some_and\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Exact\\s+\\&\\&\\s+!sealed\\.genesis\\.is_empty\\(\\)\\),\\s+proto::SealKind::Covering\\s+=>\\s+sealed\\.is_none_or\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Covering\\),\\s+\\};",
-        "a custody seal when present is exact and holds the cut": "fn\\s+custody_seal\\(sealed:\\s*Option<&proto::SealEvidence>,\\s*at:\\s*u64\\)\\s*->\\s*Result<\\(\\),\\s*Status>\\s*\\{\\s*let\\s+Some\\(sealed\\)\\s*=\\s*sealed\\s+else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};\\s*seal_kind\\(Some\\(sealed\\),\\s*proto::SealKind::Exact\\)\\?;\\s*let\\s+invalid\\s*=[^\\n]*;\\s*let\\s+\\(genesis,\\s*seal\\)\\s*=\\s*crate::seal_evidence::decode\\(sealed,\\s*None\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*let\\s+seal\\s*=\\s*seal\\.ok_or_else\\(invalid\\)\\?;\\s*let\\s+verified\\s*=\\s*crate::seal_evidence::verify\\(&genesis,\\s*&seal\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*if\\s+!verified\\.holds\\(Lsn\\(at\\)\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
+        "a custody seal when present is exact and holds the cut": "fn\\s+custody_seal\\(sealed:\\s*Option<&proto::SealEvidence>,\\s*at:\\s*u64\\)\\s*->\\s*Result<\\(\\),\\s*Status>\\s*\\{\\s*let\\s+Some\\(sealed\\)\\s*=\\s*sealed\\s+else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};\\s*seal_kind\\(Some\\(sealed\\),\\s*proto::SealKind::Exact\\)\\?;\\s*let\\s+invalid\\s*=[^\\n]*;\\s*let\\s+\\(genesis,\\s*seal\\)\\s*=\\s*crate::protocol::seal_evidence::decode\\(sealed,\\s*None\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*let\\s+seal\\s*=\\s*seal\\.ok_or_else\\(invalid\\)\\?;\\s*let\\s+verified\\s*=\\s*crate::protocol::seal_evidence::verify\\(&genesis,\\s*&seal\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*if\\s+!verified\\.holds\\(Lsn\\(at\\)\\)\\s*\\{\\s*return\\s+Err\\(invalid\\(\\)\\);\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/adapter/src/seal_evidence.rs"
+        "rust/crates/adapter-server/src/protocol/seal_evidence.rs"
       ],
       "require": {
         "a verified predecessor seal is signed under its genesis and spans a batch of its segment": "if\\s+!seal\\.verifies_batch\\(\\&genesis\\.header\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::BadSignature\\);\\s+\\}\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+\\{\\s+return\\s+Err\\(SealRefused::BadSpan\\);\\s+\\}\\s+Ok\\(VerifiedSeal\\s+\\{\\s+segment:\\s+genesis\\.id\\(\\),\\s+seal:\\s+\\*seal\\s+\\}\\)",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter/src/flight.rs"
+        "rust/crates/adapter-server/src/protocol/flight.rs"
       ],
       "require": {
         "submit validates the requested seal kind": "validate::seal_kind\\(applied\\.sealed\\.as_ref\\(\\),\\s+seal_kind\\)\\?;",
@@ -78,7 +78,7 @@
     },
     {
       "paths": [
-        "rust/crates/adapter/src/flight.rs"
+        "rust/crates/adapter-server/src/protocol/flight.rs"
       ],
       "require": {
         "submit deduplicates genesis only for covering seals": "if\\s+let\\s+Some\\(sealed\\)\\s+=\\s+applied\\.sealed\\.as_mut\\(\\)\\.filter\\(\\|sealed\\|\\s+sealed\\.kind\\(\\)\\s+==\\s+proto::SealKind::Covering\\)\\s+\\{[\\s\\S]*?true\\s+=>\\s+sealed\\.genesis\\s+=\\s+Bytes::new\\(\\),"

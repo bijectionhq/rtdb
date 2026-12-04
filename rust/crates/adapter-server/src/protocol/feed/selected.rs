@@ -8,7 +8,7 @@ use rtdb_fold::changes::{
 use rtdb_types::HostClock;
 use tokio::time::Instant;
 
-use crate::{Outcome, proto};
+use crate::protocol::{Outcome, proto};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum FeedProjection {
@@ -121,8 +121,8 @@ where
                 }
             }
             Poll::Pending { .. } => {
-                return Err(crate::proto::refusal::Reason::IncompleteHistory(
-                    crate::proto::Empty {},
+                return Err(crate::protocol::proto::refusal::Reason::IncompleteHistory(
+                    crate::protocol::proto::Empty {},
                 ));
             }
         }
@@ -216,7 +216,7 @@ mod tests {
             |_, _| unreachable!(),
         );
         assert!(
-            matches!(result, Err(crate::proto::refusal::Reason::CursorExpired(refusal))
+            matches!(result, Err(crate::protocol::proto::refusal::Reason::CursorExpired(refusal))
             if refusal.floor.as_ref().map(|floor| floor.position) == Some(7))
         );
     }
@@ -273,7 +273,7 @@ mod tests {
         let observed = Cell::new(4);
         let page = poll_changes(
             Duration::from_secs(30),
-            &crate::TestClock,
+            &crate::protocol::TestClock,
             |wait| {
                 assert_eq!(wait, Wait::BeforeDeadline);
                 let position = observed.get();
@@ -299,7 +299,7 @@ mod tests {
         let attempts = Cell::new(0);
         let page = poll_changes(
             Duration::from_millis(5),
-            &crate::TestClock,
+            &crate::protocol::TestClock,
             |wait| {
                 attempts.set(attempts.get() + 1);
                 std::future::ready(Ok(if wait == Wait::BeforeDeadline {

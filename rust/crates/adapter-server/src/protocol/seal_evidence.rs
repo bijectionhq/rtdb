@@ -8,7 +8,7 @@
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, Predecessor, SegmentGenesis, SegmentId, chain_base};
 
-use crate::proto;
+use crate::protocol::proto;
 
 /// `genesis`'s segment and the writer's seal of one of its batch ends, of `kind`, in the form every reply carries them.
 pub fn seal_evidence(genesis: &SegmentGenesis, seal: Option<&BatchSeal>, kind: proto::SealKind) -> proto::SealEvidence {

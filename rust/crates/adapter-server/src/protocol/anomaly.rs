@@ -5,7 +5,7 @@ use rtdb_types::{
     OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_QUARANTINED,
 };
 
-use crate::proto::{
+use crate::protocol::proto::{
     Cut, Empty, ServingScope,
     refusal::{Fenced, GoneCause, OutOfWindow, OverloadDimension, Overloaded, Reason, Suspended, Unsupported},
 };
@@ -40,7 +40,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         }));
     }
     if error.is_gone() {
-        return Some(crate::gone(GoneCause::Unspecified));
+        return Some(crate::protocol::gone(GoneCause::Unspecified));
     }
     if error.is(AnomalyKind::NoWriter) {
         return Some(Reason::NotWriter(Empty {}));
@@ -169,7 +169,7 @@ mod tests {
         }
         assert_eq!(
             anomaly_refusal(&Anomaly::gone("ended")),
-            Some(crate::gone(GoneCause::Unspecified))
+            Some(crate::protocol::gone(GoneCause::Unspecified))
         );
         assert_eq!(
             anomaly_refusal(

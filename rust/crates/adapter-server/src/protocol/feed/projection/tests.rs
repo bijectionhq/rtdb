@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 use rtdb_fold::changes::{GroupAdmission, Retained, feed::Poll};
 
 use super::*;
-use crate::{ChangeWait, Row, select_changes, validate};
+use crate::protocol::{ChangeWait, Row, select_changes, validate};
 
 fn effects() -> Vec<Effect<'static, FeedValue<'static>>> {
     vec![

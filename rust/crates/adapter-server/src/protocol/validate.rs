@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use logkeeper_contract::Lsn;
 use tonic::Status;
 
-use crate::{Rows, proto};
+use crate::protocol::{Rows, proto};
 
 fn require(valid: bool, message: &'static str) -> Result<(), Status> {
     valid
@@ -197,7 +197,7 @@ pub(super) fn applied(
 pub(super) fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), Status> {
     let Some(sealed) = sealed else { return Ok(()) };
     let invalid = || Status::internal("adapter seal evidence is malformed or does not cover its cut");
-    let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
     let exact = sealed.kind() == proto::SealKind::Exact;
     let valid = match seal {
         Some(seal) if !seal.span_valid(genesis.base) => false,
@@ -590,7 +590,7 @@ pub(super) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
         let valid = evidence.database_id == query.database_id && match &evidence.head {
             Some(Head::Awake(awake)) => {
                 let (genesis, seal) = awake.sealed.as_ref()
-                    .and_then(|sealed| crate::seal_evidence::decode(sealed, None).ok())
+                    .and_then(|sealed| crate::protocol::seal_evidence::decode(sealed, None).ok())
                     .ok_or_else(invalid)?;
                 (awake.path.is_empty() || query.since_last.is_some() && seal.is_some())
                     && seal.is_none_or(|seal| seal.span_valid(genesis.base))
@@ -645,9 +645,9 @@ fn custody_seal(sealed: Option<&proto::SealEvidence>, at: u64) -> Result<(), Sta
     let Some(sealed) = sealed else { return Ok(()) };
     seal_kind(Some(sealed), proto::SealKind::Exact)?;
     let invalid = || Status::internal("adapter receipt seal is not an exact seal of its cut");
-    let (genesis, seal) = crate::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
+    let (genesis, seal) = crate::protocol::seal_evidence::decode(sealed, None).map_err(|_| invalid())?;
     let seal = seal.ok_or_else(invalid)?;
-    let verified = crate::seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;
+    let verified = crate::protocol::seal_evidence::verify(&genesis, &seal).map_err(|_| invalid())?;
     if !verified.holds(Lsn(at)) {
         return Err(invalid());
     }
@@ -833,7 +833,7 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_terminal_seal_and_a_fork_carry_an_exact_seal_of_the_batch_holding_their_cut_that_verifies_alone() {
-        use crate::seal_evidence::{self, tests::{genesis, seal}};
+        use crate::protocol::seal_evidence::{self, tests::{genesis, seal}};
         use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
         let writer = Signer::generate();
@@ -877,7 +877,7 @@ mod seal_terminal_tests {
 
     #[test]
     fn a_terminal_receipt_refuses_a_bad_seal_signature() {
-        use crate::seal_evidence::{self, tests::{genesis, seal}};
+        use crate::protocol::seal_evidence::{self, tests::{genesis, seal}};
         use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
         let writer = Signer::generate();
@@ -903,7 +903,7 @@ mod suspension_tests {
     use logkeeper_contract::{Predecessor, Signer, chain_base, chain_link};
 
     use super::*;
-    use crate::seal_evidence::{seal_evidence, tests::{genesis, seal}};
+    use crate::protocol::seal_evidence::{seal_evidence, tests::{genesis, seal}};
 
     const DATABASE: [u8; 16] = [1; 16];
 

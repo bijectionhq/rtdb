@@ -4973,7 +4973,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rtdb-adapter"
+name = "rtdb-adapter-server"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
@@ -4989,38 +4989,20 @@ dependencies = [
  "prost",
  "prost-build",
  "protoc-bin-vendored",
- "rtdb-fold",
- "rtdb-reclaim",
- "rtdb-tx",
- "rtdb-types",
- "tokio",
- "tonic",
-]
-
-[[package]]
-name = "rtdb-adapter-server"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-flight",
- "arrow-schema",
- "async-stream",
- "async-trait",
- "bytes",
- "futures",
- "prost",
- "rtdb-adapter",
  "rtdb-auth",
  "rtdb-columnar",
+ "rtdb-fold",
  "rtdb-index",
  "rtdb-index-reader",
  "rtdb-keys",
  "rtdb-log",
  "rtdb-native-api",
  "rtdb-node",
+ "rtdb-reclaim",
  "rtdb-tx",
  "rtdb-types",
  "sha2 0.10.9",
+ "tokio",
  "tokio-util",
  "tonic",
 ]
@@ -5362,7 +5344,6 @@ dependencies = [
  "logkeeper-contract",
  "logkeeper-testkit",
  "prost",
- "rtdb-adapter",
  "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-columnar",
@@ -5518,7 +5499,6 @@ dependencies = [
  "regex",
  "reqwest 0.13.4",
  "ring",
- "rtdb-adapter",
  "rtdb-adapter-server",
  "rtdb-auth",
  "rtdb-azure",
@@ -6739,9 +6719,9 @@ dependencies = [
  "rtdb-index-meta",
  "rtdb-index-reader",
  "rtdb-index-store",
- "rtdb-log",
  "rtdb-java-date",
  "rtdb-keys",
+ "rtdb-log",
  "rtdb-metrics",
  "rtdb-observe",
  "rtdb-plan",

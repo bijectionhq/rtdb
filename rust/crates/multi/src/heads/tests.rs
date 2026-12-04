@@ -6,7 +6,7 @@ use logkeeper_contract::{
     CellId, DbRef, EMPTY_CHAIN, Ending, IdentityVerifier, Next, NoRoots, NodeId, PoolId, Record, Scope, Writer as _,
 };
 use logkeeper_testkit::{CountingPort, CountingRegisters, MemoryKeepers, MemorySegmentKeys};
-use rtdb_adapter::seal_evidence::{decode, verify};
+use rtdb_adapter_server::protocol::seal_evidence::{decode, verify};
 use rtdb_auth::{AuthConfig, Authenticator, GrantedAccess, HttpRequest, HttpResponse, HttpTransport, Method, MethodRule, PasswordHash, SystemClock};
 use rtdb_columnar::MemoryBudget;
 use rtdb_store::directory::registers::{name::NameRecord, named::NamedRecord, route::{RouteRecord, Tier}};

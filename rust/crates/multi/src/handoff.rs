@@ -72,7 +72,7 @@ mod tests {
     use std::sync::Arc;
 
     use parking_lot::Mutex;
-    use rtdb_adapter::DatabaseId;
+    use rtdb_adapter_server::protocol::DatabaseId;
     use rtdb_store::directory::FileStore;
     use rtdb_store::directory::registers::member::MemberRecord;
     use rtdb_identity::Certified;

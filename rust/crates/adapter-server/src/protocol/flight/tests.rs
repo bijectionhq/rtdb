@@ -226,7 +226,7 @@ impl Backend for TestBackend {
 
 #[async_trait::async_trait]
 impl ChangesBackend for TestBackend {
-    fn clock(&self) -> &dyn rtdb_types::HostClock { &crate::TestClock }
+    fn clock(&self) -> &dyn rtdb_types::HostClock { &crate::protocol::TestClock }
 
     async fn changes(
         &self,
@@ -415,7 +415,7 @@ impl SealedSubmits {
     fn new(segments: usize) -> Self {
         let segments = (0..segments).map(|index| {
             let signer = logkeeper_contract::Signer::generate();
-            let genesis = crate::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
+            let genesis = crate::protocol::seal_evidence::tests::genesis(&signer, 1 + index as u64 * 10, logkeeper_contract::Predecessor::Empty);
             (signer, genesis)
         }).collect();
         Self { segments, kind: None }
@@ -433,12 +433,12 @@ impl SubmitBackend for SealedSubmits {
         let (signer, genesis) = &self.segments[usize::try_from(time / 10).unwrap()];
         let chain = logkeeper_contract::chain_base(genesis.id());
         let last = u64::try_from(time).unwrap();
-        let seal = crate::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+        let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
         Ok(SubmitResult::Applied(proto::Applied {
             cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: last, time_micros: Some(time) }),
             took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
-            sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&seal), self.kind.unwrap_or(request.seal_evidence()))),
+            sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), self.kind.unwrap_or(request.seal_evidence()))),
         }))
     }
 }
@@ -510,7 +510,7 @@ fn an_applied_receipt_sealed_below_its_cut_is_refused() {
         cut: Some(cut(3)),
         took_alternative: false,
         batch_digest: Bytes::from_static(&[9; 32]),
-        sealed: Some(crate::seal_evidence::seal_evidence(genesis, Some(&crate::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
+        sealed: Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last)), proto::SealKind::Covering)),
     };
     assert!(validate::applied(&applied(3), &DATABASE, Some(51)).is_ok());
     assert!(validate::applied(&applied(4), &DATABASE, Some(51)).is_ok(), "a covering seal of a later batch end");
@@ -586,7 +586,7 @@ async fn adapter_session_loss_delivers_the_refusal_and_stops_pipelined_writes() 
         Reason::Fenced(proto::refusal::Fenced { epoch: Some(9) }),
         Reason::LogRegressed(proto::refusal::LogRegressed { head: Some(cut(7)) }),
         Reason::HistoryTruncated(cut(7)),
-        crate::gone(proto::refusal::GoneCause::Dropped),
+        crate::protocol::gone(proto::refusal::GoneCause::Dropped),
         Reason::NotWriter(proto::Empty {}),
         Reason::Redirect(proto::refusal::Redirect {
             node: Some("n2".into()),
@@ -1927,8 +1927,8 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
     let sealed = |last: u64, kind: proto::SealKind| {
-        let seal = crate::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
-        Some(crate::seal_evidence::seal_evidence(genesis, Some(&seal), kind))
+        let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, last - 1, last, chain, chain, last);
+        Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), kind))
     };
     let evidence = |sealed| proto::ReadCutEvidence { sealed, ..held_evidence(1) };
     let at = cut(3);
@@ -1936,8 +1936,8 @@ fn a_read_asking_for_an_exact_seal_gets_the_seal_of_its_cuts_batch_and_the_defau
     let exact = evidence(sealed(3, proto::SealKind::Exact));
     assert!(provenance(&exact).is_ok() && validate::seal_kind(exact.sealed.as_ref(), proto::SealKind::Exact).is_ok());
     assert!(provenance(&evidence(sealed(4, proto::SealKind::Exact))).is_err(), "an exact seal is of the cut's own batch");
-    let spanning = crate::seal_evidence::tests::seal(signer, genesis, 1, 4, chain, chain, 4);
-    let inside = evidence(Some(crate::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
+    let spanning = crate::protocol::seal_evidence::tests::seal(signer, genesis, 1, 4, chain, chain, 4);
+    let inside = evidence(Some(crate::protocol::seal_evidence::seal_evidence(genesis, Some(&spanning), proto::SealKind::Exact)));
     assert!(provenance(&inside).is_ok(), "a cut inside a batch has that batch's exact seal");
     let covering = evidence(sealed(4, proto::SealKind::Covering));
     assert!(provenance(&covering).is_ok());
@@ -1954,7 +1954,7 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
     let segments = SealedSubmits::new(1);
     let (signer, genesis) = &segments.segments[0];
     let chain = logkeeper_contract::chain_base(genesis.id());
-    let seal = crate::seal_evidence::tests::seal(signer, genesis, 9, 10, chain, chain, 10);
+    let seal = crate::protocol::seal_evidence::tests::seal(signer, genesis, 9, 10, chain, chain, 10);
     let receipt = |sealed: proto::SealEvidence| proto::EraseRecorded {
         cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: 10, time_micros: Some(51) }),
         erase_by_micros: 1_051,
@@ -1963,11 +1963,11 @@ fn a_custody_receipt_carries_only_an_exact_seal_with_its_genesis_inlined() {
         evidence: Some(proto::ReadCutEvidence { sealed: Some(sealed), ..held_evidence(1) }),
         inflight_micros: 3_600_000_000,
     };
-    let exact = crate::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
+    let exact = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Exact);
     assert!(validate::erase_recorded(&receipt(exact.clone()), &DATABASE).is_ok());
-    let (inlined, verified) = crate::seal_evidence::decode(&exact, None).unwrap();
-    assert!(crate::seal_evidence::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
-    let covering = crate::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
+    let (inlined, verified) = crate::protocol::seal_evidence::decode(&exact, None).unwrap();
+    assert!(crate::protocol::seal_evidence::verify(&inlined, &verified.unwrap()).is_ok(), "the receipt verifies from its own genesis and seal");
+    let covering = crate::protocol::seal_evidence::seal_evidence(genesis, Some(&seal), proto::SealKind::Covering);
     assert!(validate::erase_recorded(&receipt(covering), &DATABASE).is_err(), "a custody receipt never carries a covering seal");
     let bare = proto::SealEvidence { genesis: Bytes::new(), ..exact };
     assert!(validate::erase_recorded(&receipt(bare), &DATABASE).is_err(), "a custody receipt never leaves its genesis to an earlier reply");

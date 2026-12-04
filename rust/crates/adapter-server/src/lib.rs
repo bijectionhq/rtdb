@@ -1,3 +1,7 @@
+//! Flight adapter protocol and its database routes.
+
+pub mod protocol;
+
 //! Flight exchanges for the node's adapter v1 routes.
 
 mod adapter;

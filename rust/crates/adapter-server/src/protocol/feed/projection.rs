@@ -7,7 +7,7 @@ use arrow_array::{
 use bytes::Bytes;
 use rtdb_fold::changes::feed::{Effect, KeyRange, Touch};
 
-use crate::{
+use crate::protocol::{
     Outcome, Rows,
     proto::{self, refusal, touch::Target},
 };

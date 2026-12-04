@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
 use bytes::Bytes;
-use rtdb_adapter::LifecycleBackend;
-use rtdb_adapter::proto::{self, Empty};
-use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
+use rtdb_adapter_server::protocol::LifecycleBackend;
+use rtdb_adapter_server::protocol::proto::{self, Empty};
+use rtdb_adapter_server::protocol::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
 use rtdb_types::source::CredentialRef;
 use rtdb_store::directory::{Cell, Db, Pool, Registers};
 use rtdb_identity::{Clock as _, SystemClock};
@@ -190,7 +190,7 @@ async fn each_lifecycle_action_runs_through_the_backend() {
     let dropped = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(4) }).await.expect("drop");
     assert_eq!(dropped.database_id, created.database_id);
     let again = backend.drop_database(proto::DropRequest { database_id: created.database_id.clone(), retry_key: retry_key(5) }).await;
-    assert_eq!(again, Err(rtdb_adapter::gone(GoneCause::Dropped)), "a new key finds it dropped");
+    assert_eq!(again, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)), "a new key finds it dropped");
 }
 
 #[tokio::test]
@@ -543,7 +543,7 @@ async fn a_fork_decision_outlives_its_retry_timer_and_replays_without_acting() {
     assert_eq!(api.bind("alice").fork(fork(3, "other", replay)).await, Err(Reason::Unavailable(Empty {})),
         "an attempt that may have acted is not a missing decision");
     let unknown = proto::ForkRequest { mode: 9, ..fork(4, "third", order) };
-    assert_eq!(api.bind("alice").fork(unknown).await, Err(Reason::Unsupported(rtdb_adapter::proto::refusal::Unsupported { feature: "mode".into() })));
+    assert_eq!(api.bind("alice").fork(unknown).await, Err(Reason::Unsupported(rtdb_adapter_server::protocol::proto::refusal::Unsupported { feature: "mode".into() })));
 }
 
 #[tokio::test]
@@ -692,8 +692,8 @@ async fn a_stale_named_entry_after_a_drop_answers_dropped() {
     // Dropped outside the API: the hint stays.
     local.node.lifecycle.drop_name("orders").await.expect("drop");
     let restore = proto::RestoreRequest { database_id: created.database_id.clone(), retry_key: retry_key(2), to_micros: 1, keep_undone: None };
-    assert_eq!(api.bind("alice").restore(restore).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
-    assert_eq!(api.bind("alice").drop_database(drop_request(db, 3)).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert_eq!(api.bind("alice").restore(restore).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
+    assert_eq!(api.bind("alice").drop_database(drop_request(db, 3)).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
 }
 
 /// Two nodes of pool `p` over one log: `x` writes, `o` answers the control process's acts through the lifecycle API.
@@ -1047,7 +1047,7 @@ async fn an_admin_create_under_an_id_whose_database_ended_is_gone() {
     api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(LEDGER))).await.expect("create");
     api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await.expect("delete");
     api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
-    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger2", Some(LEDGER))).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
     assert!(registers.names().name(&pool("p"), "ledger2").await.unwrap().is_none());
 }
 
@@ -1068,7 +1068,7 @@ async fn an_admin_delete_answers_the_deadline_its_drop_recorded_on_every_retry()
     assert_eq!(proto::Dropped::decode(proof.proof.as_slice()).unwrap(), dropped, "the proof is the recorded Dropped");
 
     api.expire_due(SystemClock.unix_millis() + rtdb_cell::lifecycle::millis(RETRY_FOR) + 1).await.unwrap();
-    assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert_eq!(api.delete_deployment(&Caller::Control, &delete_deployment("ledger")).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
 }
 
 #[tokio::test]
@@ -1097,7 +1097,7 @@ async fn an_admin_create_of_a_disposed_id_is_gone() {
     let (api, _, storage) = local_with_storage(&registers);
     let disposed = [5; 16];
     storage.disposed.lock().push(db_of(&disposed));
-    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(disposed))).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert_eq!(api.create_deployment(&Caller::Control, &create_deployment("ledger", Some(disposed))).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
     assert!(registers.names().name(&pool("p"), "ledger").await.unwrap().is_none());
 }
 
@@ -1205,7 +1205,7 @@ async fn a_collected_drop_record_stays_gone_when_the_ended_database_is_dropped_a
     let retry = proto::DropRequest { database_id: super::wire(db), retry_key: super::admin_key(b"delete/id", db.0.as_bytes()) };
     let id = RetryId::new(super::ADMIN_PRINCIPAL, &retry.retry_key);
     api.begin(&id, &super::Request::Drop(retry).digest(), None).await.unwrap();
-    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(rtdb_adapter::gone(GoneCause::Dropped)));
+    assert_eq!(api.delete_deployment(&Caller::Control, &request).await, Err(rtdb_adapter_server::protocol::gone(GoneCause::Dropped)));
     local.node.lifecycle.end(db).await.unwrap();
     local.node.lifecycle.end_unbound(db, None).await.unwrap();
     assert_eq!(registers.drops().dropped(&pool, db).await.unwrap(), None);

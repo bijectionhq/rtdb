@@ -328,7 +328,7 @@ The earlier numeric range stays available until Bijection's resolver migrates to
 The joint decisions name link:../../rust/proto/rtdb.adapter.v1.proto[`rtdb.adapter.v1`] as the persistence boundary and Bijection W7 S10 as the cutoff for the legacy Store server.
 Bijection's public source has removed its legacy client.
 The live adapter and S10 release evidence still govern the RTDB server retirement.
-See link:../../rust/crates/adapter/README.md[the Flight adapter contract].
+See link:../../rust/crates/adapter-server/README.md[the Flight adapter contract].
 See link:../../verification/kernel/DECISIONS.md[the joint decisions].
 
 === Adapter refusals

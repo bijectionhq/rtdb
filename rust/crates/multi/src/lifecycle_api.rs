@@ -1,11 +1,11 @@
 //! The adapter's lifecycle actions (`rtdb.adapter.v1.create`, `drop`, `fork`, `restore`, `seal_terminal`, `bind_source`,
 //! `unbind_source`, `suspend`, `read_suspension`, `resume`) on
-//! the control process, as `rtdb_adapter::LifecycleBackend`.
+//! the control process, as `rtdb_adapter_server::protocol::LifecycleBackend`.
 //!
 //! **Where it runs.** The control process ([`LifecycleApi`], answering `peer::Request::Lifecycle`). It alone may write
 //! `route/`, `named/` and `retry/` (IAM), and it already routes every lifecycle act to a ranked node of the database's
 //! pool and follows `Redirect` to the writer. Clients never dial it: the node whose Flight server authenticated the
-//! client serves the exchange with `rtdb_adapter::lifecycle_exchange` over a [`LifecycleRelay`] bound to that
+//! client serves the exchange with `rtdb_adapter_server::protocol::lifecycle_exchange` over a [`LifecycleRelay`] bound to that
 //! principal, which forwards each decoded request here under the node's certificate. The node vouches for the
 //! principal, and acts only for its own pool ([`Caller`]): a create from it places the database in that pool, and a
 //! drop, fork or restore of another pool's database is refused `Forbidden`. The cell's control pool acts for every
@@ -70,7 +70,7 @@
 //! **Outcomes.** `Created` is `Created`; `Redirect{writer}` is `Redirect` to the writer's member; `Elsewhere{pool}` is
 //! `Gone{MOVED, rescope.pool}`; `Gone` is `Gone{DROPPED}`, or `Gone{LOST, rescope.database_id = successor}` when the
 //! name binds the successor `named/<db>` records for a declared loss (another database bound to the name is
-//! `Gone{REBOUND}`). An unknown id is `Gone` with no cause. Anomalies map through `rtdb_adapter::anomaly_refusal`,
+//! `Gone{REBOUND}`). An unknown id is `Gone` with no cause. Anomalies map through `rtdb_adapter_server::protocol::anomaly_refusal`,
 //! then: `rtdb/name-taken` is `NameTaken{name}`, never `Forbidden`, and forbidden requests are `Forbidden`; incorrect ones (a window past the tier's cap)
 //! are `Unsupported{feature: <code>}`; the rest `Unavailable`.
 
@@ -79,9 +79,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use prost::Message;
-use rtdb_adapter::proto::{self, Empty};
-use rtdb_adapter::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
-use rtdb_adapter::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
+use rtdb_adapter_server::protocol::proto::{self, Empty};
+use rtdb_adapter_server::protocol::proto::refusal::{Gone, GoneCause, NameTaken, Reason, Redirect, Rescope, Unsupported};
+use rtdb_adapter_server::protocol::{LifecycleBackend, Outcome as Reply, anomaly_refusal, gone};
 use rtdb_store::directory::{Cell, Db, Millis, Pool, Put, Registers, Tagged};
 use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::retry::{RetryId, RetryRecord, RetryTimer};
@@ -1131,7 +1131,7 @@ impl LifecycleBackend for ControlLifecycle {
 
 /// The node's end: a `LifecycleBackend` for one authenticated principal that forwards each request to the control
 /// process at `control` as `peer::Request::Lifecycle`. A Flight router serves the lifecycle verbs with
-/// `rtdb_adapter::lifecycle_exchange(relay.bind(principal), first, requests)`.
+/// `rtdb_adapter_server::protocol::lifecycle_exchange(relay.bind(principal), first, requests)`.
 #[derive(Clone)]
 pub struct LifecycleRelay {
     dialer: Dialer,
@@ -1553,7 +1553,7 @@ fn custody_seal(sealed: Option<&[u8]>) -> Result<Option<proto::SealEvidence>> {
     let Some(sealed) = sealed else { return Ok(None) };
     let seal = rtdb_log::WriterSeal::decode(sealed)
         .ok_or_else(|| Anomaly::fault("rtdb.multi/custody-seal", "A node's exact seal does not decode"))?;
-    Ok(Some(rtdb_adapter::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
+    Ok(Some(rtdb_adapter_server::protocol::seal_evidence::seal_evidence(&seal.genesis, seal.seal.as_ref(), proto::SealKind::Exact)))
 }
 
 /// The scope a suspension request names: a 16-byte database id and its writer epoch.

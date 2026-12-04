@@ -537,7 +537,7 @@ the control plane, naming databases by their 16-byte id. They are served by the 
 (`multi/src/lifecycle_api.rs`), not a node: only the control role may write `route/`, `named/` and `retry/`, and the
 control process already routes every act to a ranked node of the database's pool and follows `Redirect` to the writer.
 Clients never dial it. The node whose Flight server authenticated the client serves the exchange with
-`rtdb_adapter::lifecycle_exchange(relay.bind(principal), first, requests)` over a `LifecycleRelay`, which forwards
+`rtdb_adapter_server::protocol::lifecycle_exchange(relay.bind(principal), first, requests)` over a `LifecycleRelay`, which forwards
 each decoded request as `peer::Request::Lifecycle{principal, verb, request}` under the node's certificate (the node
 vouches for the principal, as ingress does for pgwire); the control process answers `Answer::Lifecycle` with the
 verb's reply. `peer::admits` takes it from `node` and `control` certificates.
@@ -604,7 +604,7 @@ rescope.database_id = successor, rescope.surviving_prefix}`, whatever the name b
 database itself, since only the seal does either. Otherwise `Gone` reads the name: `Gone{REBOUND}` to another database it binds;
 `Gone{MOVED}` for a moved name; otherwise `Gone{DROPPED}`. An id `named/` does not know is `Gone` with no cause. A
 repeated drop that finds its database dropped answers `Dropped`. Anomalies map through
-`rtdb_adapter::anomaly_refusal`, then `rtdb/name-taken` and forbidden requests to `Forbidden` (a taken name moves to
+`rtdb_adapter_server::protocol::anomaly_refusal`, then `rtdb/name-taken` and forbidden requests to `Forbidden` (a taken name moves to
 `Refusal.name_taken = 38` once the proto has it: `TODO(name_taken)`), incorrect ones (a window
 past the tier's cap) to `Unsupported{feature: <code>}`, and the rest to `Unavailable`.
 
