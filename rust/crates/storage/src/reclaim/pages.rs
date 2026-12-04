@@ -251,4 +251,4 @@ mod tests {
                 .contains_key(&ObjectCoordinate::Default(uploaded[0].name).name())
         );
     }
-
+}
