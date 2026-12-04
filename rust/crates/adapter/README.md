@@ -109,7 +109,6 @@ Use `Verb::from_frame` to validate the command schema before acquiring the write
 Read returns an explicit log regression and its surviving cut in the existing exchange.
 A caller can request the frame digest for that read cut and the original write positions of the returned rows.
 The reader obtains both from the same authorized held view, with a genesis anchor for the empty prefix.
-A fold-backed reader can use `held_cut_evidence` to bind the cursor to the admitted database and check the retained digest at that position.
 A retained digest mismatch requires withdrawing the held view and obtaining the authoritative surviving head.
 The router registers Erase with `erase_exchange` and an `EraseBackend` bound to the admitted database; `rtdb_flight_sql::NodeErase` serves it through the database's single erase entry point.
 The router registers Hold with `hold_exchange` and a `HoldBackend`; `rtdb_flight_sql::NodeHold` records a feed hold as a history pin from the cursor's batch, named by the principal and the client's hold id, which expires once the folded keeper-witnessed lower bound reaches its `until`.

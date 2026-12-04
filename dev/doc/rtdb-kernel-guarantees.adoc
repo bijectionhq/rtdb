@@ -271,10 +271,10 @@ The keeper-backed checks cover a capped fork, minority-tail recovery, the signed
 The parent-root fetcher indexes immutable roots by database and digest, and its fallback can fetch a matching current Cold head.
 The earlier pool-cache fixture verifies missing-root refusal and adoption and wake under one process cache. link:../../verification/rtdb/evidence/EG-W1-2b-agent-root-mount.md[Pool cache baseline]
 The release case needs to open the pinned root after the parent advances and a new process starts with an empty cache. link:../../rust/crates/db/src/multi/parent_roots.rs[Parent-root fetcher]
-The held-cut helper checks the Fold cursor's database identity and original delivered frame digest.
-Its focused test rejects a valid frame from another log at the same position. link:../../verification/rtdb/evidence/W11-held-cut-log-identity.md[Held-cut identity checks]
+The earlier held-cut helper checked the Fold cursor's database identity and original delivered frame digest.
+Its focused test rejected a valid frame from another log at the same position. link:../../verification/rtdb/evidence/W11-held-cut-log-identity.md[Held-cut identity checks]
 The live adapter must bind the proof's ciphertext to its authenticated opening at the same admitted cut before returning the original RTDB frame digest.
-The release cases need both an inherited frame after a parent advance and a valid frame below the caller's floor that refuses `HistoryWindow`. link:../../rust/crates/adapter/src/held.rs[Held-cut binding]
+The release cases need both an inherited frame after a parent advance and a valid frame below the caller's floor that refuses `HistoryWindow`. link:../../rust/crates/flight-sql/src/adapter.rs[Flight read evidence]
 A confirmed park can drop the old segment under its covering checkpoint.
 The joined release case must cover a live hold across that drop and a wake, including exact-frame evidence on a retained cut and the explicit refusal for an unavailable frame. link:https://github.com/bijectionhq/rtdb/commit/64b24533afb0f92cdcdb26fb85ae22ad44392255[Park and segment drop]
 

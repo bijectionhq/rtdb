@@ -601,7 +601,7 @@ A release test needs to fetch an inherited frame after a parent advance with an 
 The version 13 inclusion verifier takes the caller's minimum position and checks the sealed ciphertext and its masking class.
 RTDB's held Read must use the same captured cut to authenticate the opened RTDB frame and its row origins. [Version 13 proof source](https://github.com/bijectionhq/logkeeper/blob/06678a901957e2f762e3f56547fe21ac05350863/history/src/proof.rs)
 The release case needs a valid frame proof below the captured floor that refuses `HistoryWindow`, and a retained frame exactly at that floor that verifies. [Caller read floor](../dev/doc/rtdb-kernel-guarantees.adoc)
-The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Held-cut binding](../rust/crates/adapter/src/held.rs)
+The live authenticated path must bind that same cut through the segment or Cold-head observation, check a fork's exact inherited origins, and exercise the grouped fallback in the Bijection release gate. [Read route](https://github.com/bijectionhq/rtdb/commit/5d547a86730f3ecd2aa47af2ab3c3a01fc82932e) · [Flight read evidence](../rust/crates/flight-sql/src/adapter.rs)
 
 **Done when:** every in-scope entry point either establishes the decision's premises or carries a recorded proof obligation. A bypass with unknown behaviour keeps its system claim open.
 

@@ -10,7 +10,6 @@ mod anomaly;
 mod database;
 mod feed;
 mod flight;
-mod held;
 mod native;
 mod retention;
 pub mod seal_evidence;
@@ -24,7 +23,6 @@ pub use flight::{
     ReadStream, Row, Rows, SubmitBackend, SubmitResult, Verb, WriterBinding, erase_exchange, exchange,
     changes_exchange, handoff_exchange, heads_exchange, hold_exchange, lifecycle_exchange, read_exchange, submit_exchange,
 };
-pub use held::{HeldCutEvidenceError, held_cut_evidence};
 pub use native::{
     DataSubmitError, SubmitDecision, complete_submit, lower_data_submit, receipt_submit, resolve_submit,
 };
