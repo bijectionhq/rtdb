@@ -98,7 +98,7 @@ impl<'a> EraseSwap<'a> {
         let mut edits: BTreeMap<ObjectKey, ObjectErasure> = BTreeMap::new();
         let mut leaves: BTreeMap<(ObjectKey, u32), (Vec<Value>, [u8; 32])> = BTreeMap::new();
         let mut seen: BTreeSet<ObjectKey> = BTreeSet::new();
-        let uploads = domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer);
+        let uploads = rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer);
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         self.erase_sketch_pages(erased, &reading, &outside, &mut by_ring, &mut outcome).await?;
         let carried = self.carried(&reading, &tables).await?;

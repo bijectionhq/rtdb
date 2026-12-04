@@ -654,8 +654,8 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     writer.flush_writer().flush().await.unwrap();
     let upload = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(9).simple())).unwrap();
     writer.flush_read().publications().publication().store.put_unit(&rtdb_keys::UnitName::new(upload.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"a worker's output, not yet published")).await.unwrap();
-    assert_eq!(crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].db_writer,
-        crate::domain::tags::TagWriter::Epoch(writer.authority().unwrap().epoch.0),
+    assert_eq!(rtdb_storage::upload_tags::of(cell.store.as_ref(), DATABASE).await.unwrap()[&upload][0].db_writer,
+        rtdb_storage::upload_tags::TagWriter::Epoch(writer.authority().unwrap().epoch.0),
         "tagged before it was uploaded");
 
     collect_all(&cell).await;
@@ -665,7 +665,7 @@ async fn an_unrooted_upload_survives_collection_until_its_writer_epoch_is_fenced
     let _successor = cell.writer(DATABASE, 2).await;
     assert!(cell.store.read_object(&upload, ObjectRead::Fresh).await.is_err(),
         "the successor's registration ends the writer epoch, and that event collects what nothing names");
-    assert!(!crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&upload), "its tag went with it");
+    assert!(!rtdb_storage::upload_tags::of(cell.store.as_ref(), DATABASE).await.unwrap().contains_key(&upload), "its tag went with it");
 }
 
 #[tokio::test]
@@ -675,11 +675,11 @@ async fn a_tag_goes_once_a_root_reaches_its_object() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.writes().transact(&put(1, 1, "flushed")).await.unwrap();
     writer.flush_writer().flush().await.unwrap();
-    let tagged_pages = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let tagged_pages = rtdb_storage::upload_tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(tagged_pages.keys().any(|key| key.as_str().starts_with("catalog/")), "the flush tagged its pages");
 
     collect_all(&cell).await;
-    let after = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let after = rtdb_storage::upload_tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(tagged_pages.keys().all(|key| !after.contains_key(key)), "the published root's record adds them, so reachability governs them");
 }
 
@@ -2600,7 +2600,7 @@ async fn an_orphan_pass_that_cannot_puncture_deletes_nothing_and_the_next_pass_p
     let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
     let keys = Arc::new(PublicationKeys::new(Arc::clone(&keyrings), lineage));
     let sealing = UnitStore::new(Arc::clone(&raw), Arc::clone(&keyrings))
-        .sealing(Arc::clone(&keys), crate::domain::tags::WriterUploadTag::new(Arc::clone(&raw), DATABASE, Some(0)));
+        .sealing(Arc::clone(&keys), rtdb_storage::upload_tags::WriterUploadTag::new(Arc::clone(&raw), DATABASE, Some(0)));
     let orphan = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     sealing.put_unit(&rtdb_keys::UnitName::new(orphan.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"uploaded under an ended writer epoch")).await.unwrap();
     keys.publish().await.unwrap();
@@ -2636,7 +2636,7 @@ async fn deleting_an_object_that_shares_a_reachable_objects_keyring_entry_does_n
     let sealed = cell.store.read_object(&unit, ObjectRead::Whole).await.unwrap();
     let orphan = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::new_v4().simple())).unwrap();
     cell.store.put(&orphan, sealed.clone()).await.unwrap();
-    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, &orphan).await.unwrap();
+    rtdb_storage::upload_tags::tag(cell.store.as_ref(), DATABASE, 0, &orphan).await.unwrap();
     let copy = Arc::new(MemoryStore::default());
     copy.put(&unit, sealed).await.unwrap();
     let opened = || UnitStore::new(Arc::clone(&copy) as Arc<dyn rtdb_storage::ObjectStore>,
@@ -3895,7 +3895,7 @@ async fn a_published_but_unrooted_file_survives_collection_until_a_root_covers_i
     let rooted = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     let file = rtdb_store::ObjectKey::new(format!("~objects/{}/{:016x}", Uuid::from_u128(7).simple(), 1)).unwrap();
     // Uploaded under a writer epoch that has since ended, so only the unrooted publication keeps it.
-    let (keys, sealing) = writer.options.units.publication(crate::domain::WriterUploadTag::new(cell.store.clone(), DATABASE, Some(0)));
+    let (keys, sealing) = writer.options.units.publication(rtdb_storage::upload_tags::WriterUploadTag::new(cell.store.clone(), DATABASE, Some(0)));
     sealing.put_unit(&rtdb_keys::UnitName::new(file.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"published")).await.unwrap();
     keys.publish().await.unwrap();
     rtdb_storage::unrooted::record(cell.store.as_ref(), DATABASE, rooted + 1, std::slice::from_ref(&file)).await.unwrap();
@@ -3946,7 +3946,7 @@ async fn a_databases_newest_root_object_is_current_whatever_its_registry_holds()
     assert!(!files.is_empty());
     // Tagged as though an ended writer epoch had uploaded them, so only a current root keeps them.
     for file in &files {
-        crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 0, file).await.unwrap();
+        rtdb_storage::upload_tags::tag(cell.store.as_ref(), DATABASE, 0, file).await.unwrap();
     }
 
     collect_all(&cell).await;
@@ -4214,14 +4214,14 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
     let unlanded = rtdb_index::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
-    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch.0, &unlanded).await.unwrap();
+    rtdb_storage::upload_tags::tag(cell.store.as_ref(), DATABASE, writer.authority().unwrap().epoch.0, &unlanded).await.unwrap();
     let record = rtdb_storage::retirements::Retirement::new(landed + 1, [9; 32], Default::default(), [unlanded.clone()].into());
     rtdb_storage::retirements::record(cell.store.as_ref(), DATABASE, &record).await.unwrap();
     publish_root(&mut writer, 2).await;
     publish_root(&mut writer, 3).await;
 
     collect_all(&cell).await;
-    let tags = crate::domain::tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
+    let tags = rtdb_storage::upload_tags::of(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's tag");
     assert!(!tags.contains_key(&rtdb_index::placed_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
         "the landed root a later cut superseded is governed by reachability");
@@ -4278,7 +4278,7 @@ async fn the_audit_names_an_object_nothing_accounts_for_as_a_stray_and_deletes_n
     let stray = rtdb_store::ObjectKey::new(format!("~objects/{}/stray", Uuid::from_u128(0xdead).simple())).unwrap();
     cell.store.put(&stray, bytes::Bytes::from_static(b"untagged")).await.unwrap();
     let tagged = rtdb_store::ObjectKey::new(format!("~objects/{}/tagged", Uuid::from_u128(0xdead).simple())).unwrap();
-    crate::domain::tags::tag(cell.store.as_ref(), DATABASE, 1, &tagged).await.unwrap();
+    rtdb_storage::upload_tags::tag(cell.store.as_ref(), DATABASE, 1, &tagged).await.unwrap();
     cell.store.put(&tagged, bytes::Bytes::from_static(b"tagged")).await.unwrap();
 
     let audit = Reclamation::over(&cell.storage).audit(DATABASE).await.unwrap();

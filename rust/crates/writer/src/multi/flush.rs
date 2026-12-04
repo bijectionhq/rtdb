@@ -826,7 +826,7 @@ impl FlushRead<'_> {
     }
 
     fn publications_tagged(&self, epoch: Option<u64>) -> Publications {
-        let tag = crate::domain::WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
+        let tag = rtdb_storage::upload_tags::WriterUploadTag::new(Arc::clone(&self.database.store), self.database.options.database, epoch);
         Publications { units: self.database.options.units.clone(), tag }
     }
 

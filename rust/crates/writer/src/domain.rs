@@ -33,8 +33,6 @@ mod dispatch;
 use rtdb_index::erase_ledger;
 mod jobs;
 pub mod receipt_seals;
-pub mod tags;
-pub(crate) use tags::WriterUploadTag;
 use rtdb_storage::versioned;
 
 pub(crate) use jobs::DomainJobs;

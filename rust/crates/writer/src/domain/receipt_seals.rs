@@ -24,7 +24,7 @@ fn hour(time: Timestamp) -> u64 {
 /// Where `database` keeps the seal of the receipt stamped `time` under the principal-scoped receipt key `key`.
 fn seal_key(domain: &str, database: Uuid, time: Timestamp, key: &[u8]) -> Result<ObjectKey> {
     use sha2::{Digest as _, Sha256};
-    Ok(ObjectKey::new(format!("{}/{:016x}/{}", prefix(domain, database), hour(time), super::tags::hex(&Sha256::digest(key))))?)
+    Ok(ObjectKey::new(format!("{}/{:016x}/{}", prefix(domain, database), hour(time), rtdb_storage::upload_tags::hex(&Sha256::digest(key))))?)
 }
 
 /// Keeps `seal` through `sealing`, create-only: a racing attempt's record stands.

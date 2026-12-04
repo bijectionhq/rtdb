@@ -45,7 +45,7 @@ pub(crate) async fn retire_root_objects(
         meta.as_ref().and_then(|meta| meta.store().live_hold_floor(witnessed)),
         meta.as_ref().and_then(|meta| meta.live_pins(witnessed).map(|(_, pin)| pin.time).min()),
     ].into_iter().flatten().min().unwrap_or(Timestamp::MIN);
-    let tagged: BTreeSet<ObjectKey> = crate::erasure_writer::domain::tags::of(store.as_ref(), db).await?.into_keys().collect();
+    let tagged: BTreeSet<ObjectKey> = rtdb_storage::upload_tags::of(store.as_ref(), db).await?.into_keys().collect();
     let retired = placed_roots::retired(&objects, &root_published, &protected_roots(store.as_ref(), db).await?, &tagged, floor);
     if retired.is_empty() {
         return Ok(0);

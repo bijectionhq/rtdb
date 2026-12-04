@@ -16,24 +16,24 @@ use std::{collections::BTreeMap, sync::Arc};
 use async_trait::async_trait;
 use bytes::Bytes;
 use rtdb_store::Error as StorageError;
-use rtdb_storage::sealing::Passthrough;
+use crate::sealing::Passthrough;
 use rtdb_unit_store::UploadTag;
 use rtdb_store::ObjectKey;
-use rtdb_storage::ObjectStore;
+use crate::ObjectStore;
 use rtdb_types::{Result, kernel::{KeyringId, LineageId}};
 use uuid::Uuid;
 
-pub(crate) const TAGS: &str = "tags";
+const TAGS: &str = "tags";
 
 /// The tag every upload for `database` under writer epoch `epoch` carries; with no writer epoch, every upload is refused.
-pub(crate) struct WriterUploadTag {
+pub struct WriterUploadTag {
     store: Arc<dyn ObjectStore>,
     database: Uuid,
     epoch: Option<u64>,
 }
 
 impl WriterUploadTag {
-    pub(crate) fn new(store: Arc<dyn ObjectStore>, database: Uuid, epoch: Option<u64>) -> Arc<Self> {
+    pub fn new(store: Arc<dyn ObjectStore>, database: Uuid, epoch: Option<u64>) -> Arc<Self> {
         Arc::new(Self { store, database, epoch })
     }
 }
@@ -133,7 +133,7 @@ impl EraseUploads {
         let uploaded = std::mem::take(&mut *self.uploaded.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         for (key, ring) in uploaded {
             put_tag(self.store.as_ref(), &tag_key(self.issuer, TagWriter::EraseNamed, Some(ring), &key)?).await?;
-            rtdb_storage::versioned::delete_missing_ok(self.store.as_ref(), tag_key(self.issuer, TagWriter::ErasePending, Some(ring), &key)?.key()).await?;
+            crate::versioned::delete_missing_ok(self.store.as_ref(), tag_key(self.issuer, TagWriter::ErasePending, Some(ring), &key)?.key()).await?;
         }
         Ok(())
     }
@@ -159,7 +159,7 @@ pub struct Tag {
 }
 
 /// Writes `database`'s tag for `key`, an object sealed under no keyring, under writer epoch `epoch`, before `key` is uploaded.
-pub(crate) async fn tag(store: &dyn ObjectStore, database: Uuid, epoch: u64, key: &ObjectKey) -> Result<()> {
+pub async fn tag(store: &dyn ObjectStore, database: Uuid, epoch: u64, key: &ObjectKey) -> Result<()> {
     Ok(put_tag(store, &tag_key(database, TagWriter::Epoch(epoch), None, key)?).await?)
 }
 
@@ -178,14 +178,14 @@ pub async fn of(store: &dyn ObjectStore, database: Uuid) -> Result<BTreeMap<Obje
 }
 
 /// Whether `database` holds a tag of a writer epoch before `epoch`: one listing of its own prefix.
-pub(crate) async fn any_before(store: &dyn ObjectStore, database: Uuid, epoch: u64) -> Result<bool> {
+pub async fn any_before(store: &dyn ObjectStore, database: Uuid, epoch: u64) -> Result<bool> {
     Ok(of(store, database).await?.values().flatten().any(|tag| matches!(tag.db_writer, TagWriter::Epoch(tagged) if tagged < epoch)))
 }
 
 /// Removes `tags`, once a root reaches their object or the object is gone.
 pub async fn untag(store: &dyn ObjectStore, tags: &[Tag]) -> Result<()> {
     for tag in tags {
-        rtdb_storage::versioned::delete_missing_ok(store, &tag.key).await?;
+        crate::versioned::delete_missing_ok(store, &tag.key).await?;
     }
     Ok(())
 }

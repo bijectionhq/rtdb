@@ -42,7 +42,7 @@ pub(crate) async fn put_cold_if_missing(store: &dyn ObjectStore, db: Uuid, epoch
 
 async fn put_object(store: &dyn ObjectStore, db: Uuid, epoch: u64, image: &ColdImage) -> Result<()> {
     let root = root_object(db, image.through)?;
-    crate::domain::tags::tag(store, db, epoch, root.key()).await?;
+    rtdb_storage::upload_tags::tag(store, db, epoch, root.key()).await?;
     root.write(store, image.object().encode()?).await?;
     Ok(())
 }

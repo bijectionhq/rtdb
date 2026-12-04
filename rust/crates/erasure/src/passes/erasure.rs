@@ -491,7 +491,7 @@ impl Collector {
     /// its pool. Each pass walks only the databases whose newest root it has not covered for that erase, so a pass
     /// after a descendant's later flush covers that flush. Returns, per erase position, what the job did.
     ///
-    /// Its uploads are tagged pending ([`crate::erasure_writer::domain::tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
+    /// Its uploads are tagged pending ([`rtdb_storage::upload_tags::EraseUploads`]), whatever the issuer's writer epoch: collection deletes
     /// none of them until the pass's keyring compare-and-swap has named it, so no successor it records can name a
     /// replacement collection has taken. A pass that fails before its swaps leaves its uploads to the issuer's disposal.
     ///
@@ -560,7 +560,7 @@ impl Collector {
         // The ledger's marks are units of the issuer's fork family like its entries, published once per erase.
         let marks = Arc::new(PublicationKeys::new(Arc::clone(self.storage.units().keys()), own_meta.lineage().id()));
         let marking = self.storage.units().sealing(Arc::clone(&marks),
-            crate::erasure_writer::domain::tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::UploadTag>);
+            rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(self.storage.store()), issuer) as Arc<dyn rtdb_unit_store::UploadTag>);
         // The issuer's predecessors through losses are among its own chain, so its chain's losses are all `family` reads.
         let lost = rtdb_crypt::lineage::loss_links(self.storage.store().as_ref(), std::iter::once(issuer).chain(own.chain.iter().copied())).await?;
         let family = family(issuer, &lost);

@@ -562,7 +562,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let (cell, parent, _child) = erased_in_a_family().await;
     let raw: Arc<dyn rtdb_storage::ObjectStore> = cell.store.clone();
     let key = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
-    let uploads = crate::domain::tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
+    let uploads = rtdb_storage::upload_tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
     let (_keys, sealing) = parent.options.units.publication(uploads.clone());
     sealing.put_unit(&rtdb_keys::UnitName::new(key.clone()).unwrap(), rtdb_columnar::page_layout::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
@@ -2027,7 +2027,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
 
     // A successor of the issuer's erase on the metadata, scoped where no reader follows it, with nothing punctured.
     let patch = rtdb_store::ObjectKey::new(format!("data/test/patches/{}/{position:016x}-unread.meta", DATABASE.simple())).unwrap();
-    let uploads = crate::domain::tags::EraseUploads::new(cell.store.clone(), DATABASE);
+    let uploads = rtdb_storage::upload_tags::EraseUploads::new(cell.store.clone(), DATABASE);
     let (keys, sealing) = writer.options.units.publication(uploads);
     let replacement = rtdb_format::log::proto::publication::File {
         metadata: original.metadata.clone(), run_index: original.run_index.clone(), ..Default::default()

@@ -15,7 +15,7 @@ use rtdb_storage::ObjectStore;
 use rtdb_types::{Anomaly, Result, Timestamp};
 use uuid::Uuid;
 
-use super::tags::hex;
+use rtdb_storage::upload_tags::hex;
 use rtdb_storage::versioned::{delete_missing_ok, framed, unframed};
 
 const DUE: &str = "collection/custody-due";

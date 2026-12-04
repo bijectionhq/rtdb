@@ -490,10 +490,10 @@ impl Reclamation<'_> {
             return Ok(Collected::default());
         }
         let landed = self.landed_roots(db, &records).await?;
-        let tags = crate::erasure_writer::domain::tags::of(store, db).await?;
+        let tags = rtdb_storage::upload_tags::of(store, db).await?;
         for (_, record) in records.iter().filter(|(_, record)| landed.contains(&(record.at, record.root))) {
             for key in record.added()? {
-                if let Some(tags) = tags.get(&key) { crate::erasure_writer::domain::tags::untag(store, tags).await?; }
+                if let Some(tags) = tags.get(&key) { rtdb_storage::upload_tags::untag(store, tags).await?; }
             }
         }
         let mut collected = Collected::default();
@@ -523,7 +523,7 @@ impl Reclamation<'_> {
                     continue;
                 }
                 delete_missing_ok(store, &key).await?;
-                if let Some(tags) = tags.get(&key) { crate::erasure_writer::domain::tags::untag(store, tags).await?; }
+                if let Some(tags) = tags.get(&key) { rtdb_storage::upload_tags::untag(store, tags).await?; }
                 deleted.insert(key);
             }
             collected.deleted += deleted.len();
@@ -649,7 +649,7 @@ impl Reclamation<'_> {
             }
             let emptied = if named.is_empty() {
                 if remaining_tags.is_none() {
-                    remaining_tags = Some(crate::erasure_writer::domain::tags::of(self.storage.store().as_ref(), db).await?);
+                    remaining_tags = Some(rtdb_storage::upload_tags::of(self.storage.store().as_ref(), db).await?);
                 }
                 !remaining_tags.iter().flat_map(|tags| tags.values()).flatten().any(|tag| tag.ring == Some(ring))
             } else {
@@ -677,15 +677,15 @@ impl Reclamation<'_> {
     /// Reads `db`'s own tags only, so a database whose writer epochs have not changed costs one listing.
     async fn collect_orphans(&self, family: &mut Family<'_>, db: Uuid) -> Result<usize> {
         let store = self.storage.store().as_ref();
-        let tags = crate::erasure_writer::domain::tags::of(store, db).await?;
+        let tags = rtdb_storage::upload_tags::of(store, db).await?;
         let ended = family.disposed.contains(&db) || released(store, db).await?;
         let registered = read_registry(store, db).await?.map_or(0, |registry| registry.epoch);
-        let collectable = |tag: &crate::erasure_writer::domain::tags::Tag| ended || match tag.db_writer {
-            crate::erasure_writer::domain::tags::TagWriter::Epoch(epoch) => epoch < registered,
-            crate::erasure_writer::domain::tags::TagWriter::EraseNamed => true,
-            crate::erasure_writer::domain::tags::TagWriter::ErasePending => false,
+        let collectable = |tag: &rtdb_storage::upload_tags::Tag| ended || match tag.db_writer {
+            rtdb_storage::upload_tags::TagWriter::Epoch(epoch) => epoch < registered,
+            rtdb_storage::upload_tags::TagWriter::EraseNamed => true,
+            rtdb_storage::upload_tags::TagWriter::ErasePending => false,
         };
-        let ended: Vec<(&ObjectKey, &Vec<crate::erasure_writer::domain::tags::Tag>)> = tags.iter()
+        let ended: Vec<(&ObjectKey, &Vec<rtdb_storage::upload_tags::Tag>)> = tags.iter()
             .filter(|(_, tags)| tags.iter().all(collectable)).collect();
         if ended.is_empty() {
             return Ok(0);
@@ -698,11 +698,11 @@ impl Reclamation<'_> {
         for (key, tags) in ended {
             family.refresh(db).await?;
             if family.reaches(key, None).await? || self.is_current_root_object(family, db, key).await? {
-                crate::erasure_writer::domain::tags::untag(store, tags).await?;
+                rtdb_storage::upload_tags::untag(store, tags).await?;
                 continue;
             }
             let punctured = self.puncture_then_delete(family, db, key, seals.get(key).copied()).await?;
-            crate::erasure_writer::domain::tags::untag(store, tags).await?;
+            rtdb_storage::upload_tags::untag(store, tags).await?;
             rings.extend(tags.iter().filter_map(|tag| tag.ring));
             deleted.push((key.clone(), punctured));
         }
@@ -959,7 +959,7 @@ impl Reclamation<'_> {
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             rtdb_storage::unrooted::manifest_prefix(db_id),
-            crate::erasure_writer::domain::tags::prefix(db_id), retirements::records_prefix(db_id), retirement_seals::seals_prefix(db_id),
+            rtdb_storage::upload_tags::prefix(db_id), retirements::records_prefix(db_id), retirement_seals::seals_prefix(db_id),
             crate::erasure_writer::domain::receipt_seals::prefix(self.storage.domain_name(), db_id),
         ];
         // A descendant reads `db_id`'s erase ledger by reference and follows the successors that name its patches; every
@@ -1145,7 +1145,7 @@ impl Reclamation<'_> {
         for (member, _) in &tree {
             let retirements = retirements::pending(store, *member).await?.len();
             if retirements > 0 { audit.retirements.insert(*member, retirements); }
-            let tagged = crate::erasure_writer::domain::tags::of(store, *member).await?.len();
+            let tagged = rtdb_storage::upload_tags::of(store, *member).await?.len();
             if tagged > 0 { audit.tagged.insert(*member, tagged); }
             if crate::erasure_writer::domain::disposed(store, *member).await? { audit.disposed += 1; }
         }
@@ -1215,7 +1215,7 @@ impl Reclamation<'_> {
         let (mut accounted, mut roots, mut births, mut unreadable) = (BTreeSet::new(), BTreeSet::new(), BTreeMap::new(), BTreeSet::new());
         for db in members.iter().copied() {
             let read: Result<()> = async {
-                accounted.extend(crate::erasure_writer::domain::tags::of(store, db).await?.into_keys());
+                accounted.extend(rtdb_storage::upload_tags::of(store, db).await?.into_keys());
                 for (_, record) in retirements::pending(store, db).await? {
                     accounted.extend(record.retired()?.into_iter().chain(record.added()?));
                 }

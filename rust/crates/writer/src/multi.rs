@@ -566,7 +566,7 @@ impl MultiDatabase {
                 self.writes().append_control(writer_epoch, first).await?;
             }
             self.flush_read().register_roots(writer_epoch, None).await?;
-            if crate::domain::tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {
+            if rtdb_storage::upload_tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {
                 self.flush_read().collect_or_warn().await;
             }
             self.writes().raise_format_floor(writer_epoch).await?;

@@ -185,7 +185,7 @@ entity UploadTag {
     -- A pass removes the tag of an object a published root's `RetirementRecord` adds, or that a current root reaches; from then on reachability alone governs the object, and a retired file never reappears.
     -- A disposal sweeps its database's tags.
     -- A tag names the keyring its object is sealed under, so a pass finds the keyring of an upload that was never published.
-    -- See: writer/src/domain/tags.rs, storage/src/sealing/unit_store.rs (UploadTag)
+    -- See: storage/src/upload_tags.rs, storage/src/sealing/unit_store.rs (UploadTag)
     object: StoredObject
     database: Bytes
     epoch: Integer
