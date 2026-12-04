@@ -6143,7 +6143,6 @@ dependencies = [
  "rtdb-query-functions",
  "rtdb-query-operators",
  "rtdb-query-scan",
- "rtdb-query-set-keys",
  "rtdb-query-sort",
  "rtdb-session",
  "rtdb-sql",
@@ -6167,6 +6166,7 @@ name = "rtdb-query-aggregate"
 version = "0.1.0"
 dependencies = [
  "arrow-array",
+ "arrow-buffer",
  "arrow-schema",
  "rtdb-columnar",
  "rtdb-expr",
@@ -6174,6 +6174,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-plan",
  "rtdb-query-columnar",
+ "rtdb-testkit",
  "rtdb-types",
 ]
 
@@ -6275,22 +6276,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
-]
-
-[[package]]
-name = "rtdb-query-set-keys"
-version = "0.1.0"
-dependencies = [
- "arrow-array",
- "arrow-buffer",
- "arrow-schema",
- "rtdb-columnar",
- "rtdb-expr",
- "rtdb-format",
- "rtdb-plan",
- "rtdb-query-columnar",
- "rtdb-testkit",
- "rtdb-types",
 ]
 
 [[package]]

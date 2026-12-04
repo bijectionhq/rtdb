@@ -41,7 +41,6 @@ MAP = {
     'rtdb-sql': ('fold', 4, 'SQL front end'),
     'rtdb-query-sort': ('fold', 4, 'Funded batch sorting, prefix selection and spill run merging.'),
     'rtdb-query-scan': ('fold', 4, 'IID page planning, scan sources, acceleration ports and funded delegated scan frames.'),
-    'rtdb-query-set-keys': ('fold', 4, 'Scalar key comparison, equality hashes and insertion-ordered hash lookup.'),
     'rtdb-query-operators': ('fold', 4, 'Compiled plan schemas, funded plan descriptions and spill files.'),
     'rtdb-query-functions': ('fold', 4, 'Typed SQL predicate comparison kernels.'),
     'rtdb-query-columnar': ('fold', 3, 'Arrow predicate masks, layout checks and funded float-vector packing and relayout.'),

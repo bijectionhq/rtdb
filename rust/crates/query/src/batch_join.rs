@@ -13,13 +13,13 @@ use crate::context::Execution;
 use crate::invalid;
 use crate::join_key::JoinLayout;
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
-use rtdb_query_set_keys::{HashIndex, combine_cell_hash};
+use rtdb_query_aggregate::keys::{HashIndex, combine_cell_hash};
 use crate::operators::{BatchOutput, build_batch_input};
 use crate::pushdown::{PushdownBuilder, Pushdowns};
 use rtdb_query_operators::EmittedRelation;
 use rtdb_query_columnar::{ScalarColumn, ScalarKey};
-use rtdb_query_set_keys::theta::{ThetaTests, zoned_microsecond_arrow};
-use rtdb_query_set_keys::{JoinHash, Key, KeyColumns, TypedKeys, borrowed_key_value, direct_key_equal};
+use rtdb_query_aggregate::keys::theta::{ThetaTests, zoned_microsecond_arrow};
+use rtdb_query_aggregate::keys::{JoinHash, Key, KeyColumns, TypedKeys, borrowed_key_value, direct_key_equal};
 
 /// For each equality, whether its first operand is the build side's key.
 pub(crate) fn key_order(layout: &JoinLayout) -> Option<Vec<bool>> {

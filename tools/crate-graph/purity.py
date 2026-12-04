@@ -31,7 +31,6 @@ PURE = ['rtdb-index-catalog', 'rtdb-index-writer', 'rtdb-types', 'rtdb-text', 'r
         'rtdb-query-columnar',
         'rtdb-query-functions',
         'rtdb-query-operators',
-        'rtdb-query-set-keys',
         'rtdb-query-scan',
         'rtdb-query-sort',
         'rtdb-search', 'rtdb-vector', 'rtdb-spatial', 'rtdb-resolve']

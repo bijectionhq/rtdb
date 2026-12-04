@@ -915,7 +915,7 @@ impl rtdb_query_columnar::BatchWork for QueryContext {
     fn check_cancelled(&self) -> Result<()> { self.check_cancelled() }
 }
 
-impl rtdb_query_set_keys::KeyWork for QueryContext {
+impl rtdb_query_aggregate::keys::KeyWork for QueryContext {
     fn timezone(&self) -> &str { &self.timezone }
 }
 

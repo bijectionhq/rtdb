@@ -3,3 +3,5 @@
 Aggregate result typing, scalar reducers and percentile ranks.
 Arrow reducers admit supported input layouts and build funded output columns.
 Grouped scalar reductions retain their group state and borrow batch work and a session timezone.
+Batch equality keys, equality hashes and funded hash indexes serve grouped and joined batches.
+Bound join comparisons borrow Arrow and scalar inputs and fund any materialized operands.

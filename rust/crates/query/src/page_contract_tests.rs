@@ -208,7 +208,7 @@ async fn intersection_and_difference_preserve_left_pages_and_multiplicities() {
         let (right,_) = input(vec![vec![],vec![1,2]],&execution);
         let baseline = execution.context.memory.used_bytes();
         let mut cursor = BatchSet {
-            left, right: Some((right, false)), built: None, operator, all, seen: rtdb_query_set_keys::BatchKeyIndex::new(&execution.context).unwrap(),
+            left, right: Some((right, false)), built: None, operator, all, seen: rtdb_query_aggregate::keys::BatchKeyIndex::new(&execution.context).unwrap(),
             left_projected: false, runtime: Arc::clone(&runtime), execution: execution.clone(),
         };
         let mut observed = Vec::new();

@@ -48,7 +48,6 @@ link:crates/query-functions/README.adoc[rtdb-query-functions] — Typed vector e
 
 link:crates/query-operators/README.adoc[rtdb-query-operators] — Relational rewrites, cardinality estimates, join ordering, compiled schemas, system-table definitions and funded plan descriptions.
 
-link:crates/query-set-keys/README.adoc[rtdb-query-set-keys] — Batch equality keys, equality hashes and funded hash indexes.
 
 
 link:crates/query-scan/README.adoc[rtdb-query-scan] — Scan sources, acceleration ports, IID page planning and funded fragment frames.

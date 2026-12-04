@@ -1,4 +1,0 @@
-= rtdb-query-set-keys
-
-Batch equality keys, equality hashes and funded hash indexes.
-Bound join comparisons borrow Arrow and scalar inputs and fund any materialized operands.

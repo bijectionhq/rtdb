@@ -60,7 +60,6 @@ The `index-*` and `query-*` entries are placement candidates until their respect
 | `query-operators` | 2,816 | fold | Relational decorrelation, child rewrites and optimizer column identifiers | query |
 | `query-prepare` | 772 | fold | Funded compiled plan schemas, templates and admission caches | query |
 | `query-scan` | 886 | fold | IID page planning and merge ordering for scans | query |
-| `query-set-keys` | 1,439 | fold | Scalar key comparison, equality hashes and insertion-ordered hash lookup | columnar |
 | `query-sort` | 1,794 | fold | Funded batch sorting, prefix selection and spill run merging | query |
 | `query-system` | 292 | fold | System-table definitions, catalog bindings and allocation bounds | query |
 | `spatial` | 1,000 | fold | spatial artefacts | spatial |

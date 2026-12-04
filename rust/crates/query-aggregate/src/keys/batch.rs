@@ -8,10 +8,10 @@ use rtdb_types::{ListKind, LogicalType, Result, ScalarType, StatsSeed, TimeUnit,
 
 use rtdb_query_columnar::{Column, ColumnBatch};
 
-use crate::KeyWork;
+use crate::keys::KeyWork;
 use rtdb_query_columnar::{FloatVector, nonnull};
-use crate::combine_cell_hash;
-use crate::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
+use crate::keys::combine_cell_hash;
+use crate::keys::{combine_equality_hash, equality_cell_hash, has_uri, local_micros_equality_hash};
 use rtdb_query_columnar::{ScalarColumn, ScalarKey, plain_key_metadata};
 
 #[derive(Clone, Copy)]
@@ -1321,8 +1321,8 @@ mod tests {
             let number = number.map_or(Value::Null, Value::F64);
             let text = text.map_or(Value::Null, |value| Value::Utf8(value.into()));
             let values = [text.clone(), number, text];
-            assert_eq!(vector[row], crate::hash_values(&values).unwrap());
-            assert_eq!(set[row], crate::equality_hash(&values, context.timezone));
+            assert_eq!(vector[row], crate::keys::hash_values(&values).unwrap());
+            assert_eq!(set[row], crate::keys::equality_hash(&values, context.timezone));
             assert_eq!(typed.key(row, false).vector_hash().unwrap(), vector[row]);
         }
 
@@ -1549,14 +1549,14 @@ mod tests {
             let cells = std::slice::from_ref(&value);
 
             let (set, _) = Key::bind(&batch, 0, false, &context, KeyHash::Set, true).unwrap();
-            assert_eq!(set, crate::equality_hash(cells, context.timezone), "set hash of {value:?}");
+            assert_eq!(set, crate::keys::equality_hash(cells, context.timezone), "set hash of {value:?}");
             let (vector, key) = Key::bind(&batch, 0, false, &context, KeyHash::Vector, true).unwrap();
-            assert_eq!(vector, crate::hash_values(cells).unwrap(), "vector hash of {value:?}");
+            assert_eq!(vector, crate::keys::hash_values(cells).unwrap(), "vector hash of {value:?}");
             assert_eq!(key.vector_hash().unwrap(), vector);
             if let Some(direct) = DirectKey::from_value(&value) {
                 let cell = direct.clone().hash();
                 assert_eq!(cell, rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
-                assert_eq!(cell as u32, crate::equality_cell_hash(&value, context.timezone), "direct and set cell hash of {value:?}");
+                assert_eq!(cell as u32, crate::keys::equality_cell_hash(&value, context.timezone), "direct and set cell hash of {value:?}");
                 let seed = rtdb_testkit::keys::stats_seed();
                 assert_eq!(direct_bloom_hashes(&batch.columns[0], 0, seed).map(|key| key.hashes),
                     Some((rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap())),
@@ -1593,8 +1593,8 @@ mod tests {
                 let value = decorated.columns[0].value(row).unwrap();
                 let (hash, key) = Key::bind(&decorated, row, true, &context, KeyHash::Set, true).unwrap();
                 assert!(key.cached(0).is_none());
-                assert_eq!(hash, crate::equality_hash(std::slice::from_ref(&value), context.timezone));
-                assert_eq!(key.vector_hash().unwrap(), crate::hash_values([&value]).unwrap());
+                assert_eq!(hash, crate::keys::equality_hash(std::slice::from_ref(&value), context.timezone));
+                assert_eq!(key.vector_hash().unwrap(), crate::keys::hash_values([&value]).unwrap());
                 let seed = rtdb_testkit::keys::stats_seed();
                 let bloom = direct_bloom_hashes(&decorated.columns[0], row, seed).unwrap();
                 assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap()));
@@ -1642,9 +1642,9 @@ mod tests {
             let (right_hash, r) = Key::bind(&probe, row, false, &context, KeyHash::Set, true).unwrap();
             assert!(l.cached(0).is_none() && r.cached(0).is_none());
             assert_eq!(hash, right_hash);
-            assert_eq!(hash, crate::equality_hash(&days[row..=row], context.timezone));
-            assert_eq!(l.vector_hash().unwrap(), crate::hash_values(&days[row..=row]).unwrap());
-            assert_eq!(r.vector_hash().unwrap(), crate::hash_values(&millis[row..=row]).unwrap());
+            assert_eq!(hash, crate::keys::equality_hash(&days[row..=row], context.timezone));
+            assert_eq!(l.vector_hash().unwrap(), crate::keys::hash_values(&days[row..=row]).unwrap());
+            assert_eq!(r.vector_hash().unwrap(), crate::keys::hash_values(&millis[row..=row]).unwrap());
             let seed = rtdb_testkit::keys::stats_seed();
             let bloom = direct_bloom_hashes(&probe.columns[0], row, seed).unwrap();
             assert_eq!(bloom.hashes, (rtdb_columnar::hash_value(&millis[row], seed.bloom.0).unwrap(), rtdb_columnar::hash_value_murmur3(&millis[row], seed.bloom.1).unwrap()));
@@ -1676,7 +1676,7 @@ mod tests {
         let before = context.memory.used_bytes();
         let (hash, key) = Key::bind(&page, 0, true, &context, KeyHash::Set, true).unwrap();
         assert!(std::ptr::eq(key.cached(0).unwrap(), &values[0]));
-        assert_eq!(hash, crate::equality_hash(values, context.timezone));
+        assert_eq!(hash, crate::keys::equality_hash(values, context.timezone));
         assert!(context.memory.used_bytes() > before);
         drop(key);
         assert_eq!(context.memory.used_bytes(), before);
@@ -1719,8 +1719,8 @@ mod tests {
             for (row, value) in [Value::Null, value, Value::Null].iter().enumerate() {
                 let (set, key) = Key::bind(&selected, row, true, &context, KeyHash::Set, true).unwrap();
                 assert!(key.values.is_empty());
-                assert_eq!(set, crate::equality_hash(std::slice::from_ref(value), context.timezone));
-                assert_eq!(key.vector_hash().unwrap(), crate::hash_values(std::slice::from_ref(value)).unwrap());
+                assert_eq!(set, crate::keys::equality_hash(std::slice::from_ref(value), context.timezone));
+                assert_eq!(key.vector_hash().unwrap(), crate::keys::hash_values(std::slice::from_ref(value)).unwrap());
             }
         }
         assert_eq!(context.memory.used_bytes(), 0);
@@ -2034,8 +2034,8 @@ mod tests {
         let (hash, key) = Key::bind(&left_batch, 0, false, &context, KeyHash::Set, true).unwrap();
         assert_eq!(key.values.len(), 1);
         assert_eq!(key.cached(0), Some(&left[0]));
-        assert_eq!(hash, crate::equality_hash(&left, context.timezone));
-        assert_eq!(hash, crate::equality_hash(&right, context.timezone));
+        assert_eq!(hash, crate::keys::equality_hash(&left, context.timezone));
+        assert_eq!(hash, crate::keys::equality_hash(&right, context.timezone));
         let mut index = BatchKeyIndex::new(&context).unwrap();
         index.build(left_batch, false, &context).unwrap();
         assert!(index.matches(&right_batch, 0, false, true, &context).unwrap());
@@ -2044,7 +2044,7 @@ mod tests {
         let join = Key::for_columns(&right_batch, 0, false, &[0, 1], &context).unwrap();
         assert_eq!(join.values.len(), 1);
         assert_eq!(join.cached(0), Some(&right[0]));
-        assert_eq!(join.vector_hash().unwrap(), crate::hash_values(&right).unwrap());
+        assert_eq!(join.vector_hash().unwrap(), crate::keys::hash_values(&right).unwrap());
         assert!(matches!(join.direct(1), Some(DirectKey::FloatList(_))));
     }
 
@@ -2074,8 +2074,8 @@ mod tests {
         let expected = [Value::Uri(texts[0].into())];
         assert!(first.values.is_empty());
         assert!(second.values.is_empty());
-        assert_eq!(hash, crate::equality_hash(&expected, context.timezone));
-        assert_eq!(first.vector_hash().unwrap(), crate::hash_values(&expected).unwrap());
+        assert_eq!(hash, crate::keys::equality_hash(&expected, context.timezone));
+        assert_eq!(first.vector_hash().unwrap(), crate::keys::hash_values(&expected).unwrap());
         assert_eq!(first.equal_at(&second, 0, false, &context, None).unwrap(), Some(true));
         assert!(!first.equals(ArrowKey { columns: &batch.columns, row: 1, projected: false }, None, &context).unwrap());
         let seed = rtdb_testkit::keys::stats_seed();

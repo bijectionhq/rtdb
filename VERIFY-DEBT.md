@@ -58,6 +58,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(session): session dispatches scoped writes` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-node --lib scoped`.
 
 - `refactor(session): session owns held query views` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --all-features --tests` and `cargo test --locked -p rtdb-node --lib capture_tests`.
+- `refactor(query-aggregate): own shared grouping and equality keys` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-aggregate --lib keys` and `cargo test --locked -p rtdb-query --test join_keys`.
 
 - `refactor(fold): own the trie inventory` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-fold --lib inventory; cargo check --locked -p rtdb-index -p rtdb-index-reader --tests.
 

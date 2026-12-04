@@ -428,7 +428,7 @@ async fn spilled_scalar_mark_uses_build_then_probe_partition_schedule() {
         let mut actual = Vec::new();while let Some(page) = cursor.next_batch().await.unwrap() { actual.push(page_rows(page)); }
         let mut expected = Vec::new();
         for build_part in 0..4 { for probe_group in 0..2 {
-            let rows = (0i64..8).filter(|value|rtdb_query_set_keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::Bool(true)]).collect::<Vec<_>>();
+            let rows = (0i64..8).filter(|value|rtdb_query_aggregate::keys::hash_values([&Value::I64(*value)]).unwrap() as usize & 7 == probe_group * 4 + build_part).map(|value|vec![Value::I64(value),Value::Bool(true)]).collect::<Vec<_>>();
             if !rows.is_empty() { expected.push(rows); }
         } }
         assert_eq!(actual,expected);assert!(execution.context.spill_peak_bytes() > 0);
