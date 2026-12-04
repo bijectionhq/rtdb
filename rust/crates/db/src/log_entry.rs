@@ -1,0 +1,199 @@
+//! The writer's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
+//! The log band frames the bytes (`DbLog::frame`); what a record means is the writer's.
+
+use rtdb_format::db_log::Record;
+use rtdb_index::fold_meta::FoldMetaEffect;
+use rtdb_log::{FoldedWitness, db_log::{DbLog, Epoch, retained_charge, unframe}};
+use rtdb_logkeeper::{Lsn, Record as DbLogRecord};
+use rtdb_tx::transact::{Effect, TransactionRecord};
+use rtdb_types::{Anomaly, Result};
+
+pub(crate) struct Entry {
+    pub(crate) epoch: Epoch,
+    pub(crate) record: Record,
+    /// The interval the keepers witnessed at an earlier append, folded into this entry's signed header: read on
+    /// decode, and set on encode to what the seat folded.
+    pub(crate) witnessed: Vec<FoldedWitness>,
+}
+
+/// A database log read and written in the writer's records.
+pub(crate) trait RecordLog {
+    /// `settled` is what a `Settle` takes hold of: the timed transaction's effects, which the record doesn't name.
+    /// The entry takes the witnesses the log folds into it.
+    /// A `RootPublish` carries none: its root was cut from the fold metadata before it, which replay checks it against
+    /// after folding the entry's witness, so the next entry carries the witness instead.
+    fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord>;
+
+    fn decode(&self, at: Lsn, bytes: &[u8]) -> Result<Entry>;
+
+    fn decode_charged(&self, lsn: Lsn, bytes: &[u8]) -> Result<(Entry, u64)> {
+        Ok((self.decode(lsn, bytes)?, retained_charge(bytes.len())))
+    }
+}
+
+impl RecordLog for DbLog {
+    fn encode(&self, lsn: Lsn, entry: &mut Entry, settled: Option<&[Effect]>) -> Result<DbLogRecord> {
+        let masks = masking(&entry.record, settled)?;
+        let folds_witness = !matches!(entry.record, Record::RootPublish(_));
+        let (record, witnessed) = self.frame(lsn, entry.epoch, &entry.record.encode()?, folds_witness, masks)?;
+        entry.witnessed = witnessed;
+        Ok(record)
+    }
+
+    fn decode(&self, _at: Lsn, bytes: &[u8]) -> Result<Entry> {
+        let framed = unframe(bytes)?;
+        Ok(Entry { epoch: framed.epoch, record: Record::decode(&framed.record)?, witnessed: framed.witnessed })
+    }
+}
+
+/// Whether `record` can change what a cut below its own position reads: a row it erases, custody it revokes or
+/// transfers (CONTRACT §5a). A reader may serve such a cut from a head behind the log only
+/// while no masking record lies between that head and the log's.
+/// A floor raise is not masking: it leaves the versions at a cut as they were, and only makes the cut refusable.
+/// A `Settle` is classified by `settled`, the effects it takes hold of, which only its writer knows.
+pub(crate) fn masking(record: &Record, settled: Option<&[Effect]>) -> Result<bool> {
+    let settles = || settled.map(|effects| effects.iter().any(effect_masks)).ok_or_else(unclassified_settle);
+    Ok(match record {
+        Record::Tx { payload, .. } => match TransactionRecord::decode(payload)? {
+            TransactionRecord::Tx(tx) => tx.effects().iter().any(effect_masks),
+            TransactionRecord::Settle { .. } => settles()?,
+            TransactionRecord::Refuse { .. } => false,
+        },
+        Record::Settle { .. } => settles()?,
+        Record::Refuse { .. } => false,
+        // The erase it arms masked when it committed.
+        Record::EraseRecorded { .. } => false,
+        // A page a cut below it read may no longer open, the inherited erase's included, which this log never carried.
+        Record::Punctured { .. } => true,
+        Record::HistoryWindow { .. } | Record::StorePurgeFloor { .. } | Record::StorePurgeReclaim { .. } => false,
+        Record::FormatFloor { .. } => false,
+        Record::RootPublish(_) | Record::Publish(_) | Record::Removed { .. } | Record::FlushCut { .. } => false,
+        // Sketches feed planning's estimates, never a row a cut reads.
+        Record::SketchesDropped { .. } => false,
+        Record::Pin(_) | Record::Unpin { .. } | Record::StoreHold { .. } => false,
+        Record::Fork { .. } | Record::ForkReleased { .. } | Record::Forked { .. } | Record::ForkMaterialized { .. } => false,
+        Record::HistoryPin { .. } | Record::HistoryPinReleased { .. } => false,
+        // A restore hides every version above its time from the cuts it reaches back over.
+        Record::Restored { .. } => true,
+        Record::Commissioned | Record::Beacon => false,
+    })
+}
+
+fn unclassified_settle() -> Anomaly {
+    Anomaly::fault("rtdb/log-settle-unclassified", "A Settle is appended without the effects it settles")
+}
+
+fn effect_masks(effect: &Effect) -> bool {
+    match effect {
+        Effect::Erase { .. } | Effect::EraseIid { .. } => true,
+        Effect::Meta(change) => fold_meta_masks(change),
+        Effect::Put { .. } | Effect::Delete { .. } | Effect::StoreReading(_) | Effect::StoreKey(_)
+        | Effect::StoreSize { .. } | Effect::CountGroup { .. } => false,
+    }
+}
+
+fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
+    match change {
+        FoldMetaEffect::RevokeCustodyGroup { .. } => true,
+        FoldMetaEffect::CustodyRelease(_) => false,
+        FoldMetaEffect::ReclaimStoreHistory { .. } | FoldMetaEffect::SetHistoryWindow { .. } => false,
+        FoldMetaEffect::AttachDatabase { .. } | FoldMetaEffect::DetachDatabase { .. } => false,
+        // A cut below the head reads the definitions in force at its own system time.
+        FoldMetaEffect::Define { .. } => false,
+        FoldMetaEffect::CreateCustodyGroup { .. } | FoldMetaEffect::ReserveCustodyPlacement { .. }
+        | FoldMetaEffect::ActivateCustodyOccurrence { .. } | FoldMetaEffect::ActivateDerivedCustodyOccurrence { .. }
+        | FoldMetaEffect::ScopedHold { .. } => false,
+        FoldMetaEffect::RetainStoreHold { .. } | FoldMetaEffect::ReleaseStoreHold { .. }
+        | FoldMetaEffect::ExpireStoreHolds { .. } => false,
+        FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. }
+        | FoldMetaEffect::ClaimStoreWriter { .. } => false,
+        FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,
+        FoldMetaEffect::Pin { .. } | FoldMetaEffect::ReleasePin { .. } | FoldMetaEffect::Witnessed { .. } => false,
+        FoldMetaEffect::BindSource { .. } | FoldMetaEffect::AdvanceSource { .. } => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_format::db_log::BATCH_SEAL_BYTES;
+    use rtdb_log::QuorumHead;
+    use uuid::Uuid;
+
+    use super::*;
+
+    #[test]
+    fn a_record_decodes_from_the_entry_it_encoded_into_and_carries_its_masking_bit() {
+        let log = DbLog::new(Uuid::from_u128(1));
+        let mut entry = Entry { epoch: Epoch(7), record: Record::Punctured { issuer: Uuid::from_u128(2), erase: 3 }, witnessed: Vec::new() };
+        let encoded = log.encode(Lsn(1), &mut entry, None).unwrap();
+        assert!(encoded.masking, "a puncture is masking");
+        let decoded = log.decode(Lsn(1), &encoded.bytes).unwrap();
+        assert_eq!((decoded.epoch, decoded.record, decoded.witnessed), (entry.epoch, entry.record, Vec::new()));
+        let mut window = Entry { epoch: Epoch(7), record: Record::HistoryWindow { micros: 5 }, witnessed: Vec::new() };
+        assert!(!log.encode(Lsn(2), &mut window, None).unwrap().masking);
+    }
+
+    #[test]
+    fn erases_and_custody_revocations_mask_older_cuts_and_row_writes_and_floor_raises_do_not() {
+        use rtdb_types::{EntityId, Interval, TableRef};
+        let table = TableRef::new("public", "notes");
+        let id = EntityId::Integer(1);
+
+        assert!(effect_masks(&Effect::Erase { table: table.clone(), id: id.clone() }));
+        assert!(effect_masks(&Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })));
+        assert!(!effect_masks(&Effect::Delete { table, id, valid: Interval::ALL }));
+        assert!(!effect_masks(&Effect::Meta(FoldMetaEffect::CreateCustodyGroup { group: [5; 16] })));
+        for change in [FoldMetaEffect::SetHistoryWindow { micros: 5 }, FoldMetaEffect::ReclaimStoreHistory { keep_from: 5 },
+            FoldMetaEffect::ExpireStoreHolds { lower: 5 }]
+        {
+            assert!(!effect_masks(&Effect::Meta(change.clone())), "{change:?}");
+        }
+
+        for record in [Record::FlushCut { tx_lsn: 1, seal: [0; BATCH_SEAL_BYTES] }, Record::Refuse { tx_lsn: 1 }, Record::EraseRecorded { at: 3 },
+            Record::Removed { names: Vec::new() }, root_publish(), Record::HistoryWindow { micros: 5 },
+            Record::FormatFloor { version: 2 }]
+        {
+            assert!(!masking(&record, None).unwrap(), "{record:?}");
+        }
+        assert!(masking(&Record::Punctured { issuer: uuid::Uuid::from_u128(1), erase: 3 }, None).unwrap(), "a puncture is masking");
+    }
+
+    #[test]
+    fn a_settle_masks_iff_the_effects_it_settles_erase() {
+        use rtdb_types::{EntityId, Interval, StructFields, TableRef, Value};
+        let table = TableRef::new("public", "notes");
+        let put = Effect::Put { table: table.clone(), valid: Interval::ALL, cells: StructFields::from([("_id".into(), Value::I64(1))]) };
+        let erase = Effect::Erase { table, id: EntityId::Integer(1) };
+        let settle = Record::Settle { tx_lsn: 1 };
+
+        assert!(!masking(&settle, Some(&[put.clone(), put.clone()][..])).unwrap());
+        assert!(masking(&settle, Some(&[put, erase][..])).unwrap());
+        assert!(masking(&settle, Some(&[Effect::Meta(FoldMetaEffect::RevokeCustodyGroup { group: [5; 16] })][..])).unwrap());
+        assert_eq!(masking(&settle, None).unwrap_err().code, "rtdb/log-settle-unclassified");
+        assert!(!masking(&Record::Refuse { tx_lsn: 1 }, None).unwrap());
+    }
+
+    #[test]
+    fn a_tail_of_flushes_and_a_history_window_narrowing_leaves_an_older_committed_head_serving_and_an_applied_notice_does_not() {
+        let committed = 10;
+        let last_masking = |tail: &[Record]| (committed + 1..).zip(tail)
+            .filter(|(_, record)| masking(record, None).unwrap())
+            .map(|(at, _)| at)
+            .last()
+            .unwrap_or(committed - 1);
+        let floor_raises = [Record::HistoryWindow { micros: 1 }, Record::FlushCut { tx_lsn: 11, seal: [0; BATCH_SEAL_BYTES] }, root_publish()];
+        let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
+        assert!(head.agrees_through(committed).unwrap());
+
+        let tail = [Record::HistoryWindow { micros: 1 }, Record::Restored { cap: 4, position: 3, at: 10, root: [1; 32], kept: None }];
+        let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
+        assert!(!head.agrees_through(committed).unwrap());
+    }
+
+    fn root_publish() -> Record {
+        Record::RootPublish(rtdb_types::kernel::RootPublish {
+            through: rtdb_types::kernel::Pos(1), root: [1; 32], codec: 0, chain: [2; 32], fold: [3; 32],
+            t_through: rtdb_types::Timestamp(4),
+        })
+    }
+}

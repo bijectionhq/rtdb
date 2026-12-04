@@ -101,6 +101,9 @@ pub const ERASE_FAMILY_FORBIDDEN: &str = "rtdb/erase-family-forbidden";
 /// The code a placed node refuses a command with when it no longer holds the command's database.
 pub const NOT_HELD: &str = "rtdb.node/database-not-held";
 
+/// A read below the history window its database retains.
+pub const HISTORY_WINDOW: &str = "rtdb/history-window";
+
 /// A pin's expiry is absent or beyond the history window.
 pub const PIN_OUT_OF_WINDOW: &str = "rtdb/pin-out-of-window";
 

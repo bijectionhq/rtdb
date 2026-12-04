@@ -439,7 +439,7 @@ mod tests {
             .advance(crate::head::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();
         state.install_head(Arc::new(catalog), Arc::new(meta), Arc::clone(state.value().trie_catalog()));
         let read = state.read(state.snapshot()).unwrap();
-        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, crate::read::HISTORY_WINDOW,
+        assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(499))).unwrap_err().code, rtdb_types::HISTORY_WINDOW,
             "SQL `SNAPSHOT_TIME` below the floor is refused on the classic path too");
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(1_001))).unwrap_err().code, "rtdb.index/future-read-basis");
         read.with_system_time_cap(Some(Timestamp(500))).unwrap();

@@ -34,6 +34,8 @@ use crate::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::db_log::retained_charge;
 
+use crate::log_entry::RecordLog;
+
 use super::flush::UploadedCut;
 use super::ingest::{IngestBatch, IngestPort, Ingested};
 use super::{
@@ -481,7 +483,6 @@ impl Authority {
             let record = self
                 .db_log
                 .encode(write.at, &mut write.entry, write.settled.as_deref())
-                .await
                 .map_err(AttemptError::Local)?;
             records.push((write.at, record));
         }

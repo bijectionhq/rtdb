@@ -18,7 +18,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_log::head::{Catalogs, ForkPin};
-use rtdb_log::db_log::{Entry, DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
+use crate::log_entry::{Entry, RecordLog};
+use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::store_hold::StoreHolds;
 
 /// Maps log positions to application positions, which are equal: a fork child's log starts a fresh chain at the cap
@@ -390,7 +391,7 @@ impl Committed {
                 }) {
                     return Err(ReplayError::failed(invalid("The log page does not supply the next record"), Some(state)));
                 }
-                let (entry, charge) = match db_log.decode_charged(lsn, &bytes).await {
+                let (entry, charge) = match db_log.decode_charged(lsn, &bytes) {
                     Ok(entry) => entry,
                     Err(error) => return Err(ReplayError::failed(error, Some(state))),
                 };
@@ -446,7 +447,7 @@ impl Committed {
                 if expected != Some(lsn.0) {
                     return Err(ReplayError::failed(invalid("The log page does not supply the next record"), None));
                 }
-                let (entry, charge) = db_log.decode_charged(lsn, &bytes).await
+                let (entry, charge) = db_log.decode_charged(lsn, &bytes)
                     .map_err(|error| ReplayError::failed(error, None))?;
                 decoded.push(Decoded { at: lsn, entry, charge, digest: Sha256::digest(&bytes).into() });
             }
@@ -577,7 +578,7 @@ impl Committed {
             } else {
                 // This scan admits no transaction effects. Timed transaction
                 // sidecars are verified by replay when it applies the prefix.
-                match db_log.decode(lsn, &bytes).await?.record {
+                match db_log.decode(lsn, &bytes)?.record {
                     Record::Tx { payload, .. } if check_closures => {
                         if let TransactionRecord::Tx(tx) = TransactionRecord::decode(&payload)? {
                             check_unapplied_closures(tx.effects().iter().filter_map(Effect::store_key), ranges)?;
@@ -608,7 +609,7 @@ impl Committed {
             return Ok(<[u8; 32]>::from(Sha256::digest(bytes)) == tail);
         }
         // A state that applied its head without the log bytes compares the record decoded.
-        let entry = db_log.decode(lsn, bytes).await?;
+        let entry = db_log.decode(lsn, bytes)?;
         Ok(entry.epoch == self.epoch
             && self.records.last() == Some(&entry.record))
     }

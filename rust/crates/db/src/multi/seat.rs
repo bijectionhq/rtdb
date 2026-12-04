@@ -408,7 +408,7 @@ pub(crate) fn log_anomaly(error: LogError) -> Anomaly {
         LogError::FormatUnsupported | LogError::Corrupted => Anomaly::fault("rtdb/log-format", "The log served a value this build cannot read"),
         LogError::NotFenced | LogError::Needed { .. } => Anomaly::new(AnomalyCategory::Conflict, "rtdb/segment-needed",
             "The database still needs the segment"),
-        LogError::Trimmed { .. } => Anomaly::incorrect(rtdb_index::read::HISTORY_WINDOW,
+        LogError::Trimmed { .. } => Anomaly::incorrect(rtdb_types::HISTORY_WINDOW,
             "The read is below what the log retains; its records are in the root a trim was covered by"),
         LogError::Gap { .. } | LogError::Full | LogError::Punctured | LogError::TooLarge { .. }
         | LogError::Unavailable => {

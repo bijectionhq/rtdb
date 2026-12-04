@@ -29,6 +29,8 @@
 
 use std::collections::BTreeSet;
 
+use crate::log_entry::RecordLog;
+
 use rtdb_format::data::StoredOperation;
 use rtdb_index::{catalog::{Limits, UnpublishedBudget}, fold_meta::EraseBy, store::StoreReads as _};
 use rtdb_query::ReadKey;
@@ -233,7 +235,7 @@ impl MultiDatabase {
             let mut read = None;
             for (at, bytes) in page.records.into_iter().filter(|(at, _)| at.0 >= next && at.0 <= head.0) {
                 read = Some(at.0);
-                if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(at, &bytes).await?.record
+                if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(at, &bytes)?.record
                     && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
                     && tx.receipt().key == key
                 {

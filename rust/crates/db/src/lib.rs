@@ -1,5 +1,6 @@
 mod acknowledged;
 mod domain;
+mod log_entry;
 mod multi;
 mod replay;
 

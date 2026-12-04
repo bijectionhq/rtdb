@@ -8,6 +8,8 @@ use rtdb_index::head::Cut;
 use rtdb_tx::{adapter, transact::{Receipt, Transact}};
 use rtdb_types::{ADAPTER_FENCED, Anomaly, AnomalyCategory, Result, kernel::DatabaseId};
 
+use crate::log_entry::RecordLog;
+
 use super::{MultiDatabase, Role, no_writer, park::fenced_end, seat::{Seating, log_anomaly}};
 
 /// The writer an adapter exchange binds to at admission: the log it appends to and its writer epoch.
@@ -57,7 +59,7 @@ impl MultiDatabase {
         }
         let page = self.db_log.read(lsn).await.map_err(rtdb_log::db_log::db_log_error)?;
         let (_, bytes) = page.records.into_iter().find(|(at, _)| *at == lsn).ok_or_else(frame_unavailable)?;
-        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(lsn, &bytes).await?.record
+        if let rtdb_format::db_log::Record::Tx { payload, .. } = self.db_log.decode(lsn, &bytes)?.record
             && let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::transact::TransactionRecord::decode(&payload)?
             && let Some(adapter::Evidence::Applied { batch_digest, .. }) = tx.receipt().adapter
         {

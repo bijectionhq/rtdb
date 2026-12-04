@@ -70,10 +70,11 @@ async fn segment(handle: &MemoryLogHandle) -> SegmentRef {
 async fn adopt_window(log: &MemoryLog, handle: &MemoryLogHandle, writer: &MultiDatabase, micros: u64) {
     let segment = segment(handle).await;
     let at = Lsn(handle.query(&segment).await.unwrap().target.0 + 1);
-    let mut entry = rtdb_log::db_log::Entry {
+    use crate::log_entry::RecordLog;
+    let mut entry = crate::log_entry::Entry {
         epoch: Epoch(writer.head_version().unwrap().0), record: Record::HistoryWindow { micros }, witnessed: Vec::new(),
     };
-    log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None).await.unwrap());
+    log.accept_on_minority(segment.id, writer.db_log.encode(at, &mut entry, None).unwrap());
 }
 
 #[tokio::test]

@@ -568,7 +568,7 @@ The pin re-enables the successor-writer mirror tests and still needs a clean nat
 The head-register probe refuses a terminal `End`, and a fresh writer query refuses once its segment is fenced.
 The exact mirror fallback queries its seated segment and projects its position and masking watermark.
 The native gate needs a same-position `End` through the mirror and confirmed paths, including a mirror with only the seated fallback.
-The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/log/src/db_log.rs) · [Logkeeper adapter](../rust/crates/logkeeper/src/lib.rs)
+The G5 gate also needs to check a new admission below a floor advanced in the log and the separate case of an already admitted continuation. [Exact quorum probe](../rust/crates/db/src/multi.rs) · [Mirror selection](../rust/crates/node/src/multi_serving.rs) · [Mask classification](../rust/crates/db/src/log_entry.rs) · [Logkeeper adapter](../rust/crates/logkeeper/src/lib.rs)
 Fresh Multi reads share a keeper round only while it is still unsent.
 The round must follow each participating invocation and return an unfenced quorum whose committed position covers the target.
 A writer confirms the result only when its own segment and applied head cover the returned cut.

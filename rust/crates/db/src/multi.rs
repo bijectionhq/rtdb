@@ -20,10 +20,11 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use rtdb_log::{
-    db_log::{DbLog, Entry, Epoch, QuorumHead, db_log_error, next, retained_charge},
+    db_log::{DbLog, Epoch, QuorumHead, db_log_error, next, retained_charge},
     head::Catalogs,
 };
 
+use crate::log_entry::{Entry, RecordLog};
 use crate::replay::{Committed, LogCoordinates, ReplayError};
 
 mod flush;
@@ -1008,7 +1009,7 @@ impl MultiDatabase {
             record,
             witnessed: Vec::new(),
         };
-        let encoded = self.db_log.encode(at, &mut entry, None).await?;
+        let encoded = self.db_log.encode(at, &mut entry, None)?;
         let tail: [u8; 32] = Sha256::digest(&encoded.bytes).into();
         let charge = retained_charge(encoded.bytes.len());
         self.log_budget().admit(charge, LogAppend::Settlement)?;

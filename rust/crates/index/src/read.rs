@@ -20,14 +20,12 @@
 use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 
 use parking_lot::Mutex;
-use rtdb_types::{Anomaly, Result, TableRef, Timestamp};
+use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
 
 use crate::{
     HeadState, LineageErasures, MissingPage, RevokedVersion, Snapshot, StagedWrite, TableCatalog,
     fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut,
 };
-
-pub const HISTORY_WINDOW: &str = "rtdb/history-window";
 
 /// The writes a writer has decided above its durable root and not yet flushed, with the fold metadata they leave.
 #[derive(Clone, Copy)]
