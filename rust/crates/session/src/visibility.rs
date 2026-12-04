@@ -6,12 +6,11 @@ use rtdb_fold::head::HeadState;
 use rtdb_cell::read_capture::DatabaseRead;
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::scoped_hold::ScopedHold;
-use rtdb_fold::meta::{Visibility, scoped_publication_version};
-use rtdb_fold::persisted::visible_to_labels;
+use rtdb_cell::visibility::{check_hold, event_visible, label_columns, open_hold, require_custody};
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_query::LabelFilter;
 use rtdb_tx::transact::ScopedTransact;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
+use rtdb_types::{Anomaly, MemoryBudget, Result, TableRef, Timestamp, rtdb_v1::{At, Basis, LabelScope}};
 
 use crate::{CHANGE_IMAGE_READ_BYTES, ChangeGroup, ChangeOrder, ChangePage, ChangeSource, Changes, append_change_rows, cut::{self, QuerySource}};
 
@@ -21,7 +20,7 @@ pub const ROW_VISIBILITY: &str = "row-visibility";
 #[derive(Clone, Debug)]
 pub struct ScopedLabels {
     pub scope: LabelScope,
-    pub governed: Vec<(TableRef, Visibility)>,
+    pub governed: Vec<(TableRef, String)>,
 }
 
 impl ScopedLabels {
@@ -53,12 +52,7 @@ impl ServingScope {
     pub async fn open_hold(
         &self, head: &HeadState, storage: &DatabaseFiles, id: [u8; 16], now: impl FnOnce() -> Timestamp,
     ) -> Result<ScopedHold> {
-        let held = head.meta.retention().scoped_hold(id, self.receipt_namespace).ok_or_else(|| {
-            Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
-        })?;
-        let at = rtdb_cell::read_capture::exact(head, storage, held.basis).await?;
-        let publication = scoped_hold_publication(head, storage, held, at, &self.labels).await?;
-        head.meta.open_scoped_hold(id, self.receipt_namespace, now(), publication.as_ref()).cloned()
+        open_hold(head, storage, &self.labels, self.receipt_namespace, id, now).await
     }
 
     /// A label-filtered read at the raw cut that `source`, in projected coordinates, selects.
@@ -66,9 +60,7 @@ impl ServingScope {
     pub async fn query(
         &self, head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
     ) -> Result<(ScopedQuery, Basis)> {
-        if head.meta.custody().has_groups() && !self.custody_evidence {
-            return Err(protected_read_required());
-        }
+        require_custody(head, self.custody_evidence)?;
         let raw = match source.at {
             At::Latest | At::Linearizable => head.cut(),
             At::AtLeast(projected) => {
@@ -80,15 +72,9 @@ impl ServingScope {
         };
         let basis = storage.projected(head, memory, &self.labels, raw).await?;
         if let Some(id) = self.hold {
-            let publication = match head.meta.retention().scoped_hold(id, self.receipt_namespace) {
-                Some(hold) => scoped_hold_publication(head, storage, hold, raw, &self.labels).await?,
-                None => None,
-            };
-            head.meta.check_scoped_hold_view(id, self.receipt_namespace, now, basis, publication.as_ref())?;
+            check_hold(head, storage, &self.labels, self.receipt_namespace, id, now, raw, basis).await?;
         }
-        let governed = head.meta.definitions().tables_at(raw.system_time)
-            .filter_map(|(table, definition)| definition.visibility.clone().map(|visibility| (table.clone(), visibility)))
-            .collect();
+        let governed = label_columns(head, raw.system_time);
         let view = ScopedQuery {
             snapshot: cut::read(&head.clone().into(), raw, &source.reads).await?,
             cut: Cut { basis, system_time: raw.system_time },
@@ -164,11 +150,12 @@ impl ServingScope {
             ).await?;
             let mut rows = Vec::new();
             for write in writes {
-                let visibility = head.meta.definitions().definition_at(&write.table, batch.cut.system_time)
-                    .filter(|table| !table.dropped).and_then(|table| table.visibility.as_ref());
+                let visible = |event: &StoredEvent| {
+                    event_visible(head, &write.table, batch.cut.system_time, event, &self.labels)
+                };
                 let visible_before = before.point(&write.table, write.event.iid)?.iter()
-                    .filter(|event| visible_to_labels(visibility, event, &self.labels)).cloned().collect::<Vec<_>>();
-                let written = if visible_to_labels(visibility, &write.event, &self.labels) || is_erasure(&write.event) {
+                    .filter(|event| visible(event)).cloned().collect::<Vec<_>>();
+                let written = if visible(&write.event) || is_erasure(&write.event) {
                     write.event.clone()
                 } else {
                     StoredEvent { operation: StoredOperation::Delete, ..write.event.clone() }
@@ -202,49 +189,7 @@ impl ServingScope {
     }
 }
 
-/// The bytes reading a hold's publication row may take.
-const PUBLICATION_READ_BYTES: u64 = 1 << 20;
-
-/// `hold`'s publication row as `labels` reads it at `at`, the raw cut its basis selects: the hold names the row by its
-/// table's oid and keyed iid, and the table's name comes from the catalog's sealed schema.
-async fn scoped_hold_publication(
-    head: &HeadState, storage: &DatabaseFiles, hold: &ScopedHold, at: Cut, labels: &LabelScope,
-) -> Result<Option<StoredEvent>> {
-    let Some(table) = head.snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };
-    let Some(visibility) = head.meta.definitions().definition_at(table, at.system_time)
-        .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref()) else {
-        return Ok(None);
-    };
-    let reads = storage.point_histories(head, at, [(table.clone(), hold.publication.iid)], PUBLICATION_READ_BYTES).await?;
-    Ok(scoped_publication_version(hold, reads.point(table, hold.publication.iid)?, at.system_time, visibility, labels).cloned())
-}
-
 /// A version is visible iff its table declares a label column and the label is in the read scope.
 fn is_erasure(event: &StoredEvent) -> bool {
     matches!(event.operation, StoredOperation::Erase | StoredOperation::Redacted)
-}
-
-fn protected_read_required() -> Anomaly {
-    Anomaly::new(rtdb_types::AnomalyCategory::Forbidden, "rtdb/scoped-custody", "Protected scoped reads require custody evidence")
-}
-
-#[cfg(test)]
-mod tests {
-    use rtdb_types::{Iid, Interval, StructFields, Value};
-
-    use super::*;
-
-    #[test]
-    fn only_a_declared_label_in_the_read_scope_is_visible() {
-        let labels = LabelScope { read: BTreeSet::from([vec![1]]), ..Default::default() };
-        let event = |label: u8| StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::default(), system_from: Timestamp(1),
-            commit_position: 0, valid_time: Interval::ALL, recency: None,
-            operation: StoredOperation::Put(StructFields::from([("label".into(), Value::Binary(vec![label]))])),
-        };
-        let declared = Visibility { column: "label".into() };
-        assert!(!visible_to_labels(None, &event(1), &labels));
-        assert!(visible_to_labels(Some(&declared), &event(1), &labels));
-        assert!(!visible_to_labels(Some(&declared), &event(2), &labels));
-    }
 }

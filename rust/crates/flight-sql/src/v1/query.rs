@@ -862,7 +862,6 @@ mod tests {
     async fn a_label_scoped_view_reads_only_the_rows_its_scope_reads() {
         use rtdb_fold::PartitionState;
         use rtdb_fold::live::TransactionBuffer;
-        use rtdb_fold::meta::Visibility;
         use rtdb_testkit::memory_store::MemoryStore;
         use rtdb_types::{Interval, StructFields, TransactionKey, TxId};
         use tokio_util::sync::CancellationToken;
@@ -880,7 +879,7 @@ mod tests {
         }
         let labels = ScopedLabels {
             scope: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() },
-            governed: vec![(docs, Visibility { column: "label".into() })],
+            governed: vec![(docs, "label".into())],
         };
 
         let ids = async |labels: Option<&ScopedLabels>| {

@@ -2,7 +2,6 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
-use rtdb_fold::meta::Visibility;
 use rtdb_plan::{ColumnId, Field, QualifiedTable, Scan};
 use rtdb_types::{Anomaly, Result, TableRef, Value, rtdb_v1::LabelScope};
 
@@ -18,11 +17,11 @@ pub struct LabelFilter {
 }
 
 impl LabelFilter {
-    pub fn new(database: impl Into<String>, scope: &LabelScope, governed: impl IntoIterator<Item = (TableRef, Visibility)>) -> Self {
+    pub fn new(database: impl Into<String>, scope: &LabelScope, governed: impl IntoIterator<Item = (TableRef, String)>) -> Self {
         Self {
             database: database.into(),
             read: scope.read.clone(),
-            columns: governed.into_iter().map(|(table, visibility)| (table, visibility.column)).collect(),
+            columns: governed.into_iter().collect(),
         }
     }
 
@@ -105,7 +104,7 @@ mod tests {
     #[test]
     fn only_a_nonempty_label_in_the_read_scope_is_visible() {
         let scope = LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() };
-        let filter = LabelFilter::new("db", &scope, [(TableRef::new("public", "items"), Visibility { column: "label".into() })]);
+        let filter = LabelFilter::new("db", &scope, [(TableRef::new("public", "items"), "label".into())]);
         assert!(filter.admits(&Value::Binary(vec![1])));
         assert!(filter.admits(&Value::FixedSizeBinary(vec![1])));
         assert!(!filter.admits(&Value::Binary(vec![2])));

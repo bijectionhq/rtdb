@@ -244,9 +244,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
 
 /// Whether `labels` reads the version: the table declares a label column at its time and the label is in scope.
 fn readable(head: &HeadState, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
-    let visibility = head.meta.definitions().definition_at(table, event.system_from)
-        .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref());
-    rtdb_fold::persisted::visible_to_labels(visibility, event, labels)
+    rtdb_cell::visibility::event_visible(head, table, event.system_from, event, labels)
 }
 
 /// Whether `labels` read any put of the newest-first history before `time`, so that its end is theirs to see.

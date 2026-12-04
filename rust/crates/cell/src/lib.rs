@@ -62,6 +62,7 @@ pub mod rank;
 pub mod seam;
 pub mod timers;
 mod view_cache;
+pub mod visibility;
 pub mod source_watch;
 pub mod wire;
 pub mod work_gate;

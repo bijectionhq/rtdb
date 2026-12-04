@@ -8,7 +8,6 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_fold::PartitionState;
 use rtdb_fold::live::TransactionBuffer;
 use rtdb_fold::snapshot::Snapshot;
-use rtdb_fold::meta::Visibility;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, LabelFilter, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_sql::PrepareOptions;
 use rtdb_testkit::memory_store::MemoryStore;
@@ -59,7 +58,7 @@ async fn query(snapshot: &Snapshot, labels: impl IntoIterator<Item = u8>, sql: &
     )?;
     let prepared = rtdb_sql::prepare_in(sql, &catalog, &PrepareOptions::default(), &memory)?;
     let context = QueryContext::new(catalog, Arc::clone(&memory), SYSTEM, "UTC", QueryOptions::default(), &CancellationToken::new())?
-        .with_label_filter(LabelFilter::new("xtdb", &scope, [(docs(), Visibility { column: "label".into() })]));
+        .with_label_filter(LabelFilter::new("xtdb", &scope, [(docs(), "label".into())]));
     let mut cursor = PreparedQuery::from_prepared(prepared, &memory)?.execute(context, Vec::new()).await?;
     let mut rows = Vec::new();
     while let Some(page) = cursor.next_batch().await? {

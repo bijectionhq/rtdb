@@ -1587,3 +1587,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(cell): supply restore boundaries to change feeds` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-fold --lib a_feed_cursor_inside_a_restore_gets_its_marker_and_never_a_page`, `cargo test --locked -p rtdb-session --lib a_scoped_change_page_from_the_cap_with_the_record_past_the_head_advances_to_the_cap_with_the_marker` and `cargo test --locked -p rtdb-session --lib adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore`.
 - `fix(cell): scope source observers to their cell` — built: no; run `cargo test --locked -p rtdb-cell source_watch` and `cargo test --locked -p rtdb-testkit a_shared_upstream_wakes_only`.
+
+- `refactor(cell): admit scoped holds and label visibility` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-cell --lib only_a_declared_label_in_the_read_scope_is_visible`, `cargo test --locked -p rtdb-session --lib scoped` and `cargo test --locked -p rtdb-query --lib label_scope`.
