@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{Db, cas, component, read};
 use crate::Pool;
 use crate::store::{ConditionalStore, Put};
-use rtdb_base::Result;
+use rtdb_base::{Anomaly, Result};
 
 /// The value of `dropped/<pool>/<db>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,7 +40,7 @@ impl DropRegisters<'_> {
         let after = after.map(|db| Self::drop_key(pool, db)).transpose()?;
         self.store.list(&prefix, after.as_deref(), limit).await?.into_iter().map(|key| {
             key.strip_prefix(&prefix).and_then(|id| uuid::Uuid::try_parse(id).ok()).map(Db)
-                .ok_or_else(|| rtdb_types::Anomaly::incorrect("rtdb.directory/key", format!("Not a drop register key: {key:?}")))
+                .ok_or_else(|| Anomaly::incorrect("rtdb.directory/key", format!("Not a drop register key: {key:?}")))
         }).collect()
     }
 
