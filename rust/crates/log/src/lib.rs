@@ -10,6 +10,7 @@ pub mod limits;
 pub mod refusal;
 pub mod seat_writer;
 pub mod signed_time;
+pub mod terminal;
 
 pub use database_log::{DatabaseLog, PoolLog, fork_child};
 pub use db_log::{DbLogError, DbLogResult, Epoch, Page, QuorumHead, SEGMENT_EXPIRED};

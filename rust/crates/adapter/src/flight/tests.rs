@@ -1719,7 +1719,7 @@ fn adapter_erase_is_its_own_command_and_lifecycle_belongs_to_the_control_plane()
         Verb::from_frame(&schema("rtdb.adapter.v1.erase")).unwrap(),
         Verb::Erase
     );
-    for verb in ["create", "drop", "fork", "restore"] {
+    for verb in ["create", "drop", "fork", "restore", "seal_terminal"] {
         let command = format!("rtdb.adapter.v1.{verb}");
         let mut first: FlightData =
             SchemaAsIpc::new(&SCHEMA, &IpcWriteOptions::default()).into();

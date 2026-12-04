@@ -718,8 +718,8 @@ message RestoreReply {
 // until a seal is decided, and an ordered retry, under any retry key, decides
 // afresh against the head as it then is. Once sealed, the seal never changes.
 //
-// Defined ahead of service: until RTDB serves this command, the exchange
-// fails with RPC status UNIMPLEMENTED and changes nothing.
+// A drop of the sealed database is a later lifecycle step and does not change
+// the decision: REPLAY_ONLY after the drop answers the same TerminalSealed.
 message SealTerminalRequest {
   // The database being sealed.
   bytes database_id = 1;

@@ -528,6 +528,25 @@ pub(super) fn drop_database(request: &proto::DropRequest) -> Result<(), Status> 
     retry_key(&request.retry_key)
 }
 
+pub(super) fn seal_terminal(request: &proto::SealTerminalRequest) -> Result<(), Status> {
+    database(&request.database_id)?;
+    database(&request.successor_database_id)?;
+    retry_key(&request.retry_key)?;
+    require(request.capture_digest.len() == 32, "adapter seal_terminal requires a 32-byte capture digest")?;
+    require(request.expected_head.is_some(), "adapter seal_terminal requires the expected head")?;
+    require(request.database_id != request.successor_database_id, "adapter seal_terminal names the database as its own successor")
+}
+
+/// A seal answers the decision asked for: the same database, successor and digest, at the expected head.
+pub(super) fn terminal_sealed(sealed: &proto::TerminalSealed, asked: &proto::SealTerminalRequest) -> Result<(), Status> {
+    if sealed.database_id != asked.database_id || sealed.successor_database_id != asked.successor_database_id
+        || sealed.capture_digest != asked.capture_digest || sealed.r#final != asked.expected_head
+    {
+        return Err(Status::internal("adapter seal_terminal answered another decision"));
+    }
+    Ok(())
+}
+
 pub(super) fn fork(request: &proto::ForkRequest) -> Result<(), Status> {
     database(&request.database_id)?;
     retry_key(&request.retry_key)?;
@@ -582,5 +601,45 @@ mod restore_tests {
         assert!(restore_done(&done(marker(3, 9)), false).is_ok());
         assert!(restore_done(&done(marker(9, 9)), false).is_err());
         assert!(restore_done(&done(None), true).is_err(), "a kept fork is named when keep_undone was given");
+    }
+}
+
+#[cfg(test)]
+mod seal_terminal_tests {
+    use super::*;
+
+    fn request() -> proto::SealTerminalRequest {
+        proto::SealTerminalRequest {
+            database_id: vec![1; 16],
+            successor_database_id: vec![2; 16],
+            expected_head: Some(proto::Cut { database_id: vec![1; 16], position: 4, time_micros: Some(40) }),
+            capture_digest: vec![7; 32],
+            retry_key: vec![9; 16],
+            mode: proto::LifecycleMode::Order as i32,
+        }
+    }
+
+    #[test]
+    fn a_seal_terminal_names_two_databases_a_digest_and_the_head_it_expects() {
+        assert!(seal_terminal(&request()).is_ok());
+        assert!(seal_terminal(&proto::SealTerminalRequest { capture_digest: vec![7; 31], ..request() }).is_err());
+        assert!(seal_terminal(&proto::SealTerminalRequest { expected_head: None, ..request() }).is_err());
+        assert!(seal_terminal(&proto::SealTerminalRequest { successor_database_id: vec![1; 16], ..request() }).is_err());
+        assert!(seal_terminal(&proto::SealTerminalRequest { retry_key: vec![9; 8], ..request() }).is_err());
+    }
+
+    #[test]
+    fn a_seal_answers_only_the_decision_asked_for() {
+        let asked = request();
+        let sealed = proto::TerminalSealed {
+            database_id: asked.database_id.clone(),
+            successor_database_id: asked.successor_database_id.clone(),
+            r#final: asked.expected_head.clone(),
+            capture_digest: asked.capture_digest.clone(),
+        };
+        assert!(terminal_sealed(&sealed, &asked).is_ok());
+        assert!(terminal_sealed(&proto::TerminalSealed { successor_database_id: vec![3; 16], ..sealed.clone() }, &asked).is_err());
+        let moved = Some(proto::Cut { position: 5, ..asked.expected_head.clone().unwrap() });
+        assert!(terminal_sealed(&proto::TerminalSealed { r#final: moved, ..sealed }, &asked).is_err());
     }
 }

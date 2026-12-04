@@ -51,6 +51,7 @@ pub enum Verb {
     Drop,
     Fork,
     Restore,
+    SealTerminal,
 }
 
 impl Verb {
@@ -80,13 +81,14 @@ impl Verb {
             b"rtdb.adapter.v1.drop" => Some(Self::Drop),
             b"rtdb.adapter.v1.fork" => Some(Self::Fork),
             b"rtdb.adapter.v1.restore" => Some(Self::Restore),
+            b"rtdb.adapter.v1.seal_terminal" => Some(Self::SealTerminal),
             _ => None,
         }
     }
 
     /// Served by the control plane through `lifecycle_exchange`, not by a database route.
     pub fn is_lifecycle(self) -> bool {
-        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore)
+        matches!(self, Self::Create | Self::Drop | Self::Fork | Self::Restore | Self::SealTerminal)
     }
 }
 
@@ -248,6 +250,9 @@ pub trait LifecycleBackend: Send + Sync + 'static {
     async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked>;
     /// Restore the database in place, keeping its id.
     async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone>;
+    /// Seal the database terminally in favour of its successor (TERM-v1): one decision under the retry key, which an
+    /// ordered or replayed identical request answers again.
+    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed>;
 }
 
 #[async_trait::async_trait]
@@ -256,6 +261,9 @@ impl LifecycleBackend for Box<dyn LifecycleBackend> {
     async fn drop_database(&self, request: proto::DropRequest) -> Outcome<proto::Dropped> { (**self).drop_database(request).await }
     async fn fork(&self, request: proto::ForkRequest) -> Outcome<proto::Forked> { (**self).fork(request).await }
     async fn restore(&self, request: proto::RestoreRequest) -> Outcome<proto::RestoreDone> { (**self).restore(request).await }
+    async fn seal_terminal(&self, request: proto::SealTerminalRequest) -> Outcome<proto::TerminalSealed> {
+        (**self).seal_terminal(request).await
+    }
 }
 
 /// Kernel execution on one authenticated database route.
@@ -872,6 +880,26 @@ async fn lifecycle(
             };
             encode_frame(
                 proto::RestoreReply {
+                    outcome: Some(outcome),
+                },
+                Rows::empty(),
+                options,
+            )
+        }
+        Verb::SealTerminal => {
+            use proto::seal_terminal_reply::Outcome;
+            let request: proto::SealTerminalRequest = decode_control(frame)?;
+            validate::seal_terminal(&request)?;
+            let asked = request.clone();
+            let outcome = match backend.seal_terminal(request).await {
+                Ok(sealed) => {
+                    validate::terminal_sealed(&sealed, &asked)?;
+                    Outcome::Sealed(sealed)
+                }
+                Err(reason) => Outcome::Refusal(refusal(reason)),
+            };
+            encode_frame(
+                proto::SealTerminalReply {
                     outcome: Some(outcome),
                 },
                 Rows::empty(),

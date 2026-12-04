@@ -48,6 +48,8 @@ use sha2::{Digest, Sha256};
 use crate::store::{ConditionalStore, Expect, Put, Tag};
 use crate::{Cell, Domain, FormatVersion, Millis, NodeId, Pool};
 
+pub mod terminal;
+
 /// The format every record this module writes carries (L8).
 pub const FORMAT: u32 = 1;
 

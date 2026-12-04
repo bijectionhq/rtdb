@@ -1,0 +1,214 @@
+//! `terminal/<cell>/<db>`: the `seal_terminal` decision of one database (TERM-v1), and its later drop.
+//!
+//! A CAS register, written only by the control plane:
+//! - `Deciding` is written before the seal reaches Logkeeper, so a decider that stops mid-seal leaves the decision
+//!   visible to its retry;
+//! - a refusal moves `Deciding → Refused`, kept as the audit of the attempt, and an ordered retry may move `Refused →
+//!   Deciding` again;
+//! - a seal moves `Deciding → Sealed`, which never changes but to `Dropped` when the sealed database is dropped;
+//! - `Dropped` never changes.
+//!
+//! A replay answers the decision only from `Sealed` or `Dropped`, and `NoDecision` from anything else. The drop is a
+//! later lifecycle step of the sealed database: it changes neither the decision nor what a replay answers.
+
+use serde::{Deserialize, Serialize};
+
+use super::{Db, Registers, Tagged, component};
+use crate::Cell;
+use crate::store::{Put, Tag};
+use rtdb_types::Result;
+
+/// A position of the database's history and the time RTDB recorded there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalCut {
+    pub position: u64,
+    pub time_micros: i64,
+}
+
+/// One `seal_terminal` request, as the decision it asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalDecision {
+    pub successor: Db,
+    pub expected: TerminalCut,
+    pub capture_digest: [u8; 32],
+}
+
+/// Why an attempt at a decision changed nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TerminalRefusal {
+    /// The database's head is not the expected cut: it is at `position`.
+    HeadMoved { position: u64 },
+    /// The successor is not a direct fork of the database at the expected cut.
+    NotForkedAt { fork_cut: Option<TerminalCut> },
+    /// The database was dropped, moved or lost before any decision.
+    Gone,
+}
+
+/// The value of `terminal/<cell>/<db>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TerminalRecord {
+    Deciding(TerminalDecision),
+    Refused { decision: TerminalDecision, refusal: TerminalRefusal },
+    Sealed(TerminalDecision),
+    Dropped(TerminalDecision),
+}
+
+/// What an ordered request may do against the register as it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Begin {
+    /// Write `Deciding(decision)` over what was observed, then seal.
+    Decide,
+    /// The same decision is already being decided: seal again, the CAS on the head admits one winner.
+    Resume,
+    /// Another decider is deciding another decision: retry later.
+    Busy,
+    /// A decision stands: this one when it is the same, another otherwise.
+    Stands(TerminalDecision),
+}
+
+/// The drop of a terminally sealed database, as its register records it, which a disposal of a sealed database requires
+/// besides its head. Only a read or a write of the register gives one ([`Registers::terminal_dropped`],
+/// [`Registers::drop_terminal`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerminalDropped {
+    decision: TerminalDecision,
+}
+
+impl TerminalDropped {
+    pub fn decision(&self) -> &TerminalDecision { &self.decision }
+}
+
+impl TerminalRecord {
+    pub fn begin(current: Option<&TerminalRecord>, decision: TerminalDecision) -> Begin {
+        match current {
+            None | Some(TerminalRecord::Refused { .. }) => Begin::Decide,
+            Some(TerminalRecord::Deciding(deciding)) if *deciding == decision => Begin::Resume,
+            Some(TerminalRecord::Deciding(_)) => Begin::Busy,
+            Some(TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed)) => Begin::Stands(*sealed),
+        }
+    }
+
+    /// The decision a replay answers: only a sealed one.
+    pub fn replay(&self) -> Option<&TerminalDecision> {
+        match self {
+            TerminalRecord::Sealed(sealed) | TerminalRecord::Dropped(sealed) => Some(sealed),
+            TerminalRecord::Deciding(_) | TerminalRecord::Refused { .. } => None,
+        }
+    }
+
+    /// `Deciding → Sealed`; `None` from any other state.
+    pub fn sealed(&self) -> Option<TerminalRecord> {
+        match self {
+            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Sealed(*decision)),
+            _ => None,
+        }
+    }
+
+    /// `Deciding → Refused`; `None` from any other state.
+    pub fn refused(&self, refusal: TerminalRefusal) -> Option<TerminalRecord> {
+        match self {
+            TerminalRecord::Deciding(decision) => Some(TerminalRecord::Refused { decision: *decision, refusal }),
+            _ => None,
+        }
+    }
+
+    /// `Sealed → Dropped`, and `Dropped` again; `None` before a seal.
+    pub fn dropping(&self) -> Option<TerminalRecord> {
+        match self {
+            TerminalRecord::Sealed(decision) | TerminalRecord::Dropped(decision) => Some(TerminalRecord::Dropped(*decision)),
+            TerminalRecord::Deciding(_) | TerminalRecord::Refused { .. } => None,
+        }
+    }
+
+    fn dropped(&self) -> Option<TerminalDropped> {
+        match self {
+            TerminalRecord::Dropped(decision) => Some(TerminalDropped { decision: *decision }),
+            _ => None,
+        }
+    }
+}
+
+impl Registers {
+    pub fn terminal_key(cell: &Cell, db: Db) -> Result<String> {
+        component("cell", cell.as_str())?;
+        Ok(format!("terminal/{cell}/{db}"))
+    }
+
+    /// `db`'s terminal register, as the control plane last wrote it.
+    pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<TerminalRecord>>> {
+        self.read(&Self::terminal_key(cell, db)?).await
+    }
+
+    /// The drop `db`'s terminal register records, read now; `None` unless it records one.
+    pub async fn terminal_dropped(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
+        Ok(self.terminal(cell, db).await?.and_then(|record| record.value.dropped()))
+    }
+
+    /// Records the drop of a terminally sealed database (`Sealed → Dropped`) and answers its witness; `None` when the
+    /// register holds no sealed decision. A conflicting write refuses: the next attempt re-reads.
+    pub async fn drop_terminal(&self, cell: &Cell, db: Db) -> Result<Option<TerminalDropped>> {
+        let Some(current) = self.terminal(cell, db).await? else { return Ok(None) };
+        let Some(dropping) = current.value.dropping() else { return Ok(None) };
+        if current.value != dropping {
+            match self.put_terminal(cell, db, Some(&current.tag), &dropping).await? {
+                Put::Applied(_) => {}
+                Put::Conflict => return Err(crate::outcome_unknown("The terminal register moved under a drop; retry")),
+            }
+        }
+        Ok(dropping.dropped())
+    }
+
+    /// The control plane's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
+    pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &TerminalRecord) -> Result<Put> {
+        self.cas(&Self::terminal_key(cell, db)?, observed, record).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decision(successor: u128) -> TerminalDecision {
+        TerminalDecision {
+            successor: Db(uuid::Uuid::from_u128(successor)),
+            expected: TerminalCut { position: 4, time_micros: 40 },
+            capture_digest: [7; 32],
+        }
+    }
+
+    #[test]
+    fn a_refused_decision_stays_retryable_and_a_sealed_one_never_changes_but_to_dropped() {
+        let ours = decision(1);
+        assert_eq!(TerminalRecord::begin(None, ours), Begin::Decide);
+        let deciding = TerminalRecord::Deciding(ours);
+        assert_eq!(TerminalRecord::begin(Some(&deciding), ours), Begin::Resume);
+        assert_eq!(TerminalRecord::begin(Some(&deciding), decision(2)), Begin::Busy);
+        let refused = deciding.refused(TerminalRefusal::Gone).unwrap();
+        assert_eq!(refused.replay(), None, "a refused key replays NoDecision");
+        assert_eq!(TerminalRecord::begin(Some(&refused), decision(2)), Begin::Decide, "an ordered retry decides afresh");
+        let sealed = deciding.sealed().unwrap();
+        assert_eq!(sealed.replay(), Some(&ours));
+        assert_eq!(sealed.refused(TerminalRefusal::Gone), None);
+        assert_eq!(sealed.sealed(), None);
+        assert_eq!(TerminalRecord::begin(Some(&sealed), decision(2)), Begin::Stands(ours));
+        assert_eq!(sealed.dropped(), None, "a sealed database is not dropped until its drop");
+        let dropped = sealed.dropping().unwrap();
+        assert_eq!(dropped.dropped().map(|dropped| *dropped.decision()), Some(ours));
+        assert_eq!(dropped.dropping(), Some(dropped));
+        assert_eq!(TerminalRecord::begin(Some(&dropped), ours), Begin::Stands(ours));
+        assert_eq!(dropped.replay(), Some(&ours), "a replay after the drop answers the seal");
+        assert_eq!(deciding.dropping(), None);
+    }
+
+    #[test]
+    fn a_terminal_record_round_trips_through_its_register_format() {
+        for record in [
+            TerminalRecord::Deciding(decision(1)),
+            TerminalRecord::Refused { decision: decision(1), refusal: TerminalRefusal::HeadMoved { position: 5 } },
+            TerminalRecord::Sealed(decision(1)),
+            TerminalRecord::Dropped(decision(1)),
+        ] {
+            assert_eq!(super::super::decode::<TerminalRecord>(&super::super::encode(&record).unwrap()).unwrap(), record);
+        }
+    }
+}
