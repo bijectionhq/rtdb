@@ -2,7 +2,6 @@ use rtdb_cell::retained_batches::FeedHistory;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_fold::head::HeadState;
 use rtdb_cell::read_capture::{CapturedHead, DatabaseRead};
 use rtdb_types::applied_cut::Cut;
 use rtdb_types::scoped_hold::ScopedHold;
@@ -58,7 +57,7 @@ impl ServingScope {
     /// A label-filtered read at the raw cut that `source`, in projected coordinates, selects.
     /// Returns the view, whose cut is projected, and the raw basis it reads.
     pub async fn query(
-        &self, head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
+        &self, head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, source: QuerySource, now: Timestamp,
     ) -> Result<(ScopedQuery, Basis)> {
         require_custody(head, self.custody_evidence)?;
         let raw = match source.at {
@@ -76,7 +75,7 @@ impl ServingScope {
         }
         let governed = label_columns(head, raw.system_time);
         let view = ScopedQuery {
-            snapshot: cut::read(&head.clone().into(), raw, &source.reads).await?,
+            snapshot: cut::read(head, raw, &source.reads).await?,
             cut: Cut { basis, system_time: raw.system_time },
             labels: ScopedLabels { scope: self.labels.clone(), governed },
         };

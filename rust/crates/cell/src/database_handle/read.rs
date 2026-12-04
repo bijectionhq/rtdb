@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
-use rtdb_fold::{HeadState, meta::FoldMeta};
+use rtdb_fold::meta::FoldMeta;
+use crate::read_capture::CapturedHead;
 use rtdb_types::{Anomaly, Result, rtdb_v1::Basis, store::read::KeyRange};
 use tokio::sync::{MutexGuard, TryLockError};
 
@@ -24,10 +25,10 @@ impl DatabaseHandle {
         require_plain_follower(&database.follower_head(owner)?.meta)
     }
 
-    pub async fn follower_head(&self, owner: &Arc<()>) -> Result<HeadState> {
+    pub async fn follower_head(&self, owner: &Arc<()>) -> Result<CapturedHead> {
         let head = self.database.lock().await.follower_head(owner)?;
         require_plain_follower(&head.meta)?;
-        Ok(head)
+        Ok(head.into())
     }
 
     pub async fn follower_progress(&self, owner: &Arc<()>) -> Result<(Basis, u64)> {
@@ -40,8 +41,8 @@ impl DatabaseHandle {
         self.database.lock().await.check_follower_store_basis(owner, basis, ranges).await
     }
 
-    pub async fn check_erased_since(&self, head: &HeadState, basis: &InflightBasis) -> Result<()> {
-        read_progress::check_erased_since(&self.database.0, head, basis).await
+    pub async fn check_erased_since(&self, head: &CapturedHead, basis: &InflightBasis) -> Result<()> {
+        read_progress::check_erased_since(&self.database.0, head.fold(), basis).await
     }
 }
 

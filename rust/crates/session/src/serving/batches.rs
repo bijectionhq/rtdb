@@ -73,7 +73,7 @@ mod tests {
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
         let meta = head.meta.restored(restore).unwrap().advance(Cut { basis: Basis::new([1; 16], 10), system_time: Timestamp(100) }).unwrap();
-        let head = HeadState { meta: Arc::new(meta), ..head };
+        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(meta), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let source = ChangeSource { head: &head, storage: &storage, memory: &memory, floor: 0, generation: None };
         let request = Changes {
@@ -101,7 +101,7 @@ mod tests {
         use crate::{ChangeImages, ChangeOrder, Changes};
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
-        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
         let database_id = head.cut().basis.database_id();
@@ -123,7 +123,7 @@ mod tests {
     async fn a_projected_cursor_resolves_to_the_last_raw_position_it_names() {
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
-        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let labels = rtdb_types::rtdb_v1::LabelScope::default();
         let tip = head.cut();
@@ -141,7 +141,7 @@ mod tests {
         use crate::StoreChanges;
         let (head, storage) = head_without_the_later_docs_file().await;
         let restore = rtdb_fold::meta::Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None };
-        let head = HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head };
+        let head = rtdb_cell::read_capture::CapturedHead::from(HeadState { meta: Arc::new(head.meta.restored(restore).unwrap()), ..head });
         let memory = MemoryBudget::new(1 << 20);
         let mark = rtdb_types::applied_cut::RestoreMark { position: 2, cap: Timestamp(20), at: 10 };
         let tip = head.cut().basis;
@@ -169,7 +169,7 @@ mod tests {
     #[tokio::test]
     async fn applied_batches_are_read_without_opening_files_that_start_after_the_upper_bound() {
         let (head, storage) = head_without_the_later_docs_file().await;
-        let batches = read_applied_batches(&head, &storage, &MemoryBudget::new(1 << 20), &BTreeSet::from([docs()]), 0, 2).await.unwrap();
+        let batches = read_applied_batches(&head.clone().into(), &storage, &MemoryBudget::new(1 << 20), &BTreeSet::from([docs()]), 0, 2).await.unwrap();
         assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), vec![1, 2]);
         assert_eq!(batches.iter().map(|batch| batch.writes[0].id.clone()).collect::<Vec<_>>(), vec![EntityId::Integer(1), EntityId::Integer(2)]);
     }
@@ -177,9 +177,9 @@ mod tests {
     #[tokio::test]
     async fn a_version_is_placed_at_the_batch_that_wrote_it_not_at_a_later_record_sharing_its_time() {
         let (head, storage) = head_without_the_later_docs_file().await;
-        assert_eq!(storage.batch_at(&head, Timestamp(20)).await.unwrap(), 4,
+        assert_eq!(storage.batch_at(&head.clone().into(), Timestamp(20)).await.unwrap(), 4,
             "the catalog's publish records at 3 and 4 carry batch 2's time");
-        assert_eq!(storage.batch_written_at(&head, Timestamp(20)).await.unwrap(), 2);
-        assert_eq!(storage.batch_written_at(&head, Timestamp(10)).await.unwrap(), 1);
+        assert_eq!(storage.batch_written_at(&head.clone().into(), Timestamp(20)).await.unwrap(), 2);
+        assert_eq!(storage.batch_written_at(&head.clone().into(), Timestamp(10)).await.unwrap(), 1);
     }
 }

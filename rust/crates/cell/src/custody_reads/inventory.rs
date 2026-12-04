@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rtdb_fold::{HeadState, meta::CustodyOccurrence};
+use rtdb_fold::meta::CustodyOccurrence;
 use rtdb_format::data::StoredOperation;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Interval, Result, TableRef, rtdb_v1::Basis, store::writer::StoreWriterClaim};
 use rtdb_types::custody_release::{CustodyCarrierAuthority, CustodyGroupId, CustodyReleasePhase, CustodyReleaseRegistration, CustodyResponsePart, erased_under_view};
@@ -13,7 +13,7 @@ impl CapturedHead {
     ) -> Result<([u8; 32], HeldOccurrence<'a>)> {
         let head = self.fold();
         let (original, occurrence) = head.meta.custody_read_occurrence(basis, group, commitment)?;
-        Ok((original, HeldOccurrence { head, files, group, occurrence }))
+        Ok((original, HeldOccurrence { head: self, files, group, occurrence }))
     }
 
     pub fn require_live_custody_group(&self, group: CustodyGroupId) -> Result<()> {
@@ -58,7 +58,7 @@ impl CapturedHead {
 
 /// The selected occurrence in a captured custody inventory.
 pub struct HeldOccurrence<'a> {
-    head: &'a HeadState,
+    head: &'a CapturedHead,
     files: &'a DatabaseFiles,
     group: CustodyGroupId,
     occurrence: &'a CustodyOccurrence,
@@ -86,10 +86,10 @@ const TARGET_READ_BYTES: u64 = 1 << 20;
 /// The table and id of the protected row `occurrence` placed in `group`. Fold metadata names the row only by its
 /// table's oid and keyed iid, so the table's name comes from the catalog's sealed schema and the id from the row.
 async fn custody_target_row(
-    head: &HeadState, storage: &DatabaseFiles, group: CustodyGroupId, occurrence: &CustodyOccurrence,
+    head: &CapturedHead, storage: &DatabaseFiles, group: CustodyGroupId, occurrence: &CustodyOccurrence,
 ) -> Result<(TableRef, EntityId)> {
     let unavailable = || Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-target", "The placed protected row is unavailable");
-    let table = head.snapshot.table_catalog().table_of(occurrence.target.table).cloned().ok_or_else(unavailable)?;
+    let table = head.fold().snapshot.table_catalog().table_of(occurrence.target.table).cloned().ok_or_else(unavailable)?;
     let iid = occurrence.target.iid;
     let reads = storage.point_histories(head, head.cut(), [(table.clone(), iid)], TARGET_READ_BYTES).await?;
     let id = reads.point(&table, iid)?.iter()

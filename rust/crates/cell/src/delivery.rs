@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc};
 
-use rtdb_fold::HeadState;
+use crate::read_capture::CapturedHead;
 use rtdb_keys::storage::{
     HeldView, IoRegion, ReadLease,
     sealing::{DeliveryDeadline, PLAINTEXT_DELIVERY_WINDOW, PlaintextDelivery, PlaintextView},
@@ -116,7 +116,7 @@ impl AnswerRead {
 impl crate::database_handle::DatabaseHandle {
     /// Captures the held files and their delivery lease from the same head.
     pub fn protected_answer<T, F>(
-        &self, memory: Arc<MemoryBudget>, read: impl FnOnce(Arc<HeadState>) -> F,
+        &self, memory: Arc<MemoryBudget>, read: impl FnOnce(Arc<CapturedHead>) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
         F: Future<Output = Result<T>>,
@@ -130,8 +130,8 @@ impl crate::database_handle::DatabaseHandle {
                 let storage = self.buffers();
                 let head = Arc::new(self.current_head().await?);
                 let held = HeldView::catalog_at(
-                    storage.object_store().as_ref(), Arc::clone(&head),
-                    head.snapshot.catalog_cut(), head.snapshot.catalog_checkpoint(),
+                    storage.object_store().as_ref(), head.clone(),
+                    head.fold().snapshot.catalog_cut(), head.fold().snapshot.catalog_checkpoint(),
                 ).await?;
                 PlaintextView::track_protected_cut(Arc::clone(&held), Arc::clone(&lease))?;
                 IoRegion::reading(held, IoRegion::leased(Some(lease), read(head))).await

@@ -1,5 +1,7 @@
 //! The applied batches a change feed reads (bounded-writer-cutover §2.8): each batch's cut, from `rtdb$batches`, and the rows it wrote, read from the live index and the files of the head's catalog under a stated byte budget.
 
+use crate::read_capture::CapturedHead;
+
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
@@ -47,33 +49,33 @@ pub fn batch_store_touches(batches: &[AppliedBatch]) -> StoreWatchIndex {
 }
 
 /// Restore boundaries from the same head that supplies a change page.
-pub struct FeedHistory<'a>(&'a HeadState);
+pub struct FeedHistory<'a>(&'a CapturedHead);
 
 impl<'a> FeedHistory<'a> {
-    pub fn from_head(head: &'a HeadState) -> Self {
+    pub fn from_head(head: &'a CapturedHead) -> Self {
         Self(head)
     }
 
     pub fn bound(&self, after: u64, upper: u64) -> Result<rtdb_types::applied_cut::FeedBound> {
-        self.0.meta.lineage().feed_bound(after, upper)
+        self.0.fold().meta.lineage().feed_bound(after, upper)
     }
 
     pub fn restore(&self, after: u64, upper: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
-        match self.0.meta.lineage().feed_restore(after, upper) {
+        match self.0.fold().meta.lineage().feed_restore(after, upper) {
             rtdb_fold::meta::FeedRestore::Marker(mark) => Some(mark),
             rtdb_fold::meta::FeedRestore::Through(_) => None,
         }
     }
 
     pub fn coverage(&self, floor: u64) -> Option<rtdb_types::applied_cut::RestoreMark> {
-        match self.0.meta.lineage().restore_coverage(floor) {
+        match self.0.fold().meta.lineage().restore_coverage(floor) {
             rtdb_fold::meta::RestoreCoverage::Last(mark) => Some(mark),
             rtdb_fold::meta::RestoreCoverage::None => None,
         }
     }
 
     pub fn restore_cap(&self, position: u64) -> Option<u64> {
-        self.0.meta.lineage().restores().iter().rev()
+        self.0.fold().meta.lineage().restores().iter().rev()
             .find(|restore| restore.position < position && position < restore.at)
             .map(|restore| restore.position)
     }
@@ -85,10 +87,10 @@ impl<'a> FeedHistory<'a> {
 /// restore undid refuses `rtdb/feed-restored`; a change page bounds `upper` and reports the marker by
 /// `Lineage::feed_bound` before it reads.
 pub async fn read_applied_batches(
-    head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
+    head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, tables: &BTreeSet<TableRef>,
     after: u64, upper: u64,
 ) -> Result<Vec<AppliedBatch>> {
-    head.meta.lineage().check_feed_resume(after)?;
+    head.fold().meta.lineage().check_feed_resume(after)?;
     let current = head.cut();
     let upper = upper.min(current.basis.position());
     if upper <= after {
@@ -101,13 +103,13 @@ pub async fn read_applied_batches(
         through: if upper == current.basis.position() { current.system_time } else { storage.batch_time(head, upper).await? },
     };
     let tables = if tables.is_empty() {
-        head.snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
+        head.fold().snapshot.tables().into_iter().filter(|table| table.schema != time_map::SCHEMA).collect::<Vec<_>>()
     } else {
         tables.iter().cloned().collect()
     };
     let from = Cut { basis: Basis::new(current.basis.database_id(), after), system_time: window.from };
-    read_capture::require_erasures_masked(head, from, tables.iter().cloned()).await?;
-    let snapshot = read_capture::read(head, current, &tables).await?;
+    read_capture::require_erasures_masked(head.fold(), from, tables.iter().cloned()).await?;
+    let snapshot = read_capture::read(head.fold(), current, &tables).await?;
     let snapshot = snapshot.engine_read();
     let erased = snapshot.lineage_erasures();
     let mut admission = rtdb_fold::persisted::read_admission(CHANGE_READ_BYTES)?;
@@ -159,7 +161,7 @@ pub async fn read_applied_batches(
         };
         placed.push((position, table, event));
     }
-    let ids = identities(head, storage, &placed).await?;
+    let ids = identities(head.fold(), storage, &placed).await?;
     let mut by_batch = BTreeMap::<u64, Vec<BatchWrite>>::new();
     for (position, table, event) in placed {
         let Some(id) = ids.get(&(table.clone(), event.iid)).cloned() else { continue };

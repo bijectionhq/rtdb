@@ -10,7 +10,7 @@ impl DatabaseHandle {
     pub async fn transact(&self, mut request: Transact) -> Result<Receipt> {
         if request.uses_custody() && self.features.contains(&ROW_CUSTODY) {
             let head = self.current_head().await?;
-            let vault = self.tokens.custody_vault().with_origins(head.meta.custody().origins());
+            let vault = self.tokens.custody_vault().with_origins(head.fold().meta.custody().origins());
             prepare_custody(&mut request, &vault).await?;
         }
         self.writes.transact(request).await

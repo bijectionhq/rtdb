@@ -1,6 +1,6 @@
 use std::{future::Future, sync::Arc};
 
-use rtdb_fold::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::read_progress::AppliedProgress;
 use rtdb_types::store::read::KeyRange;
@@ -23,7 +23,7 @@ impl StoreWatch {
         storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, database_id: [u8; 16], cancellation: &CancellationToken,
     ) -> Result<StoreWatchResult>
     where
-        Head: Future<Output = Result<HeadState>>,
+        Head: Future<Output = Result<CapturedHead>>,
     {
         cancellation.run_until_cancelled(async {
             let mut applied = applied.await;
@@ -31,7 +31,7 @@ impl StoreWatch {
                 applied.mark_seen();
                 let head = current_head().await?;
                 require_unlabelled_store(&head)?;
-                let floor = Basis::new(database_id, head.meta.store().history_floor());
+                let floor = Basis::new(database_id, head.store_history_floor());
                 let through = head.cut().basis;
                 require_store_closure_ready(&head, storage, &self.ranges, self.after).await?;
                 let touches = store_touches(&head, storage, memory, self.after, through).await?;

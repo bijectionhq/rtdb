@@ -14,7 +14,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_cell::retained_batches::FeedHistory;
 use rtdb_cell::ordered_reads::{RangeErasures, SeenRangeErase};
 use rtdb_cell::read_files::DatabaseFiles;
@@ -83,7 +83,7 @@ pub enum AdapterChanges {
 }
 
 /// The touches the request selects, read at the head.
-pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
+pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest) -> Result<AdapterChanges> {
     let AdapterChangesRequest { table, ranges, after, through, scope } = request;
     let (after, through, scope) = (*after, *through, scope.as_ref());
     let current = head.cut();
@@ -101,7 +101,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
         let cap_time = if mark.position == 0 { None } else { Some(time(mark.position).await?) };
         return Ok(AdapterChanges::Restored { cap: mark.position, at: mark.at, cap_time });
     }
-    let floor_time = head.catalog.fold().read_floor();
+    let floor_time = head.history_floor();
     let after_time = match time(after).await {
         Ok(after_time) if after == 0 || after_time >= floor_time => after_time,
         _ => {
@@ -132,7 +132,7 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
     let mut touches = Vec::new();
     let mut seen_keys = BTreeSet::new();
     let erasures = RangeErasures::new(head, table);
-    let withheld = scope.is_some() && head.meta.custody().has_groups();
+    let withheld = scope.is_some() && head.has_custody_groups();
     for (lo, hi) in ranges {
         let held = set.range(table, lo, hi.as_deref().unwrap_or_default())?;
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
@@ -241,12 +241,12 @@ pub async fn read_adapter_changes(head: &HeadState, storage: &DatabaseFiles, req
 }
 
 /// Whether `labels` reads the version: the table declares a label column at its time and the label is in scope.
-fn readable(head: &HeadState, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
+fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, labels: &LabelScope) -> bool {
     rtdb_cell::visibility::event_visible(head, table, event.system_from, event, labels)
 }
 
 /// Whether `labels` read any put of the newest-first history before `time`, so that its end is theirs to see.
-fn readable_before(head: &HeadState, table: &TableRef, events: &[StoredEvent], time: Timestamp, labels: &LabelScope) -> bool {
+fn readable_before(head: &CapturedHead, table: &TableRef, events: &[StoredEvent], time: Timestamp, labels: &LabelScope) -> bool {
     events.iter().filter(|event| event.system_from < time).any(|event| readable(head, table, event, labels))
 }
 
@@ -256,7 +256,7 @@ fn written(cells: &rtdb_types::StructFields<Value>) -> Option<u64> {
 
 /// The position of the batch whose system time is `time`, bisected once per distinct time.
 async fn position_at(
-    head: &HeadState, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
+    head: &CapturedHead, storage: &DatabaseFiles, positions: &mut BTreeMap<Timestamp, u64>, time: Timestamp,
 ) -> Result<u64> {
     if let Some(position) = positions.get(&time) { return Ok(*position); }
     let position = storage.batch_written_at(head, time).await?;

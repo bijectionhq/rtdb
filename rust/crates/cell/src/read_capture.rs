@@ -28,7 +28,7 @@ impl CapturedHead {
     }
 
     pub async fn exact(&self, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
-        exact(&self.0, storage, basis).await
+        exact(self, storage, basis).await
     }
 
     pub fn tables(&self) -> BTreeSet<TableRef> {
@@ -51,6 +51,28 @@ impl CapturedHead {
 
     pub async fn require_erasures_masked(&self, cut: Cut, tables: impl IntoIterator<Item = TableRef>) -> Result<()> {
         require_erasures_masked(&self.0, cut, tables).await
+    }
+
+    pub fn history_floor(&self) -> rtdb_types::Timestamp {
+        self.0.catalog.fold().read_floor()
+    }
+
+    pub fn store_history_floor(&self) -> u64 {
+        self.0.meta.store().history_floor()
+    }
+
+    pub fn has_label_history(&self) -> bool {
+        self.0.meta.definitions().has_visibility_history()
+    }
+
+    pub fn has_custody_groups(&self) -> bool {
+        self.0.meta.custody().has_groups()
+    }
+
+    pub fn feeds_custody_tables(&self, tables: &BTreeSet<TableRef>) -> bool {
+        let custody = self.0.meta.custody();
+        custody.has_groups() && (tables.is_empty()
+            || tables.iter().any(|table| custody.has_relation(table, &self.0.snapshot.addresses())))
     }
 
     pub async fn read(&self, cut: Cut, tables: &[TableRef]) -> Result<DatabaseRead> {
@@ -157,13 +179,13 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
 
 /// The cut `at` selects against `head`, refused `rtdb/history-window` below its floor.
 /// `Linearizable` is the head: the caller has already confirmed it.
-pub async fn resolve(head: &HeadState, storage: &DatabaseFiles, at: At) -> Result<Cut> {
+pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, at: At) -> Result<Cut> {
     let cut = select(head, storage, at).await?;
-    rtdb_fold::read::within_floor(cut, head.catalog.fold().read_floor())?;
+    rtdb_fold::read::within_floor(cut, head.history_floor())?;
     Ok(cut)
 }
 
-async fn select(head: &HeadState, storage: &DatabaseFiles, at: At) -> Result<Cut> {
+async fn select(head: &CapturedHead, storage: &DatabaseFiles, at: At) -> Result<Cut> {
     let current = head.cut();
     match at {
         At::Latest | At::Linearizable => Ok(current),
@@ -180,7 +202,7 @@ async fn select(head: &HeadState, storage: &DatabaseFiles, at: At) -> Result<Cut
     }
 }
 
-pub async fn exact(head: &HeadState, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
+pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
     let current = head.cut();
     require_database_id(current, basis)?;
     if basis > current.basis { return Err(basis_ahead()); }

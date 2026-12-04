@@ -5,7 +5,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::applied_cut::{Cut, RestoreMark};
 use rtdb_types::custody_release::CustodyGroupId;
 use rtdb_cell::read_progress::AppliedProgress;
-use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_cell::retained_batches::{AppliedBatch, FeedHistory, read_applied_batches};
 use crate::StatementRead;
@@ -266,7 +266,7 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
 
 /// The head a change feed reads its batches above `floor` from, and reads their before images against.
 pub struct ChangeSource<'a> {
-    pub head: &'a HeadState,
+    pub head: &'a CapturedHead,
     pub storage: &'a DatabaseFiles,
     pub memory: &'a Arc<MemoryBudget>,
     pub floor: u64,

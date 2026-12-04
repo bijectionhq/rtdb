@@ -5,7 +5,8 @@ mod writes;
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_fold::{HeadState, exact_mirror::ExactQuorumMirror};
+use rtdb_fold::exact_mirror::ExactQuorumMirror;
+use crate::read_capture::CapturedHead;
 use rtdb_keys::storage::{cache::BufferPool, crypt::tokens::TokenAuthority};
 use rtdb_tx::{
     external_source::{IngestPort, SourceFactories, SourceStart, unknown_source_kind},
@@ -30,7 +31,7 @@ pub struct DatabaseHandle {
     features: &'static [&'static str],
     buffers: Arc<BufferPool>,
     exact_mirror: ExactQuorumMirror,
-    heads: FreshViewCoalescer<Arc<HeadState>>,
+    heads: FreshViewCoalescer<Arc<CapturedHead>>,
     quorum_head: FreshViewCoalescer<MirrorEvidence>,
     jobs: std::sync::Mutex<Option<CancellationToken>>,
     source: std::sync::Mutex<Option<RunningSource>>,
@@ -105,19 +106,19 @@ impl DatabaseHandle {
     }
 
     /// The writer's log-confirmed head, or the database's uncapped replay head while following.
-    pub async fn current_head(&self) -> Result<HeadState> {
+    pub async fn current_head(&self) -> Result<CapturedHead> {
         match self.writes.confirmed_head().await {
             Err(error) if error.is(AnomalyKind::NoWriter) => {
                 let mut database = self.database.lock().await;
                 let applied = database.head().cut();
                 database.head_at(applied).await?;
-                Ok(database.head())
+                Ok(database.head().into())
             }
-            reply => reply,
+            reply => reply.map(CapturedHead::from),
         }
     }
 
-    pub async fn coalesced_head(&self) -> Result<Arc<HeadState>> {
+    pub async fn coalesced_head(&self) -> Result<Arc<CapturedHead>> {
         Box::pin(self.heads.run(false, |_| {
             Box::pin(async move { self.current_head().await.map(Arc::new) })
         })).await
@@ -127,7 +128,7 @@ impl DatabaseHandle {
     /// Rows written or floors raised past it leave its cuts as they were, but an erase, a custody revocation or
     /// transfer there, by this writer or a successor, changes them, and so does an erase an ancestor's ledger gained
     /// since the head read it, so the read then takes the confirmed path however old its basis.
-    pub async fn mirrored_head(&self, at: At) -> Result<Option<HeadState>> {
+    pub async fn mirrored_head(&self, at: At) -> Result<Option<CapturedHead>> {
         let (At::Exactly(basis) | At::AtLeast(basis)) = at else { return Ok(None) };
         let Some(mirrored) = self.exact_mirror.probe(basis) else { return Ok(None) };
         let live = self.quorum_head.run(false, |_| {
@@ -137,15 +138,15 @@ impl DatabaseHandle {
         if !live.agrees_through(mirrored.committed_head)? || !mirrored.ledgers_unchanged().await? {
             return Ok(None);
         }
-        Ok(Some(mirrored.head))
+        Ok(Some(mirrored.head.into()))
     }
 
     pub async fn confirm_linearizable(&self) -> Result<()> {
         self.writes.confirm_read().await.map(drop).map_err(not_held)
     }
 
-    pub async fn linearizable_head(&self) -> Result<HeadState> {
-        self.writes.confirmed_head().await.map_err(not_held)
+    pub async fn linearizable_head(&self) -> Result<CapturedHead> {
+        self.writes.confirmed_head().await.map(CapturedHead::from).map_err(not_held)
     }
 
     pub async fn written_stream(&self) -> Option<u128> {

@@ -1,3 +1,5 @@
+use crate::read_capture::CapturedHead;
+
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold::{
@@ -55,19 +57,19 @@ impl DatabaseFiles {
     }
 
     pub async fn point_histories(
-        &self, head: &HeadState, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64,
+        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64,
     ) -> Result<PointHistories> {
         let keys = entities.into_iter().map(|(table, iid)| ReadKey::Point { table, iid }).collect();
-        self.read_with_limit(head, &keys, cut, bytes).await.map(PointHistories)
+        self.read_with_limit(head.fold(), &keys, cut, bytes).await.map(PointHistories)
     }
 
     pub async fn range_histories(
-        &self, head: &HeadState, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], bytes: u64,
+        &self, head: &CapturedHead, cut: Cut, table: &TableRef, ranges: &[(Vec<u8>, Option<Vec<u8>>)], bytes: u64,
     ) -> Result<RangeHistories> {
         let keys = ranges.iter().map(|(lo, hi)| ReadKey::Range {
             table: table.clone(), lo: lo.clone(), hi: hi.clone().unwrap_or_default(),
         }).collect();
-        self.read_with_limit(head, &keys, cut, bytes).await.map(RangeHistories)
+        self.read_with_limit(head.fold(), &keys, cut, bytes).await.map(RangeHistories)
     }
 
     pub(crate) async fn read_with_limit(
@@ -76,32 +78,32 @@ impl DatabaseFiles {
         persisted::read_with_limit(head, &self.0, keys, at, bytes).await
     }
 
-    pub async fn batch_time(&self, head: &HeadState, position: u64) -> Result<Timestamp> {
-        persisted::batch_time(head, &self.0, position).await
+    pub async fn batch_time(&self, head: &CapturedHead, position: u64) -> Result<Timestamp> {
+        persisted::batch_time(head.fold(), &self.0, position).await
     }
 
-    pub async fn recorded_time(&self, head: &HeadState, position: u64) -> Result<Option<Timestamp>> {
-        persisted::recorded_time(head, &self.0, position).await
+    pub async fn recorded_time(&self, head: &CapturedHead, position: u64) -> Result<Option<Timestamp>> {
+        persisted::recorded_time(head.fold(), &self.0, position).await
     }
 
-    pub async fn batch_at(&self, head: &HeadState, time: Timestamp) -> Result<u64> {
-        persisted::batch_at(head, &self.0, time).await
+    pub async fn batch_at(&self, head: &CapturedHead, time: Timestamp) -> Result<u64> {
+        persisted::batch_at(head.fold(), &self.0, time).await
     }
 
-    pub async fn batch_written_at(&self, head: &HeadState, time: Timestamp) -> Result<u64> {
-        persisted::batch_written_at(head, &self.0, time).await
+    pub async fn batch_written_at(&self, head: &CapturedHead, time: Timestamp) -> Result<u64> {
+        persisted::batch_written_at(head.fold(), &self.0, time).await
     }
 
     pub async fn projected(
-        &self, head: &HeadState, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, cut: Cut,
     ) -> Result<Basis> {
-        persisted::projected(head, &self.0, memory, scope, cut).await
+        persisted::projected(head.fold(), &self.0, memory, scope, cut).await
     }
 
     pub async fn source_cut(
-        &self, head: &HeadState, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
+        &self, head: &CapturedHead, memory: &Arc<MemoryBudget>, scope: &LabelScope, projected: Basis,
     ) -> Result<Cut> {
-        persisted::source_cut(head, &self.0, memory, scope, projected).await
+        persisted::source_cut(head.fold(), &self.0, memory, scope, projected).await
     }
 
     pub(crate) async fn seek_ranges(
@@ -111,7 +113,7 @@ impl DatabaseFiles {
         persisted::seek_ranges(head, &self.0, table, cut, seeks, counts, admission).await
     }
 
-    pub async fn visit_full_trie_events(
+    pub(crate) async fn visit_full_trie_events(
         &self, memory: &Arc<MemoryBudget>, cancellation: &CancellationToken, slug: &TableSlug, trie: &CatalogTrie,
         visit: impl FnMut(&EventBatch) -> Result<()>,
     ) -> Result<()> {

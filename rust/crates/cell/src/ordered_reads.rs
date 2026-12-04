@@ -4,7 +4,7 @@ use rtdb_fold::{HeadState, erase_mask::{EraseMark, LineageErasures}, persisted::
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, TypedRange, applied_cut::Cut, rtdb_v1::Basis};
 
-use crate::read_files::{DatabaseFiles, ReadBudget};
+use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 
 /// One ordered range of entity ids to seek at the captured cut.
 pub struct OrderedSeek<'a> {
@@ -29,7 +29,8 @@ pub struct OrderedRanges<'a> {
 }
 
 impl<'a> OrderedRanges<'a> {
-    pub async fn open(head: &'a HeadState, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
+    pub async fn open(head: &'a CapturedHead, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
+        let head = head.fold();
         let missing = head.unresident(tables);
         let head = if missing.is_empty() { Cow::Borrowed(head) } else { Cow::Owned(head.make_resident(&missing).await?) };
         let erasures = rtdb_fold::read::masks(&head);
@@ -49,7 +50,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
-        self.storage.batch_written_at(&self.head, time).await
+        rtdb_fold::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await
     }
 }
 
@@ -61,7 +62,8 @@ pub struct RangeErasures<'a> {
 }
 
 impl<'a> RangeErasures<'a> {
-    pub fn new(head: &'a HeadState, table: &'a TableRef) -> Self {
+    pub fn new(head: &'a CapturedHead, table: &'a TableRef) -> Self {
+        let head = head.fold();
         Self { head, table, masks: rtdb_fold::read::masks(head) }
     }
 
@@ -97,17 +99,17 @@ impl SeenRangeErase {
 }
 
 /// Resolves a read's position within the published history window.
-pub async fn adapter_read_cut(head: &HeadState, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
+pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
     let current = head.cut();
     Ok(match at {
         None => current,
         Some(position) if position == current.basis.position() => current,
-        Some(position) if position > current.basis.position().max(head.catalog.at().0) => {
+        Some(position) if position > current.basis.position().max(head.fold().catalog.at().0) => {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
         }
         Some(position) => {
             let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
-            if system_time < head.catalog.fold().read_floor() {
+            if system_time < head.history_floor() {
                 return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The requested cut is below the published history floor"));
             }
             Cut { basis: Basis::new(current.basis.database_id(), position), system_time }

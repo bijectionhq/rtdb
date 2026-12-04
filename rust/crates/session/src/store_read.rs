@@ -3,14 +3,14 @@
 use std::sync::Arc;
 
 use rtdb_cell::{read_files::DatabaseFiles, store_reads::{read_store_changes, require_store_closure_ready}};
-use rtdb_fold::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_types::{MemoryBudget, Result, rtdb_v1::Basis};
 
 use crate::{StoreChangedKeys, StoreChanges};
 
 /// One page of the store keys changed in `(changes.after, changes.through]`, retained above `floor`.
 pub async fn changed_store_keys(
-    head: &HeadState, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, changes: &StoreChanges, floor: Basis,
+    head: &CapturedHead, storage: &DatabaseFiles, memory: &Arc<MemoryBudget>, changes: &StoreChanges, floor: Basis,
 ) -> Result<StoreChangedKeys> {
     require_store_closure_ready(head, storage, changes.ranges(), changes.after).await?;
     let through = head.cut().basis;

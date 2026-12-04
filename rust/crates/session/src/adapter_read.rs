@@ -11,7 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{AdapterChanges, AdapterChangesRequest};
 use rtdb_format::data::StoredOperation;
-use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_types::applied_cut::Cut;
 use rtdb_cell::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};
 use rtdb_cell::delivery::{AnswerRead, DeliveryGrant};
@@ -97,14 +97,14 @@ pub const ADAPTER_READ_BYTES: u64 = 64 << 20;
 
 /// Reads `ranges` at the head, or at the applied position `at` within the history window.
 pub async fn read_adapter_ranges(
-    head: &HeadState, storage: &DatabaseFiles, ranges: &[AdapterRange], at: Option<u64>,
+    head: &CapturedHead, storage: &DatabaseFiles, ranges: &[AdapterRange], at: Option<u64>,
 ) -> Result<AdapterRows> {
     let cut = adapter_read_cut(head, storage, at).await?;
     read_adapter_ranges_at(head, storage, ranges, cut).await
 }
 
 pub(crate) async fn read_adapter_ranges_at(
-    head: &HeadState, storage: &DatabaseFiles, ranges: &[AdapterRange], cut: Cut,
+    head: &CapturedHead, storage: &DatabaseFiles, ranges: &[AdapterRange], cut: Cut,
 ) -> Result<AdapterRows> {
     let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
     let captured = OrderedRanges::open(head, storage, cut, &tables).await?;

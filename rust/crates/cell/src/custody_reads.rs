@@ -5,7 +5,8 @@ pub mod settlement;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_types::custody_release::erased_under_view;
-use rtdb_fold::{HeadState, meta::FoldMeta, snapshot::Snapshot};
+use crate::read_capture::CapturedHead;
+use rtdb_fold::{meta::FoldMeta, snapshot::Snapshot};
 use rtdb_format::protected_row::CustodyPayload;
 use rtdb_keys::storage::crypt::CustodyVault;
 use rtdb_types::{Anomaly, Result, StructFields, Value, custody_release::CustodyGroupId};
@@ -20,7 +21,8 @@ impl From<CustodyVault> for CustodyReadKeys {
 }
 
 impl CustodyReadKeys {
-    pub fn at(self, head: &HeadState) -> Option<ProtectedRows> {
+    pub fn at(self, captured: &CapturedHead) -> Option<ProtectedRows> {
+        let head = captured.fold();
         let meta = &head.meta;
         meta.custody().has_groups().then(|| ProtectedRows {
             meta: Arc::clone(meta),
@@ -29,7 +31,8 @@ impl CustodyReadKeys {
         })
     }
 
-    pub async fn check_delivery(self, head: &HeadState, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
+    pub async fn check_delivery(self, captured: &CapturedHead, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
+        let head = captured.fold();
         let vault = self.0.with_origins(head.meta.custody().origins());
         for &group in groups {
             if !head.meta.custody().group_live(group)? {
@@ -40,7 +43,8 @@ impl CustodyReadKeys {
         Ok(())
     }
 
-    pub async fn check_release(self, head: &HeadState, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
+    pub async fn check_release(self, captured: &CapturedHead, groups: &BTreeSet<CustodyGroupId>) -> Result<()> {
+        let head = captured.fold();
         let vault = self.0.with_origins(head.meta.custody().origins());
         for &group in groups {
             vault.check_readable(group).await?;

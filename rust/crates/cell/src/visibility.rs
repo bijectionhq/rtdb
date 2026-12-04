@@ -1,4 +1,4 @@
-use rtdb_fold::{HeadState, meta::{Visibility, scoped_publication_version}, persisted::visible_to_labels};
+use rtdb_fold::{meta::{Visibility, scoped_publication_version}, persisted::visible_to_labels};
 use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TableRef, Timestamp, applied_cut::Cut, rtdb_v1::{Basis, LabelScope}, scoped_hold::ScopedHold};
 
@@ -12,41 +12,41 @@ pub async fn open_hold(
     let held = head.meta.retention().scoped_hold(id, receipt_namespace).ok_or_else(|| {
         Anomaly::new(AnomalyCategory::NotFound, "rtdb/scoped-hold", "The projected hold is unavailable")
     })?;
-    let at = crate::read_capture::exact(head, storage, held.basis).await?;
-    let publication = scoped_hold_publication(head, storage, held, at, labels).await?;
+    let at = captured.exact(storage, held.basis).await?;
+    let publication = scoped_hold_publication(captured, storage, held, at, labels).await?;
     head.meta.open_scoped_hold(id, receipt_namespace, now(), publication.as_ref()).cloned()
 }
 
 pub async fn check_hold(
-    head: &HeadState, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
+    head: &CapturedHead, storage: &DatabaseFiles, labels: &LabelScope, receipt_namespace: [u8; 32],
     id: [u8; 16], now: Timestamp, raw: Cut, basis: Basis,
 ) -> Result<()> {
-    let publication = match head.meta.retention().scoped_hold(id, receipt_namespace) {
+    let publication = match head.fold().meta.retention().scoped_hold(id, receipt_namespace) {
         Some(hold) => scoped_hold_publication(head, storage, hold, raw, labels).await?,
         None => None,
     };
-    head.meta.check_scoped_hold_view(id, receipt_namespace, now, basis, publication.as_ref())
+    head.fold().meta.check_scoped_hold_view(id, receipt_namespace, now, basis, publication.as_ref())
 }
 
-pub fn label_columns(head: &HeadState, at: Timestamp) -> Vec<(TableRef, String)> {
-    head.meta.definitions().tables_at(at)
+pub fn label_columns(head: &CapturedHead, at: Timestamp) -> Vec<(TableRef, String)> {
+    head.fold().meta.definitions().tables_at(at)
         .filter_map(|(table, definition)| {
             definition.visibility.as_ref().map(|visibility| (table.clone(), visibility.column.clone()))
         })
         .collect()
 }
 
-pub fn event_visible(head: &HeadState, table: &TableRef, at: Timestamp, event: &StoredEvent, labels: &LabelScope) -> bool {
+pub fn event_visible(head: &CapturedHead, table: &TableRef, at: Timestamp, event: &StoredEvent, labels: &LabelScope) -> bool {
     visible_to_labels(visibility_at(head, table, at), event, labels)
 }
 
-fn visibility_at<'a>(head: &'a HeadState, table: &TableRef, at: Timestamp) -> Option<&'a Visibility> {
-    head.meta.definitions().definition_at(table, at)
+fn visibility_at<'a>(head: &'a CapturedHead, table: &TableRef, at: Timestamp) -> Option<&'a Visibility> {
+    head.fold().meta.definitions().definition_at(table, at)
         .filter(|definition| !definition.dropped).and_then(|definition| definition.visibility.as_ref())
 }
 
-pub fn require_custody(head: &HeadState, evidence: bool) -> Result<()> {
-    if head.meta.custody().has_groups() && !evidence {
+pub fn require_custody(head: &CapturedHead, evidence: bool) -> Result<()> {
+    if head.has_custody_groups() && !evidence {
         return Err(protected_read_required());
     }
     Ok(())
@@ -58,9 +58,9 @@ const PUBLICATION_READ_BYTES: u64 = 1 << 20;
 /// `hold`'s publication row as `labels` reads it at `at`, the raw cut its basis selects: the hold names the row by its
 /// table's oid and keyed iid, and the table's name comes from the catalog's sealed schema.
 async fn scoped_hold_publication(
-    head: &HeadState, storage: &DatabaseFiles, hold: &ScopedHold, at: Cut, labels: &LabelScope,
+    head: &CapturedHead, storage: &DatabaseFiles, hold: &ScopedHold, at: Cut, labels: &LabelScope,
 ) -> Result<Option<StoredEvent>> {
-    let Some(table) = head.snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };
+    let Some(table) = head.fold().snapshot.table_catalog().table_of(hold.publication.table) else { return Ok(None) };
     let Some(visibility) = visibility_at(head, table, at.system_time) else {
         return Ok(None);
     };

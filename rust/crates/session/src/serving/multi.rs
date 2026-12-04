@@ -14,11 +14,8 @@ use rtdb_cell::{
     database_handle::{AttachmentHealth, DatabaseControl, DatabaseHandle}, read_progress::InflightBasis,
     work_gate::WriterWorkGate,
 };
-#[cfg(test)]
-use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
-use rtdb_fold::head::HeadState;
+use rtdb_cell::read_capture::CapturedHead;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::meta::FoldMeta;
 use rtdb_types::store::read::{KeyRange, StorePage, StoreRead};
 use rtdb_cell::store_reads::StoreSizes;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterHandoff};
@@ -88,7 +85,7 @@ impl MultiFollower {
         }).await
     }
 
-    async fn follower_head(&self) -> Result<HeadState> {
+    async fn follower_head(&self) -> Result<CapturedHead> {
         self.serving.handle.follower_head(&self.owner).await
     }
 
@@ -159,7 +156,7 @@ impl MultiFollower {
                 let source = QuerySource::new(At::Exactly(basis), cut::Reads::Unknown);
                 let (head, cut) = self.select(&source, now).await?;
                 let custody_scan = CustodyScan::at(&head, self.serving.tokens.custody_keys());
-                Ok(QueryHead { head: head.into(), cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
+                Ok(QueryHead { head, cut, custody_groups: BTreeSet::new(), custody_scan, key_generation: None })
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -171,7 +168,7 @@ impl MultiFollower {
             cancellation.run_until_cancelled(async {
                 let (head, selected) = self.select(&source, now).await?;
                 Ok(QueryView {
-                    snapshot: cut::read(&head.clone().into(), selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
+                    snapshot: cut::read(&head, selected, &source.reads).await?, cut: selected, claim: None, custody_groups: BTreeSet::new(),
                     custody_contributors: Some(BTreeSet::new()), scoped_source_basis: None, label_filter: None,
                     custody_scan: CustodyScan::at(&head, self.serving.tokens.custody_keys()), key_generation: None,
                 })
@@ -179,7 +176,7 @@ impl MultiFollower {
         }).await
     }
 
-    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(HeadState, Cut)> {
+    async fn select(&self, source: &QuerySource, now: Timestamp) -> Result<(CapturedHead, Cut)> {
         let at = self.confirmed(source.at).await?;
         if !matches!(at, At::Latest | At::AtLeast(_) | At::Exactly(_)) {
             return Err(Anomaly::unsupported("rtdb/follower-source", "The follower selects Latest, AtLeast or Exactly"));
@@ -239,7 +236,7 @@ impl MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 require_unlabelled_store(&head)?;
-                let floor = Basis::new(self.database_id, head.meta.store().history_floor());
+                let floor = Basis::new(self.database_id, head.store_history_floor());
                 let page = crate::changed_store_keys(&head, &self.storage, &self.memory, changes, floor).await?;
                 Ok(page)
             }).await.ok_or_else(interrupted)?
@@ -356,11 +353,11 @@ impl MultiServing {
         self
     }
 
-    async fn current_head(&self) -> Result<HeadState> {
+    async fn current_head(&self) -> Result<CapturedHead> {
         self.handle.current_head().await
     }
 
-    async fn head_for(&self, at: At) -> Result<HeadState> {
+    async fn head_for(&self, at: At) -> Result<CapturedHead> {
         match at {
             At::Linearizable => self.linearizable_head().await,
             _ => self.current_head().await,
@@ -368,13 +365,13 @@ impl MultiServing {
     }
 
     /// Flushed files keep every batch, so a change feed reads from position zero.
-    fn change_source<'a>(&'a self, head: &'a HeadState) -> ChangeSource<'a> {
+    fn change_source<'a>(&'a self, head: &'a CapturedHead) -> ChangeSource<'a> {
         ChangeSource { head, storage: &self.storage, memory: &self.memory, floor: 0, generation: None }
     }
 
     /// The head an unscoped read is served from, and what its gates admitted there: the mirrored head where it reads
     /// `source` as the confirmed head would, otherwise the confirmed one.
-    async fn admitted_reply(&self, source: &QuerySource) -> Result<(Arc<HeadState>, AdmittedRead)> {
+    async fn admitted_reply(&self, source: &QuerySource) -> Result<(Arc<CapturedHead>, AdmittedRead)> {
         if let Some(admitted) = self.mirror_admits(source).await? {
             return Ok(admitted);
         }
@@ -389,16 +386,16 @@ impl MultiServing {
     /// The mirrored head and what `admit_read` admitted on it, the history floor of the mirror's own image included.
     /// A floor raised past the mirror only makes a cut refusable from then on: the mirror's files still hold every
     /// version at it.
-    async fn mirror_admits(&self, source: &QuerySource) -> Result<Option<(Arc<HeadState>, AdmittedRead)>> {
+    async fn mirror_admits(&self, source: &QuerySource) -> Result<Option<(Arc<CapturedHead>, AdmittedRead)>> {
         let Some(reply) = self.handle.mirrored_head(source.at).await? else { return Ok(None) };
         let admitted = self.admit_read(&reply, source).await?;
         Ok(Some((Arc::new(reply), admitted)))
     }
 
     /// The gates of an unscoped read, whichever path produced `head`.
-    async fn admit_read(&self, head: &HeadState, source: &QuerySource) -> Result<AdmittedRead> {
+    async fn admit_read(&self, head: &CapturedHead, source: &QuerySource) -> Result<AdmittedRead> {
         let selected = rtdb_cell::read_capture::resolve(head, &self.storage, source.at).await?;
-        cut::require_erasures_masked(&head.clone().into(), selected, &source.reads).await?;
+        cut::require_erasures_masked(head, selected, &source.reads).await?;
         Ok(AdmittedRead { selected, custody_scan: CustodyScan::at(&head, self.tokens.custody_keys()) })
     }
 
@@ -408,7 +405,7 @@ impl MultiServing {
                 let (head, AdmittedRead { selected, custody_scan }) =
                     self.admitted_reply(&QuerySource::new(at, cut::Reads::Unknown)).await?;
                 Ok(QueryHead {
-                    head: head.as_ref().clone().into(), cut: selected, custody_groups: BTreeSet::new(),
+                    head: head.as_ref().clone(), cut: selected, custody_groups: BTreeSet::new(),
                     custody_scan, key_generation: None,
                 })
             }).await.ok_or_else(interrupted)?
@@ -427,14 +424,14 @@ impl MultiServing {
     }
 
     #[cfg(test)]
-    async fn open_view(&self, reply: Arc<HeadState>, source: &QuerySource, track: bool) -> Result<QueryView> {
+    async fn open_view(&self, reply: Arc<CapturedHead>, source: &QuerySource, track: bool) -> Result<QueryView> {
         let admitted = self.admit_read(&reply, source).await?;
         self.open_admitted(reply, admitted, source, track).await
     }
 
-    async fn open_admitted(&self, reply: Arc<HeadState>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
+    async fn open_admitted(&self, reply: Arc<CapturedHead>, admitted: AdmittedRead, source: &QuerySource, track: bool) -> Result<QueryView> {
         let AdmittedRead { selected, custody_scan } = admitted;
-        let snapshot = cut::read(&reply.as_ref().clone().into(), selected, &source.reads).await?;
+        let snapshot = cut::read(&reply, selected, &source.reads).await?;
         drop(reply);
         let claim = if track {
             Some(self.tokens.seal_claim(&ClaimEvidence {
@@ -451,7 +448,7 @@ impl MultiServing {
         })
     }
 
-    async fn custody_head(&self, cancellation: &CancellationToken) -> Result<HeadState> {
+    async fn custody_head(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 self.current_head().await
@@ -719,7 +716,7 @@ impl Workload for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                if head.meta.definitions().has_visibility_history() || cut.basis.database_id() != self.database_id {
+                if head.has_label_history() || cut.basis.database_id() != self.database_id {
                     return Err(workload_denied());
                 }
                 let basis = match source.at {
@@ -730,7 +727,7 @@ impl Workload for MultiServing {
                         "The requested basis is outside the admitted writer cut").with_kind(AnomalyKind::BasisAhead)),
                 };
                 let selected = rtdb_cell::read_capture::exact(&head, &self.storage, basis).await?;
-                let snapshot = cut::read(&head.clone().into(), selected, &source.reads).await?;
+                let snapshot = cut::read(&head, selected, &source.reads).await?;
                 Ok(QueryView {
                     snapshot,
                     cut: selected,
@@ -758,10 +755,8 @@ impl WorkloadFeed for MultiServing {
         self.serve(async {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
-                let meta = &head.meta;
-                if meta.definitions().has_visibility_history() || cut.database_id() != self.database_id
-                    || meta.custody().has_groups() && (request.tables.is_empty()
-                        || request.tables.iter().any(|table| meta.custody().has_relation(table, &head.snapshot.addresses())))
+                if head.has_label_history() || cut.database_id() != self.database_id
+                    || head.feeds_custody_tables(&request.tables)
                 {
                     return Err(workload_denied());
                 }
@@ -1006,8 +1001,8 @@ impl StoreSurface for MultiServing {
 
 #[async_trait]
 impl Custody for MultiServing {
-    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<rtdb_cell::read_capture::CapturedHead> {
-        self.custody_head(cancellation).await.map(Into::into)
+    async fn current_custody(&self, cancellation: &CancellationToken) -> Result<CapturedHead> {
+        self.custody_head(cancellation).await
     }
 
     fn custody_read_resources(&self) -> Option<(&DatabaseFiles, &Arc<MemoryBudget>)> {
@@ -1036,7 +1031,7 @@ impl Custody for MultiServing {
             cancellation.run_until_cancelled(async {
                 let head = self.current_head().await?;
                 self.tokens.custody_keys().check_release(&head, groups).await?;
-                crate::serving::custody_release::check_release_cut(self, &head.into(), writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
+                crate::serving::custody_release::check_release_cut(self, &head, writer, groups, crate::auth::Clock::now(&self.clock), cancellation).await
             }).await.ok_or_else(interrupted)?
         }).await
     }
@@ -1155,7 +1150,7 @@ impl MultiServing {
         self.handle.confirm_linearizable().await
     }
 
-    async fn linearizable_head(&self) -> Result<HeadState> {
+    async fn linearizable_head(&self) -> Result<CapturedHead> {
         self.handle.linearizable_head().await
     }
 }
@@ -1174,6 +1169,7 @@ impl MultiFollower {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_fold::meta::erase_inflight::ERASED_SINCE_BASIS;
     use rtdb_store::ObjectStore as _;
     use std::sync::atomic::{AtomicI64, Ordering};
     use rtdb_writer::{JobDispatcher, JobPacing, MultiDatabase};
@@ -2036,7 +2032,7 @@ mod tests {
     }
 
     /// The mirrored head a quiet writer serves `at` from, then the confirmed head.
-    async fn both_heads(writer: &MultiServing, at: At) -> [Arc<HeadState>; 2] {
+    async fn both_heads(writer: &MultiServing, at: At) -> [Arc<CapturedHead>; 2] {
         let mirrored = writer.handle.mirrored_head(at).await.unwrap().expect("a quiet writer's mirror covers the basis");
         [Arc::new(mirrored), writer.handle.coalesced_head().await.unwrap()]
     }
@@ -2113,12 +2109,14 @@ mod tests {
     }
 
     async fn notes_tainted(writer: &MultiServing) -> bool {
-        let reply = writer.handle.coalesced_head().await.unwrap();
+        writer.handle.coalesced_head().await.unwrap();
+        let reply = writer.database().lock().await.head();
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().tainted().any(|tainted| tainted)
     }
 
     async fn notes_revoked(writer: &MultiServing) -> bool {
-        let reply = writer.handle.coalesced_head().await.unwrap();
+        writer.handle.coalesced_head().await.unwrap();
+        let reply = writer.database().lock().await.head();
         reply.catalog.tries(&TableRef::new("public", "notes")).await.unwrap().revoked().contains(&true)
     }
 
@@ -2185,8 +2183,8 @@ mod tests {
         let head = writer.handle.coalesced_head().await.unwrap();
         let reads = cut::Reads::Tables(vec![TableRef::new("public", "notes")]);
         let below = rtdb_cell::read_capture::exact(&head, &writer.storage, written).await.unwrap();
-        cut::require_erasures_masked(&head.as_ref().clone().into(), below, &reads).await.unwrap();
-        let unread = head.with_lineage_erasures(rtdb_fold::erase_mask::LineageErasures::none());
+        cut::require_erasures_masked(&head, below, &reads).await.unwrap();
+        let unread = writer.database().lock().await.head().with_lineage_erasures(rtdb_fold::erase_mask::LineageErasures::none());
         assert_eq!(cut::require_erasures_masked(&unread.clone().into(), below, &reads).await.unwrap_err().code, "rtdb/erasure-pending");
         cut::require_erasures_masked(&unread.clone().into(), unread.cut(), &reads).await.unwrap();
     }
@@ -2728,7 +2726,7 @@ mod tests {
         let writer = MultiServing::new(DatabaseHandle::open(database), Arc::clone(&cell.memory));
 
         for reply in both_heads(&writer, At::Exactly(written.basis)).await {
-            assert!(!reply.meta.custody().group_live(group).unwrap());
+            assert_eq!(reply.require_live_custody_group(group).unwrap_err().code, rtdb_types::custody_release::erased_under_view().code);
             let view = writer.open_view(reply, &notes_at(At::Exactly(written.basis)), false).await.unwrap();
             assert!(view.custody_scan.is_some());
             assert_eq!(titles(view, &cell).await, vec![Value::Utf8("one".into())]);
