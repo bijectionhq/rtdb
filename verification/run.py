@@ -999,28 +999,29 @@ def verify_system_time_replay(args, source):
         "CARGO_PROFILE_TEST_DEBUG": "0",
         "CARGO_INCREMENTAL": "0",
     }
-    test = "source_abort_stages_only_its_aborted_row_and_smooths_time"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-resolve", "--test", "resolution", test, "--", "--exact"]
+    test = "multi::tests::placed_writer_advances_the_replayed_system_time_after_clock_regression"
+    command = ["cargo", "test", "--locked", "-p", "rtdb-db", "--lib", test, "--", "--exact"]
     baseline = run_case(command, source / "rust", args.evidence, "rust-system-time-baseline", env)
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("the source-abort clock baseline failed")
+        raise ValueError("the placed writer clock baseline failed")
 
-    resolver = source / "rust/crates/resolve/src/resolver.rs"
+    resolver = source / "rust/crates/tx/src/transact/decide.rs"
     original = resolver.read_bytes()
-    decision = ("let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };\n"
-                "        let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };")
+    predecessor = "(head.basis.position() > 0).then_some(head.system_time.0)"
+    decision = (f"            {predecessor},\n"
+                "            crate::system_time::TimeReq::Observed(now.max(receiver_time).0),")
     try:
-        replace_once(resolver, decision, decision.replace("self.smooth(log_time)?", "log_time"))
-        checked = run_case(command, source / "rust", args.evidence, "rust-system-time-raw-source-clock", env)
+        replace_once(resolver, decision, decision.replace(predecessor, "None"))
+        checked = run_case(command, source / "rust", args.evidence, "rust-system-time-no-predecessor", env)
         if (
             checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or "Transaction key does not advance its predecessor" not in checked.stdout
+            or "the successor's receipt must advance the applied system time" not in checked.stdout
             or "0 passed; 1 failed" not in checked.stdout
         ):
-            raise ValueError("using the raw source clock did not reach the predecessor-order refusal")
+            raise ValueError("dropping the predecessor clock did not fail the placed writer's receipt assertion")
     finally:
         resolver.write_bytes(original)
-    print("rust-system-time-replay: the source abort advances its predecessor and the raw clock mutation is rejected")
+    print("rust-system-time-replay: the placed writer advances its replayed predecessor and rejects clock regression")
 
 
 def verify_merge_replay(args, source):
@@ -1335,7 +1336,12 @@ def main():
         "rust/crates/node/tests/native.rs",
         "rust/crates/node/tests/statement.rs",
         "rust/crates/node/src/database.rs",
-        "rust/crates/resolve/src/resolver.rs",
+        "rust/crates/resolve/src/resolver/writer_batch.rs",
+        "rust/crates/tx/src/transact/decide.rs",
+        "rust/crates/tx/src/transact/funding.rs",
+        "rust/crates/tx/src/transact/funding/appointment.rs",
+        "rust/crates/db/src/multi/tests.rs",
+        "rust/crates/node/src/sql_write.rs",
         "rust/crates/azure/src/copy.rs",
         "rust/crates/azure/src/lib.rs",
         "rust/crates/azure/tests/copy_completion.rs",

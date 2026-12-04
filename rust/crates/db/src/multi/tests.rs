@@ -37,6 +37,26 @@ async fn a_parking_database_refuses_new_batches_with_no_log_record() {
 }
 
 #[tokio::test]
+async fn placed_writer_advances_the_replayed_system_time_after_clock_regression() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut first = cell.writer(DATABASE, 1).await;
+    cell.at(1_000);
+    let prior = first.writes().transact(&put(1, 1, "first")).await.unwrap();
+
+    cell.at(500);
+    let mut successor = cell.writer(DATABASE, 2).await;
+    let expected = prior.system_time.next().unwrap();
+    let applied = successor.writes().transact(&put(2, 2, "successor")).await;
+    assert!(matches!(&applied, Ok(receipt) if receipt.system_time == expected),
+        "the successor's receipt must advance the applied system time: {applied:?}");
+    let receipt = applied.unwrap();
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(reader.head().cut().basis, receipt.basis);
+    assert_eq!(reader.head().cut().system_time, expected);
+}
+
+#[tokio::test]
 async fn a_flush_cut_publishes_the_time_of_a_batch_without_rows() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

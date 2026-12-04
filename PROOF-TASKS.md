@@ -518,7 +518,15 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Classic source resolution after the placed cutover
 
-- status: todo
+- status: todo (placed correspondence and replay mutation written; retained format review open)
+- claimed: codex-rtdb 2026-12-04T18:02:15+01:00
+- proof: The Verus correspondence sources and funded shell bind placed transaction ordering, original booking and certificate checks, and tracked session claims.
+  The writer replay regression regresses the clock after a takeover and checks that the new receipt advances the applied predecessor before replaying the committed head.
+  The owned-range validators retain their standalone ordered progression laws.
+- question: Can FORMAT retire the classic `rtdb/attempt-fenced` outcome and its failed-attempt writer while preserving old record decoding?
+  `resolve_placed_fence` has no runtime caller, but the code remains registered in persisted names.
+- question: Is continuing to verify the standalone exact range validators and the placed claim's read and range checks the intended contract after the cutover?
+  The placed session writer checks a tracked `Guard::Unchanged` claim, and the classic exact durable-range token validators currently have no placed caller.
 - files: `verification/verus/system_time/proof.rs` and `verification/verus/temporal_admission/proof.rs` include `rust/crates/resolve/src/resolver.rs` as a whole-file correspondence source.
   The deferred Rust items are `SqlResolve::head_receipt_time`, `Resolving::source_abort`, and the classic private-replay, bounded-retry and placed-attempt branches in `Resolving::build_source`.
   Their dependencies include `Resolve::head_receipt_time` and `ResolveInput::SourceAbort` in `rust/crates/tx/src/resolve.rs` and the retry and retention helpers in `rust/crates/resolve/src/resolver/`.

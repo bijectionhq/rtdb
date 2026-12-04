@@ -262,18 +262,29 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_funded_terms_cannot_take_the_append_time(self):
-        terms = "let terms_time = slot_reading.unwrap_or(key.system_time);"
+        terms = "None => decide(sample, sample, scope, Some(receipt.reading())),"
         self.check_rejected_replacements(
             "funded-clock-range", "the funded resolver takes its business terms from the admitted slot",
-            terms, ("let terms_time = key.system_time;",),
+            terms, ("None => decide(sample, sample, scope, Some(now)),",),
         )
 
-    def test_a_changed_durable_range_cannot_skip_exact_validation(self):
-        check = "require_unchanged_range(exact)?;"
+    def test_a_placed_claim_cannot_skip_exact_validation(self):
+        check = "Self::Unchanged(claim) => claim_unchanged(rows, &claims.verify(claim)?, time),"
         self.check_rejected_replacements(
-            "funded-clock-range", "a durable range with a changed frontier must pass its exact validator",
-            check, ("let _ = exact;",),
+            "funded-clock-range", "the placed writer validates a session read at its exact claim",
+            check, ("Self::Unchanged(_) => Ok(true),",),
         )
+
+    def test_a_placed_funded_terminal_keeps_the_booking_and_exclusive_deadline(self):
+        for law, original, replacement in (
+            ("a funded terminal uses the original booking and accepts only before its deadline",
+             "observed.instant >= offer.clock.before", "observed.instant > offer.clock.before"),
+            ("an appointment sample keeps the original certificate and strict cutoff",
+             "&& self.certificate == offer.clock.certificate", ""),
+            ("an unchanged index range checks its half open bounds and refuses changes",
+             "upper.as_deref().is_none_or(|upper| key < upper))", "upper.as_deref().is_none_or(|upper| key <= upper))"),
+        ):
+            self.check_rejected_replacements("funded-clock-range", law, original, (replacement,))
 
     def test_durable_range_validation_cannot_ignore_group_order(self):
         for kind, count in (("fixed paths", "events"), ("entity regions", "count")):

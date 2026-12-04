@@ -2,38 +2,48 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/resolve/src/resolver.rs"
-      ],
-      "require": {
-        "the funded resolver takes its business terms from the admitted slot": "rtdb_tx::system_time::clock_slot_time\\(slot,\\s+self\\.resolved_head\\(\\),\\s+log_time,\\s+observed\\)[\\s\\S]*?let\\s+slot_reading\\s+=\\s+slot_time\\.as_ref\\(\\)\\.ok\\(\\)\\.copied\\(\\)\\.flatten\\(\\);\\s+let\\s+terms_time\\s+=\\s+slot_reading\\.unwrap_or\\(key\\.system_time\\);\\s+let\\s+mut\\s+tx\\s+=\\s+OpenTransaction::new\\(base\\.clone\\(\\),\\s+key,\\s+\\&request\\.options,\\s+context\\)\\?;\\s+tx\\.plans\\s+=\\s+Some\\(Arc::clone\\(self\\.plans\\)\\);\\s+tx\\.terms_time\\s+=\\s+terms_time;",
-        "the funded deadline uses the same exclusive predicate checked by Verus": "if\\s+!rtdb_tx::system_time::owned_deadline_is_live\\(self\\.decision_time\\(\\)\\.0,\\s+until\\.0\\)\\s+\\{",
-        "a durable range with a changed frontier must pass its exact validator": "let\\s+head\\s+=\\s+base\\.relation_event_frontier\\(\\&relation\\.table\\(owner\\)\\)\\?;\\s+if\\s+head\\s+!=\\s+\\*frontier\\s+\\{\\s+let\\s+exact\\s+=\\s+match\\s+region\\.as_deref\\(\\)\\s+\\{\\s+None\\s+=>\\s+Ok\\(false\\),\\s+Some\\(rtdb_fold::RangeEvidence::FixedPath\\(evidence\\)\\)\\s+=>\\s+rtdb_query::verify_owned_fixed_range\\(\\&context,\\s+\\&base,\\s+owner,\\s+relation,\\s+\\*basis,\\s+\\*frontier,\\s+head,\\s+evidence\\)\\.await,\\s+Some\\(rtdb_fold::RangeEvidence::Entity\\s+\\{\\s+anchor,\\s+region\\s+\\}\\)\\s+=>\\s+rtdb_query::verify_owned_entity_region\\(\\&context,\\s+\\&base,\\s+owner,\\s+relation,\\s+\\*basis,\\s+\\*frontier,\\s+head,\\s+\\*anchor,\\s+region\\)\\.await,\\s+\\};\\s+require_unchanged_range\\(exact\\)\\?;\\s+\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/system_time.rs"
-      ],
-      "require": {
-        "a funded slot returns the original reading only after the lineage and clock checks": "let\\s+head\\s+=\\s+head\\?;\\s+\\(observed\\.covers\\(slot\\.issued\\)\\s+\\&\\&\\s+clock_slot_reading\\(slot\\.issued\\.instant\\)\\s+==\\s+Some\\(slot\\.reading\\)\\s+\\&\\&\\s+clock_slot_admits\\(slot\\.through\\.0,\\s+head\\.tx_id\\.0,\\s+slot\\.reading\\.0,\\s+appended\\.0,\\s+observed\\.instant\\.0\\)\\)\\s+\\.then_some\\(slot\\.reading\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/resolve/src/funded_control.rs"
-      ],
-      "require": {
-        "the ordered terminal binds its reading and booking to the original funded seat": "let\\s+\\(reading,\\s+booking\\)\\s+=\\s+evidence\\.split_first_chunk::<8>\\(\\)\\.ok_or_else\\(booking_missing\\)\\?;\\s+if\\s+end\\s+%\\s+1_000\\s+!=\\s+0\\s+\\|\\|\\s+booking\\s+==\\s+\\[0;\\s+32\\]\\s+\\|\\|\\s+!rtdb_tx::system_time::original_funded_seat\\(\\s+slot\\.reading\\.0,\\s+i64::from_be_bytes\\(\\*reading\\),\\s+end\\s+/\\s+1_000,\\s+true,\\s+booking\\s+==\\s+original\\.offer,\\s+\\)\\s+\\{\\s+return\\s+Err\\(booking_missing\\(\\)\\);\\s+\\}"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/query/src/owned_range.rs"
       ],
       "require": {
         "durable range checks use ordered positions and system times": "let\\s+coordinates\\s+=\\s+\\|key:\\s+TransactionKey\\|\\s+\\(key\\.tx_id\\.0,\\s+key\\.system_time\\.0\\);\\s+ordered_range_group\\(coordinates\\(previous\\),\\s+coordinates\\(group\\),\\s+coordinates\\(head\\)\\)",
         "fixed paths check ordered groups and exact event progression": "if\\s+events\\s+==\\s+0\\s+\\|\\|\\s+!ordered_group\\(previous,\\s+entry\\.publication,\\s+head_publication\\)\\s+\\|\\|\\s+through\\.checked_add\\(events\\)\\s+!=\\s+Some\\(entry\\.through_events\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?through\\s+=\\s+entry\\.through_events;\\s+previous\\s+=\\s+entry\\.publication;\\s+\\}\\s+Ok\\(through\\s+==\\s+head_frontier\\)",
         "entity regions check ordered groups and exact event progression": "if\\s+count\\s+==\\s+0\\s+\\|\\|\\s+!ordered_group\\(previous,\\s+entry\\.publication,\\s+head_publication\\)\\s+\\|\\|\\s+through\\.checked_add\\(count\\)\\s+!=\\s+Some\\(entry\\.through_events\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?previous\\s+=\\s+entry\\.publication;\\s+through\\s+=\\s+entry\\.through_events;\\s+\\}\\s+Ok\\(through\\s+==\\s+head_frontier\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide.rs"
+      ],
+      "require": {
+        "the placed writer assigns time after the applied predecessor": "let\\s+system_time\\s+=\\s+crate::system_time::assign\\(\\s+None,\\s+\\(head\\.basis\\.position\\(\\)\\s+>\\s+0\\)\\.then_some\\(head\\.system_time\\.0\\),\\s+crate::system_time::TimeReq::Observed\\(now\\.max\\(receiver_time\\)\\.0\\),\\s+\\)\\.map\\(Timestamp\\)\\.map_err\\(crate::system_time::time_refusal\\)\\?;\\s+Cut\\s+\\{\\s+basis:\\s+Basis::new\\(head\\.basis\\.database_id\\(\\),\\s+receipt_position\\),\\s+system_time\\s+\\}",
+        "the funded resolver takes its business terms from the admitted slot": "AppointmentDecision::Consume\\s+\\{\\s+appointment,\\s+sample\\s+\\}\\s+=>\\s+\\(appointment,\\s+decide\\(sample,\\s+sample,\\s+None,\\s+Some\\(appointment\\.reading\\(\\)\\)\\)\\?\\),[\\s\\S]*?None\\s+=>\\s+decide\\(sample,\\s+sample,\\s+scope,\\s+Some\\(receipt\\.reading\\(\\)\\)\\),[\\s\\S]*?let\\s+guard_time\\s+=\\s+if\\s+request\\.require\\.iter\\(\\)\\.any\\(\\|feature\\|\\s+feature\\s+==\\s+FUNDED_APPOINTMENT\\)\\s+\\{\\s+time\\s+\\}\\s+else\\s+\\{\\s+terms_time\\.unwrap_or\\(time\\)\\s+\\};[\\s\\S]*?guard\\.evaluate\\(rows,\\s+guard_time,\\s+claims\\)",
+        "the placed writer validates a session read at its exact claim": "Self::Unchanged\\(claim\\)\\s+=>\\s+claim_unchanged\\(rows,\\s+\\&claims\\.verify\\(claim\\)\\?,\\s+time\\),[\\s\\S]*?let\\s+basis\\s+=\\s+claim\\.scope\\.basis;\\s+let\\s+cut\\s+=\\s+state::exact\\(rows\\.reads\\(\\),\\s+rows\\.head\\(\\),\\s+basis\\)\\?;[\\s\\S]*?if\\s+meta\\.custody\\(\\)\\.revocations\\(\\)\\.any\\(\\|\\(_,\\s+at\\)\\|\\s+at\\s+>\\s+basis\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}",
+        "an unchanged index range checks its half open bounds and refuses changes": "ClaimRegion::IndexRange\\s+\\{\\s+index,\\s+lower,\\s+upper,\\s+\\.\\.\\s+\\}\\s+=>[\\s\\S]*?if\\s+rows\\.reads\\(\\)\\.table_erased_after\\(table,\\s+cut\\.system_time\\)\\?\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}[\\s\\S]*?\\.any\\(\\|key\\|\\s+lower\\.as_deref\\(\\)\\.is_none_or\\(\\|lower\\|\\s+key\\s+>=\\s+lower\\)\\s+\\&\\&\\s+upper\\.as_deref\\(\\)\\.is_none_or\\(\\|upper\\|\\s+key\\s+<\\s+upper\\)\\)[\\s\\S]*?if\\s+changed\\(\\&history\\)\\s+\\{\\s+return\\s+Ok\\(false\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/funding.rs"
+      ],
+      "require": {
+        "a funded terminal uses the original booking and accepts only before its deadline": "let\\s+offer\\s+=\\s+stored\\.receipt\\.decision_clock\\.filter\\(\\|offer\\|\\s+offer\\.matches\\(input\\)\\)\\.ok_or_else\\(conflicting_key\\)\\?;[\\s\\S]*?if\\s+!observed\\.covers\\(offer\\.clock\\.issued\\)\\s+\\|\\|\\s+DecisionObservation::decode\\(\\&observed\\.encode\\(\\)\\)\\.is_err\\(\\)[\\s\\S]*?let\\s+refusal\\s+=\\s+\\(observed\\.instant\\s+>=\\s+offer\\.clock\\.before\\)\\.then\\(\\|\\|[\\s\\S]*?if\\s+refusal\\.is_none\\(\\)\\s+\\&\\&\\s+certificate\\s+!=\\s+Some\\(offer\\.clock\\.certificate\\)[\\s\\S]*?receipt:\\s+FundedReceipt\\s+\\{\\s+phase:\\s+Phase::Terminal\\s+\\{\\s+observed\\s+\\},\\s+\\.\\.offer\\s+\\},",
+        "the admitted terminal sample keeps the original clock lineage and exclusive deadline": "if\\s+observed\\.covers\\(self\\.clock\\.issued\\)\\s+\\&\\&\\s+self\\.clock\\.reading\\s+<=\\s+observed\\.instant\\s+\\&\\&\\s+observed\\.instant\\s+<\\s+self\\.clock\\.before\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/funding/appointment.rs"
+      ],
+      "require": {
+        "an appointment sample keeps the original certificate and strict cutoff": "\\&\\&\\s+self\\.observation\\.covers\\(offer\\.clock\\.issued\\)\\s+\\&\\&\\s+self\\.certificate\\s+==\\s+offer\\.clock\\.certificate[\\s\\S]*?self\\.covers\\(offer\\)\\s+\\&\\&\\s+self\\.observation\\.instant\\s+<\\s+self\\.decision_before\\s+\\&\\&\\s+self\\.decision_before\\s+<=\\s+latest_decision\\s+\\&\\&\\s+self\\.decision_before\\s+<=\\s+self\\.log_before\\s+\\&\\&\\s+self\\.log_before\\s+<=\\s+latest_log"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/node/src/sql_write.rs"
+      ],
+      "require": {
+        "a session submits the claim obtained from its tracked read": "guards:\\s+vec!\\[Guard::Unchanged\\(resolved\\.claim\\)\\],\\s+ops:\\s+resolved\\.ops,[\\s\\S]*?let\\s+view\\s+=\\s+driver\\.query\\(QuerySource::new\\(At::Linearizable,\\s+Reads::Unknown\\),\\s+true,\\s+now,\\s+cancellation\\)\\.await\\?;[\\s\\S]*?let\\s+claim\\s+=\\s+view\\.claim\\.ok_or_else\\(\\|\\|\\s+Anomaly::fault\\(\"rtdb\\.multi/session\\-claim\",\\s+\"A\\s+tracked\\s+read\\s+returned\\s+no\\s+claim\"\\)\\)\\?;[\\s\\S]*?Ok\\(\\(WriterBatch::open\\(view\\.snapshot,\\s+now,\\s+options,\\s+Arc::clone\\(resolve\\)\\)\\?,\\s+claim,\\s+view\\.custody_groups\\)\\)"
       }
     }
   ]

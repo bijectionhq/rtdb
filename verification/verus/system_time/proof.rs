@@ -11,7 +11,8 @@ fn main() {}
 #[cfg(not(verus_keep_ghost))]
 const CORRESPONDENCE: &[&str] = &[
     include_str!("../../../rust/crates/tx/src/decision_clock.rs"),
-    include_str!("../../../rust/crates/resolve/src/funded_control.rs"),
-    include_str!("../../../rust/crates/resolve/src/resolver.rs"),
-    include_str!("../../../rust/crates/node/src/node/funded_mutation_clock.rs"),
+    include_str!("../../../rust/crates/tx/src/transact/decide.rs"),
+    include_str!("../../../rust/crates/tx/src/transact/funding.rs"),
+    include_str!("../../../rust/crates/tx/src/transact/funding/appointment.rs"),
+    include_str!("../../../rust/crates/resolve/src/resolver/writer_batch.rs"),
 ];
