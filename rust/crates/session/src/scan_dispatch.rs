@@ -6,7 +6,7 @@ use rtdb_query_scan::{FragmentDepth, FragmentDispatch, FragmentReply, ScanFragme
 use rtdb_types::{Anomaly, Result, TableRef};
 use tokio::task::JoinHandle;
 
-pub(crate) struct ScanDispatch(pub Arc<dyn ScanFragmenter>);
+pub struct ScanDispatch(pub Arc<dyn ScanFragmenter>);
 
 #[async_trait]
 impl ScanFragmenter for ScanDispatch {

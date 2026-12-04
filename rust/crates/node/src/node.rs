@@ -193,7 +193,7 @@ impl Node {
         crate::arrow_flow::install(services.runtime_clock);
         let catalog = DatabaseCatalog::new();
         let scan_fragmenter = services.scan_fragmenter.take()
-            .map(|peer| Arc::new(crate::scan_dispatch::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
+            .map(|peer| Arc::new(rtdb_session::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
         services.scan_accelerators.insert(0, Arc::new(rtdb_ordered_index::OrderedIndexAccelerator));
         let write_event_origins = services.artefact_kinds.iter().any(|kind| kind.enables_event_history());
         let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory,

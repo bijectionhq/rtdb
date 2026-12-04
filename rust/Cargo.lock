@@ -6672,6 +6672,7 @@ dependencies = [
  "rtdb-query",
  "rtdb-query-functions",
  "rtdb-query-operators",
+ "rtdb-query-scan",
  "rtdb-sql",
  "rtdb-store",
  "rtdb-testkit",
