@@ -192,7 +192,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use rtdb_index::{
-        Cut, HeadState, LineageErasures, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, PageCache},
+        Cut, HeadState, LineageErasures, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, pages::read::PageCache},
         fold_meta::FoldMeta, footprint::ErasedSubjects,
     };
     use rtdb_storage::{MemoryStore, ObjectStore, cache::BufferPool};

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
-use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, PageCache, Taint}};
+use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, pages::read::PageCache, Taint}};
 use rtdb_maintenance::{ErasedSource, NoErasures, RecencyMode, available_jobs, available_jobs_erasing};
 use rtdb_storage::{MemoryStore, ObjectStore, reclaim::{kernel::{Edge, Name}, names::legacy_database_id}};
 use rtdb_types::{TableRef, Timestamp, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};

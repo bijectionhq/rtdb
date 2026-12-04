@@ -12,7 +12,7 @@ use rtdb_format::{
     log::proto,
     PublishRecord,
 };
-use rtdb_index::{PartitionState, catalog::{BoundedCatalog, Decision, Limits, PageCache}};
+use rtdb_index::{PartitionState, catalog::{BoundedCatalog, Decision, Limits, pages::read::PageCache}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_replication::{ChangedBatch, INSTALL_REFUSED, NativeServingHandle, REPLAY_BOUNDED, ReplicationConfig, ReplicationHandle};
 use rtdb_storage::{ObjectKey, ObjectStore, log::Log};

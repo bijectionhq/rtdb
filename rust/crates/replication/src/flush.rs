@@ -571,7 +571,7 @@ mod tests {
     async fn recovery_flush_publishes_batch_times_even_without_user_rows() {
         use rtdb_index::{
             LiveIndex, StagedWrite, TableCatalog,
-            catalog::{CatalogEvent, PageCache},
+            catalog::{CatalogEvent, pages::read::PageCache},
         };
         use rtdb_storage::MemoryStore;
         use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
@@ -679,7 +679,7 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_orders_batch_times_before_user_files() {
-        use rtdb_index::{HeadState, TransactionBuffer, catalog::PageCache, fold_meta::FoldMeta};
+        use rtdb_index::{HeadState, TransactionBuffer, catalog::pages::read::PageCache, fold_meta::FoldMeta};
         use rtdb_storage::MemoryStore;
         use rtdb_types::{TableRef, Timestamp, TransactionKey, kernel::DatabaseId};
 
@@ -741,7 +741,7 @@ mod tests {
     #[tokio::test]
     async fn recovery_flush_writes_assigned_ordinals_and_preserves_replica_position_bounds() {
         use rtdb_format::{data::EventCoordinates, ipc::ArrowFile};
-        use rtdb_index::{HeadState, TransactionBuffer, catalog::PageCache, fold_meta::FoldMeta};
+        use rtdb_index::{HeadState, TransactionBuffer, catalog::pages::read::PageCache, fold_meta::FoldMeta};
         use rtdb_storage::MemoryStore;
         use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
 
@@ -824,7 +824,7 @@ mod tests {
 
     #[tokio::test]
     async fn recovery_flush_refuses_to_convert_two_transactions_with_the_same_time() {
-        use rtdb_index::{LiveIndex, StagedWrite, TableCatalog, catalog::PageCache};
+        use rtdb_index::{LiveIndex, StagedWrite, TableCatalog, catalog::pages::read::PageCache};
         use rtdb_storage::MemoryStore;
         use rtdb_types::{Timestamp, TransactionKey, kernel::DatabaseId};
 

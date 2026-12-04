@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation, build_event_batch}, ipc::write_file,
     keys::{PhysicalObjectName, TrieKey, published_object_key}, log::proto::publication, metadata::MetadataBuilder};
-use rtdb_index::{PartitionState, PartitionValue, TableCatalog, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache}};
+use rtdb_index::{PartitionState, PartitionValue, TableCatalog, TrieCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, pages::read::PageCache}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionFailure, CompactionJob, CompactionObserver, CompactionPublisher, MergeConfig, SegmentCompactor};
 use rtdb_storage::{Error as StorageError, MemoryStore, ObjectKey, ObjectStore, StoredObject};
 use rtdb_storage::ReservedReads;

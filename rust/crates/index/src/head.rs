@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     CatalogTrie, LiveIndex, Snapshot, TableCatalog, TrieCatalog,
-    catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, PageCache, TableTries},
+    catalog::{BoundedCatalog, CatalogEvent, CatalogRefusal, pages::read::PageCache, TableTries},
     fold_meta::{FoldMeta, FoldMetaLimits, RestoreRecord},
 };
 

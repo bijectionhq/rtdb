@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
 use rtdb_index::{CatalogTrie, DerivedPublisher, PartitionState, PartitionValue, TableCatalog, TrieCatalog, TrieState,
-    catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMeta};
+    catalog::{BoundedCatalog, Decision, pages::read::PageCache}, fold_meta::FoldMeta};
 use rtdb_format::PublishRecord;
 use rtdb_format::keys::{ArtefactId, ArtefactOwner, TableSlug, TrieKey};
 use rtdb_maintenance::ArtefactDriver;

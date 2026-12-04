@@ -3559,8 +3559,8 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         };
         let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
         tops.push(rtdb_index::catalog::pages::root_key(&root, &names).unwrap());
-        let pages: Vec<rtdb_storage::ObjectKey> = rtdb_index::catalog::BoundedCatalog::reachable_pages(
-            root, &store, names, rtdb_index::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        let pages: Vec<rtdb_storage::ObjectKey> = rtdb_index::catalog::pages::read::reachable_pages(
+            root, &store, names, rtdb_index::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).try_collect().await.unwrap();
         reached.extend(pages);
     }

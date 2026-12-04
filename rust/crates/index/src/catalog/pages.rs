@@ -25,17 +25,16 @@
 //! the page's plaintext.
 //! Every page a publish writes is sealed under that root's own publication keyring, so no page is ever re-sealed.
 
-use std::{collections::{BTreeMap, BTreeSet, HashMap, HashSet}, sync::{Arc, Weak}};
+use std::{collections::{BTreeMap, BTreeSet, HashSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::OrdMap;
-use parking_lot::Mutex;
 use rtdb_fold::{digest::{CatalogMetadata, sigma_cat}, intake::Watermarks};
 use rtdb_format::{CustodyGroup, CustodyIndex, PublishRecord, catalog::TableEntry, keys::TableSlug, log::proto::publication, page_layout::ObjectForm};
 use rtdb_storage::{ObjectKey, ObjectStore, UnitName, reclaim::kernel::{Edge, Name}};
 use rtdb_trie::FileMeta;
 use rtdb_types::{
-    Anomaly, LogicalType, MemoryBudget, MemoryReservation, Result, StructFields, TableRef, Timestamp,
+    Anomaly, LogicalType, Result, StructFields, TableRef, Timestamp,
     ObjectNameKey, kernel::{Coord, Digest, DatabaseId, ObjectName, ObjectRef, Pos, Src},
 };
 use serde::{Deserialize, Serialize};
@@ -46,7 +45,10 @@ use super::publish::{CatalogEvent, CatalogRefusal, Decision, Leaf, Life, LiveFil
 use super::publish_step::{accepts_erase_position, covers_cut};
 use crate::{SketchDrop, SketchGeneration, TableCatalog, TableMeta, fold_meta::FoldMeta};
 
+pub mod read;
 mod sketch_images;
+
+use read::{PageCache, PageStore};
 use sketch_images::{SketchImage, SketchImages};
 
 pub const LEAF_PAGE_SEQ: u64 = 1 << 63;
@@ -285,26 +287,6 @@ struct TableSlot {
     body: Option<Arc<TableBody>>,
 }
 
-/// The store pages are read from, with the key of the lineage whose top pages it names.
-#[derive(Clone)]
-struct PageStore {
-    objects: Arc<dyn ObjectStore>,
-    names: ObjectNameKey,
-}
-
-impl PageStore {
-    fn key(&self, page: PageRef) -> Result<ObjectKey> { stored_key(page, &self.names) }
-
-    /// A page by the digest its parent records, which lets the store read it from a zone peer and verify any copy.
-    async fn fetch(&self, page: PageRef) -> Result<Bytes> {
-        Ok(self.objects.get_expecting(&self.key(page)?, &page.digest).await?)
-    }
-}
-
-impl std::fmt::Debug for PageStore {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { formatter.write_str("PageStore") }
-}
-
 /// The catalog root a writer installs, folds and publishes. Scalars stay in memory for every table; leaves are resident
 /// only for tables changed since install or loaded through [`BoundedCatalog::tries`], and are otherwise read through the
 /// [`PageCache`].
@@ -530,22 +512,6 @@ impl BoundedCatalog {
         Ok(Self { store, database_id: root.name.database_id, at: Pos(top.at), next_page: top.next_page, fold: top.fold,
             fold_meta, schema: Arc::new(schema), schema_page, stats_page, sketches, tables, cache,
             successors: Arc::new(super::NoSuccessors), absorbed: None })
-    }
-
-    /// The object key of every page `root` reaches: the top page, its fold-metadata, schema and stats pages, and each
-    /// table page with its
-    /// leaf pages. Leaf pages are named by their table page and never fetched, and a table page is read from `cache` when
-    /// resident, so the walk holds one table page's references at a time.
-    /// `names` is the key of the lineage `root` belongs to.
-    pub fn reachable_pages(root: ObjectRef, store: &Arc<dyn ObjectStore>, names: ObjectNameKey, cache: Arc<PageCache>)
-        -> impl futures::Stream<Item = Result<ObjectKey>> + Send + 'static
-    {
-        let store = PageStore { objects: Arc::clone(store), names };
-        let walk = ReachWalk { root: Some(root), ready: Vec::new(), tables: Vec::new().into_iter() };
-        futures::stream::try_unfold(walk, move |walk| {
-            let (store, cache) = (store.clone(), Arc::clone(&cache));
-            async move { walk.step(&store, &cache).await }
-        })
     }
 
     /// What `next`, a later image of this catalog or of a fork child reincarnated from it, no longer reaches of what this
@@ -1072,7 +1038,7 @@ impl BoundedCatalog {
     async fn load_resident(&self, table: &TableRef) -> Result<Option<Arc<TableBody>>> {
         match self.resident(table) {
             Ok(body) => Ok(body),
-            Err(_) => self.load(table).await.map(Some),
+            Err(_) => self.store.load_table(&self.tables[table], &self.cache).await.map(Some),
         }
     }
 
@@ -1081,7 +1047,7 @@ impl BoundedCatalog {
         let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, (None, &[]), self.database_id))); };
         let body = match self.resident(table) {
             Ok(Some(body)) => body,
-            _ => self.load(table).await?,
+            _ => self.store.load_table(slot, &self.cache).await?,
         };
         Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), (slot.scalars.last_erase, &slot.revocations), self.database_id).follow(self.successors.as_ref()).await?))
     }
@@ -1189,30 +1155,6 @@ impl BoundedCatalog {
         let leaves = self.resident(table)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
         let Scalars { flushed, last_write, last_erase, floor, retired, .. } = slot.scalars;
         Ok(TableCat { leaves, flushed, last_write, last_erase, revocations: slot.revocations.clone(), floor, retired })
-    }
-
-    async fn load(&self, table: &TableRef) -> Result<Arc<TableBody>> {
-        let store = &self.store;
-        let slot = &self.tables[table];
-        let page: TablePage = decode(&store.fetch(slot.page).await?)?;
-        let mut cat = TableCat {
-            leaves: OrdMap::new(), flushed: slot.scalars.flushed, last_write: slot.scalars.last_write,
-            last_erase: slot.scalars.last_erase, revocations: slot.revocations.clone(), floor: slot.scalars.floor,
-            retired: slot.scalars.retired,
-        };
-        let mut leaves = OrdMap::new();
-        let mut bytes = 0usize;
-        for (prefix, wire) in page.leaves {
-            let reference = wire.into_ref();
-            let raw = store.fetch(reference).await?;
-            bytes = bytes.saturating_add(raw.len());
-            let leaf: LeafPage = decode(&raw)?;
-            cat.leaves.insert(prefix.clone(), Arc::new(leaf.into_leaf()?));
-            leaves.insert(prefix, reference);
-        }
-        let body = Arc::new(TableBody { cat, leaves });
-        self.cache.insert_table(slot.page, &body, bytes);
-        Ok(body)
     }
 
     /// Refuses an event naming a table the registry holds no oid for: every oid is given by the database's one
@@ -1353,133 +1295,6 @@ impl BoundedCatalog {
         self.next_page += 1;
         let digest = sha256(&encode(page).expect("catalog pages are plain data and always encode"));
         PageRef { name, digest }
-    }
-}
-
-struct ReachWalk {
-    root: Option<ObjectRef>,
-    ready: Vec<PageRef>,
-    tables: std::vec::IntoIter<PageRef>,
-}
-
-impl ReachWalk {
-    async fn step(mut self, store: &PageStore, cache: &PageCache) -> Result<Option<(ObjectKey, Self)>> {
-        loop {
-            if let Some(page) = self.ready.pop() { return Ok(Some((store.key(page)?, self))); }
-            if let Some(root) = self.root.take() {
-                let top: TopPage = decode(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
-                if top.format != PAGE_FORMAT || top.database_id != root.name.database_id.0 {
-                    return Err(corrupt("The catalog root belongs to another database id or page format"));
-                }
-                if let TopMeta::Paged(pages) = top.fold_meta {
-                    self.ready.extend(pages.into_iter().map(WireRef::into_ref));
-                }
-                self.ready.extend(top.schema.map(WireRef::into_ref));
-                self.ready.extend(top.stats.map(WireRef::into_ref));
-                self.ready.extend(top.sketches.into_iter().map(|sketch| sketch.page.into_ref()));
-                self.ready.push(PageRef { name: root.name, digest: root.digest });
-                self.tables = top.tables.into_iter().map(|table| table.page.into_ref()).collect::<Vec<_>>().into_iter();
-                continue;
-            }
-            let Some(table) = self.tables.next() else { return Ok(None); };
-            self.ready = match cache.table(&table) {
-                Some(body) => body.leaves.values().copied().collect(),
-                None => {
-                    let page: TablePage = decode(&store.fetch(table).await?)?;
-                    page.leaves.into_iter().map(|(_, leaf)| leaf.into_ref()).collect()
-                }
-            };
-            self.ready.push(table);
-        }
-    }
-}
-
-/// An LRU of decoded table leaves, bounded in the bytes of the pages they were decoded from. A table whose leaves a
-/// caller still holds stays reachable after eviction, so a view taken by `tries` keeps deciding against the same state.
-/// Each cached page holds a reservation on the cache's share of the writer's memory budget; when the budget has no
-/// room, the cache evicts, and a page it still cannot fit is left uncached rather than refused.
-#[derive(Debug)]
-pub struct PageCache {
-    share: Arc<MemoryBudget>,
-    /// What a read the catalog holds only while it folds an event, such as an output's meta file, is funded from.
-    reads: Arc<MemoryBudget>,
-    /// How many sketch pages an install fetches at once.
-    sketch_fetches: usize,
-    inner: Mutex<CacheInner>,
-}
-
-/// How many sketch pages an install fetches at once, unless its cache is configured otherwise.
-pub const DEFAULT_SKETCH_FETCHES: usize = 16;
-
-#[derive(Debug, Default)]
-struct CacheInner {
-    bytes: usize,
-    tick: u64,
-    entries: HashMap<PageRef, CachedTable>,
-    order: BTreeMap<u64, PageRef>,
-    held: HashMap<PageRef, Weak<TableBody>>,
-}
-
-#[derive(Debug)]
-struct CachedTable { body: Arc<TableBody>, _charge: Arc<MemoryReservation>, bytes: usize, last: u64 }
-
-impl CacheInner {
-    fn evict_oldest(&mut self) -> bool {
-        let Some((_, oldest)) = self.order.pop_first() else { return false; };
-        if let Some(evicted) = self.entries.remove(&oldest) { self.bytes -= evicted.bytes; }
-        true
-    }
-}
-
-impl PageCache {
-    /// `share` is the cache's scope of the writer's budget; its limit is the cache's size.
-    /// Its transient reads are funded from `share` too.
-    pub fn new(share: Arc<MemoryBudget>) -> Arc<Self> { Self::funding_reads_from(Arc::clone(&share), share) }
-
-    /// A cache whose transient reads are funded from `reads`, the writer's budget, so that a cache sized at nothing
-    /// still folds an event that reads one.
-    pub fn funding_reads_from(share: Arc<MemoryBudget>, reads: Arc<MemoryBudget>) -> Arc<Self> {
-        Self::fetching_sketches(share, reads, std::num::NonZeroUsize::new(DEFAULT_SKETCH_FETCHES).expect("the default is not zero"))
-    }
-
-    /// A cache whose installs fetch up to `sketch_fetches` sketch pages at once.
-    pub fn fetching_sketches(share: Arc<MemoryBudget>, reads: Arc<MemoryBudget>, sketch_fetches: std::num::NonZeroUsize) -> Arc<Self> {
-        Arc::new(Self { share, reads, sketch_fetches: sketch_fetches.get(), inner: Mutex::default() })
-    }
-    pub fn retained_bytes(&self) -> usize { self.inner.lock().bytes }
-
-    fn table(&self, reference: &PageRef) -> Option<Arc<TableBody>> {
-        let mut inner = self.inner.lock();
-        inner.tick += 1;
-        let tick = inner.tick;
-        if let Some(entry) = inner.entries.get_mut(reference) {
-            let body = Arc::clone(&entry.body);
-            let previous = std::mem::replace(&mut entry.last, tick);
-            inner.order.remove(&previous);
-            inner.order.insert(tick, *reference);
-            return Some(body);
-        }
-        inner.held.get(reference).and_then(Weak::upgrade)
-    }
-
-
-    fn insert_table(&self, reference: PageRef, body: &Arc<TableBody>, bytes: usize) {
-        let mut inner = self.inner.lock();
-        inner.held.retain(|_, weak| weak.strong_count() > 0);
-        inner.held.insert(reference, Arc::downgrade(body));
-        if bytes > self.share.limit_bytes() || inner.entries.contains_key(&reference) { return; }
-        while inner.bytes + bytes > self.share.limit_bytes() {
-            if !inner.evict_oldest() { break; }
-        }
-        let charge = loop {
-            if let Some(charge) = self.share.try_reserve(bytes) { break charge; }
-            if !inner.evict_oldest() { return; }
-        };
-        inner.tick += 1;
-        let tick = inner.tick;
-        inner.order.insert(tick, reference);
-        inner.entries.insert(reference, CachedTable { body: Arc::clone(body), _charge: charge, bytes, last: tick });
-        inner.bytes += bytes;
     }
 }
 
@@ -1739,9 +1554,12 @@ fn corrupt(message: impl std::fmt::Display) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use parking_lot::Mutex;
     use rtdb_format::envelope::chained::DropTableBatch;
     use rtdb_storage::MemoryStore;
-    use rtdb_types::kernel::Publication;
+    use rtdb_types::{MemoryBudget, kernel::Publication};
 
     use super::*;
     use rtdb_storage::ReservedReads;
@@ -2340,7 +2158,7 @@ mod tests {
         assert_eq!(capped_at, BTreeMap::from([(100, Pos(100)), (101, Pos(4))]),
             "the parent's file is judged by its data-through, and the one the child admitted by its admission, whatever its name");
         assert!(reopened.tries(&other).await.unwrap().files().is_empty(), "an untouched table reads the parent's page");
-        let reached = BoundedCatalog::reachable_pages(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
+        let reached = read::reachable_pages(delta.root().unwrap(), &store, rtdb_types::ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)));
         let reached: Vec<_> = futures::TryStreamExt::try_collect::<Vec<_>>(reached).await.unwrap();
         let parent: String = database_id().0.iter().map(|byte| format!("{byte:02x}")).collect();
         assert!(reached.iter().any(|key| key.as_str().starts_with(&format!("catalog/{parent}/"))), "the child still reaches the parent's pages");
@@ -2355,7 +2173,7 @@ mod tests {
             .step(Pos(2), &flush(0, 1, 100)).unwrap();
         let first_delta = first.write_delta(&empty, first.at()).unwrap();
         let root = written(&first, &empty, &store).await;
-        let reach = |root, cache| BoundedCatalog::reachable_pages(root, &store, rtdb_types::ObjectNameKey::for_tests(), cache).try_collect::<std::collections::BTreeSet<_>>();
+        let reach = |root, cache| read::reachable_pages(root, &store, rtdb_types::ObjectNameKey::for_tests(), cache).try_collect::<std::collections::BTreeSet<_>>();
         let pages: std::collections::BTreeSet<_> = first_delta.objects().unwrap().into_iter().map(|(key, _)| key).collect();
         assert_eq!(reach(root, PageCache::new(MemoryBudget::new(0))).await.unwrap(), pages, "a fresh walk reads table pages from the store");
 
@@ -2393,7 +2211,7 @@ mod tests {
         assert!(!first_keys.last().unwrap().as_str().contains(&hex(&root.digest)), "the top page's name does not carry σ_cat");
 
         for (key, bytes) in first.objects().unwrap() { store.put(&key, bytes).await.unwrap(); }
-        let reached: Vec<_> = BoundedCatalog::reachable_pages(root, &store, one.clone(), PageCache::new(MemoryBudget::new(0)))
+        let reached: Vec<_> = read::reachable_pages(root, &store, one.clone(), PageCache::new(MemoryBudget::new(0)))
             .try_collect().await.unwrap();
         assert_eq!(reached.into_iter().collect::<BTreeSet<_>>(), first_keys.into_iter().collect(), "its own lineage reaches every page");
         BoundedCatalog::install(root, &store, one, PageCache::new(MemoryBudget::new(0))).await.unwrap();
@@ -2420,7 +2238,7 @@ mod tests {
         let changes = first.changes_to(&second).await.unwrap();
         assert_eq!(changes.retired_objects, [output(100).name, output(101).name].into());
         assert_eq!(changes.added_objects, [output(102).name].into());
-        let reach = |root| BoundedCatalog::reachable_pages(root, &store, ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
+        let reach = |root| read::reachable_pages(root, &store, ObjectNameKey::for_tests(), PageCache::new(MemoryBudget::new(0)))
             .try_collect::<BTreeSet<_>>();
         let (before, after) = (reach(first_root).await.unwrap(), reach(second_root).await.unwrap());
         let tops = [root_key(&first_root, &ObjectNameKey::for_tests()).unwrap(), root_key(&second_root, &ObjectNameKey::for_tests()).unwrap()];

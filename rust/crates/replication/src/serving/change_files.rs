@@ -90,7 +90,7 @@ fn batch_time(value: Option<&Value>) -> Result<Timestamp> {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta};
+    use rtdb_index::{catalog::pages::read::PageCache, fold_meta::FoldMeta};
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
     use rtdb_types::{TableRef, kernel::DatabaseId};

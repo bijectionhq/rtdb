@@ -177,6 +177,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `fix(cell): a decided create answers its receipt while its head is awake on another node` (eg-s5/srcroute3): not built; run `cargo check --locked -p rtdb-cell --features test-util --tests` and `cargo check --locked -p rtdb-multi --tests`, then `cargo test --locked -p rtdb-cell decide::` and `cargo test --locked -p rtdb-multi lifecycle_api::cell_tests`.
 - `refactor(node): give held access paths their own reader` (readsession): deferred `cargo check --locked -p rtdb-node --features testing,search --tests`, `cargo test --locked -p rtdb-node --features testing --test native held_ranges`, `cargo test --locked -p rtdb-node --features search --test search owned_search` and `cargo test --locked -p rtdb-node --features search --test search spatial`.
 
+- `refactor(index): move stored catalog page reads` (codex-bcat): built: no. Run `cargo check --locked -p rtdb-index -p rtdb-db -p rtdb-replication -p rtdb-node -p rtdb-conformance -p rtdb-flight-sql -p rtdb-maintenance -p rtdb-query -p rtdb-search -p rtdb-tx --tests`, `cargo test --locked -p rtdb-index catalog::pages` and `cargo test --locked -p rtdb-db collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages`.
+
 ## Regressions
 
 - flight-sql Store Append returns Internal "Source reader did not advance" (`replication/src/driver/intake.rs`, the `position <= leader.resolver()?.source_position()` checks at the interactive-attachment and physical arms).

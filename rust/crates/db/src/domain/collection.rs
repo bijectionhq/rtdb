@@ -24,7 +24,7 @@ use std::{
 
 use bytes::Bytes;
 use futures::StreamExt;
-use rtdb_index::catalog::{BoundedCatalog, Successors};
+use rtdb_index::catalog::{BoundedCatalog, Successors, pages::read::reachable_pages};
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::UnitStore}};
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
@@ -882,7 +882,7 @@ impl Collector {
         let cache = crate::multi::page_cache(self.storage.options.cache_bytes, &self.storage.options.memory);
         for DbRoot { db, root } in roots {
             let names = self.storage.object_names(*db).await?;
-            let pages = BoundedCatalog::reachable_pages(*root, &self.storage.store, names.clone(), Arc::clone(&cache));
+            let pages = reachable_pages(*root, &self.storage.store, names.clone(), Arc::clone(&cache));
             futures::pin_mut!(pages);
             while let Some(key) = pages.next().await {
                 reachable.insert(key?);

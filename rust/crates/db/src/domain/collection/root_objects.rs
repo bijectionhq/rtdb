@@ -14,7 +14,7 @@
 //! - The protections are read again just before the deletions, and a read whose root object has gone restarts on the
 //!   newest, which is never retired.
 
-use rtdb_index::catalog::{BoundedCatalog, PageCache};
+use rtdb_index::catalog::{BoundedCatalog, pages::read::PageCache};
 use rtdb_lineage::Digest;
 
 use super::*;

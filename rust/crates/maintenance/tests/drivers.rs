@@ -1,7 +1,7 @@
 use std::{sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}, task::Poll};
 use async_trait::async_trait;
 use rtdb_format::{PublishRecord, keys::TrieKey, log::proto::publication};
-use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache}};
+use rtdb_index::{TableCatalog, catalog::{BoundedCatalog, CatalogEvent, Decision, pages::read::PageCache}};
 use rtdb_maintenance::{CatalogSource, CompactionDriver, CompactionExecutor, CompactionJob, CompactionPublisher, CycleDriver, CycleWorker, available_jobs};
 use rtdb_storage::{MemoryStore, ObjectStore};
 use rtdb_types::{Anomaly, Result, TableRef, kernel::{DatabaseId, ObjectName, ObjectRef, Pos, Publication}};

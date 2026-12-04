@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{PublishRecord, database::proto::{DatabaseConfig, database_config}, keys::TrieKey};
-use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, PageCache}, fold_meta::FoldMetaLimits};
+use rtdb_index::{DerivedPublisher, PartitionState, catalog::{BoundedCatalog, Decision, pages::read::PageCache}, fold_meta::FoldMetaLimits};
 use rtdb_maintenance::{ArtefactDriver, ArtefactHandle, CatalogSource, CollectionObserver, CompactionDriver, CompactionExecutor, CompactionHandle, CompactionJob, CompactionPublisher, SegmentCompactor};
 use rtdb_index::artefact::{ArtefactBuilder, ArtefactDatabase, ArtefactKind, SnapshotSource};
 use rtdb_replication::{PartitionLogs, ProgressMonitor, ReplicationDriver, ReplicationHandle, Role, TermHandle};

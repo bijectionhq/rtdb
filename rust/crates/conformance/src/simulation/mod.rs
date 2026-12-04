@@ -7,7 +7,7 @@ use std::{fs::{self, File, OpenOptions}, io::{Read, Write}, path::Path, sync::{A
 use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_format::{data::{StoredEvent, StoredOperation}, envelope::{ReplicaBody, ReplicaEnvelope, SourceBody, SourceMessage, chained::{self, ChainedBody, ChainedReplicaFrame}}, keys::CURRENT_STORAGE_VERSION, log::proto::{FlushBlock, resolved_tx::DbOp}};
-use rtdb_index::{PartitionState, catalog::PageCache, fold_meta::FoldMetaLimits};
+use rtdb_index::{PartitionState, catalog::pages::read::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_replication::{DatabaseEffects, ExternalReceipt, PartitionLogs, ProgressMonitor, ReplicationClock, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, TermFence, Verdict};
 use rtdb_storage::{MemoryStore, cache::BufferPool, log::{Log, LogOffset, MemoryLog}, object_store::ReadReservation};
 use rtdb_tx::{OpenTransaction, ResolveContext, TransactionAuthorization, TransactionWriter, WriterResult};

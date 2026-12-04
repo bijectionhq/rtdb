@@ -1017,7 +1017,7 @@ mod capture_tests {
     use rtdb_format::{PublishRecord, data::{StoredEvent, StoredOperation}, keys::TrieKey, log::proto::publication};
     use rtdb_index::{
         IndexBatch, LiveIndex, StagedWrite, TableWrite,
-        catalog::{CatalogEvent, PageCache},
+        catalog::{CatalogEvent, pages::read::PageCache},
         fold_meta::FoldMeta,
         head::HeadState,
     };

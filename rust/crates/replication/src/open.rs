@@ -12,7 +12,7 @@ use rtdb_format::{
 };
 use rtdb_index::{
     LiveIndex, PartitionState, PartitionValue, TableCatalog,
-    catalog::{BoundedCatalog, PageCache, root_name},
+    catalog::{BoundedCatalog, pages::read::PageCache, root_name},
     fold_meta::{FoldMeta, FoldMetaLimits},
     head::HeadState,
 };

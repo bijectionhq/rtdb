@@ -16,7 +16,7 @@ use rtdb_format::{
     keys::CURRENT_STORAGE_VERSION,
     log::proto::resolved_tx::DbOp,
 };
-use rtdb_index::{head::HeadState, catalog::PageCache, fold_meta::FoldMetaLimits};
+use rtdb_index::{head::HeadState, catalog::pages::read::PageCache, fold_meta::FoldMetaLimits};
 use rtdb_replication::{
     DatabaseEffects, NativeServingAuthority, NativeServingHandle, PartitionLogs, ProgressMonitor, RecoveredPartition,
     Replay, ReplicationConfig, ReplicationDriver, ReplicationHandle, Role, open_from_root,

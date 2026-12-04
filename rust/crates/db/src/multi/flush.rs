@@ -8,7 +8,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_format::{PublishRecord, db_log::Record, keys::published_object_key};
 use rtdb_fold::digest::{Digest, chain_link, chain_seed, stored_frame_digest};
 use rtdb_index::{
-    catalog::{BoundedCatalog, CatalogEvent, Decision, PageCache, pages::root_key, pressure::Limits},
+    catalog::{BoundedCatalog, CatalogEvent, Decision, pages::read::PageCache, pages::root_key, pressure::Limits},
     FrozenLive,
     fold_meta::FoldMeta,
     head::HeadState,

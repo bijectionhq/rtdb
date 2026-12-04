@@ -156,7 +156,7 @@ pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
     let catalog = crate::catalog::BoundedCatalog::empty(
         rtdb_types::kernel::DatabaseId([0; 32]), snapshot.table_catalog().clone(), &store, snapshot.lineage_keys().object_names().clone(),
-        crate::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+        crate::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
     );
     let root = HeadState { snapshot, catalog: Arc::new(catalog), meta: Arc::new(FoldMeta::new([0; 16])) };
     read(&root, None, root.cut()).expect("a bare snapshot has no floor to refuse")
@@ -224,7 +224,7 @@ mod tests {
     use rtdb_types::{Iid, LineageKeys, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;
-    use crate::{catalog::PageCache, footprint::ErasedSubjects};
+    use crate::{catalog::pages::read::PageCache, footprint::ErasedSubjects};
 
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

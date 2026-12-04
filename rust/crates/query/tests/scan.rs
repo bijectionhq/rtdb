@@ -846,7 +846,7 @@ async fn persist(state: &PartitionState, store: &Arc<MemoryStore>) -> TrieKey {
     persist_with_blooms(state, store, false).await
 }
 async fn persist_with_blooms(state: &PartitionState, store: &Arc<MemoryStore>, blooms: bool) -> TrieKey {
-    use rtdb_index::{BoundedCatalog, catalog::PageCache, fold_meta::FoldMeta};
+    use rtdb_index::{BoundedCatalog, catalog::pages::read::PageCache, fold_meta::FoldMeta};
     use rtdb_types::kernel::DatabaseId;
 
     let frozen = state.freeze().unwrap();

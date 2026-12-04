@@ -433,7 +433,7 @@ mod tests {
         fold.fold_publish(Timestamp(1_000), std::time::Duration::from_micros(500), None);
         let catalog = BoundedCatalog::empty(
             rtdb_types::kernel::DatabaseId([7; 32]), state.value().table_catalog().as_ref().clone(), &store,
-            LineageKeys::for_tests().object_names().clone(), crate::catalog::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
+            LineageKeys::for_tests().object_names().clone(), crate::catalog::pages::read::PageCache::new(rtdb_types::MemoryBudget::new(1 << 20)),
         ).with_fold(fold);
         let meta = FoldMeta::new([7; 16])
             .advance(crate::head::Cut { basis: rtdb_types::rtdb_v1::Basis::new([7; 16], 1), system_time: Timestamp(1_000) }).unwrap();

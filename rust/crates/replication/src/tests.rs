@@ -88,7 +88,7 @@ async fn fixture_observed_over(config: ReplicationConfig, replica_message_limit:
     let replica = Arc::new(MemoryLog::new(replica_message_limit));
     let cache = Arc::new(BufferPool::new(Arc::clone(&objects), 1 << 27));
     let logs = PartitionLogs::new(source.clone(), wrap_replica(replica.clone()), StorageEpoch(0), StorageEpoch(0), CURRENT_STORAGE_VERSION, StorageEpoch(0), Arc::clone(&objects), Arc::clone(&cache), Arc::clone(&memory)).unwrap();
-    let pages = rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 24));
+    let pages = rtdb_index::catalog::pages::read::PageCache::new(MemoryBudget::new(1 << 24));
     let recovered = crate::open_from_root(&logs, [7; 16], pages, TrieConfig::new(2, 2).unwrap(), rtdb_index::fold_meta::FoldMetaLimits::default(), rtdb_types::LineageKeys::for_tests(), crate::Replay::All, &CancellationToken::new()).await.unwrap();
     let progress = ProgressMonitor::new(recovered.progress.clone());
     let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory: Arc::clone(&memory), query_options: Default::default(), scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer, tracer: None });
@@ -113,7 +113,7 @@ async fn recovery_refuses_a_source_behind_the_restored_watermark_before_starting
         let recovered = crate::open_from_root(
             &fixture.logs,
             [7; 16],
-            rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 24)),
+            rtdb_index::catalog::pages::read::PageCache::new(MemoryBudget::new(1 << 24)),
             TrieConfig::default(),
             rtdb_index::fold_meta::FoldMetaLimits::default(),
             rtdb_types::LineageKeys::for_tests(),
@@ -1779,7 +1779,7 @@ async fn placed_driver(replica: Arc<MemoryLog>, config: ReplicationConfig) -> (R
     let cache = Arc::new(BufferPool::new(store.clone(), 1 << 25));
     let logs = PartitionLogs::new(Arc::new(MemoryLog::new(1 << 20)), replica, StorageEpoch(0), StorageEpoch(0), CURRENT_STORAGE_VERSION, StorageEpoch(0),
         store, Arc::clone(&cache), Arc::clone(&memory)).unwrap();
-    let recovered = crate::open_from_root(&logs, [7; 16], rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 24)), TrieConfig::default(), rtdb_index::fold_meta::FoldMetaLimits::default(), rtdb_types::LineageKeys::for_tests(), crate::Replay::All, &CancellationToken::new()).await.unwrap();
+    let recovered = crate::open_from_root(&logs, [7; 16], rtdb_index::catalog::pages::read::PageCache::new(MemoryBudget::new(1 << 24)), TrieConfig::default(), rtdb_index::fold_meta::FoldMetaLimits::default(), rtdb_types::LineageKeys::for_tests(), crate::Replay::All, &CancellationToken::new()).await.unwrap();
     let progress = ProgressMonitor::new(recovered.progress.clone());
     let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory, query_options: Default::default(), scan_accelerators: Default::default(), path_extension: None,
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles),

@@ -594,7 +594,7 @@ impl ReplicationDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::catalog::PageCache;
+    use rtdb_index::catalog::pages::read::PageCache;
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_trie::TrieConfig;
     use rtdb_types::{Term, TxId, kernel::DatabaseId};

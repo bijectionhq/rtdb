@@ -185,7 +185,7 @@ pub(crate) fn basis_ahead() -> Anomaly {
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_index::{catalog::PageCache, fold_meta::FoldMeta, head::HeadState};
+    use rtdb_index::{catalog::pages::read::PageCache, fold_meta::FoldMeta, head::HeadState};
     use rtdb_storage::{MemoryStore, ObjectStore, reclaim::names::legacy_database_id};
 
 

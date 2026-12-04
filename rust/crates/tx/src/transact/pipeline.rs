@@ -707,7 +707,7 @@ fn exhausted() -> Anomaly { order_error("The log position space is exhausted") }
 
 #[cfg(test)]
 mod reclaim_tests {
-    use rtdb_index::catalog::PageCache;
+    use rtdb_index::catalog::pages::read::PageCache;
     use rtdb_storage::{MemoryStore, ObjectStore};
     use rtdb_types::{MemoryBudget, kernel::DatabaseId};
 
