@@ -486,6 +486,23 @@ async fn the_audit_finds_what_an_erase_left_reachable_before_its_job_and_nothing
 }
 
 #[tokio::test]
+async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete() {
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    // The child recorded as covered, so the pass walks the parent alone and leaves the child's own erased version open.
+    crate::domain::erase_ledger::record_covered(cell.store.as_ref(), "test", DATABASE, position, CHILD, u64::MAX).await.unwrap();
+
+    let failed = cell.storage.run_erasures(DATABASE).await.unwrap_err();
+    assert_eq!(failed.code, "rtdb.multi/erase-audit-failed", "{failed:?}");
+    let audit = cell.storage.audit_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
+    assert!(audit.data_files > 0, "the child's own file still opens and holds the erased row: {audit:?}");
+    let covered = crate::domain::erase_ledger::covered(cell.store.as_ref(), "test", DATABASE, position).await.unwrap();
+    assert!(!covered.contains_key(&DATABASE), "the issuer's coverage waits for an audit that passes: {covered:?}");
+
+    assert!(cell.storage.run_erasures(DATABASE).await.is_err(), "the next pass audits again and still does not complete");
+}
+
+#[tokio::test]
 async fn a_descendants_sketch_page_is_punctured_and_a_reader_installing_its_root_keeps_the_counts_and_reads_no_sketch() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
