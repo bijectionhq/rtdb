@@ -923,3 +923,68 @@ async fn fresh_reads_never_go_backwards_across_a_failover() {
     second.kill().await;
 }
 
+
+// A dropped parent of a live fork child.
+// Setup: one cell, one node.
+// Actions and assertions:
+// 1. Create P, write (1,"inherited"), fork child C at P's head, write (2,"parent only") to P.
+// 2. Drop P: its head is `End`, a second drop answers `Gone`, an activation of P answers `Gone` with no rescope, and
+//    P's segment's K_S is retired.
+// 3. One Dispose pass: P's root registry and the uploads C does not read are gone, and the pass does not settle, since
+//    C still reaches the pages it inherited. C reads (1,"inherited"), then wakes and writes (3,"child").
+// 4. Drop C: Dispose passes settle both, and nothing remains under either's prefixes and no uploaded object remains.
+// Must NOT happen: the dropped name resolving; C losing a row it inherited while P's disposal is pending; P's
+//    disposal finishing while C still reaches its pages.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_parent_is_reclaimed_around_what_its_live_fork_child_still_reads() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    node.put(parent, &[(1, "inherited")]).await.unwrap();
+    let child = match node.lifecycle().fork("parent", "child", None, CHILD_WINDOW).await.unwrap() {
+        Outcome::Created { db } => db,
+        other => panic!("the fork answered {other:?}"),
+    };
+    node.put(parent, &[(2, "parent only")]).await.unwrap();
+    let (Head::Hot { segment, .. }, _) = node.head_version(parent).await.unwrap() else { panic!("the write woke the parent") };
+
+    assert_eq!(node.lifecycle().drop_name("parent").await.unwrap(), Outcome::Done);
+    assert!(matches!(node.head_version(parent).await.unwrap().0, Head::End { successor: None, lost: false, .. }));
+    assert_eq!(node.lifecycle().drop_name("parent").await.unwrap(), Outcome::Gone, "the dropped name binds nothing");
+    assert_eq!(node.activate(parent).await.unwrap(), Verdict::Gone { rescope: None }, "a read of the ended database is refused");
+    assert!(retired(&cell, segment).await, "the parent's K_S is retired");
+    let dropped = uploads(&cell).await;
+
+    assert!(node.dispose_due().await.unwrap().is_empty(), "the parent's disposal waits on what its child reads");
+    let left = uploads(&cell).await;
+    assert!(left.is_subset(&dropped) && left.len() < dropped.len(), "the pass collects what the child does not read: {left:?}");
+    assert!(under(&cell, &format!("roots/{}/", parent.0.simple())).await.is_empty(), "the parent's roots are deregistered");
+    assert_eq!(written(&node, child).await, docs(&[(1, "inherited")]), "the child keeps what it inherited");
+    node.put(child, &[(3, "child")]).await.unwrap();
+    assert_eq!(written(&node, child).await, docs(&[(1, "inherited"), (3, "child")]));
+
+    assert_eq!(node.lifecycle().drop_name("child").await.unwrap(), Outcome::Done);
+    let mut settled = Vec::new();
+    for _ in 0..10 {
+        settled.extend(node.dispose_due().await.unwrap());
+        if settled.contains(&parent) && settled.contains(&child) { break; }
+    }
+    assert!(settled.contains(&parent) && settled.contains(&child), "both disposals finish once nothing reads the parent: {settled:?}");
+    for db in [parent, child] {
+        for prefix in [format!("db/{}/", db.0), format!("roots/{}/", db.0.simple()), format!("~rtdb-v1/{}/", db.0.simple()),
+            format!("lineage/{}/", db.0.simple()), format!("unrooted/{}/", db.0.simple()), format!("tags/{}/", db.0.simple())] {
+            assert_eq!(under(&cell, &prefix).await, Vec::<String>::new(), "nothing remains under {prefix}");
+        }
+    }
+    assert!(uploads(&cell).await.is_empty(), "no uploaded object outlives the family");
+    node.kill().await;
+}
+
+async fn under(cell: &Cell, prefix: &str) -> Vec<String> {
+    cell.objects().list(None).await.unwrap().into_iter().map(|object| object.key.to_string())
+        .filter(|key| key.starts_with(prefix)).collect()
+}
+
+async fn uploads(cell: &Cell) -> std::collections::BTreeSet<String> {
+    under(cell, "~objects/").await.into_iter().collect()
+}

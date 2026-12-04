@@ -602,6 +602,26 @@ impl Node {
         Ok(settled)
     }
 
+    /// Fires every Dispose timer of this node's pool once. Returns the databases whose timer settled: their disposal
+    /// finished, so no Dispose marker of theirs is left.
+    pub async fn dispose_due(&self) -> Result<Vec<Db>> {
+        let runner = self.agent.timer_runner();
+        let pool = self.pool();
+        let registers = self.lifecycle().registers();
+        let mut settled = Vec::new();
+        for prefix in 0..=u8::MAX {
+            for marker in registers.due(&pool, prefix, Millis::MAX, usize::MAX).await? {
+                if marker.kind != DueKind::Dispose { continue; }
+                let Some(db) = marker.db() else { continue };
+                runner.fire(&marker, now_millis()).await?;
+                if !registers.markers_of(&pool, &db.to_string()).await?.iter().any(|left| left.kind == DueKind::Dispose) {
+                    settled.push(db);
+                }
+            }
+        }
+        Ok(settled)
+    }
+
     /// The lifecycle the control process's acts run through on this node.
     pub fn lifecycle(&self) -> &Arc<CellLifecycle> { self.agent.cell() }
 
