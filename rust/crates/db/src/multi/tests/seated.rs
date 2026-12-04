@@ -1247,10 +1247,38 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     let s2 = segment(&handle).await;
     let (mut third, won) = resealed(&cell, &log, &handle, second).await;
     assert_eq!(won.tail, vec![s1.clone(), s2], "S1, below the newest root but not dropped, is still the writer's to drop");
+    assert!(third.release_log_hold([7; 16]).await.unwrap(), "the first writer's hold reaches S3's writer through S2's root");
     third.transact(&put(3, 3, "on S3")).await.unwrap();
     third.flush().await.unwrap();
     assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
     assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
+}
+
+#[tokio::test]
+async fn a_hold_survives_a_failover_onto_a_root_past_its_record_and_keeps_its_covered_segment() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, s1, second) = s1_held_under_a_covering_root(&cell, &log).await;
+    let (mut third, _) = resealed(&cell, &log, &handle, second).await;
+    assert_eq!(third.log_holds(), vec![[7; 16]], "the writer opened from S2's root has the hold its record placed on S1");
+    third.transact(&put(3, 3, "on S3")).await.unwrap();
+    third.flush().await.unwrap();
+    assert!(log.holds_key(s1.id), "the carried hold keeps S1 through the covered drop");
+}
+
+#[tokio::test]
+async fn a_released_hold_does_not_return_after_a_failover() {
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    let (handle, s1, mut second) = s1_held_under_a_covering_root(&cell, &log).await;
+    assert!(second.release_log_hold([7; 16]).await.unwrap());
+    second.transact(&put(3, 3, "after the release")).await.unwrap();
+    second.flush().await.unwrap().expect("live rows are due");
+    let (mut third, _) = resealed(&cell, &log, &handle, second).await;
+    assert_eq!(third.log_holds(), Vec::<[u8; 16]>::new(), "the root past the release carries no hold");
+    third.transact(&put(4, 4, "on S3")).await.unwrap();
+    third.flush().await.unwrap();
+    assert!(!log.holds_key(s1.id), "with no hold, S1 drops");
 }
 
 /// A hold delays the drop of covered segments, counted each time, until `W_max` passes with no open erase.

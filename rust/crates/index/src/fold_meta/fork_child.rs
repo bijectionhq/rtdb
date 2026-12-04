@@ -14,7 +14,7 @@ impl FoldMeta {
     /// The placements, the store floor and reading and the format floor are not versioned, so the child takes the
     /// root's: each only refuses more than the cut's would have.
     /// It starts fresh with what belongs to the parent's database id or tenure: (2) its head, fork edge, store-writer
-    /// fences, custody transfers, scoped and Store holds, attached databases, fork pins and its erases' deadlines.
+    /// fences, custody transfers, scoped, Store and log holds, attached databases, fork pins and its erases' deadlines.
     /// It derives (3) the ancestor and successor cursors from the parent's metadata, with the parent's cursor at the
     /// cut's position so the child applies every notice the parent wrote after the cut, including those inside the root.
     /// The child also inherits the parent's fork caps and adds its own when the cut is below the root.
@@ -37,6 +37,7 @@ impl FoldMeta {
             used_custody_placements, // (1)
             scoped_holds: _, // (2)
             store_holds: _, // (2)
+            log_holds: _, // (2): the parent's holds are positions of the parent's log
             attached: _, // (2)
             format_floor, // (1)
             history_window_micros, // (1)

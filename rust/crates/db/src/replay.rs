@@ -3,7 +3,7 @@ use std::{collections::VecDeque, sync::Arc};
 use rtdb_format::db_log::{Record, StoreHoldChange};
 use rtdb_index::{
     catalog::{BoundedCatalog, CatalogEvent, FoldImage, Limits, PageCache, UnpublishedBudget},
-    fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, PinnedRoot, Restore},
+    fold_meta::{FoldMeta, FoldMetaEffect, KeptFork, LogHeld, PinnedRoot, Restore},
     head::HeadState,
     store::{KeyRange, StoreView, closure_fence::{ClosureMarkerReads, check_unapplied_closures, closure_marker_ranges, needs_closure_check},
         store_table},
@@ -116,8 +116,6 @@ pub(crate) struct Committed {
     retained_bytes_complete: bool,
     pub(crate) coordinates: LogCoordinates,
     pub(crate) store_purge_floor: u64,
-    /// The log holds with no `Unhold` yet, which bound every trim (P7).
-    pub(crate) holds: Holds,
     /// The `RootPublish` this state was opened from, whose `through` bounds the records replay skipped.
     pub(crate) root: Option<RootPublished>,
     /// The previous and the newest applied `RootPublish`: the two recovery roots (K = 2).
@@ -198,6 +196,9 @@ impl Committed {
 
     pub(crate) fn store_holds(&self) -> StoreHolds<'_> { StoreHolds::of(&self.transactions.head().meta) }
 
+    /// The log holds with no `Unhold` yet, which bound every trim (P7); the root carries them.
+    pub(crate) fn holds(&self) -> Holds<'_> { Holds(&self.transactions.head().meta) }
+
     /// The compaction horizon: the history floor, lowered to the floor any folded scoped or Store hold was decided
     /// under. It reads the fold metadata and image alone, which a root carries, so every residence opened from a root
     /// computes the value its writer planned under. It never falls: the floor only rises, a new hold records a floor no
@@ -266,7 +267,6 @@ impl Committed {
             retained_bytes_complete: true,
             coordinates,
             store_purge_floor: 0,
-            holds: Holds::default(),
             root,
             root_publishes,
             cut: None,
@@ -435,7 +435,6 @@ impl Committed {
             }
             match replay_order::after_page(from.0, state.head.0, end.0) {
                 replay_order::PageProgress::Complete => {
-                    state.holds.discard_trimmed(state.log_floor);
                     return Ok(state);
                 }
                 replay_order::PageProgress::Fetch(following) => from = Lsn(following),
@@ -537,7 +536,6 @@ impl Committed {
         if state.head < end {
             return Err(ReplayError::failed(db_log_error(DbLogError::Unavailable), Some(state)));
         }
-        state.holds.discard_trimmed(state.log_floor);
         Ok(state)
     }
 
@@ -555,7 +553,6 @@ impl Committed {
         {
             *previous = None;
         }
-        self.holds.discard_trimmed(floor);
     }
 
     /// The newest root the head reflects: the newest applied `RootPublish`, else the one this state was opened from.
@@ -969,11 +966,17 @@ impl Committed {
             }
             // Pins name objects for the store's reachability; the writer folds nothing from them.
             Record::Pin(_) | Record::Unpin { .. } => {}
+            // The root's fold metadata already holds the log holds applied at or before it.
             Record::Hold(hold) => {
-                self.holds.hold(*hold, lsn.0)?;
+                if !self.rooted(lsn)? {
+                    let held = LogHeld { from: hold.from, until: hold.until };
+                    self.transactions.fold_control(FoldMetaEffect::LogHold { id: hold.id, held, at: lsn.0 })?;
+                }
             }
             Record::Unhold { id } => {
-                self.holds.unhold(*id)?;
+                if !self.rooted(lsn)? {
+                    self.transactions.fold_control(FoldMetaEffect::LogUnhold { id: *id })?;
+                }
             }
         }
         self.epoch = entry.epoch;

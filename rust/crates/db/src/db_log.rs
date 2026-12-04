@@ -572,6 +572,7 @@ fn fold_meta_masks(change: &FoldMetaEffect) -> bool {
         | FoldMetaEffect::ScopedHold { .. } => false,
         FoldMetaEffect::RetainStoreHold { .. } | FoldMetaEffect::ReleaseStoreHold { .. }
         | FoldMetaEffect::ExpireStoreHolds { .. } => false,
+        FoldMetaEffect::LogHold { .. } | FoldMetaEffect::LogUnhold { .. } => false,
         FoldMetaEffect::StoreWriterFence { .. } | FoldMetaEffect::StoreWriterHandoff { .. }
         | FoldMetaEffect::ClaimStoreWriter { .. } => false,
         FoldMetaEffect::ForkPinned { .. } | FoldMetaEffect::ForkReleased { .. } | FoldMetaEffect::ForkMaterialized { .. } => false,

@@ -557,7 +557,8 @@ contract HostedMulti {
         -- A commissioned restore is the replay base as soon as the restore is applied.
         -- A prepared writer view supplies receipt and entity facts in the selected database id.
         -- An active hold prevents trim from crossing its protected position.
-        -- A settled replay can forget expired log holds below the certified physical floor.
+        -- A root carries every log hold applied and not released at its cut, so a writer opened from it holds the same positions as the writer that published it.
+        -- A fork child starts with none of its parent's log holds, and an in-place restore keeps them.
         -- Append admission charges the full group against the retained record and byte budgets.
         -- The record budget counts every position still retained by the log, including positions below a clean replay base.
         -- Settlement and checkpoint publication each have reserved log space.

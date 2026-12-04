@@ -21,6 +21,7 @@ mod custody_transfer;
 mod erasure;
 mod fork_child;
 mod fork_pins;
+mod log_holds;
 mod missing_key;
 mod pins;
 mod restore;
@@ -34,6 +35,7 @@ pub use store_holds::StoreHeld;
 pub use erasure::{EraseBy, LEGAL_ERASURE_BOUND};
 pub use fork_child::fork_too_deep;
 pub use fork_pins::PinnedRoot;
+pub use log_holds::LogHeld;
 pub use missing_key::{Absence, UNIT_UNREADABLE, unit_unreadable};
 pub use pins::HeldPin;
 pub use restore::{FeedBound, FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreMark, RestoreRecord};
@@ -306,6 +308,7 @@ pub struct FoldMetaLimits {
     pub custody_transfers: usize,
     pub scoped_holds: usize,
     pub store_holds: usize,
+    pub log_holds: usize,
     pub store_writer_transitions: usize,
     pub attached_databases: usize,
     pub fork_pins: usize,
@@ -316,7 +319,7 @@ impl Default for FoldMetaLimits {
     fn default() -> Self {
         Self {
             tables: 16_384, definitions_per_table: 256, custody_groups: 512, custody_placements: 65_536,
-            custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_holds: 256, store_writer_transitions: 1024,
+            custody_releases_per_group: 4096, custody_transfers: 64, scoped_holds: 256, store_holds: 256, log_holds: 1024, store_writer_transitions: 1024,
             attached_databases: 1024, fork_pins: 1024, pins: 64,
         }
     }
@@ -340,6 +343,10 @@ pub enum FoldMetaEffect {
     ReleaseStoreHold { id: [u8; 16], lower: i64 },
     /// Every Store hold past `lower` expired, as a Store purge observes.
     ExpireStoreHolds { lower: i64 },
+    /// A `Hold` record at log position `at` held the log from `held.from`.
+    LogHold { id: [u8; 16], held: LogHeld, at: u64 },
+    /// An `Unhold` record released the log hold `id`.
+    LogUnhold { id: [u8; 16] },
     NativeDependentCustody(NativeDependentCustodyOrder),
     StoreWriterFence { database_id: [u8; 16], fence: StoreWriterFence },
     StoreWriterHandoff { database_id: [u8; 16], handoff: StoreWriterHandoff },
@@ -506,6 +513,9 @@ pub struct FoldMeta {
     scoped_holds: Map<([u8; 32], [u8; 16]), HeldScope>,
     #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
     store_holds: Map<[u8; 16], StoreHeld>,
+    /// The log holds applied and not released, so that a writer opened from a root keeps every hold its log has.
+    #[serde(default, with = "entries", skip_serializing_if = "Map::is_empty")]
+    log_holds: Map<[u8; 16], LogHeld>,
     /// The secondary databases attached to this one, restored with the root that records them.
     #[serde(skip)]
     attached: Map<String, AttachedConfig>,
@@ -568,7 +578,7 @@ impl FoldMeta {
             head: Cut { basis: Basis::new(database_id, 0), system_time: Timestamp::MIN },
             lineage: LineageId(database_id), edge: None, store_history_floor: None, last_store_reading: None, store_writer_fences: Map::new(),
             definitions: Map::new(), custody: Map::new(), custody_transfers: Map::new(), inherited_custody: None,
-            latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(),
+            latest_custody_revocation: None, used_custody_placements: imbl::OrdSet::new(), scoped_holds: Map::new(), store_holds: Map::new(), log_holds: Map::new(),
             attached: Map::new(), format_floor: 0, history_window_micros: 0, fork_depth: 0, succeeds_loss: None, ancestors: Vec::new(), fork_pins: Map::new(), pins: Map::new(), fork_caps: Vec::new(), restores: Vec::new(), kept_names: Map::new(), erase_by: Map::new(), erasures_closed_through: None, witnessed_lo: None, changed_catalog: None,
             limits: FoldMetaLimits::default(), read_masks: crate::read::MaskMemo::default(),
         }
@@ -760,6 +770,8 @@ impl FoldMeta {
             FoldMetaEffect::RetainStoreHold { held, lower } => self.retain_store_hold(held, lower),
             FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
             FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
+            FoldMetaEffect::LogHold { id, held, at } => self.hold_log(id, held, at)?,
+            FoldMetaEffect::LogUnhold { id } => self.unhold_log(&id)?,
             FoldMetaEffect::ForkMaterialized { at } => self.fork_caps.retain(|cap| cap.at > at),
             FoldMetaEffect::Pin { name, time, expires, at, after } => self.apply_pin(name, HeldPin { time, expires, at, after })?,
             FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
@@ -781,6 +793,7 @@ impl FoldMeta {
             ("custody-transfers", self.custody_transfers.len() > limits.custody_transfers),
             ("scoped-holds", self.scoped_holds.len() > limits.scoped_holds),
             ("store-holds", self.store_holds.len() > limits.store_holds),
+            ("log-holds", self.log_holds.len() > limits.log_holds),
             ("store-writer-transitions", self.store_writer_fences.len() > limits.store_writer_transitions),
             ("attached-databases", self.attached.len() > limits.attached_databases),
             ("fork-pins", self.fork_pins.len() > limits.fork_pins),
