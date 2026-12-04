@@ -570,7 +570,7 @@ async fn a_released_pin_lets_the_parent_files_go_once_the_child_has_published() 
 
     parent.erasure_work().reclaim_keys().await.unwrap();
     assert!(parent.state().transactions.head().meta.retention().fork_pin(CHILD.as_bytes()).is_none(), "the child's own root releases the pin");
-    let database_id: String = crate::head::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_index::catalog::roots::database_id(DATABASE).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let pages = |cell: &Cell| {
         let (store, prefix) = (cell.store.clone(), format!("catalog/{database_id}"));
         async move { store.list(Some(&rtdb_storage::ObjectKey::new(prefix).unwrap())).await.unwrap().len() }
@@ -1365,7 +1365,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let oldest = super::roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_database(DATABASE).await.unwrap();
-    let head = crate::replay::Committed::from_cold(DATABASE, &scratch.catalogs, &oldest).await.unwrap().transactions.head().clone();
+    let head = crate::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
     let files = catalog_files(&head.catalog).await;
 
     cell.time_witnesses.sign(&[(expires.0, expires.0 + 1_000)]);
@@ -1816,7 +1816,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     prefix.records.retain(|(lsn, _)| lsn.0 <= cut.through());
     assert_eq!(prefix.records.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.records.iter().fold(
-        rtdb_fold::digest::chain_seed(crate::head::database_id(DATABASE)),
+        rtdb_fold::digest::chain_seed(rtdb_index::catalog::roots::database_id(DATABASE)),
         |chain, (_, bytes)| rtdb_fold::digest::chain_link(chain, rtdb_fold::digest::stored_frame_digest(bytes)),
     );
 
@@ -2390,7 +2390,7 @@ async fn a_disposed_database_ids_kept_adapter_seals_go_with_it() {
 /// What is left under `db_id`'s own prefixes that disposal sweeps: its registry, catalog pages, log and database
 /// objects.
 async fn database_id_objects(cell: &Cell, db_id: Uuid) -> Vec<rtdb_storage::ObjectKey> {
-    let database_id: String = crate::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_index::catalog::roots::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut left = Vec::new();
     for prefix in [format!("roots/{}", db_id.simple()), format!("catalog/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()),
         format!("db/{db_id}")]
@@ -3591,11 +3591,11 @@ async fn a_parents_revocation_leaves_no_fork_descendant_able_to_read_what_it_inh
 #[test]
 fn a_log_format_floor_above_this_node_redirects() {
     let above = u64::from(rtdb_format::FORMAT_VERSION) + 1;
-    let refusal = crate::FormatFloor::require(above).unwrap_err();
-    assert_eq!(crate::InstallRefusal::of(&refusal).map(crate::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
+    let refusal = rtdb_index::catalog::roots::FormatFloor::require(above).unwrap_err();
+    assert_eq!(rtdb_index::catalog::roots::InstallRefusal::of(&refusal).map(rtdb_index::catalog::roots::InstallRefusal::code), Some("rtdb.fold/format-unsupported"));
     assert_eq!(refusal.context.get("format-floor"), Some(&above.into()));
-    assert!(crate::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
-    assert!(crate::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
+    assert!(rtdb_index::catalog::roots::FormatFloor::require(u64::MAX).is_err(), "a floor past u32 is above every build");
+    assert!(rtdb_index::catalog::roots::FormatFloor::require(rtdb_format::FORMAT_VERSION.into()).is_ok());
 }
 
 #[tokio::test]
@@ -4050,7 +4050,7 @@ async fn collection_keeps_every_catalog_page_of_registered_roots_of_two_lineages
         crate::domain::register_roots(cell.store.as_ref(), db_id, epoch, vec![(root_publish.through.0, root_publish.root)], None, Vec::new())
             .await.unwrap();
         let root = rtdb_types::kernel::ObjectRef {
-            name: rtdb_index::catalog::root_name(crate::head::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
+            name: rtdb_index::catalog::root_name(rtdb_index::catalog::roots::database_id(db_id), rtdb_types::kernel::Pos(root_publish.through.0)),
             digest: root_publish.root,
         };
         let names = rtdb_types::ObjectNameKey::derive(&secret).unwrap();
@@ -4171,7 +4171,7 @@ async fn a_funded_write_without_the_cells_limits_is_refused_as_unavailable() {
 
 /// Every object under `db`'s own prefixes.
 async fn own_objects(cell: &Cell, db: Uuid) -> std::collections::BTreeSet<rtdb_storage::ObjectKey> {
-    let database_id: String = crate::head::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
+    let database_id: String = rtdb_index::catalog::roots::database_id(db).0.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut objects = std::collections::BTreeSet::new();
     for prefix in [format!("catalog/{database_id}"), format!("db/{db}"), format!("roots/{}", db.simple()),
         format!("tags/{}", db.simple()), format!("collection/retired/{}", db.simple()), format!("lineage/{}", db.simple())]

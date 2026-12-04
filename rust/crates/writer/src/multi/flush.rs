@@ -12,7 +12,8 @@ use rtdb_index::{catalog::{BoundedCatalog, CatalogEvent, pages::read::PageCache,
 use rtdb_index_catalog::Decision;
 use rtdb_index_meta::FoldMeta;
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut, write_root};
+use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
+use rtdb_index::catalog::roots::write_root;
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
 use logkeeper_contract::Lsn;
 use rtdb_types::{
@@ -489,7 +490,7 @@ impl FlushWriter<'_> {
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&crate::head::empty(self.database.options.database, &self.database.catalogs).catalog),
+            None => Arc::clone(&rtdb_index::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.database.flush_read().chain_at(through).await?;
@@ -679,7 +680,7 @@ impl FlushWriter<'_> {
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&crate::head::empty(self.database.options.database, &self.database.catalogs).catalog),
+            None => Arc::clone(&rtdb_index::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.database.flush_read().publications_under(writer_epoch).publication();
@@ -740,7 +741,7 @@ impl FlushRead<'_> {
     pub(super) async fn record_retirement(
         &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root_publish: &RootPublish,
     ) -> Result<bool> {
-        let root = crate::head::root(self.database.options.database, root_publish);
+        let root = rtdb_index::catalog::roots::root(self.database.options.database, root_publish);
         let changes = since.changes_to(catalog).await?;
         let published = |names: BTreeSet<ObjectName>| names.into_iter()
             .map(|name| Ok(ObjectKey::new(published_object_key(name)?)?))
@@ -861,7 +862,7 @@ impl FlushRead<'_> {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(crate::head::database_id(self.database.options.database)), state.log_floor)
+                (chain_seed(rtdb_index::catalog::roots::database_id(self.database.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };

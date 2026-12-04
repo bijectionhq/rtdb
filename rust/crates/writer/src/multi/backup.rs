@@ -71,7 +71,7 @@ impl Forks<'_> {
             }
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
-        let system_time = crate::head::batch_time(&self.database.head(), &self.database.buffers, at).await?;
+        let system_time = rtdb_index::catalog::roots::batch_time(&self.database.head(), &self.database.buffers, at).await?;
         Ok(rtdb_index_meta::Cut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
@@ -84,7 +84,7 @@ impl ForkHistory<'_> {
         if basis.database_id() != self.database.database_id() || basis.position() > head.cut().basis.position() {
             return Err(basis_retired());
         }
-        crate::head::batch_time(&head, &self.database.buffers, basis.position()).await
+        rtdb_index::catalog::roots::batch_time(&head, &self.database.buffers, basis.position()).await
     }
 }
 

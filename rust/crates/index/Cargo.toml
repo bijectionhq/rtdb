@@ -21,6 +21,7 @@ rtdb-trie.workspace = true
 rtdb-format.workspace = true
 rtdb-fold = { path = "../fold" }
 rtdb-storage.workspace = true
+uuid.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 arrow-array.workspace = true

@@ -77,7 +77,7 @@ impl DomainStorage {
     /// head does, or `None` once collection has removed it.
     async fn root_catalog(&self, db_id: Uuid, root: JobRoot) -> Result<Option<Arc<BoundedCatalog>>> {
         if disposed(self.store.as_ref(), db_id).await? { return Ok(None); }
-        let name = root_name(crate::head::database_id(db_id), Pos(root.through));
+        let name = root_name(rtdb_index::catalog::roots::database_id(db_id), Pos(root.through));
         let cache = crate::multi::page_cache(self.options.cache_bytes, &self.options.memory);
         let names = self.object_names(db_id).await?;
         match BoundedCatalog::install(ObjectRef { name, digest: root.digest }, &self.store, names, cache).await {

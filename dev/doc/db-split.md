@@ -60,7 +60,7 @@ A Monitor Object holds progress that another task can wait on and re-read after 
 | `domain/unrooted.rs` | `rtdb-writer` | Passive record of a publication whose root has yet to reach it. |
 | `domain/versioned.rs` | `rtdb-storage::versioned` | Passive versioned register, observed revision and leading-byte framing. |
 | `flush_cut.rs` | `rtdb-writer` | Passive flush cut upload, publication policy and root write. |
-| `head.rs` | `rtdb-writer` | Passive catalog open, fork cap, format floor and successor port. |
+| `head.rs` and `flush_cut::write_root` | `rtdb-index::catalog::roots` | Passive catalog roots, fork caps, batch times, format floor and successor port. |
 | `log_ended.rs` | `rtdb-log`, `rtdb-directory::log_ended` | Passive loss witness from a log head and passive disposal witness combining a head with the terminal register. |
 | `log_entry.rs` | `rtdb-writer` | Passive typed record codec, log entry and masking classification. |
 | `multi.rs` | `rtdb-writer` | Passive database aggregate, writer epoch state, exact head probe and mirror. Applied progress is a Monitor Object; `AppliedWatch` is its waiter handle. |

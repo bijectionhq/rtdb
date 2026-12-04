@@ -327,7 +327,7 @@ impl SeatLifecycle<'_> {
         });
         self.database.seat_state.seating = Seating::Seated(WriterSeat { version, opened });
         self.database.clear_exact_mirror();
-        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, &cold).await?;
+        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
         self.database.install_committed(state);
         if let Some(basis) = &named {
             self.check_root_basis(&cold, basis).await?;

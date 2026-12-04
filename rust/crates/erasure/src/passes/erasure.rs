@@ -218,7 +218,7 @@ impl LineageScope {
     }
 }
 
-impl crate::erasure_writer::FollowedSuccessors for LineageScope {
+impl rtdb_index::catalog::roots::FollowedSuccessors for LineageScope {
     fn of(&self, meta: &rtdb_index_meta::FoldMeta) -> Arc<dyn Successors> {
         Arc::new(LineageSuccessors::of(Arc::clone(&self.store), self.units.clone(), self.database, meta))
     }

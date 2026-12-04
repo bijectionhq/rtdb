@@ -848,7 +848,7 @@ impl Agent {
             key_digest: writer_digest(self.writer_key),
             peer_cache: self.options.peer_cache.clone(),
             cache: self.options.cache.clone(),
-            reads_up_to: rtdb_writer::FormatFloor::READ.v as u32,
+            reads_up_to: rtdb_index::catalog::roots::FormatFloor::READ.v as u32,
             draining: self.is_draining(),
             utilization: (held as f64 / self.options.admission.max_open.max(1) as f64).min(1.0),
             expires_at: self.clock.unix_millis() + self.options.member_ttl.as_millis() as i64,

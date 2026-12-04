@@ -79,7 +79,7 @@ impl StoreRetention<'_> {
     async fn check_pinned_store_floor(&self, keep_from: u64) -> Result<()> {
         let head = self.database.state().transactions.head().clone();
         let Some(pin) = head.meta.live_pins(None).map(|(_, pin)| pin.time).min() else { return Ok(()) };
-        if keep_from > crate::head::batch_at(&head, &self.database.buffers, pin).await? {
+        if keep_from > rtdb_index::catalog::roots::batch_at(&head, &self.database.buffers, pin).await? {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.store/pinned", "A pin holds the Store's history below the purge floor"));
         }
         Ok(())

@@ -281,7 +281,7 @@ impl LogCell {
             Some(opening) => opening,
             None => root.decode()?,
         };
-        let state = Committed::from_cold(db_id, &database.catalogs, &root).await?;
+        let state = Committed::from_cold(db_id, &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(FreshProbe::new(log));
         if database.db_log.seat().is_some() {

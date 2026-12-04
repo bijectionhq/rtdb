@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use rtdb_log::db_log::{DbLog, Epoch, QuorumHead, db_log_error, next};
 
-use crate::head::Catalogs;
+use rtdb_index::catalog::roots::Catalogs;
 
 use crate::log_entry::Entry;
 use crate::replay::{Committed, LogCoordinates, ReplayError};
@@ -428,7 +428,6 @@ impl MultiDatabase {
             store: Arc::clone(&store), cache: flush::page_cache(options.cache_bytes, &options.memory), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
             successors: options.domain_storage.followed_successors(Arc::clone(&store), options.units.units().clone(), options.database),
-            adapter_receipt_retention: options.adapter_receipt_retention,
         };
         let flush_cut = FlushCut::new(&options.limits, options.flush_max_age, Arc::clone(&options.memory));
         let unpublished = UnpublishedBudget::new(options.limits)?;
@@ -530,7 +529,7 @@ impl MultiDatabase {
     pub fn head(&self) -> HeadState {
         let head = match &self.committed {
             Some(_) => self.durable_transactions().head().clone(),
-            None => crate::head::empty(self.options.database, &self.catalogs),
+            None => rtdb_index::catalog::roots::empty(self.options.database, &self.catalogs),
         };
         self.erasure().masked(&head)
     }
@@ -740,8 +739,8 @@ impl MultiDatabase {
         };
         let replay = async {
             match end {
-                Some(end) => Committed::read_through(&self.db_log, &self.catalogs, end, previous).await,
-                None => Committed::read_head(&self.db_log, &self.catalogs, previous).await,
+                Some(end) => Committed::read_through(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, end, previous).await,
+                None => Committed::read_head(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, previous).await,
             }
         };
         let result = IoRegion::in_class(class, replay).await;

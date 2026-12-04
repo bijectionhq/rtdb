@@ -14,7 +14,7 @@ use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, kernel::{RootPublis
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use crate::head::{Catalogs, ForkPin};
+use rtdb_index::catalog::roots::{Catalogs, ForkPin};
 use crate::log_entry::{Entry, RecordLog};
 use rtdb_log::db_log::{DbLog, db_log_error, log_head_regressed, log_record_regressed, next, replay_order};
 use crate::multi::store_hold::StoreHolds;
@@ -216,13 +216,13 @@ impl Committed {
     }
 
     /// A state over `head`, with no log record applied yet.
-    fn over(head: HeadState, catalogs: &Catalogs, floor: Lsn, root: Option<RootPublished>) -> Self {
+    fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Self {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(&head.catalog));
         let coordinates = LogCoordinates;
         Self {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
-                .with_adapter_receipt_retention(catalogs.adapter_receipt_retention),
+                .with_adapter_receipt_retention(receipt_retention),
             floor,
             log_floor: floor,
             head: Lsn(floor.0 - 1),
@@ -247,23 +247,23 @@ impl Committed {
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
     /// root's `through`, and replay continues above it.
-    pub(crate) async fn from_cold(database: Uuid, catalogs: &Catalogs, cold: &crate::multi::roots::ColdRoot) -> Result<Self> {
+    pub(crate) async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &crate::multi::roots::ColdRoot) -> Result<Self> {
         use crate::multi::roots::ColdRoot;
         match cold {
             ColdRoot::Empty { window, lost } => {
-                let mut head = crate::head::empty(database, catalogs);
+                let mut head = rtdb_index::catalog::roots::empty(database, catalogs);
                 if let Some(lost) = lost {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
-                let mut state = Self::over(head, catalogs, Lsn(1), None);
+                let mut state = Self::over(head, catalogs, receipt_retention, Lsn(1), None);
                 state.born_with_window(*window)?;
                 Ok(state)
             }
             ColdRoot::Root(root) => {
-                let object = crate::head::root(database, &root.root_publish);
-                let head = crate::head::open(object, &root.root_publish, catalogs).await?;
+                let object = rtdb_index::catalog::roots::root(database, &root.root_publish);
+                let head = rtdb_index::catalog::roots::open(object, &root.root_publish, catalogs).await?;
                 let root_published = RootPublished { at: root.through, root_publish: root.root_publish.clone(), root: object };
-                let mut state = Self::over(head, catalogs, next(root.through)?, Some(root_published));
+                let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published));
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
                 let catalog = Arc::new(head.catalog.with_published(root.root_publish.t_through, head.meta.retention().readable_window(), head.meta.oldest_pin()));
@@ -274,11 +274,11 @@ impl Committed {
             }
             ColdRoot::Fork(fork) => {
                 let pin = ForkPin { at: fork.at, root: fork.root, cap: fork.as_of() };
-                let mut head = crate::head::open_fork(database, fork.parent, pin, catalogs).await?;
+                let mut head = rtdb_index::catalog::roots::open_fork(database, fork.parent, pin, catalogs).await?;
                 if let crate::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(FoldMeta::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
-                let mut state = Self::over(head, catalogs, next(Lsn(fork.at))?, None);
+                let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None);
                 // The child's window is the one its fork root names, not the parent's its fold copied.
                 state.born_with_window(fork.window)?;
                 state.root_catalog = Some(Arc::clone(&state.transactions.head().catalog));
@@ -306,27 +306,27 @@ impl Committed {
 
     pub(crate) async fn read_through(
         db_log: &DbLog,
-        catalogs: &Catalogs,
+        catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
-        Self::read_prefix(db_log, catalogs, end, previous).await
+        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
     }
 
     pub(crate) async fn read_head(
-        db_log: &DbLog, catalogs: &Catalogs, previous: Option<Self>,
+        db_log: &DbLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
         let end = match db_log.head().await {
             Ok(end) => end,
             Err(error) => return Err(ReplayError::failed(db_log_error(error), previous)),
         };
-        Self::read_prefix(db_log, catalogs, end, previous).await
+        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
     async fn read_prefix(
         db_log: &DbLog,
-        catalogs: &Catalogs,
+        catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         mut previous: Option<Self>,
     ) -> std::result::Result<Self, ReplayError> {
@@ -334,7 +334,7 @@ impl Committed {
             return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
         }
         let Some(mut state) = previous.take() else {
-            return Self::open(db_log, catalogs, end).await;
+            return Self::open(db_log, catalogs, receipt_retention, end).await;
         };
         // The first page re-reads the last applied record and checks that it is still there.
         let mut verify = (!state.records.is_empty()).then_some(state.head);
@@ -354,7 +354,7 @@ impl Committed {
                             continue;
                         }
                         // The records this state needs were trimmed: open again from the newest root.
-                        replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, end).await,
+                        replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end).await,
                         replay_order::TrimProgress::Unavailable => {
                             return Err(ReplayError::failed(db_log_error(error), Some(state)));
                         }
@@ -414,7 +414,7 @@ impl Committed {
 
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
-    async fn open(db_log: &DbLog, catalogs: &Catalogs, end: Lsn) -> std::result::Result<Self, ReplayError> {
+    async fn open(db_log: &DbLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
         let mut from = Lsn(1);
         let mut floor = None;
         let mut decoded: Vec<Decoded> = Vec::new();
@@ -426,7 +426,7 @@ impl Committed {
                     continue;
                 }
                 // A trim during the read moved the floor past records already decoded.
-                Err(DbLogError::Trimmed { .. }) => return Box::pin(Self::open(db_log, catalogs, end)).await,
+                Err(DbLogError::Trimmed { .. }) => return Box::pin(Self::open(db_log, catalogs, receipt_retention, end)).await,
                 Err(error) => return Err(ReplayError::failed(db_log_error(error), None)),
             };
             if page.floor == Lsn(0) || page.head < Lsn(page.floor.0 - 1) {
@@ -458,7 +458,7 @@ impl Committed {
             Record::RootPublish(root_publish) => Some(RootPublished {
                 at: decoded.at,
                 root_publish: root_publish.clone(),
-                root: crate::head::root(db_log.database, root_publish),
+                root: rtdb_index::catalog::roots::root(db_log.database, root_publish),
             }),
             _ => None,
         });
@@ -478,13 +478,13 @@ impl Committed {
                 .map_err(|error| ReplayError::failed(error, None))?;
         }
         let head = match (&root, forked) {
-            (Some(root), _) => crate::head::open(root.root, &root.root_publish, catalogs).await
+            (Some(root), _) => rtdb_index::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, Some((parent, pin))) => crate::head::open_fork(db_log.database, parent, pin, catalogs).await
+            (None, Some((parent, pin))) => rtdb_index::catalog::roots::open_fork(db_log.database, parent, pin, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?,
-            (None, None) => crate::head::empty(db_log.database, catalogs),
+            (None, None) => rtdb_index::catalog::roots::empty(db_log.database, catalogs),
         };
-        let mut state = Self::over(head, catalogs, floor, root);
+        let mut state = Self::over(head, catalogs, receipt_retention, floor, root);
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
@@ -653,7 +653,7 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub(crate) async fn make_resident(&mut self, _lsn: Lsn, entry: &Entry) -> Result<()> {
-        if let Some(event) = crate::head::catalog_event(&entry.record) {
+        if let Some(event) = rtdb_index::catalog::roots::catalog_event(&entry.record) {
             let head = self.transactions.head();
             let resident = head.make_event_resident(&event).await?;
             self.transactions.rebase(resident)?;
@@ -706,7 +706,7 @@ impl Committed {
             Record::Forked { parent, at, root, cap } => {
                 let expected = ForkEdge {
                     predecessor: Cut {
-                        database_id: crate::head::database_id(*parent),
+                        database_id: rtdb_index::catalog::roots::database_id(*parent),
                         through: Pos(*at),
                     },
                     evidence: *root,
@@ -726,7 +726,7 @@ impl Committed {
             }
             // Never skipped: a node below the floor stops here and redirects to a newer one.
             Record::FormatFloor { version } => {
-                crate::FormatFloor::require(*version)?;
+                rtdb_index::catalog::roots::FormatFloor::require(*version)?;
                 let mut head = self.transactions.head().clone();
                 head.meta = Arc::new(head.meta.raise_format_floor(*version as u32));
                 self.transactions.rebase(head)?;

@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/head.rs"
+        "rust/crates/index/src/catalog/roots.rs"
       ],
       "require": {
         "a cut with no batch time returns absence": "if\\s+position\\s+==\\s+0\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+resident_recorded_time\\(\\&with_batches\\(head\\)\\.await\\?,\\s+storage,\\s+position\\)\\.await[\\s\\S]*?let\\s+reads\\s+=\\s+prefetch\\(head,\\s+storage,\\s+\\&BTreeSet::from\\(\\[ReadKey::BatchTime\\s+\\{\\s+pos:\\s+position\\s+\\}\\]\\),\\s+head\\.cut\\(\\),\\s+\\&mut\\s+admission\\)\\.await\\?;\\s+reads\\.batch_time\\(position\\)"

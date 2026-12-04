@@ -39,7 +39,7 @@ use uuid::Uuid;
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use crate::erasure_writer::domain::{DisposalTombstone, disposed, forget_left_child, forget_tombstones, lineage, lineage_secrets};
 use rtdb_storage::versioned::delete_missing_ok;
-use crate::erasure_writer::FollowedSuccessors;
+use rtdb_index::catalog::roots::FollowedSuccessors;
 use crate::erasure_writer::domain::{loss_released, released};
 
 mod retirement_seals;
@@ -950,7 +950,7 @@ impl Reclamation<'_> {
     /// [`super::erasure::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
     async fn sweep_disposed(&self, family: &mut Family<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store().as_ref();
-        let database_id: String = crate::erasure_writer::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = rtdb_index::catalog::roots::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             crate::erasure_writer::domain::unrooted::manifest_prefix(db_id),
@@ -1170,7 +1170,7 @@ impl Reclamation<'_> {
             return Ok((Vec::new(), unreadable));
         }
         let mut prefixes: BTreeSet<String> = members.iter().map(|member| {
-            let database_id: String = crate::erasure_writer::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
+            let database_id: String = rtdb_index::catalog::roots::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
             format!("{PAGES}/{database_id}")
         }).collect();
         prefixes.extend(accounted.iter().chain(&reach).filter_map(allocation_prefix));

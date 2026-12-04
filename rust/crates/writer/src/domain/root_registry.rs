@@ -210,7 +210,7 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
 }
 
 pub fn root_ref(db_id: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
-    ObjectRef { name: root_name(crate::head::database_id(db_id), Pos(through)), digest }
+    ObjectRef { name: root_name(rtdb_index::catalog::roots::database_id(db_id), Pos(through)), digest }
 }
 
 #[cfg(test)]

@@ -62,7 +62,7 @@ impl Forks<'_> {
             if let Some(kept) = &kept {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
-            let position = crate::head::batch_at(&point.head, &self.database.buffers, point.cap).await?;
+            let position = rtdb_index::catalog::roots::batch_at(&point.head, &self.database.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
             self.database.writes().append_control(writer_epoch, record).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
@@ -139,7 +139,7 @@ impl Forks<'_> {
             let ColdRoot::Root(parked) = ColdImage::of_head(root, parked_basis.clone(), through, last_masking).decode()? else {
                 return Err(Anomaly::unsupported("rtdb/restore-unrooted", "A database restores only once it has a root of its own"));
             };
-            let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, &ColdRoot::Root(parked.clone())).await?;
+            let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(parked.clone())).await?;
             self.database.install_committed(state);
             let from = self.database.fork_history().restorable_range().await?.from;
             if time < from {
@@ -153,7 +153,7 @@ impl Forks<'_> {
             }
             let at = next(through)?;
             let restore = rtdb_index_meta::Restore {
-                position: crate::head::batch_at(&current, &self.database.buffers, time).await?,
+                position: rtdb_index::catalog::roots::batch_at(&current, &self.database.buffers, time).await?,
                 cap: time,
                 at: state.coordinates.position(at)?,
                 through: parked.root_publish.through.0,
@@ -198,7 +198,7 @@ impl Forks<'_> {
     }
 
     async fn install_cold(&mut self, image: &ColdImage) -> Result<()> {
-        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, &image.decode()?).await?;
+        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &image.decode()?).await?;
         self.database.install_committed(state);
         Ok(())
     }
@@ -209,7 +209,7 @@ impl ForkHistory<'_> {
     /// reports the restore went back to, and the time a `seal_terminal` expects at its cut. `None` where no batch at or
     /// below `position` assigned one, position zero included.
     pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        crate::head::recorded_time(self.database.state().transactions.head(), &self.database.buffers, position).await
+        rtdb_index::catalog::roots::recorded_time(self.database.state().transactions.head(), &self.database.buffers, position).await
     }
 
     /// The head's last restore, from its fold.

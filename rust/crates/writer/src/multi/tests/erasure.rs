@@ -1153,7 +1153,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     let (_, subjects) = crate::domain::erase_ledger::subjects(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     let table = table();
     let catalog = child.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: crate::head::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &catalog, issuer: rtdb_index::catalog::roots::database_id(DATABASE), position: Pos(position) };
     let reached = SketchLocator.reach(&site, &subjects, &crate::erasure_test::erasure::plan::Unrouted).await.unwrap();
     let oid = catalog.table_catalog().entry(&table).unwrap().oid;
     assert_eq!(reached.iter().map(|object| (object.kind, Some(object.object.clone()))).collect::<Vec<_>>(),
@@ -1162,7 +1162,7 @@ async fn a_sketch_page_is_found_through_its_locator() {
     Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     let reader = cell.reader(CHILD).await;
     let after = reader.head().catalog.clone();
-    let site = Site::Catalog { table: &table, catalog: &after, issuer: crate::head::database_id(DATABASE), position: Pos(position) };
+    let site = Site::Catalog { table: &table, catalog: &after, issuer: rtdb_index::catalog::roots::database_id(DATABASE), position: Pos(position) };
     assert!(SketchLocator.reach(&site, &subjects, &crate::erasure_test::erasure::plan::Unrouted).await.unwrap().is_empty()
         || after.table_catalog().metadata(&table).is_some_and(|meta| meta.hlls.is_empty()),
         "once punctured, the child reads no sketch of the erased table");

@@ -1,11 +1,11 @@
-//! The writer's glue around `HeadState` (bounded-writer-cutover §2.3, §2.9): how a database names its catalog, opens a head from a published root, and folds a log catalog record.
+//! Catalog roots, fork caps and the batch times a catalog serves.
 
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::db_log::Record;
-use rtdb_index::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name}, head::HeadState};
+use crate::{LiveIndex, catalog::{BoundedCatalog, CatalogEvent, Limits, UnpublishedBudget, root_name}, head::HeadState};
 use rtdb_index_meta::{FoldMeta, Cut};
-use rtdb_index::read_set::{ReadKey, prefetch};
+use crate::read_set::{ReadKey, prefetch};
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map::batches_table;
 use rtdb_trie::TrieConfig;
@@ -17,8 +17,9 @@ use rtdb_types::{
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_index::catalog::{pages::read::PageCache, Successors};
-use rtdb_storage::ObjectStore;
+use crate::catalog::{pages::read::PageCache, Successors};
+use rtdb_columnar::page_layout::ObjectForm;
+use rtdb_storage::{ObjectStore, UnitName};
 
 /// Where replay reads the catalog root it opens from.
 #[derive(Clone)]
@@ -33,8 +34,6 @@ pub struct Catalogs {
     pub lineage_keys: rtdb_types::LineageKeys,
     /// The successors each head of the database reads its files through.
     pub successors: Arc<dyn FollowedSuccessors>,
-    /// How long the transaction state's adapter receipts answer a retry.
-    pub adapter_receipt_retention: std::time::Duration,
 }
 
 impl Catalogs {
@@ -299,11 +298,30 @@ pub fn catalog_event(record: &Record) -> Option<CatalogEvent> {
     }
 }
 
+/// Writes the catalog pages named since `since`, its sketch pages first, ending with the top page named for the cut
+/// `through`, and returns the root an `RootPublish` with that `through` names with the image it is the root of: `catalog`
+/// holding each sketch page by the digest storing it gave, which is what the root commits to.
+pub async fn write_root(
+    catalog: &BoundedCatalog,
+    since: &BoundedCatalog,
+    through: Pos,
+    store: &Arc<dyn ObjectStore>,
+) -> Result<(ObjectRef, BoundedCatalog)> {
+    let sealed = catalog.with_sealed_sketches(store).await?;
+    let delta = sealed.write_delta(since, through)?;
+    for (key, bytes) in delta.objects()? {
+        store.put_unit(&UnitName::new(key)?, ObjectForm::Opaque, bytes).await?;
+    }
+    let root = delta
+        .root()
+        .ok_or_else(|| Anomaly::fault("rtdb.replication/invalid-flush", "A catalog delta always ends with its top page"))?;
+    Ok((root, sealed))
+}
+
 #[cfg(test)]
 mod tests {
-    use rtdb_index::catalog::pages::read::PageCache;
+    use crate::catalog::pages::read::PageCache;
     use rtdb_index_meta::{BranchTable, CustodyGroupAt, FoldMetaEffect, FoldMetaLimits, Cut};
-    use crate::flush_cut::write_root;
     use rtdb_storage::MemoryStore;
     use rtdb_types::{MemoryBudget, TableRef, Timestamp, rtdb_v1::Basis};
 
@@ -324,7 +342,6 @@ mod tests {
         Catalogs {
             store: Arc::new(MemoryStore::default()), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: FoldMetaLimits::default(), lineage_keys: rtdb_testkit::keys::lineage_keys(),
-            adapter_receipt_retention: rtdb_tx::transact::ADAPTER_RECEIPT_RETENTION,
             successors: Arc::new(NoneFollowed),
         }
     }
@@ -332,7 +349,7 @@ mod tests {
     struct NoneFollowed;
 
     impl FollowedSuccessors for NoneFollowed {
-        fn of(&self, _: &FoldMeta) -> Arc<dyn rtdb_index::catalog::Successors> { Arc::new(rtdb_index::catalog::NoSuccessors) }
+        fn of(&self, _: &FoldMeta) -> Arc<dyn crate::catalog::Successors> { Arc::new(crate::catalog::NoSuccessors) }
     }
 
     fn table() -> TableRef { TableRef::new("public", "docs") }

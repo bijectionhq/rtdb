@@ -1,4 +1,5 @@
 pub mod pages;
+pub mod roots;
 pub mod pressure;
 pub mod publish;
 mod publish_step;
