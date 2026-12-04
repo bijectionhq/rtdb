@@ -473,10 +473,7 @@ fn spill_replay_honours_execution_and_owner_cancellation_and_releases_its_file()
     use std::collections::BTreeMap;
 
     for cancel_owner in [false, true] {
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-            partitions: vec![],
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        })]), false)?;
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))]), false)?;
         let parent = CancellationToken::new();
         let owner = CancellationToken::new();
         let memory = MemoryBudget::new(1 << 20);

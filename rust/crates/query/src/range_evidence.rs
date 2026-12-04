@@ -124,7 +124,7 @@ fn owned_row_revision_with_identity(
 /// The ordinal the definition version `key` was given when its row was applied, in the registry the read's cut holds.
 pub fn definition_ordinal(context: &QueryContext, key: &rtdb_index::DefinitionKey) -> Result<Option<u32>> {
     let database = context.catalog.database(context.catalog.default_database())?;
-    Ok(database.partitions.iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
+    Ok(database.partitions().iter().find_map(|snapshot| snapshot.table_catalog().definition_ordinal(key)))
 }
 
 pub async fn open_native_spatial_builds(context: Arc<QueryContext>, id: Option<&str>) -> Result<Option<QueryCursor>> {

@@ -521,7 +521,7 @@ mod facts_tests {
     use crate::join_storage::hash_values;
 
     fn hash_context() -> Arc<crate::QueryContext> {
-        let database = crate::DatabaseSnapshot { partitions: vec![], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         crate::QueryContext::new(catalog, MemoryBudget::new(64 * 1024), Timestamp(0), "UTC",
             crate::QueryOptions::default(), &CancellationToken::new()).unwrap()

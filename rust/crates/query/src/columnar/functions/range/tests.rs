@@ -173,10 +173,7 @@ fn a_range_selection_fits_with_only_bitmap_space_left() {
 #[tokio::test]
 async fn a_declined_physical_layout_keeps_scalar_range_selection() {
     let memory = MemoryBudget::new(1 << 20);
-    let database = DatabaseSnapshot {
-        partitions: vec![],
-        storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-    };
+    let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
     let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
     let context = QueryContext::new(
         catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new(),

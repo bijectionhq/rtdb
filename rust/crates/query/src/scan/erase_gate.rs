@@ -12,7 +12,7 @@ pub(crate) async fn require_erasure_catalogs<'a>(
             .local_erasure_custody()
             .is_some()
     }) {
-        for snapshot in &database.partitions {
+        for snapshot in database.partitions() {
             if snapshot.catalog_cut().is_some() || snapshot.read_custody_deadline().is_none() {
                 database
                     .storage

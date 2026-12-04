@@ -1228,10 +1228,7 @@ mod tests {
     }
 
     fn empty_catalog() -> Result<crate::CatalogSnapshot> {
-        let database = crate::DatabaseSnapshot {
-            partitions: Vec::new(),
-            storage: Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-        };
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)));
         crate::CatalogSnapshot::new("xtdb", std::collections::BTreeMap::from([("xtdb".into(), database)]), false)
     }
 
@@ -1392,10 +1389,7 @@ mod tests {
         }
 
         let memory = MemoryBudget::new(1 << 20);
-        let database = crate::DatabaseSnapshot {
-            partitions: Vec::new(),
-            storage: Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-        };
+        let database = crate::DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)));
         let catalog = crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(10), "UTC", crate::QueryOptions::default(),
             &tokio_util::sync::CancellationToken::new())?;

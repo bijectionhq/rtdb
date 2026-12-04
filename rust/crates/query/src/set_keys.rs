@@ -1260,10 +1260,7 @@ mod tests {
     use crate::{CatalogSnapshot, DatabaseSnapshot, QueryOptions, columnar::{PredicateSelection, SelectedColumn}};
 
     fn context() -> Arc<QueryContext> {
-        let database = DatabaseSnapshot {
-            partitions: vec![],
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        };
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog =
             CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)
                 .unwrap();

@@ -365,10 +365,7 @@ fn period_projection_writes_arrow_with_a_literal_unbounded_endpoint() {
     use tokio_util::sync::CancellationToken;
 
     let memory = MemoryBudget::new(1 << 20);
-    let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot {
-        partitions: vec![],
-        storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-    })].into(), false).unwrap();
+    let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
     let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(),
         &CancellationToken::new()).unwrap();
     let ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).maybe();
@@ -409,10 +406,7 @@ mod tests {
 
     fn context(timezone: &str) -> Arc<QueryContext> {
         let memory = MemoryBudget::new(4 << 20);
-        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot {
-            partitions: vec![],
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        })].into(), false).unwrap();
+        let catalog = crate::CatalogSnapshot::new("xtdb", [("xtdb".into(), crate::DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20))))].into(), false).unwrap();
         QueryContext::new(catalog, memory, Timestamp(0), timezone, Default::default(), &CancellationToken::new()).unwrap()
     }
 

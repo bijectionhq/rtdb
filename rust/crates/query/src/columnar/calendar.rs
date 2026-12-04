@@ -724,10 +724,7 @@ mod tests {
 
     fn execution(timezone: &str) -> Execution {
         let memory = MemoryBudget::new(1 << 20);
-        let database = DatabaseSnapshot {
-            partitions: vec![],
-            storage: Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-        };
+        let database = DatabaseSnapshot::without_partitions(Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", [("xtdb".into(), database)].into(), false).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), timezone,
             Default::default(), &tokio_util::sync::CancellationToken::new()).unwrap();

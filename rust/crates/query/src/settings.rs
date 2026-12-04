@@ -1,6 +1,7 @@
 use rtdb_types::transit_value::AnomalyTransitContext;
 use std::{collections::BTreeMap, sync::Arc};
 use rtdb_columnar::MemoryReservation;
+use rtdb_index::read::Read;
 use rtdb_plan::{QuerySettings, SettingValue};
 use rtdb_types::{Anomaly, Result, TimeBasis, Timestamp, TransactionKey, TxId, Value};
 use rtdb_java_date::Instant;
@@ -33,18 +34,33 @@ impl SqlSnapshotView {
             .and_then(|capacity| capacity.checked_add(bytes)).ok_or_else(size_error)
     }
 
-    /// The current catalog with each named database's partitions replaced, read at the current clock and zone,
-    /// as a redeemed XTDB snapshot token is.
-    pub fn from_partitions(current: &QueryContext, partitions: BTreeMap<String, Vec<rtdb_index::Snapshot>>) -> Result<Self> {
+    /// The current catalog read at the token's times, with the current clock and zone.
+    pub fn at_times(current: &QueryContext, times: &TimeBasis) -> Result<Self> {
+        let replacements = current.catalog.database_names().map(|name| {
+            let times = times.databases.get(name).map(Vec::as_slice);
+            Ok((name, current.catalog.database(name)?.at_token_times(times)?))
+        }).collect::<Result<Vec<_>>>()?;
+        let mut catalog = current.catalog.clone();
+        for (name, replacement) in replacements {
+            let Some(DatabaseCapture::Legacy(database)) = catalog.database_capture_mut(name) else {
+                return Err(invalid("snapshot-scope", "A redeemed exact cut requires new admission evidence"));
+            };
+            *database = replacement;
+        }
+        catalog.reset_sql_snapshot_view();
+        Ok(Self { catalog, current_time: current.current_time, timezone: current.timezone.clone(), token_basis: None })
+    }
+
+    pub fn from_reads(current: &QueryContext, partitions: BTreeMap<String, Vec<Read>>) -> Result<Self> {
         let mut catalog = current.catalog.clone();
         for (name, replaced) in partitions {
             let Some(DatabaseCapture::Legacy(database)) = catalog.database_capture_mut(&name) else {
                 return Err(invalid("snapshot-scope", "A redeemed exact cut requires new admission evidence"));
             };
-            if database.partitions.len() != replaced.len() {
+            if database.partitions().len() != replaced.len() {
                 return Err(invalid("snapshot-scope", "A redeemed snapshot must replace admitted partitions"));
             }
-            database.partitions = replaced;
+            database.set_reads(replaced);
         }
         catalog.reset_sql_snapshot_view();
         Ok(Self { catalog, current_time: current.current_time, timezone: current.timezone.clone(), token_basis: None })
@@ -54,7 +70,7 @@ impl SqlSnapshotView {
         let mut catalog = current.catalog.clone();
         for (name, replacement) in databases {
             let capture = catalog.database_capture_mut(&name)
-                .filter(|capture| capture.snapshot().partitions.len() == replacement.snapshot().partitions.len())
+                .filter(|capture| capture.snapshot().partitions().len() == replacement.snapshot().partitions().len())
                 .ok_or_else(|| invalid("snapshot-scope", "A redeemed snapshot must replace admitted partitions"))?;
             *capture = DatabaseCapture::Admitted(replacement);
         }
@@ -85,8 +101,8 @@ fn basis_bound(basis: &TimeBasis) -> Result<usize> {
 fn catalog_bound(catalog: &CatalogSnapshot) -> Result<usize> {
     let mut bytes = 4096usize.checked_add(catalog.default_database.len()).ok_or_else(size_error)?;
     for (name, database) in catalog.database_snapshots() {
-        bytes = bytes.checked_add(name.len().checked_mul(8).ok_or_else(size_error)?).and_then(|bytes| database.partitions.len().checked_mul(512).and_then(|size| bytes.checked_add(size))).ok_or_else(size_error)?;
-        for partition in &database.partitions { bytes = bytes.checked_add(partition.clone_allocation_bound()?.checked_mul(4).ok_or_else(size_error)?).ok_or_else(size_error)?; }
+        bytes = bytes.checked_add(name.len().checked_mul(8).ok_or_else(size_error)?).and_then(|bytes| database.partitions().len().checked_mul(512).and_then(|size| bytes.checked_add(size))).ok_or_else(size_error)?;
+        for partition in database.partitions() { bytes = bytes.checked_add(partition.clone_allocation_bound()?.checked_mul(4).ok_or_else(size_error)?).ok_or_else(size_error)?; }
     }
     Ok(bytes)
 }
@@ -128,7 +144,8 @@ impl QueryContext {
         if let Some(cap) = option_cap {
             view.token_basis = view.token_basis.map(|times| times.capped_at(cap.into()));
             for (name, database) in view.catalog.database_snapshots_mut() {
-                for (index, partition) in database.partitions.iter_mut().enumerate() {
+                for index in 0..database.partitions().len() {
+                    let partition = &database.partitions()[index];
                     let next = if let Some(times) = &view.token_basis {
                         portable_partition_cap(times, name, index, partition)?
                     } else {
@@ -136,7 +153,7 @@ impl QueryContext {
                             .map(|time| time.min(cap))
                     };
                     if next != partition.system_time_cap() {
-                        *partition = partition.clone().with_system_time_cap(next)?;
+                        database.set_partition_cap(index, next)?;
                         recapped = true;
                     }
                 }
@@ -202,7 +219,7 @@ impl QueryContext {
     /// The context must have one partition, and a nonempty partition must cover the cut.
     pub fn with_wire_cut(mut self: Arc<Self>, system_time: Timestamp, current_time: Instant) -> Result<Arc<Self>> {
         let database = self.catalog.default_database.clone();
-        let [snapshot] = self.catalog.database(&database)?.partitions.as_slice() else {
+        let [snapshot] = self.catalog.database(&database)?.partitions() else {
             return Err(invalid("wire-cut", "The read requires one partition"));
         };
         let cut = snapshot.tx_basis().map(|_| system_time);
@@ -211,10 +228,10 @@ impl QueryContext {
         let context = Arc::make_mut(&mut self);
         let database = context.catalog.database_capture_mut(&database).map(DatabaseCapture::snapshot_mut)
             .ok_or_else(|| invalid("wire-cut", "The read requires its captured database"))?;
-        let [snapshot] = database.partitions.as_mut_slice() else {
+        if database.partitions().len() != 1 {
             return Err(invalid("wire-cut", "The read requires one partition"));
-        };
-        *snapshot = snapshot.clone().with_system_time_cap(cut)?;
+        }
+        database.set_partition_cap(0, cut)?;
         context.current_time = current_time;
         Ok(self)
     }
@@ -224,15 +241,14 @@ impl QueryContext {
         mut self: Arc<Self>, read: rtdb_index::read::Read, storage: Option<Arc<rtdb_storage::cache::BufferPool>>,
         system_time: Timestamp, current_time: Instant,
     ) -> Result<Arc<Self>> {
-        let snapshot = read.into_snapshot();
         let context = Arc::make_mut(&mut self);
         let catalog = &mut context.catalog;
         let default_database = catalog.default_database.clone();
         let Some(DatabaseCapture::Legacy(database)) = catalog.database_capture_mut(&default_database) else {
             return Err(invalid("wire-cut", "A replacement exact cut requires new admission evidence"));
         };
-        let physical = snapshot.catalog_cut().is_some();
-        database.partitions = vec![snapshot];
+        let physical = read.catalog_cut().is_some();
+        database.set_reads(vec![read]);
         if let Some(storage) = storage { database.storage = storage; }
         catalog.reset_sql_snapshot_view();
         if !physical {
@@ -312,7 +328,7 @@ impl QueryContext {
         };
         let mut recapped = false;
         'databases: for (name, database) in self.catalog.database_snapshots() {
-            for (index, partition) in database.partitions.iter().enumerate() {
+            for (index, partition) in database.partitions().iter().enumerate() {
                 if visible(name, index, partition)? != partition.system_time_cap() { recapped = true; break 'databases; }
             }
         }
@@ -321,9 +337,9 @@ impl QueryContext {
         let catalog = if recapped {
             let mut catalog = self.catalog.clone();
             for (name, database) in catalog.database_snapshots_mut() {
-                for (index, partition) in database.partitions.iter_mut().enumerate() {
-                    let visible = visible(name, index, partition)?;
-                    *partition = partition.clone().with_system_time_cap(visible)?;
+                for index in 0..database.partitions().len() {
+                    let visible = visible(name, index, &database.partitions()[index])?;
+                    database.set_partition_cap(index, visible)?;
                 }
             }
             Some(catalog)
@@ -352,7 +368,7 @@ fn captured_caps(catalog: &CatalogSnapshot) -> Option<TimeBasis> {
 
 fn captured_times(catalog: &CatalogSnapshot, time: impl Fn(&rtdb_index::Snapshot) -> Option<Timestamp>) -> Option<TimeBasis> {
     let databases: BTreeMap<_, _> = catalog.database_snapshots().filter_map(|(name, database)| {
-        let times: Vec<_> = database.partitions.iter().map(|snapshot| time(snapshot).map(Into::into)).collect();
+        let times: Vec<_> = database.partitions().iter().map(|snapshot| time(snapshot).map(Into::into)).collect();
         times.iter().any(Option::is_some).then(|| (name.clone(), times))
     }).collect();
     (!databases.is_empty()).then_some(TimeBasis { databases })
@@ -369,7 +385,7 @@ fn portable_partition_cap(basis: &TimeBasis, name: &str, index: usize, partition
 
 fn validate_basis(basis: Option<&TimeBasis>, catalog: &CatalogSnapshot) -> Result<()> {
     for (name, database) in catalog.database_snapshots() {
-        for (index, snapshot) in database.partitions.iter().enumerate() {
+        for (index, snapshot) in database.partitions().iter().enumerate() {
             if let Some(requested) = basis.and_then(|basis| basis.databases.get(name)).and_then(|times| times.get(index)).copied().flatten() {
                 if !head_covers(snapshot.tx_basis(), requested) {
                     return Err(unindexed_tx(requested, snapshot.tx_basis()));
@@ -408,7 +424,7 @@ pub fn unindexed_tx(requested: Instant, latest: Option<TransactionKey>) -> Anoma
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::{PartitionState, TransactionBuffer, read::over_bare_snapshot};
     use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{Interval, MemoryBudget, StructFields, TableRef};
 
@@ -421,10 +437,10 @@ mod tests {
             buffer.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(tx))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
             state.apply(&buffer.stage().unwrap()).unwrap();
         }
-        let database = crate::DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+        let database = crate::DatabaseSnapshot::from_read(over_bare_snapshot(state.value().snapshot()), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, memory, Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
-        let cap = |context: &QueryContext| context.catalog.database("xtdb").unwrap().partitions[0].system_time_cap();
+        let cap = |context: &QueryContext| context.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap();
         let kept = Arc::clone(&context).apply_settings(&QuerySettings::default(), rtdb_expr::Parameters::Values(&[])).unwrap();
         assert!(kept.catalog.shares_database_snapshots(&context.catalog));
         assert_eq!((cap(&kept), cap(&context)), (Some(Timestamp(2)), Some(Timestamp(2))));
@@ -445,16 +461,16 @@ mod tests {
             let mut buffer = TransactionBuffer::new(state.value().snapshot(), key, Arc::clone(&memory)).unwrap();
             buffer.put(TableRef::new("public", table), StructFields::from([("_id".into(), Value::I64(1))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
             state.apply(&buffer.stage().unwrap()).unwrap();
-            state.value().snapshot()
+            over_bare_snapshot(state.value().snapshot())
         };
-        let database = crate::DatabaseSnapshot { partitions: vec![partition("before")], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+        let database = crate::DatabaseSnapshot::from_read(partition("before"), Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new()).unwrap();
         let scope = rtdb_expr::EvaluationScope::new(&memory).unwrap();
         let before = context.catalog.relation_oid(Some("public"), "before", &scope).unwrap();
         assert!(before.is_some());
 
-        let view = SqlSnapshotView::from_partitions(&context, BTreeMap::from([("xtdb".into(), vec![partition("after")])])).unwrap();
+        let view = SqlSnapshotView::from_reads(&context, BTreeMap::from([("xtdb".into(), vec![partition("after")])])).unwrap();
         assert_eq!(view.catalog.relation_oid(Some("public"), "before", &scope).unwrap(), None);
         let after = view.catalog.relation_oid(Some("public"), "after", &scope).unwrap().unwrap();
         assert_eq!(view.catalog.relation_name(after, &scope).unwrap().as_deref(), Some("after"));
@@ -464,12 +480,12 @@ mod tests {
 
     #[tokio::test]
     async fn snapshot_token_combines_with_clock_time_and_snapshot_time() {
-        struct StaticAdmission(BTreeMap<String, rtdb_index::Snapshot>);
+        struct StaticAdmission(BTreeMap<String, Read>);
         #[async_trait::async_trait]
         impl SnapshotAdmission for StaticAdmission {
             async fn reopen(&self, token: &str, current: &QueryContext) -> Result<SqlSnapshotView> {
-                let snapshot = self.0.get(token).cloned().ok_or_else(|| invalid("snapshot-unretained", "unknown token"))?;
-                SqlSnapshotView::from_partitions(current, BTreeMap::from([("xtdb".into(), vec![snapshot])]))
+                let read = self.0.get(token).cloned().ok_or_else(|| invalid("snapshot-unretained", "unknown token"))?;
+                SqlSnapshotView::from_reads(current, BTreeMap::from([("xtdb".into(), vec![read])]))
             }
         }
 
@@ -480,11 +496,11 @@ mod tests {
             buffer.put(TableRef::new("public", "docs"), StructFields::from([("_id".into(), Value::I64(tx))]), Interval::from_micros(0, i64::MAX).unwrap()).unwrap();
             state.apply(&buffer.stage().unwrap()).unwrap();
         }
-        let head = state.value().snapshot();
+        let head = over_bare_snapshot(state.value().snapshot());
         let cap1 = head.clone().with_system_time_cap(Some(Timestamp(1))).unwrap();
         let cap2 = head.clone().with_system_time_cap(Some(Timestamp(2))).unwrap();
         let admission = Arc::new(StaticAdmission(BTreeMap::from([("tok1".into(), cap1), ("tok2".into(), cap2)])));
-        let database = crate::DatabaseSnapshot { partitions: vec![head], storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)) };
+        let database = crate::DatabaseSnapshot::from_read(head, Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let base = QueryContext::new(catalog, memory, Timestamp(100), "UTC", crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new())
             .unwrap()
@@ -500,7 +516,7 @@ mod tests {
         let applied = reopened.apply_settings(&settings, rtdb_expr::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), Some("tok2"));
         assert_eq!(applied.current_time, rtdb_java_date::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
-        assert_eq!(applied.catalog.database("xtdb").unwrap().partitions[0].system_time_cap(), Some(Timestamp(2)));
+        assert_eq!(applied.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(2)));
 
         // SETTING SNAPSHOT_TOKEN + SNAPSHOT_TIME lowers the cap and clears the cached token so it re-encodes.
         let capped_settings = QuerySettings {
@@ -511,17 +527,17 @@ mod tests {
         let reopened = Arc::clone(&base).reopen_sql_snapshot(&capped_settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
         let applied = reopened.apply_settings(&capped_settings, rtdb_expr::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), None);
-        assert_eq!(applied.catalog.database("xtdb").unwrap().partitions[0].system_time_cap(), Some(Timestamp(1)));
+        assert_eq!(applied.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(1)));
         assert_eq!(applied.current_time, rtdb_java_date::parse_sql_timestamp_instant("2025-01-01T00:00:00Z", "UTC").unwrap());
 
         // Read-option SNAPSHOT_TIME applied alongside a reopened token lowers the cap on admission and stays idempotent on reopen.
         let with_cap = Arc::clone(&base).with_read_options(&TimeBasis::default(), Some(Timestamp(1)), Timestamp(100)).unwrap();
         let reopened = with_cap.reopen_sql_snapshot(&settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
         assert_eq!(reopened.snapshot_token(), None);
-        assert_eq!(reopened.catalog.database("xtdb").unwrap().partitions[0].system_time_cap(), Some(Timestamp(1)));
+        assert_eq!(reopened.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(1)));
         let reopened_again = reopened.reopen_sql_snapshot(&settings, rtdb_expr::Parameters::Values(&[])).await.unwrap();
         let applied = reopened_again.apply_settings(&settings, rtdb_expr::Parameters::Values(&[])).unwrap();
         assert_eq!(applied.snapshot_token(), None);
-        assert_eq!(applied.catalog.database("xtdb").unwrap().partitions[0].system_time_cap(), Some(Timestamp(1)));
+        assert_eq!(applied.catalog.database("xtdb").unwrap().partitions()[0].system_time_cap(), Some(Timestamp(1)));
     }
 }

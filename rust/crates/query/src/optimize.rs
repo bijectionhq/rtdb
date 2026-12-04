@@ -105,7 +105,7 @@ impl RecordStatistics<'_> {
 /// Live rows are not sketched, so this counts the flushed rows' values.
 pub(crate) fn table_distinct(catalog: &CatalogSnapshot, table: &QualifiedTable, column: &str) -> Option<u64> {
     let mut combined: Option<Vec<u8>> = None;
-    for partition in &catalog.database(&table.database).ok()?.partitions {
+    for partition in catalog.database(&table.database).ok()?.partitions() {
         let Some(meta) = partition.table_catalog().metadata(&table.table) else { continue };
         if meta.row_count == 0 { continue; }
         let sketch = partition.column_sketches(&table.table)?.get(column)?;
@@ -151,7 +151,7 @@ fn column_distinct(relation: &Relation, id: ColumnId, statistics: &mut dyn Table
 /// Each partition's flushed rows, from its table catalog, and its live rows; a partition that holds none of the table's
 /// rows counts as none, and only a table no partition knows is unknown.
 pub(crate) fn table_rows(catalog: &CatalogSnapshot, table: &QualifiedTable) -> Option<u64> {
-    let partitions = catalog.database(&table.database).ok()?.partitions.iter().map(|partition| {
+    let partitions = catalog.database(&table.database).ok()?.partitions().iter().map(|partition| {
         let flushed = partition.table_catalog().metadata(&table.table).map(|meta| meta.row_count);
         let live = partition.iter_segments(&table.table).map(|segment| i64::from(segment.row_count())).sum::<i64>();
         (flushed, live)

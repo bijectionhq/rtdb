@@ -70,22 +70,6 @@ fn decode(token: &str, owner: Option<&str>, codec: Option<&dyn crate::placed_rec
     Ok((basis.times, basis.cut))
 }
 
-/// Caps each partition at its time in the token, as XTDB reads a snapshot token against the snapshot it opens.
-/// A partition the token gives no time keeps its current read, through its head, as in XTDB. A time after the
-/// partition's latest completed transaction refuses with `xtdb/unindexed-tx`, as `validate-basis-not-before` does.
-fn read_at(times: Option<&[Option<Instant>]>, current: &[rtdb_index::Snapshot]) -> Result<Vec<rtdb_index::Snapshot>> {
-    current.iter().enumerate().map(|(index, snapshot)| {
-        if snapshot.has_overlays() { return Err(overlaid()); }
-        let Some(time) = times.and_then(|times| times.get(index)).copied().flatten() else {
-            return snapshot.clone().with_system_time_cap(snapshot.tx_basis().map(|head| head.system_time));
-        };
-        if snapshot.tx_basis().is_none_or(|head| Instant::from(head.system_time) < time) {
-            return Err(rtdb_query::unindexed_tx(time, snapshot.tx_basis()));
-        }
-        snapshot.clone().with_system_time_cap(Some(time.as_micros()?))
-    }).collect()
-}
-
 /// Lets `context` issue tokens for the views it executes.
 pub(crate) fn with_issuer(context: Arc<QueryContext>, owner: Option<&str>, database: Option<Weak<crate::Database>>) -> Arc<QueryContext> {
     let owner = owner.map(Arc::<str>::from);
@@ -136,10 +120,7 @@ impl SqlSnapshotAdmission {
         {
             return Err(invalid_basis("the sealed token was read from another storage generation"));
         }
-        let partitions = current.catalog.database_names().map(|name| {
-            Ok((name.to_owned(), read_at(times.databases.get(name).map(Vec::as_slice), &current.catalog.database(name)?.partitions())?))
-        }).collect::<Result<BTreeMap<_, _>>>()?;
-        let view = rtdb_query::SqlSnapshotView::from_partitions(current, partitions)?;
+        let view = rtdb_query::SqlSnapshotView::at_times(current, &times)?;
         self.node.admit_retained_catalog(&view.catalog, self.identity.as_ref(), cancellation).await?;
         Ok(view)
     }
@@ -155,7 +136,9 @@ impl rtdb_query::SnapshotAdmission for SqlSnapshotAdmission {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_index::{PartitionState, TransactionBuffer};
+    use rtdb_index::{PartitionState, Snapshot, TransactionBuffer, read::over_bare_snapshot};
+    use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, SqlSnapshotView};
+    use rtdb_storage::{MemoryStore, cache::BufferPool};
     use rtdb_types::{CatalogCheckpoint, ReplicaPosition, StorageEpoch, StorageVersion, Timestamp, TransactionKey, TxId};
 
     fn cut() -> CatalogCut {
@@ -177,6 +160,15 @@ mod tests {
     #[test]
     fn redeeming_caps_the_current_catalog_at_the_issued_times_whenever_it_is_redeemed() {
         let memory = rtdb_columnar::MemoryBudget::new(1 << 20);
+        let read_at = |times: Option<&[Option<Instant>]>, snapshot: Snapshot| -> Result<Snapshot> {
+            let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
+            let database = DatabaseSnapshot::from_read(over_bare_snapshot(snapshot), storage);
+            let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false)?;
+            let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", Default::default(), &CancellationToken::new())?;
+            let databases = times.map(|times| BTreeMap::from([("xtdb".into(), times.to_vec())])).unwrap_or_default();
+            let view = SqlSnapshotView::at_times(&context, &TimeBasis { databases })?;
+            Ok(view.catalog.database("xtdb")?.partitions()[0].clone())
+        };
         let partition = PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let apply = |key| {
             let write = TransactionBuffer::new(partition.snapshot(), key, Arc::clone(&memory)).unwrap().stage().unwrap();
@@ -191,21 +183,22 @@ mod tests {
         // Later transactions and catalog generations do not invalidate the token: there is no expiry or hold.
         apply(TransactionKey { tx_id: TxId(6), system_time: Timestamp(30) });
         partition.publish_catalog_cut(CatalogCut { through: ReplicaPosition(40), ..cut() }, checkpoint).unwrap();
-        let redeemed = read_at(Some(&issued), &[partition.snapshot()]).unwrap().pop().unwrap();
+        let redeemed = read_at(Some(&issued), partition.snapshot()).unwrap();
         assert_eq!(redeemed.system_time_cap(), Some(Timestamp(22)));
         assert_eq!(redeemed.tx_basis().map(|key| key.tx_id), Some(TxId(6)));
+        assert_eq!(redeemed.catalog_cut(), partition.snapshot().catalog_cut());
 
         let ahead = vec![Some(Instant::from(Timestamp(90)))];
-        assert_eq!(read_at(Some(&ahead), &[partition.snapshot()]).unwrap_err().code, "xtdb/unindexed-tx");
+        assert_eq!(read_at(Some(&ahead), partition.snapshot()).unwrap_err().code, "xtdb/unindexed-tx");
         let within_head_microsecond = [Some(Instant::new(0, 30_001).unwrap())];
-        assert_eq!(read_at(Some(&within_head_microsecond), &[partition.snapshot()]).unwrap_err().code, "xtdb/unindexed-tx");
+        assert_eq!(read_at(Some(&within_head_microsecond), partition.snapshot()).unwrap_err().code, "xtdb/unindexed-tx");
         // XTDB bounds such a scan by nothing but the snapshot it opened, so it sees through the head; an RTDB
         // snapshot already carries its head as its cap, which redeeming leaves alone.
-        let uncapped = read_at(None, &[partition.snapshot()]).unwrap().pop().unwrap();
+        let uncapped = read_at(None, partition.snapshot()).unwrap();
         assert_eq!(uncapped.system_time_cap(), Some(Timestamp(30)), "a database the token leaves out reads through its head, as in XTDB");
-        let absent = read_at(Some(&vec![None]), &[partition.snapshot()]).unwrap().pop().unwrap();
+        let absent = read_at(Some(&[None]), partition.snapshot()).unwrap();
         assert_eq!(absent.system_time_cap(), Some(Timestamp(30)), "a partition the token gives no time reads through its head");
-        let recapped_to_head = read_at(None, &[redeemed]).unwrap().pop().unwrap();
+        let recapped_to_head = read_at(None, redeemed).unwrap();
         assert_eq!(recapped_to_head.system_time_cap(), Some(Timestamp(30)), "overriding a capped snapshot with a token omitting the database restores reading through its head");
     }
 }

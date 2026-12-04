@@ -1998,7 +1998,7 @@ mod template_tests {
 
     fn catalog() -> crate::CatalogSnapshot {
         let storage = Arc::new(rtdb_storage::cache::BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
-        let database = crate::DatabaseSnapshot { partitions: vec![], storage };
+        let database = crate::DatabaseSnapshot::without_partitions(storage);
         crate::CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap()
     }
 

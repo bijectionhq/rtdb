@@ -25,7 +25,7 @@ use crate::{
 #[derive(Clone)]
 pub struct DatabaseSnapshot {
     /// The filtered snapshot of each read, which the scan machinery borrows as a slice.
-    pub(crate) partitions: Vec<Snapshot>,
+    partitions: Vec<Snapshot>,
     pub storage: Arc<BufferPool>,
 }
 
@@ -54,6 +54,29 @@ impl DatabaseSnapshot {
     /// The same database read through `reads`.
     pub(crate) fn set_reads(&mut self, reads: Vec<Read>) {
         self.partitions = reads.into_iter().map(Read::into_snapshot).collect();
+    }
+
+    pub(crate) fn set_partition_cap(&mut self, index: usize, cap: Option<Timestamp>) -> Result<()> {
+        let partition = &mut self.partitions[index];
+        *partition = partition.clone().with_system_time_cap(cap)?;
+        Ok(())
+    }
+
+    /// Omitted token times read through the captured head, even if an earlier setting capped the partition.
+    pub(crate) fn at_token_times(&self, times: Option<&[Option<rtdb_java_date::Instant>]>) -> Result<Self> {
+        let partitions = self.partitions.iter().enumerate().map(|(index, snapshot)| {
+            if snapshot.has_overlays() {
+                return Err(Anomaly::new(AnomalyCategory::Unsupported, "rtdb/snapshot-token-overlay", "A SQL snapshot token cannot name a read with world overlays"));
+            }
+            let Some(time) = times.and_then(|times| times.get(index)).copied().flatten() else {
+                return snapshot.clone().with_system_time_cap(snapshot.tx_basis().map(|head| head.system_time));
+            };
+            if snapshot.tx_basis().is_none_or(|head| rtdb_java_date::Instant::from(head.system_time) < time) {
+                return Err(crate::unindexed_tx(time, snapshot.tx_basis()));
+            }
+            snapshot.clone().with_system_time_cap(Some(time.as_micros()?))
+        }).collect::<Result<_>>()?;
+        Ok(Self { partitions, storage: Arc::clone(&self.storage) })
     }
 
     /// The same database with each of `erasures` masking its iid through its mark in every partition.
@@ -1164,10 +1187,7 @@ mod apply_argument_tests {
     use rtdb_types::ScalarType;
 
     fn execution() -> Execution {
-        let database = DatabaseSnapshot {
-            partitions: vec![],
-            storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-        };
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let context = QueryContext::new(catalog, Arc::clone(&memory), Timestamp(0), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -1329,10 +1349,10 @@ async fn held_view_releases_live_snapshot_memory_while_retaining_delivery_custod
     assert!(memory.used_bytes() > 0);
 
     let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
-    let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot {
-        partitions: vec![snapshot],
-        storage: Arc::clone(&storage),
-    })]), false)?;
+    let mut catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::from_read(
+        rtdb_index::read::over_bare_snapshot(snapshot),
+        Arc::clone(&storage),
+    ))]), false)?;
     catalog.delivery_owner = Some((Arc::clone(&delivery_owner) as Arc<dyn Send + Sync>, deadline));
 
     let held = catalog.held_view().await?;
@@ -1378,7 +1398,8 @@ mod accelerator_tests {
 
     fn context(partitions: Vec<Snapshot>) -> Arc<QueryContext> {
         let storage = Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20));
-        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot { partitions, storage })]), false).unwrap();
+        let reads = partitions.into_iter().map(rtdb_index::read::over_bare_snapshot).collect();
+        let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), DatabaseSnapshot::new(reads, storage))]), false).unwrap();
         QueryContext::new(catalog, MemoryBudget::new(1 << 20), Timestamp(10), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap()
             .with_accelerators(Arc::from([Arc::new(Index) as Arc<dyn crate::ScanAccelerator>]))
     }

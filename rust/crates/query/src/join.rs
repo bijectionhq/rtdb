@@ -26,7 +26,7 @@ fn row_count(relation: &Relation,execution: &Execution) -> Result<i64> {
     match relation.node() {
         RelationNode::Values { rows } => i64::try_from(rows.len()).map_err(|_|size_error()),
         RelationNode::Scan(scan) => {
-            let partitions = &execution.context.catalog.database(&scan.table.name.database)?.partitions;
+            let partitions = execution.context.catalog.database(&scan.table.name.database)?.partitions();
             if partitions.is_empty() { return Ok(i64::MAX); }
             let mut rows = 0i64;
             for partition in partitions {
@@ -46,7 +46,7 @@ fn row_count(relation: &Relation,execution: &Execution) -> Result<i64> {
 pub(crate) fn rows_at_most(relation: &Relation,execution: &Execution) -> Result<i64> {
     match relation.node() {
         RelationNode::Scan(scan) => {
-            let partitions = &execution.context.catalog.database(&scan.table.name.database)?.partitions;
+            let partitions = execution.context.catalog.database(&scan.table.name.database)?.partitions();
             if partitions.is_empty() { return Ok(i64::MAX); }
             let mut rows = 0i64;
             for partition in partitions {

@@ -96,10 +96,10 @@ async fn scan_resolves_each_database_at_its_captured_cut() -> Result<()> {
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
         databases.insert(
             name.to_owned(),
-            DatabaseSnapshot {
-                partitions: vec![snapshot],
+            DatabaseSnapshot::from_read(
+                rtdb_index::read::over_bare_snapshot(snapshot),
                 storage,
-            },
+            ),
         );
     }
     let catalog = CatalogSnapshot::new("xtdb", databases, false)?;

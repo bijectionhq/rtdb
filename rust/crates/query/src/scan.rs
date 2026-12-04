@@ -954,7 +954,7 @@ impl ScanCursor {
         if restricted_iids.is_some() && scan.iids.is_some() {
             return Err(invalid("scan-iid-scope", "A ranked candidate scan already has a fixed IID scope"));
         }
-        Self::over_with_queries(scan, execution, pushdowns, &database.partitions, &database.storage,
+        Self::over_with_queries(scan, execution, pushdowns, database.partitions(), &database.storage,
             true, &SearchQueries::default(), restricted_iids).await
     }
     /// A scan of the given partitions of its database, which share `storage`.
@@ -1363,7 +1363,7 @@ async fn ordered(scan: &Scan, execution: &Execution, window: std::ops::Range<usi
     }
     let context = &execution.context;
     let database = context.catalog.database(&scan.table.name.database)?;
-    let [snapshot] = database.partitions.as_slice() else { return Ok(None); };
+    let [snapshot] = database.partitions() else { return Ok(None); };
     let storage = &database.storage;
     let search_queries = SearchQueries::default();
     let constants = &ExecutionConstants { execution, search_queries: &search_queries };
@@ -1497,7 +1497,7 @@ impl crate::columnar::BatchCursor for OrderedPayload {
                 _ => {}
             }
             let database = self.execution.context.catalog.database(&self.scan.table.name.database)?;
-            let [snapshot] = database.partitions.as_slice() else {
+            let [snapshot] = database.partitions() else {
                 unreachable!("ordered acceleration requires one partition");
             };
             let point_scan = {
@@ -3527,7 +3527,7 @@ mod tests {
     }
 
     fn descriptor_scan(snapshot: Snapshot, table: TableRef, storage: Arc<BufferPool>) -> (Scan, Execution, Arc<MemoryBudget>) {
-        let database = DatabaseSnapshot { partitions: vec![snapshot], storage };
+        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(snapshot), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let field = Field { id: ColumnId(0), name: "v".into(), qualifier: None, qualified_only: false, unnamed: false, data_type: binding.columns["v"].clone() };
@@ -6134,7 +6134,7 @@ mod tests {
         state.apply(&write.stage().unwrap()).unwrap();
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage };
+        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(state.value().snapshot()), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let table = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let columns = ["_id", "user_metadata"].into_iter().enumerate().map(|(index, name)| Field {
@@ -6188,7 +6188,7 @@ mod tests {
         state.apply(&write.stage().unwrap()).unwrap();
 
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![state.value().snapshot()], storage };
+        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(state.value().snapshot()), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let name = QualifiedTable { database: "xtdb".into(), table };
         assert!(!catalog.table(&name).unwrap().unwrap().columns.contains_key(ARCHIVE_TX_FROM));
@@ -6248,7 +6248,7 @@ mod tests {
         assert_eq!(leaves.len(), 1);
         assert!(leaves[0].path().as_slice().is_empty());
         let storage = Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20));
-        let database = DatabaseSnapshot { partitions: vec![snapshot], storage };
+        let database = DatabaseSnapshot::from_read(rtdb_index::read::over_bare_snapshot(snapshot), storage);
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let binding = catalog.table(&QualifiedTable { database: "xtdb".into(), table }).unwrap().unwrap();
         let time = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });

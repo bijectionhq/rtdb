@@ -464,7 +464,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                 }
             }
             ("xt", "live_trie_artefacts") => {
-                let snapshots = &context.catalog.database(database)?.partitions;
+                let snapshots = context.catalog.database(database)?.partitions();
                 let (files, _inventory) = artefact_inventory(&context, snapshots, tables())?;
                 for ((table, object), (historical, artefact)) in files {
                     let definition = snapshots.iter()
@@ -491,7 +491,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                     ])? { yield page; }
                 }
             }
-            ("xt", "live_tables") => for snapshot in &context.catalog.database(database)?.partitions {
+            ("xt", "live_tables") => for snapshot in context.catalog.database(database)?.partitions() {
                 for (index, table) in physical_tables().enumerate() {
                     context.check_cancelled_at(index)?;
                     let count: i64 = snapshot.iter_segments(table).map(|segment| i64::from(segment.row_count())).sum();
@@ -501,7 +501,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                 }
             },
             ("xt", "live_columns") => {
-                let snapshots = &context.catalog.database(database)?.partitions;
+                let snapshots = context.catalog.database(database)?.partitions();
                 if projected("col_type") {
                     for snapshot in snapshots {
                         for (index, table) in physical_tables().enumerate() {
@@ -527,7 +527,7 @@ fn catalog_pages(scan: Scan, context: Arc<QueryContext>) -> impl futures::Stream
                 }
             }
             ("xt", "trie_stats") => {
-                let snapshots = &context.catalog.database(database)?.partitions;
+                let snapshots = context.catalog.database(database)?.partitions();
                 if projected("level") {
                     for snapshot in snapshots {
                         for (index, table) in physical_tables().enumerate() {
@@ -760,10 +760,7 @@ mod tests {
     use tokio_util::sync::CancellationToken;
 
     fn test_context(batch_rows: usize, memory: usize) -> Arc<QueryContext> {
-        let database = DatabaseSnapshot {
-            partitions: vec![],
-            storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)),
-        };
+        let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)));
         let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)]), false).unwrap();
         let options = QueryOptions { batch_rows, ..Default::default() };
         QueryContext::new(catalog, MemoryBudget::new(memory), rtdb_types::Timestamp(0), "UTC", options, &CancellationToken::new()).unwrap()
