@@ -14,7 +14,8 @@ rtdb-format.workspace = true
 rtdb-temporal.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-storage.workspace = true
-rtdb-node = { workspace = true, features = ["testing"] }
+rtdb-node.workspace = true
+rtdb-testkit.workspace = true
 rtdb-columnar.workspace = true
 rtdb-plan.workspace = true
 rtdb-query.workspace = true

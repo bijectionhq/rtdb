@@ -5138,6 +5138,7 @@ dependencies = [
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-temporal",
+ "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
  "serde",
@@ -6038,6 +6039,7 @@ dependencies = [
  "rtdb-resolve",
  "rtdb-session",
  "rtdb-sql",
+ "rtdb-testkit",
  "rtdb-tx",
  "rtdb-types",
  "serde_json",
@@ -6462,9 +6464,17 @@ dependencies = [
 name = "rtdb-testkit"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "futures",
+ "rtdb-crypt",
+ "rtdb-db",
+ "rtdb-erasure",
  "rtdb-index",
+ "rtdb-log",
+ "rtdb-search",
  "rtdb-storage",
  "rtdb-types",
+ "uuid",
 ]
 
 [[package]]

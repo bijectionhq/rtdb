@@ -24,8 +24,9 @@ use logkeeper_testkit::{FaultLog, LogCall, MemoryLog};
 use rtdb_simulation::scheduler::{Effect, Io, Owner};
 use rtdb_node::{
     ApplicationPlacement, Clock, MultiServing, Node, NodeOptions,
-    NodeServices, TestCell,
+    NodeServices,
 };
+use rtdb_testkit::placed::TestCell;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_storage::{Error as StorageError, ExpectedObject, MemoryStore, ObjectKey, ObjectRead, ObjectStore, StoredObject};

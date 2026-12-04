@@ -1,22 +1,5 @@
-use async_trait::async_trait;
 use rtdb_tx::transact::funding_unsupported;
 use rtdb_types::{Anomaly, Result, TimedLogCutoff, Timestamp};
-
-use rtdb_log::{SignedTime, WitnessSource};
-
-/// A witness source that signs the same interval over whatever challenge it is given.
-#[derive(Clone, Copy, Debug)]
-pub struct FixedWitnesses {
-    pub lower: Timestamp,
-    pub upper: Timestamp,
-}
-
-#[async_trait]
-impl WitnessSource for FixedWitnesses {
-    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
-        Ok(SignedTime { challenge, lower: self.lower, upper: self.upper })
-    }
-}
 
 /// Admits timed Store appends for one database id. The time check is the database id's writer's, on the
 /// interval the keepers witnessed at its appends, so this asks no keeper and reads no clock.

@@ -34,8 +34,6 @@ use crate::serving::{
 use crate::{Database, DatabaseCatalog};
 
 mod derived;
-#[cfg(any(test, feature = "testing"))]
-pub(crate) mod cell;
 mod source_ingest;
 use source_ingest::IngestActivity;
 mod view_cache;
@@ -1530,7 +1528,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::TestCell;
+    use rtdb_testkit::placed::{FixedWitnesses, TestCell};
     use crate::serving::{ChangeImages, ChangeKind, cut::Reads};
 
     fn write(key: u8, title: &str, before: Option<Timestamp>) -> Transact {
@@ -2999,7 +2997,7 @@ mod tests {
     async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_returns_the_exact_answer() {
         let raw: Arc<dyn rtdb_storage::ObjectStore> = Arc::new(rtdb_storage::MemoryStore::default());
         let cell = TestCell::over(Arc::clone(&raw), Arc::new(|| Timestamp(10)),
-            Arc::new(crate::FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }));
+            Arc::new(FixedWitnesses { lower: Timestamp(0), upper: Timestamp(1) }));
         let id = Uuid::from_u128(1);
         cell.create(id).await;
         let cancellation = CancellationToken::new();

@@ -44,7 +44,7 @@ memmap2.workspace = true
 rtdb-resolve.workspace = true
 rtdb-types = { workspace = true, features = ["test-key"] }
 async-trait.workspace = true
-rtdb-node = { workspace = true, features = ["testing"] }
+rtdb-testkit.workspace = true
 
 [lints]
 workspace = true

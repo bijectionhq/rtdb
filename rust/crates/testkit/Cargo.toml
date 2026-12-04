@@ -7,9 +7,17 @@ license.workspace = true
 publish = false
 
 [dependencies]
+async-trait.workspace = true
+futures.workspace = true
+rtdb-crypt.workspace = true
+rtdb-db = { workspace = true, features = ["test-util"] }
+rtdb-erasure.workspace = true
 rtdb-index.workspace = true
+rtdb-log.workspace = true
+rtdb-search.workspace = true
 rtdb-storage.workspace = true
 rtdb-types.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

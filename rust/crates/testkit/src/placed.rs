@@ -2,6 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use async_trait::async_trait;
 use rtdb_crypt::{LocalKeyService, StorageDomain};
 use rtdb_db::{DomainOptions, DomainStorage, MultiDatabase, test_support::LogCell};
 use rtdb_erasure::{ByReachability, Collector};
@@ -11,9 +12,21 @@ use rtdb_storage::{MemoryStore, ObjectStore};
 use rtdb_types::{MemoryBudget, Result, Timestamp};
 use uuid::Uuid;
 
-use rtdb_log::{LogId, LogLimits, WitnessSource};
+use rtdb_log::{LogId, LogLimits, SignedTime, WitnessSource};
 
-use crate::FixedWitnesses;
+/// A witness source that signs the same interval over whatever challenge it is given.
+#[derive(Clone, Copy, Debug)]
+pub struct FixedWitnesses {
+    pub lower: Timestamp,
+    pub upper: Timestamp,
+}
+
+#[async_trait]
+impl WitnessSource for FixedWitnesses {
+    async fn time_witness(&self, challenge: [u8; 32]) -> Result<SignedTime> {
+        Ok(SignedTime { challenge, lower: self.lower, upper: self.upper })
+    }
+}
 
 /// The cell's limits every head register names, without which funded writes, timed Store appends and key rotations
 /// refuse.

@@ -17,8 +17,9 @@ use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::JobReply;
 use rtdb_node::{
     ApplicationPlacement, Clock, Database, MultiServing, Node, NodeOptions, NodeServices,
-    SearchFileFormat, TestCell, default_artefact_kinds,
+    SearchFileFormat, default_artefact_kinds,
 };
+use rtdb_testkit::placed::TestCell;
 use rtdb_storage::MemoryStore;
 use rtdb_tx::transact::{Cell, Op, Receipt, Row, Transact, ValidTime, Window};
 use rtdb_types::{EntityId, Result, StructFields, TableRef, Timestamp, Value};

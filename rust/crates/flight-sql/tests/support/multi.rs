@@ -14,7 +14,8 @@ use rtdb_auth::{AuthConfig, Authenticator, HttpRequest, HttpResponse, HttpTransp
 use rtdb_columnar::MemoryBudget;
 use rtdb_crypt::tokens::TokenAuthority;
 use rtdb_flight_sql::{FlightConfig, ServerDriver, ServerHandle};
-use rtdb_node::{ApplicationPlacement, Clock, MultiServing, Node, NodeOptions, NodeServices, TestCell, serving::ServingDriver};
+use rtdb_node::{ApplicationPlacement, Clock, MultiServing, Node, NodeOptions, NodeServices, serving::ServingDriver};
+use rtdb_testkit::placed::TestCell;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result, TableIids, TableRef, Timestamp};
 use sha2::{Digest, Sha256};

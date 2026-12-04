@@ -496,7 +496,8 @@ mod erase {
     use prost::Message;
     use rtdb_adapter::proto::{self, erase_id, erase_reply, erase_request, refusal::Reason};
     use rtdb_flight_sql::{FlightConfig, NodeErase};
-    use rtdb_node::{ApplicationPlacement, MultiServing, NodeOptions, TestCell, serving::{QuerySource, cut::Reads}};
+    use rtdb_node::{ApplicationPlacement, MultiServing, NodeOptions, serving::{QuerySource, cut::Reads}};
+    use rtdb_testkit::placed::TestCell;
     use rtdb_tx::transact::{Cell as TxCell, Declaration, Op, Row, Transact, Window};
     use rtdb_types::{EntityId, StructFields, TableRef, Timestamp, Value, rtdb_v1::At};
     use tokio_util::sync::CancellationToken;

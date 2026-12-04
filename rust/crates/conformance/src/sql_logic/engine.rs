@@ -1,7 +1,8 @@
 use async_trait::async_trait;
 use regex::Regex;
 use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_node::{ApplicationPlacement, Clock, DatabaseAccess, MultiServing, NativeSession, Node, NodeOptions, NodeServices, SessionIdentity, TestCell};
+use rtdb_node::{ApplicationPlacement, Clock, DatabaseAccess, MultiServing, NativeSession, Node, NodeOptions, NodeServices, SessionIdentity};
+use rtdb_testkit::placed::TestCell;
 use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{Catalog, CatalogUser, CatalogUsers, Identifier, QualifiedTable, Statement, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};

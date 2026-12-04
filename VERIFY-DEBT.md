@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(node): move the placed cell fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-node -p rtdb-pgwire -p rtdb-flight-sql -p rtdb-conformance --tests`, `cargo test --locked -p rtdb-node --lib multi_serving::tests`, and `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`.
+
 - `refactor(query): extract accelerator candidate and output contracts` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query -p rtdb-node -p rtdb-search -p rtdb-vector -p rtdb-ordered-index --tests` and `cargo test --locked -p rtdb-query-accelerate`.
 
 - `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.

@@ -32,8 +32,6 @@ mod sql_write;
 pub use rtdb_db::ReclaimedKeys;
 pub use rtdb_db::WriterSeal;
 pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute, WriterWorkGate};
-#[cfg(any(test, feature = "testing"))]
-pub use multi_serving::cell::TestCell;
 pub use node::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX_FUNDED_MUTATION_CLOCK_TOKEN_BYTES};
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, REOPEN_WAIT, Reopen};
@@ -51,5 +49,5 @@ pub use control::{ControlExecutionOptions, ControlFrontend, ControlResult, contr
 pub const WORKER_STACK_BYTES: usize = 16 << 20;
 
 mod signed_time;
-pub use signed_time::{CertifiedDecisionClock, FixedWitnesses};
+pub use signed_time::CertifiedDecisionClock;
 pub use rtdb_tx::{DecisionClock, DecisionObservation};
