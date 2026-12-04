@@ -6,7 +6,8 @@ use rtdb_types::{Result, TimeUnit, Value};
 use sqlparser::{ast, tokenizer::{Token, TokenWithSpan}};
 use sqlparser::ast::{Spanned, VisitMut};
 
-use crate::bind::{Context, grammar_rejected};
+use crate::bind::grammar_rejected;
+use crate::expression::ExpressionBinder;
 use crate::parse::{TemporalClause, TemporalExtent, expression, sql_error, word};
 
 #[derive(Clone, Debug, Default)]
@@ -59,19 +60,19 @@ impl ParsedSettings {
         })
     }
 
-    pub fn bind(&self, context: &mut Context<'_>) -> Result<(QuerySettings, TemporalDefaults)> {
+    pub fn bind(&self, expressions: &mut ExpressionBinder<'_, '_>) -> Result<(QuerySettings, TemporalDefaults)> {
         let mut settings = QuerySettings::default();
         let (mut valid, mut system) = (None, None);
         for entry in &self.entries {
             match entry {
-                ParsedSetting::Valid(extent) => { context.validate_extent(extent)?; valid = Some(extent); }
-                ParsedSetting::System(extent) => { context.validate_extent(extent)?; system = Some(extent); }
+                ParsedSetting::Valid(extent) => { validate_extent(expressions, extent)?; valid = Some(extent); }
+                ParsedSetting::System(extent) => { validate_extent(expressions, extent)?; system = Some(extent); }
                 ParsedSetting::Clock(value) => settings.clock_time = Some(match clock_timestamp_literal(value)? {
-                    Some(text) => SettingValue::TimestampLiteral(text), None => context.setting_value(value)?,
+                    Some(text) => SettingValue::TimestampLiteral(text), None => setting_value(expressions, value)?,
                 }),
-                ParsedSetting::Token(value) => settings.snapshot_token = Some(context.setting_value(value)?),
+                ParsedSetting::Token(value) => settings.snapshot_token = Some(setting_value(expressions, value)?),
                 ParsedSetting::Time(value) => settings.snapshot_time = Some(match clock_timestamp_literal(value)? {
-                    Some(text) => SettingValue::TimestampLiteral(text), None => context.setting_value(value)?,
+                    Some(text) => SettingValue::TimestampLiteral(text), None => setting_value(expressions, value)?,
                 }),
             }
         }
@@ -202,91 +203,89 @@ fn parse_extent(tokens: &[TokenWithSpan], source: &str, span: sqlparser::tokeniz
     Err(sql_error("Invalid temporal default", source, span))
 }
 
-impl Context<'_> {
-    fn setting_value(&mut self, expression: &ast::Expr) -> Result<SettingValue> {
-        use crate::bind::{error, grammar_rejected, unsupported};
-        if let ast::Expr::Nested(expression) | ast::Expr::UnaryOp { op: ast::UnaryOperator::Plus, expr: expression } = expression { return self.setting_value(expression); }
-        if let ast::Expr::BinaryOp { left,op,right } = expression {
-            if let Some(access) = crate::json_access::JsonAccess::operator(op) {
-                let left = self.setting_value(left)?;
-                let right_value = self.setting_value(right)?;
-                access.validate(right)?;
-                return Ok(SettingValue::Unevaluated { parameter_count: left.parameter_count().max(right_value.parameter_count()) });
-            }
+fn setting_value(expressions: &mut ExpressionBinder<'_, '_>, expression: &ast::Expr) -> Result<SettingValue> {
+    use crate::bind::{error, grammar_rejected, unsupported};
+    if let ast::Expr::Nested(expression) | ast::Expr::UnaryOp { op: ast::UnaryOperator::Plus, expr: expression } = expression { return setting_value(expressions, expression); }
+    if let ast::Expr::BinaryOp { left,op,right } = expression {
+        if let Some(access) = crate::json_access::JsonAccess::operator(op) {
+            let left = setting_value(expressions, left)?;
+            let right_value = setting_value(expressions, right)?;
+            access.validate(right)?;
+            return Ok(SettingValue::Unevaluated { parameter_count: left.parameter_count().max(right_value.parameter_count()) });
         }
-        if let ast::Expr::Function(function) = expression {
-            if function.over.is_some() { return Err(unsupported("Window functions in a query setting")); }
-            if function.filter.is_some() || !function.within_group.is_empty() || !matches!(function.parameters, ast::FunctionArguments::None) { return Err(grammar_rejected("A scalar function modifier")); }
-            let (arguments, units): (&[ast::FunctionArg], _) = match &function.args {
-                ast::FunctionArguments::None => (&[], None),
-                ast::FunctionArguments::List(arguments) => (&arguments.args, crate::expression::scalar_argument_units(arguments)?),
-                _ => return Err(grammar_rejected("A scalar function argument modifier")),
-            };
-            let name = crate::expression::scalar_name(function)?;
-            if units.is_some() && name != "character_length" {
-                return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH"));
-            }
-            setting_function_arity(&name, arguments.len())?;
-            if name == "regexp_replace" { regexp_arguments(arguments)?; }
-            if matches!(name.as_str(),"date_bin" | "range_bins") && !matches!(arguments.first(),Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(ast::Expr::Interval(_))))) { return Err(error("Temporal bin functions require an interval literal stride")); }
-            let mut parameter_count = 0;
-            for (index,argument) in arguments.iter().enumerate() {
-                let ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(argument)) = argument else { return Err(grammar_rejected("A named or wildcard scalar function argument")); };
-                if name == "date_trunc" && index == 0 {
-                    crate::temporal_syntax::trunc_field(argument)?;
-                    continue;
-                }
-                parameter_count = parameter_count.max(self.setting_value(argument)?.parameter_count());
-            }
-            if let Some(units) = units { crate::expression::character_length_function(units)?; }
-            return Ok(SettingValue::Unevaluated { parameter_count });
-        }
-        if let ast::Expr::Interval(interval) = expression {
-            self.literals.interval_literal(interval)?;
-            return Ok(SettingValue::Unevaluated { parameter_count: 0 });
-        }
-        if let ast::Expr::Floor { field, .. } | ast::Expr::Ceil { field, .. } = expression {
-            if !matches!(field, ast::CeilFloorKind::DateTimeField(ast::DateTimeField::NoDateTime)) { return Err(grammar_rejected("A CEIL/FLOOR precision field")); }
-        }
-        if let ast::Expr::Extract { field,syntax,.. } = expression { crate::temporal_syntax::extract_field(field,syntax)?; }
-        if let ast::Expr::Cast { data_type, kind, format, .. } = expression {
-            if format.is_some() || !matches!(kind, ast::CastKind::Cast | ast::CastKind::DoubleColon) { return Err(grammar_rejected("TRY_CAST or a cast format")); }
-            self.cast_target(data_type)?;
-        }
-        if let ast::Expr::UnaryOp { op: ast::UnaryOperator::Minus, expr } = expression {
-            if let ast::Expr::Value(value) = expr.as_ref() {
-                if let ast::Value::Number(number, _) = &value.value {
-                    return Ok(SettingValue::Literal(if number == "9223372036854775808" { Value::I64(i64::MIN) }
-                        else { match crate::types::literal(&value.value)? {
-                            Value::I64(value) => Value::I64(-value), Value::F64(value) => Value::F64(-value),
-                            _ => return Err(error("Expected a numeric literal")),
-                        } }));
-                }
-            }
-        }
-        let children = crate::expression::children(expression);
-        if !children.is_empty() {
-            let mut parameter_count = 0;
-            for child in children { parameter_count = parameter_count.max(self.setting_value(child)?.parameter_count()); }
-            return Ok(SettingValue::Unevaluated { parameter_count });
-        }
-        let expression = self.expr(expression, &Schema::default(), &BTreeMap::new())?;
-        Ok(match expression {
-            Expr::Literal(value) => SettingValue::Literal(value),
-            Expr::Parameter { index, .. } => SettingValue::Parameter { index },
-            expression => SettingValue::Unevaluated { parameter_count: expression.parameter_count() },
-        })
     }
+    if let ast::Expr::Function(function) = expression {
+        if function.over.is_some() { return Err(unsupported("Window functions in a query setting")); }
+        if function.filter.is_some() || !function.within_group.is_empty() || !matches!(function.parameters, ast::FunctionArguments::None) { return Err(grammar_rejected("A scalar function modifier")); }
+        let (arguments, units): (&[ast::FunctionArg], _) = match &function.args {
+            ast::FunctionArguments::None => (&[], None),
+            ast::FunctionArguments::List(arguments) => (&arguments.args, crate::expression::scalar_argument_units(arguments)?),
+            _ => return Err(grammar_rejected("A scalar function argument modifier")),
+        };
+        let name = crate::expression::scalar_name(function)?;
+        if units.is_some() && name != "character_length" {
+            return Err(grammar_rejected("USING CHARACTERS/OCTETS outside CHARACTER_LENGTH"));
+        }
+        setting_function_arity(&name, arguments.len())?;
+        if name == "regexp_replace" { regexp_arguments(arguments)?; }
+        if matches!(name.as_str(),"date_bin" | "range_bins") && !matches!(arguments.first(),Some(ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(ast::Expr::Interval(_))))) { return Err(error("Temporal bin functions require an interval literal stride")); }
+        let mut parameter_count = 0;
+        for (index,argument) in arguments.iter().enumerate() {
+            let ast::FunctionArg::Unnamed(ast::FunctionArgExpr::Expr(argument)) = argument else { return Err(grammar_rejected("A named or wildcard scalar function argument")); };
+            if name == "date_trunc" && index == 0 {
+                crate::temporal_syntax::trunc_field(argument)?;
+                continue;
+            }
+            parameter_count = parameter_count.max(setting_value(expressions, argument)?.parameter_count());
+        }
+        if let Some(units) = units { crate::expression::character_length_function(units)?; }
+        return Ok(SettingValue::Unevaluated { parameter_count });
+    }
+    if let ast::Expr::Interval(interval) = expression {
+        expressions.interval_literal(interval)?;
+        return Ok(SettingValue::Unevaluated { parameter_count: 0 });
+    }
+    if let ast::Expr::Floor { field, .. } | ast::Expr::Ceil { field, .. } = expression {
+        if !matches!(field, ast::CeilFloorKind::DateTimeField(ast::DateTimeField::NoDateTime)) { return Err(grammar_rejected("A CEIL/FLOOR precision field")); }
+    }
+    if let ast::Expr::Extract { field,syntax,.. } = expression { crate::temporal_syntax::extract_field(field,syntax)?; }
+    if let ast::Expr::Cast { data_type, kind, format, .. } = expression {
+        if format.is_some() || !matches!(kind, ast::CastKind::Cast | ast::CastKind::DoubleColon) { return Err(grammar_rejected("TRY_CAST or a cast format")); }
+        expressions.cast_target(data_type)?;
+    }
+    if let ast::Expr::UnaryOp { op: ast::UnaryOperator::Minus, expr } = expression {
+        if let ast::Expr::Value(value) = expr.as_ref() {
+            if let ast::Value::Number(number, _) = &value.value {
+                return Ok(SettingValue::Literal(if number == "9223372036854775808" { Value::I64(i64::MIN) }
+                    else { match crate::types::literal(&value.value)? {
+                        Value::I64(value) => Value::I64(-value), Value::F64(value) => Value::F64(-value),
+                        _ => return Err(error("Expected a numeric literal")),
+                    } }));
+            }
+        }
+    }
+    let children = crate::expression::children(expression);
+    if !children.is_empty() {
+        let mut parameter_count = 0;
+        for child in children { parameter_count = parameter_count.max(setting_value(expressions, child)?.parameter_count()); }
+        return Ok(SettingValue::Unevaluated { parameter_count });
+    }
+    let expression = expressions.expr(expression, &Schema::default(), &BTreeMap::new())?;
+    Ok(match expression {
+        Expr::Literal(value) => SettingValue::Literal(value),
+        Expr::Parameter { index, .. } => SettingValue::Parameter { index },
+        expression => SettingValue::Unevaluated { parameter_count: expression.parameter_count() },
+    })
+}
 
-    fn validate_extent(&mut self, extent: &TemporalExtent) -> Result<()> {
-        match extent {
-            TemporalExtent::All => (),
-            TemporalExtent::At(at) => { self.setting_value(at)?; }
-            TemporalExtent::FromTo(from, to) => { self.setting_value(from)?; if let Some(to) = to { self.setting_value(to)?; } }
-            TemporalExtent::Between(from, to) => { self.setting_value(from)?; self.setting_value(to)?; }
-        }
-        Ok(())
+fn validate_extent(expressions: &mut ExpressionBinder<'_, '_>, extent: &TemporalExtent) -> Result<()> {
+    match extent {
+        TemporalExtent::All => (),
+        TemporalExtent::At(at) => { setting_value(expressions, at)?; }
+        TemporalExtent::FromTo(from, to) => { setting_value(expressions, from)?; if let Some(to) = to { setting_value(expressions, to)?; } }
+        TemporalExtent::Between(from, to) => { setting_value(expressions, from)?; setting_value(expressions, to)?; }
     }
+    Ok(())
 }
 
 #[derive(Default)]

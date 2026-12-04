@@ -2,10 +2,10 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, Identifier, JoinKind, NamedExpr, Relation, RelationNode, Schema, UnaryOp};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, Value};
 use sqlparser::ast;
-use crate::bind::{Context, aggregate_relation, error};
+use crate::bind::{aggregate_relation, error};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
 use crate::plan_ids::PlanIds;
-use crate::expression::Replacements;
+use crate::expression::{ExpressionBinder, Replacements};
 
 pub(crate) enum SubqueryValue {
     Scalar,
@@ -148,42 +148,18 @@ impl ExpressionAttachment {
     }
 }
 
-impl Context<'_> {
-    pub(crate) fn from_scope<T>(&mut self, schema: Schema, bind: impl FnOnce(&mut Self, usize) -> Result<T>) -> Result<(T, Vec<(usize, Expr)>)> {
-        let start = self.columns.outer_depth();
-        self.columns.push_lateral(schema);
-        let result = bind(self, start);
-        let arguments = self.columns.take_captures("FROM correlation scope is unavailable")?;
-        Ok((result?, arguments))
-    }
-
-    pub(crate) fn lateral_scope<T>(&mut self, start: usize, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        if start == self.columns.outer_depth() { return bind(self); }
-        self.with_visible_outer_scopes(start, bind)
-    }
-
-    pub(crate) fn with_projection_scope<T>(&mut self, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        self.with_visible_outer_scopes(self.columns.outer_depth(), bind)
-    }
-
-    fn with_visible_outer_scopes<T>(&mut self, start: usize, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
-        let previous = self.columns.show_outer_from(start);
-        let result = bind(self);
-        self.columns.restore_outer_visibility(previous);
-        result
-    }
-
+impl ExpressionBinder<'_, '_> {
     fn hidden_field(&mut self, data_type: LogicalType) -> Result<Field> {
-        let mut field = self.ids.field("", None, data_type)?;
+        let mut field = self.state.ids.field("", None, data_type)?;
         field.name = format!("_sq_{}", field.id.0);
-        self.columns.hide(field.id, HiddenColumn::Internal);
+        self.state.columns.hide(field.id, HiddenColumn::Internal);
         Ok(field)
     }
 
     fn dependent(&mut self, query: &ast::Query, input: &ExpressionInput<'_>) -> Result<(Arc<Relation>, Vec<(usize, Expr)>)> {
-        self.columns.push_correlated(input.relational_schema()?.clone());
-        let relation = self.query(query);
-        let arguments = self.columns.take_captures("Subquery correlation scope is unavailable")?;
+        self.state.columns.push_correlated(input.relational_schema()?.clone());
+        let relation = self.bind_subquery(query);
+        let arguments = self.state.columns.take_captures("Subquery correlation scope is unavailable")?;
         Ok((relation?, arguments))
     }
 
@@ -256,12 +232,12 @@ impl Context<'_> {
             }
         }
         let needle = self.materialize(needle, input)?;
-        self.columns.push_correlated(input.relational_schema()?.clone());
+        self.state.columns.push_correlated(input.relational_schema()?.clone());
         let rows = values.iter().zip(constructors).map(|(value, constructor)| {
             let value = constructor.unwrap_or(value);
             self.expr(value, &Schema::default(), &Replacements::new()).map(|expr| vec![expr])
         }).collect::<Result<Vec<_>>>();
-        let arguments = self.columns.take_captures("IN correlation scope is unavailable")?;
+        let arguments = self.state.columns.take_captures("IN correlation scope is unavailable")?;
         let rows = rows?;
         let candidate = self.hidden_field(LogicalType::join_all(&rows.iter().map(|row| row[0].data_type()).collect::<Vec<_>>()))?;
         let comparison = Expr::binary(BinaryOp::Eq, needle.expression(), candidate.expression());
@@ -295,7 +271,7 @@ impl Context<'_> {
             input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
             return Ok(if negate { Expr::unary(UnaryOp::Not, result) } else { result });
         }
-        let (needle, capture) = self.ids.parameter_capture(&needle)?;
+        let (needle, capture) = self.state.ids.parameter_capture(&needle)?;
         arguments.push(capture);
         self.quantified_result(needle, dependent, arguments, op, negate, input)
     }
@@ -324,8 +300,8 @@ impl Context<'_> {
             }
         }
         let element = self.hidden_field(LogicalType::join_all(&elements).maybe())?;
-        let (array, array_capture) = self.ids.parameter_capture(&array)?;
-        let (needle, needle_capture) = self.ids.parameter_capture(&needle)?;
+        let (array, array_capture) = self.state.ids.parameter_capture(&array)?;
+        let (needle, needle_capture) = self.state.ids.parameter_capture(&needle)?;
         let expr = Expr::Coalesce(vec![array, Expr::List(vec![Expr::Literal(Value::Null)])]);
         let dependent = Arc::new(Relation::new(Schema::new(vec![element.clone()])?, RelationNode::Unnest { input: Arc::new(Relation::unit()), expr, element, ordinality: None, outer: false })?);
         self.quantified_result(needle, dependent, vec![needle_capture, array_capture], if all { negated_operator(op)? } else { op }, all, input)

@@ -6,12 +6,11 @@ use rtdb_plan::*;
 use rtdb_types::{Anomaly, AnomalyKind, LogicalType, MemoryBudget, Result, ScalarType, TableRef, Value};
 use sqlparser::ast as ast;
 
-use crate::column_bindings::{ColumnBindings, HiddenColumn};
+use crate::column_bindings::HiddenColumn;
 use crate::parse::{ParsedStatement, Syntax, TemporalClause};
 use crate::PrepareOptions;
-use crate::planning_diagnostic::{PlanningDiagnostic, PlanningReport};
-use crate::expression::{ReplacementKey, Replacements};
-use crate::plan_ids::PlanIds;
+use crate::planning_diagnostic::PlanningDiagnostic;
+use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements};
 use crate::settings::TemporalSettings;
 use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
 
@@ -61,27 +60,46 @@ impl<'a> FormAllocation<'a> {
 
 /// What one statement is bound against, fixed for the whole bind.
 #[derive(Clone, Copy)]
-pub(crate) struct BindInput<'a> {
-    pub(crate) forms: FormAllocation<'a>,
-    pub(crate) is_explain_plan: bool,
-    pub source: &'a str,
-    pub catalog: &'a dyn Catalog,
-    pub options: &'a PrepareOptions,
-    pub cast_timezone: Option<&'a str>,
+struct BindInput<'a> {
+    forms: FormAllocation<'a>,
+    is_explain_plan: bool,
+    source: &'a str,
+    catalog: &'a dyn Catalog,
+    options: &'a PrepareOptions,
+    cast_timezone: Option<&'a str>,
     temporal: &'a [TemporalClause],
     inline_xtql: &'a [crate::inline_xtql::InlineXtql],
     wildcard_renames: &'a [crate::wildcard::WildcardRename],
     period_columns: &'a BTreeSet<String>,
 }
 
-pub(crate) struct Context<'a> {
-    pub(crate) input: BindInput<'a>,
-    pub(crate) literals: crate::literal_admission::LiteralAdmission<'a>,
-    pub(crate) ids: PlanIds,
+impl<'a> BindInput<'a> {
+    fn expression_state(&self, next_parameter: usize) -> ExpressionState<'a> {
+        ExpressionState::new(self.source, self.forms, self.cast_timezone, self.options, self.temporal, next_parameter)
+    }
+}
+
+struct QueryBindings<'a> {
+    input: BindInput<'a>,
     temporal: TemporalSettings<'a>,
     ctes: BTreeMap<String, Cte>,
-    pub(crate) columns: ColumnBindings,
-    pub(crate) report: PlanningReport,
+}
+
+impl<'a> QueryBindings<'a> {
+    fn new(input: BindInput<'a>) -> Self {
+        Self { input, temporal: TemporalSettings::new(input.temporal), ctes: BTreeMap::new() }
+    }
+}
+
+impl<'input> BindQuery<'input> for QueryBindings<'input> {
+    fn bind_query(&mut self, expressions: &mut ExpressionState<'input>, query: &ast::Query) -> Result<Arc<Relation>> {
+        StatementBinder { queries: self, expressions }.query(query)
+    }
+}
+
+struct StatementBinder<'bind, 'input> {
+    queries: &'bind mut QueryBindings<'input>,
+    expressions: &'bind mut ExpressionState<'input>,
 }
 
 #[derive(Clone)]
@@ -104,10 +122,12 @@ pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: 
     }
     let period_columns = BTreeSet::new();
     let input = BindInput { forms, is_explain_plan: false, source, catalog: &ScalarCatalog, options, cast_timezone: None, temporal: &[], inline_xtql: &[], wildcard_renames: &[], period_columns: &period_columns };
-    let mut context = Context::new(input, 0);
-    context.literals.admit_expression_literals(expression)?;
-    let expression = context.expr(expression, &Schema::default(), &BTreeMap::new())?;
-    context.literals.check()?;
+    let mut queries = QueryBindings::new(input);
+    let mut expressions = input.expression_state(0);
+    let mut context = StatementBinder { queries: &mut queries, expressions: &mut expressions };
+    context.expressions.literals.admit_expression_literals(expression)?;
+    let expression = context.expression_binder().expr(expression, &Schema::default(), &BTreeMap::new())?;
+    context.expressions.literals.check()?;
     Ok(expression)
 }
 
@@ -117,14 +137,14 @@ pub(crate) fn bind<'input>(
     let source = parsed.borrow().source();
     bind_using(parsed, catalog, options, forms, |context, statement, settings| {
         let statement = context.statement(statement).and_then(|statement| {
-            context.temporal.check_unconsumed_temporal()?;
+            context.queries.temporal.check_unconsumed_temporal()?;
             Ok(statement)
         });
         Ok(PreparedStatement {
             statement: context.check_bound(statement)?,
-            parameter_types: context.ids.parameter_types().clone(),
+            parameter_types: context.expressions.ids.parameter_types().clone(),
             source: source.to_owned(),
-            notices: context.report.take_notices(),
+            notices: context.expressions.report.take_notices(),
             settings,
         })
     })
@@ -150,7 +170,7 @@ pub(crate) fn bind_static_document_source(
     if !has_static_document_shape(&parsed) { return Ok(None); }
     let forms = parsed.forms;
     bind_using(parsed, catalog, options, forms, |context, statement, _settings| {
-        if context.literals.has_errors() { return Ok(None); }
+        if context.expressions.literals.has_errors() { return Ok(None); }
         let result = match statement {
             Syntax::Records { patch, table, columns, records } => context.record_rows(*patch, table, columns, records).map(Some),
             Syntax::Standard(ast::Statement::Insert(insert)) => {
@@ -162,7 +182,7 @@ pub(crate) fn bind_static_document_source(
             }
             _ => return Ok(None),
         }.and_then(|mutation| {
-            if mutation.is_some() { context.temporal.check_unconsumed_temporal()?; }
+            if mutation.is_some() { context.queries.temporal.check_unconsumed_temporal()?; }
             Ok(mutation)
         });
         context.check_bound(result)
@@ -174,7 +194,7 @@ fn bind_using<'input, T>(
     catalog: &dyn Catalog,
     options: &PrepareOptions,
     forms: FormAllocation<'_>,
-    bind: impl FnOnce(&mut Context<'_>, &Syntax, QuerySettings) -> Result<T>,
+    bind: impl FnOnce(&mut StatementBinder<'_, '_>, &Syntax, QuerySettings) -> Result<T>,
 ) -> Result<T> {
     let syntax = parsed.borrow();
     let (input, span) = (syntax.source.input, syntax.span);
@@ -207,7 +227,7 @@ fn bind_parsed<T>(
     catalog: &dyn Catalog,
     options: &PrepareOptions,
     forms: FormAllocation<'_>,
-    bind: impl FnOnce(&mut Context<'_>, &Syntax, QuerySettings) -> Result<T>,
+    bind: impl FnOnce(&mut StatementBinder<'_, '_>, &Syntax, QuerySettings) -> Result<T>,
 ) -> Result<T> {
     let next_parameter = parsed.parameter_count();
     let crate::parse::StatementTree { statement, temporal, period_columns, settings, wildcard_renames, .. } = parsed.tree.as_ref();
@@ -215,10 +235,12 @@ fn bind_parsed<T>(
     let catalog: &dyn Catalog = if matches!(statement, Syntax::Records { .. } | Syntax::CreateTable { .. } | Syntax::CreateSearchIndex { .. } | Syntax::DropSearchIndex { .. } | Syntax::CreateOrderedIndex { .. } | Syntax::DropOrderedIndex { .. } | Syntax::CreateVectorIndex { .. } | Syntax::DropVectorIndex { .. } | Syntax::GrantRole { .. } | Syntax::Erase(_) | Syntax::Assert(_, _) | Syntax::Standard(ast::Statement::Insert(_) | ast::Statement::Update(_) | ast::Statement::Delete(_))) { &scoped_catalog } else { catalog };
     let is_explain_plan = matches!(statement, Syntax::Standard(ast::Statement::Explain { analyze: false, .. }));
     let input = BindInput { forms, is_explain_plan, source: parsed.source.input, catalog, options, cast_timezone: Some(&options.default_timezone), temporal, inline_xtql: &parsed.inline_xtql, wildcard_renames, period_columns };
-    let mut context = Context::new(input, next_parameter);
-    let (settings, defaults) = settings.bind(&mut context)?;
-    context.temporal.set_defaults(defaults);
-    context.literals.admit_statement_literals(statement)?;
+    let mut queries = QueryBindings::new(input);
+    let mut expressions = input.expression_state(next_parameter);
+    let mut context = StatementBinder { queries: &mut queries, expressions: &mut expressions };
+    let (settings, defaults) = settings.bind(&mut context.expression_binder())?;
+    context.queries.temporal.set_defaults(defaults);
+    context.expressions.literals.admit_statement_literals(statement)?;
     bind(&mut context, statement, settings)
 }
 
@@ -256,36 +278,56 @@ impl Catalog for TransactionCatalog<'_> {
     fn transaction_scoped(&self) -> bool { true }
 }
 
-impl<'a> Context<'a> {
-    fn new(input: BindInput<'a>, next_parameter: usize) -> Self {
-        Self { input, literals: crate::literal_admission::LiteralAdmission::new(input.temporal), ids: PlanIds::new(next_parameter), temporal: TemporalSettings::new(input.temporal), ctes: BTreeMap::new(),
-            columns: ColumnBindings::default(), report: PlanningReport::default() }
+impl<'input> StatementBinder<'_, 'input> {
+    fn expression_binder(&mut self) -> ExpressionBinder<'_, 'input> {
+        ExpressionBinder::new(self.expressions, self.queries)
     }
-}
 
-impl Context<'_> {
     fn check_bound<T>(&mut self, result: Result<T>) -> Result<T> {
-        self.report.check(result.as_ref().err())?;
+        self.expressions.report.check(result.as_ref().err())?;
         let value = result?;
-        self.literals.check()?;
+        self.expressions.literals.check()?;
         Ok(value)
+    }
+
+    fn from_scope<T>(&mut self, schema: Schema, bind: impl FnOnce(&mut Self, usize) -> Result<T>) -> Result<(T, Vec<(usize, Expr)>)> {
+        let start = self.expressions.columns.outer_depth();
+        self.expressions.columns.push_lateral(schema);
+        let result = bind(self, start);
+        let arguments = self.expressions.columns.take_captures("FROM correlation scope is unavailable")?;
+        Ok((result?, arguments))
+    }
+
+    fn lateral_scope<T>(&mut self, start: usize, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if start == self.expressions.columns.outer_depth() { return bind(self); }
+        self.with_visible_outer_scopes(start, bind)
+    }
+
+    fn with_projection_scope<T>(&mut self, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.with_visible_outer_scopes(self.expressions.columns.outer_depth(), bind)
+    }
+
+    fn with_visible_outer_scopes<T>(&mut self, start: usize, bind: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let previous = self.expressions.columns.show_outer_from(start);
+        let result = bind(self);
+        self.expressions.columns.restore_outer_visibility(previous);
+        result
     }
 
     fn with_inferred_group_scope<T>(
         &mut self, source: &Schema, bind: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<(T, BTreeSet<ColumnId>)> {
-        self.columns.push_inferred_group(source);
+        self.expressions.columns.push_inferred_group(source);
         let result = bind(self);
-        let demand = self.columns.take_inferred_group_demand();
+        let demand = self.expressions.columns.take_inferred_group_demand();
         Ok((result?, demand))
     }
 
     fn row_count(&mut self,expression: &ast::Expr) -> Result<Expr> {
         let valid = matches!(expression,ast::Expr::Value(value) if matches!(&value.value,ast::Value::Placeholder(_)) || matches!(&value.value,ast::Value::Number(text,_) if !text.is_empty() && text.bytes().all(|byte|byte.is_ascii_digit())));
         if !valid { return Err(error("LIMIT and OFFSET require an unsigned integer or parameter")); }
-        self.expr(expression,&Schema::default(),&BTreeMap::new())
+        self.expression_binder().expr(expression,&Schema::default(),&BTreeMap::new())
     }
-    pub(crate) fn cast_target(&self, target: &ast::DataType) -> Result<CastTarget> { crate::types::cast_target(target, self.input.cast_timezone) }
     fn statement(&mut self, statement: &Syntax) -> Result<Statement> {
         match statement {
             Syntax::Standard(statement) => self.standard(statement),
@@ -342,7 +384,7 @@ impl Context<'_> {
                         let forbidden: Vec<_> = input.schema().fields().iter().map(|field| field.name.as_str())
                             .filter(|name| name.starts_with('_') && *name != "_id").collect();
                         if !forbidden.is_empty() {
-                            return Err(self.report.failure(PlanningDiagnostic::new(format!("Cannot PATCH ({}) column", forbidden.join(" ")))));
+                            return Err(self.expressions.report.failure(PlanningDiagnostic::new(format!("Cannot PATCH ({}) column", forbidden.join(" ")))));
                         }
                         Dml::Patch { table, input, valid_time }
                     }
@@ -351,18 +393,18 @@ impl Context<'_> {
             Syntax::Control(control) => self.control(control),
             Syntax::Assert(expression, message) => {
                 let mut input = Arc::new(Relation::unit());
-                let predicate = self.relational_expr(expression, &mut input, &BTreeMap::new())?;
+                let predicate = self.expression_binder().relational_expr(expression, &mut input, &BTreeMap::new())?;
                 Ok(Statement::Dml(Dml::Assert { input: Arc::new(input.filter(predicate)?), message: message.clone() }))
             }
         }
     }
 
     fn control(&mut self, syntax: &ControlStatement<ast::Expr>) -> Result<Statement> {
-        let control = crate::control::bind_control_expressions(syntax.clone(), self.input.source, self.input.options, self.input.forms)?;
+        let control = crate::control::bind_control_expressions(syntax.clone(), self.queries.input.source, self.queries.input.options, self.queries.input.forms)?;
         for expression in control.expressions() {
             expression.visit(&mut |expression| {
                 if let Expr::Parameter { index, data_type } = expression {
-                    self.ids.parameter(*index, data_type.clone());
+                    self.expressions.ids.parameter(*index, data_type.clone());
                 }
             });
         }
@@ -409,7 +451,7 @@ impl Context<'_> {
 
     fn bind_records(&mut self, records: &[ast::Expr]) -> Result<Vec<Expr>> {
         grammar_records(records)?;
-        records.iter().map(|expr| self.expr(expr, &Schema::default(), &BTreeMap::new())).collect()
+        records.iter().map(|expr| self.expression_binder().expr(expr, &Schema::default(), &BTreeMap::new())).collect()
     }
 
     fn records_query(&mut self, records: &[ast::Expr]) -> Result<Arc<Relation>> {
@@ -447,7 +489,7 @@ impl Context<'_> {
         }
         let fields = order.into_iter().map(|name| {
             let ty = types.remove(&name).expect("ordered column has a type");
-            self.ids.field(name, None, ty.maybe())
+            self.expressions.ids.field(name, None, ty.maybe())
         }).collect::<Result<Vec<_>>>()?;
         let rows = expressions.into_iter().map(|expr| fields.iter().map(|field| Expr::Field {
             expr: Box::new(expr.clone()), name: field.name.clone(), data_type: field.data_type.clone(),
@@ -494,11 +536,11 @@ impl Context<'_> {
     fn validate_insert_columns(&mut self, input: &Relation) -> Result<()> {
         use rtdb_types::transit_value::{TransitValue, to_json_value};
         if !input.schema().fields().iter().any(|field| field.name == "_id") {
-            self.report.push(insert_missing_id());
+            self.expressions.report.push(insert_missing_id());
         }
         for name in input.schema().fields().iter().map(|field| field.name.as_str()) {
             if name.starts_with('_') && !["_id", "_valid_from", "_valid_to"].contains(&name) {
-                self.report.push(PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
+                self.expressions.report.push(PlanningDiagnostic::new(format!("Cannot INSERT {name} column"))
                     .with_detail("col", to_json_value(&TransitValue::Symbol(name.into()))?));
             }
         }
@@ -519,8 +561,8 @@ impl Context<'_> {
                         } else {
                             insert_missing_id()
                         };
-                        self.report.extend(mismatches);
-                        return Err(self.report.failure(last));
+                        self.expressions.report.extend(mismatches);
+                        return Err(self.expressions.report.failure(last));
                     }
                 };
                 self.validate_insert_columns(&input)?;
@@ -536,10 +578,10 @@ impl Context<'_> {
                 let mut input = self.mutation_table(&update.table.relation, false)?;
                 let (target, valid_time) = scan_target(&input)?;
                 let target_columns = input.schema().fields().iter().filter(|field| !matches!(field.name.as_str(), "_valid_time" | "_system_time")).map(|field| field.id).collect();
-                if let Some(predicate) = &update.selection { let predicate = self.relational_expr(predicate, &mut input, &BTreeMap::new())?; input = Arc::new(input.filter(predicate)?); }
+                if let Some(predicate) = &update.selection { let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?; input = Arc::new(input.filter(predicate)?); }
                 let assignments = assignments.into_iter().map(|(name, value)| {
                     if name.starts_with('_') { return Err(error(format!("Cannot UPDATE {name} column"))); }
-                    Ok((name, self.relational_expr(value, &mut input, &BTreeMap::new())?))
+                    Ok((name, self.expression_binder().relational_expr(value, &mut input, &BTreeMap::new())?))
                 }).collect::<Result<Vec<_>>>()?;
                 if assignments.iter().map(|(name, _)| name).collect::<BTreeSet<_>>().len() != assignments.len() { return Err(error("UPDATE repeats an assignment")); }
                 Statement::Dml(Dml::Update { table: target, input, target_columns, assignments, valid_time })
@@ -565,13 +607,13 @@ impl Context<'_> {
         let mut input = self.mutation_table(&tables[0].relation, erase)?;
         let RelationNode::Scan(scan) = input.node() else { return Err(error("Mutation target must be a base table")); };
         let (target, valid_time) = (scan.table.name.clone(), scan.valid_time.clone());
-        if let Some(predicate) = &delete.selection { let predicate = self.relational_expr(predicate, &mut input, &BTreeMap::new())?; input = Arc::new(input.filter(predicate)?); }
+        if let Some(predicate) = &delete.selection { let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?; input = Arc::new(input.filter(predicate)?); }
         Ok(Statement::Dml(if erase { Dml::Erase { table: target, input } } else { Dml::Delete { table: target, input, valid_time } }))
     }
 
-    pub(crate) fn query(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
+    fn query(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
         grammar_query(query)?;
-        let old_ctes = self.ctes.clone();
+        let old_ctes = self.queries.ctes.clone();
         let mut bindings = Vec::new();
         if let Some(with) = &query.with {
             if with.recursive { return Err(Anomaly::unsupported("xtdb.sql/recursive-ctes", "Recursive CTEs are not supported yet")); }
@@ -582,13 +624,13 @@ impl Context<'_> {
                 if cte.from.is_some() { return Err(grammar_rejected("CTE FROM clause")); }
                 let input = self.query(&cte.query)?;
                 let name = identifier(&cte.alias.name).normalized();
-                let symbol = self.ids.symbol(&name)?;
+                let symbol = self.expressions.ids.symbol(&name)?;
                 let cte = if cte.materialized == Some(ast::CteAsMaterialized::Materialized) {
                     let binding = Arc::new(MaterializedBinding { name: symbol, relation: input });
                     bindings.push(Arc::clone(&binding));
                     Cte::Materialized(binding)
                 } else { Cte::Inline(input) };
-                self.ctes.insert(name, cte);
+                self.queries.ctes.insert(name, cte);
             }
         }
         let integrated_order = matches!(query.body.as_ref(), ast::SetExpr::Select(_) | ast::SetExpr::FromPipeline(_));
@@ -605,7 +647,7 @@ impl Context<'_> {
                     let expr = fields.get(index).ok_or_else(|| error("ORDER BY position is out of range"))?.expression();
                     let descending = sort_descending(&order.options)?;
                     Ok(SortExpr { expr, descending, nulls_first: order.options.nulls_first.unwrap_or(descending) })
-                } else { self.relational_sort_expr(order, &mut input, &BTreeMap::new()) }
+                } else { self.expression_binder().relational_sort_expr(order, &mut input, &BTreeMap::new()) }
             }).collect::<Result<_>>()?;
             input = Arc::new(input.sort(order)?);
             if input.schema().len() != fields.len() { input = Arc::new(input.project(fields.into_iter().map(|field| NamedExpr { expr: field.expression(), field }).collect())?); }
@@ -624,16 +666,16 @@ impl Context<'_> {
         for binding in bindings.into_iter().rev() {
             input = Arc::new(Relation::new(input.schema().clone(), RelationNode::Let { binding, body: input })?);
         }
-        self.ctes = old_ctes;
+        self.queries.ctes = old_ctes;
         Ok(input)
     }
 
     fn values(&mut self, rows: &[ast::ValuesRow]) -> Result<Arc<Relation>> {
-        let prefix = self.ids.symbol("xt.values")?;
+        let prefix = self.expressions.ids.symbol("xt.values")?;
         let mut bound = Vec::new();
         for row in rows {
             let mut input = Arc::new(Relation::unit());
-            let expressions = row.expressions().iter().map(|expr| self.relational_expr(expr, &mut input, &BTreeMap::new())).collect::<Result<Vec<_>>>()?;
+            let expressions = row.expressions().iter().map(|expr| self.expression_binder().relational_expr(expr, &mut input, &BTreeMap::new())).collect::<Result<Vec<_>>>()?;
             bound.push((input, expressions));
         }
         let width = bound.first().map_or(0, |(_, row)| row.len());
@@ -642,7 +684,7 @@ impl Context<'_> {
         }
         let fields = (0..width).map(|index| {
             let types: Vec<_> = bound.iter().map(|(_, row)| row[index].data_type()).collect();
-            self.ids.field(format!("_column_{}", index + 1), None, LogicalType::join_all(&types))
+            self.expressions.ids.field(format!("_column_{}", index + 1), None, LogicalType::join_all(&types))
         }).collect::<Result<Vec<_>>>()?;
         let schema = Schema::new(fields.clone())?;
         if bound.iter().all(|(input, _)| input.schema().is_empty() && matches!(input.node(), RelationNode::Values { rows } if rows == &vec![vec![]])) {
@@ -677,7 +719,7 @@ impl Context<'_> {
                 let left = self.set_expr(left)?;
                 let right = self.set_expr(right)?;
                 if left.schema().len() != right.schema().len() { return Err(error("Set inputs have different column counts")); }
-                let fields = left.schema().fields().iter().zip(right.schema().fields()).map(|(left, right)| self.ids.field(left.name.clone(), None, left.data_type.join(&right.data_type))).collect::<Result<_>>()?;
+                let fields = left.schema().fields().iter().zip(right.schema().fields()).map(|(left, right)| self.expressions.ids.field(left.name.clone(), None, left.data_type.join(&right.data_type))).collect::<Result<_>>()?;
                 let operator = match op { ast::SetOperator::Union => SetOperator::Union, ast::SetOperator::Intersect => SetOperator::Intersect, ast::SetOperator::Except => SetOperator::Except, _ => return Err(grammar_rejected(format!("Set operator {op}"))) };
                 let all = match set_quantifier { ast::SetQuantifier::All => true, ast::SetQuantifier::None | ast::SetQuantifier::Distinct => false, _ => return Err(grammar_rejected("A set operation correspondence modifier")) };
                 Ok(Arc::new(Relation::new(Schema::new(fields)?, RelationNode::Set { left, right, operator, all })?))
@@ -739,7 +781,7 @@ impl Context<'_> {
     fn table_input(&mut self, tables: &[ast::TableWithJoins]) -> Result<Arc<Relation>> {
         let mut input = Arc::new(Relation::unit());
         for (index, table) in tables.iter().enumerate() {
-            let (right, arguments) = if index == 0 { (self.joined_table(table, self.columns.outer_depth())?, Vec::new()) }
+            let (right, arguments) = if index == 0 { (self.joined_table(table, self.expressions.columns.outer_depth())?, Vec::new()) }
                 else { self.from_scope(input.schema().clone(), |context, start| context.joined_table(table, start))? };
             input = if arguments.is_empty() && input.schema().is_empty() && matches!(input.node(), RelationNode::Values { rows } if rows == &vec![vec![]]) {
                 right
@@ -751,7 +793,7 @@ impl Context<'_> {
     }
 
     fn bind_filter(&mut self, mut input: Arc<Relation>, predicate: &ast::Expr) -> Result<Arc<Relation>> {
-        let predicate = self.relational_expr(predicate, &mut input, &BTreeMap::new())?;
+        let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
         Ok(Arc::new(input.filter(predicate)?))
     }
 
@@ -766,9 +808,9 @@ impl Context<'_> {
         let groups = groups.iter().filter(|group| !matches!(group, ast::Expr::Tuple(elements) if elements.is_empty())).collect::<Vec<_>>();
         let mut aggregate_calls = Vec::new();
         for item in projection {
-            if let ast::SelectItem::UnnamedExpr(expr) | ast::SelectItem::ExprWithAlias { expr, .. } = item { crate::expression::aggregate_calls(expr, &mut aggregate_calls)?; self.report.aggregate_notices(expr); }
+            if let ast::SelectItem::UnnamedExpr(expr) | ast::SelectItem::ExprWithAlias { expr, .. } = item { crate::expression::aggregate_calls(expr, &mut aggregate_calls)?; self.expressions.report.aggregate_notices(expr); }
         }
-        if let Some(having) = select.having { crate::expression::aggregate_calls(having, &mut aggregate_calls)?; self.report.aggregate_notices(having); }
+        if let Some(having) = select.having { crate::expression::aggregate_calls(having, &mut aggregate_calls)?; self.expressions.report.aggregate_notices(having); }
         let inferred_scope = (groups.is_empty() && !empty_grouping_set && !aggregate_calls.is_empty())
             .then(|| input.schema().clone());
         let mut replacements = BTreeMap::new();
@@ -777,7 +819,7 @@ impl Context<'_> {
             .map(|group| alias_projection(group, projection, input.schema()).unwrap_or(group))
             .collect::<Vec<_>>();
         for (index, &group) in groups.iter().enumerate() {
-            let expr = self.relational_expr(group, &mut input, &BTreeMap::new())?;
+            let expr = self.expression_binder().relational_expr(group, &mut input, &BTreeMap::new())?;
             if let Some(existing) = named_groups.iter().find(|named: &&NamedExpr| named.expr == expr) {
                 replacements.insert(ReplacementKey::Expression(group.to_string()), existing.field.clone());
                 continue;
@@ -789,7 +831,7 @@ impl Context<'_> {
             let label = implicit_expression_label(group, &expr, input.schema());
             let unnamed = label.is_none();
             let name = label.unwrap_or_else(|| format!("_column_{}", index + 1));
-            let mut field = self.ids.field(name, None, expr.data_type())?;
+            let mut field = self.expressions.ids.field(name, None, expr.data_type())?;
             field.qualifier = source.and_then(|field| field.qualifier.clone());
             field.unnamed = unnamed;
             replacements.insert(ReplacementKey::Expression(group.to_string()), field.clone());
@@ -799,7 +841,7 @@ impl Context<'_> {
         named_groups.sort_by_key(|named| position(named));
         let mut aggregates = Vec::new();
         for (key, function) in aggregate_calls {
-            let aggregate = self.aggregate(&function, &mut input, aggregates.len())?;
+            let aggregate = self.expression_binder().aggregate(&function, &mut input, aggregates.len())?;
             replacements.insert(ReplacementKey::Aggregate(key), aggregate.field.clone());
             aggregates.push(aggregate);
         }
@@ -807,7 +849,7 @@ impl Context<'_> {
         let (mut input, projected, names) = if let Some(source) = inferred_scope {
             let aggregate_fields = aggregates.iter().map(|aggregate| aggregate.field.clone()).collect();
             for aggregate in &aggregates {
-                self.columns.hide(aggregate.field.id, HiddenColumn::Internal);
+                self.expressions.columns.hide(aggregate.field.id, HiddenColumn::Internal);
             }
             let mut deferred = DeferredExpressionInput::new(source.concat(&Schema::new(aggregate_fields)?)?);
             let ((projected, names), demand) = self.with_inferred_group_scope(&source, |context| {
@@ -848,7 +890,7 @@ impl Context<'_> {
                 if !aggregates.is_empty() { return Err(error("Aggregate functions are not allowed directly in ORDER BY")); }
                 let expr = if let Some(index) = ordinal(&expression.expr)? {
                     fields.get(index).ok_or_else(|| error("ORDER BY position is out of range"))?.expression()
-                } else { self.relational_expr(&expression.expr, &mut input, &order_replacements)? };
+                } else { self.expression_binder().relational_expr(&expression.expr, &mut input, &order_replacements)? };
                 let descending = sort_descending(&expression.options)?;
                 order.push(SortExpr { expr, descending, nulls_first: expression.options.nulls_first.unwrap_or(descending) });
             }
@@ -881,7 +923,7 @@ impl Context<'_> {
     ) -> Result<(Vec<NamedExpr>, BTreeSet<String>)> {
         let projection = select.items;
         if let Some(having) = select.having {
-            let predicate = self.expr_bound(having, input, replacements)?;
+            let predicate = self.expression_binder().expr_bound(having, input, replacements)?;
             input.attach(ExpressionAttachment::Filter(predicate))?;
         }
         let mut windows = Vec::new();
@@ -895,7 +937,7 @@ impl Context<'_> {
         }
         if windows.len() > 1 { return Err(unsupported("TODO: only one window function supported at the moment!")); }
         if let Some((key, function)) = windows.pop() {
-            let window = self.bind_window(input.relational_schema()?, &function, replacements)?;
+            let window = crate::window::bind_window(&mut self.expression_binder(), input.relational_schema()?, &function, replacements)?;
             let field = window.output().clone();
             input.attach(ExpressionAttachment::Window(window))?;
             replacements.insert(ReplacementKey::Expression(key), field);
@@ -904,21 +946,21 @@ impl Context<'_> {
         for (index, item) in projection.iter().filter(|item| !matches!(item, ast::SelectItem::Wildcard(_))).enumerate() {
             match item {
                 ast::SelectItem::UnnamedExpr(expr) | ast::SelectItem::ExprWithAlias { expr, .. } => {
-                    let mut expression = self.expr_bound(expr, input, replacements)?;
+                    let mut expression = self.expression_binder().expr_bound(expr, input, replacements)?;
                     let name = match item {
                         ast::SelectItem::ExprWithAlias { alias, .. } => identifier(alias).normalized(),
                         _ => implicit_expression_label(expr, &expression, input.relational_schema()?)
                             .unwrap_or_else(|| format!("_column_{}", index + 1)),
                     };
-                    let field = self.ids.field(name, None, expression.data_type())?;
-                    if self.input.is_explain_plan {
+                    let field = self.expressions.ids.field(name, None, expression.data_type())?;
+                    if self.queries.input.is_explain_plan {
                         crate::expression::retain_explain_projection_symbol(expr, &mut expression);
                     }
                     projected.push(NamedExpr { field, expr: expression });
                 }
                 ast::SelectItem::QualifiedWildcard(ast::SelectItemQualifiedWildcardKind::ObjectName(name), options) => {
                     projected.extend(crate::wildcard::bind(input.relational_schema()?, Some(name), options, &BTreeSet::new(),
-                        self.input.wildcard_renames, &mut self.columns, &mut self.ids)?);
+                        self.queries.input.wildcard_renames, &mut self.expressions.columns, &mut self.expressions.ids)?);
                 }
                 _ => return Err(grammar_rejected("An expression wildcard or multi-alias projection")),
             }
@@ -928,7 +970,7 @@ impl Context<'_> {
             if wildcards.len() != 1 || (*index != 0 && *index + 1 != projection.len()) { return Err(error("Unqualified wildcard must occur once, at the beginning or end of the projection")); }
             let explicit_names = projected.iter().map(|projection| projection.field.name.clone()).collect::<BTreeSet<_>>();
             let mut expanded = crate::wildcard::bind(input.relational_schema()?, None, options, &explicit_names,
-                self.input.wildcard_renames, &mut self.columns, &mut self.ids)?;
+                self.queries.input.wildcard_renames, &mut self.expressions.columns, &mut self.expressions.ids)?;
             expanded.extend(projected);
             projected = expanded;
         }
@@ -954,7 +996,7 @@ impl Context<'_> {
                     .filter_map(|name| name.0.first().and_then(ast::ObjectNamePart::as_ident))
                     .map(|name| identifier(name).normalized()).collect::<BTreeSet<_>>()),
                 Some(ast::JoinConstraint::Natural) => {
-                    let names = |input: &Relation| input.schema().fields().iter().filter(|field| self.columns.hidden(field.id).is_none()).map(|field| field.name.clone()).collect::<BTreeSet<_>>();
+                    let names = |input: &Relation| input.schema().fields().iter().filter(|field| self.expressions.columns.hidden(field.id).is_none()).map(|field| field.name.clone()).collect::<BTreeSet<_>>();
                     Some(names(&left).intersection(&names(&right)).cloned().collect())
                 }
                 _ => None,
@@ -964,7 +1006,7 @@ impl Context<'_> {
                     let names = [Identifier::quoted(name)];
                     let left_field = left.schema().resolve(&names)?;
                     let left = if arguments.is_empty() { left_field.expression() } else {
-                        let (parameter, capture) = self.ids.parameter_capture(left_field)?;
+                        let (parameter, capture) = self.expressions.ids.parameter_capture(left_field)?;
                         arguments.push(capture);
                         parameter
                     };
@@ -989,9 +1031,9 @@ impl Context<'_> {
                     let original_order = schema.fields().iter().map(|field| field.id).collect::<Vec<_>>();
                     let (outer, mut dependent) = if kind == JoinKind::Right { (right, left) } else { (left, right) };
                     let fields = dependent.schema().fields().to_vec();
-                    self.columns.push_correlated(outer.schema().clone());
-                    let predicate = self.relational_expr(predicate, &mut dependent, &BTreeMap::new());
-                    arguments.extend(self.columns.take_captures("Join correlation scope is unavailable")?);
+                    self.expressions.columns.push_correlated(outer.schema().clone());
+                    let predicate = self.expression_binder().relational_expr(predicate, &mut dependent, &BTreeMap::new());
+                    arguments.extend(self.expressions.columns.take_captures("Join correlation scope is unavailable")?);
                     dependent = Arc::new(dependent.filter(predicate?)?);
                     dependent = Arc::new(dependent.project(fields.into_iter().map(|field| NamedExpr { expr: field.expression(), field }).collect())?);
                     let nullable = kind != JoinKind::Inner;
@@ -1008,7 +1050,7 @@ impl Context<'_> {
                 }
             }
             let condition = match constraint {
-                Some(ast::JoinConstraint::On(expr)) => Some(self.expr(expr, &schema, &BTreeMap::new())?),
+                Some(ast::JoinConstraint::On(expr)) => Some(self.expression_binder().expr(expr, &schema, &BTreeMap::new())?),
                 None => None,
                 _ => return Err(error("Named join constraint was not lowered")),
             };
@@ -1054,9 +1096,9 @@ impl Context<'_> {
             return Ok(Some(join(Arc::clone(input), Arc::clone(dependent), JoinKind::Cross, None)?));
         }
 
-        let name = self.ids.rewrite_symbol()?;
-        let staged_field = self.ids.field(name, None, collection.data_type())?;
-        self.columns.hide(staged_field.id, HiddenColumn::Internal);
+        let name = self.expressions.ids.rewrite_symbol()?;
+        let staged_field = self.expressions.ids.field(name, None, collection.data_type())?;
+        self.expressions.columns.hide(staged_field.id, HiddenColumn::Internal);
         let staged = Arc::new(Arc::clone(input).extend(vec![NamedExpr { field: staged_field.clone(), expr: collection }])?);
         let element = dependent.schema().fields()[0].clone();
         let ordinal = dependent.schema().fields().get(1).cloned().map(|mut field| {
@@ -1093,20 +1135,20 @@ impl Context<'_> {
                     return Err(grammar_rejected("Table arguments"));
                 }
                 if *with_ordinality { return Err(unsupported("WITH ORDINALITY requires a list table")); }
-                if let Some(inline) = self.input.inline_xtql.iter().find(|inline| inline.matches(name)) {
-                    let arguments = inline.parameters.iter().map(|index| (*index,self.input.options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Nothing))).collect::<Vec<_>>();
-                    let relation = self.ids.compile_inline(self.input.forms, &inline.query, self.input.catalog, &arguments, &self.input.options.default_timezone).map_err(|error| inline.error(error,self.input.source))?;
+                if let Some(inline) = self.queries.input.inline_xtql.iter().find(|inline| inline.matches(name)) {
+                    let arguments = inline.parameters.iter().map(|index| (*index,self.queries.input.options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Nothing))).collect::<Vec<_>>();
+                    let relation = self.expressions.ids.compile_inline(self.queries.input.forms, &inline.query, self.queries.input.catalog, &arguments, &self.queries.input.options.default_timezone).map_err(|error| inline.error(error,self.queries.input.source))?;
                     return match alias { Some(alias) => self.alias(relation,alias),None => Ok(relation) };
                 }
                 let names = identifiers(name)?;
                 if names.len() == 1 {
                     let cte_name = names[0].normalized();
-                    if let Some(cte) = self.ctes.get(&cte_name).cloned() {
-                        if self.temporal.consume_cte_periods(name)? {
+                    if let Some(cte) = self.queries.ctes.get(&cte_name).cloned() {
+                        if self.queries.temporal.consume_cte_periods(name)? {
                             use rtdb_types::transit_value::{TransitValue, to_json_value};
                             let diagnostic = PlanningDiagnostic::new(format!("Period specifications not allowed on CTE reference: {cte_name}"))
                                 .with_detail("table-name", to_json_value(&TransitValue::Symbol(cte_name.clone()))?);
-                            self.report.push(diagnostic);
+                            self.expressions.report.push(diagnostic);
                         }
                         let input = match cte {
                             Cte::Inline(input) => input,
@@ -1117,7 +1159,7 @@ impl Context<'_> {
                 }
                 if purpose != TablePurpose::Query && names.len() > 2 { return Err(grammar_rejected("A three-part DML target name")); }
                 let (valid_time, system_time, clamp_valid_time) = self.temporal_filters(name, purpose == TablePurpose::Mutation)?;
-                let binding = resolve_table(self.input.catalog, &names, &self.input.options.search_path)?;
+                let binding = resolve_table(self.queries.input.catalog, &names, &self.queries.input.options.search_path)?;
                 let qualifier = alias.as_ref().map(|alias| identifier(&alias.name).normalized()).unwrap_or_else(|| binding.name.table.table.clone());
                 let mut visible = alias.as_ref().filter(|alias| !alias.columns.is_empty()).map(|alias| alias.columns.iter().map(|column| identifier(&column.name).normalized()).collect::<Vec<_>>())
                     .unwrap_or_else(|| binding.columns.keys().cloned().collect());
@@ -1133,7 +1175,7 @@ impl Context<'_> {
                     requested.push(written_basis.into());
                 }
                 if purpose != TablePurpose::Erase {
-                    for name in self.input.period_columns {
+                    for name in self.queries.input.period_columns {
                         if archive_column(name) && (!matches!(&system_time, TemporalFilter::All)
                             || purpose != TablePurpose::Query || !binding.columns.contains_key(name)) {
                             continue;
@@ -1150,18 +1192,18 @@ impl Context<'_> {
                         "_valid_time" | "_system_time" if purpose == TablePurpose::Query => rtdb_plan::function_type("period", &[crate::mutation::instant_type(), crate::mutation::instant_type().maybe()])?,
                         _ => binding.scan_column_type(&name),
                     };
-                    let mut field = self.ids.field(name.clone(), Some(qualifier.clone()), ty)?;
+                    let mut field = self.expressions.ids.field(name.clone(), Some(qualifier.clone()), ty)?;
                     if purpose == TablePurpose::Query {
                         field.qualifier = Some(ColumnQualifier::BaseTable { database: binding.name.database.clone(), schema: binding.name.table.schema.clone(), alias: qualifier.clone() });
                     }
-                    if !visible.contains(&name) { self.columns.hide(field.id, HiddenColumn::ExplicitOnly); }
+                    if !visible.contains(&name) { self.expressions.columns.hide(field.id, HiddenColumn::ExplicitOnly); }
                     if period && purpose == TablePurpose::Query { periods.push(field.clone()); }
                     else { columns.push(field.clone()); }
                     output.push(field);
                 }
                 let relation = Arc::new(Relation::scan(Scan { table: binding, columns, valid_time, system_time, clamp_valid_time, iids: None, predicates: Vec::new(), top_k: None, ordered_top_k: None, nullness: Default::default(), matches: Vec::new() })?);
                 let relation = if purpose == TablePurpose::Query {
-                    let prefix = self.ids.symbol(&qualifier)?;
+                    let prefix = self.expressions.ids.symbol(&qualifier)?;
                     rename_source(relation, prefix)?
                 } else { relation };
                 if periods.is_empty() { return Ok(relation); }
@@ -1196,7 +1238,7 @@ impl Context<'_> {
                     }
                     return Err(grammar_rejected("Ranked table function modifiers"));
                 }
-                let expression = self.lateral_scope(lateral_start, |context| context.expr(expr, &Schema::default(), &BTreeMap::new()))?;
+                let expression = self.lateral_scope(lateral_start, |context| context.expression_binder().expr(expr, &Schema::default(), &BTreeMap::new()))?;
                 let series = alias.is_some() && matches!(expr, ast::Expr::Function(function)
                     if function.name.0.last().and_then(ast::ObjectNamePart::as_ident)
                         .is_some_and(|name| name.quote_style.is_none()
@@ -1213,7 +1255,7 @@ impl Context<'_> {
             }
             ast::TableFactor::UNNEST { array_exprs, alias, with_ordinality, with_offset, .. } => {
                 if array_exprs.len() != 1 || *with_offset { return Err(grammar_rejected("Multi-array UNNEST or WITH OFFSET")); }
-                let expr = self.lateral_scope(lateral_start, |context| context.expr(&array_exprs[0], &Schema::default(), &BTreeMap::new()))?;
+                let expr = self.lateral_scope(lateral_start, |context| context.expression_binder().expr(&array_exprs[0], &Schema::default(), &BTreeMap::new()))?;
                 self.list_table(expr, alias.as_ref(), *with_ordinality, ListTableKind::Unnest)
             }
             _ => Err(grammar_rejected(format!("Table source {table}"))),
@@ -1251,12 +1293,12 @@ impl Context<'_> {
         let source = field(&identifier(column).normalized()).ok_or_else(|| error("Ranked column does not exist"))?;
         let tie = field("_iid").ok_or_else(|| error("A ranked table function requires a base table"))?.expression();
         if field(rank_name).is_some() { return Err(error(format!("Ranked table output already has a column named {rank_name}"))); }
-        let probe = self.expr(probe, &Schema::default(), &BTreeMap::new())?;
-        let fetch = fetch.map(|value| self.expr(value, &Schema::default(), &BTreeMap::new())).transpose()?;
+        let probe = self.expression_binder().expr(probe, &Schema::default(), &BTreeMap::new())?;
+        let fetch = fetch.map(|value| self.expression_binder().expr(value, &Schema::default(), &BTreeMap::new())).transpose()?;
         let mut arguments = vec![source.expression(), probe];
-        if let Some(analyzer) = analyzer { arguments.push(self.expr(analyzer, &Schema::default(), &BTreeMap::new())?); }
+        if let Some(analyzer) = analyzer { arguments.push(self.expression_binder().expr(analyzer, &Schema::default(), &BTreeMap::new())?); }
         let rank = crate::expression::call(function.into(), arguments.clone())?;
-        let mut rank_field = self.ids.field(rank_name, None, rank.data_type())?;
+        let mut rank_field = self.expressions.ids.field(rank_name, None, rank.data_type())?;
         rank_field.qualifier = source.qualifier.clone();
         let rank_column = rank_field.expression();
         let input = if matches!(ranked, RankedTable::Search) {
@@ -1301,7 +1343,7 @@ impl Context<'_> {
         let vector = field(&identifier(vector).normalized()).ok_or_else(|| error("Ranked column does not exist"))?.clone();
         let tie = field("_iid").ok_or_else(|| error("A ranked table function requires a base table"))?.expression();
         if field("_score").is_some() { return Err(error("Ranked table output already has a column named _score")); }
-        let constant = |context: &mut Self, expression: &ast::Expr| context.expr(expression, &Schema::default(), &BTreeMap::new());
+        let constant = |context: &mut Self, expression: &ast::Expr| context.expression_binder().expr(expression, &Schema::default(), &BTreeMap::new());
         let mut text_arguments = vec![text.expression(), constant(self, query)?];
         if let [analyzer] = analyzer { text_arguments.push(constant(self, analyzer)?); }
         let probe = constant(self, probe)?;
@@ -1311,11 +1353,11 @@ impl Context<'_> {
         let matched = crate::expression::call("match".into(), text_arguments.clone())?;
         let score = crate::expression::call("search_score".into(), text_arguments)?;
         let distance = crate::expression::call("cosine_distance".into(), vec![vector.expression(), probe])?;
-        let matched_field = self.ids.field("_hybrid_matched", None, matched.data_type())?;
-        let score_field = self.ids.field("_hybrid_text_score", None, score.data_type())?;
-        let distance_field = self.ids.field("_hybrid_distance", None, distance.data_type())?;
+        let matched_field = self.expressions.ids.field("_hybrid_matched", None, matched.data_type())?;
+        let score_field = self.expressions.ids.field("_hybrid_text_score", None, score.data_type())?;
+        let distance_field = self.expressions.ids.field("_hybrid_distance", None, distance.data_type())?;
         let near = Expr::unary(UnaryOp::IsNotNull, distance_field.expression());
-        let near_field = self.ids.field("_hybrid_near", None, LogicalType::Scalar(ScalarType::Bool))?;
+        let near_field = self.expressions.ids.field("_hybrid_near", None, LogicalType::Scalar(ScalarType::Bool))?;
         let input = Arc::new(input.extend(vec![
             NamedExpr { field: matched_field.clone(), expr: matched },
             NamedExpr { field: score_field.clone(), expr: score },
@@ -1325,7 +1367,7 @@ impl Context<'_> {
         let input = Arc::new(input.filter(Expr::binary(BinaryOp::Or, matched_field.expression(), near_field.expression()))?);
 
         let rank = |context: &mut Self, input: Arc<Relation>, name: &str, partition: &Field, order: Expr, descending: bool| -> Result<(Arc<Relation>, Field)> {
-            let field = context.ids.field(name, None, LogicalType::Scalar(ScalarType::I64))?;
+            let field = context.expressions.ids.field(name, None, LogicalType::Scalar(ScalarType::I64))?;
             let schema = input.schema().concat(&Schema::new(vec![field.clone()])?)?;
             let window = Relation::new(schema, RelationNode::Window {
                 input, partition_by: vec![partition.id],
@@ -1348,7 +1390,7 @@ impl Context<'_> {
         };
         let input = Arc::new(input.filter(Expr::binary(BinaryOp::Or, windowed(&matched_field, &text_rank), windowed(&near_field, &near_rank)))?);
         let fused = Expr::binary(BinaryOp::Add, reciprocal(&matched_field, &text_rank), reciprocal(&near_field, &near_rank));
-        let mut score_field = self.ids.field("_score", None, LogicalType::Scalar(ScalarType::F64))?;
+        let mut score_field = self.expressions.ids.field("_score", None, LogicalType::Scalar(ScalarType::F64))?;
         score_field.qualifier = text.qualifier.clone();
         let input = Arc::new(input.extend(vec![NamedExpr { field: score_field.clone(), expr: fused }])?);
         let sorted = Arc::new(input.sort(vec![
@@ -1364,28 +1406,28 @@ impl Context<'_> {
     fn scalar_table(&mut self, expression: Expr, alias: Option<&ast::TableAlias>, with_ordinality: bool) -> Result<Arc<Relation>> {
         let name = match alias {
             Some(alias) => identifier(&alias.name).normalized(),
-            None => self.ids.symbol("_expr")?,
+            None => self.expressions.ids.symbol("_expr")?,
         };
-        let prefix = self.ids.symbol(&name)?;
+        let prefix = self.expressions.ids.symbol(&name)?;
         let columns = alias.map_or(&[][..], |alias| alias.columns.as_slice());
         let width = usize::from(with_ordinality) + 1;
         if !columns.is_empty() && columns.len() != width {
             let names = columns.iter().map(|column| identifier(&column.name).normalized()).collect::<Vec<_>>();
-            self.report.push(PlanningDiagnostic::table_projection(name, names));
+            self.expressions.report.push(PlanningDiagnostic::table_projection(name, names));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
         let value_name = match columns.first() {
             Some(column) => identifier(&column.name).normalized(),
-            None => format!("_column_{}", self.ids.allocate_symbol()?),
+            None => format!("_column_{}", self.expressions.ids.allocate_symbol()?),
         };
-        let mut fields = vec![self.ids.field(value_name, Some(name.clone()), expression.data_type())?];
+        let mut fields = vec![self.expressions.ids.field(value_name, Some(name.clone()), expression.data_type())?];
         let mut row = vec![expression];
         if with_ordinality {
             let ordinal_name = match columns.get(1) {
                 Some(column) => identifier(&column.name).normalized(),
-                None => self.ids.symbol("_ordinal")?,
+                None => self.expressions.ids.symbol("_ordinal")?,
             };
-            fields.push(self.ids.field(ordinal_name, Some(name), LogicalType::Scalar(ScalarType::I64))?);
+            fields.push(self.expressions.ids.field(ordinal_name, Some(name), LogicalType::Scalar(ScalarType::I64))?);
             row.push(Expr::Literal(Value::I64(1)));
         }
         let input = Arc::new(Relation::new(Schema::new(fields)?, RelationNode::Values { rows: vec![row] })?);
@@ -1397,7 +1439,7 @@ impl Context<'_> {
         if !alias.columns.is_empty() && alias.columns.len() != 1 + usize::from(with_ordinality) {
             let name = identifier(&alias.name).normalized();
             let columns = alias.columns.iter().map(|column| identifier(&column.name).normalized()).collect();
-            self.report.push(PlanningDiagnostic::table_projection(name, columns));
+            self.expressions.report.push(PlanningDiagnostic::table_projection(name, columns));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
         let elements = expr.data_type().legs().into_iter().map(|ty| match ty.unencoded() {
@@ -1406,21 +1448,21 @@ impl Context<'_> {
             _ => Ok(LogicalType::Null),
         }).collect::<Result<Vec<_>>>()?;
         let alias_name = identifier(&alias.name).normalized();
-        let symbol = self.ids.symbol(&alias_name)?;
+        let symbol = self.expressions.ids.symbol(&alias_name)?;
         let qualifier = ColumnQualifier::ScopedAlias { alias: alias_name, symbol };
         let element_name = match alias.columns.first() {
             Some(column) => identifier(&column.name).normalized(),
-            None => self.ids.symbol(if kind == ListTableKind::Series { "_genseries" } else { "_unnest" })?,
+            None => self.expressions.ids.symbol(if kind == ListTableKind::Series { "_genseries" } else { "_unnest" })?,
         };
-        let mut element = self.ids.field(element_name, None, LogicalType::join_all(&elements))?;
+        let mut element = self.expressions.ids.field(element_name, None, LogicalType::join_all(&elements))?;
         element.qualifier = Some(qualifier.clone());
         element.unnamed = alias.columns.is_empty();
         let ordinality = if with_ordinality {
             let name = match alias.columns.get(1) {
                 Some(column) => identifier(&column.name).normalized(),
-                None => self.ids.symbol("_ordinal")?,
+                None => self.expressions.ids.symbol("_ordinal")?,
             };
-            let mut field = self.ids.field(name, None, LogicalType::Scalar(ScalarType::I64))?;
+            let mut field = self.expressions.ids.field(name, None, LogicalType::Scalar(ScalarType::I64))?;
             field.qualifier = Some(qualifier);
             field.unnamed = alias.columns.is_empty();
             Some(field)
@@ -1439,7 +1481,7 @@ impl Context<'_> {
     }
 
     fn mutation_table(&mut self, table: &ast::TableFactor, erase: bool) -> Result<Arc<Relation>> {
-        let input = self.table_for(table, if erase { TablePurpose::Erase } else { TablePurpose::Mutation }, self.columns.outer_depth())?;
+        let input = self.table_for(table, if erase { TablePurpose::Erase } else { TablePurpose::Mutation }, self.expressions.columns.outer_depth())?;
         let RelationNode::Scan(source) = input.node() else { return Err(error("Mutation target must be a base table")); };
         let mut scan = source.clone();
         if scan.system_time != TemporalFilter::Default { return Err(error("Mutation targets do not accept SYSTEM_TIME clauses")); }
@@ -1457,7 +1499,7 @@ impl Context<'_> {
         let qualifier = scan.columns.first().and_then(|field| field.qualifier.clone());
         for (name, ty) in [("_iid", LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), ("_valid_from", crate::mutation::instant_type()), ("_valid_to", crate::mutation::instant_type().maybe())] {
             if !scan.columns.iter().any(|field| field.name == name) {
-                let mut field = self.ids.field(name, None, ty)?;
+                let mut field = self.expressions.ids.field(name, None, ty)?;
                 field.qualifier = qualifier.clone();
                 scan.columns.push(field);
             }
@@ -1466,18 +1508,18 @@ impl Context<'_> {
     }
 
     fn temporal_filters(&mut self, table: &ast::ObjectName, allow_dml_forms: bool) -> Result<(TemporalFilter, TemporalFilter, bool)> {
-        let periods = self.temporal.table_periods(table, allow_dml_forms)?;
+        let periods = self.queries.temporal.table_periods(table, allow_dml_forms)?;
         let mut input = ExpressionInput::Scalar(ExpressionScope::TablePeriod);
         let replacements = BTreeMap::new();
-        periods.bind(|expr| self.expr_bound(expr, &mut input, &replacements))
+        periods.bind(|expr| self.expression_binder().expr_bound(expr, &mut input, &replacements))
     }
 
     fn target(&self, name: &ast::ObjectName) -> Result<QualifiedTable> {
         grammar_table_name(name)?;
         let parts = identifiers(name)?.iter().map(Identifier::normalized).collect::<Vec<_>>();
         let (database, table) = match parts.as_slice() {
-            [table] => (self.input.catalog.default_database().to_owned(), TableRef::new(self.input.options.search_path.first().cloned().unwrap_or_else(|| "public".into()), table)),
-            [schema, table] => (self.input.catalog.default_database().to_owned(), TableRef::new(schema, table)),
+            [table] => (self.queries.input.catalog.default_database().to_owned(), TableRef::new(self.queries.input.options.search_path.first().cloned().unwrap_or_else(|| "public".into()), table)),
+            [schema, table] => (self.queries.input.catalog.default_database().to_owned(), TableRef::new(schema, table)),
             _ => return Err(grammar_rejected("A DML target name with more than two components")),
         };
         Ok(QualifiedTable { database, table })
@@ -1489,7 +1531,7 @@ impl Context<'_> {
     }
 
     fn rename(&mut self, input: Arc<Relation>, qualifier: Option<String>, columns: Option<Vec<String>>) -> Result<Arc<Relation>> {
-        let prefix = self.ids.symbol(qualifier.as_deref().unwrap_or("_table"))?;
+        let prefix = self.expressions.ids.symbol(qualifier.as_deref().unwrap_or("_table"))?;
         let input = match input.node() {
             RelationNode::Rename { input: previous, expressions, .. }
                 if input.schema() == previous.schema() && expressions.iter().all(|named|
@@ -1499,35 +1541,28 @@ impl Context<'_> {
             }
             _ => input,
         };
-        let visible = input.schema().fields().iter().filter(|field| self.columns.hidden(field.id).is_none()).count();
+        let visible = input.schema().fields().iter().filter(|field| self.expressions.columns.hidden(field.id).is_none()).count();
         if let Some(columns) = &columns
             && columns.len() != visible {
-            self.report.push(PlanningDiagnostic::column_count(columns.len(), visible));
+            self.expressions.report.push(PlanningDiagnostic::column_count(columns.len(), visible));
             return Ok(Arc::new(Relation::empty(Schema::default())));
         }
         let mut index = 0;
         let mut expressions = Vec::new();
         for field in input.schema().fields() {
-            let hidden = self.columns.hidden(field.id);
+            let hidden = self.expressions.columns.hidden(field.id);
             let name = if hidden.is_some() { field.name.clone() } else {
                 let name = columns.as_ref().map(|columns| columns[index].clone()).unwrap_or_else(|| field.name.clone());
                 index += 1;
                 name
             };
-            let mut renamed = self.ids.field(name, qualifier.clone(), field.data_type.clone())?;
+            let mut renamed = self.expressions.ids.field(name, qualifier.clone(), field.data_type.clone())?;
             renamed.unnamed = field.unnamed && (hidden.is_some() || columns.is_none());
-            if let Some(hidden) = hidden { self.columns.hide(renamed.id,hidden); }
+            if let Some(hidden) = hidden { self.expressions.columns.hide(renamed.id,hidden); }
             expressions.push(NamedExpr { field: renamed, expr: field.expression() });
         }
         Ok(Arc::new(Relation::new(Schema::new(expressions.iter().map(|expression| expression.field.clone()).collect())?, RelationNode::Rename { input, prefix, expressions })?))
     }
-
-    pub(crate) fn relational_sort_expr(&mut self, order: &ast::OrderByExpr, input: &mut Arc<Relation>, replacements: &Replacements) -> Result<SortExpr> {
-        let expr = if let Some(index) = ordinal(&order.expr)? { input.schema().fields().get(index).ok_or_else(|| error("ORDER BY position is out of range"))?.expression() } else { self.relational_expr(&order.expr, input, replacements)? };
-        let descending = sort_descending(&order.options)?;
-        Ok(SortExpr { expr, descending, nulls_first: order.options.nulls_first.unwrap_or(descending) })
-    }
-
 }
 
 pub(crate) fn sort_descending(options: &ast::OrderByOptions) -> Result<bool> {
@@ -1704,7 +1739,7 @@ fn implicit_expression_label(mut syntax: &ast::Expr, expression: &Expr, schema: 
     }
 }
 
-fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
+pub(crate) fn ordinal(expr: &ast::Expr) -> Result<Option<usize>> {
     if let ast::Expr::Value(value) = expr {
         if let ast::Value::Number(number, _) = &value.value {
             if !number.contains(['.', 'e', 'E']) { return number.parse::<usize>().ok().and_then(|number| number.checked_sub(1)).map(Some).ok_or_else(|| error("SQL column positions start at one")); }

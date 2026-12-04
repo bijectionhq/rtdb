@@ -1,19 +1,90 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
-use rtdb_plan::{AggregateExpr, AggregateFunction, BinaryOp, Expr, Field, PercentileFraction, PercentileKind, Schema, SqlNotice, UnaryOp, Unresolved};
+use rtdb_plan::{AggregateExpr, AggregateFunction, BinaryOp, CastTarget, Expr, Field, PercentileFraction, PercentileKind, Relation, Schema, SortExpr, SqlNotice, UnaryOp, Unresolved};
 use rtdb_types::{LogicalType, Result, ScalarType, Value};
 use sqlparser::ast::{self as ast, Spanned};
 
-use crate::bind::{Context, error, grammar_rejected, identifier, identifiers, unsupported};
+use crate::PrepareOptions;
+use crate::bind::{FormAllocation, error, grammar_rejected, identifier, identifiers, ordinal, sort_descending, unsupported};
+use crate::column_bindings::{ColumnBindings, HiddenColumn};
+use crate::literal_admission::LiteralAdmission;
+use crate::parse::TemporalClause;
+use crate::plan_ids::PlanIds;
+use crate::planning_diagnostic::PlanningReport;
 use crate::subquery::{ExpressionInput, ExpressionScope, SubqueryValue, negated_operator};
-use std::sync::Arc;
-use rtdb_plan::Relation;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ReplacementKey { Expression(String), Aggregate(sqlparser::tokenizer::Span) }
 pub(crate) type Replacements = BTreeMap<ReplacementKey, Field>;
 
-impl Context<'_> {
+pub(crate) trait BindQuery<'input> {
+    fn bind_query(&mut self, expressions: &mut ExpressionState<'input>, query: &ast::Query) -> Result<Arc<Relation>>;
+}
+
+pub(crate) struct ExpressionState<'a> {
+    source: &'a str,
+    forms: FormAllocation<'a>,
+    cast_timezone: Option<&'a str>,
+    options: &'a PrepareOptions,
+    pub(crate) columns: ColumnBindings,
+    pub(crate) ids: PlanIds,
+    pub(crate) literals: LiteralAdmission<'a>,
+    pub(crate) report: PlanningReport,
+}
+
+impl<'a> ExpressionState<'a> {
+    pub(crate) fn new(
+        source: &'a str, forms: FormAllocation<'a>, cast_timezone: Option<&'a str>,
+        options: &'a PrepareOptions, temporal: &'a [TemporalClause], next_parameter: usize,
+    ) -> Self {
+        Self {
+            source, forms, cast_timezone, options,
+            columns: ColumnBindings::default(),
+            ids: PlanIds::new(next_parameter),
+            literals: LiteralAdmission::new(temporal),
+            report: PlanningReport::default(),
+        }
+    }
+}
+
+pub(crate) struct ExpressionBinder<'bind, 'input> {
+    pub(crate) state: &'bind mut ExpressionState<'input>,
+    queries: &'bind mut dyn BindQuery<'input>,
+}
+
+impl<'bind, 'input> ExpressionBinder<'bind, 'input> {
+    pub(crate) fn new(state: &'bind mut ExpressionState<'input>, queries: &'bind mut dyn BindQuery<'input>) -> Self {
+        Self { state, queries }
+    }
+}
+
+impl ExpressionBinder<'_, '_> {
+    pub(crate) fn bind_subquery(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
+        self.queries.bind_query(self.state, query)
+    }
+
+    pub(crate) fn interval_literal(&mut self, interval: &ast::Interval) -> Result<Expr> {
+        self.state.literals.interval_literal(interval)
+    }
+
+    pub(crate) fn allocate_symbol(&mut self) -> Result<u64> {
+        self.state.ids.allocate_symbol()
+    }
+
+    pub(crate) fn internal_field(&mut self, name: String, data_type: LogicalType) -> Result<Field> {
+        let field = self.state.ids.field(name, None, data_type)?;
+        self.state.columns.hide(field.id, HiddenColumn::Internal);
+        Ok(field)
+    }
+
+    pub(crate) fn cast_target(&self, target: &ast::DataType) -> Result<CastTarget> { crate::types::cast_target(target, self.state.cast_timezone) }
+
+    pub(crate) fn relational_sort_expr(&mut self, order: &ast::OrderByExpr, input: &mut Arc<Relation>, replacements: &Replacements) -> Result<SortExpr> {
+        let expr = if let Some(index) = ordinal(&order.expr)? { input.schema().fields().get(index).ok_or_else(|| error("ORDER BY position is out of range"))?.expression() } else { self.relational_expr(&order.expr, input, replacements)? };
+        let descending = sort_descending(&order.options)?;
+        Ok(SortExpr { expr, descending, nulls_first: order.options.nulls_first.unwrap_or(descending) })
+    }
+
     pub(crate) fn expr(&mut self, expression: &ast::Expr, schema: &Schema, replacements: &Replacements) -> Result<Expr> {
         self.expr_bound(expression, &mut ExpressionInput::Scalar(ExpressionScope::Columns(schema)), replacements)
     }
@@ -26,7 +97,7 @@ impl Context<'_> {
         // Binding recurses once per expression level; the parser admits deeper nesting than a worker thread's stack holds.
         stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.expr_inner(expression, input, replacements)).map_err(|anomaly| {
             if anomaly.context.contains_key("span") { anomaly }
-            else { let span = crate::parse::source_span(self.input.source, expression.span()); anomaly.with_context("span", serde_json::json!({"start":span.start,"end":span.end})).with_context("position", serde_json::json!(span.start + 1)) }
+            else { let span = crate::parse::source_span(self.state.source, expression.span()); anomaly.with_context("span", serde_json::json!({"start":span.start,"end":span.end})).with_context("position", serde_json::json!(span.start + 1)) }
         })
     }
 
@@ -57,10 +128,10 @@ impl Context<'_> {
                 } else if let Some(constant) = catalog_constant(std::slice::from_ref(&name), None)? {
                     constant
                 } else {
-                    match input.scope().resolve(&mut self.columns, &mut self.ids, std::slice::from_ref(&name))? {
+                    match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, std::slice::from_ref(&name))? {
                         Some(column) => column,
                         None if name.normalized() == "user" => call("current_user".into(), Vec::new())?,
-                        None => self.report.missing_column(std::slice::from_ref(&name))?,
+                        None => self.state.report.missing_column(std::slice::from_ref(&name))?,
                     }
                 }
             }
@@ -71,16 +142,16 @@ impl Context<'_> {
                 } else if let Some(constant) = catalog_constant(&names, None)? {
                     constant
                 } else {
-                    match input.scope().resolve(&mut self.columns, &mut self.ids, &names)? {
+                    match input.scope().resolve(&mut self.state.columns, &mut self.state.ids, &names)? {
                         Some(column) => column,
-                        None => self.report.missing_column(&names)?,
+                        None => self.state.report.missing_column(&names)?,
                     }
                 }
             }
             ast::Expr::Value(value) => match &value.value {
                 ast::Value::Placeholder(parameter) => {
                     let index = parameter.strip_prefix('$').and_then(|parameter| parameter.parse::<usize>().ok()).and_then(|index| index.checked_sub(1)).ok_or_else(|| error("Invalid parameter index"))?;
-                    self.ids.parameter(index, self.input.options.parameter_types.get(&index).cloned().unwrap_or(LogicalType::Nothing))
+                    self.state.ids.parameter(index, self.state.options.parameter_types.get(&index).cloned().unwrap_or(LogicalType::Nothing))
                 }
                 value => Expr::Literal(crate::types::literal(value)?),
             },
@@ -91,11 +162,11 @@ impl Context<'_> {
                 let literal = crate::types::literal(&value.value.value)?;
                 match (&value.data_type, &literal) {
                     (ast::DataType::Date, Value::Utf8(text)) =>
-                        Expr::Literal(self.literals.temporal(value.value.span, Temporal::Date, text)),
+                        Expr::Literal(self.state.literals.temporal(value.value.span, Temporal::Date, text)),
                     (ast::DataType::Timestamp(None, ast::TimezoneInfo::None | ast::TimezoneInfo::WithTimeZone | ast::TimezoneInfo::WithoutTimeZone), Value::Utf8(text)) =>
-                        Expr::Literal(self.literals.temporal(value.value.span, Temporal::Timestamp, text)),
+                        Expr::Literal(self.state.literals.temporal(value.value.span, Temporal::Timestamp, text)),
                     (ast::DataType::Time(None, ast::TimezoneInfo::None), Value::Utf8(text)) => {
-                        let admitted = self.literals.temporal(value.value.span, Temporal::Time, text);
+                        let admitted = self.state.literals.temporal(value.value.span, Temporal::Time, text);
                         Expr::Cast { expr: Box::new(Expr::Literal(admitted)), target: self.cast_target(&value.data_type)? }
                     }
                     (ast::DataType::Uuid, Value::Utf8(_)) =>
@@ -114,7 +185,7 @@ impl Context<'_> {
                     _ => return Err(grammar_rejected(format!("Typed string literal {value}"))),
                 }
             },
-            ast::Expr::Interval(interval) => self.literals.interval_literal(interval)?,
+            ast::Expr::Interval(interval) => self.interval_literal(interval)?,
             ast::Expr::Floor { expr, field } | ast::Expr::Ceil { expr, field } => {
                 if !matches!(field, ast::CeilFloorKind::DateTimeField(ast::DateTimeField::NoDateTime)) { return Err(grammar_rejected("A CEIL/FLOOR precision field")); }
                 let name = if matches!(expression, ast::Expr::Floor { .. }) { "floor" } else { "ceil" };
@@ -245,11 +316,11 @@ impl Context<'_> {
                         else if index == 3 { start = Some(value); } else { occurrence = Some(value); }
                     }
                     let optional_form = |value: Option<Value>| -> Result<rtdb_plan::RegexForm> {
-                        Ok(value.as_ref().map(|value| self.input.forms.literal(value)).transpose()?.unwrap_or_default())
+                        Ok(value.as_ref().map(|value| self.state.forms.literal(value)).transpose()?.unwrap_or_default())
                     };
                     let recipe = rtdb_plan::RegexReplacement {
-                        pattern: self.input.forms.literal(&pattern)?,
-                        replacement: self.input.forms.literal(&replacement)?,
+                        pattern: self.state.forms.literal(&pattern)?,
+                        replacement: self.state.forms.literal(&replacement)?,
                         start: optional_form(start)?,
                         occurrence: optional_form(occurrence)?,
                         flags: optional_form(flags)?,
@@ -337,14 +408,14 @@ impl Context<'_> {
             }
             _ => return Err(grammar_rejected(format!("SQL expression {expression}"))),
         };
-        rtdb_plan::bind_clock_timezone(expression,self.input.cast_timezone)
+        rtdb_plan::bind_clock_timezone(expression,self.state.cast_timezone)
     }
 
-    pub(crate) fn series(&self, name: &str, mut args: Vec<Expr>) -> Result<Expr> {
+    fn series(&self, name: &str, mut args: Vec<Expr>) -> Result<Expr> {
         if !matches!(name, "generate_series" | "range") { return Err(error(format!("Unknown series function: {name}"))); }
         if !(2..=3).contains(&args.len()) { return Err(error(format!("Function {name} requires two or three arguments"))); }
         if args.len() == 2 { args.push(Expr::Literal(Value::I64(1))); }
-        args.push(Expr::Literal(Value::Bool(name == "generate_series" && !self.input.options.generate_series_end_exclusive)));
+        args.push(Expr::Literal(Value::Bool(name == "generate_series" && !self.state.options.generate_series_end_exclusive)));
         call("generate_series".into(), args)
     }
 
@@ -377,13 +448,13 @@ impl Context<'_> {
         }
         let argument_type = argument.as_ref().map(Expr::data_type).unwrap_or(LogicalType::Nothing);
         let data_type = aggregate_type(&kind, &argument_type)?;
-        Ok(AggregateExpr { field: self.ids.field(format!("_aggregate_{index}"), None, data_type)?, function: kind, argument, distinct,
+        Ok(AggregateExpr { field: self.state.ids.field(format!("_aggregate_{index}"), None, data_type)?, function: kind, argument, distinct,
             filter: function.filter.as_ref().map(|expr| self.relational_expr(expr, input, &BTreeMap::new())).transpose()?, order_by })
     }
 
     fn aggregate_input(&mut self, input: &mut Arc<Relation>, expression: Expr, name: String) -> Result<Expr> {
         if matches!(expression, Expr::Column { .. }) { return Ok(expression); }
-        let field = self.ids.field(name, None, expression.data_type())?;
+        let field = self.state.ids.field(name, None, expression.data_type())?;
         let mut projections = input.schema().fields().iter().map(|field| rtdb_plan::NamedExpr { field: field.clone(), expr: field.expression() }).collect::<Vec<_>>();
         projections.push(rtdb_plan::NamedExpr { field: field.clone(), expr: expression });
         *input = Arc::new(Arc::clone(input).project(projections)?);
@@ -420,7 +491,7 @@ impl Context<'_> {
         let descending = crate::bind::sort_descending(&order.options)?;
         let mut argument = self.relational_expr(&order.expr, input, &BTreeMap::new())?;
         if !matches!(argument, Expr::Column { .. }) {
-            let field = self.ids.field(format!("_percentile_sort_{index}"), None, argument.data_type())?;
+            let field = self.state.ids.field(format!("_percentile_sort_{index}"), None, argument.data_type())?;
             let mut projections = input.schema().fields().iter().map(|field| rtdb_plan::NamedExpr { field: field.clone(), expr: field.expression() }).collect::<Vec<_>>();
             projections.push(rtdb_plan::NamedExpr { field: field.clone(), expr: argument });
             *input = Arc::new(Arc::clone(input).project(projections)?);
@@ -428,7 +499,7 @@ impl Context<'_> {
         }
         let function_kind = AggregateFunction::Percentile { kind, fraction, descending };
         Ok(AggregateExpr {
-            field: self.ids.field(format!("_aggregate_{index}"), None, aggregate_type(&function_kind, &argument.data_type())?)?,
+            field: self.state.ids.field(format!("_aggregate_{index}"), None, aggregate_type(&function_kind, &argument.data_type())?)?,
             function: function_kind, argument: Some(argument), distinct: false, order_by: Vec::new(),
             filter: function.filter.as_ref().map(|expr| self.relational_expr(expr, input, &BTreeMap::new())).transpose()?,
         })
