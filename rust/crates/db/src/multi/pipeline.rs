@@ -693,6 +693,7 @@ async fn run(
                     database
                         .lock()
                         .await
+                        .writes()
                         .transact_in(&work.request, work.scope.as_ref().map(Scope::authority))
                         .await
                 })
@@ -2220,7 +2221,7 @@ impl Writes<'_> {
         {
             self.withdraw_writer();
         }
-        db_log_error(error)
+        super::db_log_error(error)
     }
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
