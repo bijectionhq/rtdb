@@ -854,9 +854,10 @@ pub async fn owned_ranked_overlay_batch(
     let analyzer = crate::owned_search_analyzer(Arc::clone(&context), owner, partitions).await?;
     let query = Query::analyzed(analyzer, text);
     if let Some(overlay) = &overlay { overlay.require_query(&query)?; }
+    let rank = OwnedRankQuery { owner, partitions, text, offset, limit, valid_at };
     for (relation, _) in partitions {
         if crate::rank_family::needs_rank_family(&context, owner, relation).await? {
-            return rank_owned_exact(&context, owner, partitions, analyzer, text, offset, limit, valid_at, overlay).await;
+            return rank_owned_exact(&context, rank, analyzer, overlay).await;
         }
     }
     match prepare_owned_artefacts(&context, owner, partitions, &query, valid_at, overlay.as_ref()).await {
@@ -872,14 +873,23 @@ pub async fn owned_ranked_overlay_batch(
         Err(OwnedArtefactError::Uncovered) => {}
         Err(OwnedArtefactError::Anomaly(error)) => return Err(error),
     }
-    rank_owned_exact(&context, owner, partitions, analyzer, text, offset, limit, valid_at, overlay).await
+    rank_owned_exact(&context, rank, analyzer, overlay).await
+}
+
+struct OwnedRankQuery<'a> {
+    owner: &'a str,
+    partitions: &'a [(OwnedRelation, OwnedRelation)],
+    text: &'a str,
+    offset: usize,
+    limit: usize,
+    valid_at: Option<Timestamp>,
 }
 
 async fn rank_owned_exact(
-    context: &Arc<QueryContext>, owner: &str, partitions: &[(OwnedRelation, OwnedRelation)],
-    analyzer: rtdb_text::Analyzer, text: &str, offset: usize, limit: usize, valid_at: Option<Timestamp>,
+    context: &Arc<QueryContext>, rank: OwnedRankQuery<'_>, analyzer: rtdb_text::Analyzer,
     overlay: Option<crate::HeldTextCorpus>,
 ) -> Result<OwnedSearchBatch> {
+    let OwnedRankQuery { owner, partitions, text, offset, limit, valid_at } = rank;
     let mut corpus = match overlay {
         Some(overlay) => overlay,
         None => crate::HeldTextCorpus::new(Arc::clone(&context.memory), analyzer, text)?,

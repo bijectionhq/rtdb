@@ -45,6 +45,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(search): group the owned text ranking request` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-node --features search --test search owned_search`.
 - `refactor(query,node): a scan fragment names its placed database` (eg-s6/b1): not built; run `cargo check --locked -p rtdb-query --tests` and `cargo check --locked -p rtdb-node --features testing --tests`, then `cargo test --locked -p rtdb-node --features testing --test fragments`.
 - `refactor(search): group the exact search tree specification` (codex-params): built: no. Run `cargo check --locked -p rtdb-search --tests` and `cargo test --locked -p rtdb-search --lib accelerate`, `cargo test --locked -p rtdb-node --features search --test search the_arrow_tree_resolves_and_reuses_winning_rows`.
 - `refactor(node,server): health reads the placed Multi databases` (eg-s6/b1): not built; run `cargo check --locked -p rtdb-db -p rtdb-server --tests` and `cargo check --locked -p rtdb-node --features testing --tests`, then `cargo test --locked -p rtdb-node --features testing --lib multi_serving::tests::a_writer_reports_its_epoch`, `cargo test --locked -p rtdb-node --features testing --lib multi_serving::tests::a_requested_block_flushes`, `cargo test --locked -p rtdb-node --features testing --test health` and `cargo test --locked -p rtdb-server --test health`.
