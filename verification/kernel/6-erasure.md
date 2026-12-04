@@ -194,7 +194,7 @@ A landing no witness judged is counted as `rtdb_erasure_puncture_unjudged_total`
   Every read and pass masks the union of the entry and every recorded resolution; the decisions are `db/src/domain/erase_predicate.rs`.
   Once every database of the scope, rooted, rootless or disposed, has a complete resolution recorded, and every rooted one is covered, the job destroys the predicate key (`spend_predicate_key`), so no record keeps the predicate readable.
   A disposal first records the ended database's resolution from its final root, and is refused `DISPOSAL_AWAITS_RESOLUTION` while it cannot, raising `DisposalUnresolved` within `DISPOSAL_RESOLUTION_MARGIN` of the deadline (`Collector::resolve_before_disposal`).
-  A read that must resolve a predicate whose key is gone is refused `PREDICATE_SPENT` and raises `PredicateSpent`.
+  A read that must resolve a predicate whose key is gone is refused `PREDICATE_SPENT` and counts `rtdb_erasure_predicate_spent_total`.
   A complete resolution reads every root a fork can still be cut from, so once the key is gone the recorded keyed iids stand in for the predicate.
   One that resolves nothing in the issuer transacts `Op::EraseScope` where the issuer has a fork child, whose entry names the table with no pages, and nothing otherwise.
   **Divergence:** IDEAL §6.2 rewrites an object whole only past ~30% dense footprint; the code always replaces reached files whole.

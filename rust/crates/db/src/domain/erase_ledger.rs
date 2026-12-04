@@ -684,7 +684,9 @@ async fn resolve_predicate(
     let sealed = sealed_predicate(store, domain, issuer, request).await?
         .ok_or_else(|| corrupt(format!("The erase at {position} names a sealed predicate its ledger does not hold")))?;
     let Some(predicate) = resolver.open(issuer, request, &sealed).await? else {
-        super::erasure::ErasureIncident::PredicateSpent { reader: own, issuer, position }.raise();
+        rtdb_maintenance::gc::erasure_incidents::record_predicate_spent();
+        tracing::error!(metric = rtdb_maintenance::gc::erasure_incidents::PREDICATE_SPENT_TOTAL, reader = %own, %issuer, position,
+            "A read had to resolve a predicate whose key was destroyed before its chain resolved it, and was refused");
         return Err(Anomaly::fault(PREDICATE_SPENT,
             format!("The predicate key of the erase at {position} was destroyed before every database of its scope resolved it")));
     };

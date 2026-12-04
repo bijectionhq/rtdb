@@ -418,9 +418,6 @@ pub enum ErasureIncident {
     /// The disposal of `database` is still deferred within [`DISPOSAL_RESOLUTION_MARGIN`] of `erase_by`, the deadline of
     /// `issuer`'s predicate erase at `position`, which it has not resolved.
     DisposalUnresolved { database: Uuid, issuer: Uuid, position: u64, erase_by: Timestamp },
-    /// A read of `reader` had to resolve `issuer`'s predicate erase at `position` after its key was destroyed, and was
-    /// refused rather than read unmasked.
-    PredicateSpent { reader: Uuid, issuer: Uuid, position: u64 },
 }
 
 pub const ERASURE_INCIDENT: &str = "rtdb.multi/erasure-incident";
@@ -466,11 +463,6 @@ impl ErasureIncident {
                 erasure_incidents::record_disposal_unresolved();
                 tracing::error!(metric = erasure_incidents::DISPOSAL_UNRESOLVED_TOTAL, %database, %issuer, position, erase_by = erase_by.0,
                     "A disposal deferred for want of a predicate erase's resolution is within the margin of the erase's deadline");
-            }
-            Self::PredicateSpent { reader, issuer, position } => {
-                erasure_incidents::record_predicate_spent();
-                tracing::error!(metric = erasure_incidents::PREDICATE_SPENT_TOTAL, %reader, %issuer, position,
-                    "A read had to resolve a predicate whose key was destroyed before its chain resolved it, and was refused");
             }
         }
     }
