@@ -131,6 +131,7 @@ flowchart TB
 - The writer never depends on SQL or query: the session plans DML into resolved changes, and admission reads through fold's read interface.
 - Query depends on fold and never on the writer; the writer exposes its live state to readers through the same fold interface.
 - Store knows nothing of erasure or reclamation: ledger state lives in fold and ledger acts in erasure.
+- Of keys, the store knows only the key home as a place and the KMS port; sealing, keyrings and page layout are keys' ([fix 10](crate-graph-fixes-10-12.md#fix-10-what-the-store-may-know-of-keys)).
 - Keys sits above store and below fold, so fold knows which key seals a unit without holding key material.
 - Search, vector and spatial implement query's extension trait and are registered by `rtdb-node`.
 - Protocols reach the kernel only through the session, and the session resolves names through the cell.
