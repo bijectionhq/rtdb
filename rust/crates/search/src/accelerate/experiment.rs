@@ -42,18 +42,19 @@ pub struct Hit {
 pub struct PointRanking {
     ids: BTreeMap<Iid, i64>,
     summaries: BTreeMap<(String, String), WindowSummary>,
+    now: fn() -> Instant,
 }
 
 impl PointRanking {
     /// `None` where some pair's iid is not `id`'s iid of the table `iids` derives.
-    pub fn new(iids: &TableIids, ids: impl IntoIterator<Item = (Iid, i64)>) -> Option<Self> {
+    pub fn new(iids: &TableIids, ids: impl IntoIterator<Item = (Iid, i64)>, now: fn() -> Instant) -> Option<Self> {
         let mut canonical = BTreeMap::new();
         for (iid, id) in ids {
             if iids.of(&EntityId::Integer(id)) != iid || canonical.insert(iid, id).is_some_and(|old| old != id) {
                 return None;
             }
         }
-        Some(Self { ids: canonical, summaries: BTreeMap::new() })
+        Some(Self { ids: canonical, summaries: BTreeMap::new(), now })
     }
 
     /// Ranks a single exact MATCH at valid/system points ordered by score descending then integer SQL ID ascending.
@@ -82,7 +83,7 @@ impl PointRanking {
         for group in by_file(&files) {
             let mut cursor = group.file.ranked(column, matching, &rank_scorer, request.bounds)?;
             let summary = if tie_bounds {
-                let start = Instant::now();
+                let start = (self.now)();
                 let name = (&files[*group.members.values().next().unwrap()].identity, column);
                 let key = (name.0.clone(), name.1.to_string());
                 let summary = match self.summaries.entry(key) {
@@ -95,7 +96,7 @@ impl PointRanking {
                     }
                 };
                 summary.prepare(&group.file, column, scoring.query())?;
-                work.preparation += start.elapsed();
+                work.preparation += (self.now)().duration_since(start);
                 work.summary_bytes += summary.retained_bytes();
                 cursor.with_tie_bounds(summary);
                 Some((name.0.clone(), name.1.to_string()))
