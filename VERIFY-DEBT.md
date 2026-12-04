@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `dev(format): remove the test-only search-manifest error from the persisted names` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib search_manifest::tests`.
 - `tidy(index): compile search-manifest recovery helpers for their tests` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib search_manifest::tests`.
 - `tidy(index): compile the proof candidate in its Verus configuration` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib visibility::rows::tests`.
 - `tidy(index): remove the unused aligned-source accessor` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-index --tests` and `cargo test --locked -p rtdb-index --lib block_pages`.

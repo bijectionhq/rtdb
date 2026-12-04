@@ -208,7 +208,6 @@
    "rtdb.index/relation-frontier",
    "rtdb.index/revocation-taint",
    "rtdb.index/schema-size",
-   "rtdb.index/search-manifest",
    "rtdb.index/search-publication",
    "rtdb.index/snapshot-size",
    "rtdb.index/store-keys-not-id-keyed",
