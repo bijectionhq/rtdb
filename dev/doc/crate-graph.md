@@ -504,3 +504,18 @@ When `rust/crates/format/src/format_floor.rs` carries a higher `FORMAT_VERSION` 
 New names pass and are printed; `persisted.py --write` records them.
 A name that was never persisted, such as a variant only ever encoded positionally, is dropped with `--write`, and the commit says why.
 The extraction is heuristic: a key prefix is a path-shaped literal in a `format!`, `starts_with`, `strip_prefix`, `ObjectKey::new` or `&str` constant, and a metric is a dotted literal in a metrics file.
+
+### 9.2 Module graph, cycles and split simulation
+
+`modgraph.py` builds the module graph inside the ten largest crates from production references.
+It resolves every `crate::`, `self::`, `super::`, child-relative and workspace-crate path to the deepest module it names, and follows `pub use` re-exports, so `rtdb_db::ParentRoots` is charged to `db::multi::parent_roots` and not to the crate root.
+For each strongly connected component it lists a feedback edge set, the edges a greedy Eades-Lin-Smyth order puts backwards, with their reference counts and the names they reference.
+Every crate has one large component except `rtdb-multi` (three small ones) and `rtdb-flight-sql` (two): `rtdb-query` 47 of 60 modules, `rtdb-db` 27 of 42 (at two levels for `multi` and `domain`), `rtdb-storage` 14 of 27, `rtdb-node`, `rtdb-tx` and `rtdb-index` 11 each.
+
+Its `whatif` mode moves module prefixes into new or existing crates, rebuilds the crate graph from the references themselves, and reports every crate cycle with the module references that close it.
+The scenarios are data in `SCENARIOS`.
+Today's crate graph, rebuilt from references, has no cycle.
+- Fix 2, the `rtdb-multi` split, closes a three-crate cycle: the cell's `peer` names `control`'s `Request` and `Reply` and `lifecycle_api`'s `LifecycleCall`, `databases` names `agent`'s `WriterDatabases` and `worker`'s `JobService`, and the edge's `front` and `relay` name `agent`'s `Agent` and `InUse`.
+  Those six references move with the split or the split does not hold.
+- Dissolving `rtdb-db` into new crates per §7 leaves a six-crate cycle through what stays in `rtdb-db` (the `multi` and `domain` parents, 92 references into the new crates), `w-writer → w-erasure` (23, `domain::jobs` and `multi::flush` on `erase_ledger`), `w-log → w-writer` (8, `db_log` on `signed_time`) and `w-test → w-writer` (15).
+- Dissolving it into the existing band crates (`logkeeper`, `replication`, `reclaim`, `multi`, `simulation`) closes a 31-crate cycle, because those crates already sit below what `rtdb-db` depends on.
