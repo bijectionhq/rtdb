@@ -959,25 +959,17 @@ impl Service {
         if request.retention.is_some() {
             return Err(error::unsupported("rtdb.store.v1.Watch with exact retention"));
         }
-        #[cfg(feature = "multi")]
-        let cutoff = hold.as_ref().and_then(|turn| turn.delivery_deadline());
-        #[cfg(feature = "multi")]
-        let deadline = if let Some(cutoff) = cutoff {
-            self.check_local_store_reply(surface, original, &watched, &call.cancellation, hold.as_ref()).await?;
-            if !cutoff.is_live() {
-                return Err(error::not_found("rtdb/cursor-expired", "The exact Store watch has no current retention receipt"));
-            }
-            deadline.min(cutoff.instant())
-        } else {
-            deadline
-        };
         let watch = StoreWatch { ranges: watched, after: original, deadline };
+        #[cfg(feature = "multi")]
+        let mut watch = watch;
         #[cfg(feature = "multi")]
         let (result, delivery) = if let Some(follower) = self.follower() {
             let (result, delivery) = follower.reader.watch_store(&watch, &call.cancellation).await.map_err(error::follower)?;
             (result, Some(delivery))
         } else {
-            (surface.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?, None)
+            let result = surface.watch_store_in_turn(&mut watch, hold.as_ref(), &call.cancellation)
+                .await.map_err(error::anomaly)?;
+            (result, None)
         };
         #[cfg(not(feature = "multi"))]
         let result = surface.watch_store(&watch, &call.cancellation).await.map_err(error::anomaly)?;

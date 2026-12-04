@@ -654,6 +654,17 @@ pub trait StoreSurface: Send + Sync {
 
     async fn watch_store(&self, watch: &StoreWatch, cancellation: &CancellationToken) -> Result<StoreWatchResult>;
 
+    #[cfg(feature = "multi")]
+    async fn watch_store_in_turn(
+        &self, watch: &mut StoreWatch, turn: Option<&StoreReadTurn>, cancellation: &CancellationToken,
+    ) -> Result<StoreWatchResult> {
+        if let Some(turn) = turn.filter(|turn| turn.delivery_deadline().is_some()) {
+            self.check_local_store_basis(watch.after, &watch.ranges, cancellation, Some(turn)).await?;
+            watch.deadline = turn.bound_watch_deadline(watch.deadline)?;
+        }
+        self.watch_store(watch, cancellation).await
+    }
+
     async fn changed_store_keys(&self, changes: &StoreChanges, cancellation: &CancellationToken) -> Result<StoreChangedKeys>;
 }
 

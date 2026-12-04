@@ -70,6 +70,14 @@ impl StoreReadTurn {
         self.deadline.as_ref().map(|deadline| deadline.transport)
     }
 
+    pub fn bound_watch_deadline(&self, deadline: tokio::time::Instant) -> Result<tokio::time::Instant> {
+        match self.delivery_deadline() {
+            Some(cutoff) if cutoff.is_live() => Ok(deadline.min(cutoff.instant())),
+            Some(_) => Err(watch_gap()),
+            None => Ok(deadline),
+        }
+    }
+
     pub(super) fn require_unexpired(&self, upper: i64) -> Result<()> {
         if self.deadline.as_ref().is_some_and(|deadline| upper >= deadline.expires_at.0) {
             return Err(watch_gap());
