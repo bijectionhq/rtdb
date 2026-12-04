@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::disallowed_methods)]
 
+use rtdb_types::Timestamp;
+
 #[cfg(test)]
 #[allow(unexpected_cfgs)]
 mod ack;

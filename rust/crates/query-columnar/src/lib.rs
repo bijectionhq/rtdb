@@ -50,7 +50,7 @@ pub mod result;
 mod cross;
 pub use cross::CrossBatchJoin;
 
-pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> Result<Option<ColumnBatch>> {
+pub async fn poll_nested_batch(input: &mut dyn BatchCursor) -> rtdb_types::Result<Option<ColumnBatch>> {
     let mut pull = input.next_batch();
     std::future::poll_fn(|context| stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || pull.as_mut().poll(context))).await
 }
