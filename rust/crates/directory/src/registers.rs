@@ -509,6 +509,31 @@ impl MaskingMark {
     }
 }
 
+async fn read<T: DeserializeOwned>(store: &dyn ConditionalStore, key: &str) -> Result<Option<Tagged<T>>> {
+    match store.get(key).await? {
+        None => Ok(None),
+        Some((bytes, tag)) => Ok(Some(Tagged { value: decode(&bytes)?, tag })),
+    }
+}
+
+async fn cas<T: Serialize>(store: &dyn ConditionalStore, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
+    let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
+    store.put(key, encode(value)?, expect).await
+}
+
+/// Every key under `prefix`, paging through the listing.
+async fn list_all(store: &dyn ConditionalStore, prefix: &str) -> Result<Vec<String>> {
+    let mut keys = Vec::new();
+    let mut after: Option<String> = None;
+    loop {
+        let page = store.list(prefix, after.as_deref(), 1_000).await?;
+        let done = page.len() < 1_000;
+        after = page.last().cloned();
+        keys.extend(page);
+        if done { return Ok(keys); }
+    }
+}
+
 /// The typed registers over one conditional store. Only this module issues puts under `route/`, `name/`, `member/`,
 /// `masking-mark/` and `due/` (SPEC r4 §9 Q18).
 #[derive(Clone)]
@@ -521,31 +546,6 @@ impl Registers {
 
     pub fn store(&self) -> &Arc<dyn ConditionalStore> { &self.store }
 
-    async fn read<T: DeserializeOwned>(&self, key: &str) -> Result<Option<Tagged<T>>> {
-        match self.store.get(key).await? {
-            None => Ok(None),
-            Some((bytes, tag)) => Ok(Some(Tagged { value: decode(&bytes)?, tag })),
-        }
-    }
-
-    async fn cas<T: Serialize>(&self, key: &str, observed: Option<&Tag>, value: &T) -> Result<Put> {
-        let expect = observed.map_or(Expect::Absent, |tag| Expect::Tag(tag.clone()));
-        self.store.put(key, encode(value)?, expect).await
-    }
-
-    /// Every key under `prefix`, paging through the listing.
-    async fn list_all(&self, prefix: &str) -> Result<Vec<String>> {
-        let mut keys = Vec::new();
-        let mut after: Option<String> = None;
-        loop {
-            let page = self.store.list(prefix, after.as_deref(), 1_000).await?;
-            let done = page.len() < 1_000;
-            after = page.last().cloned();
-            keys.extend(page);
-            if done { return Ok(keys); }
-        }
-    }
-
     // route/<cell>/<name>
 
     pub fn route_key(cell: &Cell, name: &str) -> Result<String> {
@@ -555,13 +555,13 @@ impl Registers {
     }
 
     pub async fn route(&self, cell: &Cell, name: &str) -> Result<Option<Tagged<RouteRecord>>> {
-        self.read(&Self::route_key(cell, name)?).await
+        read(self.store.as_ref(), &Self::route_key(cell, name)?).await
     }
 
     /// The control plane's CAS on a route. Nodes hold no IAM grant to write `route/`.
     pub async fn put_route(&self, cell: &Cell, name: &str, observed: Option<&Tag>, record: &RouteRecord) -> Result<Put> {
         component("pool", record.pool.as_str())?;
-        self.cas(&Self::route_key(cell, name)?, observed, record).await
+        cas(self.store.as_ref(), &Self::route_key(cell, name)?, observed, record).await
     }
 
     // name/<pool>/<name>
@@ -573,7 +573,7 @@ impl Registers {
     }
 
     pub async fn name(&self, pool: &Pool, name: &str) -> Result<Option<Tagged<NameRecord>>> {
-        self.read(&Self::name_key(pool, name)?).await
+        read(self.store.as_ref(), &Self::name_key(pool, name)?).await
     }
 
     /// A CAS on a name by a node of `pool`, from `observed` (absent: create-only). The legal moves:
@@ -598,7 +598,7 @@ impl Registers {
                 format!("A name cannot go from {:?} to {record:?}", observed.map(|observed| &observed.value)),
             ));
         }
-        self.cas(&Self::name_key(pool, name)?, observed.map(|observed| &observed.tag), record).await
+        cas(self.store.as_ref(), &Self::name_key(pool, name)?, observed.map(|observed| &observed.tag), record).await
     }
 
     // member/<pool>/<ring>/<node>
@@ -617,7 +617,7 @@ impl Registers {
     }
 
     pub async fn member(&self, pool: &Pool, key: &MemberKey) -> Result<Option<MemberRecord>> {
-        Ok(self.read::<MemberRecord>(&Self::member_key(pool, &key.ring, &key.node)?).await?.map(|tagged| tagged.value))
+        Ok(read::<MemberRecord>(self.store.as_ref(), &Self::member_key(pool, &key.ring, &key.node)?).await?.map(|tagged| tagged.value))
     }
 
     /// The first `k` members clockwise from ring position `from` (SPEC r4 §5.3): one listing that starts after `from`,
@@ -642,7 +642,7 @@ impl Registers {
     /// Every member key of `pool`. For a drain's successor and tests; routing uses [`Registers::ring_from`].
     pub async fn member_keys(&self, pool: &Pool) -> Result<Vec<MemberKey>> {
         component("pool", pool.as_str())?;
-        Ok(self.list_all(&format!("member/{pool}/")).await?.iter().filter_map(|key| Self::member_from_key(pool, key)).collect())
+        Ok(list_all(self.store.as_ref(), &format!("member/{pool}/")).await?.iter().filter_map(|key| Self::member_from_key(pool, key)).collect())
     }
 
     /// Every member record of `pool`: the pool format gate's input ([`records_format_gate`]), and a drain's. Routing
@@ -676,7 +676,7 @@ impl Registers {
 
     async fn put_over<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let observed = self.store.get(key).await?.map(|(_, tag)| tag);
-        let _ = self.cas(key, observed.as_ref(), value).await?;
+        let _ = cas(self.store.as_ref(), key, observed.as_ref(), value).await?;
         Ok(())
     }
 
@@ -687,7 +687,7 @@ impl Registers {
         self.store.delete(&Self::member_key(pool, &key.ring, &key.node)?).await?;
         let Some(record) = record.filter(|record| record.role == MemberRole::Node) else { return Ok(()) };
         for alias in [Self::alias_key(pool, AliasKind::Writer, &record.key_digest)?, Self::alias_key(pool, AliasKind::Node, key.node.as_str())?] {
-            if self.read::<MemberAlias>(&alias).await?.is_some_and(|held| held.value.points_at(key)) {
+            if read::<MemberAlias>(self.store.as_ref(), &alias).await?.is_some_and(|held| held.value.points_at(key)) {
                 self.store.delete(&alias).await?;
             }
         }
@@ -703,7 +703,7 @@ impl Registers {
     }
 
     async fn aliased(&self, pool: &Pool, kind: AliasKind, id: &str) -> Result<Option<(MemberKey, MemberRecord)>> {
-        let Some(alias) = self.read::<MemberAlias>(&Self::alias_key(pool, kind, id)?).await? else { return Ok(None) };
+        let Some(alias) = read::<MemberAlias>(self.store.as_ref(), &Self::alias_key(pool, kind, id)?).await? else { return Ok(None) };
         let key = MemberKey { ring: alias.value.ring, node: NodeId::new(alias.value.node) };
         Ok(self.member(pool, &key).await?.map(|record| (key, record)))
     }
@@ -728,7 +728,7 @@ impl Registers {
 
     /// The storage domain `pool`'s nodes serve, once one of them has started.
     pub async fn pool_domain(&self, pool: &Pool) -> Result<Option<Domain>> {
-        Ok(self.read::<PoolDomainRecord>(&Self::pool_domain_key(pool)?).await?.map(|record| record.value.domain))
+        Ok(read::<PoolDomainRecord>(self.store.as_ref(), &Self::pool_domain_key(pool)?).await?.map(|record| record.value.domain))
     }
 
     /// A node of `pool` binds the pool to the storage domain it serves before it advertises itself. The first node
@@ -736,9 +736,9 @@ impl Registers {
     pub async fn bind_pool_domain(&self, pool: &Pool, domain: &Domain) -> Result<()> {
         let key = Self::pool_domain_key(pool)?;
         component("domain", domain.as_str())?;
-        let bound = match self.read::<PoolDomainRecord>(&key).await? {
+        let bound = match read::<PoolDomainRecord>(self.store.as_ref(), &key).await? {
             Some(bound) => bound.value.domain,
-            None => match self.cas(&key, None, &PoolDomainRecord { domain: domain.clone() }).await? {
+            None => match cas(self.store.as_ref(), &key, None, &PoolDomainRecord { domain: domain.clone() }).await? {
                 Put::Applied(_) => return Ok(()),
                 Put::Conflict => self.pool_domain(pool).await?
                     .ok_or_else(|| crate::outcome_unknown(format!("{key} conflicted and then read as absent")))?,
@@ -756,7 +756,7 @@ impl Registers {
     }
 
     pub async fn masking_mark(&self, domain: &str, db: Db) -> Result<Option<Tagged<MaskingMark>>> {
-        self.read(&Self::masking_mark_key(domain, db)?).await
+        read(self.store.as_ref(), &Self::masking_mark_key(domain, db)?).await
     }
 
     /// Advances `db`'s masking mark to at least `to`, by CAS from the mark as read; a mark already there is left as it
@@ -764,10 +764,10 @@ impl Registers {
     pub async fn advance_masking_mark(&self, domain: &str, db: Db, to: MaskingMark) -> Result<()> {
         let key = Self::masking_mark_key(domain, db)?;
         for _ in 0..16 {
-            let observed = self.read::<MaskingMark>(&key).await?;
+            let observed = read::<MaskingMark>(self.store.as_ref(), &key).await?;
             let joined = observed.as_ref().map_or(to, |observed| observed.value.joined(to));
             if observed.as_ref().is_some_and(|observed| observed.value == joined) { return Ok(()) }
-            if self.cas(&key, observed.as_ref().map(|observed| &observed.tag), &joined).await?.applied().is_some() { return Ok(()) }
+            if cas(self.store.as_ref(), &key, observed.as_ref().map(|observed| &observed.tag), &joined).await?.applied().is_some() { return Ok(()) }
         }
         Err(Anomaly::new(AnomalyCategory::Busy, "rtdb.directory/masking-mark-contended",
             format!("{key} kept changing under its advance")))
@@ -846,7 +846,7 @@ impl Registers {
         component("pool", pool.as_str())?;
         let listing = format!("due/{pool}/{:02x}/", due_prefix(id));
         let mut found = Vec::new();
-        for key in self.list_all(&listing).await? {
+        for key in list_all(self.store.as_ref(), &listing).await? {
             let marker = DueMarker::parse(&key)?;
             if marker.id == id { found.push(marker); }
         }
@@ -867,13 +867,13 @@ impl Registers {
 
     /// The name `db` was born under, as the control plane recorded it.
     pub async fn named(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<NamedRecord>>> {
-        self.read(&Self::named_key(cell, db)?).await
+        read(self.store.as_ref(), &Self::named_key(cell, db)?).await
     }
 
     /// The control plane's CAS on `named/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_named(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &NamedRecord) -> Result<Put> {
         component("name", &record.name)?;
-        self.cas(&Self::named_key(cell, db)?, observed, record).await
+        cas(self.store.as_ref(), &Self::named_key(cell, db)?, observed, record).await
     }
 
     /// Deletes `db`'s `named/` record: a loss successor whose declaration was refused, which no name ever bound.
@@ -885,12 +885,12 @@ impl Registers {
 
     /// One lifecycle request's retry record.
     pub async fn retry(&self, cell: &Cell, id: &RetryId) -> Result<Option<Tagged<RetryRecord>>> {
-        self.read(&id.record_key(cell)?).await
+        read(self.store.as_ref(), &id.record_key(cell)?).await
     }
 
     /// The control plane's CAS on a retry record: create-only from absent, then once more to add the outcome.
     pub async fn put_retry(&self, cell: &Cell, id: &RetryId, observed: Option<&Tag>, record: &RetryRecord) -> Result<Put> {
-        self.cas(&id.record_key(cell)?, observed, record).await
+        cas(self.store.as_ref(), &id.record_key(cell)?, observed, record).await
     }
 
     /// Arms a retry record's expiry timer: create-only, so arming it again is success.
@@ -924,7 +924,7 @@ impl Registers {
     /// leaves the timer, which deletes nothing the next time.
     pub async fn expire_retry(&self, timer: &RetryTimer) -> Result<()> {
         let record = timer.id.record_key(&timer.cell)?;
-        if !self.read::<RetryRecord>(&record).await?.is_some_and(|observed| observed.value.kept) {
+        if !read::<RetryRecord>(self.store.as_ref(), &record).await?.is_some_and(|observed| observed.value.kept) {
             self.store.delete(&record).await?;
         }
         self.store.delete(&timer.key()?).await

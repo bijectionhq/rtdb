@@ -13,7 +13,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Db, Registers, Tagged, component};
+use super::{Db, Registers, Tagged, cas, component, read};
 use crate::Cell;
 use crate::store::{Put, Tag};
 use rtdb_types::Result;
@@ -136,7 +136,7 @@ impl Registers {
 
     /// `db`'s terminal register, as the control plane last wrote it.
     pub async fn terminal(&self, cell: &Cell, db: Db) -> Result<Option<Tagged<TerminalRecord>>> {
-        self.read(&Self::terminal_key(cell, db)?).await
+        read(self.store.as_ref(), &Self::terminal_key(cell, db)?).await
     }
 
     /// The drop `db`'s terminal register records, read now; `None` unless it records one.
@@ -160,7 +160,7 @@ impl Registers {
 
     /// The control plane's CAS on `terminal/<cell>/<db>` (absent `observed`: create-only).
     pub async fn put_terminal(&self, cell: &Cell, db: Db, observed: Option<&Tag>, record: &TerminalRecord) -> Result<Put> {
-        self.cas(&Self::terminal_key(cell, db)?, observed, record).await
+        cas(self.store.as_ref(), &Self::terminal_key(cell, db)?, observed, record).await
     }
 }
 
