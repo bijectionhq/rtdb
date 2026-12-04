@@ -1200,7 +1200,6 @@ async fn uploads(cell: &Cell) -> std::collections::BTreeSet<String> {
 // Must NOT happen: an orphan's `K_S` unwrapping to an installed segment's data key, so that deleting the installed
 // segment's `K_S` leaves its records readable.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "needs logkeeper fresh genesis key (04)"]
 async fn every_segment_key_wraps_a_data_key_of_its_own() {
     let cell = Cell::new();
     let node = cell.start_node_with(NodeOptions { segment_lifetime: Some(Duration::from_secs(2)), ..NodeOptions::default() }).await.unwrap();
