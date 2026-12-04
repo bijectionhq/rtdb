@@ -3,7 +3,8 @@ use std::{collections::BTreeMap, future::Future, sync::{Arc, Weak}, time::Durati
 use async_trait::async_trait;
 use rtdb_cell::{LocalAttachment, LocalCatalog, PlacementToken};
 use rtdb_format::basis::decode_tx_basis;
-use rtdb_query::QueryContext;
+use rtdb_keys::storage::cache::BufferPool;
+use rtdb_query::{CatalogSnapshot, QueryContext};
 use rtdb_sql::PreparedDml;
 use rtdb_tx::{ScheduledOperation, SubmitOptions, SubmittedTx, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TimeBasis, Timestamp, TxBasis, TxId, rtdb_v1::At};
@@ -20,7 +21,7 @@ use crate::{
 /// The placement, clocks, and query and transaction ports used by a placed connection.
 #[async_trait]
 pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
-    type Attachment: ServingAttachment + PlacedWriteHost;
+    type Attachment: PlacedWriteHost;
 
     fn catalog(&self) -> &Arc<LocalCatalog<Self::Attachment>>;
     fn ensure_open(&self) -> Result<()>;
@@ -88,11 +89,97 @@ pub trait PlacedSessionHost: Clone + Send + Sync + 'static {
         Ok(current)
     }
 
-    async fn query_context_in_placement(
-        &self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>,
-        identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cut: CatalogReadCut,
+    fn attachment_storage(attachment: &Self::Attachment) -> &Arc<BufferPool>;
+
+    /// A query context over the admitted read, with the host's configured runtime and query options.
+    fn build_query_context(
+        &self, database: &str, held: &Arc<Self::Attachment>, read: rtdb_fold::read::Read,
+        basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>>;
+
+    /// Re-admit access to the databases of an already held catalog.
+    async fn admit_retained_catalog(
+        &self, catalog: &CatalogSnapshot, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        for name in catalog.database_names() {
+            self.admit(name, DatabaseAccess::Read, identity, cancellation).await?;
+            let current = self.catalog().database(name)?;
+            if !catalog.belongs_to_storage(name, Self::attachment_storage(&current))? {
+                return Err(lost_placement(name));
+            }
+        }
+        if let Some(lease) = catalog.read_lease() {
+            lease.check()?;
+        }
+        Ok(())
+    }
+
+    async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        self.query_context_in_placement(database, basis, identity, None, CatalogReadCut::Current, cancellation).await
+    }
+
+    /// Captures one database with the node's clock and time zone, from its writer's confirmed head when `linearizable`.
+    /// An attachment change during the read invalidates the capture.
+    async fn wire_query_context(
+        &self, database: &str, identity: &dyn SessionIdentity, linearizable: bool,
+        cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
+        let current_time = self.query_instant();
+        let local = self.catalog().database(database)?;
+        let placement = Arc::downgrade(&local);
+        let capture = if linearizable {
+            self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+            Some(QueryCapture::DbLog(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?)))
+        } else { None };
+        let basis = QueryBasis {
+            snapshot: TimeBasis::default(), capture, resume_token: None,
+            has_await_floor: false, snapshot_time: None, current_time,
+            timezone: self.default_timezone().to_owned(),
+        };
+        self.query_context_in_placement(database, &basis, identity, Some(&placement), CatalogReadCut::Single, cancellation).await
+    }
+
+    /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
+    /// The caller captures its read context separately.
+    async fn wire_await_time(&self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
+        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
+        let database = self.catalog().database(database)?;
+        let now = self.now();
+        let deadline = tokio::time::Instant::from_std(self.runtime_clock().runtime_now()) + timeout;
+        let driver = database.serving_driver();
+        let workload = driver.workload().ok_or_else(|| Anomaly::unsupported("rtdb/applied-watch", "The attachment applies no log to watch"))?;
+        crate::await_applied_time(
+            workload.watch_applied(), || async { Ok(driver.query_head(At::Latest, now, cancellation).await?.cut.system_time) },
+            time, deadline, self.runtime_clock(), cancellation, cancelled,
+        ).await
+    }
+
+    /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
+    /// opens at the cut `cut` asks for.
+    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Self::Attachment, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Self::Attachment>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
+        let held = self.admitted_database(admitted, database, placement)?;
+        let build = |read: rtdb_fold::read::Read| {
+            basis.require_applied(database, read.snapshot().tx_basis())?;
+            self.build_query_context(database, &held, read, basis, cut, cancellation)
+        };
+        let delivery = |attachment, groups, inflight| {
+            Arc::new(crate::serving::HeldQueryDelivery::new(
+                self.runtime_clock(), Arc::clone(self.catalog()), database.to_owned(), attachment,
+                Arc::clone(held.placement_token()), groups, Some(inflight),
+            )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
+        };
+        crate::open_captured_context(
+            &held, database, basis.current_time, basis.capture.as_ref(),
+            || async {
+                let (at, time) = cut.fresh_read(basis)?;
+                open_log_sql(&held, at, time, cancellation).await
+            },
+            build, delivery, || lost_placement(database),
+        ).await
+    }
+
     /// Has `database`'s writer decide `operations`, resolved at one linearizable read of it, or as `open` resolved them
     /// ([`crate::submit_placed_write`]).
     #[allow(clippy::too_many_arguments)]
@@ -304,7 +391,7 @@ impl<H: PlacedSessionHost> SessionService<QueryCapture<H::Attachment, QueryHead>
     }
 }
 
-pub async fn open_log_sql<A: ServingAttachment>(
+async fn open_log_sql<A: ServingAttachment>(
     attachment: &Arc<A>, at: At, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<LogQueryCapture<A, QueryHead>> {
     let read = attachment.serving_driver().query_head(at, now, cancellation).await.map_err(|error| {
@@ -317,7 +404,7 @@ pub async fn open_log_sql<A: ServingAttachment>(
     Ok(LogQueryCapture { attachment: Arc::downgrade(attachment), read })
 }
 
-pub fn lost_placement(database: &str) -> Anomaly {
+fn lost_placement(database: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
 }
 

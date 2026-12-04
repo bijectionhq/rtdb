@@ -18,14 +18,13 @@ use crate::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture,
 
 use crate::cut::{QuerySource, Reads};
 
-use crate::serving::ServingDriver;
+use crate::serving::{ServingAttachment, ServingDriver};
 
 /// Supplies SQL resolution and the serving capability of a placed attachment.
 #[async_trait]
-pub trait PlacedWriteHost: Send + Sync + 'static {
+pub trait PlacedWriteHost: ServingAttachment {
     type Batch: Send + Sync + 'static;
 
-    fn serving_driver(&self) -> &dyn ServingDriver;
     fn require_writable(&self) -> Result<()>;
     fn memory(&self) -> &Arc<MemoryBudget>;
     fn fingerprint(&self, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]>;

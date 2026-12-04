@@ -126,7 +126,6 @@ impl rtdb_session::PlacedWriteHost for Database {
 
     fn require_writable(&self) -> Result<()> { Database::require_writable(self) }
 
-    fn serving_driver(&self) -> &dyn ServingDriver { Database::serving_driver(self) }
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
 
     fn fingerprint(&self, operations: &[rtdb_tx::TxOp], options: &rtdb_tx::SubmitOptions) -> Result<[u8; 32]> {

@@ -1,6 +1,6 @@
 use rtdb_fold::PartitionValue;
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Weak};
+use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -10,13 +10,13 @@ use rtdb_plan::CatalogUsers;
 use rtdb_observe::CatalogMetrics;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext};
 use rtdb_tx::TransactionAuthorization;
-use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, rtdb_v1::At};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::At};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use rtdb_session::{
     CatalogReadCut, NativeSession, NativeSessionService, PlacedSessionHost,
-    QueryBasis, QueryCapture, QueryHead, REOPEN_WAIT, lost_placement, open_log_sql,
+    QueryBasis, QueryCapture, QueryHead, REOPEN_WAIT,
 };
 
 use rtdb_session::placed_receipts::AwaitAuthority;
@@ -231,102 +231,31 @@ impl Node {
     pub fn session(&self, database: impl Into<String>, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService<Self>>> {
         NativeSessionService::open(self.clone(), database.into(), identity)
     }
-    /// Re-admit access to the databases of an already held catalog.
     pub async fn admit_retained_catalog(
         &self, catalog: &CatalogSnapshot, identity: &dyn SessionIdentity, cancellation: &CancellationToken,
     ) -> Result<()> {
-        for name in catalog.database_names() {
-            self.admit(name, DatabaseAccess::Read, identity, cancellation).await?;
-            let current = self.catalog.database(name)?;
-            if !catalog.belongs_to_storage(name, &current.storage)? {
-                return Err(lost_placement(name));
-            }
-        }
-        if let Some(lease) = catalog.read_lease() {
-            lease.check()?;
-        }
-        Ok(())
+        PlacedSessionHost::admit_retained_catalog(self, catalog, identity, cancellation).await
     }
 
-    pub async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        self.query_context_in_placement(database, basis, identity, None, CatalogReadCut::Current, cancellation).await
+    pub async fn query_context(
+        &self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>,
+        identity: &dyn SessionIdentity, cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
+        PlacedSessionHost::query_context(self, database, basis, identity, cancellation).await
     }
 
-    /// Captures one database with the node's clock and time zone, from its writer's confirmed head when `linearizable`.
-    /// An attachment change during the read invalidates the capture.
     pub async fn wire_query_context(
         &self, database: &str, identity: &dyn SessionIdentity, linearizable: bool,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let current_time = self.query_instant();
-        let local = self.catalog.database(database)?;
-        let placement = Arc::downgrade(&local);
-        let capture = if linearizable {
-            self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-            Some(QueryCapture::DbLog(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?)))
-        } else { None };
-        let basis = QueryBasis {
-            snapshot: TimeBasis::default(), capture, resume_token: None,
-            has_await_floor: false, snapshot_time: None, current_time,
-            timezone: self.factory.options.default_timezone.clone(),
-        };
-        self.query_context_in_placement(database, &basis, identity, Some(&placement), CatalogReadCut::Single, cancellation).await
+        PlacedSessionHost::wire_query_context(self, database, identity, linearizable, cancellation).await
     }
 
-    /// After admission, waits up to `timeout` for the database's writer-confirmed head to reach or exceed `time`.
-    /// The caller captures its read context separately.
-    pub async fn wire_await_time(&self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration, cancellation: &CancellationToken) -> Result<()> {
-        self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-        let database = self.catalog.database(database)?;
-        let now = self.now();
-        let deadline = self.runtime_now() + timeout;
-        let driver = database.serving_driver();
-        let workload = driver.workload().ok_or_else(|| Anomaly::unsupported("rtdb/applied-watch", "The attachment applies no log to watch"))?;
-        rtdb_session::await_applied_time(
-            workload.watch_applied(), || async { Ok(driver.query_head(At::Latest, now, cancellation).await?.cut.system_time) },
-            time, deadline, self.runtime_clock, cancellation, cancelled,
-        ).await
-    }
-
-    /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
-    /// opens at the cut `cut` asks for.
-    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
-        let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
-        let held = self.admitted_database(admitted, database, placement)?;
-        let build = |read| self.placed_context(database, &held, read, basis, cut, cancellation);
-        let delivery = |attachment, groups, inflight| {
-            Arc::new(rtdb_session::serving::HeldQueryDelivery::new(
-                self.runtime_clock, Arc::clone(&self.catalog), database.to_owned(), attachment,
-                Arc::clone(held.placement_token()), groups, Some(inflight),
-            )) as Arc<dyn rtdb_query::QueryDeliveryGuard>
-        };
-        rtdb_session::open_captured_context(
-            &held, database, basis.current_time, basis.capture.as_ref(),
-            || async {
-                let (at, time) = cut.fresh_read(basis)?;
-                open_log_sql(&held, at, time, cancellation).await
-            },
-            build, delivery, || lost_placement(database),
-        ).await
-    }
-
-    /// A query context over `read` of `held`, checked against the basis's requested time and the cut's reserved head.
-    fn placed_context(&self, database: &str, held: &Arc<Database>, read: rtdb_fold::read::Read, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
+    pub async fn wire_await_time(
+        &self, database: &str, identity: &dyn SessionIdentity, time: Timestamp, timeout: Duration,
         cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        basis.require_applied(database, read.snapshot().tx_basis())?;
-        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&held.storage), rtdb_query::open_source))]);
-        let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
-            .with_ordered_indexes(Arc::new(rtdb_ordered_index::Inventory));
-        if !matches!(cut, CatalogReadCut::Single) {
-            catalog = catalog.with_runtime(Arc::new(crate::runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
-        }
-        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
-        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
-            .with_shared_plans(Arc::clone(&self.shared_plans));
-        Ok(context.with_accelerators(Arc::clone(&self.factory.accelerators))
-            .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
-            .with_query_cpu(held.query_cpu_tracker()))
+    ) -> Result<()> {
+        PlacedSessionHost::wire_await_time(self, database, identity, time, timeout, cancellation).await
     }
 
     /// Waits for this node's copy to reach the delegated fragment's transaction basis.
@@ -482,12 +411,26 @@ impl PlacedSessionHost for Node {
     fn receipt_authority(attachment: &Database) -> &AwaitAuthority { &attachment.await_authority }
     async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await }
     async fn receiver_time(&self) -> Result<Timestamp> { Node::receiver_time(self).await }
-    async fn query_context_in_placement(
-        &self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut, cancellation: &CancellationToken,
-    ) -> Result<Arc<QueryContext>> {
-        Node::query_context_in_placement(self, database, basis, identity, placement, cut, cancellation).await
+    fn attachment_storage(attachment: &Database) -> &Arc<rtdb_keys::storage::cache::BufferPool> {
+        attachment.storage()
     }
 
+    fn build_query_context(&self, database: &str, held: &Arc<Database>, read: rtdb_fold::read::Read, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
+        cancellation: &CancellationToken,
+    ) -> Result<Arc<QueryContext>> {
+        let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&held.storage), rtdb_query::open_source))]);
+        let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
+            .with_ordered_indexes(Arc::new(rtdb_ordered_index::Inventory));
+        if !matches!(cut, CatalogReadCut::Single) {
+            catalog = catalog.with_runtime(Arc::new(crate::runtime::NodeCatalogRuntime::new(Arc::clone(&self.runtime), cancellation.clone())));
+        }
+        catalog = catalog.with_fragmenter(self.scan_fragmenter.clone(), Some(held.fragment_origin().clone()));
+        let context = QueryContext::with_owner(catalog, Arc::clone(&self.factory.query_memory), basis.current_time, basis.timezone.clone(), self.factory.options.query.clone(), cancellation, self.run.query_owner())?
+            .with_shared_plans(Arc::clone(&self.shared_plans));
+        Ok(context.with_accelerators(Arc::clone(&self.factory.accelerators))
+            .with_read_options(&basis.snapshot, basis.snapshot_time, basis.current_time)?
+            .with_query_cpu(held.query_cpu_tracker()))
+    }
 }
 
 fn closed() -> Anomaly { Anomaly::new(AnomalyCategory::Interrupted, "xtdb/node-closed", "Node is closed") }

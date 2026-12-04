@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): own placed read admission` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native capture`, `cargo test --locked -p rtdb-node --lib sql_delivery_continues`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --tests`.
+
 - `refactor(session): own placed transaction admission` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native transaction`, `cargo test --locked -p rtdb-node --test native retry`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --tests`.
 
 - `refactor(session): own placed connection admission` (codex-nodeslim): Run `cargo test --locked -p rtdb-node --test native caller_or_node_cancellation_drops_inflight_identity_refresh_before_query_admission`, `cargo test --locked -p rtdb-node --test native a_placed_session_cannot_reopen_a_replaced_database`, and `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-flight-sql --tests`.
