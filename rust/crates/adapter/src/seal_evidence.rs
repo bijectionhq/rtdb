@@ -117,15 +117,16 @@ impl BatchEnd {
     }
 
     /// Whether `path` leads from this point to `target`: each seal's batch starts at the batch end before it and names
-    /// that end's chain as its `previous`, or re-signs the batch before it with the same span, `previous` and chain. A
-    /// re-signature under another `previous` equivocates, so it never extends a path; and a path from a bare point starts
-    /// with the batch after it, since the point carries no `previous` a re-signature could be checked against.
+    /// that end's chain as its `previous`, or re-signs the batch before it (Logkeeper's `BatchSeal::reseals`: the same
+    /// span, `previous` and chain). A re-signature under another `previous` equivocates, so it never extends a path; and a
+    /// path from a bare point starts with the batch after it, since the point carries no `previous` a re-signature could
+    /// be checked against.
     pub fn reaches(&self, path: &[VerifiedSeal], target: &BatchEnd) -> bool {
         let mut at = *self;
         let mut before: Option<&BatchSeal> = None;
         for next in path {
             let linked = match before {
-                Some(before) if next.seal.last == before.last => !next.seal.equivocates(before),
+                Some(before) if next.seal.last == before.last => next.seal.reseals(before),
                 Some(before) => next.seal.links_onto(before),
                 None => next.seal.previous_last == at.last && next.seal.previous == at.chain && next.seal.last > at.last,
             };

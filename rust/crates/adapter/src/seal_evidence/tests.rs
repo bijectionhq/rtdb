@@ -121,7 +121,8 @@ fn a_reseal_of_the_same_batch_end_under_another_previous_is_equivocation() {
     let original = verify(&segment, &seal(&writer, &segment, 1, 2, one, two, 2)).unwrap();
     let resealed = verify(&segment, &seal(&writer, &segment, 1, 2, one, two, 7)).unwrap();
     let rebased = verify(&segment, &seal(&writer, &segment, 1, 2, base, two, 7)).unwrap();
-    assert!(!original.equivocates_with(&resealed), "a reseal keeps the original batch's previous");
+    assert!(resealed.seal.reseals(&original.seal) && !original.equivocates_with(&resealed), "a reseal keeps the original batch's previous");
+    assert!(!rebased.seal.reseals(&original.seal), "base to A, A to B, then B resealed after base");
     assert!(original.equivocates_with(&rebased) && rebased.equivocates_with(&original), "one last under two previous chains");
     let start = BatchEnd::genesis(&segment);
     assert!(start.reaches(&[first, original, resealed], &original.end()));
