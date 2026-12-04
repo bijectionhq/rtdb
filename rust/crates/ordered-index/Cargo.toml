@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 rtdb-java-date.workspace = true
-rtdb-fold.workspace = true
 arrow-array.workspace = true
 arrow-buffer.workspace = true
 arrow-ipc.workspace = true
