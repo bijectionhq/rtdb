@@ -670,3 +670,12 @@ No prover runs until the final pass: a written task names its checker command in
 - status: open
 - Move `rust/crates/index/src/snapshot.rs` to `rust/crates/index-snapshot/src/snapshot.rs` and remove its path attribute in `rust/crates/index-snapshot/src/lib.rs`.
 - In `verification/run.py`, replace both occurrences of `rust/crates/index/src/snapshot.rs` with `rust/crates/index-snapshot/src/snapshot.rs`.
+
+
+## Transaction replay source after the writer split
+
+- status: todo
+- files: `verification/lean/ordered_effect_composition.py`, `verification/lean/mixed_journal_roundtrip.py`.
+- In both files replace `REPLAY = 'rust/crates/writer/src/replay.rs'` with `REPLAY = 'rust/crates/tx/src/replay.rs'`.
+- Keep the existing `Record::Tx` decode and apply witnesses and mutation controls.
+- Run both source drivers with their existing Lean arguments during the final proof pass.

@@ -23,7 +23,7 @@ use super::pipeline::{
     AttemptError, MANAGED_APPOINTMENT_FEATURES, Planned, SCOPED_FEATURES, order_error, plan, receipt_for, resolve_at_next,
 };
 use super::{Lsn, pipeline::{Writes, WriteView}, WriterEpoch};
-use crate::replay::LogCoordinates;
+use rtdb_tx::replay::LogCoordinates;
 
 pub(super) enum Ordered {
     Published(Box<Receipt>),

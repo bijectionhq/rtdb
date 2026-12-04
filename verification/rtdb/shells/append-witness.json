@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/replay.rs"
+        "rust/crates/tx/src/replay.rs"
       ],
       "require": {
         "replay checks the first folded witness covering the original before settling": "let\\s+witnessed_in_time\\s+=\\s+\\|before:\\s*Timestamp\\|\\s*self\\.witnesses\\.range\\(original\\.\\.\\)\\.next\\(\\)\\s*\\.is_some_and\\(\\|\\(_,\\s*witness\\)\\|\\s*witness\\.hi\\s*<\\s*before\\.0\\);\\s*let\\s+record\\s+=\\s+match\\s+\\&entry\\.record\\s+\\{\\s*Record::Settle\\s+\\{\\s*\\.\\.\\s*\\}\\s+if\\s+self\\.transactions\\.pending_before\\(tx_lsn\\)\\.is_none_or\\(witnessed_in_time\\)\\s*=>\\s*TransactionRecord::Settle\\s+\\{\\s*tx_lsn\\s*\\},\\s*_\\s*=>\\s*TransactionRecord::Refuse\\s+\\{\\s*tx_lsn\\s*\\},"

@@ -331,7 +331,7 @@ impl Forks<'_> {
         let point = (root.root_publish.through.0, root.root_publish.root);
         rtdb_crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, (self.database.clock)().0, Some(point)).await?;
         rtdb_crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, point.0, point.1).await?;
-        let state = crate::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
+        let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
         self.database.install_committed(state);
         let cap = self.fork_cap(from).await?;
         let window = self.database.state().transactions.head().meta.retention().readable_window();

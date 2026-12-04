@@ -33,7 +33,7 @@ use tokio::{
     task::JoinHandle,
 };
 
-use crate::replay::LogCoordinates;
+use rtdb_tx::replay::LogCoordinates;
 use crate::acknowledged::{self, Acknowledged};
 use rtdb_log::db_log::retained_charge;
 

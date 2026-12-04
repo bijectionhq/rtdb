@@ -1368,7 +1368,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let oldest = rtdb_index::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_database(DATABASE).await.unwrap();
-    let head = crate::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
+    let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
     let files = catalog_files(&head.catalog).await;
 
     cell.time_witnesses.sign(&[(expires.0, expires.0 + 1_000)]);

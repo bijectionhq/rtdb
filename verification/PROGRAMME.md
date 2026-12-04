@@ -448,7 +448,7 @@ Multi plans horizon compactions under the minimum of the read floor and the floo
 The checkpoint carries both kinds of holds in its fold metadata so a follower reopening from that image can recover the floor of a hold admitted before the checkpoint.
 The publication records the job's horizon, and the holder and replay compare it to their folded horizon.
 Horizon pruning keeps the version in force at the horizon, along with erase markers and their corresponding occurrences. [Hold and publication rules](../dev/doc/db.allium) · [Merge rules](../dev/doc/compaction.allium)
-Verification remains open for horizon advancement after hold release, admitted historical answers after empty-output retirement, and replay checks across checkpoint installation. [Horizon fold](../rust/crates/writer/src/replay.rs) · [Merge path](../rust/crates/maintenance/src/merge.rs)
+Verification remains open for horizon advancement after hold release, admitted historical answers after empty-output retirement, and replay checks across checkpoint installation. [Horizon fold](../rust/crates/tx/src/replay.rs) · [Merge path](../rust/crates/maintenance/src/merge.rs)
 
 **Earlier evidence:** Verus checked the production merge heap and base-four bucketing.
 Lean covered overlay routing, row occurrence coverage and same-time normalization.

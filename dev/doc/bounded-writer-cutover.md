@@ -406,7 +406,7 @@ It is the default erase issued by the lineage root, whose descendants are the wh
 
 No history pin outlives `W_max`, the 35-day maximum history window; the fold refuses a longer one with `rtdb/pin-out-of-window`.
 Long-term snapshots are parked forks: ordinary databases, billed for the bytes they keep, reached by erasure as descendants, and never holding the parent's floor.
-A fork edge is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/writer/src/replay.rs:201`, reads history pins alone).
+A fork edge is the child's own reference to the files it reads, not a history pin: it holds neither the parent's history floor nor its compaction horizon (`compaction_horizon`, `rust/crates/tx/src/replay.rs`, reads history pins alone).
 In substance it is the child's data.
 It lasts as long as the child needs it, until the child's own registered root takes over the reference or the child is disposed.
 Erasure reaches it: the parent's erases by descent, the child's own by the child's condemnation of the inherited files its rewrite supersedes.

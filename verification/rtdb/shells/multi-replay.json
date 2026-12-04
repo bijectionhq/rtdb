@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/replay.rs"
+        "rust/crates/tx/src/replay.rs"
       ],
       "require": {
         "a trimmed prefix needs a published root or a fork basis at its floor": "(?s)let root = decoded\\.iter\\(\\)\\.rev\\(\\)\\.find_map.*?Record::RootPublish\\(root_publish\\).*?let forked = match decoded\\.first\\(\\).*?Record::Forked \\{.*?if first == floor(?: && [^\\n]*?)? =>.*?if root\\.is_none\\(\\) && forked\\.is_none\\(\\) && floor != Lsn\\(1\\) \\{\\s*return Err",

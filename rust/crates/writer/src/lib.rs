@@ -2,7 +2,6 @@ mod acknowledged;
 pub mod flush_cut;
 pub mod domain;
 mod multi;
-mod replay;
 
 pub use domain::{
     Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, JobPacing,

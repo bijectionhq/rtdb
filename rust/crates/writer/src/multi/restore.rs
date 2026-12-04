@@ -19,7 +19,7 @@ use rtdb_log::DatabaseLog;
 use super::{fork::{ForkHistory, Forks}};
 use rtdb_log::db_log::next;
 
-use crate::replay::Committed;
+use rtdb_tx::replay::Committed;
 
 /// What [`Forks::restore_to`] did: the time the database now reads as of, the root published through `at`
 /// that the restore started from, whose top-page digest is `root`, and the fork that keeps the head from before the

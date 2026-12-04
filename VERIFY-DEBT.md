@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(tx): own committed record application and replay` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-tx --lib replay; cargo test --locked -p rtdb-writer --lib replay; verification/lean/ordered_effect_composition.py and verification/lean/mixed_journal_roundtrip.py after rebind.
+
 - `refactor(fold): own read mirrors of verified heads` (codex-writer-split): built: no. Deferred: cargo test --locked -p rtdb-writer --lib a_fenced_old_segment_never_answers_the_exact_head; cargo test --locked -p rtdb-node --lib multi_serving.
 - `refactor(index-ledger): erase ledger storage owns its adapter` (codex-split-index2): built: no. Run `cargo test --locked -p rtdb-index-ledger erase_ledger::tests && cargo check --locked -p rtdb-erasure -p rtdb-index -p rtdb-writer --tests`.
 

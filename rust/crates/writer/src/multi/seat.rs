@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{MultiDatabase, WriterEpoch};
 use rtdb_log::db_log::Seat;
 
-use crate::replay::Committed;
+use rtdb_tx::replay::Committed;
 
 /// What [`SeatLifecycle::roll`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

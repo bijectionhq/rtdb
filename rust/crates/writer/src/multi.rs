@@ -8,7 +8,6 @@ use rtdb_index::head::HeadState;
 use rtdb_index_catalog::{Limits, UnpublishedBudget};
 use rtdb_index_store::KeyRange;
 use rtdb_index_meta::{FoldMetaEffect, Cut};
-use rtdb_storage::{IoClass, IoRegion};
 use logkeeper_contract::Lsn;
 use rtdb_storage::ObjectStore;
 use rtdb_tx::transact::{
@@ -22,7 +21,7 @@ use rtdb_log::db_log::{DbLog, Epoch, db_log_error, next};
 use rtdb_index::catalog::roots::Catalogs;
 
 use rtdb_log::db_log::Entry;
-use crate::replay::{Committed, LogCoordinates, ReplayError};
+use rtdb_tx::replay::{Committed, LogCoordinates};
 
 pub(crate) mod flush;
 mod format_gate;
@@ -54,6 +53,8 @@ pub(crate) mod pipeline;
 mod store_floor;
 pub mod suspension;
 mod quarantine;
+#[path = "replay.rs"]
+mod replay;
 pub(crate) mod store_hold;
 mod timed_store;
 pub use flush::Parked;
@@ -586,100 +587,6 @@ impl MultiDatabase {
 
     pub fn retained_floor(&self) -> Option<Lsn> {
         self.committed.as_ref().map(|state| state.floor)
-    }
-
-    pub async fn refresh(&mut self) -> Result<()> {
-        Box::pin(async move {
-        // Opened from a Cold head with no seat: its root is its whole state, and there is no tail to ask the log for.
-        if self.db_log.seat().is_none() && self.committed.is_some() {
-            return self.erasure_work().refresh_ledgers().await;
-        }
-        match self.replay(None).await {
-            // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
-            Err(error) if error.code == "rtdb/writer-fenced" && self.committed.is_some() => {
-                self.seat_state.epoch = None;
-                self.writes().withdraw_writer();
-            }
-            replayed => replayed?,
-        }
-        self.erasure_work().refresh_ledgers().await?;
-        if self.write_state.writer.as_ref().is_some_and(|writer| self.state().epoch > writer.writer_epoch.epoch) {
-            self.seat_state.epoch = None;
-            self.writes().withdraw_writer();
-        }
-        Ok(())
-        }).await
-    }
-
-    async fn catch_up(&mut self, end: Lsn) -> Result<()> {
-        self.replay(Some(end)).await
-    }
-
-    async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
-        Box::pin(async move {
-        self.require_quarantine_clear().await?;
-        if let Some(regressed) = &self.regressed {
-            return Err(regressed.clone());
-        }
-        if end.is_none()
-            && self.write_state.writer.as_ref().is_some_and(|writer| !writer.recovering)
-            && let Some(state) = &self.committed
-        {
-            match IoRegion::in_class(IoClass::Foreground, state.verify_unchanged_head(&self.db_log)).await {
-                Ok(true) => return Ok(()),
-                Ok(false) => (),
-                Err(error) if error.code == "rtdb/log-regressed" => return Err(self.fail_regressed(error)),
-                Err(error) => return Err(error),
-            }
-        }
-        let previous = self.committed.take();
-        // A cancelled replay drops the prefix and its writer together.
-        let writer = self.write_state.writer.take();
-        let class = if writer.as_ref().is_some_and(|writer| !writer.recovering) {
-            IoClass::Foreground
-        } else {
-            IoClass::Replay
-        };
-        let replay = async {
-            match end {
-                Some(end) => Committed::read_through(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, end, previous).await,
-                None => Committed::read_head(&self.db_log, &self.catalogs, self.options.adapter_receipt_retention, previous).await,
-            }
-        };
-        let result = IoRegion::in_class(class, replay).await;
-        self.write_state.writer = writer;
-        let replayed = match result {
-            Ok(replayed) => replayed,
-            Err(error) => return Err(self.keep_replayed(error)),
-        };
-        self.require_quarantine_clear().await?;
-        self.install_committed(replayed);
-        Ok(())
-        }).await
-    }
-
-    fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
-        match error {
-            ReplayError::Failed { error, resume } => {
-                self.committed = resume.map(|resume| *resume);
-                self.publish_exact_mirror();
-                if self.committed.is_none() {
-                    self.writes().withdraw_writer();
-                }
-                error
-            }
-            ReplayError::Regressed(error) => self.fail_regressed(error),
-        }
-    }
-
-    /// Records that the log moved backwards, withdraws the writer and
-    /// returns the fault. The fault is sticky.
-    fn fail_regressed(&mut self, error: Anomaly) -> Anomaly {
-        tracing::error!(database = %self.options.database, code = %error.code,
-            "{}", error.message.as_deref().unwrap_or(""));
-        self.writes().withdraw_writer();
-        self.regressed = Some(error.clone());
-        error
     }
 
     fn state(&self) -> &Committed {
