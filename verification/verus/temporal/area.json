@@ -7,17 +7,17 @@
     "40"
   ],
   "required_functions": {
-    "proof::events::admit": "rust/crates/temporal/src/event_step.rs",
-    "proof::events::admit_genesis": "rust/crates/temporal/src/event_step.rs",
-    "proof::events::recency_step": "rust/crates/temporal/src/event_step.rs",
-    "proof::ordering::precedes": "rust/crates/temporal/src/order_step.rs",
-    "proof::basis::query_clock": "rust/crates/temporal/src/basis_step.rs",
-    "proof::basis::cap_system": "rust/crates/temporal/src/basis_step.rs",
-    "proof::ceiling::overwrite": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::cell_window": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::clip_cell": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::representation::retain_uncovered": "rust/crates/temporal/src/repr/steps.rs",
-    "proof::representation::join_connected": "rust/crates/temporal/src/repr/steps.rs",
+    "proof::events::admit": "rust/crates/fold/src/temporal/event_step.rs",
+    "proof::events::admit_genesis": "rust/crates/fold/src/temporal/event_step.rs",
+    "proof::events::recency_step": "rust/crates/fold/src/temporal/event_step.rs",
+    "proof::ordering::precedes": "rust/crates/fold/src/temporal/order_step.rs",
+    "proof::basis::query_clock": "rust/crates/fold/src/temporal/basis_step.rs",
+    "proof::basis::cap_system": "rust/crates/fold/src/temporal/basis_step.rs",
+    "proof::ceiling::overwrite": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::cell_window": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::clip_cell": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::representation::retain_uncovered": "rust/crates/fold/src/temporal/repr/steps.rs",
+    "proof::representation::join_connected": "rust/crates/fold/src/temporal/repr/steps.rs",
     "proof::laws::later_erasure_applies_only_through_the_admission_head": "verification/verus/temporal/laws.rs",
     "proof::laws::the_exclusive_cap_filters_writes_and_preserves_cut_erasure": "verification/verus/temporal/laws.rs",
     "proof::laws::a_repeated_coordinate_cannot_follow_itself": "verification/verus/temporal/laws.rs",
@@ -28,17 +28,17 @@
     "proof::link_projection::window_cap_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::query_clock_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::recency_bound_step_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
-    "proof::events::applies": "rust/crates/temporal/src/event_step.rs",
-    "proof::events::position_visible": "rust/crates/temporal/src/event_step.rs",
-    "proof::ceiling::boundary_index": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::normalize_boundary": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::overwrite_normalized": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::overwrite_keeps_old_boundaries": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::discard_span": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::split_at": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::merge_equal_boundary": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::ceiling::disjoint_cells": "rust/crates/temporal/src/ceiling_step.rs",
-    "proof::representation::separated": "rust/crates/temporal/src/repr/steps.rs",
+    "proof::events::applies": "rust/crates/fold/src/temporal/event_step.rs",
+    "proof::events::position_visible": "rust/crates/fold/src/temporal/event_step.rs",
+    "proof::ceiling::boundary_index": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::normalize_boundary": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::overwrite_normalized": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::overwrite_keeps_old_boundaries": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::discard_span": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::split_at": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::merge_equal_boundary": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::ceiling::disjoint_cells": "rust/crates/fold/src/temporal/ceiling_step.rs",
+    "proof::representation::separated": "rust/crates/fold/src/temporal/repr/steps.rs",
     "proof::laws::three_cell_recency_agrees_with_the_direct_maximum": "verification/verus/temporal/laws.rs",
     "proof::link_projection::point_cell_clip_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
     "proof::link_projection::joined_coverage_projects_to_the_link": "verification/verus/temporal/link_projection.rs",
@@ -60,19 +60,19 @@
     "ignore_later_erase": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "    } else if erase {\n        Admission::Apply\n",
           "replace": "    } else if erase {\n        Admission::Skip\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -81,24 +81,24 @@
     "admit_erase_past_the_head": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "if time > seen || already_erased {",
           "replace": "if (time > seen && !erase) || already_erased {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -107,19 +107,19 @@
     "erase_obeys_cap": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "    } else if erase {\n",
           "replace": "    } else if erase && time < cap {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -128,14 +128,14 @@
     "accept_tied_coordinate": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/order_step.rs",
+          "file": "rust/crates/fold/src/temporal/order_step.rs",
           "find": "ordinal < previous_ordinal)\n",
           "replace": "ordinal <= previous_ordinal)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/order_step.rs",
+          "file": "rust/crates/fold/src/temporal/order_step.rs",
           "function": "precedes",
           "category": "postcondition not satisfied"
         }
@@ -144,19 +144,19 @@
     "drop_the_cut_clamp": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/basis_step.rs",
+          "file": "rust/crates/fold/src/temporal/basis_step.rs",
           "find": "        (cut, cutoff)\n",
           "replace": "        (lo, hi)\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/basis_step.rs",
+          "file": "rust/crates/fold/src/temporal/basis_step.rs",
           "function": "cap_system",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/basis_step.rs",
+          "file": "rust/crates/fold/src/temporal/basis_step.rs",
           "function": "cap_system",
           "category": "postcondition not satisfied"
         }
@@ -165,19 +165,19 @@
     "forget_the_left_breakpoint": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "file": "rust/crates/fold/src/temporal/repr/steps.rs",
           "find": "(cell.0.max(span.1), cell.1)",
           "replace": "cell"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "file": "rust/crates/fold/src/temporal/repr/steps.rs",
           "function": "retain_uncovered",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "file": "rust/crates/fold/src/temporal/repr/steps.rs",
           "function": "retain_uncovered",
           "category": "postcondition not satisfied"
         }
@@ -186,14 +186,14 @@
     "leave_touching_spans_separate": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "file": "rust/crates/fold/src/temporal/repr/steps.rs",
           "find": "    left_end < right_start",
           "replace": "    left_end <= right_start"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/repr/steps.rs",
+          "file": "rust/crates/fold/src/temporal/repr/steps.rs",
           "function": "separated",
           "category": "postcondition not satisfied"
         }
@@ -202,14 +202,14 @@
     "leave_equal_ceiling_cells_unmerged": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "find": "    normalize_boundary(bounds, ceilings, upper);\n",
           "replace": ""
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "function": "overwrite_normalized",
           "category": "assertion failed"
         }
@@ -218,14 +218,14 @@
     "split-uses-unbounded-ceiling": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "find": "let ceiling = ceilings[index - 1];",
           "replace": "let ceiling = Timestamp(i64::MAX);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "function": "split_at",
           "category": "precondition not satisfied"
         }
@@ -234,14 +234,14 @@
     "discard-stale-suffix": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "find": "values[cursor] = values[cursor + gap];",
           "replace": "values[cursor] = values[cursor + gap - 1];"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "function": "discard_span",
           "category": "invariant not satisfied at end of loop body"
         }
@@ -250,12 +250,12 @@
     "skip-write-with-weakened-contract": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "find": "    if lower.0 == upper.0 {\n        return;\n    }\n    overwrite(bounds, ceilings, lower, upper, system_from);\n",
           "replace": "    if lower.0 <= upper.0 {\n        return;\n    }\n    overwrite(bounds, ceilings, lower, upper, system_from);\n"
         },
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "find": "        valid_ceiling(final(bounds)@, final(ceilings)@), normal(final(bounds)@, final(ceilings)@),\n        forall|point: i64, j: int| lower.0 <= point < upper.0 && #[trigger] covers(final(bounds)@, j, point)\n            ==> final(ceilings)@[j] == system_from,\n",
           "replace": "        valid_ceiling(final(bounds)@, final(ceilings)@), normal(final(bounds)@, final(ceilings)@),\n"
         }
@@ -276,19 +276,19 @@
     "include-upper-cell": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "find": "let upper_cut = boundary_index(bounds, upper, false);",
           "replace": "let upper_cut = boundary_index(bounds, upper, true);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "function": "cell_window",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "function": "cell_window",
           "category": "assertion failed"
         }
@@ -297,19 +297,19 @@
     "clip-widens-cell": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "find": "let lower = if cell_lower.0 > query_lower.0 {\n        cell_lower\n    } else {\n        query_lower\n    };",
           "replace": "let lower = query_lower;"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "function": "clip_cell",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/ceiling_step.rs",
+          "file": "rust/crates/fold/src/temporal/ceiling_step.rs",
           "function": "clip_cell",
           "category": "postcondition not satisfied"
         }
@@ -319,14 +319,14 @@
       "defect": "An ordinary event recorded at the system interval's exclusive upper edge is admitted.",
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "        Some(upper) => system_from < upper,\n        None",
           "replace": "        Some(upper) => system_from <= upper,\n        None"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "applies",
           "category": "postcondition not satisfied"
         }
@@ -336,12 +336,12 @@
       "defect": "The implementation and its local contract both suppress erase outside the query's system range.",
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "out == (!already_erased && (erase || (match system_upper {",
           "replace": "out == (!already_erased && ((match system_upper {"
         },
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "    !already_erased && (erase || match system_upper {",
           "replace": "    !already_erased && (match system_upper {"
         }
@@ -358,14 +358,14 @@
       "defect": "A recency fold stops below the end of some preceding valid-time interval.",
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "(best, best >= valid_from)",
           "replace": "(best, best <= valid_from)"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "recency_step",
           "category": "postcondition not satisfied"
         }
@@ -374,14 +374,14 @@
     "include_a_later_original_position": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "        Some(event) => Some(event <= through),",
           "replace": "        Some(event) => Some(event <= through || event > through),"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "position_visible",
           "category": "postcondition not satisfied"
         }
@@ -390,14 +390,14 @@
     "exclude_erasure_from_position_cut": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "    if erase { return Some(true); }",
           "replace": "    if erase { return Some(false); }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "position_visible",
           "category": "postcondition not satisfied"
         }
@@ -406,19 +406,19 @@
     "ignore_already_erased": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "if time > seen || already_erased {",
           "replace": "if time > seen {"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }
@@ -427,19 +427,19 @@
     "skip_erase_past_the_cut": {
       "mutate": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "find": "    } else if erase {\n",
           "replace": "    } else if erase && time <= cut {\n"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         },
         {
-          "file": "rust/crates/temporal/src/event_step.rs",
+          "file": "rust/crates/fold/src/temporal/event_step.rs",
           "function": "admit",
           "category": "postcondition not satisfied"
         }

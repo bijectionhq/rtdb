@@ -1197,3 +1197,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Rebind the provider version step to keys: run `python3 verification/rtdb/check_verus_bindings.py && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py reclaim_kernel`.
 
 - Rebind the Store scope prefix under session: run `python3 verification/rtdb/check_verus_bindings.py && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py store_append_application`.
+
+- Rebind the temporal proof sources under fold: run `python3 verification/rtdb/check_verus_bindings.py && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/run_area.py temporal temporal_admission && BIJECTION_LOCAL_EXECUTION=owner-authorized python3 verification/rtdb/link/run.py --area temporal`.

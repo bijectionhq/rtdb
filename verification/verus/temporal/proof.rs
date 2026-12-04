@@ -4,16 +4,16 @@
 mod timestamp;
 pub use timestamp::Timestamp;
 
-#[path = "../../../rust/crates/temporal/src/event_step.rs"]
+#[path = "../../../rust/crates/fold/src/temporal/event_step.rs"]
 mod events;
-#[path = "../../../rust/crates/temporal/src/order_step.rs"]
+#[path = "../../../rust/crates/fold/src/temporal/order_step.rs"]
 mod ordering;
-#[path = "../../../rust/crates/temporal/src/basis_step.rs"]
+#[path = "../../../rust/crates/fold/src/temporal/basis_step.rs"]
 mod basis;
-#[path = "../../../rust/crates/temporal/src/ceiling_step.rs"]
+#[path = "../../../rust/crates/fold/src/temporal/ceiling_step.rs"]
 mod ceiling;
 
-#[path = "../../../rust/crates/temporal/src/repr/steps.rs"]
+#[path = "../../../rust/crates/fold/src/temporal/repr/steps.rs"]
 mod representation;
 
 mod laws;

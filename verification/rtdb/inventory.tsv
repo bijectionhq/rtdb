@@ -249,13 +249,13 @@ rust/crates/storage/src/read_drain_decision.rs	hosted_replay_custody	verus	retir
 rust/crates/keys/src/storage/remote_version_step.rs	reclaim_kernel	verus	keep	r-w3-storage	P25 retained source binding after classic replication removal	design	active
 rust/crates/storage/src/remote_version_step.rs	s3_object_version	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/storage/src/repair_anchor_decision.rs	local_repair	verus	retire	r-w9-retire-docs	local anchor removed at d7654ac126, exact archived baseline and controls in W9-local-repair-anchor	design	retired
-rust/crates/temporal/src/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/fold/src/temporal/basis_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
 rust/crates/temporal/src/ceiling_step.rs	ceiling	verus	merge	r-w4-temporal	temporal; merged suite and controls da17e8b998	design	retired
-rust/crates/temporal/src/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-rust/crates/temporal/src/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-rust/crates/temporal/src/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
-rust/crates/temporal/src/order_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
-rust/crates/temporal/src/repr/steps.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal step refinement (887069accc)	design	active
+rust/crates/fold/src/temporal/ceiling_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/fold/src/temporal/event_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/fold/src/temporal/event_step.rs	temporal_admission	verus	merge	r-w4-temporal	temporal	design	active
+rust/crates/fold/src/temporal/order_step.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal / RTDB.Repr.Temporal	design	active
+rust/crates/fold/src/temporal/repr/steps.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal step refinement (887069accc)	design	active
 rust/crates/tenure/src/activation_rules.rs	activation	verus	retire	r-w6-tenure	RTDB.Activation	design	retired
 rust/crates/tenure/src/policy_rules.rs	takeover_policy	verus	retire	r-w6-tenure	RTDB.Writer / RTDB.Serve	design	retired
 rust/crates/tenure/src/session_rules.rs	writer_session	verus	retire	r-w6-tenure	RTDB.Writer.Session	design	retired
