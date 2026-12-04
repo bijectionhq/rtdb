@@ -23,8 +23,8 @@ pub mod resolved_tx;
 pub mod writer;
 pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, ScheduledWrite, TransactionAuthorization, tx_id};
 pub mod system_time;
+#[cfg(test)]
 mod inspection;
-pub use inspection::{OperationRows, OperationValue, decode_operation_rows};
 
 pub use values::*;
 pub use guard_attribution::attributed_historical_guard_original;

@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(tx): keep operation inspection with its unit test` (codex-testkit-db): built: no. cargo test --locked -p rtdb-tx --lib inspection::tests
+
 - `test(tx): move the replica decoder to testkit` (codex-testkit-db): built: no. cargo check --locked -p rtdb-testkit -p rtdb-tx -p rtdb-resolve --tests; cargo test --locked -p rtdb-testkit --lib replica::tests; cargo test --locked -p rtdb-resolve --test resolution --test submission
 
 - `tidy(crate-graph): align dependency declarations with their uses` (codex-edges-zero): built: no. Run `cargo check --locked -p rtdb-adapter -p rtdb-auth -p rtdb-cell -p rtdb-flight-sql -p rtdb-index -p rtdb-kafka-connect -p rtdb-maintenance -p rtdb-multi -p rtdb-node -p rtdb-pg-source -p rtdb-s3 -p rtdb-search -p rtdb-server --all-features --tests` and `cargo check --locked -p rtdb-flight-sql -p rtdb-kafka-connect -p rtdb-node -p rtdb-pg-source -p rtdb-s3 -p rtdb-server --no-default-features --lib`.

@@ -716,8 +716,6 @@
    "rtdb.tx/exists",
    "rtdb.tx/idempotency-receipt",
    "rtdb.tx/insert-table",
-   "rtdb.tx/inspection-allocation",
-   "rtdb.tx/inspection-array",
    "rtdb.tx/invalid-ipc",
    "rtdb.tx/invalid-source-transaction",
    "rtdb.tx/invalid-sql-arguments",
