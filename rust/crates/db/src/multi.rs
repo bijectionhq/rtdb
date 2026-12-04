@@ -28,7 +28,7 @@ use crate::head::Catalogs;
 use crate::log_entry::{Entry, RecordLog};
 use crate::replay::{Committed, LogCoordinates, ReplayError};
 
-mod flush;
+pub(crate) mod flush;
 mod format_gate;
 pub use format_gate::{FORMAT_GATE_CLOSED, FormatGate};
 mod funded;
@@ -406,19 +406,12 @@ pub struct MultiDatabase {
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     ledger_reads: crate::domain::erase_ledger::LedgerReads,
-    /// The oldest erase-ledger state that a version written into this database's files since its newest root was
-    /// masked under: the next root's publish covers every erase newer than it.
-    unrooted: Option<rtdb_maintenance::jobs::LedgerMark>,
     applied: tokio::sync::watch::Sender<u64>,
     writer: Option<Writer>,
     store_reads: store_hold::StoreReads,
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
-    /// A scratch database's lease on the root it installed last.
-    /// Holds each cut's upload until a test releases a permit.
-    #[cfg(test)]
-    upload_gate: Option<Arc<tokio::sync::Semaphore>>,
     /// How many derived publications the pipeline's waiting slot holds.
     #[cfg(test)]
     waiting_held: Arc<std::sync::atomic::AtomicUsize>,
@@ -473,13 +466,10 @@ impl MultiDatabase {
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             ledger_reads: crate::domain::erase_ledger::LedgerReads::default(),
-            unrooted: None,
             applied: tokio::sync::watch::channel(0).0,
             writer: None,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
-            #[cfg(test)]
-            upload_gate: None,
             #[cfg(test)]
             waiting_held: Arc::default(),
         })
@@ -754,9 +744,9 @@ impl MultiDatabase {
             if let Some(first) = first {
                 self.append_control(writer_epoch, first).await?;
             }
-            self.register_roots(writer_epoch, None).await?;
+            self.flush_read().register_roots(writer_epoch, None).await?;
             if crate::domain::tags::any_before(self.store.as_ref(), self.options.database, writer_epoch.epoch.0).await? {
-                self.collect_or_warn().await;
+                self.flush_read().collect_or_warn().await;
             }
             self.raise_format_floor(writer_epoch).await?;
             self.erasure_work().finish_pending_erasure().await?;
@@ -788,7 +778,7 @@ impl MultiDatabase {
         let next = self.committed.as_ref().map(|state| VerifiedExactState {
             database_id: self.database_id(),
             head: self.erasure().masked(self.durable_transactions().head()),
-            root: self.job_root(),
+            root: self.flush_read().job_root(),
             committed_head: state.head.0,
             ledgers: self.ledger_reads.read_mark(),
             revocations: self.ledger_reads.revocation_mark(),

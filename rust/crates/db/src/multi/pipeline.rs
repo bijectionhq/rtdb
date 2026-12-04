@@ -188,7 +188,7 @@ pub struct WritePipeline {
 impl WritePipeline {
     /// The root this writer's jobs are planned at (`MultiDatabase::job_root`).
     pub async fn job_root(&self) -> Option<rtdb_maintenance::jobs::JobRoot> {
-        self.database.lock().await.job_root()
+        self.database.lock().await.flush_read().job_root()
     }
 
     pub async fn store_version_hold(
@@ -757,11 +757,11 @@ async fn run(
                 }
             }
             Command::Flush(reply) => {
-                let result = Box::pin(async { database.lock().await.flush().await }).await;
+                let result = Box::pin(async { database.lock().await.flush_writer().flush().await }).await;
                 let _ = reply.send(result);
             }
             Command::Park(reply) => {
-                let result = Box::pin(async { database.lock().await.park().await }).await;
+                let result = Box::pin(async { database.lock().await.flush_writer().park().await }).await;
                 let _ = reply.send(result);
             }
             Command::AdapterSubmit { epoch, principal, submit, reply } => {
@@ -818,7 +818,7 @@ async fn run(
                     }
                 } else {
                     let Derived { record, planned } = *record;
-                    let result = Box::pin(async { database.lock().await.publish_derived(record, planned).await }).await;
+                    let result = Box::pin(async { database.lock().await.flush_writer().publish_derived(record, planned).await }).await;
                     let _ = reply.send(result);
                 }
             }
@@ -833,7 +833,7 @@ async fn start_cut(database: &Mutex<MultiDatabase>, append_settlement: &Mutex<()
     let begun = Box::pin(async {
         let mut database = database.lock().await;
         let Ok(writer_epoch) = database.authority() else { return Ok(None) };
-        database.begin_cut(writer_epoch, super::flush::Trigger::Policy).await
+        database.flush_writer().begin_cut(writer_epoch, super::flush::Trigger::Policy).await
     }).await;
     match begun {
         Ok(cut) => cut.map(|cut| tokio::spawn(cut.upload())),
@@ -856,7 +856,7 @@ async fn finish_cut(
     let mut database = database.lock().await;
     let finished = match uploaded {
         Ok(Ok(uploaded)) => match database.authority() {
-            Ok(writer_epoch) => Box::pin(database.finish_cut(writer_epoch, uploaded)).await.map(drop),
+            Ok(writer_epoch) => Box::pin(database.flush_writer().finish_cut(writer_epoch, uploaded)).await.map(drop),
             Err(error) => Err(error),
         },
         Ok(Err(error)) => Err(error),
@@ -869,17 +869,17 @@ async fn finish_cut(
     for (class, record, reply) in waiting.drain() {
         if !matches!(class, DerivedClass::Erasure { .. }) && !std::mem::replace(&mut resealed, true)
             && let Ok(writer_epoch) = database.authority()
-            && let Err(error) = Box::pin(database.publish_catalog(writer_epoch)).await
+            && let Err(error) = Box::pin(database.flush_writer().publish_catalog(writer_epoch)).await
         {
             tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
         }
         let Derived { record, planned } = *record;
-        let result = Box::pin(database.publish_derived(record, planned)).await;
+        let result = Box::pin(database.flush_writer().publish_derived(record, planned)).await;
         let _ = reply.send(result);
     }
     if !resealed
         && let Ok(writer_epoch) = database.authority()
-        && let Err(error) = Box::pin(database.publish_catalog(writer_epoch)).await
+        && let Err(error) = Box::pin(database.flush_writer().publish_catalog(writer_epoch)).await
     {
         tracing::warn!(code = %error.code, "A catalog-only root after a flush cut was not published; the next gap retries it");
     }

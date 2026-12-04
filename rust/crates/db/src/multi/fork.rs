@@ -11,7 +11,7 @@
 //! The child inherits the newest root of its parent's that reaches its cut, read as of the cut: a parked parent's root
 //! is that root itself, while an awake parent's is a flush root at or above it.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::time::Duration;
 
 use bytes::Bytes;
 use rtdb_format::db_log::Record;
@@ -24,7 +24,6 @@ use uuid::Uuid;
 
 use super::{Lsn, MultiDatabase, WriterEpoch, flush::Trigger};
 use super::roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef};
-use crate::domain::RegisteredPin;
 
 /// What a fork child is born on: the point it inherits, and `parent`, the checkpoint of the parent root object holding
 /// that point's publication, which the child's `RootBasis::Fork` names, capped at its `through`.
@@ -106,12 +105,12 @@ impl Forks<'_> {
             self.database.refresh().await?;
             let writer_epoch = self.database.authority()?;
             if at.is_none() {
-                while self.database.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+                while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
                 if !self.database.state().transactions.head().live().last_writes().is_empty() {
                     return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/retained-root", "Rows remain unflushed at the head"));
                 }
                 // A definition or control record since the newest root is in no root until one is cut through it.
-                self.database.publish_catalog(writer_epoch).await?;
+                self.database.flush_writer().publish_catalog(writer_epoch).await?;
             }
             let (_, through, root) = self.database.fork_history().newest_retained_publish(at).ok_or_else(basis_retired)?;
             Ok((through, root))
@@ -176,7 +175,7 @@ impl Forks<'_> {
             let pin = PinnedRoot { at: through, root };
             self.database.state().transactions.head().meta.apply(FoldMetaEffect::ForkPinned { child: child.0.into_bytes(), pin })?;
             self.database.append_control(writer_epoch, Record::Fork { child: child.0, at: through, root }).await?;
-            self.database.register_roots(writer_epoch, None).await?;
+            self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
         }).await
     }
@@ -194,8 +193,8 @@ impl Forks<'_> {
             }
         }
         if released {
-            self.database.register_roots(writer_epoch, None).await?;
-            self.database.collect_or_warn().await;
+            self.database.flush_read().register_roots(writer_epoch, None).await?;
+            self.database.flush_read().collect_or_warn().await;
         }
         Ok(())
     }
@@ -232,23 +231,6 @@ impl<'a> ForkHistory<'a> {
         let floor = self.database.state().store_purge_floor.max(head.meta.store().history_floor());
         let store_from = crate::head::first_batch_time_from(&head, &self.database.buffers, floor).await?.unwrap_or(through);
         Ok(RestorableRange { from: head.catalog.fold().read_floor().max(store_from), through })
-    }
-}
-
-impl MultiDatabase {
-    /// Registers the newest published root and every root a fork child pins with the domain's collector, and `extra`
-    /// with them: a cut registers its root before appending its `RootPublish`, so no collection pass sees the root's
-    /// objects unregistered. No older root is current (IDEAL §1): a read on one restarts on the newest once a file it
-    /// needs has gone, and a fork holds the root it reads through its edge.
-    pub(super) async fn register_roots(&self, writer_epoch: WriterEpoch, extra: Option<&RootPublish>) -> Result<()> {
-        let state = self.state();
-        let registered = |root_publish: &RootPublish| (root_publish.through.0, root_publish.root);
-        let roots: BTreeSet<_> = state.root_publishes.iter().map(|(_, newest)| registered(&newest.root_publish)).collect();
-        let pending = extra.map(registered);
-        let pins = state.transactions.head().meta.retention().fork_pins()
-            .map(|(child, pin)| RegisteredPin { child: Uuid::from_bytes(child), root: (pin.at, pin.root) })
-            .collect();
-        crate::domain::register_roots(self.store.as_ref(), self.options.database, writer_epoch.epoch, roots, pending, pins).await
     }
 }
 

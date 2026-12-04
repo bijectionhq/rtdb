@@ -63,7 +63,7 @@ impl SeatLifecycle<'_> {
         if from_epoch.is_some_and(|from| from != epoch) {
             return Err(fenced(Some(epoch)));
         }
-        self.database.park().await?;
+        self.database.flush_writer().park().await?;
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
             seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;

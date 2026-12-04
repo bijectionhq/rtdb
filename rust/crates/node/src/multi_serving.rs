@@ -2432,10 +2432,10 @@ mod tests {
         let dispatcher = no_workers(cell);
         let mut database = writer.database().lock().await;
         database.forks().retained_root(None).await.unwrap();
-        let root = database.job_root().unwrap();
+        let root = database.flush_read().job_root().unwrap();
         for request in cell.storage().compaction_requests(id, root).await.unwrap() {
             if let Some(reply @ rtdb_maintenance::jobs::JobReply::Built(_)) = dispatcher.dispatch(request.clone()).await.unwrap() {
-                database.accept_job(&request, reply).await.unwrap();
+                database.flush_writer().accept_job(&request, reply).await.unwrap();
             }
         }
     }
@@ -3105,7 +3105,7 @@ mod tests {
         successor.set_history_window(Duration::from_micros(1)).await.unwrap();
         for key in 2..6 {
             successor.transact(&note(key, i64::from(key), "later")).await.unwrap();
-            successor.flush().await.unwrap();
+            successor.flush_writer().flush().await.unwrap();
         }
 
         let source = notes_at(At::Exactly(written));
@@ -3269,7 +3269,7 @@ mod tests {
             writer.adapter_submit(epoch, [4; 32], submit).await.unwrap();
             if index + 1 < writes.len() {
                 clock.fetch_add(61_000_000, Ordering::SeqCst);
-                assert!(writer.flush().await.unwrap().is_some(), "a write past the flush age is flushed");
+                assert!(writer.flush_writer().flush().await.unwrap().is_some(), "a write past the flush age is flushed");
             }
         }
         let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
@@ -3413,9 +3413,9 @@ mod tests {
             writer.adapter_submit(epoch, [4; 32], submit).await.unwrap()
         }
         let first = put(&mut writer, &clock, epoch, 1, b"one").await;
-        writer.flush().await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
         let second = put(&mut writer, &clock, epoch, 2, b"two").await;
-        writer.flush().await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
 
         let driver = MultiServing::new(writer, Arc::clone(&cell.memory));
         let cancel = CancellationToken::new();

@@ -29,7 +29,7 @@ impl ErasureWork<'_> {
                 let writer_epoch = self.database.authority()?;
                 self.database.forks().release_forks(writer_epoch).await?;
                 // An idle database flushes nothing, so only this names a published rewrite or moves its pages along.
-                self.database.publish_catalog(writer_epoch).await?;
+                self.database.flush_writer().publish_catalog(writer_epoch).await?;
                 self.revoke_inherited().await?;
                 self.revoke_custody_keys().await
             }.await;
@@ -178,7 +178,7 @@ impl ErasureView<'_> {
         let newest = by_position.keys().next_back().copied().max(listed.last().copied());
         by_position.retain(|position, _| !listed.contains(position));
         if !by_position.is_empty() {
-            let publication = self.database.publications().publication();
+            let publication = self.database.flush_read().publications().publication();
             for (position, groups) in by_position {
                 crate::domain::erase_ledger::write_revocation(publication.store.as_ref(), domain, self.database.options.database, position, groups).await?;
             }

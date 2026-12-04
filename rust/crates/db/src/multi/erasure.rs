@@ -28,7 +28,7 @@ impl MultiDatabase {
 impl ErasureWork<'_> {
     /// Records that versions masked under `mark` now sit in this database's files, unrooted until its next publish.
     pub(crate) fn masked_under(&mut self, mark: &rtdb_maintenance::jobs::LedgerMark) {
-        self.database.unrooted = Some(match self.database.unrooted.take() {
+        self.database.flush_cut.unrooted = Some(match self.database.flush_cut.unrooted.take() {
             Some(unrooted) => unrooted.earliest(mark),
             None => mark.clone(),
         });
@@ -41,13 +41,13 @@ impl ErasureWork<'_> {
     /// An issuer whose run fails gets an Erasure due item, due now, so that its job runs again without waiting for the
     /// issuer's own next pass; where none can be armed, the mark is kept for this writer's next root.
     pub(crate) async fn cover_unrooted(&mut self) -> Result<()> {
-        let Some(mark) = self.database.unrooted.take() else { return Ok(()) };
+        let Some(mark) = self.database.flush_cut.unrooted.take() else { return Ok(()) };
         let ancestors = self.database.state().transactions.head().meta.lineage().ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
         let chain = match self.database.options.domain_storage.chain_of(self.database.options.database, ancestors).await {
             Ok(chain) => chain,
             Err(error) => {
-                self.database.unrooted = Some(mark);
+                self.database.flush_cut.unrooted = Some(mark);
                 return Err(error);
             }
         };
@@ -62,7 +62,7 @@ impl ErasureWork<'_> {
             }.await;
             if let Err(error) = ran {
                 if !self.database.erasure().arm_erasure(issuer).await {
-                    self.database.unrooted = Some(mark.clone());
+                    self.database.flush_cut.unrooted = Some(mark.clone());
                 }
                 failed.get_or_insert(error);
             }
@@ -136,7 +136,7 @@ impl ErasureView<'_> {
 
     /// Arms an Erasure due item for `issuer`, due now: its erase job runs on the pool's next timer pass. Answers
     /// whether the control plane holds it.
-    async fn arm_erasure(&self, issuer: Uuid) -> bool {
+    pub(super) async fn arm_erasure(&self, issuer: Uuid) -> bool {
         let Some(sink) = self.database.options.obligation_sink.clone() else { return false };
         let set = ObligationSet { through: 0, obligations: vec![Obligation { at: (self.database.clock)(), reason: ObligationReason::Erase }] };
         match sink.arm(issuer, &set).await {

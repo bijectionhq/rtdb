@@ -64,9 +64,9 @@ impl Forks<'_> {
             let position = crate::head::batch_at(&point.head, &self.database.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
             self.database.append_control(writer_epoch, record).await?;
-            self.database.register_roots(writer_epoch, None).await?;
+            self.database.flush_read().register_roots(writer_epoch, None).await?;
             // Jobs planned at the root before the restore read its files uncapped, so the next root must name the caps.
-            if let Err(error) = self.database.publish_catalog(writer_epoch).await {
+            if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code, "The publish after a restore did not finish; the next flush publishes the caps");
             }
             Ok(Restored { cap: point.cap, at: point.at, root: point.root, kept })
@@ -168,7 +168,7 @@ impl Forks<'_> {
             let folded = LogRecord::masking(bytes::Bytes::from(plaintext));
             let restored_chain = chain_step(&log_chain, &folded);
             let writer_epoch = super::WriterEpoch { epoch: rtdb_log::db_log::Epoch(head.version.0) };
-            let root = self.database.cut_root(writer_epoch, at, chain, at).await?;
+            let root = self.database.flush_writer().cut_root(writer_epoch, at, chain, at).await?;
             let sealed = log.heads.seal(&log.db, head.version, root.reroot(restored_chain, vec![leaf_digest(&folded)])?).await
                 .map_err(write_anomaly)?.into_head();
             let image = ColdImage::of_cold_head(&sealed.value)

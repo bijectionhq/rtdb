@@ -109,7 +109,7 @@ async fn a_source_bound_for_another_database_is_refused() {
 async fn the_cursor_survives_a_reopen_so_the_successor_resumes_where_the_writer_stopped() {
     let (cell, mut writer, bound_at) = bound().await;
     writer.source_ingest().ingest(IngestBatch { bound_at, rows: vec![doc(0, 1, "text", "a")], end: at(0, 1) }).await.unwrap();
-    writer.park().await.unwrap();
+    writer.flush_writer().park().await.unwrap();
     drop(writer);
     let successor = cell.writer(DATABASE, 2).await;
     let (_, start) = SourceStart::running(&successor.head().meta).expect("the successor runs the source");

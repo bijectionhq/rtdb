@@ -44,7 +44,7 @@ impl ErasureView<'_> {
 
     /// A new publication of this writer, which an erase act seals its own records in.
     pub fn erase_publication(&self) -> Publication {
-        self.database.publications().publication()
+        self.database.flush_read().publications().publication()
     }
 
     /// Whether the log holds a transaction under `key` committed above position `from`: `None` where it no longer holds

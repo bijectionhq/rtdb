@@ -48,7 +48,7 @@ impl ErasureView<'_> {
         let mut plain = zeroize::Zeroizing::new(Vec::new());
         ciborium::into_writer(predicate, &mut *plain).map_err(corrupt)?;
         let sealed = vault.seal(group, request, &plain).await?;
-        let publication = self.database.publications().publication();
+        let publication = self.database.flush_read().publications().publication();
         erase_ledger::record_predicate(publication.store.as_ref(), &self.database.options.domain, issuer, request, sealed.into()).await?;
         Ok(publication.keys.publish().await?)
     }
@@ -60,7 +60,7 @@ impl ErasureView<'_> {
             head,
             buffers: Arc::clone(&self.database.buffers),
             custody: Arc::clone(&self.database.options.custody_keys),
-            writer: self.database.writer.is_some().then(|| self.database.publications()),
+            writer: self.database.writer.is_some().then(|| self.database.flush_read().publications()),
             domain: self.database.options.domain.clone(),
             database: self.database.options.database,
         })

@@ -97,8 +97,8 @@ async fn an_adapter_write_starts_a_due_flush_cut() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
-    writer.flush().await.unwrap().expect("the setup rows are due");
-    writer.upload_gate = Some(Arc::new(tokio::sync::Semaphore::new(0)));
+    writer.flush_writer().flush().await.unwrap().expect("the setup rows are due");
+    writer.flush_cut.upload_gate = Some(Arc::new(tokio::sync::Semaphore::new(0)));
 
     let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
     let key = adapter::receipt_key(&PRINCIPAL, &write.retry_key);
@@ -152,7 +152,7 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
     let write = submission(&cell, &writer, 1, vec![], original);
     let written = submit(&mut writer, epoch, write).await;
     let since = written.basis.position();
-    writer.flush().await.unwrap().expect("live rows are due");
+    writer.flush_writer().flush().await.unwrap().expect("live rows are due");
 
     let unchanged = || Guard::Unchanged { table: bytes_table(), range: adapter::ByteRange::new(b"a".to_vec(), Some(b"z".to_vec())).unwrap(), since };
     let guarded = submission(&cell, &writer, 2, vec![unchanged()], vec![put_value(b"other", b"x")]);

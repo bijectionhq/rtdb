@@ -151,7 +151,7 @@ impl LogCell {
         let mut current = self.head(db_id).await?;
         if let Head::Hot { .. } = current.value {
             let mut writer = self.writer(db_id, ENDING_NODE).await?;
-            writer.park().await?;
+            writer.flush_writer().park().await?;
             current = self.head(db_id).await?;
         }
         if let Head::Cold { through, .. } = current.value {
@@ -166,12 +166,12 @@ impl LogCell {
     /// writer's job loop does with no workers to dispatch to.
     pub async fn compact_all(&self, db_id: Uuid, writer: &mut MultiDatabase) -> Result<()> {
         use rtdb_maintenance::jobs::{JobBuilder, JobReply};
-        let Some(root) = writer.job_root() else { return Ok(()) };
+        let Some(root) = writer.flush_read().job_root() else { return Ok(()) };
         let worker = crate::domain::DomainJobs(&self.storage);
         let cancellation = tokio_util::sync::CancellationToken::new();
         for request in self.storage.compaction_requests(db_id, root).await? {
             if let Some(built) = worker.build(&request, &cancellation).await? {
-                writer.accept_job(&request, JobReply::Built(built)).await?;
+                writer.flush_writer().accept_job(&request, JobReply::Built(built)).await?;
             }
         }
         Ok(())

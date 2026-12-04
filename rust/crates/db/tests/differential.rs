@@ -123,7 +123,7 @@ async fn multi_route() -> [(Documents, Documents); 2] {
             writer.transact(&write.transact(key)).await.unwrap();
         }
         let live = documents(&writer.head(), &buffers, &memory, &docs()).await;
-        writer.flush().await.unwrap().expect("live rows are due");
+        writer.flush_writer().flush().await.unwrap().expect("live rows are due");
         let reader = logs.reader(DATABASE).await.unwrap();
         cuts.push((live, documents(&reader.head(), &buffers, &memory, &docs()).await));
     }

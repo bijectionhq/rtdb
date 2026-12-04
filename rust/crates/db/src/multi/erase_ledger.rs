@@ -45,7 +45,7 @@ impl ErasureView<'_> {
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(crate::domain::lineage::descendants(store, database).await?).collect();
         let source_cursor = self.database.state().transactions.head().meta.source().cursor().cloned();
-        let publication = self.database.publications().publication();
+        let publication = self.database.flush_read().publications().publication();
         crate::domain::erase_ledger::write(
             publication.store.as_ref(), domain, database, position, owed.t_e(), erase_by, owed.erased(), owed.scoped(), &scope,
             predicate, source_cursor, self.database.options.erase_inflight,

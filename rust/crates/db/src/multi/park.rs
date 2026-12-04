@@ -1,13 +1,11 @@
 //! Park on the head register (SPEC r4 §3.3, §9 Q3): stop, flush, cut a root exact at the head, fence only to learn the
 //! recovered end, then `seal(Cold { root, through })`. Nothing touches the log between the fence and the seal.
 
-use std::sync::Arc;
-
 use logkeeper_contract::{Digest32, FenceCertificate, Head, IdentityVerifier, Lsn, Refusal, SegmentRef, Versioned, WriteError};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, kernel::Pos};
 
 use super::{
-    MultiDatabase, Owing, WriterEpoch,
+    Owing, WriterEpoch,
     flush::Trigger,
     no_writer,
     roots::{ColdImage, RootRef, put_cold},
@@ -52,9 +50,9 @@ impl SeatLifecycle<'_> {
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
         let opened = self.begin_parking()?.opened;
         let parked = async {
-            while self.database.flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+            while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
             self.database.refresh().await?;
-            if !self.database.settled_for_flush(writer_epoch)? {
+            if !self.database.flush_read().settled_for_flush(writer_epoch)? {
                 return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-unsettled",
                     "A write is still applying or a timed write is undecided; park again once it settles"));
             }
@@ -66,9 +64,9 @@ impl SeatLifecycle<'_> {
             }
             let end = self.database.state().head;
             let through = Pos(self.database.state().coordinates.position(end)?);
-            let chain = self.database.chain_at(through).await?;
-            let last_masking = self.database.last_masking().await?.min(end);
-            let root = self.database.cut_root(writer_epoch, end, chain, last_masking).await?;
+            let chain = self.database.flush_read().chain_at(through).await?;
+            let last_masking = self.database.flush_read().last_masking().await?.min(end);
+            let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking).await?;
             let owing = self.database.erasure().owing(root.through != opened).await?;
             let (fenced, recovered) = fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
                 seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
@@ -136,46 +134,14 @@ impl SeatLifecycle<'_> {
         let covered = super::roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|coverage| coverage.through >= rolled_end);
         if !covered {
-            self.database.publish_current_root(writer_epoch).await?;
+            self.database.flush_writer().publish_current_root(writer_epoch).await?;
         }
-        self.database.drop_covered_segments(writer_epoch).await?;
+        self.database.flush_writer().drop_covered_segments(writer_epoch).await?;
         if self.database.db_log.seat().is_some_and(|seat| !seat.stand().tail.is_empty()) {
             return Err(Anomaly::new(AnomalyCategory::Busy, "rtdb/park-tail-retained",
                 "A rolled segment is still retained; park again once it drops"));
         }
         Ok(())
-    }
-}
-
-impl MultiDatabase {
-    /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
-    /// seal that installs it gives it a basis ([`super::roots::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
-    /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
-    pub(super) async fn cut_root(
-        &mut self, writer_epoch: WriterEpoch, end: Lsn, chain: rtdb_fold::digest::Digest, last_masking: Lsn,
-    ) -> Result<RootRef> {
-        // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
-        // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
-        let cleared = self.state().transactions.head().without_pending_sketches();
-        self.committed.as_mut().ok_or_else(no_writer)?.transactions.rebase(cleared)?;
-        let state = self.state();
-        let through = Pos(state.coordinates.position(end)?);
-        let head = state.transactions.head();
-        if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() {
-            return Err(Anomaly::fault("rtdb/root-covers-unflushed", "A parked root would cover rows that no file it names holds"));
-        }
-        let meta = Arc::clone(&head.meta);
-        let catalog = head.catalog.with_fold_meta(&meta)?;
-        let since = match &state.root_catalog {
-            Some(since) => Arc::clone(since),
-            None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
-        };
-        let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
-        let publication = self.publications_under(writer_epoch).publication();
-        let (root_publish, catalog) = self.flush_cut.root_publish(&catalog, &since, through, meta.head().system_time, chain, &publication).await?;
-        self.record_retirement(&since, &catalog, previous, &root_publish).await?;
-        self.register_roots(writer_epoch, Some(&root_publish)).await?;
-        Ok(RootRef { root_publish, through: end, last_masking, depth: meta.lineage().fork_depth() })
     }
 }
 

@@ -59,14 +59,14 @@ async fn a_childs_erase_of_a_row_only_an_inherited_file_holds_is_rewritten_in_th
     let mut applied = Vec::new();
     for _ in 0..8 {
         child.forks().retained_root(None).await.unwrap();
-        let requests = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap();
+        let requests = cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap();
         if requests.is_empty() { break; }
         for request in requests {
             let Some(built) = worker.build(&request, &cancellation).await.unwrap() else { continue };
-            applied.push((request.job.clone(), child.accept_job(&request, JobReply::Built(built)).await.unwrap()));
+            applied.push((request.job.clone(), child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap()));
         }
     }
-    assert!(cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().is_empty(), "no job is offered for ever: {applied:?}");
+    assert!(cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().is_empty(), "no job is offered for ever: {applied:?}");
     assert!(applied.iter().all(|(_, decision)| *decision == Some(rtdb_index::catalog::Decision::Applied)), "{applied:?}");
     assert_eq!(tainted(&child).await, 0, "the child rewrote the inherited file as its own, without the row: {applied:?}");
 
@@ -350,7 +350,7 @@ async fn a_descendants_unflushed_version_is_hidden_at_once_and_never_reaches_an_
     assert_eq!(visible_docs(&child).await, 2, "the parent's erase hides the child's unflushed version before any job runs");
 
     let before = unit_names(&cell).await;
-    child.flush().await.unwrap().expect("live rows are due");
+    child.flush_writer().flush().await.unwrap().expect("live rows are due");
     let opened = opened_since(&cell, &before).await;
     assert!(!opened.is_empty(), "the flush wrote its files");
     for (name, plaintext) in &opened {
@@ -374,16 +374,16 @@ async fn a_descendant_compaction_planned_before_a_ledger_entry_is_refused_and_pl
     cell.at(5_000);
     child.transact(&put(5, 7, "another flush")).await.unwrap();
     child.forks().retained_root(None).await.unwrap();
-    let request = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().into_iter().next()
+    let request = cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().into_iter().next()
         .expect("the child's files offer a compaction");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the job");
 
     cell.at(6_000);
     parent.transact(&erase(6, 2)).await.unwrap();
-    assert_eq!(child.accept_job(&request, JobReply::Built(built)).await.unwrap(), None,
+    assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), None,
         "a job planned before the parent's newer ledger entry is not decided");
-    let replanned = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap();
+    let replanned = cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap();
     assert!(replanned.iter().all(|planned| planned.ledger != request.ledger), "the next plan records the newer entry");
 }
 
@@ -395,20 +395,20 @@ async fn a_descendants_artefact_built_while_an_ancestor_erase_lands_is_refused_a
     let artefact = |requests: Vec<rtdb_maintenance::jobs::JobRequest>| requests.into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, .. } if kind == rtdb_format::entity_history::KIND))
         .expect("the child's flushed trie lacks its entity history");
-    let request = artefact(cell.storage.artefact_requests(CHILD, child.job_root().unwrap(), &cancellation).await.unwrap());
+    let request = artefact(cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap());
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &cancellation).await.unwrap().expect("the root offers the artefact");
     assert!(built.is_derived());
 
     cell.at(6_000);
     parent.transact(&erase(6, 2)).await.unwrap();
-    assert_eq!(child.accept_job(&request, JobReply::Built(built)).await.unwrap(), None,
+    assert_eq!(child.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), None,
         "an artefact planned before the parent's newer ledger entry is not decided");
 
     child.forks().retained_root(None).await.unwrap();
-    let replanned = artefact(cell.storage.artefact_requests(CHILD, child.job_root().unwrap(), &cancellation).await.unwrap());
+    let replanned = artefact(cell.storage.artefact_requests(CHILD, child.flush_read().job_root().unwrap(), &cancellation).await.unwrap());
     assert_ne!(replanned.ledger, request.ledger, "the next plan records the newer entry");
     let rebuilt = crate::domain::DomainJobs(&cell.storage).build(&replanned, &cancellation).await.unwrap().expect("the root offers it again");
-    assert_eq!(child.accept_job(&replanned, JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(child.flush_writer().accept_job(&replanned, JobReply::Built(rebuilt)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
 }
 
 #[tokio::test]
@@ -418,7 +418,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
     cell.at(5_000);
     child.transact(&put(5, 7, "another flush")).await.unwrap();
     child.forks().retained_root(None).await.unwrap();
-    let request = cell.storage.compaction_requests(CHILD, child.job_root().unwrap()).await.unwrap().into_iter().next()
+    let request = cell.storage.compaction_requests(CHILD, child.flush_read().job_root().unwrap()).await.unwrap().into_iter().next()
         .expect("the child's files offer a compaction");
     let Some(JobReply::Built(built)) = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new())
         .await.unwrap().map(JobReply::Built) else { panic!("the root offers the job") };
@@ -426,7 +426,7 @@ async fn the_writer_refuses_at_publish_a_job_an_ancestor_erase_overtook_after_it
 
     cell.at(6_000);
     parent.transact(&erase(6, 2)).await.unwrap();
-    let refused = child.publish_derived(built, request.ledger.clone()).await.unwrap_err();
+    let refused = child.flush_writer().publish_derived(built, request.ledger.clone()).await.unwrap_err();
     assert_eq!(refused.code, crate::domain::erase_ledger::OVERTAKEN, "the publish itself reads the ledgers again");
 }
 
@@ -662,11 +662,11 @@ async fn a_descendants_root_whose_ancestors_erase_job_fails_rearms_that_job_as_a
         raw.delete(&entry.key).await.unwrap();
         raw.put(&entry.key, bytes::Bytes::from_static(b"not a ledger entry")).await.unwrap();
     }
-    child.unrooted = Some(rtdb_maintenance::jobs::LedgerMark::default());
+    child.flush_cut.unrooted = Some(rtdb_maintenance::jobs::LedgerMark::default());
 
     assert!(child.erasure_work().cover_unrooted().await.is_err(), "the parent's erase job cannot read its ledger");
     assert!(due.at(DATABASE, crate::ObligationReason::Erase).is_some(), "the parent's erase job is due again");
-    assert!(child.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
+    assert!(child.flush_cut.unrooted.is_none(), "the due item, not this writer's next root, carries the retry");
 }
 
 #[tokio::test]
@@ -733,7 +733,7 @@ async fn a_writer_and_followers_that_saw_the_erase_job_at_different_times_publis
 
     cell.at(4_000);
     child.transact(&put(6, 7, "unrelated")).await.unwrap();
-    child.flush().await.unwrap().expect("live rows are due");
+    child.flush_writer().flush().await.unwrap().expect("live rows are due");
     let dropped = child.head().catalog.table_catalog().metadata(&table()).and_then(|meta| meta.sketches_dropped);
     assert!(dropped.is_some(), "the writer dropped the inherited erase's sketches before it published");
     assert!(!sketched(&child), "the root holds no sketch from before the drop");
@@ -751,7 +751,7 @@ async fn a_replica_replaying_the_log_from_a_punctured_root_reaches_the_writers_i
     cell.at(4_000);
     for key in 6..9u8 {
         child.transact(&put(key, i64::from(key) + 1, "after the job")).await.unwrap();
-        child.flush().await.unwrap().expect("live rows are due");
+        child.flush_writer().flush().await.unwrap().expect("live rows are due");
     }
     let opened = cell.reader(CHILD).await;
     assert_eq!(image_digest(&opened), image_digest(&child));
@@ -775,7 +775,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     let mut child = cell.writer(CHILD, 1).await;
     cell.at(2_000);
     child.transact(&put(3, 1, "the child's own, before the erase")).await.unwrap();
-    child.park().await.unwrap();
+    child.flush_writer().park().await.unwrap();
     drop(child);
     cell.at(3_000);
     parent.transact(&erase(4, 1)).await.unwrap();
@@ -789,7 +789,7 @@ async fn a_parked_descendants_sketch_page_is_punctured_and_its_first_root_after_
     assert!(!sketched(&woken), "the woken writer cannot read the punctured sketch page");
     cell.at(4_000);
     woken.transact(&put(6, 7, "after waking")).await.unwrap();
-    woken.flush().await.unwrap().expect("live rows are due");
+    woken.flush_writer().flush().await.unwrap().expect("live rows are due");
     let meta = woken.head().catalog.table_catalog().metadata(&table()).cloned().expect("the child counts the table");
     assert!(meta.sketches_dropped.is_some(), "the first root after waking follows the drop");
     assert!(meta.hlls.is_empty(), "a tail that began before the drop adds no sketch");
@@ -1537,10 +1537,10 @@ async fn an_adapter_erase_by_key_erases_an_entity_deleted_and_compacted_into_his
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&erasable(1)).await.unwrap();
     writer.transact(&put_ids(2, &[EntityId::String("gone".into()), EntityId::String("kept".into())])).await.unwrap();
-    writer.flush().await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
     let before_the_delete = writer.head().cut();
     writer.transact(&request(3, Op::Delete { table: table(), ids: vec![EntityId::String("gone".into())], valid: None })).await.unwrap();
-    writer.flush().await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
     compact_all(&cell, DATABASE, &mut writer).await;
     assert_eq!(visible_docs_at(&writer, before_the_delete).await, 2, "the deleted row reads as of before its delete");
 
@@ -1664,10 +1664,10 @@ async fn a_predicate_erase_erases_a_row_deleted_and_compacted_into_history() {
     let mut writer = cell.writer(DATABASE, 1).await;
     writer.transact(&erasable(1)).await.unwrap();
     writer.transact(&put_ids(2, &[EntityId::String("sgone".into()), EntityId::String("zkept".into())])).await.unwrap();
-    writer.flush().await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
     let before_the_delete = writer.head().cut();
     writer.transact(&request(3, Op::Delete { table: table(), ids: vec![EntityId::String("sgone".into())], valid: None })).await.unwrap();
-    writer.flush().await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
     compact_all(&cell, DATABASE, &mut writer).await;
 
     let erased = crate::erase_rows(&mut writer, predicate_erase(9, b"s", b"t")).await.unwrap();
@@ -1966,7 +1966,7 @@ async fn an_erase_by_the_parent_of_a_capped_fork_keeps_the_parents_version_above
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "before the cut")).await.unwrap();
     parent.transact(&put(3, 3, "erased")).await.unwrap();
-    parent.flush().await.unwrap();
+    parent.flush_writer().flush().await.unwrap();
     let cut = parent.head().cut().system_time;
     cell.at(20);
     parent.transact(&put(2, 2, "after the cut")).await.unwrap();
@@ -2025,7 +2025,7 @@ async fn the_audit_fails_while_an_object_of_an_original_whose_metadata_the_issue
 async fn history_request(cell: &Cell, writer: &MultiDatabase) -> Option<rtdb_maintenance::jobs::JobRequest> {
     use rtdb_maintenance::jobs::JobKind;
     let cancellation = tokio_util::sync::CancellationToken::new();
-    cell.storage.artefact_requests(DATABASE, writer.job_root().unwrap(), &cancellation).await.unwrap().into_iter()
+    cell.storage.artefact_requests(DATABASE, writer.flush_read().job_root().unwrap(), &cancellation).await.unwrap().into_iter()
         .find(|request| matches!(&request.job, JobKind::Artefact { kind, table: offered, .. }
             if kind == rtdb_format::entity_history::KIND && *offered == table()))
 }
@@ -2036,7 +2036,7 @@ async fn build_history(cell: &Cell, writer: &mut MultiDatabase) {
     let request = history_request(cell, writer).await.expect("the file lacks its entity history");
     let built = crate::domain::DomainJobs(&cell.storage).build(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap()
         .expect("the root offers the artefact");
-    assert_eq!(writer.accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
+    assert_eq!(writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap(), Some(rtdb_index::catalog::Decision::Applied));
     writer.forks().retained_root(None).await.unwrap();
 }
 
@@ -2506,7 +2506,7 @@ async fn an_erase_punctures_a_file_only_an_unborn_forks_edge_still_pins() {
     cell.create(DATABASE).await;
     let mut parent = cell.writer(DATABASE, 1).await;
     parent.transact(&put(1, 1, "erased")).await.unwrap();
-    parent.flush().await.unwrap();
+    parent.flush_writer().flush().await.unwrap();
     let (at, root) = parent.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root)).unwrap();
     let mut pinned = published_data(&parent).await;
     assert_eq!(pinned.len(), 1, "one flush publishes one file");

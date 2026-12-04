@@ -249,13 +249,13 @@ impl Placed {
         let cancellation = CancellationToken::new();
         loop {
             let mut database = serving.database().lock().await;
-            let Some(root) = database.job_root() else { return };
+            let Some(root) = database.flush_read().job_root() else { return };
             let mut requests = self.cell.storage().compaction_requests(db_id, root).await.unwrap();
             requests.extend(self.cell.storage().artefact_requests(db_id, root, &cancellation).await.unwrap());
             let mut applied = false;
             for request in requests {
                 if let Some(reply @ JobReply::Built(_)) = self.jobs.dispatch(request.clone()).await.unwrap() {
-                    applied |= database.accept_job(&request, reply).await.unwrap() == Some(Decision::Applied);
+                    applied |= database.flush_writer().accept_job(&request, reply).await.unwrap() == Some(Decision::Applied);
                 }
             }
             if !applied {

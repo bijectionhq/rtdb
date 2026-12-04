@@ -434,7 +434,7 @@ impl Agent {
         let _turn = self.cell.hold_turn(db).await;
         let current = self.holdings.lock().get(&LineageDbId(db.0)).is_some_and(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving));
         if !current { return }
-        let flushed = Box::pin(async { serving.database().lock().await.flush().await }).await;
+        let flushed = Box::pin(async { serving.database().lock().await.flush_writer().flush().await }).await;
         if let Err(error) = flushed {
             self.cover_failures.fetch_add(1, Ordering::Relaxed);
             tracing::warn!(%db, code = %error.code, message = ?error.message,
