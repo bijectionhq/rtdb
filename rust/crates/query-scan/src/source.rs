@@ -10,6 +10,8 @@ use rtdb_query_accelerate::IidScope;
 use rtdb_types::store::ObjectKey;
 use rtdb_types::{AnomalyKind, EventHeader, EventOrigin, Iid, Result, object_keys::{TableSlug, TrieKey}};
 
+use crate::OpenedRange;
+
 pub const POINT_READ_AHEAD_WORKSPACE: usize = 32 << 10;
 
 pub struct PointRead<'a> {
@@ -47,6 +49,10 @@ pub trait ScanSource: Send + Sync {
     fn cache_page(&self, key: &ObjectKey, page: usize, rows: Arc<ScanPage>) -> bool;
     async fn point_events(&self, read: PointRead<'_>, visit: &mut PointVisitor<'_>) -> Result<Option<usize>>;
     async fn point_rows(&self, read: PointRowRead<'_>, loaded: &mut Vec<((TrieKey, u32), Arc<IndexBatch>)>) -> Result<()>;
+    async fn open_range(
+        &self, slug: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+        admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
+    ) -> Result<OpenedRange>;
 }
 
 pub struct ScanPage {

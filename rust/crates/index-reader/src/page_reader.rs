@@ -501,6 +501,12 @@ pub struct OpenedTrieMetadata {
     pub view: View,
 }
 
+impl OpenedTrieMetadata {
+    pub(crate) fn into_range_metadata(self) -> rtdb_query_scan::RangeMetadata {
+        rtdb_query_scan::RangeMetadata::new(self.file, self.point, self._reservation)
+    }
+}
+
 fn metadata_publication(storage: &BufferPool, key: &ObjectKey, trie: Option<&CatalogTrie>) -> Result<Option<VersionedFile>> {
     let published = trie.and_then(|trie| trie.published_files.as_ref()).and_then(|files| files.metadata.as_ref());
     VersionedFile::for_key(storage, key, published)

@@ -4,11 +4,12 @@ use rtdb_storage::cache::{BufferPool, Cached, View};
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::data::EventBatch;
 use crate::page_reader::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
+use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_live::IndexBatch;
-use rtdb_query_scan::{POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
+use rtdb_query_scan::{OpenedRange, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanPage, ScanSource, check_page_order, visit_buffered_pages};
 use rtdb_storage::ReadPriority;
 use rtdb_types::store::ObjectKey;
-use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, Result, object_keys::TrieKey};
+use rtdb_types::{Anomaly, AnomalyKind, EventOp, Iid, Result, object_keys::{TableSlug, TrieKey}};
 
 struct CachedPage(Arc<ScanPage>);
 
@@ -185,6 +186,17 @@ impl ScanSource for IndexScanSource {
             loaded.push(((trie.key.clone(), page), batch));
         }
         Ok(())
+    }
+
+    async fn open_range(
+        &self, slug: &TableSlug, trie: &CatalogTrie, memory: &Arc<MemoryBudget>,
+        admit: &mut (dyn FnMut(usize) -> Result<()> + Send),
+    ) -> Result<OpenedRange> {
+        let metadata = read_metadata(&self.storage, trie.metadata_key(slug)?, Some(trie), ReadPriority::Scan, memory).await?;
+        admit(std::mem::size_of::<PageReader>())?;
+        let file = PageReader::for_trie(&self.storage, slug, trie)?
+            .with_metadata(&metadata, trie.metadata_file_size.is_some(), memory)?;
+        Ok(OpenedRange { metadata: metadata.into_range_metadata(), file: Box::new(file) })
     }
 }
 

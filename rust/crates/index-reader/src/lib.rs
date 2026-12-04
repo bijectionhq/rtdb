@@ -11,3 +11,5 @@ pub use read_set::*;
 
 mod scan_source;
 pub use scan_source::open_source;
+
+mod range_scan;

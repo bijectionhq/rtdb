@@ -6513,6 +6513,7 @@ dependencies = [
  "rtdb-plan",
  "rtdb-query-accelerate",
  "rtdb-query-columnar",
+ "rtdb-storage",
  "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-text",
