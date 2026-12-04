@@ -9,7 +9,7 @@ use rtdb_format::db_log::Record;
 use rtdb_index::read_set::{ReadSet, prefetch};
 use logkeeper_contract::BoxFuture;
 use rtdb_log::LogId;
-use rtdb_tx::transact::{Decision, Outcome, Receipt, Transact, TransactionRecord};
+use rtdb_tx::transact::{Decision, Outcome, Receipt, TimedStorePair, Transact, TransactionRecord};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, TimedLogCutoff, Timestamp};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -201,7 +201,8 @@ impl WriteView<'_> {
         let cut = head.cut();
         loop {
             let position = writer.frame(coordinates, false)?.position;
-            match writer.pipeline.preview_timed_store_pair(position, companion, effect, reads, now, features, claims, cutoff)? {
+            let pair = TimedStorePair { position, companion, effect, now, features, cutoff };
+            match writer.pipeline.preview_timed_store_pair(pair, reads, claims)? {
                 (Decision::NeedReads(more), _) | (_, Decision::NeedReads(more)) => {
                     reads.merge(prefetch(&head, &self.database.buffers, &more, cut, admission).await?)?;
                 }

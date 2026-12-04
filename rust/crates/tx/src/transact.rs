@@ -667,13 +667,14 @@ pub struct FundedDecisionInput<'a> {
     pub record_limit: usize,
 }
 
-struct TimedStorePair<'a> {
-    position: u64,
-    companion: &'a Transact,
-    effect: &'a Transact,
-    now: Timestamp,
-    features: &'a [&'a str],
-    cutoff: TimedLogCutoff,
+/// Two Store appends reserved together, with the timed effect immediately after its companion.
+pub struct TimedStorePair<'a> {
+    pub position: u64,
+    pub companion: &'a Transact,
+    pub effect: &'a Transact,
+    pub now: Timestamp,
+    pub features: &'a [&'a str],
+    pub cutoff: TimedLogCutoff,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

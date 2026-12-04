@@ -373,18 +373,13 @@ impl TransactPipeline {
         }, reads, Some(record_limit))
     }
 
-    /// Preview two fresh Store writes from the acknowledged prefix without staging either of
-    /// them, the companion at `position` and the effect at the next position, both reserved by the
-    /// caller. `reads` is prefetched at the durable head for both requests: the effect may not
-    /// read what its companion writes, since that read would miss the companion's write.
-    #[allow(clippy::too_many_arguments)]
+    /// Preview two fresh Store writes from the acknowledged prefix without staging them.
+    /// The caller reserves `pair.position` for the companion and the next position for the effect.
+    /// `reads` is prefetched at the durable head for both requests, so the effect can only read keys its companion leaves untouched.
     pub fn preview_timed_store_pair(
-        &self, position: u64, companion: &Transact, effect: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str],
-        claims: &dyn ClaimVerifier, cutoff: TimedLogCutoff,
+        &self, pair: TimedStorePair<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier,
     ) -> Result<(Decision, Decision)> {
-        self.preview_timed_store_pair_with_derive_capacity(
-            TimedStorePair { position, companion, effect, now, features, cutoff }, reads, claims, MAX_ORDERED_DERIVE_WORK,
-        )
+        self.preview_timed_store_pair_with_derive_capacity(pair, reads, claims, MAX_ORDERED_DERIVE_WORK)
     }
 
     fn preview_timed_store_pair_with_derive_capacity(
