@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/page_patch.rs"
+      ],
+      "require": {
+        "redaction selects non erase versions by their full coordinates": "if\\s+header\\.op\\s+!=\\s+EventOp::Erase\\s+\\&\\&\\s+hides\\(header\\.iid,\\s+header\\.system_from,\\s+header\\.ordinal\\(\\)\\)\\s+\\{\\s+slots\\.push\\(row\\);\\s+\\}",
+        "a slot drops its operation payload and blanks its entity key": "columns\\[index\\(\"op\"\\)\\?\\]\\s+=\\s+slotted_operations\\(batch\\.column\\(index\\(\"op\"\\)\\?\\)\\.as_ref\\(\\),\\s+\\&slotted\\)\\?;[\\s\\S]*?if\\s+let\\s+Ok\\(entity_keys\\)\\s+=\\s+schema\\.index_of\\(ENTITY_KEY_FIELD\\)\\s+\\{\\s+columns\\[entity_keys\\]\\s+=\\s+without_entity_keys\\(batch\\.column\\(entity_keys\\)\\.as_ref\\(\\),\\s+\\&slotted\\)\\?;\\s+\\}[\\s\\S]*?if\\s+\\*slotted\\s+\\{\\s+\\&\\[\\]\\[\\.\\.\\]\\s+\\}\\s+else\\s+\\{\\s+keys\\.value\\(row\\)\\s+\\}",
+        "nonnull operation children receive only surviving offsets": "\\.filter\\(\\|\\(_,\\s+field\\)\\|\\s+field\\.data_type\\(\\)\\s+==\\s+\\&DataType::Null\\)[\\s\\S]*?let\\s+id\\s+=\\s+if\\s+\\*slot\\s+\\{\\s+erase\\s+\\}\\s+else\\s+\\{\\s+op\\.type_id\\(row\\)\\s+\\};[\\s\\S]*?rows\\.push\\(if\\s+\\*slot\\s+\\{\\s+0\\s+\\}\\s+else\\s+\\{\\s+u32::try_from\\(offsets\\[row\\]\\)\\.map_err\\(invalid\\)\\?\\s+\\}\\);[\\s\\S]*?if\\s+field\\.data_type\\(\\)\\s+==\\s+\\&DataType::Null\\s+\\{\\s+return\\s+Ok\\(new_null_array\\(\\&DataType::Null,\\s+rows\\.len\\(\\)\\)\\)\\s+\\}\\s+arrow_select::take::take\\(op\\.child\\(id\\)\\.as_ref\\(\\),\\s+\\&UInt32Array::from\\(rows\\),\\s+None\\)\\.map_err\\(invalid\\)",
+        "document statistics are rebuilt on the redacted batch": "let\\s+batch\\s+=\\s+RecordBatch::try_new\\(schema,\\s+columns\\)\\.map_err\\(invalid\\)\\?;\\s+EventBatch::new\\(batch\\.clone\\(\\)\\)\\?;\\s+let\\s+leaf\\s+=\\s+crate::statistics::columns_for_event_page\\(\\&batch,\\s+calculate_blooms,\\s+seed\\)\\?;\\s+Ok\\(Some\\(PageRedaction\\s+\\{\\s+batch,\\s+slots,\\s+leaf\\s+\\}\\)\\)",
+        "the metadata leaf takes the patched block statistics": "MetadataNode::Leaf\\s+\\{\\s+data_page_index,\\s+\\.\\.\\s+\\}\\s+=>\\s+match\\s+blocks\\.get\\(data_page_index\\)\\s+\\{\\s+Some\\(\\(leaf,\\s+_\\)\\)\\s+=>\\s+\\{\\s+rebuilt\\s+\\+=\\s+1;\\s+MetadataNode::Leaf\\s+\\{\\s+data_page_index:\\s+\\*data_page_index,\\s+columns:\\s+LeafColumns::new\\(leaf\\.clone\\(\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/statistics.rs"
+      ],
+      "require": {
+        "document summaries read only the rebuilt put children": "if\\s+let\\s+Some\\(\\(id,\\s+field\\)\\)\\s+=\\s+fields\\.iter\\(\\)\\.find\\(\\|\\(_,\\s+field\\)\\|\\s+field\\.name\\(\\)\\s+==\\s+\"put\"\\)\\s+\\{\\s+let\\s+put\\s+=\\s+downcast::<StructArray>\\(op\\.child\\(id\\)\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?for\\s+\\(index,\\s+field\\)\\s+in\\s+fields\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+write_column\\(field,\\s+put\\.column\\(index\\)\\.as_ref\\(\\),\\s+true,\\s+blooms,\\s+\\&Mask::All,\\s+\\&mut\\s+output,\\s+base,\\s+0\\)\\?;\\s+\\}"
+      }
+    }
+  ]
+}

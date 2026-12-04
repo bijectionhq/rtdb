@@ -79,10 +79,14 @@ No prover runs until the final pass: a written task names its checker command in
   The funded-clock shell still binds both live exact range validators and their shared refusal check.
 
 ## P8 Later, when their source lands
-- status: todo (config and classic retirement recorded; page value law open)
+- status: todo (config and classic retirement recorded; page payload projection written, schema and literal-value law open)
 - claimed: codex-rtdb 2026-12-04T17:00:00+01:00
 - question: a surviving row can contain the same value as an erased row, and a bloom rebuilt only from surviving rows can still report a false positive for an erased value.
   Does the page obligation mean that no erased version contributes payload or statistics, with summaries equal to recomputation over surviving versions?
+- proof: The slot retains its ordering coordinates, the document inputs to the rebuilt summaries are exactly the surviving put payloads, and changing a slotted put's payload or valid span leaves the modeled page unchanged.
+  The shell binds the Arrow child rebuild, entity-key clearing, statistics on the replacement batch and installation of the replacement statistics.
+- question: Does the page-value law fix the source schema and original block lengths?
+  The patch deliberately preserves both, so a field or type inferred solely from erased rows can still be described by the schema.
 - Predicate erase with forks and ERASE-INFLIGHT (w5-perase): now its own task, P15.
 - External sources exactly-once (SOURCES-v1): now its own task, P9.
 - Per-page erase patch (`59a5cb1a52`, `7c53d66c1f`, wiring pending): reads unchanged at every cut; no erased value in data, stats, blooms or bounds.

@@ -1194,6 +1194,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 
+    def test_page_values_cannot_survive_in_children_or_stale_statistics(self):
+        redacted = ("let batch = RecordBatch::try_new(schema, columns).map_err(invalid)?;\n"
+                    "    EventBatch::new(batch.clone())?;")
+        statistic = "let leaf = crate::statistics::columns_for_event_page(&batch, calculate_blooms, seed)?;"
+        for law, original, replacement in (
+            ("nonnull operation children receive only surviving offsets",
+             "arrow_select::take::take(op.child(id).as_ref(), &UInt32Array::from(rows), None).map_err(invalid)",
+             "Ok(Arc::clone(op.child(id)))"),
+            ("a slot drops its operation payload and blanks its entity key",
+             "if *slotted { &[][..] } else { keys.value(row) }", "keys.value(row)"),
+            ("document statistics are rebuilt on the redacted batch",
+             redacted + "\n    " + statistic, statistic + "\n    " + redacted),
+            ("the metadata leaf takes the patched block statistics",
+             "columns: LeafColumns::new(leaf.clone())", "columns: LeafColumns::new(Vec::new())"),
+        ):
+            self.check_rejected_replacements("page-values", law, original, (replacement,))
+
     def test_control_reports_the_matching_file_and_line(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
