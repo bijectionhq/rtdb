@@ -184,10 +184,6 @@ impl<'a> StoreHolds<'a> {
         self.0.store_hold(id).map(|held| &held.hold)
     }
 
-    pub(crate) fn has_live_readers(&self, lower: i64) -> bool {
-        self.holds().any(|hold| retains(hold, lower))
-    }
-
     pub(crate) fn check_floor(&self, keep_from: u64, lower: i64) -> Result<()> {
         if self.holds().any(|hold| retains(hold, lower) && hold.basis.position() < keep_from) {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.store/purge-retention",
@@ -597,11 +593,10 @@ impl MultiDatabase {
         self.require_store_writer_prefix(writer, head).await
     }
 
-    /// Whether a Store watch still needs the log records through `through`: an exact watch's change history below it,
-    /// or any live Store reader.
+    /// Whether a Store watch still needs the log records through `through`: an exact watch's change history below it.
     pub(super) async fn store_watch_retains(&self, through: Lsn) -> Result<bool> {
         let lower = self.keeper_time().await?.lower.0;
-        Ok(!self.preserves_store_watch_history(through, lower)? || self.state().store_holds().has_live_readers(lower))
+        Ok(!self.preserves_store_watch_history(through, lower)?)
     }
 
     pub(super) fn preserves_store_watch_history(&self, through: Lsn, lower: i64) -> Result<bool> {

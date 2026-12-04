@@ -1321,6 +1321,34 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
 }
 
+/// A Store version hold rides in the fold metadata a root carries, so it keeps no covered segment: the segment drops
+/// at a roll's flush, and the hold still reads its version from the root.
+#[tokio::test]
+async fn a_live_store_version_hold_lets_a_covered_segment_drop_and_reads_its_version_from_the_root() {
+    use crate::multi::{StoreVersionHoldReply, StoreVersionHoldRequest, store_hold::StoreReadPoint};
+    use rtdb_format::db_log::StoreWatchReceiver;
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    log.set_time(1_000_000);
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let held = first.transact(&put(1, 1, "held")).await.unwrap().basis;
+    let reply = first.store_version_hold([7; 32], StoreVersionHoldRequest::Retain {
+        basis: held, expires_at: Timestamp(1_000_000 + 600_000_000), change_history: false,
+    }).await.unwrap();
+    let StoreVersionHoldReply::Held(hold) = reply else { panic!("the hold is taken: {reply:?}") };
+    let s1 = segment(&handle).await;
+    let (mut second, _) = resealed(&cell, &log, &handle, first).await;
+    second.transact(&put(2, 2, "superseding")).await.unwrap();
+    second.flush().await.unwrap().expect("live rows are due");
+    assert!(!log.holds_key(s1.id), "the live hold kept no covered segment");
+
+    let receiver = StoreWatchReceiver { session: [3; 16], drain_key: [4; 32] };
+    let turn = second.enter_held_store_turn(StoreReadPoint::Read(At::Exactly(held)), [7; 32],
+        hold.key, [5; 16], receiver).await.unwrap();
+    assert_eq!(turn.basis(), held, "the hold reads its version from the root");
+}
+
 #[tokio::test]
 async fn a_cut_its_writer_left_below_a_rolled_segments_end_publishes_from_its_seal_after_failover() {
     let cell = Cell::new();
