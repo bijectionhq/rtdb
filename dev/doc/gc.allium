@@ -162,6 +162,7 @@ entity RetirementRecord {
 entity OwedCustodyDestroy {
     -- `collection/custody-due/<lineage>/<origin>/<group>`: the destroy of one custody group key that its fork family owes, keyed by the key and by no database, with the revoking transaction's legal deadline.
     -- The origin's writer writes it create-only before its revocation is acknowledged, so no move, drop, loss or disposal of any database discards it (rtdb-multi.allium: CustodyKeysInTheKeyHome).
+    -- A database's ordinary collection pass reads the owed records under that database's origin prefix.
     -- Collection executes it once a fresh read of the origin's masking mark names `revocation`, the position of the revocation that owes it: it tombstones the key in the key home, drops its node's plaintext of the group, then deletes the record.
     -- Before that a pass leaves it owed, so a reader never meets the missing key before the revocation explaining it is visible (rtdb-multi.allium: MissingKeyNeedsAnExplanation).
     -- See: storage/src/custody_due.rs, writer/src/domain.rs (discharge_custody_destroys), writer/src/multi/reclaim.rs (owe_committed_revocations)

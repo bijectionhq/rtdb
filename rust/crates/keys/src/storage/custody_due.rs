@@ -72,8 +72,17 @@ pub async fn owe(store: &dyn ObjectStore, owed: Owed) -> Result<()> {
 
 /// Every destroy the fork family `lineage` owes.
 pub async fn owed(store: &dyn ObjectStore, lineage: Uuid) -> Result<Vec<Owed>> {
+    listed(store, lineage, lineage_prefix(lineage)?).await
+}
+
+pub async fn owed_by(store: &dyn ObjectStore, lineage: Uuid, origin: Uuid) -> Result<Vec<Owed>> {
+    let prefix = ObjectKey::new(format!("{DUE}/{}/{}", lineage.simple(), origin.simple()))?;
+    listed(store, lineage, prefix).await
+}
+
+async fn listed(store: &dyn ObjectStore, lineage: Uuid, prefix: ObjectKey) -> Result<Vec<Owed>> {
     let mut owed = Vec::new();
-    for object in store.list(Some(&lineage_prefix(lineage)?)).await? {
+    for object in store.list(Some(&prefix)).await? {
         let destroy = OwedDestroy::parse(lineage, &object.key)?;
         let bytes = match store.read_object(&object.key, ObjectRead::Fresh).await {
             Ok(bytes) => bytes,
@@ -109,6 +118,19 @@ mod tests {
 
     const LINEAGE: Uuid = Uuid::from_u128(1);
     const ORIGIN: Uuid = Uuid::from_u128(2);
+
+    #[tokio::test]
+    async fn an_origin_listing_does_not_read_another_origins_records() {
+        let store = MemoryStore::default();
+        let destroy = OwedDestroy { lineage: LINEAGE, origin: ORIGIN, group: [5; 16] };
+        let request = Owed { destroy, revocation: 7, deadline: Timestamp(100) };
+        super::owe(&store, request).await.unwrap();
+        let foreign = OwedDestroy { origin: Uuid::from_u128(3), ..destroy };
+        foreign.record().unwrap().write(&store, Bytes::from_static(b"bad format")).await.unwrap();
+
+        assert_eq!(owed_by(&store, LINEAGE, ORIGIN).await.unwrap(), [request]);
+        assert!(owed(&store, LINEAGE).await.is_err());
+    }
 
     #[tokio::test]
     async fn an_owed_destroy_is_listed_by_its_family_until_it_is_discharged_and_a_repeat_keeps_the_first_deadline() {

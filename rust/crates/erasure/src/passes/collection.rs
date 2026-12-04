@@ -191,13 +191,14 @@ impl<'a> Reclamation<'a> {
         Self { storage }
     }
 
-    /// Executes every custody key destroy `db_id`'s fork family owes whose revocation its origin's masking mark names:
+    /// Executes each custody key destroy owed by `db_id` whose revocation its masking mark names:
     /// destroys each key in the key home, drops this node's plaintext of its group, then deletes its record. One whose
     /// revocation the mark does not name yet stays owed. Returns the destroys it executed.
     /// A database with no birth record left, or never one, belongs to no family that could owe one.
     pub(crate) async fn discharge_custody_destroys(&self, db_id: Uuid) -> Result<Vec<rtdb_keys::storage::custody_due::OwedDestroy>> {
-        match rtdb_keys::storage::crypt::lineage_secrets::lineage_of(self.storage.store().as_ref(), db_id).await {
-            Ok(lineage) => self.discharge_family_destroys(lineage).await,
+        let store = self.storage.store().as_ref();
+        match lineage_secrets::lineage_of(store, db_id).await {
+            Ok(lineage) => self.discharge_destroys(rtdb_keys::storage::custody_due::owed_by(store, lineage, db_id).await?).await,
             Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(Vec::new()),
             Err(error) => Err(error),
         }
@@ -235,8 +236,11 @@ impl<'a> Reclamation<'a> {
     /// [`super::erasure::ErasureIncident::DisposalAwaitsDestroy`] once the earliest such deadline is within
     /// [`DEADLINE_MARGIN`](super::erasure::DEADLINE_MARGIN).
     async fn refuse_while_owed(&self, database: Uuid, lineage: Uuid, origin: Option<Uuid>) -> Result<()> {
-        let mut owed = rtdb_keys::storage::custody_due::owed(self.storage.store().as_ref(), lineage).await?;
-        owed.retain(|record| origin.is_none_or(|origin| record.destroy.origin == origin));
+        let store = self.storage.store().as_ref();
+        let owed = match origin {
+            Some(origin) => rtdb_keys::storage::custody_due::owed_by(store, lineage, origin).await?,
+            None => rtdb_keys::storage::custody_due::owed(store, lineage).await?,
+        };
         let Some(due) = owed.iter().min_by_key(|owed| owed.deadline) else { return Ok(()) };
         if super::erasure::within_margin(self.storage, due.deadline).await {
             super::erasure::ErasureIncident::DisposalAwaitsDestroy {
@@ -248,10 +252,14 @@ impl<'a> Reclamation<'a> {
     }
 
     async fn discharge_family_destroys(&self, lineage: Uuid) -> Result<Vec<rtdb_keys::storage::custody_due::OwedDestroy>> {
+        self.discharge_destroys(rtdb_keys::storage::custody_due::owed(self.storage.store().as_ref(), lineage).await?).await
+    }
+
+    async fn discharge_destroys(&self, owed: Vec<rtdb_keys::storage::custody_due::Owed>) -> Result<Vec<rtdb_keys::storage::custody_due::OwedDestroy>> {
         let store = self.storage.store().as_ref();
         let mut masked = std::collections::BTreeMap::<Uuid, rtdb_fold::ledger::erase_ledger::MaskedThrough>::new();
         let mut discharged = Vec::new();
-        for owed in rtdb_keys::storage::custody_due::owed(store, lineage).await? {
+        for owed in owed {
             let origin = owed.destroy.origin;
             let through = match masked.get(&origin) {
                 Some(through) => *through,

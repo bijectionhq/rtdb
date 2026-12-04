@@ -324,3 +324,4 @@ Forks and restores preserve the counter when selecting earlier custody state.
 A sharing fork records the parent root it opens in `lineage/<parent>/birth-roots/<child>` before its own birth root is written.
 The parent collector reads these individual references and can retire a reference once the child has published a root of its own.
 The periodic collection audit reads each database independently.
+Ordinary custody collection reads the database's own origin prefix for owed key destroys.

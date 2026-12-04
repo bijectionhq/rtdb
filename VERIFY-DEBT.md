@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `fix(gc): scope custody collection to its origin` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-keys custody_due` and `cargo test --locked -p rtdb-writer a_key_destroy_owed`.
+
 - `fix(gc): protect fork birth roots by reverse reference` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-keys birth_root_reference`, `cargo test --locked -p rtdb-writer the_audit`, and `cargo test --locked -p rtdb-erasure a_collection`.
 
 - `fix(custody): retain a placement high-water mark` (lineage-caps): built: no. Run `cargo test --locked -p rtdb-fold certified_placement_ids`, `cargo test --locked -p rtdb-fold fold_metadata_without_the_placement_floor`, and `cargo check --locked -p rtdb-native-api`.
