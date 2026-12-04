@@ -7,7 +7,7 @@ use arrow_ipc::writer::{CompressionContext, DictionaryTracker, EncodedData, IpcD
 use arrow_ipc::MetadataVersion;
 use bytes::Bytes;
 use rtdb_columnar::{DeclaredSchema, MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_node::{NativeSessionService, Node};
+use rtdb_session::NativeSessionHost;
 use rtdb_session::NativeSession;
 use rtdb_session::{AccessSettings, CommitResult, TransactionSettings, TransactionStatus};
 use rtdb_pg_codec::Format;
@@ -353,7 +353,7 @@ impl CopyInput {
         self.length = length;
         Ok(())
     }
-    pub async fn finish(mut self, session: &mut NativeSession<NativeSessionService>, node: &Node, cancellation: &CancellationToken) -> Result<u64> {
+    pub async fn finish<N: NativeSessionHost>(mut self, session: &mut NativeSession<N::Backend>, node: &N, cancellation: &CancellationToken) -> Result<u64> {
         if let CopyStorage::Spool(file) = &mut self.storage { file.flush().map_err(io_error)?; }
         if session.state().is_read_only() { return Err(Anomaly::incorrect("xtdb/copy-in-read-only-tx", "COPY is not allowed in a READ ONLY transaction")); }
         match self.format {
@@ -466,7 +466,7 @@ impl CopyInput {
         Ok(ArrowCopy { table, batches, _decoder: decoder, _input: input })
     }
 
-    async fn submit(operation: impl FnOnce() -> Result<TxOp>, session: &mut NativeSession<NativeSessionService>, node: &Node, cancellation: &CancellationToken) -> Result<()> {
+    async fn submit<N: NativeSessionHost>(operation: impl FnOnce() -> Result<TxOp>, session: &mut NativeSession<N::Backend>, node: &N, cancellation: &CancellationToken) -> Result<()> {
         let owns_transaction = session.state().status() == TransactionStatus::Idle;
         if owns_transaction { session.state_mut().begin_with(TransactionSettings { access: Some(AccessSettings::ReadWrite(Default::default())), ..Default::default() })?; }
         let work = async {

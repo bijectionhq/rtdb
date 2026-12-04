@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(query-aggregate): own funded ordering` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-aggregate --lib sort` and `cargo test --locked -p rtdb-query --lib object_sort_tests`.
 - `refactor(format): own persisted and in-memory tries` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-format trie; cargo test --locked -p rtdb-fold --lib inventory.
+- `refactor(pgwire): serve against the native session host port` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-pgwire -p rtdb-host --all-features --tests` and `cargo test --locked -p rtdb-pgwire --test protocol`.
 
 - `refactor(adapter-server): serve against the session attachment port` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-adapter-server -p rtdb-flight-sql -p rtdb-host --all-features --tests` and `cargo test --locked -p rtdb-flight-sql --test flight adapter`.
 - `fix(verification): follow session query and adapter bindings` (codex-split-query3): built: no. Run `python3 verification/rtdb/shell_gate.py view-cache`.

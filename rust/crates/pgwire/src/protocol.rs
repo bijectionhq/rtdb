@@ -2,7 +2,7 @@ use std::{borrow::Cow, collections::BTreeMap};
 use std::sync::{Arc, Weak};
 use arrow_schema::SchemaRef;
 use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
-use rtdb_node::{NativeSessionService, Node};
+use rtdb_session::NativeSessionHost;
 use rtdb_session::{ControlExecutionOptions, ControlFrontend, ControlResult, NativeSession, PreparedSql, ResultSignaturePolicy, control_schema};
 use rtdb_session::{CommitResult, ReplaySubmissionPermit, TransactionStatus};
 use rtdb_session::restart::{Restarts, after_delivery, restarts};
@@ -219,10 +219,10 @@ impl CopyMode {
     }
 }
 
-pub(crate) struct ProtocolSession {
-    session: NativeSession<NativeSessionService>,
-    node: Node,
-    config: Arc<ServerConfig>,
+pub(crate) struct ProtocolSession<N: NativeSessionHost> {
+    session: NativeSession<N::Backend>,
+    node: N,
+    config: Arc<ServerConfig<N::Attachment>>,
     startup: Startup,
     cancellations: Arc<CancellationSlot>,
     extended: bool,
@@ -240,8 +240,8 @@ pub(crate) struct ProtocolSession {
     /// The encoding environment last built, with the session's parameters revision it copied.
     environment_cache: Option<(rtdb_session::SessionParametersHandle, Arc<SessionEnvironment>)>,
 }
-impl ProtocolSession {
-    pub fn new(session: NativeSession<NativeSessionService>, node: Node, config: Arc<ServerConfig>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
+impl<N: NativeSessionHost> ProtocolSession<N> {
+    pub fn new(session: NativeSession<N::Backend>, node: N, config: Arc<ServerConfig<N::Attachment>>, startup: Startup, cancellations: Arc<CancellationSlot>) -> Self {
         let reported_settings = session.state().settings_revision();
         Self { session, node, config, startup, cancellations, extended: false, skip_until_sync: false, implicit: false, transaction_generation: 0,
             reported_await_token: 0, reported_settings, statements: BTreeMap::new(), portals: BTreeMap::new(), retired: BTreeMap::new(), copy: CopyMode::Idle, replay_permit: None, environment_cache: None }
@@ -2051,7 +2051,7 @@ mod tests {
     }
 
     /// A session on `xtdb`, a Multi writer placed on an in-memory test cell, which the caller keeps alive with the session.
-    async fn test_frontend() -> (ProtocolSession, rtdb_node::NodeDriver, rtdb_testkit::placed::TestCell) {
+    async fn test_frontend() -> (ProtocolSession<rtdb_node::Node>, rtdb_node::NodeDriver, rtdb_testkit::placed::TestCell) {
         use rtdb_columnar::MemoryBudget;
         use rtdb_session::auth::Clock;
 
@@ -2075,7 +2075,7 @@ mod tests {
         ).await.unwrap();
         let identity = auth.authenticate_trusted("xtdb").unwrap();
         let services = rtdb_node::NodeServices::local(auth.clone(), auth, fixtures, rtdb_node::process_clock());
-        let (node, driver) = Node::open(rtdb_node::NodeOptions::default(), services).await.unwrap();
+        let (node, driver) = rtdb_node::Node::open(rtdb_node::NodeOptions::default(), services).await.unwrap();
         let cell = rtdb_testkit::placed::TestCell::new(Arc::new(|| rtdb_session::auth::SystemClock.now()));
         let database = uuid::Uuid::from_u128(0x5047_5749_5245);
         cell.create(database).await;

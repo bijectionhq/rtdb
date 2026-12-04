@@ -45,11 +45,11 @@ pub struct Running {
 }
 
 impl Running {
-    pub async fn start(config: ServerConfig, password: Option<&str>) -> Self { Self::start_with(config, AuthConfig::SingleRootUser { password: password.map(Secret::new) }).await }
-    pub async fn start_with(config: ServerConfig, authentication: AuthConfig) -> Self {
+    pub async fn start(config: ServerConfig<rtdb_node::Database>, password: Option<&str>) -> Self { Self::start_with(config, AuthConfig::SingleRootUser { password: password.map(Secret::new) }).await }
+    pub async fn start_with(config: ServerConfig<rtdb_node::Database>, authentication: AuthConfig) -> Self {
         Self::start_with_services(config, authentication, |_| {}).await
     }
-    pub async fn start_with_services(config: ServerConfig, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
+    pub async fn start_with_services(config: ServerConfig<rtdb_node::Database>, authentication: AuthConfig, configure: impl FnOnce(&mut NodeServices)) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
         let cell = TestCell::new({
             let clock = clock.clone();

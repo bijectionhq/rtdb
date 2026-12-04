@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use rtdb_session::auth::{Authenticator, Method};
 use rtdb_columnar::MemoryReservation;
-use rtdb_node::{NativeSessionService, Node};
+use rtdb_session::{NativeSessionBackend, NativeSessionHost};
 use rtdb_session::auth::{DatabaseAccess, SessionIdentity};
 use rtdb_session::NativeSession;
 use rtdb_types::{Anomaly, AnomalyCategory, PgType, Result};
@@ -18,12 +18,12 @@ impl<T: AsyncRead + AsyncWrite + Unpin + Send> Socket for T {}
 type Stream = Box<dyn Socket>;
 
 pub(crate) struct Startup { pub parameters: BTreeMap<String, String>, pub gateway_session_state: bool, pub gateway_settings: bool, pub _reservation: Arc<MemoryReservation> }
-pub(crate) struct ConnectionDriver { process: i32, stream: Stream, address: SocketAddr, encrypted: bool, node: Node, auth: Arc<Authenticator>, config: Arc<ServerConfig>, registry: Arc<CancellationRegistry>, cancellation: CancellationToken, draining: CancellationToken }
-impl ConnectionDriver {
+pub(crate) struct ConnectionDriver<N: NativeSessionHost> { process: i32, stream: Stream, address: SocketAddr, encrypted: bool, node: N, auth: Arc<Authenticator>, config: Arc<ServerConfig<N::Attachment>>, registry: Arc<CancellationRegistry>, cancellation: CancellationToken, draining: CancellationToken }
+impl<N: NativeSessionHost> ConnectionDriver<N> {
     pub fn new(
         process: i32, stream: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
-        address: SocketAddr, encrypted: bool, node: Node, auth: Arc<Authenticator>,
-        config: Arc<ServerConfig>, registry: Arc<CancellationRegistry>,
+        address: SocketAddr, encrypted: bool, node: N, auth: Arc<Authenticator>,
+        config: Arc<ServerConfig<N::Attachment>>, registry: Arc<CancellationRegistry>,
         cancellation: CancellationToken, draining: CancellationToken,
     ) -> Self {
         Self { process, stream: Box::new(rtdb_query::DeliveryIo::new(stream)), address, encrypted, node, auth, config, registry, cancellation, draining }
@@ -105,7 +105,7 @@ impl ConnectionDriver {
     }
 }
 
-async fn startup(process: i32, transport: &mut Option<Stream>, address: SocketAddr, mut encrypted: bool, node: &Node, auth: &Arc<Authenticator>, config: &ServerConfig, registry: &CancellationRegistry, cancellation: &CancellationToken) -> Result<Option<(NativeSession<NativeSessionService>, Startup)>> {
+async fn startup<N: NativeSessionHost>(process: i32, transport: &mut Option<Stream>, address: SocketAddr, mut encrypted: bool, node: &N, auth: &Arc<Authenticator>, config: &ServerConfig<N::Attachment>, registry: &CancellationRegistry, cancellation: &CancellationToken) -> Result<Option<(NativeSession<N::Backend>, Startup)>> {
     loop {
         let stream = transport.as_mut().ok_or_else(|| protocol("Missing PostgreSQL transport"))?;
         let extra = if config.gateway_session_state {
@@ -149,7 +149,7 @@ async fn startup(process: i32, transport: &mut Option<Stream>, address: SocketAd
                     && gateway_session_state;
                 let database = requested.get("database").map_or("xtdb", String::as_str);
                 node.reopen_settled(database).await;
-                let local = node.catalog().database(database).map_err(|_| Anomaly::incorrect("xtdb.pgwire/invalid-catalog", format!("database '{database}' does not exist")).with_context("sql-state", "3D000".into()))?;
+                let local = node.attachment(database).map_err(|_| Anomaly::incorrect("xtdb.pgwire/invalid-catalog", format!("database '{database}' does not exist")).with_context("sql-state", "3D000".into()))?;
                 let verified_attachment = if let Some(required) = &required_installation {
                     let verifier = config.capabilities.as_ref().ok_or_else(installation_changed)?;
                     verifier.require_installation(required, &local).map_err(|_| installation_changed())?;
@@ -180,9 +180,9 @@ async fn startup(process: i32, transport: &mut Option<Stream>, address: SocketAd
                     }
                 } };
                 let delegable = identity.delegable();
-                let mut session = node.session(database, identity)?;
+                let mut session = node.open_session(database, identity)?;
                 if let Some(verified) = &verified_attachment {
-                    let current = node.catalog().database(database).map_err(|_| installation_changed())?;
+                    let current = node.attachment(database).map_err(|_| installation_changed())?;
                     if !Arc::ptr_eq(verified, &current) { return Err(installation_changed()); }
                 }
                 let size = config.parameters.iter().chain(requested.iter()).try_fold(8192usize, |size, (key, value)| size.checked_add(key.len().checked_mul(4)?).and_then(|size| size.checked_add(value.len())).and_then(|size| size.checked_add(256))).ok_or_else(|| protocol("Startup parameters exceed memory range"))?;
@@ -232,7 +232,7 @@ impl SessionIdentity for CapabilityIdentity {
     }
 }
 
-pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(session: &mut NativeSession<NativeSessionService>, parameters: &BTreeMap<String, String>, writer: &mut Writer<W>) -> Result<()> {
+pub(crate) async fn apply_startup<W: AsyncWrite + Unpin, B: NativeSessionBackend>(session: &mut NativeSession<B>, parameters: &BTreeMap<String, String>, writer: &mut Writer<W>) -> Result<()> {
     let preserve_application_name = session.state().parameter("application_name").is_some();
     if !preserve_application_name && !parameters.contains_key("application_name") {
         session.state_mut().set_parameter("application_name", Some("XTDB PGWire".into()))?;

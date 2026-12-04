@@ -16,7 +16,7 @@ use crate::{config::NodeConfiguration, health::{HealthConfig, HealthDriver, Heal
 pub struct PlacedOptions {
     pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
     /// Accepts capabilities minted by the cell's gateways in place of a password.
-    pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier>>,
+    pub capabilities: Option<Arc<dyn rtdb_pgwire::CapabilityVerifier<rtdb_node::Database>>>,
     pub flight_peer: Option<Arc<dyn rtdb_flight_sql::FlightPeerVerifier>>,
     pub exact_replicas: Option<Arc<dyn rtdb_flight_sql::ExactReplicaResolver>>,
 }
@@ -72,7 +72,7 @@ fn kernel_timed_store_writer(
 pub struct ServerDriver {
     handle: ServerHandle,
     node: NodeDriver,
-    pgwire: Vec<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver)>,
+    pgwire: Vec<(rtdb_pgwire::ServerHandle, rtdb_pgwire::ServerDriver<Node>)>,
     flight: Vec<(rtdb_flight_sql::ServerHandle, rtdb_flight_sql::ServerDriver)>,
     health: Option<(HealthHandle, HealthDriver)>,
     registrations: Vec<rtdb_metrics::MetricRegistration>,

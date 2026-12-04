@@ -4,8 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio_rustls::rustls;
 
-#[derive(Clone)]
-pub struct ServerConfig {
+pub struct ServerConfig<A> {
     pub address: SocketAddr,
     pub maximum_connections: usize,
     pub pending_connections: usize,
@@ -19,7 +18,7 @@ pub struct ServerConfig {
     pub require_tls: bool,
     pub parameters: BTreeMap<String, String>,
     /// Accepts a capability in the startup's `rtdb.capability` parameter in place of the configured authentication.
-    pub capabilities: Option<Arc<dyn CapabilityVerifier>>,
+    pub capabilities: Option<Arc<dyn CapabilityVerifier<A>>>,
     pub gateway_session_state: bool,
 }
 
@@ -46,14 +45,34 @@ pub const DELEGABLE_PARAMETER: &str = "rtdb.delegable";
 pub struct VerifiedCapability { pub principal: String, pub read_only: bool }
 
 /// Verifies capabilities minted by a party the server trusts to have authenticated their principal.
-pub trait CapabilityVerifier: Send + Sync {
+pub trait CapabilityVerifier<A>: Send + Sync {
     /// The grant `token` carries for `database`, refused unless it is genuine, unexpired and names `database`.
     fn verify(&self, token: &str, database: &str) -> rtdb_types::Result<VerifiedCapability>;
-    fn require_installation(&self, _installation: &str, _database: &rtdb_node::Database) -> rtdb_types::Result<()> {
+    fn require_installation(&self, _installation: &str, _database: &A) -> rtdb_types::Result<()> {
         Err(rtdb_types::Anomaly::incorrect("rtdb.pgwire/installation", "This listener cannot verify deployment installations"))
     }
 }
-impl Default for ServerConfig {
+impl<A> Clone for ServerConfig<A> {
+    fn clone(&self) -> Self {
+        Self {
+            address: self.address,
+            maximum_connections: self.maximum_connections,
+            pending_connections: self.pending_connections,
+            authentication_timeout: self.authentication_timeout,
+            drain_timeout: self.drain_timeout,
+            maximum_message_bytes: self.maximum_message_bytes,
+            maximum_copy_bytes: self.maximum_copy_bytes,
+            read_only: self.read_only,
+            tls: self.tls.clone(),
+            require_tls: self.require_tls,
+            parameters: self.parameters.clone(),
+            capabilities: self.capabilities.clone(),
+            gateway_session_state: self.gateway_session_state,
+        }
+    }
+}
+
+impl<A> Default for ServerConfig<A> {
     fn default() -> Self {
         Self { address: (Ipv4Addr::LOCALHOST, 0).into(), maximum_connections: 42, pending_connections: 42,
             authentication_timeout: Duration::from_secs(60), drain_timeout: Duration::from_secs(5), maximum_message_bytes: 0x3fff_ffff, maximum_copy_bytes: 1024 * 1024 * 1024,

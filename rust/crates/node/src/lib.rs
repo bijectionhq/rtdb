@@ -25,7 +25,7 @@ pub use rtdb_writer::ReclaimedKeys;
 pub use multi_serving::{FollowerStoreDelivery, MultiFollower, MultiFollowerProgress, MultiServing, MultiWriteAdmission, MultiWriteRoute};
 pub use node::{SearchFileFormat, default_artefact_kinds};
 pub use node::{PlacedOpenPermit, Reopen};
-pub use node::{REPLICA_BEHIND, NativeSessionService, Node, NodeDriver, NodeServices};
+pub use node::{NativeSessionService, Node, NodeDriver, NodeServices};
 
 
 /// The stack each runtime worker gets: a query's operators and expressions nest with the depth of the statement,

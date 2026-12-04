@@ -604,6 +604,27 @@ impl NodeDriver {
     }
 }
 
+#[async_trait]
+impl rtdb_session::NativeSessionHost for Node {
+    type Attachment = Database;
+    type Capture = PlacedQueryCapture;
+    type Backend = NativeSessionService;
+
+    fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog.database(database) }
+
+    fn open_session(&self, database: &str, identity: Arc<dyn SessionIdentity>) -> Result<NativeSession<NativeSessionService>> {
+        self.session(database, identity)
+    }
+
+    async fn reopen_settled(&self, database: &str) { Node::reopen_settled(self, database).await; }
+
+    fn memory(&self) -> &Arc<MemoryBudget> { Node::memory(self) }
+    fn query_memory(&self) -> Arc<MemoryBudget> { Node::query_memory(self) }
+    fn cancellation(&self) -> &CancellationToken { Node::cancellation(self) }
+    fn runtime_clock(&self) -> &'static dyn rtdb_types::HostClock { Node::runtime_clock(self) }
+    fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { Node::execution_observer(self) }
+}
+
 pub struct NativeSessionService {
     pub(crate) node: Node,
     pub(crate) identity: Arc<dyn SessionIdentity>,
@@ -808,8 +829,6 @@ impl Drop for Reopen {
         if let Some(name) = &self.name { self.catalog.end_reopen(name); }
     }
 }
-
-pub const REPLICA_BEHIND: &str = "rtdb.node/replica-behind";
 
 fn lost_placement(database: &str) -> Anomaly {
     Anomaly::new(AnomalyCategory::Unavailable, rtdb_types::NOT_HELD, format!("This node no longer holds {database}")).with_context("db-name", database.into())
