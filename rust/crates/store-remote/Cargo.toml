@@ -1,0 +1,30 @@
+[package]
+name = "rtdb-store-remote"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+futures.workspace = true
+object_store.workspace = true
+percent-encoding = "2.3"
+rtdb-columnar.workspace = true
+rtdb-keys.workspace = true
+rtdb-storage = { workspace = true, features = ["remote"] }
+rtdb-store.workspace = true
+rtdb-types.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -58,7 +58,7 @@ rtdb-metrics.workspace = true
 rtdb-vector.workspace = true
 rtdb-testkit.workspace = true
 object_store = { workspace = true, features = ["aws", "azure", "gcp"] }
-rtdb-storage = { workspace = true, features = ["remote"] }
+rtdb-store-remote.workspace = true
 
 [lints]
 workspace = true

@@ -13,7 +13,8 @@ versioning = ["dep:rtdb-columnar", "dep:aws-sdk-s3", "dep:base64", "dep:bytes", 
 rtdb-keys.workspace = true
 rtdb-store.workspace = true
 rtdb-columnar = { workspace = true, optional = true }
-rtdb-storage = { workspace = true, features = ["remote"] }
+rtdb-storage.workspace = true
+rtdb-store-remote.workspace = true
 rtdb-types.workspace = true
 object_store = { workspace = true, features = ["aws"] }
 serde.workspace = true

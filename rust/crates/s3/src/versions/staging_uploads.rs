@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use rtdb_store::{Error, ObjectKey};
-use rtdb_storage::remote::PublicationLog;
+use rtdb_storage::publication_log::PublicationLog;
 
 use super::{ByteStream, ProvideErrorMetadata, Result, VersionedInventory, strong_entity_tag, unavailable, valid_object_version};
 use rtdb_types::PhysicalObjectVersion;

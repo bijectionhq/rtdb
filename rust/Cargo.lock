@@ -5078,6 +5078,7 @@ dependencies = [
  "rtdb-java-date",
  "rtdb-storage",
  "rtdb-store",
+ "rtdb-store-remote",
  "rtdb-types",
  "serde",
  "serde_json",
@@ -5592,6 +5593,7 @@ dependencies = [
  "object_store",
  "rtdb-storage",
  "rtdb-store",
+ "rtdb-store-remote",
  "rtdb-types",
  "serde",
  "serde_json",
@@ -6770,6 +6772,7 @@ dependencies = [
  "rtdb-storage",
  "rtdb-store",
  "rtdb-store-fs",
+ "rtdb-store-remote",
  "rtdb-testkit",
  "rtdb-types",
  "serde",
@@ -6839,6 +6842,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-storage",
  "rtdb-store",
+ "rtdb-store-remote",
  "rtdb-types",
  "serde",
  "serde_json",
@@ -6887,6 +6891,7 @@ dependencies = [
  "rtdb-storage",
  "rtdb-store",
  "rtdb-store-fs",
+ "rtdb-store-remote",
  "rtdb-temporal",
  "rtdb-testkit",
  "rtdb-text",
@@ -7010,9 +7015,7 @@ dependencies = [
  "keyhome",
  "libc",
  "memmap2",
- "object_store",
  "parking_lot",
- "percent-encoding",
  "ring",
  "rtdb-columnar",
  "rtdb-keys",
@@ -7086,6 +7089,28 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "rtdb-store-remote"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "object_store",
+ "percent-encoding",
+ "rtdb-columnar",
+ "rtdb-keys",
+ "rtdb-storage",
+ "rtdb-store",
+ "rtdb-types",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
  "uuid",
 ]
 

@@ -92,7 +92,7 @@ pub struct IoRegion {
     lifetime: Option<Arc<dyn Send + Sync>>,
     lane: Option<ProviderLane>,
     #[cfg(feature = "remote")]
-    publication_log: Option<Arc<dyn crate::remote::PublicationLog>>,
+    publication_log: Option<Arc<dyn crate::publication_log::PublicationLog>>,
 }
 #[derive(Clone)]
 struct ProviderLane {
@@ -230,16 +230,16 @@ impl IoRegion {
     }
     /// Gives an unused region a durable owner for its provider writes.
     #[cfg(feature = "remote")]
-    pub fn track_publications(&mut self, db_log: Arc<dyn crate::remote::PublicationLog>) {
+    pub fn track_publications(&mut self, db_log: Arc<dyn crate::publication_log::PublicationLog>) {
         assert!(self.publication_log.is_none(), "a region has one publication log");
         self.publication_log = Some(db_log);
     }
     #[cfg(feature = "remote")]
-    pub fn publication_log_owner(&self) -> Option<Arc<dyn crate::remote::PublicationLog>> {
+    pub fn publication_log_owner(&self) -> Option<Arc<dyn crate::publication_log::PublicationLog>> {
         self.publication_log.clone()
     }
     #[cfg(feature = "remote")]
-    pub fn publication_log(&self) -> Option<&dyn crate::remote::PublicationLog> {
+    pub fn publication_log(&self) -> Option<&dyn crate::publication_log::PublicationLog> {
         self.publication_log.as_deref()
     }
     pub fn admit(&self) -> Result<IoAdmission> {
@@ -275,7 +275,7 @@ impl IoRegion {
         Ok(admission)
     }
 
-    pub(crate) async fn admit_scheduled(&self, bytes: u64) -> Result<IoAdmission> {
+    pub async fn admit_scheduled(&self, bytes: u64) -> Result<IoAdmission> {
         let mut operation = self.admit()?;
         if let Some(provider) = &self.lane {
             let class = IO_CLASS.try_with(|class| *class).unwrap_or(IoClass::Foreground);
@@ -368,7 +368,7 @@ impl IoRegion {
     }
 
     #[cfg(feature = "remote")]
-    pub(crate) async fn read_async_sized<T, O, A, F>(
+    pub async fn read_async_sized<T, O, A, F>(
         &self, bytes: u64, owner: Arc<O>, target: A, work: impl FnOnce(Arc<O>, A) -> F + Send + 'static,
     ) -> Result<T>
     where
@@ -418,7 +418,7 @@ impl IoRegion {
     }
 
     #[cfg(any(feature = "remote", test))]
-    pub(crate) async fn run_async_sized<T: Send + 'static>(&self, bytes: u64, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
+    pub async fn run_async_sized<T: Send + 'static>(&self, bytes: u64, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {
         Self::run_async_admitted(self.admit_scheduled(bytes).await?, work).await
     }
     pub async fn run_async_admitted<T: Send + 'static>(operation: IoAdmission, work: impl std::future::Future<Output = Result<T>> + Send + 'static) -> Result<T> {

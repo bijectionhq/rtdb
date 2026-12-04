@@ -18,7 +18,7 @@ use rtdb_store::{Error, ObjectKey};
 
 
 
-pub(crate) const LEDGER_KEY: &str = "reclaim-ledger";
+pub const LEDGER_KEY: &str = "reclaim-ledger";
 const MAGIC: &[u8] = b"RTDBRECLAIM\x01";
 #[cfg(feature = "remote")]
 mod remote;
@@ -445,85 +445,6 @@ mod tests {
     async fn memory_ledger_rejects_stale_snapshots() {
         let ledger = Ledger::memory();
         competing_ledger_snapshots(&ledger, &ledger.clone()).await;
-    }
-
-    #[cfg(feature = "remote")]
-    #[tokio::test]
-    async fn store_ledger_conflicts_on_identical_competing_revisions() {
-        let provider = Arc::new(object_store::memory::InMemory::new());
-        let store = Arc::new(crate::remote::RemoteStore::new(provider, None));
-        let ledger = Ledger::in_store(store, ObjectKey::new("ledger").unwrap());
-        let first = ledger.read().await.unwrap();
-        let competing = ledger.read().await.unwrap();
-        let payload = Bytes::from_static(b"revision one");
-        assert_eq!(
-            first.cas(payload.clone()).await.unwrap(),
-            CasOutcome::Committed { revision: 1 }
-        );
-        assert_eq!(competing.cas(payload).await.unwrap(), CasOutcome::Conflict);
-    }
-
-    #[cfg(feature = "remote")]
-    #[tokio::test]
-    async fn store_ledger_finds_the_current_revision_after_legacy_pruning() {
-        use crate::ObjectStore;
-        use futures::TryStreamExt;
-        use object_store::{
-            ListResult, ObjectStore as _,
-            list::{PaginatedListOptions, PaginatedListResult, PaginatedListStore},
-            memory::InMemory,
-            path::Path,
-        };
-
-        struct RevisionPages(Arc<InMemory>);
-
-        #[async_trait::async_trait]
-        impl PaginatedListStore for RevisionPages {
-            async fn list_paginated(
-                &self,
-                prefix: Option<&str>,
-                options: PaginatedListOptions,
-            ) -> object_store::Result<PaginatedListResult> {
-                assert_eq!(options.max_keys, Some(1));
-                let directory = Path::from(prefix.unwrap().trim_end_matches('/'));
-                let after = Path::from(options.offset.unwrap());
-                let object = self
-                    .0
-                    .list_with_offset(Some(&directory), &after)
-                    .try_next()
-                    .await?;
-                Ok(PaginatedListResult {
-                    result: ListResult {
-                        objects: object.into_iter().collect(),
-                        common_prefixes: Vec::new(),
-                    },
-                    page_token: None,
-                })
-            }
-        }
-
-        let provider = Arc::new(InMemory::new());
-        let listing = Arc::new(RevisionPages(provider.clone()));
-        let store =
-            Arc::new(crate::remote::RemoteStore::new(provider, None).with_ledger_listing(listing));
-        let ledger = Ledger::in_store(store.clone(), ObjectKey::new("ledger").unwrap());
-        for revision in 1..=12_u64 {
-            let snapshot = ledger.read().await.unwrap();
-            assert_eq!(
-                snapshot
-                    .cas(Bytes::from(revision.to_string()))
-                    .await
-                    .unwrap(),
-                CasOutcome::Committed { revision },
-            );
-        }
-        for revision in 1..11_u64 {
-            let key = ObjectKey::new(format!("ledger/{revision:016x}")).unwrap();
-            store.delete(&key).await.unwrap();
-        }
-        let snapshot = ledger.read().await.unwrap();
-        assert_eq!(snapshot.revision(), 12);
-        assert_eq!(snapshot.bytes(), Some(&Bytes::from_static(b"12")));
     }
 
     #[tokio::test]

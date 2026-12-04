@@ -25,6 +25,7 @@ uuid.workspace = true
 rtdb-types = { path = "../types", default-features = false }
 
 [dev-dependencies]
+rtdb-store-remote.workspace = true
 rtdb-store-fs.workspace = true
 rtdb-testkit.workspace = true
 async-trait.workspace = true

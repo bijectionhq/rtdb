@@ -11,7 +11,8 @@ use bytes::Bytes;
 use object_store::path::Path;
 use rtdb_types::kernel::Settled;
 use rtdb_store::{Error, ObjectKey, strong_entity_tag};
-use rtdb_storage::{IoRegion, remote::{ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads, S3_RETIREMENT_ATTRIBUTE, provider_path, valid_object_version}};
+use rtdb_storage::{IoRegion, valid_object_version};
+use rtdb_store_remote::{ClassicVersionRetirement, ExactAllocationDeletion, PublicationResult, PublicationUploads, S3_RETIREMENT_ATTRIBUTE, provider_path};
 use rtdb_types::{
     Anomaly, AnomalyCategory, PhysicalObjectVersion, Result, S3ObjectNamespace,
     S3TombstoneCondition, S3TombstoneTarget,
@@ -283,7 +284,7 @@ impl VersionedInventory {
                 for entry in page.versions() {
                     let path = entry.key().filter(|key| key.starts_with(&scope))
                         .ok_or_else(|| unavailable("S3 returned a version outside its directory"))?;
-                    let key = rtdb_storage::remote::decode_provider_key(path.strip_prefix(&base)
+                    let key = rtdb_store_remote::decode_provider_key(path.strip_prefix(&base)
                         .ok_or_else(|| unavailable("S3 returned a version outside the storage root"))?)?;
                     let id = entry.version_id().filter(|id| valid_object_version(id.as_bytes()))
                         .ok_or_else(|| unavailable("S3 returned a version with no immutable identity"))?;

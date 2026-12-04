@@ -1,5 +1,3 @@
-#![cfg(feature = "remote")]
-
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use std::{fmt, future::{Future, poll_fn}, pin::Pin, sync::{Arc, atomic::{AtomicUsize, Ordering}}, task::Poll, time::Duration};
@@ -10,7 +8,8 @@ use futures::{StreamExt, TryStreamExt, stream::BoxStream};
 use object_store::{CopyOptions, GetOptions, GetResult, GetResultPayload, ListResult, MultipartUpload, ObjectMeta, ObjectStore as ProviderStore, ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload, PutResult, UploadPart, memory::InMemory, path::Path};
 use rtdb_types::MemoryBudget;
 use rtdb_store::{Error, ObjectKey};
-use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, remote::{PublicationLog, PublicationResult, PublicationUploads, RemoteStore}};
+use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, publication_log::PublicationLog};
+use rtdb_store_remote::{PublicationResult, PublicationUploads, RemoteStore};
 use tokio::sync::Semaphore;
 
 #[derive(Debug)]

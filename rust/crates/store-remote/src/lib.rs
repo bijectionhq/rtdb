@@ -1,12 +1,14 @@
+//! Shared object transport and publication for the remote provider adapters.
+
 use rtdb_store::ObjectStore as _;
-use crate::object_store::{ScanFetch, ScanSink};
-use crate::ReservedReads;
-use crate::ledger::{Ledger, StoreLedgerRevision};
+use rtdb_storage::object_store::{ScanFetch, ScanSink};
+use rtdb_storage::ReservedReads;
+use rtdb_storage::ledger::{LEDGER_KEY, Ledger, StoreLedgerRevision};
 use rtdb_types::kernel::Settled;
 use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, Precondition, Result, StoredObject};
-use crate::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
+use rtdb_storage::{IoRegion, ObjectStore, ReadReservation, RetainedBytes};
 use async_trait::async_trait;
-use crate::provider_publication::ProviderPublication as _;
+use rtdb_storage::provider_publication::ProviderPublication as _;
 use bytes::Bytes;
 use futures::TryStreamExt;
 use object_store::{
@@ -23,7 +25,7 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use rtdb_store::strong_entity_tag;
 
-pub use crate::valid_object_version;
+use rtdb_storage::{publication_log::PublicationLog, valid_object_version};
 
 #[path = "remote_catalog.rs"]
 mod catalog;
@@ -44,28 +46,6 @@ fn copy_outcome_unknown(mut error: &(dyn std::error::Error + 'static)) -> bool {
         let Some(source) = error.source() else { return false };
         error = source;
     }
-}
-
-/// The storage-region owner records an empty provider upload before bytes
-/// may be submitted. The identity is retained until completion or abort.
-#[async_trait]
-pub trait PublicationLog: Send + Sync {
-    async fn allocate_unit(&self, _key: &ObjectKey, _logical: &ObjectKey, _unit: rtdb_types::ServingPublication) -> Result<()> {
-        Ok(())
-    }
-    async fn unit_attempt(&self, _key: &ObjectKey, _body: &[u8]) -> Result<Option<uuid::Uuid>> {
-        Ok(None)
-    }
-    async fn active_unit_upload(&self, _key: &ObjectKey, _attempt: uuid::Uuid) -> Result<Option<String>> {
-        Ok(None)
-    }
-    async fn unit_outcome(&self, _key: &ObjectKey, _attempt: uuid::Uuid, _upload: &str, _published: bool) -> Result<()> {
-        Ok(())
-    }
-
-    async fn admit(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str) -> Result<()>;
-    /// A lost admit reply needs cancellation even if no bytes were sent.
-    async fn settle(&self, key: &ObjectKey, attempt: uuid::Uuid, upload: &str, submitted: bool) -> Result<()>;
 }
 
 /// Converts the provider's relative, percent-encoded path to an object key.
@@ -221,8 +201,8 @@ impl RemoteStore {
         Ok(self)
     }
 
-    pub fn reclamation_ledger(&self) -> rtdb_types::Result<crate::ledger::Ledger> {
-        let key = crate::ledger::LEDGER_KEY;
+    pub fn reclamation_ledger(&self) -> rtdb_types::Result<rtdb_storage::ledger::Ledger> {
+        let key = LEDGER_KEY;
         let path = self.objects.path_for(&format!(".tmp/{key}"))?;
         let exchange = ledger_exchange::ObjectLedgerExchange::new(self.objects.client.clone(), path, ObjectKey::new(key)?);
         Ok(Ledger::remote(Arc::new(exchange), self.io.clone()))
@@ -356,7 +336,7 @@ impl RemoteStore {
 }
 
 #[async_trait]
-impl crate::provider_publication::ProviderPublication for RemoteStore {
+impl rtdb_storage::provider_publication::ProviderPublication for RemoteStore {
     fn s3_publication_address(&self, key: &ObjectKey) -> Option<(S3ObjectNamespace, String)> {
         Some((self.s3_namespace()?.clone(), self.objects.path(key).ok()?.to_string()))
     }
@@ -513,12 +493,12 @@ impl rtdb_store::ObjectStore for RemoteStore {
 
 #[async_trait]
 impl ObjectStore for RemoteStore {
-    fn search_staging(&self) -> Option<&dyn crate::search_staging::SearchStaging> { Some(self) }
-    fn provider_publication(&self) -> Option<&dyn crate::provider_publication::ProviderPublication> { Some(self) }
-    fn catalog_authority(&self) -> Option<&dyn crate::catalog_authority::CatalogAuthority> { Some(self) }
+    fn search_staging(&self) -> Option<&dyn rtdb_storage::search_staging::SearchStaging> { Some(self) }
+    fn provider_publication(&self) -> Option<&dyn rtdb_storage::provider_publication::ProviderPublication> { Some(self) }
+    fn catalog_authority(&self) -> Option<&dyn rtdb_storage::catalog_authority::CatalogAuthority> { Some(self) }
     fn reserved_reads(&self) -> &dyn ReservedReads { self }
     fn into_reserved_reads(self: std::sync::Arc<Self>) -> std::sync::Arc<dyn ReservedReads> { self }
-    fn retirement(&self) -> Option<&dyn crate::retirement::Retirement> { Some(self) }
+    fn retirement(&self) -> Option<&dyn rtdb_storage::retirement::Retirement> { Some(self) }
 
     fn has_provider_admission(&self) -> bool { self.io.has_provider_admission() }
 
@@ -531,16 +511,16 @@ impl ObjectStore for RemoteStore {
             )
             .await
     }
-    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put(self, name, bytes).await }
-    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<crate::StoredUnit> { crate::raw_unit::put_file(self, name, source).await }
+    async fn put_unit(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, bytes: Bytes) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put(self, name, bytes).await }
+    async fn put_unit_file(&self, name: &rtdb_keys::UnitName, _form: rtdb_columnar::page_layout::ObjectForm, source: &std::path::Path) -> rtdb_store::Result<rtdb_storage::StoredUnit> { rtdb_storage::raw_unit::put_file(self, name, source).await }
 }
 
-impl crate::search_staging::SearchStaging for RemoteStore {
+impl rtdb_storage::search_staging::SearchStaging for RemoteStore {
     fn requires_search_publication(&self) -> bool { self.catalog.is_some() && self.classic_versions.is_some() }
 }
 
 #[async_trait::async_trait]
-impl crate::catalog_authority::CatalogAuthority for RemoteStore {
+impl rtdb_storage::catalog_authority::CatalogAuthority for RemoteStore {
     fn defers_trie_releases(&self) -> bool { self.catalog.is_some() }
     async fn advance_catalog_floor(&self, cut: rtdb_types::CatalogCut) -> rtdb_types::Result<bool> {
         let Some(ledger) = self.catalog.clone() else { return Ok(true); };
@@ -616,12 +596,12 @@ impl ReservedReads for RemoteStore {
 }
 
 #[async_trait]
-impl crate::retirement::Retirement for RemoteStore {
+impl rtdb_storage::retirement::Retirement for RemoteStore {
     fn ledger(&self) -> rtdb_types::Result<Ledger> {
         self.reclamation_ledger()
     }
 
-    async fn delete_versions(&self, key: &ObjectKey, observer: crate::retirement::DeletionObserver) -> Result<Settled> {
+    async fn delete_versions(&self, key: &ObjectKey, observer: rtdb_storage::retirement::DeletionObserver) -> Result<Settled> {
         if self.cell {
             return Err(Error::Closed("Cell storage requires provider retirement authority".into()));
         }
@@ -1219,7 +1199,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_listed_key_is_the_key_that_was_put_whatever_the_provider_encodes() {
-        let store = RemoteStore::new_in(Arc::new(object_store::memory::InMemory::new()), Some(ObjectKey::new("cell").unwrap()), crate::IoRegion::new());
+        let store = RemoteStore::new_in(Arc::new(object_store::memory::InMemory::new()), Some(ObjectKey::new("cell").unwrap()), rtdb_storage::IoRegion::new());
         for name in ["~packs/b00.pack", "tables/public$orders/data/l00-rc-b00.arrow", "notes/50%/a b"] {
             store.put(&ObjectKey::new(name).unwrap(), bytes::Bytes::from_static(b"x")).await.unwrap();
         }

@@ -22,7 +22,7 @@ pub struct PublicationSealing {
     archive: Option<Arc<dyn ObjectCipher>>,
     applies: fn(&ObjectKey) -> bool,
     #[cfg(feature = "remote")]
-    attempts: Option<(Arc<dyn crate::remote::PublicationLog>, String)>,
+    attempts: Option<(Arc<dyn crate::publication_log::PublicationLog>, String)>,
 }
 
 impl PublicationSealing {
@@ -45,7 +45,7 @@ impl PublicationSealing {
     #[cfg(feature = "remote")]
     pub fn with_attempts(
         mut self,
-        db_log: Arc<dyn crate::remote::PublicationLog>,
+        db_log: Arc<dyn crate::publication_log::PublicationLog>,
         prefix: String,
     ) -> Self {
         self.attempts = Some((db_log, prefix));

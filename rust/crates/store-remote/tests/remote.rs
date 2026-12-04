@@ -1,10 +1,9 @@
-#![cfg(feature = "remote")]
-
 use rtdb_store::ObjectStore as _;
 use rtdb_store::ObjectRead;
 use bytes::Bytes;
 use rtdb_store::{Error, ObjectKey};
-use rtdb_storage::{ObjectStore, catalog_authority::CatalogAuthority, remote::RemoteStore};
+use rtdb_storage::{ObjectStore, catalog_authority::CatalogAuthority};
+use rtdb_store_remote::RemoteStore;
 use std::sync::Arc;
 
 #[tokio::test]

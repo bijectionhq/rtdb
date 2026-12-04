@@ -68,6 +68,7 @@ An owning batch or cache lease retains the allocation and its memory charge unti
 
 `rtdb-store` owns the passive object names, byte read requests, provider observations and storage errors.
 `rtdb-store-fs` owns filesystem object storage, segment publication and local recovery gates.
+`rtdb-store-remote` implements the shared object transport used by Azure, GCS and S3.
 `rtdb-page-patch` rebuilds redacted Arrow pages and their summaries on the erasure caller’s task.
 `rtdb-keys` owns the passive unit ciphers, envelopes and publication keyrings.
 `rtdb-unit-store` opens and publishes units under their lineage keyrings and owns the plaintext cache.

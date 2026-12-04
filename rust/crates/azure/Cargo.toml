@@ -9,7 +9,8 @@ publish.workspace = true
 [dependencies]
 rtdb-store.workspace = true
 rtdb-java-date.workspace = true
-rtdb-storage = { workspace = true, features = ["remote"] }
+rtdb-storage.workspace = true
+rtdb-store-remote.workspace = true
 rtdb-types.workspace = true
 object_store = { workspace = true, features = ["azure"] }
 serde.workspace = true

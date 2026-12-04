@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::Path, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_store::{Error, ObjectKey, ObjectObservation, ObjectRead, ObservedRead, StoredObject};
-use rtdb_storage::{ObjectStore, remote::valid_object_version};
+use rtdb_storage::{ObjectStore, valid_object_version};
 use rtdb_storage::ReservedReads;
 use rtdb_types::{PhysicalObjectVersion, Result};
 
@@ -19,7 +19,7 @@ impl VersionedInventory {
     /// The caller supplies the selection and checks any required legal holds.
     /// Unselected keys are missing, listing returns an error, and ranges are bounded to 16 MiB.
     pub fn pinned_read_store(&self, versions: &[PhysicalObjectVersion]) -> Result<Arc<dyn ObjectStore>> {
-        let root = rtdb_storage::remote::provider_path(self.root.as_str())?;
+        let root = rtdb_store_remote::provider_path(self.root.as_str())?;
         let prefix = format!("{root}/");
         let mut selected = BTreeMap::new();
         for version in versions {

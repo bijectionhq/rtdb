@@ -8,7 +8,7 @@ use object_store::{
     path::Path,
 };
 use rtdb_store::{ObjectKey, Error, Result};
-use rtdb_storage::remote::ExactAllocationDeletion;
+use rtdb_store_remote::ExactAllocationDeletion;
 use serde::Deserialize;
 use url::Url;
 

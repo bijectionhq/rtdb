@@ -198,6 +198,12 @@ The values are passive and shared by object-store callers and implementations.
 File windows and checkpoint staging are passive handles, and the shared mapping table and local catalog locks are monitors.
 The store runtime supplies I/O admission, recovery custody and the conditional ledger interface.
 
+### Remote object storage
+
+`rtdb-store-remote` is a passive keys-band adapter for provider byte reads, conditional publication and ledger exchange.
+Azure, GCS and S3 supply the provider clients and version-specific settlement operations at the backend band.
+The host selects each configured leaf and supplies the I/O region that admits and drains its operations.
+
 ### Erasure page codec
 
 `rtdb-page-patch` is a passive keys-band codec for payload-free slots, padded replacement blocks and metadata rebuilt from surviving rows.

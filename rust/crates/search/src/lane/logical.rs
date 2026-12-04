@@ -1550,7 +1550,7 @@ mod tests {
         client::{HttpClient, HttpConnector, HttpError, HttpRequest, HttpResponse, HttpService},
         gcp::{GcpCredential, GoogleCloudStorageBuilder}};
     use rtdb_cache::disk_cache::DiskCache;
-    use rtdb_storage::remote::RemoteStore;
+    use rtdb_store_remote::RemoteStore;
 
     #[derive(Clone, Copy, Debug)]
     struct NoProviderRequests;
