@@ -66,6 +66,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(db): a writer asks for collection through a Collection port the erasure band answers` (w2-db): not built; run `cargo check --locked -p rtdb-db -p rtdb-cell -p rtdb-multi -p rtdb-e2e -p rtdb-server -p rtdb-flight-sql --tests`, `cargo check --locked -p rtdb-node --features multi --tests`, then `cargo test --locked -p rtdb-db collect`, `cargo test --locked -p rtdb-db custody` and `cargo test --locked -p rtdb-db erasure`.
 - - refactor(kafka,kafka-connect,metrics) the Kafka meters are providers: cargo check --locked -p rtdb-metrics -p rtdb-kafka -p rtdb-kafka-connect -p rtdb-node --tests; cargo check --locked -p rtdb-server --features kafka-connect --tests; cargo test --locked -p rtdb-kafka warning_metrics; cargo test --locked -p rtdb-kafka-connect source_metrics
 - `refactor(db): a database's custody is one value beside its writer` (w2-db): not built; run `cargo check --locked -p rtdb-db --tests`, then `cargo test --locked -p rtdb-db custody` and `cargo test --locked -p rtdb-db revocation`.
+- - refactor(pg-source,metrics) the Postgres source meters live in rtdb-pg-source: cargo check --locked -p rtdb-metrics -p rtdb-pg-source --tests; cargo check --locked -p rtdb-server --features pg-source --tests; cargo test --locked -p rtdb-pg-source registry_metrics
 
 ## Regressions
 

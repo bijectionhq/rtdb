@@ -12,8 +12,6 @@ pub use trace::{
     OtlpScopeSpans, OtlpSpan, OtlpValue, TracePayload, TraceReceiver, TraceRecord, TraceRecorder,
     TraceStats, decode_trace_request, decode_trace_response, encode_trace_response,
 };
-#[cfg(feature = "pg-source")]
-mod postgres;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

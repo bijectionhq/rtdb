@@ -56,7 +56,7 @@ A Kafka source registration owns its identity, status receiver and allocation ch
 Each successful indexer batch records every retained record's positive timestamp into the commit-lag distribution summary, using one wall-clock sample for the batch.
 Timestamp copies retain their allocation charge through the indexer call.
 The summary retains cumulative count and total, p50/p95/p99 rolling percentiles and a rolling maximum in seconds; negative lag observations are excluded as in Micrometer.
-The PostgreSQL feature retains counters and the commit-lag summary for the database source's lifetime.
+`rtdb_pg_source` implements its `SourceMetricsFactory` for this registry; each registered source is a provider that retains counters and the commit-lag summary for the database source's lifetime.
 Assignment guards reset connection and last-event gauges on demotion while preserving those accumulators.
 Live samples query upstream WAL lag only while assigned, returning NaN for unavailable slots or failed queries.
 An in-flight sample retains charged source configuration and ends when either its caller or source assignment is cancelled.

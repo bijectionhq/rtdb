@@ -1,12 +1,12 @@
 use std::{collections::BTreeMap, sync::{Arc, Weak}};
 use parking_lot::Mutex;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_pg_source::{SourceAssignmentMetrics, SourceMetrics, SourceMetricsFactory, SourceObserver, SourcePhase};
+use rtdb_metrics::{MetricRegistration, Registry, histogram::CommitLag, overflow, step::Counter, wall_time_millis};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_types::{Anomaly, Result};
-use crate::{MetricRegistration, Registry, histogram::CommitLag, overflow, wall_time_millis};
+use crate::{SourceAssignmentMetrics, SourceMetrics, SourceMetricsFactory, SourceObserver, SourcePhase};
 
-struct State { events: crate::step::Counter, commits: crate::step::Counter, lag: Box<CommitLag>, generation: u64, assigned: Option<SourceObserver> }
+struct State { events: Counter, commits: Counter, lag: Box<CommitLag>, generation: u64, assigned: Option<SourceObserver> }
 struct PostgresMetrics { database: String, slot: String, memory: Arc<MemoryBudget>, state: Mutex<State>, _reservation: Arc<MemoryReservation> }
 struct Registration { metrics: Arc<PostgresMetrics>, _registration: MetricRegistration }
 struct Assignment { metrics: Weak<PostgresMetrics>, generation: u64, _reservation: Arc<MemoryReservation> }
@@ -19,12 +19,13 @@ impl Drop for Assignment {
         }
     }
 }
+/// The node's metric registry publishes each PostgreSQL source's `xtdb.postgres_source.*` meters as a provider.
 impl SourceMetricsFactory for Registry {
     fn register_source(&self, database: &str, slot: &str) -> Result<Arc<dyn SourceMetrics>> {
         let bound = database.len().checked_add(slot.len()).and_then(|bytes| bytes.checked_add(CommitLag::RETAINED_BYTES)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-        let reservation = self.memory.reserve(bound)?;
-        let metrics = Arc::new(PostgresMetrics { database: database.into(), slot: slot.into(), memory: Arc::clone(&self.memory),
-            state: Mutex::new(State { events: crate::step::Counter::new(wall_time_millis()), commits: crate::step::Counter::new(wall_time_millis()), lag: Box::new(CommitLag::new(wall_time_millis())), generation: 0, assigned: None }), _reservation: reservation });
+        let reservation = self.memory().reserve(bound)?;
+        let metrics = Arc::new(PostgresMetrics { database: database.into(), slot: slot.into(), memory: Arc::clone(self.memory()),
+            state: Mutex::new(State { events: Counter::new(wall_time_millis()), commits: Counter::new(wall_time_millis()), lag: Box::new(CommitLag::new(wall_time_millis())), generation: 0, assigned: None }), _reservation: reservation });
         let registration = self.register_provider(metrics.clone())?;
         Ok(Arc::new(Registration { metrics, _registration: registration }))
     }
@@ -84,14 +85,14 @@ impl CatalogMetrics for PostgresMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_pg_source::{Remote, SourceConfig, SourceDriver, SslMode};
+    use crate::{Remote, SourceConfig, SourceDriver, SslMode};
     fn observer(memory: Arc<MemoryBudget>) -> SourceObserver {
         let mut remote = Remote::new("unused.invalid".into(), "db".into(), "user".into(), "password".into()); remote.ssl = SslMode::Disable;
         let mut source = SourceConfig {
             remote: "remote".into(), slot_name: "slot".into(), publication_name: "publication".into(),
             indexer: Default::default(), ignore_tables: Default::default(),
         };
-        source.indexer.type_url = rtdb_pg_source::DIRECT_MIRROR_TYPE.into();
+        source.indexer.type_url = crate::DIRECT_MIRROR_TYPE.into();
         SourceDriver::new(remote, source, memory, None).unwrap().observer().unwrap()
     }
     #[tokio::test]
