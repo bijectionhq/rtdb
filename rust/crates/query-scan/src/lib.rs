@@ -50,3 +50,5 @@ pub use scan_parts::{ScanPart, ScanParts};
 
 mod retained_metadata;
 pub use retained_metadata::has_retained_metadata;
+
+pub mod basis;

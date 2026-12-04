@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/query/src/scan/basis.rs"
+        "rust/crates/query-scan/src/basis.rs"
       ],
       "require": {
         "admitted selectors share the temporal kernel window": "\\bwindow\\(system_limit,\\s*clock,\\s*system,\\s*Selector::All\\)"

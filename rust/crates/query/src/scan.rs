@@ -1,11 +1,10 @@
 use rtdb_query_scan::{PartitionFilter, PartitionNarrowing, PartitionRead, PartitionScan, PartitionWork,
     IidProbe, PageSource, RankProjection, ScanMatch, projects_archive_history, projects_retained_metadata, live_match};
 
-pub(crate) mod basis;
 pub(crate) mod erase_gate;
 mod visibility;
 
-use self::basis::bounds;
+use rtdb_query_scan::basis::{ScanBasis, SystemBasis, bounds};
 use rtdb_query_scan::{CandidateIids, ConstantEvaluator, IidScope, MatchAnswers, OrderedBatches, OrderedCandidates, OrderedScan, PreparedSearchQuery};
 use rtdb_query_scan::{PointPages, PointRead, PointRowRead, ScanPage, id_selection, Head, IdentityParameters, PageRange, ScanTaskPlan};
 pub(super) use self::visibility::AsOfResolver;
@@ -1360,6 +1359,54 @@ impl PartitionNarrowing for PushdownFilters {
 
 impl PartitionFilter for ScanFilter {
     fn schema(&self) -> &Schema { &self.schema }
+}
+
+#[async_trait]
+impl ScanBasis for Execution {
+    fn current_time(&self) -> rtdb_types::Instant { self.context.current_time }
+
+    fn system_basis(&self, database: &str, snapshot: &Snapshot) -> Result<SystemBasis> {
+        Ok(match self.context.catalog.read_admission(database)? {
+            Some(read) => SystemBasis::Admitted { limit: read.system_limit(snapshot.system_time_cap()) },
+            None => SystemBasis::Legacy,
+        })
+    }
+
+    async fn selector(&self, filter: &TemporalFilter) -> Result<rtdb_fold::temporal::basis::Selector> {
+        use rtdb_fold::temporal::basis::Selector;
+
+        let scope = self.scope()?;
+        async fn value(
+            expression: &rtdb_plan::Expr,
+            fallback: rtdb_types::Instant,
+            execution: &Execution,
+            scope: &rtdb_expr::EvaluationScope,
+        ) -> Result<Timestamp> {
+            let value = execution
+                .evaluate(scope, expression, &Schema::default(), &[])
+                .await?;
+            if matches!(value, Value::Null | Value::Undefined) {
+                fallback.as_micros()
+            } else {
+                rtdb_expr::timestamp_micros(&value, &execution.context.timezone)
+            }
+        }
+        Ok(match filter {
+            TemporalFilter::Default => Selector::Default,
+            TemporalFilter::All => Selector::All,
+            TemporalFilter::At(at) => {
+                Selector::At(value(at, self.context.current_time, self, &scope).await?)
+            }
+            TemporalFilter::FromTo { from, to } => Selector::FromTo {
+                from: value(from, Timestamp::MIN.into(), self, &scope).await?,
+                to: value(to, Timestamp::MAX.into(), self, &scope).await?,
+            },
+            TemporalFilter::Between { from, to } => Selector::Between {
+                from: value(from, Timestamp::MIN.into(), self, &scope).await?,
+                to: value(to, Timestamp::MAX.into(), self, &scope).await?,
+            },
+        })
+    }
 }
 
 #[async_trait]
