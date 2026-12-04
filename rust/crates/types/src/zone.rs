@@ -233,7 +233,7 @@ pub fn timezone_names() -> Result<impl ExactSizeIterator<Item = &'static str>> {
 pub fn tzdb_version() -> Result<&'static str> { Ok(database()?.version.as_str()) }
 
 /// A region's name, the name `TimeZone` resolves it to, and its `TimeZone` rules; `None` when the database has no such region.
-pub(crate) fn legacy_rules(name: &str) -> Result<Option<(&'static str,&'static str,&'static LegacyRules)>> {
+pub fn legacy_rules(name: &str) -> Result<Option<(&'static str,&'static str,&'static LegacyRules)>> {
     let database = database()?;
     let Ok(index) = database.zones.binary_search_by(|zone| zone.name.as_str().cmp(name)) else { return Ok(None); };
     let zone = &database.zones[index];
