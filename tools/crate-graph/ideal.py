@@ -54,7 +54,6 @@ MAP = {
     'rtdb-spatial': ('fold', 6, 'spatial artefacts'),
     'rtdb-maintenance': ('writer', 0, 'compaction, artefact lane, GC jobs'),
     'rtdb-tx': ('writer', 1, 'admit and resolve transactions'),
-    'rtdb-replication': ('writer', 2, 'sequence, append, flush, replay'),
     'rtdb-db': ('writer', 3, 'one database: domain, multi pipeline, fork, restore, erase'),
     'rtdb-reclaim': ('erasure', 0, 'reachability, ledger, disposal, erase decisions'),
     'rtdb-cell': ('cell', 0, 'names, routes, members, timers, lifecycle decisions and acts, peer protocol'),

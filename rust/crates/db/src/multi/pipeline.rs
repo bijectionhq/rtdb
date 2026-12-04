@@ -2254,7 +2254,7 @@ impl WriteView<'_> {
         scope: Option<ScopedTransact<'_>>,
     ) -> Result<Receipt> {
         match scope {
-            Some(scope) => rtdb_replication::project_scoped_receipt(
+            Some(scope) => project_scoped_receipt(
                 self.database.durable_transactions().head(), &self.database.buffers, &self.database.options.memory, receipt, scope.labels,
             ).await,
             None => Ok(receipt),
@@ -2359,6 +2359,19 @@ fn control_effect(record: &Record, position: u64) -> Option<FoldMetaEffect> {
         Record::HistoryPinReleased { name } => Some(FoldMetaEffect::ReleasePin { name: name.clone() }),
         _ => None,
     }
+}
+
+
+/// `receipt` as `labels` sees it: its basis counts the `rtdb$batches` rows at the receipt's exact cut that write a
+/// label the scope reads.
+async fn project_scoped_receipt(
+    head: &rtdb_index::head::HeadState, storage: &Arc<rtdb_storage::cache::BufferPool>, memory: &Arc<rtdb_columnar::MemoryBudget>, mut receipt: Receipt,
+    labels: &rtdb_types::rtdb_v1::LabelScope,
+) -> Result<Receipt> {
+    let cut = rtdb_index::head::Cut { basis: receipt.basis, system_time: receipt.system_time };
+    let position = rtdb_query::projected_basis(head, storage, memory, cut, labels).await?;
+    receipt.basis = rtdb_types::rtdb_v1::Basis::new(receipt.basis.database_id(), position);
+    Ok(receipt)
 }
 
 #[cfg(test)]

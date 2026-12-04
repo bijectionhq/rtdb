@@ -367,7 +367,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | Today | Where | Kept as |
 | --- | --- | --- |
 | Many databases per node, each with its own logs, storage, live index, election, compactor and GC | `node/src/database.rs` (`Database`), `node/src/catalog.rs` (`DatabaseCatalog`) | A deployment is one `Database`; the per-database machinery is the unit a `Holding` drives |
-| Runtime attach/detach through the primary database's source log | `node/src/node.rs` (`attach_database`, `detach_database`), `node/src/catalog.rs` (`CatalogEffects::apply_db_op`) | Replaced in multi mode by directory-driven placement; kept in classic mode |
+| Runtime attach/detach through the primary database's source log | `node/src/node.rs` (`attach_database`, `detach_database`), `node/src/catalog.rs` (`CatalogEffects::apply_db_op`) | Done: replaced by directory-driven placement, and the classic path is deleted |
 | Two `Membership` kinds, `Durable` and `Fixed` | `node/src/catalog.rs` (`Membership`) | A third kind, `Placed`, follows the directory |
 | Per-database leader election by term claims in the replica log, fence on read-back | `replication/src/driver.rs` (`Role`, `start_claim`, `promote`, `demote`, `consume_record`), `replication/src/admission.rs` (`TermFence`), `replication/src/appender.rs` (idle no-op heartbeat) | Replaced in multi mode by directory epochs and loglet seals; `TermFence` stays in classic mode |
 | Resolution, staging, apply | `tx/src/resolver.rs` (`TxResolver`), `index/src/snapshot.rs` (`Snapshot::with_staged`), `index/src/partition.rs` (`PartitionState`) | Kept unchanged: the writer resolves and applies exactly as a leader does today |

@@ -545,9 +545,12 @@ fn invalid(message: impl Into<String>) -> Anomaly {
 fn io_error(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::fault("rtdb.replication/flush-io", error.to_string())
 }
+fn cancelled() -> Anomaly {
+    Anomaly::new(rtdb_types::AnomalyCategory::Interrupted, "xtdb/ingestion-interrupted", "Replication operation was cancelled")
+}
 fn check_cancelled(cancellation: &CancellationToken) -> Result<()> {
     if cancellation.is_cancelled() {
-        Err(crate::progress::cancelled())
+        Err(cancelled())
     } else {
         Ok(())
     }

@@ -14,7 +14,7 @@ use rtdb_index::{
     head::HeadState,
 };
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
-use rtdb_replication::flush::{FlushPolicy, PublicationStores, flush_cut, write_root};
+use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut, write_root};
 use rtdb_storage::{ObjectKey, ObjectStore, sealing::{keyrings::PublicationKeys, unit_store::{LineageStore, UploadTag}}};
 use logkeeper_contract::Lsn;
 use rtdb_types::{

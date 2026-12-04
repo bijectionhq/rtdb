@@ -5,7 +5,6 @@
 -- A node reading a database's replica log claims leadership in that same log, leads as the sole writer of it for its term, and stands down when a higher term supersedes it.
 -- Includes: the Following/Leading state machine; how a claim is made and adjudicated; the term fence that keeps at most one CONFIRMED leader per database; the obligations the replica log itself has to meet for a term to mean anything.
 -- Excludes: record processing and the block lifecycle (db.allium), the live index (live-index.allium), the external source.
--- Rust term admission is implemented in rust/crates/replication/src/admission.rs.
 -- An applied-branch writer releases new receipts only after its own ordered read-back.
 -- Resignation withdraws the speculative suffix and returns outcome-unknown to its callers.
 -- Replay recovers committed records into the durable prefix before a later writer resumes resolution.
@@ -632,5 +631,4 @@ surface ReplicaLogReading {
 
 open question "How many already-admitted replica records may wait behind a transaction resolution that is still running?"
     -- A higher observed term must end the old term while a caller's transaction writer is suspended.
-    -- The Rust driver retains intervening admitted records under count and byte limits until the resolution returns or the old term ends.
     -- The admission verdict remains attached to each retained record during replay.

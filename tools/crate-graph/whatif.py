@@ -15,8 +15,8 @@ CUTS = {
     'F5 IoRegion to base': [('rtdb-java-date', 'rtdb-storage')],
     'F6 artefact lane contract into fold': [('rtdb-search', 'rtdb-maintenance'), ('rtdb-vector', 'rtdb-maintenance'), ('rtdb-spatial', 'rtdb-maintenance')],
     'F7 metrics observers move to their owners': [('rtdb-metrics', d) for d in ('rtdb-maintenance', 'rtdb-storage', 'rtdb-plan', 'rtdb-kafka', 'rtdb-kafka-connect', 'rtdb-pg-source')],
-    'F8 split rtdb-kafka: Connect ingestion out of the log backend': [('rtdb-kafka', d) for d in ('rtdb-tx', 'rtdb-replication')],
-    'F9 tx: geometry check into fold, db: flush seam': [('rtdb-tx', 'rtdb-spatial'), ('rtdb-db', 'rtdb-replication')],
+    'F8 split rtdb-kafka: Connect ingestion out of the log backend': [('rtdb-kafka', 'rtdb-tx')],
+    'F9 tx: geometry check into fold': [('rtdb-tx', 'rtdb-spatial')],
     'F10 object-key names into store': [('rtdb-s3', 'rtdb-format'), ('rtdb-gcs', 'rtdb-format'), ('rtdb-azure', 'rtdb-format'), ('rtdb-store', 'rtdb-format')],
 }
 out = sys.argv[1]

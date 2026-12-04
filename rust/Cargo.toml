@@ -41,7 +41,6 @@ rtdb-expr = { path = "crates/expr" }
 rtdb-query = { path = "crates/query" }
 rtdb-xtql = { path = "crates/xtql" }
 rtdb-sql = { path = "crates/sql" }
-rtdb-replication = { path = "crates/replication" }
 rtdb-tx = { path = "crates/tx" }
 rtdb-maintenance = { path = "crates/maintenance" }
 rtdb-db = { path = "crates/db" }

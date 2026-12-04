@@ -854,5 +854,6 @@ fn missing_receipt() -> Anomaly {
     )
 }
 
+
 #[cfg(test)]
 mod tests;

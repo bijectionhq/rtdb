@@ -21,7 +21,7 @@ import collections, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
-BIG = ['rtdb-db', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-storage', 'rtdb-index', 'rtdb-replication',
+BIG = ['rtdb-db', 'rtdb-node', 'rtdb-cell', 'rtdb-multi', 'rtdb-tx', 'rtdb-query', 'rtdb-storage', 'rtdb-index',
        'rtdb-ordered-index', 'rtdb-server', 'rtdb-flight-sql']
 DEPTH2 = {'rtdb-db': ('multi', 'domain')}
 
@@ -39,7 +39,7 @@ SCENARIOS = {
 }
 # The same dissolution, merged into the existing crate of each band instead of new crates.
 SCENARIOS['dissolve rtdb-db into the existing band crates (crate-graph.md §7)'] = dict(moves={
-    {'w-writer': 'rtdb-replication', 'w-erasure': 'rtdb-reclaim',
+    {'w-writer': 'rtdb-tx', 'w-erasure': 'rtdb-reclaim',
      'w-test': 'rtdb-simulation'}[k]: v
     for k, v in SCENARIOS['dissolve rtdb-db into new band crates (crate-graph.md §7)']['moves'].items()}, cut=[])
 

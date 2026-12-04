@@ -286,7 +286,7 @@ The visibility proof preserves both coordinates when the raw cut advances throug
 The shared native helper computes the projected batch position and currently returns the recorded unprojected system time.
 The Kafka model gives both histories the same authorized write and clock input.
 An earlier off-scope write advances one raw assigned time from 20 to 21, while both scoped bases and logical times stay at 2. link:../../verification/rtdb/RTDB/System/Default/History.lean#L86[Raw receipt-time counterexample]
-The release case needs equal scoped receipts for identical authorized history and clock input when an off-scope batch advances the underlying log time. link:rtdb-v1.allium[Scoped receipt contract] · link:../../rust/crates/replication/src/serving.rs[Shared receipt projection]
+The release case needs equal scoped receipts for identical authorized history and clock input when an off-scope batch advances the underlying log time. link:rtdb-v1.allium[Scoped receipt contract] · link:../../rust/crates/db/src/multi.rs[Shared receipt projection]
 Sharing forks stay within one tenant, and an ERASE capability covers every member of the sharing key domain.
 The Lean laws derive noninterference from equality of projected histories and show that an erasure hidden by the scope preserves the admitted observation. link:../../verification/rtdb/RTDB/Read/Visibility.lean[Label projection laws]
 The Verus area checks that the production projection admits a winning version exactly when the scope can read it. link:../../verification/verus/label_projection/area.json[Production projection check]

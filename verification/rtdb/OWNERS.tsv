@@ -119,9 +119,6 @@ rust/crates/query/src/scan/erase_gate.rs	r-w7-erase
 rust/crates/query/src/scan/heap_key.rs	r-w5-compaction
 rust/crates/reclaim/**	r-w3-reclaim
 rust/crates/reclaim/src/erase.rs	r-w7-erase
-rust/crates/replication/**	r-w2-replication
-rust/crates/replication/src/driver/catalog_apply.rs	r-w5-compaction
-rust/crates/replication/src/driver/erasure.rs	r-w7-erase
 rust/crates/s3/**	r-w3-storage
 rust/crates/search/**	r-w4-query
 rust/crates/server/**	eg-multi-agent

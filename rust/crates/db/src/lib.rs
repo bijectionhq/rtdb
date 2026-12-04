@@ -1,5 +1,6 @@
 mod acknowledged;
 mod domain;
+pub mod flush_cut;
 mod head;
 mod log_ended;
 mod log_entry;
