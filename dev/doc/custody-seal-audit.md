@@ -302,7 +302,8 @@ Each commit carries its own tests.
 7. `test(e2e)`: extend the no-unsealed-object scenario to a classic node with a vault, keeping its literal family list.
 
 Commit 3 landed as S3 (`d4ec1d3137`), and the sealer now leases per unit through it; commit 4 landed as S1 (`31b26e5f94`).
-Commit 1 landed as `d0159ede67`: `Passthrough` writes each plaintext family under the precondition its constructor fixes, claims for register revisions and publications for the rest.
+Commit 1 landed as `d0159ede67`: `Passthrough` writes each plaintext family under a constructor that fixes its root.
+Every plaintext object, register revisions included, is a publication: a register holds values, not leases, so a swap that finds its own bytes succeeds, and a caller that acts on a won swap as an exclusive claim puts its identity in the bytes.
 Commit 2 landed as `4b9cc07bf2`: inside `UnitStore`, a sealed family reaches the inner store only as a `SealedUnit` a `Sealer` built; callers above storage still name units by `ObjectKey`.
 `EncryptingStore`'s `put` override is gone (`1a9a2879e6`): a retry skips only over an object it sealed itself and that opens to identical plaintext, and otherwise refuses with an incident counted under `rtdb.storage.refused_retry` (`4cbd487cfc`).
 Commit 5 has no Multi part left: under `UnitStore` a write to a key in no family already refuses `UnsealedKeyFamily`, and its classic sealer goes with classic.

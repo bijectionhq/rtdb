@@ -52,7 +52,9 @@ impl Versioned {
         Ok(Observed { revision: 0, bytes: None })
     }
 
-    /// Replaces `observed` with `bytes`; false if another writer replaced it first.
+    /// Replaces `observed` with `bytes`; false if another writer replaced it first with other bytes.
+    /// A writer that replaced it with the same bytes wrote the same value, so it sees true, as a retry of its own write
+    /// does: a caller that acts on true as a claim only one writer may hold puts its own identity in `bytes`.
     pub(crate) async fn swap(&self, store: &dyn ObjectStore, observed: &Observed, bytes: Bytes) -> Result<bool> {
         let revision = observed.revision.checked_add(1)
             .ok_or_else(|| Anomaly::fault("rtdb/versioned-object", "A versioned object exhausted its revisions"))?;
@@ -102,6 +104,47 @@ pub(crate) fn unframed<'a>(bytes: &'a [u8], format: u8, code: &'static str, what
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_store::MemoryStore;
+    use uuid::Uuid;
+
+    fn register() -> Versioned { Versioned::new(Register::Lineage, "0000000000000000000000000000000a") }
+
+    #[tokio::test]
+    async fn a_swap_whose_revision_already_holds_its_bytes_succeeds() {
+        let store = MemoryStore::default();
+        let register = register();
+        let observed = register.read(&store).await.unwrap();
+        assert!(register.swap(&store, &observed, Bytes::from_static(b"one")).await.unwrap());
+        assert!(register.swap(&store, &observed, Bytes::from_static(b"one")).await.unwrap(), "a retry of the winning write");
+        assert_eq!(register.read(&store).await.unwrap().bytes.as_deref(), Some(&b"one"[..]));
+    }
+
+    #[tokio::test]
+    async fn of_writers_racing_different_bytes_from_one_read_exactly_one_wins() {
+        let store = MemoryStore::default();
+        let register = register();
+        let observed = register.read(&store).await.unwrap();
+        let mut won = Vec::new();
+        for bytes in [&b"one"[..], b"two", b"three"] {
+            won.push(register.swap(&store, &observed, Bytes::copy_from_slice(bytes)).await.unwrap());
+        }
+        assert_eq!(won, [true, false, false]);
+        assert_eq!(register.read(&store).await.unwrap().bytes.as_deref(), Some(&b"one"[..]));
+    }
+
+    #[tokio::test]
+    async fn two_claimants_naming_themselves_never_both_win_and_the_winner_sees_its_own_retry() {
+        let store = MemoryStore::default();
+        let register = register();
+        let claim = |claimant: Uuid| framed(1, claimant.as_bytes());
+        let (first, second) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let observed = register.read(&store).await.unwrap();
+        assert!(register.swap(&store, &observed, claim(first)).await.unwrap());
+        assert!(!register.swap(&store, &observed, claim(second)).await.unwrap(), "the second claimant loses");
+        assert!(register.swap(&store, &observed, claim(first)).await.unwrap(), "the winner's retry");
+        assert!(!register.swap(&store, &observed, claim(second)).await.unwrap(), "the loser's retry");
+        assert_eq!(register.read(&store).await.unwrap().bytes, Some(claim(first)));
+    }
 
     #[test]
     fn a_framed_record_reads_back_only_at_its_own_format() {
