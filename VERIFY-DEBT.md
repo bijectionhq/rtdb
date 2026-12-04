@@ -1480,3 +1480,4 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(cell): project Store append decisions before encoding` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-store-api --lib own_erasure_wire_refusal_carries_the_retained_request_key` and `cargo test --locked -p rtdb-flight-sql --lib timed_append`.
 
 - `refactor(maintenance): share filesystem test fixtures` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-maintenance --lib local_compaction_input_lends_admitted_arrow_page_bytes` and `cargo test --locked -p rtdb-maintenance --test artefacts a_stored_artefact_build_registers_no_catalog`.
+- `refactor(types): own Store append write and denial values` (cut-wiring). Built: no. Run `cargo test --locked -p rtdb-types --lib store_denial_keeps_its_ordered_bound_selector` and `cargo check --locked -p rtdb-tx -p rtdb-store-api -p rtdb-session --tests`.

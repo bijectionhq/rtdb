@@ -7,7 +7,7 @@ pub(crate) use rtdb_fold::meta::{BranchTable, CountRange, CustodyOccurrence, Cus
 use rtdb_types::source::{SourceBinding, SourceCursor};
 use rtdb_format::protected_row::CustodyPayload;
 use rtdb_types::store::read::KeyRange;
-pub use rtdb_fold::store::{StoreBound, StoreWrite};
+use rtdb_types::store::append::{StoreBound, StoreDenial, StoreDenialCheck, StoreWrite};
 use rtdb_fold::store::{DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND, StoreStamp, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, closure_fence::is_contribution_key, closure_fence::owns_address_key, resolve_derives_capturing, resolve_derives_with_maintenance, stamp_writes};
 use rtdb_fold::meta::store_rows::store_table;
 use rtdb_types::store::writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
@@ -488,20 +488,6 @@ pub struct StoreAppend {
     pub window: Window,
     #[serde(default)]
     pub alternative: Option<StoreDenial>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StoreDenial {
-    pub check: StoreDenialCheck,
-    pub writes: Vec<StoreWrite>,
-    pub derives: Vec<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum StoreDenialCheck {
-    Claims(BTreeSet<Vec<u8>>),
-    Bound(usize),
-    BoundGroup,
 }
 
 /// The clock sample is before the store window's `not_before`.

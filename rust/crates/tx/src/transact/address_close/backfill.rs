@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use ::store::{catalog::{PathDeclaration, PathKind, Validity}, keys, layout::catalog_place};
-use rtdb_fold::store::{EpochIndexPath, StoreView, StoreWrite, closure_fence::EPOCH_INDEX_BACKFILL};
+use rtdb_types::store::append::StoreWrite;
+use rtdb_fold::store::{EpochIndexPath, StoreView, closure_fence::EPOCH_INDEX_BACKFILL};
 use rtdb_types::{Anomaly, Result};
 use serde::Deserialize;
 

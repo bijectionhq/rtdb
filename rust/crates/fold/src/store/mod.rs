@@ -20,6 +20,7 @@ use rtdb_format::data::StoredEvent;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, EntityId, Iid, LineageKeys, Interval, Result, StructFields, TableIids, TableRef, Timestamp, Value, rtdb_v1::Basis};
 
 use rtdb_types::applied_cut::Cut;
+use rtdb_types::store::append::{StoreBound, StoreWrite};
 use rtdb_types::store::read::{KeyRange, MAX_PAGE_ENTRIES, Projection, StoreEntry, StorePage, StoreRead};
 use crate::meta::{FoldMeta, visible_version, store_rows::{StoreReads, store_table}};
 use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
@@ -55,28 +56,6 @@ impl StoreStamp {
     pub fn encode(self) -> [u8; STAMP_BYTES] {
         stamp::encode(self.micros, self.version)
     }
-}
-
-/// One write of a store append: `value: None` deletes the key. A placeholder
-/// is the offset of 16 zero bytes the resolver overwrites with the stamp.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StoreWrite {
-    pub key: Vec<u8>,
-    pub value: Option<Vec<u8>>,
-    pub key_stamp: Option<u32>,
-    pub value_stamp: Option<u32>,
-}
-
-/// One atomic bounded-counter update of a store append over a 64-bit signed
-/// big-endian integer stored at `key` (absent key = `0`). At the append's
-/// version, the resolver adds `delta` and refuses the whole append if the sum
-/// leaves `[min, max]` or overflows `i64`.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct StoreBound {
-    pub key: Vec<u8>,
-    pub delta: i64,
-    pub min: i64,
-    pub max: i64,
 }
 
 /// Validate `bounds` before anything is ordered: every bound must have a

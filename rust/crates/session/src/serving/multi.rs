@@ -1517,8 +1517,17 @@ mod tests {
         use rtdb_types::store::read::Projection;
         use rtdb_fold::store::{closure_fence::SCAN_PROGRESS};
         use rtdb_types::store::writer::StoreWriterFence;
-        use rtdb_tx::transact::{ClosureRoute, FactClosePolicy, Guard, LogicalFactId, StoreAddressClose,
-            StoreAppend, StoreClose, StoreFactClose, StoreWrite};
+        use rtdb_types::store::append::StoreWrite;
+        use rtdb_tx::transact::{
+            ClosureRoute,
+            FactClosePolicy,
+            Guard,
+            LogicalFactId,
+            StoreAddressClose,
+            StoreAppend,
+            StoreClose,
+            StoreFactClose,
+        };
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
@@ -1592,7 +1601,8 @@ mod tests {
     /// Claims a Store writer on `writer`, writes a key under each of two routes, and closes an address over both.
     async fn close_two_routes(writer: &MultiServing) -> [rtdb_tx::transact::ClosureRoute; 2] {
         use rtdb_types::store::writer::StoreWriterFence;
-        use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend, StoreWrite};
+        use rtdb_types::store::append::StoreWrite;
+        use rtdb_tx::transact::{ClosureRoute, Guard, StoreAddressClose, StoreAppend};
 
         let cancellation = CancellationToken::new();
         let database_id = writer.database_id();
@@ -1684,7 +1694,8 @@ mod tests {
     async fn store_watch_and_read_delivery_are_fenced_by_multi_purge() {
         use rtdb_types::store::read::Projection;
         use rtdb_types::store::writer::StoreWriterFence;
-        use rtdb_tx::transact::{Guard, StoreAppend, StoreWrite};
+        use rtdb_types::store::append::StoreWrite;
+        use rtdb_tx::transact::{Guard, StoreAppend};
 
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let id = Uuid::from_u128(1);
