@@ -182,8 +182,8 @@ impl Context<'_> {
         let index = match self.outer_scopes[scope].captures.get(&field.id) {
             Some((index, _)) => *index,
             None => {
-                let index = self.internal_parameter()?;
-                self.allocate_symbol()?;
+                let index = self.ids.internal_parameter()?;
+                self.ids.allocate_symbol()?;
                 self.outer_scopes[scope].captures.insert(field.id, (index, field.expression()));
                 index
             }
@@ -226,17 +226,6 @@ impl Context<'_> {
         Ok(id)
     }
 
-    fn internal_parameter(&mut self) -> Result<usize> {
-        let index = self.next_parameter;
-        self.next_parameter = index.checked_add(1).ok_or_else(|| error("Parameter identifier space is exhausted"))?;
-        Ok(index)
-    }
-
-    pub(crate) fn parameter_capture(&mut self, field: &Field) -> Result<(Expr, (usize, Expr))> {
-        let index = self.internal_parameter()?;
-        Ok((Expr::Parameter { index, data_type: field.data_type.clone() }, (index, field.expression())))
-    }
-
     pub(crate) fn from_scope<T>(&mut self, schema: Schema, bind: impl FnOnce(&mut Self, usize) -> Result<T>) -> Result<(T, Vec<(usize, Expr)>)> {
         let start = self.outer_scopes.len();
         self.outer_scopes.push(CorrelationScope::from(schema));
@@ -263,7 +252,7 @@ impl Context<'_> {
     }
 
     fn hidden_field(&mut self, data_type: LogicalType) -> Result<Field> {
-        let mut field = self.binder.field("", None, data_type)?;
+        let mut field = self.ids.field("", None, data_type)?;
         field.name = format!("_sq_{}", field.id.0);
         self.hidden_columns.insert(field.id,HiddenColumn::Internal);
         Ok(field)
@@ -384,7 +373,7 @@ impl Context<'_> {
             input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
             return Ok(if negate { Expr::unary(UnaryOp::Not, result) } else { result });
         }
-        let (needle, capture) = self.parameter_capture(&needle)?;
+        let (needle, capture) = self.ids.parameter_capture(&needle)?;
         arguments.push(capture);
         self.quantified_result(needle, dependent, arguments, op, negate, input)
     }
@@ -413,8 +402,8 @@ impl Context<'_> {
             }
         }
         let element = self.hidden_field(LogicalType::join_all(&elements).maybe())?;
-        let (array, array_capture) = self.parameter_capture(&array)?;
-        let (needle, needle_capture) = self.parameter_capture(&needle)?;
+        let (array, array_capture) = self.ids.parameter_capture(&array)?;
+        let (needle, needle_capture) = self.ids.parameter_capture(&needle)?;
         let expr = Expr::Coalesce(vec![array, Expr::List(vec![Expr::Literal(Value::Null)])]);
         let dependent = Arc::new(Relation::new(Schema::new(vec![element.clone()])?, RelationNode::Unnest { input: Arc::new(Relation::unit()), expr, element, ordinality: None, outer: false })?);
         self.quantified_result(needle, dependent, vec![needle_capture, array_capture], if all { negated_operator(op)? } else { op }, all, input)

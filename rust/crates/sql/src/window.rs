@@ -62,9 +62,9 @@ impl Context<'_> {
             _ if REFERENCE_WINDOW_FUNCTIONS.contains(&name.as_str()) || aggregate => return Err(unsupported(format!("Window function {name}"))),
             _ => return Err(grammar_rejected(format!("Window function {name}"))),
         };
-        let result_name = format!("xt${name}_{}", self.allocate_symbol()?);
+        let result_name = format!("xt${name}_{}", self.ids.allocate_symbol()?);
         // Inline specifications occupy a symbol between the window result and the projected sort keys.
-        self.allocate_symbol()?;
+        self.ids.allocate_symbol()?;
         let partition_by = specification.partition_by.iter().map(|column| {
             if !matches!(column, ast::Expr::Identifier(_) | ast::Expr::CompoundIdentifier(_)) { return Err(grammar_rejected("A non-column-reference window partition key")); }
             match self.expr(column, schema, replacements)? {
@@ -77,14 +77,14 @@ impl Context<'_> {
             if matches!(&order.expr, ast::Expr::Value(value) if matches!(&value.value, ast::Value::Number(value, _) if !value.contains(['.', 'e', 'E']))) { return Err(error("Window ORDER BY has no output ordinal positions")); }
             let expr = self.expr(&order.expr, schema, &BTreeMap::new())?;
             let descending = crate::bind::sort_descending(&order.options)?;
-            let name = format!("_ob{}", self.allocate_symbol()?);
-            let field = self.binder.field(name, None, expr.data_type())?;
+            let name = format!("_ob{}", self.ids.allocate_symbol()?);
+            let field = self.ids.field(name, None, expr.data_type())?;
             self.hidden_columns.insert(field.id,HiddenColumn::Internal);
             let key = field.expression();
             keys.push(NamedExpr { field,expr });
             Ok(SortExpr { expr: key, descending, nulls_first: order.options.nulls_first.unwrap_or(descending) })
         }).collect::<Result<Vec<_>>>()?;
-        let field = self.binder.field(result_name, None, function.result_type(schema)?)?;
+        let field = self.ids.field(result_name, None, function.result_type(schema)?)?;
         self.hidden_columns.insert(field.id,HiddenColumn::Internal);
         Ok(BoundWindow { keys, partition_by, order_by, expression: WindowExpr { field, function } })
     }

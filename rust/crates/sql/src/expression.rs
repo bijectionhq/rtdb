@@ -80,7 +80,7 @@ impl Context<'_> {
             ast::Expr::Value(value) => match &value.value {
                 ast::Value::Placeholder(parameter) => {
                     let index = parameter.strip_prefix('$').and_then(|parameter| parameter.parse::<usize>().ok()).and_then(|index| index.checked_sub(1)).ok_or_else(|| error("Invalid parameter index"))?;
-                    self.binder.parameter(index, self.input.options.parameter_types.get(&index).cloned().unwrap_or(LogicalType::Nothing))
+                    self.ids.parameter(index, self.input.options.parameter_types.get(&index).cloned().unwrap_or(LogicalType::Nothing))
                 }
                 value => Expr::Literal(crate::types::literal(value)?),
             },
@@ -377,13 +377,13 @@ impl Context<'_> {
         }
         let argument_type = argument.as_ref().map(Expr::data_type).unwrap_or(LogicalType::Nothing);
         let data_type = aggregate_type(&kind, &argument_type)?;
-        Ok(AggregateExpr { field: self.binder.field(format!("_aggregate_{index}"), None, data_type)?, function: kind, argument, distinct,
+        Ok(AggregateExpr { field: self.ids.field(format!("_aggregate_{index}"), None, data_type)?, function: kind, argument, distinct,
             filter: function.filter.as_ref().map(|expr| self.relational_expr(expr, input, &BTreeMap::new())).transpose()?, order_by })
     }
 
     fn aggregate_input(&mut self, input: &mut Arc<Relation>, expression: Expr, name: String) -> Result<Expr> {
         if matches!(expression, Expr::Column { .. }) { return Ok(expression); }
-        let field = self.binder.field(name, None, expression.data_type())?;
+        let field = self.ids.field(name, None, expression.data_type())?;
         let mut projections = input.schema().fields().iter().map(|field| rtdb_plan::NamedExpr { field: field.clone(), expr: field.expression() }).collect::<Vec<_>>();
         projections.push(rtdb_plan::NamedExpr { field: field.clone(), expr: expression });
         *input = Arc::new(Arc::clone(input).project(projections)?);
@@ -420,7 +420,7 @@ impl Context<'_> {
         let descending = crate::bind::sort_descending(&order.options)?;
         let mut argument = self.relational_expr(&order.expr, input, &BTreeMap::new())?;
         if !matches!(argument, Expr::Column { .. }) {
-            let field = self.binder.field(format!("_percentile_sort_{index}"), None, argument.data_type())?;
+            let field = self.ids.field(format!("_percentile_sort_{index}"), None, argument.data_type())?;
             let mut projections = input.schema().fields().iter().map(|field| rtdb_plan::NamedExpr { field: field.clone(), expr: field.expression() }).collect::<Vec<_>>();
             projections.push(rtdb_plan::NamedExpr { field: field.clone(), expr: argument });
             *input = Arc::new(Arc::clone(input).project(projections)?);
@@ -428,7 +428,7 @@ impl Context<'_> {
         }
         let function_kind = AggregateFunction::Percentile { kind, fraction, descending };
         Ok(AggregateExpr {
-            field: self.binder.field(format!("_aggregate_{index}"), None, aggregate_type(&function_kind, &argument.data_type())?)?,
+            field: self.ids.field(format!("_aggregate_{index}"), None, aggregate_type(&function_kind, &argument.data_type())?)?,
             function: function_kind, argument: Some(argument), distinct: false, order_by: Vec::new(),
             filter: function.filter.as_ref().map(|expr| self.relational_expr(expr, input, &BTreeMap::new())).transpose()?,
         })

@@ -132,7 +132,7 @@ impl Context<'_> {
         };
         selected.into_iter().enumerate().map(|(index, (field, expr))| {
             let name = renames.get(&field.id).cloned().unwrap_or_else(|| if field.unnamed { format!("_column_{}", index + 1) } else { field.name });
-            Ok(NamedExpr { field: self.binder.field(name, None, field.data_type)?, expr })
+            Ok(NamedExpr { field: self.ids.field(name, None, field.data_type)?, expr })
         }).collect()
     }
 
