@@ -212,7 +212,7 @@ rust/crates/index/src/store/store_watch_window.rs	retained_store_watch	verus	mov
 rust/crates/plan/src/lookup_replay.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/limit_bounds.rs	limit_bounds	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/owned_range_order.rs	temporal_admission	verus	retire	r-w4-temporal	classic exact range validators retired after the placed cutover	design	retired
-rust/crates/query/src/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
+rust/crates/query-scan/src/rank_cutoff.rs	rank_cutoff	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/query/src/settings/retained_position.rs	retained_control_position	verus	move	r-w9-retire-docs	hosted platform	design	active
 rust/crates/query/src/shared_plan_entries.rs	shared_plans	verus	keep	r-w4-query	RTDB.Query	design	active
 rust/crates/reclaim/src/decision.rs	reclaim_kernel	verus	keep	r-w3-reclaim	P25 retained source binding after classic replication removal	design	active

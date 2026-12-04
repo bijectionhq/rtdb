@@ -27,8 +27,6 @@ mod matches;
 mod ordered;
 mod ranking;
 
-// The proof harness mounts this source at its current path.
-#[path = "../../query/src/rank_cutoff.rs"]
 pub mod rank_cutoff;
 
 pub use candidates::{CandidateIids, IidScope, OrderedIidBuffer};

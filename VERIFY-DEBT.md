@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(query-scan): own the ranking cutoff source` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-scan --lib rank_cutoff` and `cargo test --locked -p rtdb-search --lib rank`.
+
 - `refactor(writer): own the parent-root fetcher` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-writer --lib parent_roots.
 - `refactor(query-aggregate): own batch reduction and collection` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-aggregate --lib cursor`, `cargo test --locked -p rtdb-query-operators --lib computed_group_keys` and `cargo test --locked -p rtdb-query --test operators`.
 

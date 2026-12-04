@@ -135,7 +135,7 @@
     }
   },
   "rank_cutoff": {
-    "rust/crates/query/src/rank_cutoff.rs": {
+    "rust/crates/query-scan/src/rank_cutoff.rs": {
       "score_key": null,
       "bound_is_lower": null,
       "uuid_bound_loses": null,

@@ -1,14 +1,14 @@
 [
   {
     "name": "tie_allows_stopping",
-    "file": "rust/crates/query/src/rank_cutoff.rs",
+    "file": "rust/crates/query-scan/src/rank_cutoff.rs",
     "find": "bound_is_lower(pending, key) && bound_is_lower(unread, key)",
     "replace": "bound_is_lower(pending, key) || bound_is_lower(unread, key)",
     "theorem": "link_can_stop"
   },
   {
     "name": "ignore_unread_uuid_bound",
-    "file": "rust/crates/query/src/rank_cutoff.rs",
+    "file": "rust/crates/query-scan/src/rank_cutoff.rs",
     "find": "uuid_bound_loses(pending, key, iid) && uuid_bound_loses(unread, key, iid)",
     "replace": "uuid_bound_loses(pending, key, iid)",
     "theorem": "link_can_stop_with_uuid"
