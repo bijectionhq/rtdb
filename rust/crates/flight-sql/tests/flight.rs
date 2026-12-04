@@ -90,7 +90,7 @@ fn arguments(values: Vec<i64>) -> RecordBatch { RecordBatch::try_new(Arc::new(Sc
 
 #[tokio::test]
 async fn flight_sql_query_spans_follow_the_session_application_name() {
-    let (tracer, mut receiver) = rtdb_metrics::TraceRecorder::new(MemoryBudget::new(1 << 20), 32, true, false).unwrap();
+    let (tracer, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(1 << 20), 32, true, false).unwrap();
     let running = Running::start_with_tracer(None, FlightConfig::default(), &[], Some(tracer.clone())).await;
     let mut client = Client::connect(&running.server, None).await;
     let default_query = "SELECT 42::BIGINT AS flight_default";

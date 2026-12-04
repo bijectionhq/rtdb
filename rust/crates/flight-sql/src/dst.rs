@@ -284,17 +284,17 @@ impl Mount {
         .await?;
         let services = NodeServices {
             clock: clock.clone(),
-            ..rtdb_host::node_assembly::local_services(
+            ..rtdb_testkit::node::local_services(
                 authenticator.clone(),
                 authenticator.clone(),
-                Arc::new(Metrics), &rtdb_metrics::ProcessClock,
+                Arc::new(Metrics),
             )
         };
         let options = NodeOptions {
             execution_memory_bytes: MEMORY,
             ..NodeOptions::default()
         };
-        let (node, driver) = rtdb_host::node_assembly::open(options, services).await?;
+        let (node, driver) = rtdb_testkit::node::open(options, services).await?;
         let permit = node
             .try_reserve_placed_open()?
             .context("RTDB could not reserve a placed open")?;

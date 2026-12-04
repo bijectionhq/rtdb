@@ -9,6 +9,7 @@ pub mod keys;
 pub mod local_key_service;
 pub mod log_cell;
 pub mod memory_store;
+pub mod node;
 pub mod placed;
 mod placed_attempt;
 pub mod replica;

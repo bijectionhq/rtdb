@@ -1209,21 +1209,21 @@ mod tests {
         use std::time::Duration;
         use rtdb_keys::storage::{HeldView, ReadLease, sealing::PlaintextView};
 
-        let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock);
+        let plaintext = PlaintextView::new(MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock);
         let long = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
-            Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_metrics::ProcessClock))));
+            Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(60)).into_std(), &rtdb_testkit::TestHostClock))));
         let long = long.transport_deadline().unwrap();
-        let selected = routed_answer_deadline(Some(long), true, &rtdb_metrics::ProcessClock).unwrap();
+        let selected = routed_answer_deadline(Some(long), true, &rtdb_testkit::TestHostClock).unwrap();
         assert!(long.covers(selected));
         assert!(!selected.covers(long));
-        assert!(DeliveryDeadline::answer_window(&rtdb_metrics::ProcessClock).covers(selected));
+        assert!(DeliveryDeadline::answer_window(&rtdb_testkit::TestHostClock).covers(selected));
 
         let short = plaintext.grant().await.unwrap().holding(HeldView::recovery(Arc::new(())),
-            Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_metrics::ProcessClock))));
+            Some(Arc::new(ReadLease::until((tokio::time::Instant::now() + Duration::from_secs(5)).into_std(), &rtdb_testkit::TestHostClock))));
         let short = short.transport_deadline().unwrap();
-        let selected = routed_answer_deadline(Some(short), true, &rtdb_metrics::ProcessClock).unwrap();
+        let selected = routed_answer_deadline(Some(short), true, &rtdb_testkit::TestHostClock).unwrap();
         assert!(short.covers(selected) && selected.covers(short));
-        assert!(routed_answer_deadline(Some(long), false, &rtdb_metrics::ProcessClock).unwrap().covers(long));
+        assert!(routed_answer_deadline(Some(long), false, &rtdb_testkit::TestHostClock).unwrap().covers(long));
     }
 }
 

@@ -34,6 +34,14 @@ rtdb-identity.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true
 rtdb-search.workspace = true
+rtdb-metrics.workspace = true
+rtdb-observe.workspace = true
+rtdb-ordered-index.workspace = true
+rtdb-plan.workspace = true
+rtdb-query.workspace = true
+rtdb-session.workspace = true
+rtdb-spatial.workspace = true
+rtdb-vector.workspace = true
 rtdb-tx.workspace = true
 rtdb-types.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }

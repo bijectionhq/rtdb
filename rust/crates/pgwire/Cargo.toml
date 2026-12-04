@@ -40,7 +40,6 @@ memmap2.workspace = true
 
 [dev-dependencies]
 rtdb-tx.workspace = true
-rtdb-host.workspace = true
 rtdb-cell.workspace = true
 rtdb-resolve.workspace = true
 async-trait.workspace = true

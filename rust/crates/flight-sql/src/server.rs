@@ -450,7 +450,7 @@ mod tests {
             let time = time.clone();
             Arc::new(move || time.load(Ordering::Relaxed))
         };
-        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_metrics::ProcessClock);
+        let view = PlaintextView::new(MemoryBudget::new(64 << 10), &rtdb_testkit::TestHostClock);
         let grant = view.grant().await.unwrap().holding(
             HeldView::recovery(Arc::new(())), Some(Arc::new(ReadLease::new(2_000_000, clock))),
         );

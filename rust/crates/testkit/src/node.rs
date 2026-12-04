@@ -1,0 +1,67 @@
+use std::sync::Arc;
+
+use rtdb_fold::{PartitionValue, artefact_contracts::ArtefactKind};
+use rtdb_keys::storage::artefact_io::LocalArtefactStager;
+use rtdb_observe::CatalogMetrics;
+use rtdb_plan::CatalogUsers;
+use rtdb_query::ScanAccelerator;
+use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
+use rtdb_tx::TransactionAuthorization;
+use rtdb_types::{MemoryBudget, Result};
+
+use crate::TestHostClock;
+
+/// Builds the services used by in-process protocol tests on a placed test cell.
+pub fn local_services(
+    transaction_authorization: Arc<dyn TransactionAuthorization>,
+    catalog_users: Arc<dyn CatalogUsers>,
+    catalog_metrics: Arc<dyn CatalogMetrics>,
+) -> NodeServices {
+    let search = rtdb_search::SearchRuntime::new(256 << 20, &LocalArtefactStager);
+    let artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>> = vec![
+        search.artefacts(),
+        Arc::new(rtdb_spatial::SpatialArtefacts::new(&LocalArtefactStager)),
+        Arc::new(rtdb_vector::VectorArtefacts::new(&LocalArtefactStager)),
+    ];
+    let scan_accelerators: Vec<Arc<dyn ScanAccelerator>> = vec![
+        search.accelerator(),
+        Arc::new(rtdb_vector::VectorAccelerator::default()),
+    ];
+    NodeServices {
+        runtime_clock: &TestHostClock,
+        clock: Arc::new(&TestHostClock as &'static dyn rtdb_types::HostClock),
+        transaction_authorization,
+        catalog_users,
+        catalog_metrics,
+        execution_observer: None,
+        tracer: None,
+        decision_clock: None,
+        scan_fragmenter: None,
+        artefact_kinds,
+        scan_accelerators,
+    }
+}
+
+pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node, NodeDriver)> {
+    let memory = MemoryBudget::new(options.execution_memory_bytes);
+    rtdb_metrics::storage_trace::install();
+    let assembly = RuntimeAssembly {
+        initialize: |clock| {
+            rtdb_session::install_host_expression_environment(clock);
+            rtdb_session::install_expression_effects();
+            rtdb_metrics::arrow_flow::install(clock);
+        },
+        ordered_accelerator: || Arc::new(rtdb_ordered_index::OrderedIndexAccelerator),
+        ordered_inventory: || Arc::new(rtdb_ordered_index::Inventory),
+    };
+    Node::open_with_memory(options, services, memory, assembly).await
+}
+
+pub fn trace_recording(
+    memory: Arc<MemoryBudget>,
+    capacity: usize,
+    query: bool,
+    transaction: bool,
+) -> Result<(Arc<rtdb_metrics::TraceRecorder>, rtdb_metrics::TraceReceiver)> {
+    rtdb_metrics::TraceRecorder::new(memory, capacity, query, transaction)
+}

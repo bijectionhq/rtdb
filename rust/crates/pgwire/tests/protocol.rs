@@ -52,7 +52,7 @@ async fn date64_arrow_copy_can_be_read_as_binary_postgres_dates() {
 
 #[tokio::test]
 async fn query_spans_follow_pgwire_application_name_across_entry_points() {
-    let (recorder, mut receiver) = rtdb_metrics::TraceRecorder::new(MemoryBudget::new(8 << 20), 128, true, false).unwrap();
+    let (recorder, mut receiver) = rtdb_testkit::node::trace_recording(MemoryBudget::new(8 << 20), 128, true, false).unwrap();
     let running = Running::start_with_services(ServerConfig::default(), AuthConfig::SingleRootUser { password: None }, |services| {
         services.tracer = Some(recorder.clone());
     }).await;
