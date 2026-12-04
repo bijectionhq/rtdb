@@ -29,11 +29,6 @@ impl DecimalSchema {
         let patches = patches(schema, &self.decimals)?;
         apply(bytes, &patches)
     }
-    pub fn patch_footer(&self, bytes: &mut [u8]) -> Result<()> {
-        let schema = arrow_ipc::root_as_footer(bytes).map_err(invalid)?.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?;
-        let patches = patches(schema, &self.decimals)?;
-        apply(bytes, &patches)
-    }
 }
 
 fn visit<'a>(schema: arrow_ipc::Schema<'a>, mut field: impl FnMut(arrow_ipc::Field<'a>) -> Result<()>) -> Result<()> {

@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(format): remove the unused decimal footer patcher` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests`, `cargo test --locked -p rtdb-format --test ipc_decimal_metadata` and `cargo test --locked -p rtdb-format --test ipc_sinks uncompressed_ipc_round_trips_full_decimal_schema_parameters`.
 - `tidy(format): remove the unused Java IPC schema wrapper` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --lib java_stream_tests`.
 - `tidy(format): assign sequential Arrow union type ids directly` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests`, `cargo test --locked -p rtdb-format --test page_events page_events_encode_to_the_bytes_their_decoded_events_encode_to` and `cargo test --locked -p rtdb-format --test metadata metadata_roundtrip_retains_iid_and_recency_branch_order`.
 - `build(format): register the Verus cfg with Cargo` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --test term_sequence`.
