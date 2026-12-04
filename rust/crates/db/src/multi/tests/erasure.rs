@@ -2472,6 +2472,34 @@ async fn a_pass_whose_audit_runs_out_of_budget_raises_an_incident_only_within_th
     assert!(erasure_incidents::pass_failed_near_deadline() > before, "and counts it");
 }
 
+/// The pass the pool's `Erasure` timer runs for an awake, idle issuer (`NodeStorage::erase`, which drops the outcome)
+/// raises its margin incident and fails, so the timer keeps its marker armed, and the writer appends nothing for it.
+#[tokio::test]
+async fn an_idle_writers_erase_pass_failing_within_the_margin_raises_its_incident_from_the_timers_act_and_appends_nothing() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let cell = Cell::new();
+    let (writer, _) = erased_from_a_small_file(&cell).await;
+    let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
+    let rtdb_index::fold_meta::EraseBy::Due(deadline) = writer.head().meta.erasure().erase_by(position) else {
+        panic!("the issuer records its erase's deadline")
+    };
+    let paging_from = deadline.0 - i64::try_from(crate::domain::erasure::DEADLINE_MARGIN.as_micros()).unwrap();
+    let spent = cell.storage.clone().with_erase_audit_pages(0);
+    let seen = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let _logged = tracing::subscriber::set_default(MetricEvents { metric: erasure_incidents::PASS_FAILED_NEAR_DEADLINE_TOTAL, seen: Arc::clone(&seen) });
+    let applied = writer.watch_applied().position();
+
+    cell.time_witnesses.sign(&[(paging_from, paging_from + 1)]);
+    let fired = Collector::over(&spent).run_erasures(DATABASE).await.map(drop);
+    assert!(fired.is_err(), "the timer's act fails, so its marker stays armed and fires again");
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 1, "the failing pass within the margin pages for the erase it owes");
+    assert_eq!(writer.watch_applied().position(), applied, "the idle writer appended nothing for the pass");
+
+    let again = Collector::over(&spent).run_erasures(DATABASE).await.map(drop);
+    assert!(again.is_err());
+    assert_eq!(seen.load(std::sync::atomic::Ordering::SeqCst), 2, "each firing of the marker pages again while it fails");
+}
+
 #[tokio::test]
 async fn an_acknowledged_erase_hides_its_rows_at_a_cut_older_than_itself() {
     let cell = Cell::new();

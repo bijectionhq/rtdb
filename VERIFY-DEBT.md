@@ -315,6 +315,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(cell): split the park act` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi --tests` and `cargo test --locked -p rtdb-cell --lib a_park_`.
 - `tidy(cell): split the drop and end acts` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi --tests`, `cargo test --locked -p rtdb-cell --lib drop`, and `cargo test --locked -p rtdb-multi --lib an_admin_create_then_delete`.
 - `tidy(cell): split the pool move acts` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-cell --lib pool_move`, `cargo test --locked -p rtdb-cell --lib a_moved_end`, and `cargo test --locked -p rtdb-e2e --test scenarios pool_move`.
+- `fix(index,db,multi): collection judges scoped and Store hold expiry by witnessed time` (eg-s6/idle3): built: no. Run `cargo check --locked -p rtdb-index -p rtdb-db -p rtdb-multi --tests`, `cargo test --locked -p rtdb-index store_hold_expiry_preserves_an_undrained_watch`, `cargo test --locked -p rtdb-index a_hold_view_finds_its_publication_by_the_keyed_iid_it_folded`, `cargo test --locked -p rtdb-db an_idle_writers_erase_pass_failing_within_the_margin`, `cargo test --locked -p rtdb-multi an_erase_pass_failing_within_the_margin_keeps_its_marker_armed_and_fires_again`, `cargo test --locked -p rtdb-multi a_deferred_disposal_fires_again_thirty_seconds_on_and_proceeds_once_the_destroy_is_discharged`.
 
 ## Regressions
 

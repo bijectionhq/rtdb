@@ -163,6 +163,12 @@ impl Retention {
         self.scoped.values().map(|held| held.floor).min()
     }
 
+    /// The lowest history floor of the folded scoped holds not expired once keeper-witnessed time is past `witnessed`:
+    /// what a collector keeps root objects for. With no witness every folded hold counts, which retires late, never early.
+    pub fn live_scoped_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+        self.scoped.values().filter(|held| witnessed.is_none_or(|lower| held.hold.expires_at > lower)).map(|held| held.floor).min()
+    }
+
     pub(super) fn apply_scoped(
         &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
@@ -214,6 +220,9 @@ mod tests {
             commit_position: 0, valid_time: Interval::ALL, recency: None,
             operation: StoredOperation::Put(StructFields::from([(WRITTEN_BASIS_COLUMN.into(), Value::Binary(written.to_bytes().to_vec()))])),
         };
+        assert_eq!(meta.retention().live_scoped_hold_floor(Some(Timestamp(999))), Some(Timestamp::MIN));
+        assert_eq!(meta.retention().live_scoped_hold_floor(Some(Timestamp(1_000))), None, "an expired hold the fold still holds keeps nothing");
+        assert_eq!(meta.retention().live_scoped_hold_floor(None), Some(Timestamp::MIN), "unwitnessed, every folded hold counts");
         meta.check_scoped_hold_view([1; 16], [2; 32], Timestamp(10), written, Some(&row(7)))?;
         assert!(meta.open_scoped_hold([1; 16], [2; 32], Timestamp(10), Some(&row(7))).is_ok());
         assert!(meta.check_scoped_hold_view([1; 16], [2; 32], Timestamp(10), written, Some(&row(8))).is_err(),

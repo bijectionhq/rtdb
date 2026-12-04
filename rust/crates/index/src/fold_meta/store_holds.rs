@@ -32,6 +32,13 @@ impl StoreFence {
         self.holds.values().map(|held| held.floor).min()
     }
 
+    /// The lowest history floor of the folded Store holds that still retain once keeper-witnessed time is past
+    /// `witnessed`: what a collector keeps root objects for, so an expired hold the fold has not dropped yet keeps none.
+    /// With no witness every folded hold counts, which retires late, never early.
+    pub fn live_hold_floor(&self, witnessed: Option<Timestamp>) -> Option<Timestamp> {
+        self.holds.values().filter(|held| witnessed.is_none_or(|lower| held.retains(lower.0))).map(|held| held.floor).min()
+    }
+
     pub(super) fn retain_hold(&mut self, held: StoreHeld, lower: i64) {
         self.holds.insert(held.hold.id, held);
         self.expire_holds(lower);
@@ -78,6 +85,9 @@ mod tests {
         meta.store.retain_hold(StoreHeld { hold: ordinary, floor: Timestamp(1) }, 9);
         meta.store.retain_hold(StoreHeld { hold: watch, floor: Timestamp(2) }, 9);
         assert_eq!(meta.store().oldest_hold_floor(), Some(Timestamp(1)));
+        assert_eq!(meta.store().live_hold_floor(Some(Timestamp(9))), Some(Timestamp(1)));
+        assert_eq!(meta.store().live_hold_floor(Some(Timestamp(10))), Some(Timestamp(2)), "an expired hold the fold still holds keeps nothing");
+        assert_eq!(meta.store().live_hold_floor(None), Some(Timestamp(1)), "unwitnessed, every folded hold counts");
 
         meta.store.expire_holds(10);
         assert_eq!(meta.store().holds().map(|held| held.hold.id).collect::<Vec<_>>(), [watch.id]);

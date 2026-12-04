@@ -755,18 +755,13 @@ impl Agent {
     }
 
     async fn dispose_step(&self, ended: LogEnded) -> Result<Option<Millis>> {
-        match self.databases.dispose(ended).await {
-            Ok(()) => {}
-            // Only the disposal waits; the erase's other obligations run on their own timers.
-            Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => {
-                return Ok(Some(now_ms() + 30_000));
-            }
-            Err(error) => return Err(error),
+        if let Some(retry) = disposal_deferred(self.databases.dispose(ended).await, now_ms())? {
+            return Ok(Some(retry));
         }
         match Reclamation::over(&self.databases.storage()).collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
-            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => Ok(Some(now_ms() + 30_000)),
+            Err(error) if error.code == "rtdb/not-disposed" || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => Ok(Some(now_ms() + DISPOSAL_RETRY_MS)),
             Err(error) => Err(error),
         }
     }
@@ -822,6 +817,23 @@ impl NodeActs for Agent {
     }
 
     async fn drain(&self) -> Result<()> { Agent::drain(self).await }
+}
+
+/// How long a disposal deferred for an owed custody key destroy or a predicate erase's pending resolution waits before
+/// its `dispose` marker fires again.
+pub(crate) const DISPOSAL_RETRY_MS: Millis = 30_000;
+
+/// When the `dispose` marker fires again after storage's disposal answered `disposed` at `now`: `Some` while it waits for
+/// a destroy or a resolution, `None` once it went ahead. Only the disposal waits; the erase's other obligations run on
+/// their own timers.
+pub(crate) fn disposal_deferred(disposed: Result<()>, now: Millis) -> Result<Option<Millis>> {
+    match disposed {
+        Ok(()) => Ok(None),
+        Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION || error.code == rtdb_db::DISPOSAL_AWAITS_DESTROY => {
+            Ok(Some(now + DISPOSAL_RETRY_MS))
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn micros_to_millis(at: Timestamp) -> Millis { at.0.div_euclid(1_000) }

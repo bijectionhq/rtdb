@@ -340,4 +340,115 @@ mod tests {
         assert_eq!(writer_tick(Duration::from_millis(200), second), Duration::from_millis(200));
         assert_eq!(writer_tick(second, Duration::ZERO), Duration::from_millis(100));
     }
+
+    /// A pass within `DEADLINE_MARGIN` fails with its incident raised (rtdb-db's
+    /// `an_idle_writers_erase_pass_failing_within_the_margin_raises_its_incident_from_the_timers_act_and_appends_nothing`):
+    /// its marker stays armed and fires on each timer pass while it fails, with no wake and no append.
+    #[tokio::test]
+    async fn an_erase_pass_failing_within_the_margin_keeps_its_marker_armed_and_fires_again() {
+        #[derive(Default)]
+        struct AlwaysUnfinished { inner: ErasesOnly }
+        impl Requests for AlwaysUnfinished {
+            fn wake(&self, db: Db, failover: bool) -> Fut<'_, Outcome> { self.inner.wake(db, failover) }
+            fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
+            fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
+            fn erase(&self, db: Db) -> Fut<'_, ()> {
+                self.inner.erased.lock().push((db, now_ms()));
+                Box::pin(async { Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy,
+                    "rtdb.multi/erase-audit-unfinished", "a pass within the margin, its incident raised")) })
+            }
+            fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }
+            fn disposed(&self, db: Db) -> Fut<'_, bool> { self.inner.disposed(db) }
+            fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { self.inner.source_poll(db) }
+            fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
+            fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
+        }
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("pool");
+        let db = Db(uuid::Uuid::from_u128(9));
+        let due = now_ms();
+        let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
+        TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
+        let requests = Arc::new(AlwaysUnfinished::default());
+        let runner = Runner {
+            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
+        };
+        let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
+        for (pass, now) in [due, due + 5_000, due + 10_000].into_iter().enumerate() {
+            assert_eq!(runner.pass_prefix(prefix, now).await.unwrap(), 0, "the failing pass settles nothing");
+            let armed = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
+            assert!(armed.iter().any(|marker| marker.kind == DueKind::Erasure), "the marker stays armed after pass {pass}");
+            assert_eq!(requests.inner.erased.lock().len(), pass + 1, "and fires again on each timer pass");
+        }
+    }
+
+    /// A disposal that waits for its fork family's custody key destroy fires its `dispose` marker again
+    /// [`DISPOSAL_RETRY_MS`](crate::agent::DISPOSAL_RETRY_MS) later, through the agent's own deferral
+    /// ([`crate::agent::disposal_deferred`]), and goes ahead at that firing once the destroy is discharged.
+    #[tokio::test]
+    async fn a_deferred_disposal_fires_again_thirty_seconds_on_and_proceeds_once_the_destroy_is_discharged() {
+        use logkeeper_contract::Heads;
+        use rtdb_cell::testing::{FakeStorage, SharedLog, key, node, pool as test_pool, registers as test_registers};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        #[derive(Default)]
+        struct DisposesOnceDischarged { discharged: AtomicBool, disposed: parking_lot::Mutex<Vec<Db>>, inner: ErasesOnly }
+        impl Requests for DisposesOnceDischarged {
+            fn wake(&self, db: Db, failover: bool) -> Fut<'_, Outcome> { self.inner.wake(db, failover) }
+            fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
+            fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> {
+                let disposed = if self.discharged.load(Ordering::SeqCst) {
+                    self.disposed.lock().push(Db(ended.db()));
+                    Ok(())
+                } else {
+                    Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Busy, rtdb_db::DISPOSAL_AWAITS_DESTROY, "a destroy is owed"))
+                };
+                let retry = crate::agent::disposal_deferred(disposed, now_ms());
+                Box::pin(async move { retry })
+            }
+            fn erase(&self, db: Db) -> Fut<'_, ()> { self.inner.erase(db) }
+            fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }
+            fn disposed(&self, db: Db) -> Fut<'_, bool> { self.inner.disposed(db) }
+            fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { self.inner.source_poll(db) }
+            fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
+            fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
+        }
+
+        let registers = test_registers();
+        let storage = Arc::new(FakeStorage::default());
+        let p = test_pool("p");
+        let x = node(&registers, &storage, vec![(p.clone(), SharedLog::default().as_writer(key(1)))], "x", key(1));
+        let db = Db(uuid::Uuid::new_v4());
+        x.log.heads.create(&x.db(db).db, bytes::Bytes::from_static(b"empty")).await.expect("head");
+        x.lifecycle.end_unbound(db, None).await.expect("a create abandoned before its name bound ends its head");
+        let dispose = |registers: &Registers| {
+            let (registers, p) = (registers.clone(), p.clone());
+            async move {
+                registers.timers().markers_of(&p, &db.to_string()).await.unwrap().into_iter()
+                    .filter(|marker| marker.kind == DueKind::Dispose).collect::<Vec<_>>()
+            }
+        };
+        let armed = dispose(&registers).await;
+        assert_eq!(armed.len(), 1, "the End armed its disposal marker");
+        let requests = Arc::new(DisposesOnceDischarged::default());
+        let runner = Runner {
+            registers: registers.clone(), pool: p.clone(), me: rtdb_cell::rank::uncached("x"), log: x.log.clone(),
+            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
+        };
+        let prefix = armed[0].prefix();
+
+        let first = now_ms();
+        assert_eq!(runner.pass_prefix(prefix, first).await.unwrap(), 1, "the deferral settles the marker that fired");
+        let retry = dispose(&registers).await;
+        assert_eq!(retry.len(), 1, "and arms the next one");
+        assert!((first + crate::agent::DISPOSAL_RETRY_MS..=now_ms() + crate::agent::DISPOSAL_RETRY_MS).contains(&retry[0].at),
+            "thirty seconds on: {} after {first}", retry[0].at);
+        assert_eq!(runner.pass_prefix(prefix, retry[0].at - 1).await.unwrap(), 0, "not before then");
+
+        requests.discharged.store(true, Ordering::SeqCst);
+        assert_eq!(runner.pass_prefix(prefix, retry[0].at).await.unwrap(), 1, "it fires again then");
+        assert_eq!(*requests.disposed.lock(), vec![db], "and, the destroy discharged, the disposal goes ahead");
+        assert!(dispose(&registers).await.is_empty(), "with no marker left");
+    }
 }
