@@ -1,0 +1,142 @@
+"""purity.py: effects in the crates IDEAL §13 wants pure, and the node's clock in the kernel crates.
+
+usage: purity.py [--meta META] [--allow PATH] (--print | --write | --check)
+
+purity  In the PURE crates (the base, value and compatibility primitives, columnar, format and trie, the fold, plan,
+        expr, sql, xtql, query and the side indexes), production code may not reach the runtime, the file system,
+        the network, the clock, a sleep, a thread, the environment or ambient randomness (EFFECTS).
+clock   In every kernel crate (log, store, keys, fold, writer, erasure, cell), production code may not read the node's
+        clock: deadlines and holds take witnessed time, and drift_micros is an ordering hint only.
+Test code and the test-only features are skipped. `purity.allow` holds today's counts, one `check<TAB>file<TAB>kind<TAB>
+count` per line; `--check` fails when a file has more of a kind than it lists, and reports the counts that fell, which
+`--write` records. A moved file is re-recorded with `--write`.
+"""
+import argparse, collections, os, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cg
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+TEST_FEATURES = {'dst', 'testing', 'test-util', 'test-support'}
+PURE = ['rtdb-types', 'rtdb-text', 'rtdb-affinity', 'rtdb-temporal', 'rtdb-lineage', 'rtdb-java-date', 'rtdb-columnar',
+        'rtdb-format', 'rtdb-trie', 'rtdb-fold', 'rtdb-plan', 'rtdb-expr', 'rtdb-sql', 'rtdb-xtql', 'rtdb-query',
+        'rtdb-search', 'rtdb-vector', 'rtdb-spatial']
+KERNEL = ['rtdb-logkeeper', 'rtdb-kafka', 'rtdb-directory', 'rtdb-storage', 'rtdb-store', 'rtdb-s3', 'rtdb-gcs',
+          'rtdb-azure', 'rtdb-crypt', 'rtdb-fold', 'rtdb-trie', 'rtdb-format', 'rtdb-index', 'rtdb-plan', 'rtdb-xtql',
+          'rtdb-expr', 'rtdb-sql', 'rtdb-query', 'rtdb-search', 'rtdb-vector', 'rtdb-spatial', 'rtdb-maintenance',
+          'rtdb-tx', 'rtdb-replication', 'rtdb-db', 'rtdb-reclaim', 'rtdb-multi']
+CLOCK = re.compile(r'\b(?:SystemTime|Instant|Utc|Local)\s*::\s*now\b|\bOffsetDateTime\s*::\s*now_(?:utc|local)\b')
+EFFECTS = {
+    'runtime': re.compile(r'(?<![A-Za-z0-9_])tokio\s*::|\buse\s+tokio\b|\b(?:async_std|smol)\s*::'),
+    'fs': re.compile(r'\bstd\s*::\s*fs\b|\buse\s+std\s*::\s*\{[^}]*\bfs\b|\bFile\s*::\s*(?:open|create)\b'),
+    'net': re.compile(r'\bstd\s*::\s*net\b|\buse\s+std\s*::\s*\{[^}]*\bnet\b|\b(?:TcpStream|TcpListener|UdpSocket)\s*::'),
+    'clock': CLOCK,
+    'sleep': re.compile(r'\bthread\s*::\s*sleep\b'),
+    'thread': re.compile(r'\bthread\s*::\s*(?:spawn|Builder)\b'),
+    'env': re.compile(r'\bstd\s*::\s*env\s*::\s*(?:var|vars|var_os|args|current_dir|temp_dir)\b|\benv\s*::\s*var(?:_os)?\s*\('),
+    'process': re.compile(r'\bstd\s*::\s*process\s*::\s*(?:Command|exit)\b'),
+    'random': re.compile(r'\b(?:thread_rng|OsRng|getrandom)\b|\brand\s*::\s*(?:random|rng)\b'),
+}
+
+ALL = re.compile('|'.join(f'(?P<{k}>{rx.pattern})' for k, rx in EFFECTS.items()))
+CLOCK_ONLY = re.compile(f'(?P<clock>{CLOCK.pattern})')
+
+# Every match of ALL contains a match of HINT and starts at most 300 characters before it, so ALL only has to run
+# around HINT's matches; a whole-file scan with ALL is ten times slower.
+HINT = re.compile(r'tokio|async_std|smol|std\s*::\s*(?:fs|net|env|process)|\{[^}]*\b(?:fs|net)\b|File\s*::|Tcp|Udp|'
+                  r'::\s*now|sleep|thread|rng|OsRng|getrandom|rand\s*::|env\s*::')
+
+
+def matches(rx, code):
+    spans = []
+    for h in HINT.finditer(code):
+        lo, hi = max(0, h.start() - 300), min(len(code), h.end() + 50)
+        if spans and lo <= spans[-1][1]: spans[-1][1] = max(spans[-1][1], hi)
+        else: spans.append([lo, hi])
+    for lo, hi in spans:
+        yield from rx.finditer(code, lo, hi)
+
+
+def counts(crates, repo):
+    """{(check, file, kind): (count, [line numbers])} over production code."""
+    out = collections.defaultdict(lambda: [0, []])
+    for n in sorted(set(PURE) | set(KERNEL)):
+        c = crates.get(n)
+        if not c: continue
+        for p, f in sorted(c.files.items()):
+            if f.region in (cg.TEST, cg.BUILD) or set(f.features) & TEST_FEATURES: continue
+            rel = os.path.relpath(p, repo)
+            rx = ALL if n in PURE else CLOCK_ONLY
+            for m in matches(rx, f.code):
+                region, feats = f.region_at(m.start())
+                if region in (cg.TEST, cg.BUILD) or set(feats) & TEST_FEATURES: continue
+                kind = m.lastgroup
+                hits = ([('purity', kind)] if n in PURE else []) + ([('clock', 'clock')] if n in KERNEL and kind == 'clock' else [])
+                for check, k in hits:
+                    e = out[(check, rel, k)]; e[0] += 1; e[1].append(f.line_of(m.start()))
+    return dict(out)
+
+
+def read_allow(path):
+    allowed = {}
+    if os.path.exists(path):
+        for line in open(path):
+            if line.startswith('#') or not line.strip(): continue
+            check, f, kind, k = line.rstrip('\n').split('\t')
+            allowed[(check, f, kind)] = int(k)
+    return allowed
+
+
+def totals(found):
+    t = collections.Counter()
+    for (check, _, kind), (k, _) in found.items(): t[check] += k; t[f'{check}.{kind}'] += k
+    return t
+
+
+def main(argv=None, loaded=None):
+    ap = argparse.ArgumentParser(prog='purity.py')
+    ap.add_argument('--meta'); ap.add_argument('--repo', default=REPO)
+    ap.add_argument('--allow', default=os.path.join(HERE, 'purity.allow'))
+    mode = ap.add_mutually_exclusive_group(required=True)
+    for x in ('--print', '--write', '--check'): mode.add_argument(x, action='store_true')
+    a = ap.parse_args(argv)
+    if loaded is None: loaded = cg.load(a.meta or cg.workspace_meta(a.repo))[1:]
+    found = counts(loaded[1], a.repo)
+    t = totals(found)
+    if a.print:
+        print(f"PURITY: {t['purity']} effects in {len(PURE)} pure crates: " +
+              ', '.join(f'{k} {t["purity." + k]}' for k in EFFECTS if t['purity.' + k]))
+        by_crate = collections.Counter()
+        for (check, f, kind), (k, _) in found.items():
+            if check == 'purity': by_crate[f.split('/')[2]] += k
+        print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
+        print(f"CLOCK: {t['clock']} reads of the node's clock in {len(KERNEL)} kernel crates")
+        by_crate = collections.Counter()
+        for (check, f, kind), (k, _) in found.items():
+            if check == 'clock': by_crate[f.split('/')[2]] += k
+        print('  by crate: ' + ', '.join(f'{c} {k}' for c, k in by_crate.most_common()))
+        for check in ('purity', 'clock'):
+            print(f'\n{check.upper()} sites:')
+            for (c, f, kind), (k, lines) in sorted(found.items()):
+                if c == check: print(f'  {f} {kind} {k}: lines {", ".join(map(str, lines[:12]))}')
+        return 0
+    if a.write:
+        with open(a.allow, 'w') as out:
+            out.write('# Effects in pure crates and node-clock reads in kernel crates that predate purity.py --check.\n'
+                      '# check<TAB>file<TAB>kind<TAB>count; counts only fall. Regenerate with purity.py --write.\n')
+            for key, (k, _) in sorted(found.items()): out.write('\t'.join(key) + f'\t{k}\n')
+        print(f"purity: allowlisted {t['purity']} effects and {t['clock']} clock reads"); return 0
+    allowed = read_allow(a.allow)
+    over = sorted((key, k, lines) for key, (k, lines) in found.items() if k > allowed.get(key, 0))
+    fell = sum(k - found.get(key, (0,))[0] for key, k in allowed.items() if found.get(key, (0,))[0] < k)
+    if fell: print(f'purity: {fell} allowlisted effects or clock reads are gone; lower purity.allow with purity.py --write')
+    if not over: return 0
+    for (check, f, kind), k, lines in over:
+        what = (f'{kind} effect in a pure crate' if check == 'purity'
+                else "read of the node's clock in a kernel crate; use witnessed time")
+        print(f'purity: {f}: {k - allowed.get((check, f, kind), 0)} new {what} (lines {", ".join(map(str, lines))})')
+    return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

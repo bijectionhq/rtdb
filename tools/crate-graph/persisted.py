@@ -35,7 +35,14 @@ def skipped(f, off):
 
 # serde --------------------------------------------------------------------------------------------------------------
 
-ITEM = re.compile(rf'(?<![A-Za-z0-9_])(?:pub(?:\s*\([^)]*\))?\s+)?(enum|struct)\s+({IDENT})')
+ITEM = re.compile(rf'(?<![A-Za-z0-9_])(enum|struct)\s+({IDENT})')
+VIS = re.compile(r'pub(?:\s*\([^)]*\))?\s+$')
+
+
+def item_start(code, at):
+    """Offset of the item whose `enum`/`struct` keyword is at `at`, its visibility included."""
+    v = VIS.search(code, max(0, at - 40), at)
+    return v.start() if v else at
 SERDE_KV = re.compile(r'\b(rename_all|rename|tag|content|alias)\s*=\s*"([^"]*)"')
 
 
@@ -119,7 +126,7 @@ def serde_names(f, add):
     code = f.code
     for m in ITEM.finditer(code):
         if skipped(f, m.start()): continue
-        spans = attrs_before(code, m.start())
+        spans = attrs_before(code, item_start(code, m.start()))
         texts = [f.attrs[a:b] for a, b in spans]
         derives = ' '.join(re.sub(r'\s+', '', t) for t in texts if re.match(r'#\s*\[\s*derive', t))
         if not re.search(r'\b(Serialize|Deserialize)\b', derives): continue
@@ -160,7 +167,7 @@ def prost_names(f, add):
     code = f.code
     for m in ITEM.finditer(code):
         if skipped(f, m.start()): continue
-        texts = [f.attrs[a:b] for a, b in attrs_before(code, m.start())]
+        texts = [f.attrs[a:b] for a, b in attrs_before(code, item_start(code, m.start()))]
         derives = ' '.join(t for t in texts if re.match(r'#\s*\[\s*derive', t))
         if not re.search(r'\b(Message|Oneof|Enumeration)\b', derives): continue
         j = m.end()

@@ -187,7 +187,8 @@ if [[ -n $skip_hits ]]; then
 fi
 
 # The crate-graph checks (dev/doc/crate-graph.md §9): a persisted name changes only with a FORMAT_VERSION bump, and
-# verification/, bindings/, allium/, dev/doc/ and docs/ cite no new path, crate or module that does not exist.
+# verification/, bindings/, allium/, dev/doc/ and docs/ cite no new path, crate or module that does not exist, and no
+# new effect enters a pure crate and no new read of the node's clock enters a kernel crate.
 python3 -I -B tools/crate-graph/check.py || failed=1
 
 exit $failed

@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Fixture test for purity.py: python3 -I test_purity.py (prints PASS or FAIL)."""
+import json, subprocess, sys, tempfile
+from pathlib import Path
+here = Path(__file__).resolve().parent
+script = here.parent / 'purity.py'
+
+PURE = '''use std::fs;
+pub fn f() { let _ = std::time::SystemTime::now(); tokio::spawn(async {}); }
+#[cfg(test)]
+mod tests { fn t() { std::thread::sleep(std::time::Duration::ZERO); let _ = std::time::Instant::now(); } }
+#[cfg(feature = "dst")]
+fn fake() { let _ = std::time::Instant::now(); }
+'''
+KERNEL = '''pub fn g() { let _ = std::time::Instant::now(); tokio::spawn(async {}); }
+'''
+with tempfile.TemporaryDirectory(prefix='purity-fixture-') as d:
+    root = Path(d)
+    def crate(name, src):
+        (root / f'rust/crates/{name}/src').mkdir(parents=True)
+        (root / f'rust/crates/{name}/src/lib.rs').write_text(src)
+        return {'id': name, 'name': f'rtdb-{name}', 'manifest_path': str(root / f'rust/crates/{name}/Cargo.toml'),
+                'dependencies': [], 'targets': [{'kind': ['lib'], 'name': f'rtdb_{name}', 'src_path': str(root / f'rust/crates/{name}/src/lib.rs')}]}
+    pkgs = [crate('types', PURE), crate('storage', KERNEL), crate('node', KERNEL)]
+    meta = root / 'meta.json'
+    meta.write_text(json.dumps({'workspace_root': str(root / 'rust'), 'workspace_members': [p['id'] for p in pkgs], 'packages': pkgs}))
+    allow = root / 'allow'
+    def run(*args):
+        r = subprocess.run([sys.executable, '-I', '-B', str(script), '--meta', str(meta), '--repo', str(root),
+                            '--allow', str(allow), *args], capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+    rc, out = run('--check')
+    lines = sorted(l for l in out.splitlines() if l.startswith('purity: rust/'))
+    want = sorted([
+        'purity: rust/crates/types/src/lib.rs: 1 new fs effect in a pure crate (lines 1)',
+        'purity: rust/crates/types/src/lib.rs: 1 new clock effect in a pure crate (lines 2)',
+        'purity: rust/crates/types/src/lib.rs: 1 new runtime effect in a pure crate (lines 2)',
+        "purity: rust/crates/storage/src/lib.rs: 1 new read of the node's clock in a kernel crate; use witnessed time (lines 1)",
+    ])
+    checks = [('production effects in pure crates and clock reads in kernel crates fail', rc == 1 and lines == want, out)]
+    run('--write')
+    checks.append(('allowlisted counts pass', run('--check')[0] == 0, None))
+    p = root / 'rust/crates/storage/src/lib.rs'
+    p.write_text(KERNEL + 'pub fn h() { let _ = chrono::Utc::now(); }\n')
+    rc, out = run('--check')
+    checks.append(('a second clock read in an allowlisted file fails', rc == 1 and '1 new read' in out, out))
+    p.write_text('\n')
+    rc, out = run('--check')
+    checks.append(('a removed read is reported, not failed', rc == 0 and '1 allowlisted' in out, out))
+
+failed = [(n, x) for n, ok, x in checks if not ok]
+for n, x in failed: print('FAIL:', n, x if x is not None else '')
+print('FAIL' if failed else 'PASS')
+sys.exit(1 if failed else 0)
