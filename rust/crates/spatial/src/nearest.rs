@@ -13,9 +13,9 @@ use rtdb_types::{Anomaly, Iid, OwnedRelation, Result, Timestamp};
 use rtdb_types::AnomalyKind;
 
 use crate::{
-    NearestPosition, Page, PageOrder, Predicate, PreparedRegion, Projection, Request, kernel,
+    NearestPosition, Page, PageOrder, Predicate, PreparedPath, PreparedRegion, Projection, Request, kernel,
     postings::work_limit,
-    read::{DocumentColumns, SelectedHit, empty_projected_documents, gather_selected, visit_matches},
+    read::{DocumentColumns, PageProjection, SelectedHit, empty_projected_documents, gather_selected, visit_matches},
 };
 
 pub struct PreparedNearest {
@@ -47,17 +47,15 @@ impl PreparedNearest {
         }
         let region = PreparedRegion::new(&request.region, request.predicate, &context.memory)?;
         let mut ranking = RankingBuilder::new(&context.memory)?;
+        let prepared = PreparedPath { relation, path, region: &region };
+        let output = PageProjection { projection: Projection::Identities, probe: None, defer: false };
         visit_matches(
             Arc::clone(&context),
             owner,
-            relation,
-            path,
-            &region,
+            prepared,
             &request,
-            Projection::Identities,
+            output,
             true,
-            None,
-            false,
             |_, _, _, id, iid, distance, _| {
                 let distance = distance.ok_or_else(inconsistent_ranking)?;
                 if after_radius.is_some_and(|after| distance <= after) { return Ok(()); }

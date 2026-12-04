@@ -616,9 +616,8 @@ async fn read_page_capturing(
     context: Arc<QueryContext>, owner: &str, prepared: PreparedPath<'_>, request: &Request<'_>,
     output: PageProjection<'_>, retained: &mut Option<MatchBuilder>,
 ) -> Result<(Page, DocumentColumns)> {
-    let PreparedPath { relation, path, region } = prepared;
-    let PageProjection { projection, probe, defer } = output;
-    let nearest = matches!(region.predicate, Predicate::Nearest { .. });
+    let PageProjection { projection, probe, .. } = output;
+    let nearest = matches!(prepared.region.predicate, Predicate::Nearest { .. });
     let valid_order = match request.page {
         PageOrder::Identity { .. } => !nearest,
         PageOrder::NearestOnce => nearest,
@@ -634,8 +633,8 @@ async fn read_page_capturing(
     let mut more = false;
     let mut point_intersects = probe.is_some_and(|probe| probe.certify_point && probe.point_column.is_some());
     let (projection_layout, document_columns) = visit_matches(
-        Arc::clone(&context), owner, relation, path, region, request, projection, retained.is_some(),
-        probe, defer, |source, fallback, row, id, iid, distance_m, certified| {
+        Arc::clone(&context), owner, prepared, request, output, retained.is_some(),
+        |source, fallback, row, id, iid, distance_m, certified| {
                 point_intersects &= certified;
                 if let Some(matches) = retained
                     && !iid.is_some_and(|iid| matches.push(id, iid).is_ok())
@@ -785,7 +784,9 @@ impl PreparedRange {
             return Err(kernel::invalid("Invalid spatial page size or continuation"));
         }
         let mut matches = MatchBuilder::new(&context.memory, Retention::Range)?;
-        let (_, columns) = visit_matches(Arc::clone(&context), owner, relation, path, region, request, Projection::Identities, true, None, false,
+        let prepared = PreparedPath { relation, path, region };
+        let output = PageProjection { projection: Projection::Identities, probe: None, defer: false };
+        let (_, columns) = visit_matches(Arc::clone(&context), owner, prepared, request, output, true,
             |_, _, _, id, iid, _, _| matches.push(id, iid.ok_or_else(inconsistent_projection)?),
         ).await?;
         let matches = matches.finish(|| context.check_cancelled())?;
@@ -835,16 +836,14 @@ pub(super) struct DocumentColumns {
 pub(super) async fn visit_matches(
     context: Arc<QueryContext>,
     owner: &str,
-    relation: &OwnedRelation,
-    path: &OwnedRelation,
-    region: &PreparedRegion,
+    prepared: PreparedPath<'_>,
     request: &Request<'_>,
-    projection: Projection<'_>,
+    output: PageProjection<'_>,
     include_iid: bool,
-    probe: Option<crate::Probe<'_>>,
-    defer: bool,
     mut visit: impl FnMut(&Arc<OwnedBatch>, Option<&Arc<crate::probe::DeferredPage>>, usize, EntityIdRef<'_>, Option<Iid>, Option<f64>, bool) -> Result<()>,
 ) -> Result<(Option<(rtdb_plan::Schema, Vec<usize>)>, DocumentColumns)> {
+    let PreparedPath { relation, path, region } = prepared;
+    let PageProjection { projection, probe, defer } = output;
     let definition =
         definition::held_definition(Arc::clone(&context), owner, relation, path).await?;
     if request.partition.len() > definition.partition.len() {
