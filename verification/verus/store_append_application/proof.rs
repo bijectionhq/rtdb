@@ -2,7 +2,7 @@
 //! Transport decode (`flight-sql/src/v1/store/append_decode.rs`)
 //! -> Store scope (`auth/src/store_scope/prefix.rs`)
 //! -> KeyRange validity (`index/src/store/range.rs`)
-//! -> Blind writer fence (`index/src/store/writer_fence.rs`)
+//! -> Blind writer fence (`index-writer/src/writer_fence.rs`)
 //! -> Exclusive order clock judge (`tx/src/transact/store_clock.rs` + vendored `judge.rs`)
 //! -> Atomic resolution & application (`tx/src/transact/store_apply.rs`)
 //! -> 16-byte Stamp encode & fill (`index/src/store/stamp.rs`)
@@ -52,7 +52,7 @@ mod append_decode;
 #[path = "../../../rust/crates/auth/src/store_scope/prefix.rs"]
 mod prefix;
 
-#[path = "../../../rust/crates/index/src/store/writer_fence.rs"]
+#[path = "../../../rust/crates/index-writer/src/writer_fence.rs"]
 mod writer_fence;
 
 #[path = "../../../rust/crates/index/src/store/stamp.rs"]

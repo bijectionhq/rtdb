@@ -348,7 +348,7 @@ pub fn execute_provider_store_append(
         return None;
     }
 
-    // 3. Blind writer fence (`index/src/branches/store/writer_fence.rs`).
+    // 3. Blind writer fence (`index-writer/src/writer_fence.rs`).
     let writer_ok = admits_store_writer(head_incarnation, Some(current_writer), Some(req_writer));
     if !writer_ok {
         return None;

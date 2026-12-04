@@ -610,7 +610,9 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Store writer fence source after the index split
 
-- status: todo
+- status: written
+- claimed: codex-rtdb 2026-12-04T18:34:04+0100
+- proof: The writer-fence source and existing mutation controls now bind the owning index-writer crate.
 - Move `rust/crates/index/src/store/writer_fence.rs` to `rust/crates/index-writer/src/writer_fence.rs` with its contents intact.
 - In `verification/verus/hosted_same_incarnation_writer_replacement/proof.rs` and `verification/verus/store_append_application/{proof.rs,area.json}`, replace every `rust/crates/index/src/store/writer_fence.rs` with `rust/crates/index-writer/src/writer_fence.rs`.
 - In `verification/verus/store_append_application/proof.rs`, replace `index/src/store/writer_fence.rs` in the header with `index-writer/src/writer_fence.rs`.
