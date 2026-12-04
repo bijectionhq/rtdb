@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use regex::Regex;
 use rtdb_columnar::{MemoryReservation, estimate_read_value_bytes, read_value};
-use rtdb_node::{ApplicationPlacement, AutonomousTxOptions, DatabaseAccess, MultiServing, NativeSession, Node, NodeOptions, NodeServices, SessionIdentity, TestCell};
+use rtdb_node::{ApplicationPlacement, AutonomousTxOptions, Clock, DatabaseAccess, MultiServing, NativeSession, Node, NodeOptions, NodeServices, SessionIdentity, TestCell};
 use rtdb_plan::{Catalog, CatalogUser, CatalogUsers, Identifier, QualifiedTable, Statement, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::PreparedQuery;
@@ -35,22 +35,25 @@ impl CatalogMetrics for RuntimeCatalog {
 /// The one clock the node and the cell's writer read: from 2020-01-01, a millisecond on at each reading.
 struct TickClock(AtomicI64);
 impl TickClock { fn tick(&self) -> Timestamp { Timestamp(self.0.fetch_add(1000, Ordering::SeqCst)) } }
-impl rtdb_node::Clock for TickClock { fn now(&self) -> Timestamp { self.tick() } }
+impl Clock for TickClock { fn now(&self) -> Timestamp { self.tick() } }
 
 const DATABASE: uuid::Uuid = uuid::Uuid::from_u128(0x534c_545f_6c6f_6769_63);
 
 /// A node serving `xtdb`, a Multi writer placed on an in-memory test cell.
-pub(super) struct Running { pub node: Node, owner: tokio::task::JoinHandle<Result<()>>, serving: Arc<MultiServing>, _cell: TestCell }
+pub(crate) struct Running { pub node: Node, owner: tokio::task::JoinHandle<Result<()>>, pub(crate) serving: Arc<MultiServing>, _cell: TestCell }
 impl Running {
     pub async fn open() -> std::result::Result<Self, Error> {
-        let clock = Arc::new(TickClock(AtomicI64::new(1_577_836_800_000_000)));
+        Self::open_with_clock(Arc::new(TickClock(AtomicI64::new(1_577_836_800_000_000))), "Europe/London").await
+    }
+
+    pub(crate) async fn open_with_clock(clock: Arc<dyn Clock>, timezone: &str) -> std::result::Result<Self, Error> {
         let cell = TestCell::new({
             let clock = Arc::clone(&clock);
-            Arc::new(move || clock.tick())
+            Arc::new(move || clock.now())
         });
         cell.create(DATABASE).await;
         let serving = Arc::new(MultiServing::new(cell.writer(DATABASE, 1).await, Arc::clone(&cell.memory)).with_writer_gate());
-        let options = NodeOptions { default_timezone: "Europe/London".into(), ..NodeOptions::default() };
+        let options = NodeOptions { default_timezone: timezone.into(), ..NodeOptions::default() };
         let services = NodeServices { clock: clock.clone(),
             ..NodeServices::local(Arc::new(Identity), Arc::new(RuntimeCatalog), Arc::new(RuntimeCatalog)) };
         let (node, driver) = Node::open(options, services).await?;
@@ -59,6 +62,10 @@ impl Running {
         let placement = ApplicationPlacement { installation: DATABASE, directory_epoch: 1, segment: 0 };
         node.attach_multi("xtdb".into(), Arc::clone(&serving), placement, permit).await?;
         Ok(Self { node, owner, serving, _cell: cell })
+    }
+
+    pub(crate) fn session(&self) -> Result<NativeSession> {
+        self.node.session("xtdb", Arc::new(Identity))
     }
     pub async fn close(self) -> std::result::Result<(), Error> {
         let closed = self.serving.close_writer().await.map_err(Error::from);

@@ -87,8 +87,10 @@ The column-table assertion adapter checks those observations against the immutab
 Its negative control changes one nested integer cell.
 The default control selection retains the two mandatory controls; column-table execution requires an explicit selection after the source completeness gate opens.
 The AS OF and FROM-TO erase control uses `--selection rust/conformance/configurations/as-of-erase-selection.json` and `--configuration rust/conformance/configurations/as-of-erase.json`.
-It runs both original system-time queries with the erase in the live index and again after its separate block is adopted, using local log and storage on both engines.
-The adapters check the applied erase transaction and physical layout before observing the typed survivor sets returned by SQL.
+Both adapters run the original system-time queries before and after flushing the erase.
+The native adapter uses a placed Multi writer in an in-memory test cell and checks the applied erase against the published root's position.
+The JVM adapter checks the live index and the table-catalog block that covers the erase.
+Both adapters observe the typed survivor sets returned by SQL.
 Use the reference Gradle inventory recording described below to capture the separate original test invocation and its result.
 The external Gradle adapter tasks use the pinned root test task's Java launcher, JVM arguments, heap sizing, character encoding, system properties and assertion setting.
 The adapters set the JVM timezone to UTC.

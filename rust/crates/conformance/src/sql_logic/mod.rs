@@ -1,6 +1,8 @@
 mod engine;
 mod format;
 
+pub(crate) use engine::Running;
+
 use md5::Md5;
 use rtdb_format::keys::CURRENT_STORAGE_VERSION;
 use rtdb_types::Anomaly;
@@ -49,7 +51,7 @@ fn write_json(path: &Path, value: &Json) -> Result<(), Error> {
     let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
     serde_json::to_writer(&mut file, value)?; file.write_all(b"\n")?; file.sync_all()?; Ok(())
 }
-pub(super) fn combine<T>(result: Result<T, Error>, close: Result<(), Error>) -> Result<T, Error> {
+pub(crate) fn combine<T>(result: Result<T, Error>, close: Result<(), Error>) -> Result<T, Error> {
     match (result, close) { (Ok(value), Ok(())) => Ok(value), (Err(error), Ok(())) | (Ok(_), Err(error)) => Err(error), (Err(error), Err(close)) => Err(format!("{error}; owner close also failed: {close}").into()) }
 }
 fn error_value(error: &Anomaly) -> Json { json!({"category":error.category,"code":error.code,"message":error.message}) }

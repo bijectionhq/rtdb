@@ -7,6 +7,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs::File, io::Read, path::Path};
 
+mod as_of_erase;
 mod table_column;
 
 type Error = Box<dyn std::error::Error>;
@@ -21,7 +22,7 @@ enum Fixture {
     },
     ReplicaTermSequence { envelopes: Vec<Envelope> },
     TableColumnAssertions { cases: Vec<table_column::Input> },
-    AsOfErase(crate::history::as_of_erase::Fixture),
+    AsOfErase(as_of_erase::Fixture),
 }
 
 #[derive(Deserialize)]
@@ -128,7 +129,7 @@ pub async fn observe(bytes: &[u8]) -> Result<Vec<ObservationReceipt>, Error> {
             }).collect::<Result<Vec<_>, Error>>()?
         }
         Fixture::TableColumnAssertions { cases } => table_column::observe(cases).await?,
-        Fixture::AsOfErase(fixture) => crate::history::as_of_erase::observe(&fixture).await?,
+        Fixture::AsOfErase(fixture) => as_of_erase::observe(&fixture).await?,
     };
     let mut ids = BTreeSet::new();
     if result.is_empty() || result.iter().any(|value| value.id.is_empty() || !ids.insert(&value.id)) {

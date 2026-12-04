@@ -96,7 +96,7 @@
         "configuration": "local-log/local-storage/as-of-erase"
       },
       "source_assertion_lines": [111, 115],
-      "counterparts": ["rtdb-conformance::history::as_of_erase::historical_window_after_erase"],
+      "counterparts": ["rtdb-conformance::controls::as_of_erase::historical_window_after_erase"],
       "observations": [
         {"id": "as_of_before_erase_with_live_erase", "comparison": "exact", "expected": {"kind": "returned"}},
         {"id": "system_time_range_before_erase_with_live_erase", "comparison": "exact", "expected": {"kind": "returned"}},
