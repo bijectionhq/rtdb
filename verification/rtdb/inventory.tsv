@@ -698,8 +698,8 @@ verification/tla/PreparedReplay.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recov
 verification/tla/PreparedReplay.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PublicationTagIdentity.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
 verification/tla/PublicationTagIdentity.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
-verification/tla/PublicationVersion.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active
-verification/tla/PublicationVersion.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	active
+verification/tla/PublicationVersion.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
+verification/tla/PublicationVersion.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	inferred	retired
 verification/tla/PublishedCheckpoint.cfg	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/PublishedCheckpoint.tla	-	tla	retire	r-w9-retire-docs	RTDB.tla recovery laws (with W2)	design	active
 verification/tla/RTDB.cfg	-	tla	keep	r-w1-log-link	RTDB.tla composed smoke configuration	design	active
