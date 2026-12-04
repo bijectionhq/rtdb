@@ -12,7 +12,8 @@ pub use cipher::{Cipher, SEALED_OVERHEAD};
 #[cfg(test)]
 extern crate self as rtdb_keys;
 #[cfg(test)]
-#[path = "../../testkit/src/keyrings.rs"]
-mod test_keyrings;
+mod test_keyrings {
+    rtdb_testkit::keyring_fixtures!();
+}
 
 pub use unit_name::{KeyFamily, UnitName, is_unit};

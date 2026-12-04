@@ -1,7 +1,6 @@
 use super::date_locale::{CalendarKind, LocaleData};
 
-#[path = "../../../vendor/fancy-regex/src/unicode_case.rs"]
-mod unicode_case;
+use fancy_regex::java_case_equivalent;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum NameField { Era, Year, Month, Weekday, AmPm }
@@ -71,7 +70,7 @@ pub(super) fn insensitive_prefix(text: &str,prefix: &str) -> Option<usize> {
     let mut end = 0;
     for expected in prefix.chars() {
         let (at,actual) = text_chars.next()?;
-        if actual.len_utf16() != expected.len_utf16() || !unicode_case::equivalent(actual,expected) { return None; }
+        if actual.len_utf16() != expected.len_utf16() || !java_case_equivalent(actual,expected) { return None; }
         end = at + actual.len_utf8();
     }
     Some(end)

@@ -228,7 +228,7 @@ impl LineageSecret for DatabaseSecret {
 #[cfg(test)]
 mod tests {
     use keyhome::{Key32, KeyBucket, KeyHome, MemoryKeyBucket, MemoryKms};
-    use rtdb_testkit::memory_store::MemoryStore;
+    use crate::storage::memory_store::MemoryStore;
     use rtdb_types::{EntityId, LineageKeys, TableRef};
 
     use super::*;

@@ -24,8 +24,9 @@ use multi::test_support;
 #[cfg(test)]
 extern crate self as rtdb_writer;
 #[cfg(test)]
-#[path = "../../testkit/src/log_cell.rs"]
-mod log_cell;
+mod log_cell {
+    rtdb_testkit::log_cell_fixture!();
+}
 pub use multi::erasure::{ErasureView, ErasureWork};
 pub use multi::flush::{FlushRead, FlushWriter};
 pub use multi::pipeline::{WriteView, Writes};

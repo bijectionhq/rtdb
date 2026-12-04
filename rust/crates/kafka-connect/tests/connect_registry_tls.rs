@@ -4,8 +4,7 @@ use rtdb_columnar::MemoryBudget;
 use rtdb_kafka_connect::{ConversionContext, Converter, PluginRegistry, PluginSpec};
 use serde_json::json;
 use tokio::{io::{AsyncReadExt, AsyncWriteExt}, task::JoinHandle};
-#[path = "../../kafka/tests/support/kafka_tls.rs"]
-mod tls;
+use rtdb_testkit::kafka_tls as tls;
 
 async fn converter(mut options: BTreeMap<String, String>) -> (Box<dyn Converter>, JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

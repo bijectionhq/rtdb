@@ -5,8 +5,7 @@ use openssl::{asn1::{Asn1Object, Asn1OctetString, Asn1Time}, hash::MessageDigest
     x509::{X509CrlBuilder, X509Extension}};
 use rdkafka::{ClientConfig, client::{Client, DefaultClientContext}, producer::BaseProducer, types::RDKafkaType};
 use rtdb_columnar::MemoryBudget;
-#[path = "../../../tests/support/kafka_tls.rs"]
-pub(super) mod support;
+pub(super) use rtdb_testkit::kafka_tls as support;
 
 pub(super) fn owner(memory: &Arc<MemoryBudget>) -> Arc<NativeTls> {
     let options = BTreeMap::from([("security.protocol".into(), "SSL".into()), ("ssl.ca.pem".into(), "native trust".into())]);

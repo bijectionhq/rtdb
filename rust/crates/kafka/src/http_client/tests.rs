@@ -4,8 +4,7 @@ use rtdb_columnar::MemoryBudget;
 use tokio::net::TcpListener;
 use rtdb_tls::{KeyStore, StoreFormat, StoreUse};
 
-#[path = "../../tests/support/kafka_tls.rs"]
-mod tls_support;
+use rtdb_testkit::kafka_tls as tls_support;
 
 fn client(options: BTreeMap<String, String>, budget: &Arc<MemoryBudget>) -> Client {
     let mut normalized = options.clone();

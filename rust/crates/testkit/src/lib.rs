@@ -20,3 +20,6 @@ impl rtdb_types::HostClock for TestHostClock {
     fn steady_now(&self) -> std::time::Instant { std::time::Instant::now() }
     fn wall_now(&self) -> std::time::SystemTime { std::time::SystemTime::now() }
 }
+
+#[cfg(feature = "kafka-tls")]
+pub mod kafka_tls;

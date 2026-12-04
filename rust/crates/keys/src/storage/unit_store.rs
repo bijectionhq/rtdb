@@ -716,7 +716,7 @@ mod tests {
     use rtdb_types::kernel::LineageId;
 
     use super::*;
-    use rtdb_testkit::memory_store::MemoryStore;
+    use crate::storage::memory_store::MemoryStore;
     use crate::storage::ledger::{CasOutcome, Ledger};
     use rtdb_testkit::keyrings::ManualClock;
 

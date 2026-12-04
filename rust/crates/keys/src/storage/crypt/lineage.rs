@@ -321,7 +321,7 @@ pub fn through_losses(database: Uuid, ancestors: Vec<Uuid>, lost: &LossLinks) ->
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_testkit::memory_store::MemoryStore;
+    use crate::storage::memory_store::MemoryStore;
     use rtdb_types::AnomalyCategory;
 
     use super::*;

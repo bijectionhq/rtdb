@@ -103,7 +103,7 @@ pub async fn discharged(store: &dyn ObjectStore, owed: OwedDestroy) -> Result<()
 mod tests {
     use std::sync::Arc;
 
-    use rtdb_testkit::memory_store::MemoryStore;
+    use crate::storage::memory_store::MemoryStore;
 
     use super::*;
 

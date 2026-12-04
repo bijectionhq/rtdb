@@ -6,7 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+kafka-tls = ["dep:openssl"]
+
 [dependencies]
+openssl = { version = "=0.10.81", features = ["vendored"], optional = true }
 rtdb-index-reader.workspace = true
 rtdb-keys.workspace = true
 rtdb-store.workspace = true

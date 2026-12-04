@@ -5620,6 +5620,7 @@ version = "0.1.0"
 dependencies = [
  "arrow-buffer",
  "bigdecimal",
+ "fancy-regex 0.16.2",
  "num-bigint",
  "num-rational",
  "num-traits",
@@ -5650,6 +5651,7 @@ dependencies = [
  "rtdb-columnar",
  "rtdb-expr",
  "rtdb-java-date",
+ "rtdb-testkit",
  "rtdb-tls",
  "rtdb-types",
  "rustls 0.23.46",
@@ -6597,6 +6599,7 @@ dependencies = [
  "keyhome",
  "logkeeper-contract",
  "logkeeper-testkit",
+ "openssl",
  "parking_lot",
  "rcgen",
  "rtdb-cell",

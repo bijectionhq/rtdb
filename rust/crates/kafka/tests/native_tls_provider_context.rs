@@ -2,8 +2,7 @@ use std::{ffi::{c_char, c_int, c_void}, ptr, sync::{Arc, atomic::{AtomicUsize, O
 use foreign_types::{ForeignType, ForeignTypeRef};
 use openssl::{lib_ctx::LibCtx, pkcs12::Pkcs12, provider::Provider, ssl::SslContextRef, symm::Cipher};
 use rdkafka::{ClientConfig, config::SslContextConfigurer, producer::BaseProducer};
-#[path = "support/kafka_tls.rs"]
-mod support;
+use rtdb_testkit::kafka_tls as support;
 
 #[repr(C)]
 struct Dispatch { id: c_int, function: Option<unsafe extern "C" fn()> }

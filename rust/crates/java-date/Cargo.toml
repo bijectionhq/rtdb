@@ -8,9 +8,10 @@ publish.workspace = true
 
 [features]
 arrow = ["dep:arrow-buffer"]
-legacy-date = []
+legacy-date = ["dep:fancy-regex"]
 
 [dependencies]
+fancy-regex = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
 bigdecimal.workspace = true
 rtdb-types = { path = "../types", default-features = false }

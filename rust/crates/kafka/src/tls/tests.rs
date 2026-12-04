@@ -1,8 +1,7 @@
 use super::*;
 use openssl::pkey::PKey;
 use rtdb_columnar::MemoryBudget;
-#[path = "../../tests/support/kafka_tls.rs"]
-pub(crate) mod support;
+pub(crate) use rtdb_testkit::kafka_tls as support;
 mod deferred;
 mod sun_jks;
 mod sun_pkcs12;

@@ -9,8 +9,7 @@ use zeroize::Zeroizing;
 use super::{Algorithm, Random};
 
 #[cfg(test)]
-#[path = "../../../tests/support/kafka_tls.rs"]
-mod tls_test_support;
+use rtdb_testkit::kafka_tls as tls_test_support;
 
 pub(crate) struct Context {
     _random_provider: Provider,

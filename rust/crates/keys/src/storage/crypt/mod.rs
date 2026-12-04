@@ -247,5 +247,6 @@ pub mod lineage_secrets;
 pub mod lineage;
 
 #[cfg(test)]
-#[path = "../../../../testkit/src/local_key_service.rs"]
-mod local_key_service;
+mod local_key_service {
+    rtdb_testkit::local_key_service_fixture!();
+}

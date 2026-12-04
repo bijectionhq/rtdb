@@ -50,12 +50,10 @@ pub use object_store::{LocalFile, LocalFileReader, ObjectStore, ReadPriority, Re
 pub const CELL_STORAGE_NAMESPACE_MARKER: &str = "~cell-namespace";
 
 #[cfg(test)]
-#[path = "../../../testkit/src/memory_store.rs"]
-mod memory_store;
+mod memory_store {
+    rtdb_testkit::memory_store_fixture!();
+}
 
-#[cfg(test)]
-#[path = "../../../testkit/src/keyrings.rs"]
-mod test_keyrings;
 
 pub mod disposal;
 pub mod root_registry;

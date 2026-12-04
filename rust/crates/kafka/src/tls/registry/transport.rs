@@ -6,8 +6,7 @@ use openssl::{asn1::Asn1Time, x509::{X509, store::{X509Store, X509StoreBuilder}}
 use rustls::{ClientConfig, DigitallySignedStruct, SignatureScheme, client::{ClientCertificateRequest, ResolvesClientCert, danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier}}, crypto::{CryptoProvider, WebPkiSupportedAlgorithms}, pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime}, server::ParsedCertificate, sign::CertifiedKey};
 use crate::tls::keys::{self, Algorithm, KeyManager, KeyType};
 use crate::tls::validation::{self, SimpleTrust};
-#[path = "../../../tests/support/kafka_tls.rs"]
-mod tls_test_support;
+use rtdb_testkit::kafka_tls as tls_test_support;
 
 pub(super) fn configuration(options: &BTreeMap<&str, &str>, trust: Option<&KeyStore>, identities: Option<&KeyStore>, registry_hostname_policy: bool, charge: Arc<MemoryReservation>) -> Result<ClientConfig> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
