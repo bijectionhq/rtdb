@@ -698,7 +698,7 @@ impl Node {
         let source = QuerySource::new(At::Linearizable, Reads::Tables(vec![docs()]));
         let view = driver.query(source, false, self.server.node().now(), &CancellationToken::new()).await?;
         let ids = ids.iter().copied().map(EntityId::Integer).collect::<Vec<_>>();
-        let (rows, total) = rtdb_node::serving::visible_rows(&view, &files, &docs(), &ids).await?;
+        let (rows, total) = rtdb_testkit::visible_rows::visible_rows(&view.snapshot, view.cut, &files, &docs(), &ids).await?;
         let rows = rows.into_iter().map(|(id, row)| match (id, row.get("v")) {
             (EntityId::Integer(id), Some(Value::Utf8(v))) => Ok((id, v.clone())),
             (id, _) => Err(Anomaly::fault("rtdb.e2e/row", format!("{id:?}: {row:?}"))),

@@ -10,7 +10,6 @@ publish.workspace = true
 default = ["search"]
 checkpoint-bench = ["rtdb-format/checkpoint-bench", "rtdb-storage/checkpoint-bench"]
 dst = ["rtdb-db/dst"]
-testing = []
 search = ["dep:rtdb-search"]
 fts-experiments = ["search", "rtdb-search/experiments"]
 kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
@@ -82,7 +81,6 @@ rtdb-types = { workspace = true, features = ["test-key"] }
 rtdb-lineage.workspace = true
 rtdb-identity.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
-rtdb-node = { path = ".", features = ["testing"] }
 
 [lints]
 workspace = true
