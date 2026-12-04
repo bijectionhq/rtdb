@@ -12,7 +12,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Bisect: 7b43db44ab (pin Logkeeper c6d2447f) and the 9646818f pin (SCALE-v1.1) do not compile on their own; a final-pass bisect skips them.
 - Final pass must include a cross-node segment-read e2e: a node reads and fences a segment another node placed (from Logkeeper 9646818f, RTDB resolves such members through Logkeeper's `MemberLookup`; its own one-GET-per-zone fallback is deleted).
 - Bisect: eef2d6edbc (sql_write calls the deleted `FoldMeta::tables`) does not compile until 462389a831 (`meta.definitions().tables(..)`); a final-pass bisect skips the commits between them.
-- Clippy `-D warnings` fails outside multi and e2e: plain warnings in format, index, storage, maintenance, tls and trie (reported by logkeeper-04).
+- Clippy `-D warnings` fails outside multi and e2e: plain warnings in index, storage, maintenance, tls and trie (reported by logkeeper-04).
 - Joint M4 e2e ×5 and the full `verification/run.py` sweep, at the final SHA pair.
 - Fix 11 slice 5: when `tx/src/resolver.rs` moves into `rtdb-resolve`, `verification/run.py`'s mutation target path (the `smooth(log_time)` line, now in `Resolving::db_op`) must follow it in the same commit, or the mutation run silently targets a missing file.
 - Bijection-side changes since 6fd9daa92fb (CC-RV-37, CC-RV-40) were reviewed from source only.
@@ -38,6 +38,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `tidy(format): drop the unused prost trait from envelope imports` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --test term_sequence`.
 - `tidy(format): remove the unused decimal footer patcher` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests`, `cargo test --locked -p rtdb-format --test ipc_decimal_metadata` and `cargo test --locked -p rtdb-format --test ipc_sinks uncompressed_ipc_round_trips_full_decimal_schema_parameters`.
 - `tidy(format): remove the unused Java IPC schema wrapper` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests` and `cargo test --locked -p rtdb-format --lib java_stream_tests`.
 - `tidy(format): assign sequential Arrow union type ids directly` (codex-clippy-rest): built: no. Run `cargo check --locked -p rtdb-format --tests`, `cargo test --locked -p rtdb-format --test page_events page_events_encode_to_the_bytes_their_decoded_events_encode_to` and `cargo test --locked -p rtdb-format --test metadata metadata_roundtrip_retains_iid_and_recency_branch_order`.

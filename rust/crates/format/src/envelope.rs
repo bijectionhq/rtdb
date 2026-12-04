@@ -1,4 +1,4 @@
-use prost::{Message, bytes::{BufMut, Bytes}, encoding::int64};
+use prost::{bytes::{BufMut, Bytes}, encoding::int64};
 use sha2::{Digest, Sha256};
 use rtdb_types::{Anomaly, PhysicalObjectVersion, Result, S3ObjectNamespace, SourcePosition, StorageEpoch, StorageVersion, Term, TermSequence, Timestamp};
 use crate::PlacedAttempt;
