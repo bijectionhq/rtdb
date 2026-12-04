@@ -64,6 +64,8 @@ pub enum Request {
     Resolve { name: String },
     /// Read the equivocation that quarantined the database without waking it.
     ReadQuarantine { name: String },
+    /// Accept the verified held seal for a particular database.
+    AcceptQuarantine { name: String, db: Db, seal: Vec<u8> },
 }
 
 /// The answer to an admin request.

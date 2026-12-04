@@ -1,11 +1,11 @@
 use std::time::Duration;
 
-use logkeeper_contract::Head;
+use logkeeper_contract::{Head, HeadVersion, SegmentRef};
 use rtdb_directory::{Db};
 use rtdb_identity::{Clock as _, SystemClock};
 use rtdb_directory::registers::due::DueKind;
 use rtdb_directory::registers::dropped::DropRecord;
-use rtdb_log::log_error;
+use rtdb_log::{log_error, write_error};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 
 use crate::decide::{self, Outcome, Place};
@@ -20,7 +20,7 @@ impl CellLifecycle {
             Ok(bound) => bound,
             Err(outcome) => return Ok(outcome),
         };
-        match self.end(db).await? {
+        match self.end_database(db, true).await? {
             Outcome::Done => {}
             other => return Ok(other),
         }
@@ -38,6 +38,10 @@ impl CellLifecycle {
     /// seal is what drives disposal: a drop is acknowledged only after it is durable, and a drop that crashed between
     /// its seal and that arm is not acknowledged, and its retry arms again (the name still binds the database).
     pub async fn end(&self, db: Db) -> Result<Outcome> {
+        self.end_database(db, false).await
+    }
+
+    async fn end_database(&self, db: Db, explicit_drop: bool) -> Result<Outcome> {
         let turn = self.turn(db);
         let _turn = turn.lock().await;
         // Step 1: before the decision.
@@ -46,6 +50,37 @@ impl CellLifecycle {
         // Step 2: End first.
         // No head: nothing a checked `End` backs, so nothing to dispose. The runner clears the marker.
         let Some(current) = self.head(db).await? else { return Ok(Outcome::Done) };
+        if explicit_drop
+            && let Some(segment) = current.value.segment()
+            && self.registers.quarantines().quarantine(&self.options.cell, db).await?.is_some_and(|record| record.active())
+        {
+            self.end_quarantined(db, current.version, &segment).await?;
+        } else {
+            match self.end_via_park(db, current).await? {
+                Outcome::Done => {}
+                other => return Ok(other),
+            }
+        }
+        // After the decision: the database's disposal marker, of its own key, which a runner that read the head before
+        // the seal cannot clear. Then the first goes, so one marker drives disposal.
+        self.arm(&disposal_marker(&self.options.pool, db), None).await?;
+        self.clear(&before).await;
+        Ok(Outcome::Done)
+    }
+
+    async fn end_quarantined(&self, db: Db, version: HeadVersion, segment: &SegmentRef) -> Result<()> {
+        // The fence's end is terminal authority only. Waking or parking here would fold the quarantined suffix.
+        let fence = self.own.maintenance.fence(segment).await.map_err(write_error)?;
+        let (end, _, true) = fence.check(segment, self.own.verifier.as_ref()).map_err(log_error)? else {
+            return Err(log_error(logkeeper_contract::Refusal::InvalidFence));
+        };
+        self.record_drop(db).await?;
+        ended(self.seal(db, version, decide::end(end)).await?)?;
+        self.drop_writer(db).await;
+        Ok(())
+    }
+
+    async fn end_via_park(&self, db: Db, current: logkeeper_contract::Versioned<Head>) -> Result<Outcome> {
         match decide::place(&current, self.options.me) {
             // A `seal_terminal` decision's `End` is disposed of only after its drop: its terminal register moves
             // `Sealed → Dropped` here, which `LogEnded::read` then admits. A drop's own `End` needs nothing more.
@@ -83,10 +118,6 @@ impl CellLifecycle {
                 ended(self.seal(db, version, decide::end(current.value.recorded())).await?)?;
             }
         }
-        // After the decision: the database's disposal marker, of its own key, which a runner that read the head before
-        // the seal cannot clear. Then the first goes, so one marker drives disposal.
-        self.arm(&disposal_marker(&self.options.pool, db), None).await?;
-        self.clear(&before).await;
         Ok(Outcome::Done)
     }
 

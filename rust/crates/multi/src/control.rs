@@ -193,6 +193,15 @@ impl ControlPlane {
                 let incident = self.registers().quarantines().quarantine(&self.control.cell, db).await?;
                 Ok(Reply::Quarantine { db, incident })
             }
+            Request::AcceptQuarantine { name, db, seal } => {
+                let pool = self.edge.route(&name).await?;
+                let acted = self.act(&pool, Some(db), &Act::AcceptQuarantine { name, db, seal }).await?;
+                match acted.outcome.outcome()? {
+                    Outcome::Done => Ok(Reply::Done),
+                    Outcome::Gone => Ok(Reply::Gone),
+                    other => Err(unexpected(&other)),
+                }
+            }
             Request::RestorePoints { name } => {
                 let pool = self.edge.route(&name).await?;
                 let db = self.bound(&pool, &name).await?;

@@ -45,6 +45,7 @@ mod fork;
 mod handoff;
 mod park;
 mod pool_move;
+mod quarantine;
 mod restore;
 mod suspend;
 mod terminal;

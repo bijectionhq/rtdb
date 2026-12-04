@@ -371,8 +371,9 @@ impl Agent {
 
     async fn wake_with(&self, db_id: LineageDbId, takeover: bool) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
-        if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
         let db = Db(db_id.0);
+        self.registers.quarantines().require_clear(self.cell.cell(), db).await?;
+        if let Some(verdict) = self.held_verdict(db_id).await { return verdict; }
         let failover = takeover || self.writer_silent(db).await?;
         let admitted = match self.admit(if failover { Activation::Failover } else { Activation::Wake }, db).await {
             Ok(admitted) => admitted,
@@ -389,6 +390,7 @@ impl Agent {
     pub async fn seal_handoff(&self, db_id: LineageDbId, handed: HeadVersion, last_writer: KeyDigest) -> Result<Verdict> {
         if self.is_draining() || !self.standing.borrow().may_hold() { return Ok(Verdict::Redirect { to: None }); }
         let db = Db(db_id.0);
+        self.registers.quarantines().require_clear(self.cell.cell(), db).await?;
         if let Some(verdict) = self.held_verdict(db_id).await {
             self.cell.registers().suspensions().admission(self.cell.cell(), db).await?.require_unsuspended()?;
             return verdict;

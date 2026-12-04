@@ -772,3 +772,10 @@ The original write still has an unknown outcome.
 New write attempts are refused with `rtdb/writer-quarantined` or the adapter's `WriterQuarantined` reason, and ordinary activation and recovery stop.
 An operator can send `{"operation":"read_quarantine","name":"orders"}` to the control process to read the incident, including its canonical segment genesis and the available seals.
 Recovery can continue only once the held chain is verified and the head can exclude records past that bound.
+The writer asks Logkeeper to verify the held seal chain on a quorum and records the inclusive cut when it succeeds.
+To accept the verified history, send `accept_quarantine` with the database name, its `db` from `read_quarantine`, and the canonical held `seal` bytes.
+RTDB checks that the exact cut and chain are the predecessor of the replacement writer before clearing write admission.
+The current Logkeeper authority can install that successor when the verified bound is also the fenced end.
+When the fence reaches a different end or chain, the database stays quarantined.
+A `drop` can end a quarantined database without opening a writer or folding its tail.
+The terminal head retains the fenced segment for disposal and forensic access by authorized keeper operators.

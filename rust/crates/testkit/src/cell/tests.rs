@@ -49,7 +49,7 @@ async fn two_wakes_from_one_head_install_one_writer() {
 
 #[tokio::test]
 async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
-    use rtdb_directory::registers::quarantine::QuarantineRecord;
+    use rtdb_directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
 
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());
@@ -60,13 +60,59 @@ async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
     let db = created(&x, "n").await;
     assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
     let before = head(&x.log, db).await;
-    let incident = QuarantineRecord { genesis: before.value.segment().unwrap().genesis.bytes(), held: None, sent: vec![] };
+    let incident = QuarantineRecord {
+        genesis: before.value.segment().unwrap().genesis.bytes(), held: None, sent: vec![],
+        status: QuarantineStatus::Pending,
+    };
     registers.quarantines().record(x.lifecycle.cell(), db, &incident).await.unwrap();
 
     let refused = y.lifecycle.wake(db, true).await.unwrap_err();
     assert_eq!(refused.code, rtdb_types::WRITER_QUARANTINED);
     assert_eq!(head(&x.log, db).await, before);
     assert!(y.lifecycle.writing().is_empty());
+}
+
+#[tokio::test]
+async fn quarantine_accepts_an_exact_fence_and_refuses_a_fence_past_the_held_chain() {
+    use rtdb_directory::registers::quarantine::{QuarantineRecord, QuarantineStatus};
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let x = node(&registers, &storage, vec![(pool("p"), SharedLog::default().as_writer(key(1)))], "x", key(1));
+    for (name, suffix) in [("exact", false), ("forked", true)] {
+        let db = created(&x, name).await;
+        assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+        let before = head(&x.log, db).await;
+        let writer = x.writer_of(db);
+        let segment = writer.segment().clone();
+        let at = segment.genesis.base;
+        writer.append(at, vec![Record::plain(Bytes::from_static(b"held"))]).await.unwrap();
+        let mut seal = Vec::new();
+        writer.committed_seal(at).unwrap().put(&mut seal);
+        if suffix {
+            writer.append(Lsn(at.0 + 1), vec![Record::plain(Bytes::from_static(b"past bound"))]).await.unwrap();
+        }
+        let record = QuarantineRecord {
+            genesis: segment.genesis.bytes(), held: Some(seal.clone()), sent: Vec::new(),
+            status: QuarantineStatus::Pending,
+        };
+        let quarantines = registers.quarantines();
+        quarantines.record(x.lifecycle.cell(), db, &record).await.unwrap();
+
+        let accepted = x.lifecycle.accept_quarantine(name, db, &seal).await;
+        if suffix {
+            assert_eq!(accepted.unwrap_err().code, "rtdb.multi/quarantine-head-outside-bound");
+            assert_eq!(head(&x.log, db).await, before);
+            assert!(quarantines.quarantine(x.lifecycle.cell(), db).await.unwrap().unwrap().active());
+            assert_eq!(x.lifecycle.drop_name(name).await.unwrap(), Outcome::Done);
+            assert!(matches!(head(&x.log, db).await.value, Head::End { root: None, .. }));
+        } else {
+            assert_eq!(accepted.unwrap(), Outcome::Done);
+            assert_eq!(head(&x.log, db).await.value.recorded(), at);
+            assert_eq!(x.lifecycle.accept_quarantine(name, db, &seal).await.unwrap(), Outcome::Done);
+            quarantines.require_clear(x.lifecycle.cell(), db).await.unwrap();
+        }
+    }
 }
 
 #[tokio::test]

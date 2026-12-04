@@ -1,5 +1,5 @@
 {
- "format_version": 98,
+ "format_version": 99,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -317,6 +317,7 @@
    "rtdb.multi/no-keeper-zones",
    "rtdb.multi/no-node",
    "rtdb.multi/no-pgwire",
+   "rtdb.multi/no-quarantine",
    "rtdb.multi/not-a-node",
    "rtdb.multi/not-control",
    "rtdb.multi/not-ended",
@@ -339,6 +340,8 @@
    "rtdb.multi/planned-ended",
    "rtdb.multi/pool",
    "rtdb.multi/pool-domain-unknown",
+   "rtdb.multi/quarantine-evidence",
+   "rtdb.multi/quarantine-head-outside-bound",
    "rtdb.multi/read-behind",
    "rtdb.multi/replay-broker-size",
    "rtdb.multi/reserved-pool",
@@ -3465,6 +3468,7 @@
   "serde.variant": [
    "AccessMode::ReadOnly",
    "AccessMode::ReadWrite",
+   "Act::accept_quarantine",
    "Act::adopt_moved",
    "Act::bind_source",
    "Act::create",
@@ -4075,6 +4079,9 @@
    "Previous::closed",
    "Previous::empty",
    "Previous::vacant",
+   "QuarantineStatus::Accepted",
+   "QuarantineStatus::Pending",
+   "QuarantineStatus::Verified",
    "Query::From",
    "Query::Function",
    "Query::Pipeline",
@@ -4151,6 +4158,7 @@
    "Request::Move",
    "Request::SealHandoff",
    "Request::Takeover",
+   "Request::accept_quarantine",
    "Request::admit",
    "Request::admit_scoped",
    "Request::cancel",

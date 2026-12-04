@@ -1182,7 +1182,10 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- The incident durably quarantines the database, retaining the segment genesis and the evidence under its database id.
     -- While quarantined, activation, ordinary recovery and new appends refuse with WriterQuarantined.
     -- An operator can read the quarantine by name without activating the database.
+    -- Logkeeper verifies the held seal chain on a quorum, and RTDB records the verified bound with the incident.
     -- Resolving the incident may continue the database only through the verified held seal chain, with later records excluded.
+    -- The current authority admits acceptance when the fenced end and chain equal the bound, and otherwise retains quarantine.
+    -- An explicit drop ends the quarantined database without opening a writer or folding its tail.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)
 

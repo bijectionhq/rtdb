@@ -18,7 +18,7 @@
 #   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; create-only or if-match
 #   suspension/<cell>/<db>          hard suspension and its resume      the cell's nodes; create-only, then if-match;
 #                                                                       the `control` role reads it (read_suspension)
-#   quarantine/<cell>/<db>          first writer equivocation           the cell's nodes; create-only
+#   quarantine/<cell>/<db>          writer equivocation and its resolution the cell's nodes; create-only or if-match
 #                                                                       the `control` role reads it
 #   terminal/<cell>/<db>            terminal decision and later drop    the cell's nodes (create-only or if-match)
 #   terminal-seal/<cell>/<db>       exact seal at the terminal cut       the cell's nodes (create-only)
@@ -68,12 +68,12 @@ locals {
 
   multi_node_cas_prefixes = local.multi_services ? [
     "parked-seal/${local.multi_config.cell}/",
+    "quarantine/${local.multi_config.cell}/",
     "suspension/${local.multi_config.cell}/",
     "terminal/${local.multi_config.cell}/",
     "masking-mark/${local.multi_domain}/",
   ] : []
   multi_node_create_only_prefixes = local.multi_services ? [
-    "quarantine/${local.multi_config.cell}/",
     "terminal-seal/${local.multi_config.cell}/",
   ] : []
 
