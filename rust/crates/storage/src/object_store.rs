@@ -897,10 +897,10 @@ pub(crate) fn sync_publication_parents(path: &Path, root: &Path, apple_sync: App
 fn try_sync_publication_volume(path: &Path, root: &Path) -> Result<bool> {
     use std::os::unix::fs::MetadataExt;
 
-    let root_directory = rtdb_directory::open_for_sync(root).map_err(|error| Error::io(root, error))?;
+    let root_directory = rtdb_store::open_for_sync(root).map_err(|error| Error::io(root, error))?;
     let device = root_directory.metadata().map_err(|error| Error::io(root, error))?.dev();
     for parent in path.ancestors().skip(1).take_while(|parent| *parent != root) {
-        let directory = rtdb_directory::open_for_sync(parent).map_err(|error| Error::io(parent, error))?;
+        let directory = rtdb_store::open_for_sync(parent).map_err(|error| Error::io(parent, error))?;
         if directory.metadata().map_err(|error| Error::io(parent, error))?.dev() != device {
             return Ok(false);
         }

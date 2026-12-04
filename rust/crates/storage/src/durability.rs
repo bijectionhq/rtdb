@@ -76,7 +76,7 @@ pub(crate) fn order_before_later_writes(file: &File, policy: AppleSync) -> std::
 
 /// Flushes the directory entries that publish or remove durable files.
 pub fn sync_directory(path: &Path, policy: AppleSync) -> std::io::Result<()> {
-    sync_file(&rtdb_directory::open_for_sync(path)?, policy)
+    sync_file(&rtdb_store::open_for_sync(path)?, policy)
 }
 
 #[cfg(test)]
@@ -89,7 +89,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut file = std::fs::File::create(directory.path().join("segment")).unwrap();
         file.write_all(b"segment").unwrap();
-        let entries = rtdb_directory::open_for_sync(directory.path()).unwrap();
+        let entries = rtdb_store::open_for_sync(directory.path()).unwrap();
         for policy in [AppleSync::Full, AppleSync::Fsync] {
             super::order_before_later_writes(&file, policy).unwrap();
             super::order_before_later_writes(&entries, policy).unwrap();

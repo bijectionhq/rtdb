@@ -70,7 +70,7 @@ struct Directory {
 
 impl Directory {
     fn open(path: PathBuf) -> Result<Self> {
-        let file = rtdb_directory::open_for_sync(&path).map_err(|error| Error::io(&path, error))?;
+        let file = rtdb_store::open_for_sync(&path).map_err(|error| Error::io(&path, error))?;
         Ok(Self { path, file })
     }
 }

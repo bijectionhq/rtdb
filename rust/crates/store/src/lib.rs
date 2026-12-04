@@ -1,8 +1,10 @@
 //! Byte-level object names, reads, observations, and storage errors.
 
+mod directory_io;
 mod error;
 mod object;
 
+pub use directory_io::open_for_sync;
 pub use error::{Error, LeaseCutoff, Result, SUCCESSOR_MOVED};
 pub use object::{
     ExpectedObject, FrameRange, KEY_HOME_PREFIX, ObjectKey, ObjectObservation, ObjectRead,

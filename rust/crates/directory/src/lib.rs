@@ -12,9 +12,6 @@ use std::fmt;
 use rtdb_types::{Anomaly, AnomalyCategory};
 use serde::{Deserialize, Serialize};
 
-mod directory_io;
-pub use directory_io::open_for_sync;
-
 pub mod registers;
 pub mod log_ended;
 pub mod store;

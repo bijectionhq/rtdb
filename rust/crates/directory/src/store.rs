@@ -142,7 +142,7 @@ impl FileStore {
         file.sync_all().map_err(io)?;
         drop(file);
         fs::rename(&pending, path).map_err(|error| crate::outcome_unknown(format!("A register was not persisted: {error}")))?;
-        crate::open_for_sync(parent).and_then(|directory| directory.sync_all())
+        rtdb_store::open_for_sync(parent).and_then(|directory| directory.sync_all())
             .map_err(|error| crate::outcome_unknown(format!("A register's directory was not synced: {error}")))
     }
 
