@@ -1097,7 +1097,6 @@ mod tests {
     use rtdb_fold::table_catalog::{TableCatalog, TableMeta};
     use rtdb_fold::table_history::{HistoryVisitor, TableHistorySource};
     use rtdb_testkit::memory_store::MemoryStore;
-    use rtdb_store_fs::LocalStore;
     use rtdb_keys::storage::ObjectStore;
     use rtdb_keys::storage::cache::BufferPool;
     use rtdb_types::{CatalogCut, LogicalType, ReplicaPosition, ScalarType, StorageEpoch, StorageVersion, StructFields, Value, kernel::DatabaseId};
@@ -1596,7 +1595,7 @@ mod tests {
                 .with_skip_signature(true).with_http_connector(provider).build().unwrap())),
         ];
         let cache_dir = tempfile::tempdir().unwrap();
-        let cache = DiskCache::open(cache_dir.path(), 1 << 20, rtdb_types::MemoryBudget::new(1 << 20), &rtdb_metrics::ProcessClock).unwrap();
+        let cache = DiskCache::open(cache_dir.path(), 1 << 20, rtdb_types::MemoryBudget::new(1 << 20), &rtdb_testkit::TestHostClock).unwrap();
         for (backend, client) in clients {
             let prefix = ObjectKey::new("v06").unwrap();
             let remote = RemoteStore::new_in(client, Some(prefix), IoRegion::new()).with_catalog_ledger().unwrap();
@@ -1608,9 +1607,9 @@ mod tests {
     #[tokio::test]
     async fn logical_search_staging_retains_local_and_volatile_writers() {
         let directory = tempfile::tempdir().unwrap();
-        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap();
+        let local = rtdb_testkit::filesystem::open(directory.path()).unwrap();
         assert!(!builder(Arc::new(local)).can_stage_logical().await.unwrap());
-        let local = LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap().with_catalog_ledger(StorageEpoch(0), rtdb_types::object_keys::is_compacted_primary_file);
+        let local = rtdb_testkit::filesystem::open_catalog(directory.path(), StorageEpoch(0)).unwrap();
         let index = LogicalIndex { table: TableRef::new("public", "docs"), id: ArtefactId::new(16_390, "f16"), version: 1, analyzer: rtdb_text::Analyzer::Simple };
         let slug = TableSlug::recorded("public$docs").unwrap();
         for builder in [builder(Arc::new(local)), builder(Arc::new(MemoryStore::default()))] {

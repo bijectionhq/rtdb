@@ -40,10 +40,8 @@ serde_json.workspace = true
 rtdb-sql.workspace = true
 rtdb-store.workspace = true
 rtdb-keys.workspace = true
-rtdb-store-fs.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
-rtdb-metrics.workspace = true
 rtdb-vector.workspace = true
 rtdb-testkit.workspace = true
 object_store = { workspace = true, features = ["aws", "azure", "gcp"] }

@@ -7,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use rtdb_search::{SearchRow, SearchRuntime, build_search_file};
 use rtdb_testkit::memory_store::MemoryStore;
-use rtdb_store_fs::LocalStore;
 use rtdb_keys::storage::ObjectStore;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::store::ObjectKey;
@@ -54,7 +53,7 @@ async fn match_cost_grows_with_the_number_of_search_files() {
         let keys: Vec<_> = (0..count).map(|index| ObjectKey::new(format!("tables/docs/artefacts/l02-rc-p{index}-b00/search/docs~a2f3-v1.bin")).unwrap()).collect();
         let memory = Arc::new(MemoryStore::default());
         let directory = tempfile::tempdir().unwrap();
-        let local = Arc::new(LocalStore::open(directory.path(), &rtdb_metrics::ProcessClock).unwrap());
+        let local = Arc::new(rtdb_testkit::filesystem::open(directory.path()).unwrap());
         for (index, key) in keys.iter().enumerate() {
             let bytes = build_search_file(&columns, &rows(index as u64), "bench").unwrap();
             memory.put(key, bytes.clone().into()).await.unwrap();

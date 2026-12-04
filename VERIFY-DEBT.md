@@ -1485,3 +1485,5 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(pgwire): admit SQL syntax through the session` (wire-protocols): built: no. Run `cargo test --locked -p rtdb-session --lib batch_prepares_one_wrapper_at_a_time` and `cargo test --locked -p rtdb-pgwire --test protocol extended_prepare`.
 
 - `refactor(resolve): share storage and tracing fixtures` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-resolve --lib transaction_resolution_registers_no_catalog_with_storage` and `cargo test --locked -p rtdb-resolve --test resolution transaction_trace_counts_sql_operations_and_reports_zero_for_a_source_abort`.
+
+- `refactor(search): share filesystem test fixtures` (wire-observe). Built: no. Run `cargo test --locked -p rtdb-search --lib a_search_file_on_this_nodes_disk_is_mapped_rather_than_read_into_memory`, `cargo test --locked -p rtdb-search --lib logical_search_staging_retains_local_and_volatile_writers` and `cargo check --locked -p rtdb-search --test fanout`.
