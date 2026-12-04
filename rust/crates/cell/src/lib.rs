@@ -103,6 +103,12 @@ pub trait Logs: Send + Sync {
 
     async fn watch_keepers(&self, _now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> { Ok(Vec::new()) }
 
+    async fn watch_keeper_tail(&self, _scope: &Scope, _keeper: pool_watch::PoolKeeperId)
+        -> logkeeper_contract::ReadResult<pool_watch::KeeperWatchCursor>
+    {
+        Err(logkeeper_contract::Refusal::Unreachable)
+    }
+
     async fn watch_advances(
         &self, _scope: &Scope, _keeper: pool_watch::PoolKeeperId,
         _intervals: &[pool_watch::KeeperWatchInterval], _limit: usize,
@@ -311,6 +317,13 @@ impl Logs for LogkeeperLogs {
 
     async fn watch_keepers(&self, now: u64) -> Result<Vec<pool_watch::PoolKeeperId>> {
         pool_watch::keepers(self.hint_store.as_ref(), self.directory.discovery(), self.cell_id.as_str(), &self.zones, now).await
+    }
+
+    async fn watch_keeper_tail(&self, scope: &Scope, keeper: pool_watch::PoolKeeperId)
+        -> logkeeper_contract::ReadResult<pool_watch::KeeperWatchCursor>
+    {
+        let log = self.tier.log(&scope.pool).map_err(|_| logkeeper_contract::Refusal::Unreachable)?;
+        pool_watch::keeper_tail(log.as_ref(), scope, keeper).await
     }
 
     async fn watch_advances(

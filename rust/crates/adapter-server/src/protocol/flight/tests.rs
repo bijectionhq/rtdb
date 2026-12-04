@@ -1936,6 +1936,10 @@ struct ParkedHeads;
 
 #[async_trait::async_trait]
 impl HeadsBackend for ParkedHeads {
+    async fn feed_position(&self, request: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> {
+        Ok(proto::PoolWatchPosition { pool: request.pool, intervals: request.intervals, ..Default::default() })
+    }
+
     async fn heads(&self, queries: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
         Ok(queries.iter().map(|query| parked(query.database_id[0])).collect())
     }
@@ -1948,6 +1952,21 @@ impl HeadsBackend for ParkedHeads {
         assert_eq!(request.pool, "p");
         Ok(proto::PoolWatchPage { position: request.position, changes: Vec::new(), pool_lifecycle: Vec::new() })
     }
+}
+
+#[tokio::test]
+async fn feed_position_uses_the_directory_exchange() {
+    let request = proto::FeedPositionRequest {
+        pool: "p".into(), intervals: vec![proto::FeedKeyInterval { start: Bytes::new(), end: None }],
+    };
+    let command = schema("rtdb.adapter.v1.feed_position");
+    let mut output = heads_exchange(ParkedHeads, command, stream::iter([frame(request.clone(), Rows::empty())])).unwrap();
+    check_schema(&output.next().await.unwrap().unwrap()).unwrap();
+    let reply: proto::FeedPositionReply = decode_control(output.next().await.unwrap().unwrap()).unwrap();
+    assert_eq!(reply.outcome, Some(proto::feed_position_reply::Outcome::Position(proto::PoolWatchPosition {
+        pool: request.pool, intervals: request.intervals, ..Default::default()
+    })));
+    assert!(output.next().await.is_none());
 }
 
 #[tokio::test]
@@ -2117,6 +2136,10 @@ struct TestSubscription;
 
 #[async_trait::async_trait]
 impl HeadsBackend for TestSubscription {
+    async fn feed_position(&self, _: proto::FeedPositionRequest) -> Outcome<proto::PoolWatchPosition> {
+        Err(proto::refusal::Reason::Unavailable(proto::Empty {}))
+    }
+
     async fn heads(&self, _: Vec<proto::HeadQuery>) -> Outcome<Vec<proto::HeadEvidence>> {
         unreachable!("a subscription uses the feed")
     }

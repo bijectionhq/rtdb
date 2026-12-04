@@ -99,6 +99,55 @@ impl Source {
 }
 
 impl PoolWatch {
+    pub(super) async fn position(
+        &self, node: &NodeHeads, principal: &Principal, request: proto::FeedPositionRequest,
+    ) -> Reply<proto::PoolWatchPosition> {
+        let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
+        let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
+        let capability = self.admit(node, grant, &request.pool, &ranges, Target::Feed(&ranges)).await?;
+        let log = PoolWatchLog::open(node.logs.as_ref(), &self.pool).map_err(|error| refusal(&error))?
+            .ok_or(Reason::Unavailable(Empty {}))?;
+        let heads = log.head_tails(&ranges).await.map_err(head_feed_refusal)?;
+        let keepers = self.keepers(node).await?;
+        let keepers = stream::iter(keepers)
+            .map(|keeper| {
+                let scope = log.scope();
+                async move {
+                    let cursor = node.logs.watch_keeper_tail(scope, PoolKeeperId(keeper)).await
+                        .map_err(|error| refusal(&log_error(error)))?;
+                    Ok((Bytes::copy_from_slice(&keeper.to_be_bytes()), cursor))
+                }
+            }).buffered(IN_FLIGHT).collect::<Vec<Reply<_>>>().await;
+        let mut keeper_streams = Vec::new();
+        for keeper in keepers {
+            let (id, cursor) = keeper?;
+            keeper_streams.extend(ranges.iter().map(|range| keeper_cursor(&id, range, &cursor)));
+        }
+        capability.check((&self.clock).now()).map_err(|error| refusal(&error))?;
+        Ok(proto::PoolWatchPosition {
+            cell: node.cell.as_str().into(), pool: request.pool, intervals: request.intervals,
+            root_set_version: self.roots.version(), next_source: 0, keeper_streams,
+            head_shards: heads.into_iter().map(|(shard, sequence)| proto::HeadFeedCursor { shard, sequence, through: sequence }).collect(),
+        })
+    }
+
+    async fn admit(
+        &self, node: &NodeHeads, grant: &VerifiedWorkloadGrant, pool: &str, ranges: &[FeedInterval], target: Target<'_>,
+    ) -> Reply<CapabilityAdmission> {
+        if pool != self.pool.as_str() {
+            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch on another pool".into() }));
+        }
+        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), ranges, (&self.clock).now())
+            .map_err(|_| Reason::Forbidden(Empty {}))?;
+        grant.admit_capability(node, self.pool.as_str(), target, &self.clock).await.map_err(|error| refusal(&error))
+    }
+
+    async fn keepers(&self, node: &NodeHeads) -> Reply<BTreeSet<u128>> {
+        let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
+        Ok(node.logs.watch_keepers(now).await.map_err(|error| refusal(&error))?
+            .into_iter().map(|keeper| keeper.0).collect())
+    }
+
     pub(super) async fn poll(&self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
         self.poll_interval(node, principal, request, None).await
     }
@@ -106,16 +155,10 @@ impl PoolWatch {
     async fn poll_interval(
         &self, node: &NodeHeads, principal: &Principal, request: proto::PoolWatchRequest, database: Option<Db>,
     ) -> Reply<proto::PoolWatchPage> {
-        if request.pool != self.pool.as_str() {
-            return Err(Reason::Unsupported(proto::refusal::Unsupported { feature: "pool watch on another pool".into() }));
-        }
         let grant = principal.workload_grant().ok_or(Reason::Forbidden(Empty {}))?;
         let ranges: Vec<_> = request.intervals.iter().map(interval).collect();
-        grant.admit_feed(node.cell.as_str(), self.pool.as_str(), &ranges, (&self.clock).now())
-            .map_err(|_| Reason::Forbidden(Empty {}))?;
         let target = database.map_or(Target::Feed(&ranges), |db| Target::Database(*db.0.as_bytes(), &ranges[0].start));
-        let capability = grant.admit_capability(node, self.pool.as_str(), target, &self.clock)
-            .await.map_err(|error| refusal(&error))?;
+        let capability = self.admit(node, grant, &request.pool, &ranges, target).await?;
         let log = PoolWatchLog::open(node.logs.as_ref(), &self.pool).map_err(|error| refusal(&error))?
             .ok_or(Reason::Unavailable(Empty {}))?;
         let prior = match request.position {
@@ -186,10 +229,7 @@ impl PoolWatch {
         selection: Option<(Db, Option<&proto::PoolWatchDatabaseCursor>)>,
     ) -> Reply<Vec<Source>> {
         let cursors = prior.head_shards.iter().map(|cursor| (cursor.shard.clone(), cursor.sequence)).collect();
-        let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(|error| match error {
-            HeadFeedError::Retired => expired(),
-            HeadFeedError::Refused(error) => refusal(&log_error(error)),
-        })?;
+        let heads = log.heads(ranges, &cursors, PER_SOURCE).await.map_err(head_feed_refusal)?;
         let keepers: BTreeSet<_> = if let Some((db, cursor)) = selection {
             let mut keepers = BTreeSet::new();
             let address = rtdb_types::log_address::db_ref(log.scope(), db.0);
@@ -204,9 +244,7 @@ impl PoolWatch {
             }
             keepers
         } else {
-            let now = u64::try_from((&self.clock).now().0 / 1000).unwrap_or_default();
-            let keepers: BTreeSet<_> = node.logs.watch_keepers(now).await.map_err(|error| refusal(&error))?
-                .into_iter().map(|keeper| keeper.0).collect();
+            let keepers = self.keepers(node).await?;
             if prior.keeper_streams.iter().any(|cursor| u128_of(&cursor.keeper_id).is_none_or(|id| !keepers.contains(&id))) {
                 return Err(expired());
             }
@@ -653,6 +691,13 @@ fn u128_of(bytes: &[u8]) -> Option<u128> {
 }
 
 fn incomplete() -> Reason { Reason::IncompleteHistory(Empty {}) }
+fn head_feed_refusal(error: HeadFeedError) -> Reason {
+    match error {
+        HeadFeedError::Retired => expired(),
+        HeadFeedError::Refused(error) => refusal(&log_error(error)),
+    }
+}
+
 fn expired() -> Reason { Reason::CursorExpired(proto::refusal::CursorExpired::default()) }
 
 mod subscription;

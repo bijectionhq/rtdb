@@ -29,6 +29,10 @@ impl PoolWatchLog {
         self.head_changes.pages(&self.log.scope, intervals, cursors, limit).await
     }
 
+    pub async fn head_tails(&self, intervals: &[FeedInterval]) -> std::result::Result<Vec<(String, u64)>, HeadFeedError> {
+        self.head_changes.tails(&self.log.scope, intervals).await
+    }
+
     pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> bool {
         let db = rtdb_types::log_address::database(address);
         let log = self.log.database(db);
@@ -204,4 +208,69 @@ pub(crate) async fn advances(
         }).collect(),
         next: KeeperWatchCursor { generation: page.next.incarnation, sequence: page.next.keeper_seq },
     }).collect())
+}
+
+pub(crate) async fn keeper_tail(
+    log: &dyn logkeeper_contract::PoolFeed, scope: &Scope, keeper: PoolKeeperId,
+) -> logkeeper_contract::ReadResult<KeeperWatchCursor> {
+    use logkeeper_contract::{AdvanceCursor, AdvanceInterval, FeedKey, FeedKeyRange, Refusal};
+
+    // The global sequence is the next cursor of an empty page. RTDB birth keys are nonempty,
+    // so the interval containing only the empty key reaches the tail without fetching any records.
+    let range = FeedKeyRange {
+        start: FeedKey::default(),
+        end: Some(FeedKey::new(bytes::Bytes::from_static(&[0])).ok_or(Refusal::InvalidBasis)?),
+    };
+    let mut probe = AdvanceInterval { range: range.clone(), cursor: None };
+    for _ in 0..3 {
+        match log.advances(keeper, scope, std::slice::from_ref(&probe), 1).await {
+            Ok(advances) => {
+                let [page] = advances.pages.as_slice() else { return Err(Refusal::Corrupted); };
+                if !page.entries.is_empty() { return Err(Refusal::Corrupted); }
+                return Ok(KeeperWatchCursor { generation: page.next.incarnation, sequence: page.next.keeper_seq });
+            }
+            Err(Refusal::CursorExpired { floor, incarnation, .. }) => {
+                probe.cursor = Some(AdvanceCursor { incarnation, keeper_seq: floor, scope: scope.clone(), range: range.clone() });
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Err(Refusal::Busy)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use logkeeper_contract::{AdvanceInterval, AdvancePage, Advances, BoxFuture, CellId, PoolFeed, PoolId, ReadResult, Refusal};
+
+    struct RetainedKeeper;
+
+    impl PoolFeed for RetainedKeeper {
+        fn advances<'a>(
+            &'a self, _: PoolKeeperId, scope: &'a Scope, intervals: &'a [AdvanceInterval], limit: usize,
+        ) -> BoxFuture<'a, ReadResult<Advances>> {
+            Box::pin(async move {
+                assert_eq!(limit, 1);
+                assert_eq!(intervals.len(), 1);
+                let probe = &intervals[0];
+                assert_eq!(probe.range.start.as_bytes(), b"");
+                assert_eq!(probe.range.end.as_ref().unwrap().as_bytes(), &[0]);
+                let Some(mut next) = probe.cursor.clone() else {
+                    return Err(Refusal::CursorExpired { interval: 0, floor: 45, incarnation: 23 });
+                };
+                assert_eq!(next.keeper_seq, 45);
+                assert_eq!(next.incarnation, 23);
+                assert_eq!(&next.scope, scope);
+                next.keeper_seq = 900;
+                Ok(Advances { pages: vec![AdvancePage { entries: Vec::new(), next }] })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn feed_position_probes_the_current_keeper_tail_after_retention() {
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let cursor = keeper_tail(&RetainedKeeper, &scope, PoolKeeperId(1)).await.unwrap();
+        assert_eq!((cursor.generation, cursor.sequence), (23, 900));
+    }
 }

@@ -164,6 +164,14 @@ impl HeadsBackend for BoundHeads {
         Ok(self.heads.answer(&self.principal, queries, self.writer_epoch).await)
     }
 
+    async fn feed_position(&self, request: proto::FeedPositionRequest) -> Reply<proto::PoolWatchPosition> {
+        if self.writer_epoch.is_some() {
+            return Err(Reason::Forbidden(Empty {}));
+        }
+        let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+        watch.position(&self.heads, &self.principal, request).await
+    }
+
     async fn pool_watch(&self, request: proto::PoolWatchRequest) -> Reply<proto::PoolWatchPage> {
         if self.writer_epoch.is_some() {
             return Err(Reason::Forbidden(Empty {}));

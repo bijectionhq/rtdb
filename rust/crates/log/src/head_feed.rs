@@ -405,14 +405,30 @@ impl HeadFeed {
         }
     }
 
+    pub async fn tails(&self, scope: &Scope, intervals: &[FeedInterval]) -> Result<Vec<(String, u64)>, HeadFeedError> {
+        let ranges = shard_ranges(intervals);
+        let mut visit = root_shards();
+        let mut tails = Vec::new();
+        while let Some(shard) = visit.pop() {
+            if !intersects(&shard, &ranges) { continue; }
+            let (state, expected) = self.state(&state_key(&scope.pool, &shard)).await.map_err(refused)?;
+            if expected == Condition::Absent { continue; }
+            if state.split {
+                visit.extend([format!("{shard}1"), format!("{shard}0")]);
+            }
+            tails.push((shard, state.tail));
+        }
+        Ok(tails)
+    }
+
     pub async fn pages(
         &self, scope: &Scope, intervals: &[FeedInterval], cursors: &BTreeMap<String, u64>, limit: usize,
     ) -> Result<Vec<HeadFeedPage>, HeadFeedError> {
         if cursors.keys().any(|shard| !valid_shard(shard)) {
             return Err(HeadFeedError::Refused(Refusal::InvalidBasis));
         }
-        let ranges: Vec<_> = intervals.iter().map(|range| (key_path(&range.start), range.end.as_deref().map(key_path))).collect();
-        let mut visit: Vec<_> = (0..=u8::MAX).rev().map(|n| format!("{n:02x}")).collect();
+        let ranges = shard_ranges(intervals);
+        let mut visit = root_shards();
         let mut pages = Vec::new();
         while let Some(shard) = visit.pop() {
             if !intersects(&shard, &ranges) { continue; }
@@ -455,6 +471,14 @@ impl HeadFeed {
         }
         Ok(pages)
     }
+}
+
+fn shard_ranges(intervals: &[FeedInterval]) -> Vec<(String, Option<String>)> {
+    intervals.iter().map(|range| (key_path(&range.start), range.end.as_deref().map(key_path))).collect()
+}
+
+fn root_shards() -> Vec<String> {
+    (0..=u8::MAX).rev().map(|n| format!("{n:02x}")).collect()
 }
 
 fn side(path: &str, depth: usize) -> char {
@@ -614,6 +638,23 @@ mod tests {
         let child = feed.pages(&scope, &interval, &BTreeMap::from([("61".into(), SPLIT_AT)]), 1).await.unwrap();
         let event = child.iter().flat_map(|page| &page.entries).next().unwrap();
         assert_eq!((event.db.db, event.sequence), (DbId(2), 1));
+    }
+
+    #[tokio::test]
+    async fn feed_position_reads_split_tails_without_reading_entries() {
+        let raw = Arc::new(Registers::default());
+        let feed = HeadFeed::new(raw.clone());
+        let scope = scope();
+        for (shard, tail, split) in [("61", RETAINED + 1, true), ("610", 19, false)] {
+            let state = State { tail, split, ..State::default() };
+            raw.put(&state_key(&scope.pool, shard), state.bytes().unwrap(), Condition::Absent).await.unwrap();
+        }
+        let interval = [span(b"a", b"b")];
+        let tails = feed.tails(&scope, &interval).await.unwrap();
+        assert_eq!(tails, vec![("61".into(), RETAINED + 1), ("610".into(), 19)]);
+        assert!(raw.reads.lock().unwrap().iter().all(|key| key.starts_with("headfeed-state/")));
+        let pages = feed.pages(&scope, &interval, &tails.into_iter().collect(), 1).await.unwrap();
+        assert!(pages.iter().all(|page| page.entries.is_empty()));
     }
 
     #[tokio::test]

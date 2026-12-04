@@ -574,16 +574,23 @@ fn feed_interval(interval: &proto::FeedKeyInterval) -> bool {
         && interval.end.as_ref().is_none_or(|end| end.len() <= rtdb_types::feed_key::MAX_FEED_KEY && *end > interval.start)
 }
 
+fn feed_component(name: &str) -> bool {
+    !name.is_empty() && !matches!(name, "." | "..")
+        && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+pub(super) fn pool_feed_scope(pool: &str, intervals: &[proto::FeedKeyInterval]) -> Result<(), Status> {
+    require(feed_component(pool), "adapter pool feed requires a pool name")?;
+    let mut seen = BTreeSet::new();
+    require((1..=rtdb_types::feed_key::MAX_FEED_INTERVALS).contains(&intervals.len())
+        && intervals.iter().all(|interval| feed_interval(interval) && seen.insert((&interval.start, &interval.end))),
+        "invalid adapter pool feed intervals")
+}
+
 pub(super) fn pool_watch(request: &proto::PoolWatchRequest) -> Result<(), Status> {
-    let component = |name: &str| {
-        !name.is_empty() && !matches!(name, "." | "..")
-            && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-    };
-    require(component(&request.pool), "adapter pool watch requires a pool name")?;
-    require((1..=rtdb_types::feed_key::MAX_FEED_INTERVALS).contains(&request.intervals.len())
-        && request.intervals.iter().all(feed_interval), "invalid adapter pool watch intervals")?;
+    pool_feed_scope(&request.pool, &request.intervals)?;
     if let Some(position) = &request.position {
-        require(component(&position.cell) && position.pool == request.pool, "invalid adapter pool watch position scope")?;
+        require(feed_component(&position.cell) && position.pool == request.pool, "invalid adapter pool watch position scope")?;
         require((1..=rtdb_types::feed_key::MAX_FEED_INTERVALS).contains(&position.intervals.len())
             && position.intervals.iter().all(feed_interval), "invalid adapter pool watch position intervals")?;
         let mut shards = BTreeSet::new();

@@ -41,7 +41,10 @@ There is no sequence shared by the pool.
 
 A range keeps its last 8,192 entries. The entry and its authority CAS are recoverable from the range's durable intent.
 If a requested sequence falls before that horizon or a source detects a gap, the exchange returns definite `CursorExpired` with no database floor.
-Reconcile the affected interval from trusted per-database evidence and establish a new source position before resuming.
+Use `rtdb.adapter.v1.feed_position` with the pool and the authorized intervals to sample the head-shard tails and the current keeper generations and sequences.
+The exchange reads source metadata and leaves databases detached.
+Each source has its own observation point.
+Reconcile the affected interval from trusted per-database evidence and resume from the sampled vector.
 An empty page can advance source positions when it crosses filtered entries. Record its position even when it contains no changes.
 
 The request, reply and seal encodings are defined in [the adapter protobuf](../../rust/proto/rtdb.adapter.v1.proto).

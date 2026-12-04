@@ -767,6 +767,19 @@ message HeadsReply {
   }
 }
 
+// rtdb.adapter.v1.feed_position. Unary, with no rows. Served by a node of pool.
+message FeedPositionRequest {
+  string pool = 1;
+  repeated FeedKeyInterval intervals = 2;
+}
+
+message FeedPositionReply {
+  oneof outcome {
+    PoolWatchPosition position = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // rtdb.adapter.v1.pool_watch. Unary, with no rows. Served by a node of pool.
 message PoolWatchRequest {
   reserved 2, 3, 12;
