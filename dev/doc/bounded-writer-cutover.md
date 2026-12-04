@@ -524,6 +524,7 @@ The register of formats:
 | 52 | erase selection records as one create-only sealed object per issuer and key digest (`data/<domain>/erase-ledger/selections/<issuer>/<sha256 of key>`) beside the selector record, holding the keyed iids an adapter erase resolved to and those of its keys that named nothing, and the cut it resolved at, never an id; refused. |
 | 53 | a field the positional (bincode) encodings reach is always written: a table definition's `erasable` (in a transaction record's effects and, CBOR, in fold metadata), an erase op's `permit_digest`, a custody response admission's `key_generation` and a fact close policy's `log_erasure` (in the canonical request); refused. |
 | 54 | a `store.keys` nomination is stored under the keyed iid of its key's row in the store table rather than one derived for `store.keys`, so an erase of the row names its nomination by the same iid and the erase ledger, the erase job and its audit reach the key index; refused. |
+| 55 | the erase job records each landing of punctures that no keeper witness judged as a create-only sealed object (`data/<domain>/erase-ledger/unjudged/<issuer>/<position:016x>/<landing>`), and `<landing>.judged` beside it once a later pass's witness judged it against `erase_by − L_KEY`; a format 54 job would leave a landing unjudged; refused. |
 
 The unit envelope's own format (`rtdb_storage::sealing::unit::FORMAT`, 2) is pinned beside it by `the_unit_envelope_format_is_registered_with_the_writer_format`, so a change to the envelope raises the writer format too.
 

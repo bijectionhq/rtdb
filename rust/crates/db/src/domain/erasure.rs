@@ -690,6 +690,7 @@ impl DomainStorage {
             if outcome.punctured > 0 {
                 erase_ledger::record_punctured(marking.as_ref(), &domain, issuer, position).await?;
             }
+            self.judge_punctures(marking.as_ref(), &domain, issuer, position, entry.erase_by, &mut outcome).await?;
             for (object, pages) in &outcome.lost {
                 let incident = ErasureIncident::LostPage { issuer, position, object: object.clone(), pages: pages.clone(), erase_by: entry.erase_by };
                 incident.raise();
@@ -1019,28 +1020,40 @@ impl DomainStorage {
             self.units.erase(ring, &edits).await?;
         }
         uploads.name_all().await?;
-        if outcome.punctured > 0 {
-            let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
-            outcome.late = self.landed_late(erased, deadline).await;
-        }
         Ok(outcome)
     }
 
-    /// A keeper-witnessed lower bound on now, over a fresh challenge after the punctures landed, where it is past
-    /// `deadline`. With no witness the lateness goes unjudged rather than judged on the node's clock.
-    async fn landed_late(&self, erased: &Erased<'_>, deadline: Timestamp) -> Option<Timestamp> {
+    /// Judges the punctures of the erase at `position`: those this pass landed, and every earlier landing no witness
+    /// judged. Each is late where a keeper-witnessed lower bound on now, over a fresh challenge drawn after it landed,
+    /// is past `erase_by − L_KEY`. With no witness this pass's landing is recorded unjudged, never judged on the node's
+    /// clock, and a later pass that gets one judges it.
+    async fn judge_punctures(
+        &self, marking: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, erase_by: Timestamp, outcome: &mut EraseOutcome,
+    ) -> Result<()> {
+        let unjudged = erase_ledger::unjudged(self.store.as_ref(), domain, issuer, position).await?;
+        if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
         let witnessed = match self.collection_witnesses.as_ref().or(self.time_witnesses.as_ref()) {
             Some(witnesses) => crate::signed_time::fresh(witnesses.as_ref()).await,
             None => Err(Anomaly::new(AnomalyCategory::Unavailable, "rtdb.clock/unwitnessed", "No keeper witness is wired")),
         };
         match witnessed {
-            Ok(witnessed) => (witnessed.lower > deadline).then_some(witnessed.lower),
-            Err(error) => {
-                tracing::error!(metric = "rtdb_erasure_puncture_unjudged", issuer = %erased.issuer, position = erased.position,
-                    code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY");
-                None
+            Ok(witnessed) => {
+                let deadline = Timestamp(erase_by.0.saturating_sub(i64::try_from(L_KEY.as_micros()).unwrap_or(i64::MAX)));
+                outcome.late = (witnessed.lower > deadline).then_some(witnessed.lower);
+                for landing in &unjudged {
+                    erase_ledger::record_judged(marking, domain, issuer, position, landing).await?;
+                }
             }
+            Err(error) if outcome.punctured > 0 => {
+                let landing = format!("{:032x}", u128::from_be_bytes(rand_landing()?));
+                erase_ledger::record_unjudged(marking, domain, issuer, position, &landing).await?;
+                rtdb_maintenance::gc::erasure_incidents::record_puncture_unjudged();
+                tracing::error!(metric = rtdb_maintenance::gc::erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, %issuer, position,
+                    code = %error.code, "No keeper witness judges whether an erase's punctures landed by erase_by - L_KEY; a later pass judges them");
+            }
+            Err(_) => {}
         }
+        Ok(())
     }
 
     /// Punctures each sketch page a current root of the subtree names that may hold an erased value, where no root
@@ -1072,4 +1085,12 @@ impl DomainStorage {
         }
         Ok(())
     }
+}
+
+/// A name for one landing of an erase's punctures, unique among its landings.
+fn rand_landing() -> Result<[u8; 16]> {
+    let mut landing = [0; 16];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut landing)
+        .map_err(|_| Anomaly::fault("rtdb.multi/erase-job", "Could not draw a landing name"))?;
+    Ok(landing)
 }

@@ -73,6 +73,25 @@ async fn a_puncture_is_late_by_keeper_witnessed_time_and_never_by_the_nodes_cloc
 }
 
 #[tokio::test]
+async fn punctures_no_witness_could_judge_are_judged_late_by_the_next_pass_that_gets_one() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let (cell, _parent, _child) = erased_in_a_family().await;
+    let deadline = puncture_deadline(&cell).await;
+    let unjudged = erasure_incidents::puncture_unjudged();
+    let outcomes = cell.storage.run_erasures(DATABASE).await.expect("a pass with no witness raises nothing");
+    let outcome = outcomes.values().next().expect("the erase has a ledger entry");
+    assert!(outcome.punctured > 0 && outcome.late.is_none(), "{outcome:?}");
+    assert!(erasure_incidents::puncture_unjudged() > unjudged, "the unjudged landing is counted");
+
+    cell.time_witnesses.sign(&[(deadline + 5, deadline + 10)]);
+    let refused = cell.storage.run_erasures(DATABASE).await.expect_err("the next witnessed pass judges the earlier landing");
+    assert_eq!(refused.code, crate::domain::ERASURE_INCIDENT);
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("PunctureLate")), "{refused:?}");
+    let judged = cell.storage.run_erasures(DATABASE).await.expect("a landing is judged once");
+    assert!(judged.values().all(|outcome| outcome.late.is_none()), "{judged:?}");
+}
+
+#[tokio::test]
 async fn a_descendant_keeps_the_issuers_erase_deadline_across_coverage_passes() {
     let (cell, parent, mut child) = erased_in_a_family().await;
     let position = crate::domain::erase_ledger::listed(cell.store.as_ref(), "test", DATABASE).await.unwrap()[0];
@@ -768,7 +787,7 @@ async fn a_late_puncture_is_raised_as_an_incident_and_counted() {
     let (cell, _parent, _child) = erased_in_a_family().await;
     let before = erasure_incidents::puncture_late();
     let bound = i64::try_from(rtdb_index::fold_meta::LEGAL_ERASURE_BOUND.as_micros()).unwrap();
-    cell.at(3_000 + bound);
+    cell.time_witnesses.sign(&[(3_000 + bound, 3_000 + bound + 5)]);
     let raised = cell.storage.run_erasures(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, crate::domain::ERASURE_INCIDENT, "the pass that found it fails with it");
     assert!(erasure_incidents::puncture_late() > before, "the incident is counted for rtdb-metrics");

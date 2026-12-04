@@ -28,12 +28,13 @@ use rtdb_types::{Anomaly, Result, TableRef};
 
 const TIMERS: [ExecutionTimer; 18] = [ExecutionTimer::Query, ExecutionTimer::TxAwait, ExecutionTimer::TxSubmit, ExecutionTimer::TxExecute, ExecutionTimer::PgwireTransaction, ExecutionTimer::TxOp, ExecutionTimer::CompactorJob, ExecutionTimer::DurableCommitLag, ExecutionTimer::StagedCommitLag, ExecutionTimer::BlockUpload, ExecutionTimer::TrieDelete, ExecutionTimer::BlockFileDelete, ExecutionTimer::TableBlockFileDelete, ExecutionTimer::OffloadedPayloadDelete,
     ExecutionTimer::SourceAppend, ExecutionTimer::ResolveSource, ExecutionTimer::ReplicaAppend, ExecutionTimer::ReadBackApply];
-struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, collection_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, kafka_warnings: [step::Counter; 5], connections: [step::Counter; 3], secondary_repair_stuck: step::ObservedCounter, puncture_late: step::ObservedCounter, reached_past_deadline: step::ObservedCounter }
+struct Counters { query_errors: step::Counter, query_warnings: step::Counter, transaction_errors: step::Counter, collection_errors: step::Counter, durable_commit_clock_invalid: step::Counter, staged_commit_clock_invalid: step::Counter, kafka_warnings: [step::Counter; 5], connections: [step::Counter; 3], secondary_repair_stuck: step::ObservedCounter, puncture_late: step::ObservedCounter, puncture_unjudged: step::ObservedCounter, reached_past_deadline: step::ObservedCounter }
 impl Counters {
     fn roll(&mut self, now: i64, closing: bool) {
         for counter in [&mut self.query_errors, &mut self.query_warnings, &mut self.transaction_errors, &mut self.collection_errors, &mut self.durable_commit_clock_invalid, &mut self.staged_commit_clock_invalid].into_iter().chain(self.kafka_warnings.iter_mut()).chain(self.connections.iter_mut()) { counter.poll(now, closing); }
         self.secondary_repair_stuck.poll(now, closing);
         self.puncture_late.poll(now, closing);
+        self.puncture_unjudged.poll(now, closing);
         self.reached_past_deadline.poll(now, closing);
     }
 }
@@ -95,7 +96,7 @@ impl Registry {
         let reservation = memory.reserve(std::mem::size_of::<Self>().checked_add(TIMERS.len() * histogram::Timer::RETAINED_BYTES).and_then(|bytes| bytes.checked_add(node_id.len())).and_then(|bytes| bytes.checked_add(samples)).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?)?;
         let now = wall_time_millis();
         Ok(Arc::new(Self { node_id: node_id.to_owned(), memory,
-            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), collection_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), kafka_warnings: [step::Counter::new(now); 5], connections: [step::Counter::new(now); 3], secondary_repair_stuck: step::ObservedCounter::new(now), puncture_late: step::ObservedCounter::new(now), reached_past_deadline: step::ObservedCounter::new(now) }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
+            state: Mutex::new(State { timers: TIMERS.iter().map(|_| histogram::Timer::new(now)).collect(), counters: Counters { query_errors: step::Counter::new(now), query_warnings: step::Counter::new(now), transaction_errors: step::Counter::new(now), collection_errors: step::Counter::new(now), durable_commit_clock_invalid: step::Counter::new(now), staged_commit_clock_invalid: step::Counter::new(now), kafka_warnings: [step::Counter::new(now); 5], connections: [step::Counter::new(now); 3], secondary_repair_stuck: step::ObservedCounter::new(now), puncture_late: step::ObservedCounter::new(now), puncture_unjudged: step::ObservedCounter::new(now), reached_past_deadline: step::ObservedCounter::new(now) }, pending: Vec::with_capacity(SAMPLE_SHARDS * SHARD_SAMPLES) }),
             shards: (0..SAMPLE_SHARDS).map(|_| Shard(Mutex::new(Vec::with_capacity(SHARD_SAMPLES)))).collect(), processor: Mutex::new(processor::CpuSampler::new()), replica: Mutex::new(BTreeMap::new()), _reservation: reservation, providers: Arc::new(Mutex::new(Providers::default())),
             #[cfg(feature = "kafka")]
             sources: Arc::new(Mutex::new(kafka::Sources::default())),
@@ -226,6 +227,8 @@ impl Registry {
         rows.push(self.counter(keyhome::metrics::SECONDARY_REPAIR_STUCK_TOTAL, state.counters.secondary_repair_stuck.value(now, step)));
         state.counters.puncture_late.observe(erasure_incidents::puncture_late());
         rows.push(self.counter(erasure_incidents::PUNCTURE_LATE_TOTAL, state.counters.puncture_late.value(now, step)));
+        state.counters.puncture_unjudged.observe(erasure_incidents::puncture_unjudged());
+        rows.push(self.counter(erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, state.counters.puncture_unjudged.value(now, step)));
         state.counters.reached_past_deadline.observe(erasure_incidents::reached_past_deadline());
         rows.push(self.counter(erasure_incidents::REACHED_PAST_DEADLINE_TOTAL, state.counters.reached_past_deadline.value(now, step)));
         for (name, count) in ["pgwire.total_connections", "pgwire.cancelled_connections", "pgwire.connections_refused"].into_iter().zip(&mut state.counters.connections) { rows.push(self.counter(name, count.value(now, step))); }
@@ -381,7 +384,7 @@ mod tests {
         let registry = Registry::new("node-1", MemoryBudget::new(1 << 22)).unwrap();
         erasure_incidents::record_puncture_late();
         let rows = registry.metrics().unwrap();
-        for incident in [erasure_incidents::PUNCTURE_LATE_TOTAL, erasure_incidents::REACHED_PAST_DEADLINE_TOTAL] {
+        for incident in [erasure_incidents::PUNCTURE_LATE_TOTAL, erasure_incidents::PUNCTURE_UNJUDGED_TOTAL, erasure_incidents::REACHED_PAST_DEADLINE_TOTAL] {
             assert!(rows.rows().iter().any(|row| matches!(row, CatalogMetric::Counter { name, .. } if name == incident)), "{incident}");
         }
     }

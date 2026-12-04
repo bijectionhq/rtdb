@@ -60,10 +60,35 @@ fn entries(domain: &str, issuer: Uuid) -> String {
 }
 
 /// Every prefix `issuer`'s ledger lives under in `domain`, which its disposal sweeps once no descendant reads it.
-pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 7] {
+pub(crate) fn prefixes(domain: &str, issuer: Uuid) -> [String; 8] {
     [entries(domain, issuer), format!("data/{domain}/erase-ledger/pages/{}", issuer.simple()),
         format!("data/{domain}/erase-ledger/covered/{}", issuer.simple()), selectors(domain, issuer), selections(domain, issuer),
-        format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer)]
+        format!("data/{domain}/erase-ledger/audited/{}", issuer.simple()), punctured_prefix(domain, issuer), unjudged_prefix(domain, issuer)]
+}
+
+/// Where the erase job records each landing of punctures for one of `issuer`'s erases that no keeper witness judged
+/// against its deadline, `<position>/<landing>`, and beside it `<position>/<landing>.judged` once a later pass's
+/// witness has.
+fn unjudged_prefix(domain: &str, issuer: Uuid) -> String {
+    format!("data/{domain}/erase-ledger/unjudged/{}", issuer.simple())
+}
+
+/// Records a landing of punctures for `issuer`'s erase at `position` that no witness judged; create-only.
+pub(crate) async fn record_unjudged(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, landing: &str) -> Result<()> {
+    put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{landing}", unjudged_prefix(domain, issuer)))?).await
+}
+
+/// Records that a witness judged the landing `landing` of `issuer`'s erase at `position`; create-only.
+pub(crate) async fn record_judged(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64, landing: &str) -> Result<()> {
+    put_once(store, &ObjectKey::new(format!("{}/{position:016x}/{landing}.judged", unjudged_prefix(domain, issuer)))?).await
+}
+
+/// The landings of punctures for `issuer`'s erase at `position` that no witness has judged yet.
+pub(crate) async fn unjudged(store: &dyn ObjectStore, domain: &str, issuer: Uuid, position: u64) -> Result<Vec<String>> {
+    let prefix = format!("{}/{position:016x}", unjudged_prefix(domain, issuer));
+    let names: BTreeSet<String> = store.list(Some(&ObjectKey::new(prefix.clone())?)).await?.into_iter()
+        .filter_map(|object| object.key.as_str().strip_prefix(&prefix)?.strip_prefix('/').map(str::to_owned)).collect();
+    Ok(names.iter().filter(|name| !name.ends_with(".judged") && !names.contains(&format!("{name}.judged"))).cloned().collect())
 }
 
 /// Where the erase job records, for each of `issuer`'s erases, that its keyring swap punctured, and under it each
