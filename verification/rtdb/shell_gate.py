@@ -1348,7 +1348,7 @@ class ShellTests(unittest.TestCase):
 
     def test_suspension_checks_the_wake_read_and_both_write_guards(self):
         wake = ("let admission = self.admission(db).await?;\n"
-                "            require(admission)?;\n"
+                "            require(admission, &self.db_log(db).db)?;\n"
                 "            match self.seal_me(db, &current).await? {\n"
                 "                Ok(sealed) => return self.install(db, sealed, current.value, admission).await,")
         after = ("match self.seal_me(db, &current).await? {\n"
@@ -1371,7 +1371,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "suspension", "both commit paths enforce the append backstop", append, ("",),
         )
-        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => Err(suspended(&admission)),"
+        filter_record = "WriterAdmission::Suspended { .. } if commits_beyond_erasure(record)? => self.database.require_unsuspended(),"
         self.check_rejected_replacements(
             "suspension", "the append backstop rejects records that commit more than an erase",
             filter_record, ("",),
@@ -1449,6 +1449,22 @@ class ShellTests(unittest.TestCase):
              "rtdb_maintenance::gc::writer_incidents::record_suspension_non_erase_record();", ""),
             ("the cold restore refuses a head changed since admission",
              "if head.version != expected {", "if false {"),
+        ):
+            self.check_rejected_replacements("suspension", law, original, (replacement,))
+
+    def test_suspension_scan_retries_gaps_without_releasing_an_unread_range(self):
+        for law, original, replacement in (
+            ("a gap in verification cannot acknowledge a reading",
+             "return Ok(Reading::Gap { verified_through: *verified_through });", "return Ok(Reading::AlreadyCovered);"),
+            ("recorded reads refuse unread ranges and retry gaps from the verified cut",
+             "retry_from = Some(verified_through)", "retry_from = Some(reading.end())"),
+            ("register conflicts never acknowledge a new reading",
+             "Put::Conflict => Err(moved()),", "Put::Conflict => Ok(Reading::AlreadyCovered),"),
+            ("the park reads the retained prefix before parking and reads the new suffix thereafter",
+             " && reading.from() < reading.end()", ""),
+            ("a suspended scan starts at or above the fence",
+             "retry_from.unwrap_or_else(|| self.database.drop_limit().0).max(fence.position)",
+             "retry_from.unwrap_or_else(|| self.database.drop_limit().0)"),
         ):
             self.check_rejected_replacements("suspension", law, original, (replacement,))
 

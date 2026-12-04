@@ -63,6 +63,7 @@
 | P35 suspension transitions, writer admission, and verified erasure prefixes | `directory/src/registers/suspension.rs`, `cell/src/{lifecycle.rs,lifecycle/{wake,handoff,suspend}.rs}`, `writer/src/multi/{pipeline,suspension}.rs`, `tx/src/transact.rs`, and `adapter-server/src/adapter.rs` | `RTDB.Writer.Suspension` and `shells/suspension.json` |
 | P35 pinned cold restore, obligations, and two park scans | `cell/src/lifecycle/{restore,suspend}.rs`, `writer/src/multi/{restore,flush,suspension}.rs`, and `tx/src/transact.rs` | `RTDB.Writer.Suspension.both_park_reads_extend_the_verified_prefix` and `shells/suspension.json` |
 | P35 rolled-segment release and breach recording | `cell/src/lifecycle.rs`, `directory/src/registers/suspension.rs`, `writer/src/multi/{suspension,flush}.rs`, and `log/src/db_log.rs` | `RTDB.Writer.Suspension` release and recorded-breach laws and `shells/suspension.json` |
+| P35 contiguous suspension scans and release | `cell/src/lifecycle.rs` `read_recorded` and `record_reading`, `writer/src/multi/suspension.rs` `read_suspended`, and `store/src/directory/registers/suspension.rs` | `RTDB.Writer.Suspension` fence, gap, retry, and release laws and `shells/suspension.json` |
 | P35 route scope, retry and observed epoch retirement | `adapter-server/src/adapter.rs`, `multi/src/lifecycle_api.rs`, `cell/src/lifecycle/{suspend,wake,handoff}.rs`, and `cell/src/lifecycle/terminal/order.rs` | `RTDB.Writer.Suspension` route and retirement laws and `shells/suspension.json` |
 | Scoped delivery under the segment head lease | `log/src/seat_writer.rs`, `writer/src/multi/{suspension,park}.rs`, `cell/src/lifecycle.rs`, `adapter-server/src/adapter.rs`, and the pinned Logkeeper keeper append/fence laws | `RTDB.Serve.ScopedDelivery` and `shells/{scoped-delivery,seat-roll,suspension}.json` |
 | Installed table retirement after FORMAT 96 | `format/src/envelope/chained.rs` refuses field 10, and `fold/src/catalog/pages.rs` installs retirement directly in the differential fixture | `RTDB.Repr.Catalog` lifetime and checkpoint laws, `RTDB.Repr.Exec` catalog observations, and `RTDB.System.Execution.CatalogReceipts` |
@@ -287,3 +288,10 @@ Both phases of a declared loss wait for the same deadline before taking the data
 Encoding and handoff may follow the fence, with the read's custody grant still checked at handoff.
 Scoped Heads uses its remote observation with the suspension check before reply.
 The pre-selection epoch check described by Allium remains open.
+
+
+A suspension scan starts at the greater of its requested position and the fence.
+A gap before a recorded breach leaves the release cut in place and chooses the verified cut for the retry.
+An empty scan or a failed register write cannot advance release.
+An accepted clean scan extends the verified prefix only across overlapping, read positions.
+Once the register records a breach, later segments can be released after reading while the verified prefix stays frozen.

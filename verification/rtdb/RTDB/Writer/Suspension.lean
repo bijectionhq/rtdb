@@ -246,22 +246,129 @@ theorem rereading_from_an_earlier_segment_does_not_leave_a_gap (entries : Nat �
   verification_extends_only_a_clean_prefix entries fence verified through prior
     (fun pos after throughPos => read pos (Nat.lt_of_le_of_lt overlap after) throughPos)
 
+def scanFrom (fence released : Nat) (retry : Option Nat) : Nat :=
+  max (retry.getD released) fence
+
+theorem a_scan_cannot_read_a_record_at_or_before_the_fence
+    (fence released position : Nat) (retry : Option Nat)
+    (read : scanFrom fence released retry < position) : fence < position :=
+  Nat.lt_of_le_of_lt (Nat.le_max_right ..) read
+
+theorem a_retry_begins_at_the_verified_cut (fence released verified : Nat)
+    (aboveFence : fence ≤ verified) :
+    scanFrom fence released (some verified) = verified := Nat.max_eq_left aboveFence
+
 inductive Reading where
-  | erasure (ending : Nat) | nonErasure (ending position : Nat) | unread
+  | erasure (from ending : Nat)
+  | nonErasure (from ending position : Nat)
+  | unread (from ending : Nat)
 
-def releaseRolled (released : Nat) (recorded : Bool) : Reading → Nat
-  | .erasure ending | .nonErasure ending _ => if recorded then max released ending else released
-  | .unread => released
+def Reading.from : Reading → Nat
+  | .erasure from _ | .nonErasure from _ _ | .unread from _ => from
 
-theorem an_unread_or_unrecorded_segment_keeps_the_release_cut
-    (released : Nat) (recorded : Bool) (reading : Reading) :
-    releaseRolled released recorded .unread = released ∧
-      releaseRolled released false reading = released := by
-  cases reading <;> simp [releaseRolled]
+def Reading.ending : Reading → Nat
+  | .erasure _ ending | .nonErasure _ ending _ | .unread _ ending => ending
 
-theorem a_recorded_breach_can_release_its_segment (released ending position : Nat) :
-    ending ≤ releaseRolled released true (.nonErasure ending position) :=
-  Nat.le_max_right ..
+def Reading.readable : Reading → Bool
+  | .unread .. => false
+  | _ => true
+
+inductive Recording where
+  | extended (next : Record)
+  | alreadyCovered
+  | gap (verified : Nat)
+  | unreadOrMoved
+
+def Recording.releases : Recording → Bool
+  | .extended _ | .alreadyCovered => true
+  | .gap _ | .unreadOrMoved => false
+
+def Recording.retryFrom (retried : Bool) : Recording → Option Nat
+  | .gap verified => if retried then none else some verified
+  | _ => none
+
+def beforeBreach (startAt : Nat) : Option Nat → Bool
+  | none => true
+  | some breach => decide (startAt < breach)
+
+def recordReading (state : Record) (reading : Reading) (casApplied : Bool) : Recording :=
+  match state with
+  | .suspended receipt verified breach retired =>
+    if !reading.readable then .unreadOrMoved
+    else if verified < reading.from ∧ beforeBreach reading.from breach = true then .gap verified
+    else
+      match reading with
+      | .erasure _ ending =>
+        if ending ≤ verified ∨ breach.isSome = true then .alreadyCovered
+        else if casApplied then .extended (.suspended receipt ending none retired) else .unreadOrMoved
+      | .nonErasure _ _ position =>
+        if (breach.map fun point => decide (point ≤ position)).getD false then .alreadyCovered
+        else if receipt.fence < position ∧ casApplied = true then
+          .extended (.suspended receipt verified (some (min position (breach.getD position))) retired)
+        else .unreadOrMoved
+      | .unread .. => .unreadOrMoved
+  | _ => .unreadOrMoved
+
+def releaseRolled (released : Nat) (recorded : Recording) (reading : Reading) : Nat :=
+  if reading.readable = true ∧ reading.from < reading.ending ∧ recorded.releases = true
+  then max released reading.ending else released
+
+theorem a_gap_holds_the_release_cut_and_retries_from_the_verified_head
+    (receipt : Receipt) (verified retired released : Nat) (breach : Option Nat)
+    (reading : Reading) (casApplied : Bool)
+    (readable : reading.readable = true) (ahead : verified < reading.from)
+    (before : beforeBreach reading.from breach = true) :
+    let recorded := recordReading (.suspended receipt verified breach retired) reading casApplied
+    releaseRolled released recorded reading = released ∧
+      recorded.retryFrom false = some verified ∧ recorded.retryFrom true = none := by
+  simp [recordReading, readable, ahead, before, releaseRolled, Recording.releases, Recording.retryFrom]
+
+theorem an_empty_range_or_a_failed_recording_cannot_extend_the_release_cut
+    (released : Nat) (recorded : Recording) (reading : Reading) :
+    (reading.ending ≤ reading.from → releaseRolled released recorded reading = released) ∧
+      releaseRolled released .unreadOrMoved reading = released := by
+  refine ⟨?_, by simp [releaseRolled, Recording.releases]⟩
+  intro empty
+  simp [releaseRolled, Nat.not_lt_of_ge empty]
+
+theorem a_recorded_breach_can_release_its_segment
+    (released startAt ending position : Nat) (next : Record) (nonempty : startAt < ending) :
+    ending ≤ releaseRolled released (.extended next) (.nonErasure startAt ending position) := by
+  simpa [releaseRolled, Reading.readable, Reading.from, Reading.ending, Recording.releases, nonempty]
+    using (Nat.le_max_right released ending)
+
+theorem extending_an_unbreached_prefix_requires_overlap_and_a_successful_cas
+    (receipt : Receipt) (verified retired startAt ending : Nat) (casApplied : Bool)
+    (extended : recordReading (.suspended receipt verified none retired) (.erasure startAt ending)
+      casApplied = .extended (.suspended receipt ending none retired)) :
+    startAt ≤ verified ∧ verified < ending ∧ casApplied = true := by
+  by_cases gap : verified < startAt
+  · simp [recordReading, Reading.readable, Reading.from, beforeBreach, gap] at extended
+  · by_cases covered : ending ≤ verified
+    · simp [recordReading, Reading.readable, Reading.from, beforeBreach, gap, covered] at extended
+    · cases casApplied with
+      | false => simp [recordReading, Reading.readable, Reading.from, beforeBreach, gap, covered] at extended
+      | true => exact ⟨by omega, by omega, rfl⟩
+
+theorem an_accepted_clean_scan_extends_the_contiguous_prefix
+    (entries : Nat → Entry) (receipt : Receipt) (verified retired startAt ending : Nat)
+    (casApplied : Bool)
+    (extended : recordReading (.suspended receipt verified none retired) (.erasure startAt ending)
+      casApplied = .extended (.suspended receipt ending none retired))
+    (prior : ∀ pos, receipt.fence < pos → pos ≤ verified → ¬(entries pos).commitsBeyondErasure)
+    (read : ∀ pos, startAt < pos → pos ≤ ending → ¬(entries pos).commitsBeyondErasure) :
+    ∀ pos, receipt.fence < pos → pos ≤ ending → ¬(entries pos).commitsBeyondErasure := by
+  have overlap := (extending_an_unbreached_prefix_requires_overlap_and_a_successful_cas
+    receipt verified retired startAt ending casApplied extended).1
+  exact rereading_from_an_earlier_segment_does_not_leave_a_gap entries
+    receipt.fence startAt verified ending overlap prior read
+
+theorem a_recorded_breach_keeps_later_verified_reading_from_moving_the_prefix
+    (receipt : Receipt) (verified retired breach startAt ending : Nat) (casApplied : Bool)
+    (afterBreach : breach ≤ startAt) :
+    recordReading (.suspended receipt verified (some breach) retired) (.erasure startAt ending) casApplied =
+      .alreadyCovered := by
+  simp [recordReading, Reading.readable, Reading.from, beforeBreach, Nat.not_lt_of_ge afterBreach]
 
 def coveredDrop (covered released ending : Nat) : Prop :=
   ending ≤ min covered released
