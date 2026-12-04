@@ -913,6 +913,100 @@ async fn a_park_and_a_wake_on_the_same_node_end_a_sessions_placement() {
     node.kill().await;
 }
 
+/// Refuses unless `session`'s next read is refused because the node no longer holds the placement it opened on.
+async fn placement_ended(session: &rtdb_e2e::Session, after: &str) {
+    let refused = session.docs(None).await.expect_err(after);
+    assert!(refused.message.as_deref().is_some_and(|message| message.contains("no longer holds")), "{after}: {refused:?}");
+}
+
+// Each way a database leaves a node and comes back is a new placement: only a roll on the node continues one.
+// Setup: one cell; a second node in the pool, or in another pool for the move.
+// Actions and assertions, per case:
+// 1. Create D on A, write (1,"before"), open a session on D at A: it reads (1,"before").
+// 2. Move D off A and back, or end it, by the case's path.
+// 3. The session's next read is refused as no longer held; where D is back on A, a session opened now reads it.
+// Must NOT happen: a session, or a statement produced under it, carried onto an attachment the path placed afresh.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_handoff_away_and_back_ends_a_sessions_placement() {
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "before")]).await.unwrap();
+    let session = first.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
+    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { .. }));
+    assert!(matches!(second.handoff(db, &first).await.unwrap(), Verdict::Accept { .. }));
+    placement_ended(&session, "the handoff back is a new placement").await;
+    assert_eq!(written(&first, db).await, docs(&[(1, "before")]));
+    first.kill().await;
+    second.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failover_back_ends_a_sessions_placement() {
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "before")]).await.unwrap();
+    let session = first.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
+    assert!(matches!(first.handoff(db, &second).await.unwrap(), Verdict::Accept { .. }));
+    second.kill().await;
+    tokio::time::sleep(MEMBER_TTL + Q * 2).await;
+    assert_eq!(written(&first, db).await, docs(&[(1, "before")]), "A fails D over from the killed node");
+    placement_ended(&session, "the failover is a new placement").await;
+    first.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_in_place_ends_a_sessions_placement() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "before")]).await.unwrap();
+    let at = cut().await;
+    node.put(db, &[(2, "undone")]).await.unwrap();
+    let session = node.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before"), (2, "undone")]));
+    let (outcome, _, mark) = node.lifecycle().restore("orders", at, None).await.unwrap();
+    assert!(outcome == Outcome::Done && mark.is_some(), "the restore changed D");
+    assert_eq!(written(&node, db).await, docs(&[(1, "before")]));
+    placement_ended(&session, "the restore is a new placement").await;
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pool_move_away_and_back_ends_a_sessions_placement() {
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node_in(OTHER_POOL).await.unwrap();
+    let db = first.create("orders").await.unwrap();
+    first.put(db, &[(1, "before")]).await.unwrap();
+    let session = first.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
+    first.move_to(db, "orders", &second).await.unwrap();
+    second.move_to(db, "orders", &first).await.unwrap();
+    assert_eq!(written(&first, db).await, docs(&[(1, "before")]));
+    placement_ended(&session, "the move back is a new placement").await;
+    first.kill().await;
+    second.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_drop_ends_a_sessions_placement() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = node.create("orders").await.unwrap();
+    node.put(db, &[(1, "before")]).await.unwrap();
+    let session = node.session(db).await.unwrap();
+    assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "before")]));
+    assert_eq!(node.lifecycle().drop_name("orders").await.unwrap(), Outcome::Done);
+    placement_ended(&session, "the End leaves no placement").await;
+    node.kill().await;
+}
+
 // An idle awake database's roll drops the old segment, and with it the erased row's log copy.
 // Setup: one cell, one node, D_SEG shortened through the harness.
 // Actions and assertions:
