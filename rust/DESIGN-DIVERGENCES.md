@@ -458,7 +458,7 @@ Out-of-memory failures report `XX000` and are logged at ERROR, matching XTDB.
 
 **Where in the code.**
 - `RC/types/src/logical.rs` (`ScalarType`)
-- `RC/types/src/error.rs` (`AnomalyKind`)
+- `RC/base/src/error.rs` (`AnomalyKind`)
 - `RC/pgwire/src/error.rs` (`classify`, `kind_state`, `LIMIT_SHAPED_PROTOCOL_VIOLATIONS`)
 - `RC/pg-codec/src/output.rs` (`integer_in_range`)
 
@@ -485,7 +485,7 @@ Operators who configure `query.spillLimitBytes` get a hard cap on temporary spil
 
 **Where in the code.**
 - `RC/server/src/cli/memory.rs` (`default_memory_limit_bytes`, `cgroup_memory_limit`)
-- `RC/types/src/memory.rs` (`MemoryBudget`)
+- `RC/base/src/memory.rs` (`MemoryBudget`)
 - `RC/node/src/config.rs` (`NodeOptions`)
 - `RC/query/src/context.rs` (`QueryOptions`)
 - `RC/server/src/config/mod.rs` (`query_spill_limit`)

@@ -63,7 +63,7 @@ fcfda8687eb46fb6316534db58309d780b0ed20b401980e1859f582353934256  jackson-databi
 5cb52db745f81409566e0582723cb44f5dfa5c18829ec4664afa4186335ade3a  published-ad9680380/rust/crates/kafka/src/connect/registry/response/symbols/storage.rs
 1b76204cb72f08ec4c059049ddf05ead90a42b572c2383e5a7ebba2ffd9af4fc  repo/rust/crates/kafka/src/connect/avro/java_schema/producer/input.rs
 52963cf2d64045199c60816138989b1f7bd1037fbe191305d16c309302ca001d  repo/rust/crates/kafka/src/connect/avro/java_schema/producer/native_bound.rs
-b0268f6a46f8be32f9e25821760cc4014cb8401fd40cbe90989b13db485f8d73  repo/rust/crates/types/src/float_text.rs
+b0268f6a46f8be32f9e25821760cc4014cb8401fd40cbe90989b13db485f8d73  repo/rust/crates/base/src/float_text.rs
 e54d1344405fa1b4bf07448fbe2762a6074dfe5f5f6ddbff9ab81be5677c02e6  repo/rust/crates/types/src/java_text.rs
 4bab4043ba47b40fec6a660f09b335708ff069e7fff63ece37cab9da77133639  repo/rust/crates/types/src/java_text/iter.rs
 b7b1482311b665a9289ea699b5b7e387457016a9b34d3d0240e557b243897933  repo/rust/crates/types/src/jvm_number.rs

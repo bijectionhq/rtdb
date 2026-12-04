@@ -1,6 +1,6 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/types/src/timestamp.rs"]
+#[path = "../../../rust/crates/base/src/timestamp.rs"]
 mod timestamp;
 pub use timestamp::Timestamp;
 

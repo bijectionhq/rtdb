@@ -9,7 +9,7 @@
     "rust/vendor/rdkafka/src/client.rs": "aae082325bc3634c3a6a97c671fd1ab80f1783917a2962fc237272343790caa1",
     "dev/doc/rust-kafka-native-account.adoc": "f020710a1c4a2389cc2f7a26202a78c63850bb05cd936b0fc5a2ec95ca97bc1e",
     "rust/crates/kafka/src/connect/driver/client_tests.rs": "3301175575629aa0598184c0c24987467d09a4431d01984778ba44aeb3e2cd63",
-    "rust/crates/types/src/memory.rs": "dac531797c9086a1400e0d08d362f7d9881bd34caab61438993baa6e2d87316f",
+    "rust/crates/base/src/memory.rs": "dac531797c9086a1400e0d08d362f7d9881bd34caab61438993baa6e2d87316f",
     "rust/crates/kafka/src/client.rs": "09686ad957caa41c19471f19118117c53bea74d4c9465f91f45504a4cd0d5746",
     "rust/vendor/rdkafka/src/config.rs": "9ce9e3622cd9c6f99f7d4efc4427805a6bb934f6acdfcdfaf6e54c0ec32429e8",
     "rust/vendor/rdkafka/src/native_byte_account.rs": "4d8c828467c65da44b1e217201f231e275674a6ce0e6836bd6924787f43f5902",

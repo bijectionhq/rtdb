@@ -1,4 +1,4 @@
-use rtdb_types::{java_f32_text, java_f64_text};
+use rtdb_base::{java_f32_text, java_f64_text};
 
 #[test]
 fn java_float_spelling_preserves_thresholds_signed_zero_and_subnormal_exponents() {

@@ -10,7 +10,7 @@
     "rust/vendor/rdkafka-sys/librdkafka/src/rdkafka_op.c": "92bd07cb6b7e9ac5ea205cd32f7384e238e6dbade46c5360d367d7c6ad20033e",
     "rust/vendor/rdkafka-sys/librdkafka/src/rdkafka_msg.c": "661ee4ddaeb2850ef6f507285310d8efa1b35e65f8d485a63961da93b84f5dc7",
     "rust/vendor/rdkafka-sys/librdkafka/src/rdkafka_msg.h": "f8a1756d940815bbe10ac530740040a3331d1963a396a2c468e90fd680f97839",
-    "rust/crates/types/src/memory.rs": "52d3bbb4896976b12b7db7eb11f329ae1c3db2c9825fba646b768e393a668406",
+    "rust/crates/base/src/memory.rs": "52d3bbb4896976b12b7db7eb11f329ae1c3db2c9825fba646b768e393a668406",
     "rust/crates/kafka/src/connect/registry/dlq.rs": "2a2c4a5fa318269548bae8706fb2add7ad2af2940eaeac43ca8180f07b62d13e",
     "rust/vendor/rdkafka-sys/librdkafka/src/rdkafka.c": "bdf87da6d05e91d61cc4740840589f465f7660e46b4823ccce74a3825b8f5d5b",
     "rust/vendor/rdkafka/src/error.rs": "0640ea8bdeeec1ab9a315dcb66c377d21711de5140c4815b2a6c971873bb6379"

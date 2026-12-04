@@ -13,6 +13,7 @@ arrow = ["dep:arrow-array", "dep:arrow-buffer", "dep:arrow-schema", "dep:arrow-s
 test-key = []
 
 [dependencies]
+rtdb-base.workspace = true
 arrow-array = { workspace = true, optional = true }
 arrow-buffer = { workspace = true, optional = true }
 half.workspace = true

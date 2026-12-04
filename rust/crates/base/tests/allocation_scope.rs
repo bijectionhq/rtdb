@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_types::{AllocationScope, MemoryBudget};
+use rtdb_base::{AllocationScope, MemoryBudget};
 
 #[test]
 fn scope_retains_ancestor_charges_and_rejects_growth_without_leaking() {

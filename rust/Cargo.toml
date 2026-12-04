@@ -23,6 +23,7 @@ store = { package = "bijection-store", git = "https://github.com/bijectionhq/bij
 stacker = "0.1.25"
 rtdb-adapter = { path = "crates/adapter" }
 rtdb-fold = { path = "crates/fold" }
+rtdb-base = { path = "crates/base" }
 rtdb-types = { path = "crates/types" }
 rtdb-compat = { path = "crates/compat" }
 rtdb-columnar = { path = "crates/columnar" }

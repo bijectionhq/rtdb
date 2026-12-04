@@ -17,6 +17,7 @@ import graphlib
 BANDS = ['base', 'log', 'store', 'keys', 'fold', 'writer', 'erasure', 'cell', 'edge', 'serve', 'process', 'test']
 MAP = {
     # crate: (band, sub, what it is)
+    'rtdb-base': ('base', 0, 'foundation errors, timestamps, budgets and scalar helpers'),
     'rtdb-types': ('base', 0, 'shared scalar and value vocabulary (and much that is not; see the report)'),
     'rtdb-text': ('base', 0, 'tokenizer shared by search index and residual check'),
     'rtdb-affinity': ('base', 0, 'rendezvous ranking primitive used by the peer cache and the cell'),

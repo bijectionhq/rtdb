@@ -136,3 +136,13 @@ fn from_json(value: &serde_json::Value, depth: usize) -> Result<TransitValue> {
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::incorrect("rtdb.format/invalid-transit", error.to_string())
 }
+
+pub trait AnomalyTransitContext: Sized {
+    fn with_transit_context(self, key: impl Into<String>, value: &TransitValue) -> Result<Self>;
+}
+
+impl AnomalyTransitContext for Anomaly {
+    fn with_transit_context(self, key: impl Into<String>, value: &TransitValue) -> Result<Self> {
+        Ok(self.with_context(key, to_json_value(value)?))
+    }
+}

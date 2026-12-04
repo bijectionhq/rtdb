@@ -409,7 +409,7 @@ What RTDB already provides, and what the endgame keeps from it:
 | Snapshot read tier | `QueryBasis` and snapshot caps in `node/src/node.rs` | Any member serves reads at a basis at or below the checkpoint |
 | `Session`, `Capability`, gateway | `node/src/session.rs`, `pgwire/src/connection.rs`, `flight-sql` | Session state moves to the gateway; nodes expose a statement RPC |
 | Affinity | none in RTDB; Bijection's `crates/affinity` | New crate `affinity`, ported with its shared test vectors |
-| Fair cache, quotas | `storage/src/cache.rs`, `types/src/memory.rs` (`MemoryBudget`) | Node-wide fair eviction, per-deployment floors, tail budget, token buckets |
+| Fair cache, quotas | `storage/src/cache.rs`, `base/src/memory.rs` (`MemoryBudget`) | Node-wide fair eviction, per-deployment floors, tail budget, token buckets |
 | Quarantine | none | Activation crash counting in the controller |
 | Lineage, fork, deletion | storage epoch (`StorageEpoch`) for restores | New lineage records, fork checkpoints, deletion proofs |
 

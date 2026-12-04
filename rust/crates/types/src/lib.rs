@@ -3,12 +3,10 @@ mod future;
 pub use future::{boxed, boxed_with};
 pub mod readset;
 pub mod rtdb_v1;
-mod error;
 mod calendar;
 mod tzdb;
 mod zone;
 pub mod java_date;
-mod float_text;
 mod frame_digest;
 pub use frame_digest::{FRAME_DIGEST_LEN, frame_digest};
 mod id;
@@ -23,7 +21,6 @@ mod term;
 mod pg;
 mod type_edn;
 mod time;
-mod timestamp;
 mod interval_step;
 mod instant_text;
 #[cfg(feature = "arrow")]
@@ -40,23 +37,14 @@ mod uri;
 mod utf8;
 mod version;
 mod object_sort;
-mod memory;
-mod allocation;
 mod clojure_index;
 pub mod jvm_number;
 pub mod transit_value;
-mod murmur3;
 
-pub use error::{
-    owned_world_unavailable,
-    Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause,
-    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, UNKNOWN_TABLE, ADAPTER_FENCED,
-};
 pub use calendar::{CalendarDate, CivilDate, CivilDateTime, DateUnit, parse_iso_local_time, MIN_CALENDAR_YEAR, MAX_CALENDAR_YEAR, MIN_EPOCH_DAY, MAX_EPOCH_DAY, NANOS_PER_DAY};
 pub use zone::{FixedOffset, ZoneId, install_tzdb_file, timezone_names, tzdb_version, TZDB_VERSION, TZDB_SHA256};
 pub use zone::legacy_rules;
 pub use tzdb::legacy::{LegacyRecurring, LegacyRules, LegacyTransition};
-pub use float_text::{java_f32_text, java_f64_text, write_java_float};
 pub use text_fingerprint::text_pair_fingerprint;
 #[cfg(any(test, feature = "test-key"))]
 pub use id::TestLineageSecret;
@@ -69,7 +57,6 @@ pub use position::*;
 pub use term::{Term, TermSequence};
 pub use pg::{PgType, PgTypeDescriptor, pg_name_oid, pg_table_oid};
 pub use time::{ARCHIVE_TX_FROM, ARCHIVE_TX_TO, OWNED_EVENT_POSITION_COLUMN, OwnedPointVersion, OwnedRevealed, EventHeader, EventOp, EventOrigin, EventPosition, Instant, Interval, RowVersion, TemporalBounds, TimedLogCutoff};
-pub use timestamp::Timestamp;
 #[cfg(feature = "arrow")]
 pub use list_value::{FloatComponent, FloatListSlice, ListBuilder, ListValue, ListView};
 #[cfg(feature = "arrow")]
@@ -82,13 +69,8 @@ pub use uri::UriParts;
 pub use utf8::decode_java_utf8;
 pub use version::{BuildInfo, DEFAULT_RUNTIME_VERSION, XTDB_COMPATIBLE_VERSION, compiled_build_info, install_runtime_version, runtime_version, runtime_revision};
 pub use object_sort::ObjectSort;
-pub use memory::{MemoryBudget, MemoryReservation};
-pub use allocation::AllocationScope;
 pub use clojure_index::{CheckedIndex,ClojureKeyIndex,DuplicateKey,KeySemantics,clojure_string_hasheq,clojure_symbol_hasheq};
-pub use murmur3::murmur3_32;
 
-mod decimal_text;
-pub use decimal_text::{DecimalSpelling, decimal_digit, decimal_spelling, decimal_text_scale, hexadecimal_digit};
 #[cfg(feature = "arrow")]
 mod sql_time;
 #[cfg(feature = "arrow")]
@@ -96,6 +78,17 @@ pub use sql_time::{parse_sql_timestamp_literal, parse_sql_timestamp_micros, pars
 mod duration_text;
 pub use duration_text::{DurationLiteral, format_iso_duration};
 
-
 mod spatial_geometry;
 pub use spatial_geometry::SpatialGeometryEncoding;
+
+pub use rtdb_base::{
+    owned_world_unavailable,
+    Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause,
+    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, UNKNOWN_TABLE, ADAPTER_FENCED,
+};
+pub use rtdb_base::AllocationScope;
+pub use rtdb_base::{MemoryBudget, MemoryReservation};
+pub use rtdb_base::{DecimalSpelling, decimal_digit, decimal_spelling, decimal_text_scale, hexadecimal_digit};
+pub use rtdb_base::{java_f32_text, java_f64_text, write_java_float};
+pub use rtdb_base::murmur3_32;
+pub use rtdb_base::Timestamp;

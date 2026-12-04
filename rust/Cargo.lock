@@ -5058,6 +5058,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-base"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rtdb-cell"
 version = "0.1.0"
 dependencies = [
@@ -6486,6 +6494,7 @@ dependencies = [
  "num-traits",
  "regex",
  "ring",
+ "rtdb-base",
  "serde",
  "serde_json",
  "sha2 0.10.9",
