@@ -311,6 +311,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `tidy(cell): remove the unused writer maintenance sweeps` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi -p rtdb-e2e --tests`, `cargo test --locked -p rtdb-cell --lib as_a_sweep_that_reaches_the_writer`, `cargo test --locked -p rtdb-multi agent::deadlines`, `cargo test --locked -p rtdb-multi agent::watch`, and the e2e scenario filters `cargo test --locked -p rtdb-e2e --test scenarios roll` and `reclaim`.
 - `tidy(cell): split the park act` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi --tests` and `cargo test --locked -p rtdb-cell --lib a_park_`.
+- `tidy(cell): split the drop and end acts` (codex-cell2): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-multi --tests`, `cargo test --locked -p rtdb-cell --lib drop`, and `cargo test --locked -p rtdb-multi --lib an_admin_create_then_delete`.
 
 ## Regressions
 
