@@ -830,26 +830,24 @@ async fn one_row_of_many_erased() -> (Cell, MultiDatabase, Stored) {
 }
 
 #[tokio::test]
-async fn erasing_one_entity_punctures_only_its_pages_and_the_other_pages_still_read() {
+async fn erasing_one_entity_punctures_its_whole_file_and_the_rows_past_its_first_page_read_through_the_successor() {
     let (cell, _writer, data) = one_row_of_many_erased().await;
     assert!(opening_pages(&cell, &data).await.iter().all(|opens| *opens), "before the job every page opens");
 
     let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert!(outcome.sparse > 0, "the erased row's pages are a sparse share of its file: {outcome:?}");
     let opens = opening_pages(&cell, &data).await;
-    let punctured = opens.iter().filter(|opens| !**opens).count();
-    assert!(punctured >= 1, "the page holding the erased row no longer opens: {opens:?}");
-    assert!(punctured as f64 <= rtdb_index::footprint::DENSE_SHARE * f64::from(data.pages), "{opens:?}");
-    assert!(opens[0] && opens[opens.len() - 1], "the schema and footer pages hold no value and still open: {opens:?}");
+    assert!(opens.iter().all(|opens| !*opens), "one row on one page replaces and punctures the whole object: {opens:?}");
+    let on: BTreeSet<u32> = cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap()
+        .into_iter().map(|(page, _)| page).collect();
+    assert_eq!(on, [0].into(), "the successor is on the object's first page alone");
 
     let reader = cell.reader(DATABASE).await;
-    assert_eq!(visible_docs(&reader).await, 4095, "every other row is read, through the file's successor");
+    assert_eq!(visible_docs(&reader).await, 4095, "the untouched rows, on every page, are read through the successor");
     assert_eq!(outcome.audit, Some(crate::domain::EraseAudit::default()), "{outcome:?}");
 }
 
 #[tokio::test]
-async fn an_object_of_a_replaced_file_that_no_locator_reached_is_punctured_on_every_page() {
-    use rtdb_index::footprint::{ObjectReach, PageKind, Reach};
+async fn every_object_of_a_replaced_file_is_punctured_whole_from_its_own_object_table() {
     use rtdb_storage::sealing::keyrings::{Puncture, Successor};
     let (cell, writer, data) = one_row_of_many_erased().await;
     let catalog = writer.head().catalog.with_successors(Arc::new(rtdb_index::catalog::NoSuccessors));
@@ -857,78 +855,29 @@ async fn an_object_of_a_replaced_file_that_no_locator_reached_is_punctured_on_ev
     let metadata = stored(descriptor.metadata.as_ref().expect("a flushed file has a metadata object"));
     assert!(opening_pages(&cell, &metadata).await.iter().all(|opens| *opens));
 
-    let reached = [ObjectReach { kind: PageKind::Data, object: data.key.clone(), reach: Reach::Sparse([1].into()) }];
-    let successor = Successor { patch: "data/test/patches/unread".into(), page: 0, scope: *DATABASE.as_bytes(), tenure: 1 };
-    let edits = crate::domain::erasure::replaced_erasures(&descriptor, &successor, &reached, &BTreeSet::new()).unwrap();
-    assert!(edits.iter().any(|edit| edit.object == metadata.key && edit.puncture == Puncture::Whole), "{edits:?}");
+    let successor = Successor { patch: "data/test/patches/unread".into(), page: 0, scope: *DATABASE.as_bytes(), segment: 1 };
+    let edits = crate::domain::erasure::replaced_erasures(&descriptor, &successor, &BTreeSet::new()).unwrap();
+    assert!(edits.iter().all(|edit| edit.puncture == Puncture::Whole), "{edits:?}");
     for edit in &edits {
         cell.keyrings.erase(edit.seal.ring(), std::slice::from_ref(edit)).await.unwrap();
     }
 
-    let opens = opening_pages(&cell, &metadata).await;
-    assert!(opens.iter().all(|opens| !*opens), "the metadata object no locator reached is punctured on every page: {opens:?}");
-    let opens = opening_pages(&cell, &data).await;
-    assert!(!opens[1] && opens[2..].iter().all(|opens| *opens), "the data object reached sparsely keeps its other pages: {opens:?}");
+    for object in [&metadata, &data] {
+        let opens = opening_pages(&cell, object).await;
+        assert!(opens.iter().all(|opens| !*opens), "{} is punctured on every page: {opens:?}", object.key);
+    }
 }
 
 #[tokio::test]
-async fn successors_resolve_per_page() {
+async fn only_the_issuers_scope_follows_the_successor() {
     let (cell, _writer, data) = one_row_of_many_erased().await;
     cell.storage.run_erasures(DATABASE).await.unwrap();
-    let opens = opening_pages(&cell, &data).await;
-    let successors = cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap();
-    let on: BTreeSet<u32> = successors.iter().map(|(page, _)| *page).collect();
-    let punctured: BTreeSet<u32> = (0..data.pages).filter(|page| !opens[*page as usize]).collect();
-    assert_eq!(on, punctured, "a successor is recorded on each page the erase reached, and on no other");
-    assert!(successors.iter().all(|(_, successor)| successor.scope == *DATABASE.as_bytes()));
     let lineage = [*DATABASE.as_bytes()];
-    let (page, _) = cell.keyrings.object_successor(&data.key, data.seal, data.pages, &lineage).await.unwrap()
+    let (page, successor) = cell.keyrings.object_successor(&data.key, data.seal, data.pages, &lineage).await.unwrap()
         .expect("the issuer follows a successor of the file");
-    assert!(on.contains(&page));
+    assert_eq!((page, successor.scope), (0, *DATABASE.as_bytes()));
     assert_eq!(cell.keyrings.object_successor(&data.key, data.seal, data.pages, &[[9; 16]]).await.unwrap(), None,
         "a database outside the scope reads the file itself");
-}
-
-#[tokio::test]
-async fn the_dense_path_rewrites_and_punctures_the_whole_object() {
-    let (cell, parent, _child) = erased_in_a_family().await;
-    let published = published_data(&parent).await;
-    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert!(outcome.replaced > 0 && outcome.punctured > 0, "{outcome:?}");
-    assert_eq!(outcome.sparse, 0, "a two-row file's one batch page is a dense share of its pages: {outcome:?}");
-    let mut whole = 0;
-    for data in &published {
-        let opens = opening_pages(&cell, data).await;
-        if opens.iter().all(|opens| !*opens) { whole += 1; }
-    }
-    assert!(whole > 0, "a file the erase reached densely is punctured on every page, its footer included");
-}
-
-#[tokio::test]
-async fn a_reader_resolves_a_whole_objects_successor_on_its_first_page_before_reading_a_later_page() {
-    let cell = Cell::new();
-    cell.at(1_000);
-    cell.create(DATABASE).await;
-    let mut writer = cell.writer(DATABASE, 1).await;
-    writer.transact(&put_many(1, 1..=4096)).await.unwrap();
-    writer.retained_root(None).await.unwrap();
-    let data = published_data(&writer).await.remove(0);
-    assert!(data.pages > 4, "a file of 4096 rows spans many pages: {}", data.pages);
-    cell.at(2_000);
-    let ids = (8..=4096).step_by(8).map(EntityId::Integer).collect();
-    writer.transact(&request(2, Op::Erase { table: table(), ids, permit_digest: None })).await.unwrap();
-    writer.retained_root(None).await.unwrap();
-
-    let outcome = cell.storage.run_erasures(DATABASE).await.unwrap().into_values().next().unwrap();
-    assert_eq!(outcome.sparse, 0, "every batch page holds an erased row, a dense share: {outcome:?}");
-    let on: BTreeSet<u32> = cell.keyrings.fresh_object_successors(&data.key, data.seal, data.pages).await.unwrap()
-        .into_iter().map(|(page, _)| page).collect();
-    assert_eq!(on, [0].into(), "a whole object's successor is on its first page alone");
-    let opens = opening_pages(&cell, &data).await;
-    assert!(opens.iter().all(|opens| !*opens), "{opens:?}");
-
-    let reader = cell.reader(DATABASE).await;
-    assert_eq!(visible_docs(&reader).await, 4096 - 512, "the rows the original held past its first page are read through the successor");
 }
 
 #[tokio::test]

@@ -3,13 +3,11 @@
 //! database outside the issuer's subtree still reads. No database wakes: the job reads roots, catalogs and keyrings,
 //! and writes only objects and keyrings under the domain.
 //!
-//! A file's replacement is a patch object holding its new descriptor, named by a successor recorded on each page of the
-//! file's data object that the erase's footprint reached sparsely, or on its first page where it is replaced whole,
-//! scoped to the issuer: the issuer and its descendants read the replacement through [`LineageSuccessors`], which
-//! resolves it across every page before any is opened, and every other database reads the file itself.
-//! What only the subtree reads is punctured per leaf: of the data object, the pages reached where they are a sparse share
-//! of it ([`rtdb_index::footprint::DENSE_SHARE`]); every other object of a replaced file, from the file's own object
-//! table, on every page, whether or not a locator reached it.
+//! A file's replacement is a patch object holding its new descriptor, named by a successor recorded on the first page
+//! of the file's data object, scoped to the issuer: the issuer and its descendants read the replacement through
+//! [`LineageSuccessors`], which resolves it across every page before any is opened, and every other database reads the
+//! file itself. Every object of a replaced file that only the subtree reads is punctured whole, however few of its pages
+//! the footprint reached.
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
@@ -18,7 +16,7 @@ use rtdb_format::{keys::{TableSlug, published_object_key}, log::proto::publicati
 use rtdb_index::{
     CatalogTrie,
     catalog::{BoundedCatalog, NoSuccessors, Successors},
-    footprint::{ErasedSubjects, ObjectReach, PageIndex, PageKind, Reach, Site, footprint},
+    footprint::{ErasedSubjects, PageIndex, PageKind, Site, footprint},
 };
 use rtdb_maintenance::{CompactionExecutor as _, MergeConfig, Replacement, ScopedErase, SegmentCompactor, successor_job};
 use rtdb_storage::sealing::{keyrings::{L_KEY, ObjectErasure, PublicationKeys, Puncture, Successor, UnitKeyrings}, unit_store::UnitStore};
@@ -97,28 +95,16 @@ fn sealed_objects(file: &publication::File) -> Result<Vec<(ObjectKey, ObjectName
         .collect()
 }
 
-/// The keyring edits that retire `old`, a file `successor` replaces: the successor on the pages of its data object the
-/// footprint `reached`, and a puncture of every object in `old`'s own object table that no root in `outside` reaches.
-/// The locators decide only where the successor goes and, for a data object reached sparsely, which of its pages are
-/// punctured; every other object of `old` is punctured on every page, whether or not a locator reached it.
-pub(crate) fn replaced_erasures(
-    old: &publication::File, successor: &Successor, reached: &[ObjectReach], outside: &BTreeSet<ObjectKey>,
-) -> Result<Vec<ObjectErasure>> {
+/// The keyring edits that retire `old`, a file `successor` replaces whole: the successor on its data object's first
+/// page, and a whole puncture of every object in `old`'s own object table that no root in `outside` reaches, whatever
+/// the locators reached of it.
+pub(crate) fn replaced_erasures(old: &publication::File, successor: &Successor, outside: &BTreeSet<ObjectKey>) -> Result<Vec<ObjectErasure>> {
     let (data, _, _) = data_object(old)?.ok_or_else(|| corrupt("a replaced file without a sealed data object"))?;
     let mut edits = Vec::new();
     for (object, _, seal) in sealed_objects(old)? {
-        let reach = reached.iter().find(|found| found.object == object && found.reach.touched()).map(|found| &found.reach);
-        let successors = if object == data {
-            reach.map_or_else(|| [0].into(), Reach::successor_pages).into_iter().map(|page| (page, successor.clone())).collect()
-        } else {
-            Vec::new()
-        };
+        let successors = if object == data { vec![(0, successor.clone())] } else { Vec::new() };
         // Reachability decides, not who wrote the object: no root outside the subtree reaches it.
-        let puncture = match reach {
-            _ if outside.contains(&object) => Puncture::Keep,
-            Some(Reach::Sparse(pages)) if object == data => Puncture::Pages(pages.clone()),
-            _ => Puncture::Whole,
-        };
+        let puncture = if outside.contains(&object) { Puncture::Keep } else { Puncture::Whole };
         if successors.is_empty() && puncture == Puncture::Keep { continue; }
         edits.push(ObjectErasure { object, seal, successors, puncture });
     }
@@ -286,10 +272,8 @@ pub struct EraseOutcome {
     pub reached: BTreeSet<Uuid>,
     /// The files it replaced.
     pub replaced: usize,
-    /// The objects it punctured, whole or page by page.
+    /// The objects it punctured.
     pub punctured: usize,
-    /// Of those, the objects it punctured page by page, their footprint a sparse share of their pages.
-    pub sparse: usize,
     /// The sketch pages of an erased table it punctured.
     pub sketch_pages: usize,
     /// When the punctures landed, where that was after `erase_by − L_KEY`.
@@ -841,7 +825,7 @@ impl DomainStorage {
             let keys = Arc::new(PublicationKeys::new(Arc::clone(self.units.keys()), lineage));
             let sealing = self.units.sealing(Arc::clone(&keys), Arc::clone(&uploads) as Arc<dyn rtdb_storage::sealing::unit_store::UploadTag>);
             let mut files: Vec<Option<Vec<u8>>> = Vec::new();
-            let mut replaced: Vec<(publication::File, u32, Vec<ObjectReach>)> = Vec::new();
+            let mut replaced: Vec<(publication::File, u32)> = Vec::new();
             let catalogs = self.retained_catalogs(member).await?;
             for catalog in &catalogs {
                 for table in &tables {
@@ -898,7 +882,7 @@ impl DomainStorage {
                                 Some(file.descriptor_body())
                             }
                         });
-                        replaced.push((descriptor.as_ref().clone(), u32::try_from(files.len() - 1).map_err(corrupt)?, reached));
+                        replaced.push((descriptor.as_ref().clone(), u32::try_from(files.len() - 1).map_err(corrupt)?));
                     }
                 }
             }
@@ -911,12 +895,11 @@ impl DomainStorage {
             ciborium::into_writer(&Patch { files }, &mut bytes).map_err(corrupt)?;
             sealing.put(&patch, Bytes::from(bytes)).await?;
             keys.publish().await?;
-            for (old, entry, reached) in replaced {
+            for (old, entry) in replaced {
                 let successor = Successor { patch: patch.as_str().to_owned(), page: entry, scope: *issuer.as_bytes(), segment: tenure };
                 // TODO(wp3-keyhome-d23ae830): keyhome names the issuer's segment ordinal here; the registered tenure stands in for it.
-                for edit in replaced_erasures(&old, &successor, &reached, &outside)? {
+                for edit in replaced_erasures(&old, &successor, &outside)? {
                     outcome.punctured += usize::from(edit.puncture != Puncture::Keep);
-                    outcome.sparse += usize::from(matches!(edit.puncture, Puncture::Pages(_)));
                     edits.entry(edit.seal.ring()).or_default().push(edit);
                 }
                 outcome.replaced += 1;

@@ -14,9 +14,6 @@ use rtdb_types::{Iid, Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectNa
 
 use crate::catalog::BoundedCatalog;
 
-/// Above this share of an object's pages, an erase rewrites the whole object and punctures it whole.
-pub const DENSE_SHARE: f64 = 0.3;
-
 /// The subjects of one erase: per table, the `iid`s it erased, and its admission time `t_e`, at or below which every
 /// version of them is erased.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,57 +50,34 @@ pub enum PageKind {
     Root,
 }
 
-/// Where an erase reaches one object, in its pages.
+/// Where an erase reaches one object, in its pages. Until a successor can patch an object page by page, an erase
+/// replaces and punctures every object of a file it reached whole, so the pages only say which file was reached.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reach {
     Untouched,
-    /// The pages an erased version reached, at most [`DENSE_SHARE`] of the object's: those pages carry the successor
-    /// and are punctured, and the object's other pages still open.
-    Sparse(BTreeSet<u32>),
-    /// Every page: the object is replaced and punctured whole. `reached` names the pages an erased version reached
-    /// where a locator could say, and is empty where it reached the object as a whole.
-    Whole { reached: BTreeSet<u32> },
+    /// The pages an erased version reached, as the object's page index routes them.
+    Pages(BTreeSet<u32>),
+    /// The object as a whole, with no page named.
+    Whole,
 }
 
 impl Reach {
-    /// `pages` of an object of `total` pages: sparse, or whole once they are dense.
-    pub fn of(pages: BTreeSet<u32>, total: u32) -> Self {
-        if pages.is_empty() {
-            Self::Untouched
-        } else if total == 0 || pages.len() as f64 > DENSE_SHARE * f64::from(total) {
-            Self::Whole { reached: pages }
-        } else {
-            Self::Sparse(pages)
-        }
+    /// `pages` of an object, untouched where there are none.
+    pub fn pages(pages: BTreeSet<u32>) -> Self {
+        if pages.is_empty() { Self::Untouched } else { Self::Pages(pages) }
     }
-
-    /// The object as a whole, with no page named.
-    pub fn whole() -> Self { Self::Whole { reached: BTreeSet::new() } }
 
     pub fn touched(&self) -> bool { !matches!(self, Self::Untouched) }
-
-    /// The pages a successor is recorded on: the pages reached where sparse, and the object's first where it is
-    /// replaced whole, which a reader resolves before it opens any page of the object.
-    pub fn successor_pages(&self) -> BTreeSet<u32> {
-        match self {
-            Self::Untouched => BTreeSet::new(),
-            Self::Sparse(pages) if !pages.is_empty() => pages.clone(),
-            Self::Sparse(_) | Self::Whole { .. } => [0].into(),
-        }
-    }
 
     /// The union of two locators' reach into one object: whole once either is.
     fn union(self, other: Self) -> Self {
         match (self, other) {
             (Self::Untouched, reach) | (reach, Self::Untouched) => reach,
-            (Self::Sparse(mut left), Self::Sparse(right)) => {
+            (Self::Pages(mut left), Self::Pages(right)) => {
                 left.extend(right);
-                Self::Sparse(left)
+                Self::Pages(left)
             }
-            (Self::Sparse(mut left) | Self::Whole { reached: mut left }, Self::Sparse(right) | Self::Whole { reached: right }) => {
-                left.extend(right);
-                Self::Whole { reached: left }
-            }
+            (Self::Whole, _) | (_, Self::Whole) => Self::Whole,
         }
     }
 }
@@ -162,7 +136,7 @@ fn object_key(object: &publication::PhysicalObject) -> Result<Option<ObjectKey>>
 }
 
 /// The event pages of a data file, routed to by its page index: the pages holding a subject's version at or below
-/// `t_e`, sparse or whole by [`DENSE_SHARE`]. A file without a page index, or an unsealed one, is reached whole.
+/// `t_e`. A file without a page index, or an unsealed one, is reached whole.
 pub struct DataLocator;
 
 #[async_trait::async_trait]
@@ -173,10 +147,9 @@ impl Locator for DataLocator {
         let Some(data) = &file.data else { return Ok(Vec::new()) };
         if !may_hold(table, file, erased)? { return Ok(Vec::new()) }
         let Some(object) = object_key(data)? else { return Ok(Vec::new()) };
-        let total = data.sealed.as_ref().map(publication::SealedUnder::page_count);
-        let reach = match (total, index.data_pages(table, file, erased).await?) {
-            (Some(total), Some(pages)) => Reach::of(pages, total),
-            _ => Reach::whole(),
+        let reach = match (&data.sealed, index.data_pages(table, file, erased).await?) {
+            (Some(_), Some(pages)) => Reach::pages(pages),
+            _ => Reach::Whole,
         };
         Ok(if reach.touched() { vec![ObjectReach { kind: self.kind(), object, reach }] } else { Vec::new() })
     }
@@ -192,7 +165,7 @@ impl Locator for StatisticsLocator {
         let Site::File { table, file } = site else { return Ok(Vec::new()) };
         let Some(metadata) = &file.metadata else { return Ok(Vec::new()) };
         if !may_hold(table, file, erased)? { return Ok(Vec::new()) }
-        Ok(object_key(metadata)?.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::whole() }).into_iter().collect())
+        Ok(object_key(metadata)?.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole }).into_iter().collect())
     }
 }
 
@@ -211,7 +184,7 @@ fn derived(kind: PageKind, site: &Site<'_>, erased: &ErasedSubjects, select: fn(
     let mut reached = Vec::new();
     for artefact in file.artefacts.iter().filter(|artefact| select(artefact)) {
         if let Some(object) = artefact.object.as_ref().map(object_key).transpose()?.flatten() {
-            reached.push(ObjectReach { kind, object, reach: Reach::whole() });
+            reached.push(ObjectReach { kind, object, reach: Reach::Whole });
         }
     }
     Ok(reached)
@@ -261,7 +234,7 @@ impl Locator for SearchRunLocator {
                 Some(_) => Some(ObjectKey::new(run.object_key()?)?),
                 None => artefact.object.as_ref().map(object_key).transpose()?.flatten(),
             };
-            reached.extend(object.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::whole() }));
+            reached.extend(object.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole }));
         }
         Ok(reached)
     }
@@ -285,7 +258,7 @@ impl Locator for SketchLocator {
             catalog.at() < *position
         };
         if !undropped { return Ok(Vec::new()) }
-        Ok(catalog.sketch_page_key(oid)?.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::whole() })
+        Ok(catalog.sketch_page_key(oid)?.map(|object| ObjectReach { kind: self.kind(), object, reach: Reach::Whole })
             .into_iter().collect())
     }
 }
@@ -377,13 +350,10 @@ mod tests {
     }
 
     #[test]
-    fn a_footprint_over_a_third_of_an_objects_pages_is_the_whole_object() {
-        assert_eq!(Reach::of(BTreeSet::new(), 10), Reach::Untouched);
-        assert_eq!(Reach::of([1, 2, 3].into(), 10), Reach::Sparse([1, 2, 3].into()));
-        assert_eq!(Reach::of([1, 2, 3, 4].into(), 10), Reach::Whole { reached: [1, 2, 3, 4].into() });
-        assert_eq!(Reach::Sparse([1].into()).successor_pages(), [1].into(), "a successor is recorded on the reached page");
-        assert_eq!(Reach::whole().successor_pages(), [0].into());
-        assert_eq!(Reach::Whole { reached: [3, 4].into() }.successor_pages(), [0].into(), "a whole object's successor is on its first page alone");
+    fn a_reach_is_whole_once_any_locator_reaches_the_object_whole() {
+        assert_eq!(Reach::pages(BTreeSet::new()), Reach::Untouched);
+        assert_eq!(Reach::pages([1].into()).union(Reach::pages([3].into())), Reach::Pages([1, 3].into()));
+        assert_eq!(Reach::pages([1].into()).union(Reach::Whole), Reach::Whole);
     }
 
     #[tokio::test]
@@ -393,14 +363,12 @@ mod tests {
         let site = Site::File { table: &table, file: &file };
         let reached = footprint(&site, &erased, &Routed(Some([4].into()))).await.unwrap();
         let data = reached.iter().find(|object| object.kind == PageKind::Data).expect("the data object is reached");
-        assert_eq!(data.reach, Reach::Sparse([4].into()), "one page of ten is a sparse footprint");
+        assert_eq!(data.reach, Reach::Pages([4].into()), "the page index routes the subject to one page");
         let statistics = reached.iter().find(|object| object.kind == PageKind::Statistics).expect("the statistics are reached");
-        assert_eq!(statistics.reach, Reach::whole(), "statistics cover every row");
+        assert_eq!(statistics.reach, Reach::Whole, "statistics cover every row");
 
-        let dense = footprint(&site, &erased, &Routed(Some([1, 2, 3, 4].into()))).await.unwrap();
-        assert!(matches!(dense[0].reach, Reach::Whole { .. }), "four pages of ten replace the whole object");
         let unindexed = footprint(&site, &erased, &Routed(None)).await.unwrap();
-        assert_eq!(unindexed[0].reach, Reach::whole(), "a file with no page index is reached whole");
+        assert_eq!(unindexed[0].reach, Reach::Whole, "a file with no page index is reached whole");
     }
 
     #[tokio::test]
@@ -426,7 +394,7 @@ mod tests {
         let site = Site::File { table: &table, file: &history };
         let reached = WriteHistoryLocator.reach(&site, &erased, &Routed(None)).await.unwrap();
         assert_eq!(reached.len(), 1);
-        assert_eq!(reached[0].reach, Reach::whole());
+        assert_eq!(reached[0].reach, Reach::Whole);
         assert!(ArtefactLocator.reach(&site, &erased, &Routed(None)).await.unwrap().is_empty(), "write history is its own locator's");
     }
 
@@ -451,7 +419,7 @@ mod tests {
             "a run over its writer's own block is bounded by the writer's summary");
         let merged = db_writer(4, vec![2, 3, 4]);
         let reached = SearchRunLocator.reach(&Site::File { table: &table, file: &merged }, &erased, &index).await.unwrap();
-        assert_eq!(reached.iter().map(|object| &object.reach).collect::<Vec<_>>(), [&Reach::whole()]);
+        assert_eq!(reached.iter().map(|object| &object.reach).collect::<Vec<_>>(), [&Reach::Whole]);
         let other = TableRef::new("public", "other");
         assert!(SearchRunLocator.reach(&Site::File { table: &other, file: &merged }, &erased, &index).await.unwrap().is_empty(),
             "a table the erase names no subject of is untouched");

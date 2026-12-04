@@ -285,9 +285,9 @@ pub struct ObjectErasure {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Puncture {
     Keep,
-    /// The pages an erased version reached, where they are a sparse share of the object.
+    /// The pages named; the erase job punctures none this way until a successor can patch an object page by page.
     Pages(std::collections::BTreeSet<u32>),
-    /// Every page, where the footprint is dense or the object is replaced whole.
+    /// Every page: what the erase job punctures of each object of a file it replaces.
     Whole,
 }
 
