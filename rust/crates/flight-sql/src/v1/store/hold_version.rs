@@ -89,8 +89,8 @@ impl Service {
             return false;
         }
         let Ok(database) = self.0.node.catalog().database(&call.database) else { return false; };
-        let Some(driver) = database.serving_driver() else { return false; };
-        self.check_hold_attachment(call, &database).is_ok() && driver.supports_store_version_holds().await
+        let Some(lifecycle) = database.serving_driver().and_then(|driver| driver.lifecycle()) else { return false; };
+        self.check_hold_attachment(call, &database).is_ok() && lifecycle.orders_writes().await
     }
 
     pub(super) async fn store_hold_version(&self, call: &Call, request: proto::HoldVersionRequest) -> Result<Vec<u8>, Status> {
@@ -105,7 +105,8 @@ impl Service {
         let reader = reader_identity(database_id, account);
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;
-        let reply = driver.store_version_hold(reader, operation, &call.cancellation).await.map_err(error::anomaly)?;
+        let lifecycle = driver.lifecycle().ok_or_else(|| error::anomaly(rtdb_node::serving::version_hold_unsupported()))?;
+        let reply = lifecycle.store_version_hold(reader, operation, &call.cancellation).await.map_err(error::anomaly)?;
         principal.revalidate(self.0.node.now()).await.map_err(error::anomaly)?;
         self.check_hold_attachment(call, &database)?;
         let outcome = match reply {

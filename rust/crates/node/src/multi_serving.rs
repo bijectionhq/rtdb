@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Custody, RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Custody, Lifecycle, RowVisibility, ServingDriver, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -746,14 +746,6 @@ impl ServingDriver for MultiServing {
 
     fn files(&self) -> Option<Arc<BufferPool>> { Some(Arc::clone(&self.storage)) }
 
-    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_index::head::Cut> {
-        self.serve(async { self.database.lock().await.hold_feed(&name, after, until).await }).await
-    }
-
-    async fn erase_rows(&self, request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
-        self.serve(async { self.database.lock().await.erase_rows(request).await }).await
-    }
-
     async fn adapter_read(
         &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
     ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
@@ -832,6 +824,8 @@ impl ServingDriver for MultiServing {
 
     fn store(&self) -> Option<&dyn StoreSurface> { Some(self) }
 
+    fn lifecycle(&self) -> Option<&dyn Lifecycle> { Some(self) }
+
     async fn managed_workload(&self, request: workload::Request,
                               cancellation: &CancellationToken) -> Result<workload::Reply> {
         self.serve(async {
@@ -869,30 +863,6 @@ impl ServingDriver for MultiServing {
 
     async fn query_head(&self, at: At, now: Timestamp, cancellation: &CancellationToken) -> Result<QueryHead> {
         self.open_query_head(at, now, cancellation).await
-    }
-
-    async fn supports_store_purge_floor(&self) -> bool {
-        self.serve(async { Ok(self.is_writer().await) }).await.unwrap_or(false)
-    }
-
-    async fn supports_store_version_holds(&self) -> bool {
-        self.supports_store_purge_floor().await
-    }
-
-    async fn store_version_hold(
-        &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
-    ) -> Result<StoreVersionHoldReply> {
-        cancellation.run_until_cancelled(self.serve(self.writes.store_version_hold(reader, request)))
-            .await.ok_or_else(interrupted)?
-    }
-
-    async fn publish_store_purge_floor(
-        &self, since: Basis, keep_from: u64, retention_micros: i64, reads: Vec<KeyRange>, writer: StoreWriterClaim,
-        memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
-    ) -> Result<()> {
-        cancellation.run_until_cancelled(self.serve(
-            self.writes.publish_store_purge_floor(since, keep_from, retention_micros, reads, Some(writer), memory),
-        )).await.ok_or_else(interrupted)?
     }
 
     async fn query_workload_root(
@@ -1006,14 +976,6 @@ impl ServingDriver for MultiServing {
         }).await.ok_or_else(interrupted)?
     }
 
-    async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<ReclaimedKeys> {
-        self.serve(async {
-            cancellation.run_until_cancelled(async {
-                self.database.lock().await.reclaim_keys().await
-            }).await.ok_or_else(interrupted)?
-        }).await
-    }
-
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -1056,6 +1018,45 @@ impl ServingDriver for MultiServing {
                 })
                 .await
                 .ok_or_else(interrupted)?
+        }).await
+    }
+}
+
+#[async_trait]
+impl Lifecycle for MultiServing {
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, _cancellation: &CancellationToken) -> Result<rtdb_index::head::Cut> {
+        self.serve(async { self.database.lock().await.hold_feed(&name, after, until).await }).await
+    }
+
+    async fn erase_rows(&self, request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
+        self.serve(async { self.database.lock().await.erase_rows(request).await }).await
+    }
+
+    async fn orders_writes(&self) -> bool {
+        self.serve(async { Ok(self.is_writer().await) }).await.unwrap_or(false)
+    }
+
+    async fn store_version_hold(
+        &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
+    ) -> Result<StoreVersionHoldReply> {
+        cancellation.run_until_cancelled(self.serve(self.writes.store_version_hold(reader, request)))
+            .await.ok_or_else(interrupted)?
+    }
+
+    async fn publish_store_purge_floor(
+        &self, since: Basis, keep_from: u64, retention_micros: i64, reads: Vec<KeyRange>, writer: StoreWriterClaim,
+        memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
+    ) -> Result<()> {
+        cancellation.run_until_cancelled(self.serve(
+            self.writes.publish_store_purge_floor(since, keep_from, retention_micros, reads, Some(writer), memory),
+        )).await.ok_or_else(interrupted)?
+    }
+
+    async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<ReclaimedKeys> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                self.database.lock().await.reclaim_keys().await
+            }).await.ok_or_else(interrupted)?
         }).await
     }
 }
@@ -1651,11 +1652,11 @@ mod tests {
         assert_eq!(disjoint.touched, None);
         assert_eq!(disjoint.through, first_claim);
 
-        assert!(!follower.supports_store_purge_floor().await);
+        assert!(!follower.orders_writes().await);
         let refusal = follower.publish_store_purge_floor(floor, floor.position(), 0, guards(), first_writer, reserve(), &cancellation)
             .await.unwrap_err();
         assert_eq!(refusal.code, "rtdb/no-writer");
-        assert!(writer.supports_store_purge_floor().await);
+        assert!(writer.orders_writes().await);
         let active = writer.enter_local_store_read(At::Exactly(first), &cancellation).await.unwrap().unwrap();
         assert_eq!(active.basis(), first);
         writer.check_local_store_basis(first, &[], &cancellation, Some(&active)).await.unwrap();

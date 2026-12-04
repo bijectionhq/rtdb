@@ -467,6 +467,47 @@ impl AppliedWatch {
     pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
 }
 
+/// What a database's writer orders over its history: erasure, feed and Version holds, the purge floor and key reclamation.
+#[async_trait]
+pub trait Lifecycle: Send + Sync {
+    /// Whether this attachment holds its database's writer seat now, which is where the purge floor and Version holds
+    /// are ordered.
+    async fn orders_writes(&self) -> bool;
+
+    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
+    #[cfg(feature = "multi")]
+    async fn hold_feed(&self, name: String, after: u64, until: Timestamp, cancellation: &CancellationToken) -> Result<Cut>;
+
+    /// The adapter's erase, through the database's one erase entry point.
+    #[cfg(feature = "multi")]
+    async fn erase_rows(&self, request: rtdb_db::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows>;
+
+    #[cfg(feature = "multi")]
+    async fn store_version_hold(
+        &self, reader: [u8; 32], request: StoreVersionHoldRequest, cancellation: &CancellationToken,
+    ) -> Result<StoreVersionHoldReply>;
+
+    /// Success confirms the durable floor after checking the retained basis, census time, guards and current writer claim.
+    async fn publish_store_purge_floor(
+        &self, since: Basis, keep_from: u64, retention_micros: i64, reads: Vec<KeyRange>, writer: StoreWriterClaim,
+        memory: Arc<MemoryReservation>, cancellation: &CancellationToken,
+    ) -> Result<()>;
+
+    /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
+    #[cfg(feature = "multi")]
+    async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys>;
+}
+
+/// The refusal of a purge floor by an attachment without the Lifecycle capability.
+pub fn purge_floor_unsupported() -> Anomaly {
+    Anomaly::unsupported("rtdb.store/purge-unsupported", "This route cannot order a store purge floor")
+}
+
+/// The refusal of a Store Version hold by an attachment without the Lifecycle capability.
+pub fn version_hold_unsupported() -> Anomaly {
+    Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot order a Store Version hold")
+}
+
 /// The ordered-bytes store: reads, watches, changed keys and sizes, and the turns that fence a reply.
 #[async_trait]
 pub trait StoreSurface: Send + Sync {
@@ -610,18 +651,6 @@ pub trait ServingDriver: Send + Sync {
         Err(workload::denied())
     }
 
-    /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
-    #[cfg(feature = "multi")]
-    async fn hold_feed(&self, _name: String, _after: u64, _until: Timestamp, _cancellation: &CancellationToken) -> Result<Cut> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/feed-hold", "This attachment holds no feed"))
-    }
-
-    /// The adapter's erase, through the database's one erase entry point.
-    #[cfg(feature = "multi")]
-    async fn erase_rows(&self, _request: rtdb_db::EraseRows, _cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))
-    }
-
     /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
     /// fences its delivery.
     #[cfg(feature = "multi")]
@@ -688,11 +717,7 @@ pub trait ServingDriver: Send + Sync {
 
     fn store(&self) -> Option<&dyn StoreSurface> { None }
 
-    /// Runs one key reclamation pass: destroys, in the key home, the keys of the custody groups the database revoked.
-    #[cfg(feature = "multi")]
-    async fn reclaim_keys(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/key-reclamation", "The attachment revokes no custody keys"))
-    }
+    fn lifecycle(&self) -> Option<&dyn Lifecycle> { None }
 
     async fn query_sql(&self, source: QuerySource, now: Timestamp, cancellation: &CancellationToken)
         -> Result<(QueryView, Option<Arc<rtdb_storage::cache::BufferPool>>)> {
@@ -749,26 +774,6 @@ pub trait ServingDriver: Send + Sync {
     ) -> Result<Receipt>;
 
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
-
-    async fn supports_store_purge_floor(&self) -> bool { false }
-
-    #[cfg(feature = "multi")]
-    async fn supports_store_version_holds(&self) -> bool { false }
-
-    #[cfg(feature = "multi")]
-    async fn store_version_hold(
-        &self, _reader: [u8; 32], _request: StoreVersionHoldRequest, _cancellation: &CancellationToken,
-    ) -> Result<StoreVersionHoldReply> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.store/hold-unsupported", "This route cannot order a Store Version hold"))
-    }
-
-    /// Success confirms the durable floor after checking the retained basis, census time, guards and current writer claim.
-    async fn publish_store_purge_floor(
-        &self, _since: Basis, _keep_from: u64, _retention_micros: i64, _reads: Vec<KeyRange>, _writer: StoreWriterClaim,
-        _memory: Arc<MemoryReservation>, _cancellation: &CancellationToken,
-    ) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb.store/purge-unsupported", "This route cannot order a store purge floor"))
-    }
 
     /// A cursor below the retained effect floor reports `rtdb/cursor-expired`.
     async fn changes(
