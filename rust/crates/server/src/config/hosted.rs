@@ -17,6 +17,15 @@ pub(super) fn check(document: &Yaml) -> Result<()> {
     check_value(document, &fields)
 }
 
+#[cfg(feature = "multi")]
+pub(super) fn check_local(document: &Yaml) -> Result<()> {
+    let mut fields: Value = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
+        .expect("the embedded hosted configuration contract is valid JSON");
+    fields["domainStorage"]["keyService"] = serde_json::json!({ "files": true });
+    fields["peerCache"] = serde_json::json!({ "enabled": true, "timeout": true });
+    check_value(document, &fields)
+}
+
 pub fn native_multi_configuration_fields() -> Value {
     let Value::Object(mut fields) = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
         .expect("the embedded hosted configuration contract is valid JSON")
@@ -112,7 +121,7 @@ mod tests {
         let kms = decode("{bucket: data, domain: pool, keyService: {primaryBucket: keys, replicaBucket: replica, \
             kmsKeyArn: 'arn:aws:kms:eu-north-1:111122223333:key/mrk-1', replicaKmsKeyArn: 'arn:aws:kms:eu-west-1:111122223333:key/mrk-1'}}");
         require_kms_key_home(Some(&kms)).unwrap();
-        let files = decode("{bucket: data, domain: pool, keyService: {files: /keys}}");
+        let files = decode("{domain: pool, keyService: {files: /keys}}");
         assert_eq!(require_kms_key_home(Some(&files)).unwrap_err().code, "rtdb.server/hosted-key-home");
         assert_eq!(require_kms_key_home(None).unwrap_err().code, "rtdb.server/hosted-key-home",
             "with no domain storage a node would fall back to a file or in-memory key home");

@@ -201,10 +201,9 @@ impl Cell {
         let parent_roots = Arc::new(rtdb_db::ParentRoots::cached());
         let logs = Arc::new(TierLogs { tier, parent_roots: Arc::clone(&parent_roots) });
 
-        // `bucket` is never opened: this harness opens the domain's objects itself, over the cell's object store.
         let yaml = format!(
             "server: {{port: 0}}\nflightSql: null\nhealthz: null\ncompactor: {{threads: 0}}\n\
-             domainStorage: {{bucket: unused, domain: {DOMAIN}, keyService: {{files: '{}'}}}}",
+             domainStorage: {{domain: {DOMAIN}, keyService: {{files: '{}'}}}}",
             self.key_files.0.display(),
         );
         let configuration = NodeConfiguration::from_yaml_with_environment(&yaml, &|_| None, false)?;

@@ -72,7 +72,9 @@ The key service opens over two media, and refuses to open while their buckets di
 The primary medium is `primaryBucket` with the domain's multi-Region KMS key `kmsKeyArn`; the replica medium is `replicaBucket` with that key's replica `replicaKmsKeyArn`.
 Each medium's S3 and KMS clients use the region its key ARN names, so each key bucket has to live in its key's region.
 A key ARN must have the form `arn:<partition>:kms:<region>:<account>:key/<id>`; one whose region does not parse is refused.
-For standalone and development use, `keyService: {files: <path>}` puts both media in directories under one local path instead, with no bucket or KMS key; it takes no other field.
+A loopback `rtdb-multi node --local` or `worker --local` uses `keyService: {files: <path>}` with no bucket or prefix.
+The key media and `objects/<domain>/` live under that path.
+A local process requires absolute file paths for the registers and key service, and a pre-issued identity.
 That medium is durable on its one disk only, with no replica and no irreversible destruction.
 A hosted node (`rtdb-multi`) refuses to start, with `rtdb.server/hosted-key-home`, unless `keyService` names the key buckets and `kmsKeyArn`: AWS KMS is its only key home, and neither `files` nor a missing `domainStorage`, which would leave it on a file or in-memory KMS, is accepted.
 The key home wraps its keys under `kmsKeyArn` with the encryption context `{"domain": <domain>, "keyhome-context": <hex>}`, so an IAM policy can scope a role to one domain with `kms:EncryptionContext:domain`.

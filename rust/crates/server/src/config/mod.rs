@@ -25,7 +25,7 @@ pub use hosted::native_multi_configuration_fields;
 #[cfg(feature = "multi")]
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 #[cfg(feature = "multi")]
-pub use domain_storage::{DomainStorageSettings, KeyServiceSettings, KmsKeyArn, PlaintextCacheSettings};
+pub use domain_storage::{DomainObjects, DomainStorageSettings, KeyServiceSettings, KmsKeyArn, PlaintextCacheSettings};
 
 #[derive(Clone, Debug)]
 pub struct PgwireSettings { pub host: String, pub port: i32, pub read_only_port: i32, pub connections: usize, pub ssl: Option<KeyStoreSettings> }
@@ -184,6 +184,22 @@ impl NodeConfiguration {
         resolve_env_vars(&mut value, &environment)?;
         let config = Self::from_value(value, &environment, false)?;
         hosted::require_kms_key_home(config.domain_storage.as_ref())?;
+        Ok(config)
+    }
+
+    /// A loopback Multi process persists both its objects and keys on local disk.
+    #[cfg(feature = "multi")]
+    pub fn from_local_multi_yaml(text: &str) -> Result<Self> {
+        let environment = |name: &str| std::env::var(name).ok();
+        let mut value = parse_yaml(text)?;
+        hosted::check_local(&value)?;
+        resolve_env_vars(&mut value, &environment)?;
+        let config = Self::from_value(value, &environment, false)?;
+        if !matches!(config.domain_storage.as_ref().map(|settings| &settings.objects),
+            Some(DomainObjects::Files(path)) if path.is_absolute())
+        {
+            return Err(invalid("A local Multi process requires an absolute domainStorage.keyService.files directory"));
+        }
         Ok(config)
     }
 

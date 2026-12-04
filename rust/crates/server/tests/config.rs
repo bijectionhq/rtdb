@@ -308,8 +308,11 @@ const DOMAIN_STORAGE: &str = "domainStorage:
 #[test]
 fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     let settings = decode(DOMAIN_STORAGE).unwrap().domain_storage.unwrap();
-    assert_eq!(settings.bucket, "objects");
-    assert_eq!(settings.prefix.as_deref(), Some("cells/one"));
+    let rtdb_server::config::DomainObjects::S3 { bucket, prefix } = &settings.objects else {
+        panic!("the hosted fixture uses object storage");
+    };
+    assert_eq!(bucket, "objects");
+    assert_eq!(prefix.as_deref(), Some("cells/one"));
     assert_eq!(settings.domain.as_str(), "pool-a");
     assert_eq!(settings.collection_interval, Duration::from_secs(5 * 60));
     assert_eq!(settings.job_interval, Duration::from_secs(10));
@@ -325,7 +328,7 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
     let defaults = DOMAIN_STORAGE.replace("  prefix: cells/one\n", "").replace("  collectionInterval: PT5M\n", "")
         .replace("  jobInterval: PT10S\n", "");
     let settings = decode(&defaults).unwrap().domain_storage.unwrap();
-    assert_eq!(settings.prefix, None);
+    assert!(matches!(settings.objects, rtdb_server::config::DomainObjects::S3 { prefix: None, .. }));
     assert_eq!(settings.collection_interval, Duration::from_secs(10 * 60));
     assert!(decode(&DOMAIN_STORAGE.replace("  jobInterval: PT10S\n", "  jobInterval: PT10S\n  retiredGenerationGrace: P2D\n")).is_err(),
         "key generations are gone, and so is their grace");
@@ -337,10 +340,17 @@ fn a_domain_storage_section_names_the_objects_keys_and_collection_cadence() {
 #[cfg(feature = "multi")]
 #[test]
 fn a_files_key_service_names_one_local_directory_and_nothing_else() {
-    let files = DOMAIN_STORAGE.split("  keyService:\n").next().unwrap().to_owned() + "  keyService:\n    files: /var/lib/rtdb/keys\n";
-    let settings = decode(&files).unwrap().domain_storage.unwrap();
+    let files = "domainStorage:\n  domain: pool-a\n  keyService:\n    files: /var/lib/rtdb/keys\n";
+    let local = rtdb_server::config::NodeConfiguration::from_local_multi_yaml(
+        &format!("{files}peerCache: {{enabled: false}}\n"),
+    ).unwrap();
+    assert!(!local.peer_cache.enabled);
+    assert!(rtdb_server::config::NodeConfiguration::from_hosted_yaml(files).is_err());
+    assert!(rtdb_server::config::NodeConfiguration::from_local_multi_yaml(DOMAIN_STORAGE).is_err());
+    let settings = decode(files).unwrap().domain_storage.unwrap();
+    assert_eq!(settings.objects, rtdb_server::config::DomainObjects::Files("/var/lib/rtdb/keys".into()));
     assert_eq!(settings.key_service, rtdb_server::config::KeyServiceSettings::Files("/var/lib/rtdb/keys".into()));
-    assert!(decode(&(files.clone() + "    primaryBucket: keys-primary\n")).is_err(), "files beside a bucket");
+    assert!(decode(&format!("{files}    primaryBucket: keys-primary\n")).is_err(), "files beside a bucket");
     assert!(decode(&files.replace("files: /var/lib/rtdb/keys", "files: ''")).is_err(), "an empty path");
 }
 

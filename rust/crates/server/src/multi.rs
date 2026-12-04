@@ -10,12 +10,12 @@ mod storage {
     use rtdb_db::{DomainOptions, DomainStorage, KeyHomeLineageSecrets};
     use rtdb_index::{catalog::Limits, fold_meta::FoldMetaLimits};
     use rtdb_storage::{
-        IoRegion, ObjectKey, disk_cache::DiskCache,
+        IoRegion, LocalStore, ObjectKey, ObjectStore, disk_cache::DiskCache,
         sealing::plaintext_cache::{PlaintextCache, PlaintextCacheConfig, SpillConfig, SystemPageLock},
     };
     use rtdb_types::{Anomaly, LineageSecrets, MemoryBudget, Result, Timestamp};
 
-    use crate::config::NodeConfiguration;
+    use crate::config::{DomainObjects, NodeConfiguration};
 
     const CLOCK_DRIFT_MICROS: i64 = 250_000;
     const LIMITS: Limits = Limits { unpublished_bytes: 256 << 20, l0_files_per_table: 16 };
@@ -38,11 +38,16 @@ mod storage {
         })?;
         let domain = settings.domain.clone();
         tracing::info!(cell = %scope.cell, pool = %scope.pool, %domain, "Opening the pool's storage domain");
-        let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
-        let mut objects = rtdb_s3::S3Config::new(settings.bucket.clone());
-        objects.prefix = settings.prefix.clone();
-        objects.region = aws.region().map(|region| region.as_ref().to_owned());
-        let store = objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?;
+        let store: Arc<dyn ObjectStore> = match &settings.objects {
+            DomainObjects::Files(directory) => Arc::new(LocalStore::open(directory.join("objects").join(domain.as_str()))?),
+            DomainObjects::S3 { bucket, prefix } => {
+                let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
+                let mut objects = rtdb_s3::S3Config::new(bucket.clone());
+                objects.prefix = prefix.clone();
+                objects.region = aws.region().map(|region| region.as_ref().to_owned());
+                objects.open(&ObjectKey::new(format!("data/{domain}"))?, &BTreeMap::<String, rtdb_s3::S3Credentials>::new(), IoRegion::new()).await?
+            }
+        };
         let keys = crate::resources::domain_key_service(settings).await?;
         let keyrings = crate::resources::domain_keyrings(settings).await?;
         let lineage_secrets: Arc<dyn LineageSecrets> = Arc::new(KeyHomeLineageSecrets::new(Arc::clone(&store), Arc::clone(keyrings.lineages())));

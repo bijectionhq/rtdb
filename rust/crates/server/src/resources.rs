@@ -295,7 +295,7 @@ pub(crate) async fn native_key_home(config: &NodeConfiguration) -> Result<Option
     use keyhome::{FileKeyBucket, FileKms, Key32, KeyBucket, KeyHome, LineageSecrets, MemoryKeyBucket, MemoryKms};
     use rtdb_storage::{LocalStore, MemoryStore, ObjectStore};
 
-    use crate::config::KeyServiceSettings;
+    use crate::config::DomainObjects;
 
     fn key_home_error(error: keyhome::Error) -> rtdb_types::Anomaly {
         rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.server/key-home",
@@ -304,20 +304,20 @@ pub(crate) async fn native_key_home(config: &NodeConfiguration) -> Result<Option
 
     if let Some(settings) = &config.domain_storage {
         let keyrings = domain_keyrings(settings).await?;
-        let store: Arc<dyn ObjectStore> = match &settings.key_service {
-            KeyServiceSettings::Files(path) => Arc::new(LocalStore::open(path.join("native"))?),
+        let store: Arc<dyn ObjectStore> = match &settings.objects {
+            DomainObjects::Files(path) => Arc::new(LocalStore::open(path.join("native"))?),
             #[cfg(feature = "s3")]
-            KeyServiceSettings::Buckets { .. } => {
+            DomainObjects::S3 { bucket, prefix } => {
                 let aws = aws_config::defaults(aws_config::BehaviorVersion::latest()).load().await;
-                let mut objects = rtdb_s3::S3Config::new(settings.bucket.clone());
-                objects.prefix = settings.prefix.clone();
+                let mut objects = rtdb_s3::S3Config::new(bucket.clone());
+                objects.prefix = prefix.clone();
                 objects.region = aws.region().map(|region| region.as_ref().to_owned());
                 let root = rtdb_storage::ObjectKey::new(format!("data/{}/native", settings.domain))?;
                 objects.open(&root, &std::collections::BTreeMap::<String, rtdb_s3::S3Credentials>::new(), rtdb_storage::IoRegion::new()).await?
             }
             #[cfg(not(feature = "s3"))]
-            KeyServiceSettings::Buckets { .. } => return Err(rtdb_types::Anomaly::incorrect(
-                "rtdb.server/domain-storage", "domainStorage.keyService buckets require the s3 feature")),
+            DomainObjects::S3 { .. } => return Err(rtdb_types::Anomaly::incorrect(
+                "rtdb.server/domain-storage", "domainStorage.bucket requires the s3 feature")),
         };
         return Ok(Some(rtdb_db::KeyHomeLineageSecrets::new(store, Arc::clone(keyrings.lineages()))));
     }

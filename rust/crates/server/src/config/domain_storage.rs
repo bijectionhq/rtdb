@@ -9,8 +9,7 @@ use super::{duration, invalid};
 /// `domainStorage`: the storage domain whose objects and keys a placed node's databases live in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DomainStorageSettings {
-    pub bucket: String,
-    pub prefix: Option<String>,
+    pub objects: DomainObjects,
     pub domain: StorageDomain,
     /// The collector's cadence, which also paces passes over a disposal still in progress; the server itself runs no
     /// collection loop.
@@ -19,6 +18,13 @@ pub struct DomainStorageSettings {
     pub job_interval: Duration,
     pub key_service: KeyServiceSettings,
     pub plaintext_cache: Option<PlaintextCacheSettings>,
+}
+
+/// The domain's persisted object medium, paired with the matching key medium.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DomainObjects {
+    S3 { bucket: String, prefix: Option<String> },
+    Files(PathBuf),
 }
 
 /// `domainStorage.plaintextCache`: the node's cache of opened units (DEC-E6), `memoryBytes` of them locked in memory,
@@ -73,7 +79,7 @@ impl KmsKeyArn {
 impl DomainStorageSettings {
     pub(super) fn decode(value: Yaml) -> Result<Self> {
         let mut fields = YamlFields::new(value, "domainStorage")?;
-        let bucket = fields.required_string("bucket")?;
+        let bucket = fields.string("bucket")?;
         let prefix = fields.string("prefix")?;
         let domain = StorageDomain::new(fields.required_string("domain")?)?;
         let collection_interval = duration(&mut fields, "collectionInterval", 10 * 60)?;
@@ -87,12 +93,18 @@ impl DomainStorageSettings {
         if job_interval.is_zero() {
             return Err(invalid("domainStorage.jobInterval must be positive"));
         }
-        if let KeyServiceSettings::Buckets { primary_bucket, replica_bucket, .. } = &key_service
-            && (*primary_bucket == bucket || *replica_bucket == bucket)
-        {
-            return Err(invalid("domainStorage.keyService buckets must not be domainStorage.bucket"));
-        }
-        Ok(Self { bucket, prefix, domain, collection_interval, job_interval, key_service, plaintext_cache })
+        let objects = match (&key_service, bucket, prefix) {
+            (KeyServiceSettings::Buckets { primary_bucket, replica_bucket, .. }, Some(bucket), prefix) => {
+                if *primary_bucket == bucket || *replica_bucket == bucket {
+                    return Err(invalid("domainStorage.keyService buckets must not be domainStorage.bucket"));
+                }
+                DomainObjects::S3 { bucket, prefix }
+            }
+            (KeyServiceSettings::Files(path), None, None) => DomainObjects::Files(path.clone()),
+            (KeyServiceSettings::Buckets { .. }, None, _) => return Err(invalid("domainStorage.bucket is required with KMS keys")),
+            (KeyServiceSettings::Files(_), _, _) => return Err(invalid("A file domain uses no bucket or prefix")),
+        };
+        Ok(Self { objects, domain, collection_interval, job_interval, key_service, plaintext_cache })
     }
 }
 

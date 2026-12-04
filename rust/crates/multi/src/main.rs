@@ -37,9 +37,9 @@ Usage: rtdb-multi --build-info\n\
                   --q-cell-ms MS --quota-bytes N --max-record-bytes N --log HEX\n\
                   [--zone ZONE] [--park-after SECONDS] [--member-ttl SECONDS] [--witness-beacon-ms MS]\n\
                   [--max-holdings N] [--activations N] [--drain-per-second N] [--no-local-compaction] [--memory-limit BYTES]\n\
-                  [--peer-cache-port PORT] [--control ADDR]\n\
+                  [--peer-cache-port PORT] [--control ADDR] [--local]\n\
        rtdb-multi worker IDENTITY --registers REGISTERS --config FILE --listen ADDR [--advertise-host HOST] [--zone ZONE]\n\
-                  [--cache PATH] [--peer-cache-port PORT]\n\
+                  [--cache PATH] [--peer-cache-port PORT] [--local]\n\
        rtdb-multi ingress --cell CELL --registers REGISTERS --listen ADDR [--flight-listen ADDR] [--node-client-port PORT]\n\
                   [--k N] [--max-connections N] [--max-connections-per-database N] [--shutdown-grace SECONDS]\n\
        rtdb-multi control IDENTITY --registers REGISTERS --listen ADDR [--lifecycle-pool POOL] [--lifecycle-tier TIER]\n\
@@ -131,6 +131,7 @@ async fn run(arguments: Vec<String>) -> Result<()> {
 
 /// `node`: the agent, the relay and the serving engine. `SIGTERM` drains (OD-SP12); the agent's exit stops the process.
 async fn node(arguments: &Arguments) -> Result<()> {
+    let configuration = configuration(arguments, "peer")?;
     let (identity, standing, renewal) = identity(arguments).await?;
     let registers = registers(arguments.required("registers")?).await?;
     let limits = LogLimits {
@@ -139,7 +140,6 @@ async fn node(arguments: &Arguments) -> Result<()> {
         max_record_bytes: arguments.required_number("max-record-bytes")?,
         db_log: db_log(arguments.required("log")?)?,
     };
-    let configuration = configuration(arguments)?;
     let settings = configuration.domain_storage.as_ref()
         .ok_or_else(|| usage("A node needs its pool's domain storage, whose key home keeps its log's segment keys".into()))?;
     let logs = LogkeeperLogs::connect(&identity, &registers, limits, rtdb_server::domain_segment_keys(settings).await?).await?;
@@ -185,7 +185,7 @@ async fn node(arguments: &Arguments) -> Result<()> {
         ..defaults
     };
     let peer = arguments.address("peer")?;
-    let client_tls = client_tls(&identity, arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
+    let client_tls = client_tls(arguments.required("tls-certificate")?, arguments.required("tls-private-key")?)?;
     let client = SocketAddr::new(peer.ip(), arguments.number("client-port", rtdb_multi::ingress::NODE_CLIENT_PORT)?);
     let running = process::start_node(NodeSettings {
         identity, registers, logs, standing, configuration,
@@ -205,9 +205,9 @@ async fn node(arguments: &Arguments) -> Result<()> {
 }
 
 async fn worker(arguments: &Arguments) -> Result<()> {
+    let mut configuration = configuration(arguments, "listen")?;
     let (identity, _standing, _renewal) = identity(arguments).await?;
     let registers = registers(arguments.required("registers")?).await?;
-    let mut configuration = configuration(arguments)?;
     // `--cache`, like the node's, when the configuration names no disk cache.
     if configuration.disk_cache.is_none() && let Some(path) = arguments.optional("cache") {
         configuration.disk_cache = Some(DiskCacheSettings { path: path.into(), maximum_bytes: Some(WORKER_CACHE_BYTES), maximum_ratio: 0.5 });
@@ -349,18 +349,10 @@ fn static_standing(identity: NodeIdentity) -> watch::Receiver<Standing> {
 }
 
 /// The client-facing TLS configuration: the cell's public certificate, never the node identity.
-fn client_tls(identity: &NodeIdentity, certificate: &str, private_key: &str) -> Result<Arc<rustls::ServerConfig>> {
-    use rustls::pki_types::PrivateKeyDer;
-    use rustls::pki_types::pem::PemObject;
-    let chain = Certificate::from_pem(&std::fs::read(certificate).map_err(io)?)?.chain().to_vec();
-    let key = PrivateKeyDer::from_pem_file(private_key)
-        .map_err(|error| Anomaly::incorrect("rtdb.multi/tls", format!("Could not read {private_key}: {error}")))?;
-    let tls = |error: rustls::Error| Anomaly::incorrect("rtdb.multi/tls", error.to_string());
-    let config = rustls::ServerConfig::builder_with_provider(Arc::clone(identity.trust().provider()))
-        .with_safe_default_protocol_versions().map_err(tls)?
-        .with_no_client_auth()
-        .with_single_cert(chain, key).map_err(tls)?;
-    Ok(Arc::new(config))
+fn client_tls(certificate: &str, private_key: &str) -> Result<Arc<rustls::ServerConfig>> {
+    let certificate = std::fs::read(certificate).map_err(io)?;
+    let private_key = std::fs::read(private_key).map_err(io)?;
+    Ok(Arc::new(rtdb_server::tls::from_pem_identity(&certificate, &private_key)?))
 }
 
 /// `--registers`: `file:PATH` (a directory, for development) or `s3://BUCKET[/PREFIX]` (conditional puts).
@@ -396,9 +388,28 @@ fn execution_memory(configuration: &NodeConfiguration, allocation_limit_bytes: u
     Ok(rtdb_types::MemoryBudget::new(configuration.node_options(allocation_limit_bytes)?.execution_memory_bytes))
 }
 
-fn configuration(arguments: &Arguments) -> Result<NodeConfiguration> {
+fn configuration(arguments: &Arguments, bind_flag: &str) -> Result<NodeConfiguration> {
     let yaml = std::fs::read_to_string(arguments.required("config")?).map_err(io)?;
-    NodeConfiguration::from_hosted_yaml(&yaml)
+    if !arguments.present("local") { return NodeConfiguration::from_hosted_yaml(&yaml); }
+    local_process_arguments(arguments, bind_flag)?;
+    NodeConfiguration::from_local_multi_yaml(&yaml)
+}
+
+fn local_process_arguments(arguments: &Arguments, bind_flag: &str) -> Result<()> {
+    if arguments.optional("local").is_some() {
+        return Err(usage("--local takes no value".into()));
+    }
+    let file_registers = arguments.required("registers")?.strip_prefix("file:")
+        .is_some_and(|path| !path.is_empty() && Path::new(path).is_absolute());
+    if !file_registers || arguments.present("identity-url") {
+        return Err(usage("--local requires absolute file registers and a pre-issued local identity".into()));
+    }
+    if !arguments.address(bind_flag)?.ip().is_loopback() || arguments.present("advertise-host")
+        || arguments.optional("control").is_some_and(|address| !address.parse::<SocketAddr>().is_ok_and(|addr| addr.ip().is_loopback()))
+    {
+        return Err(usage("--local requires loopback addresses".into()));
+    }
+    Ok(())
 }
 
 fn seconds(arguments: &Arguments, name: &str, default: Duration) -> Result<Duration> {
@@ -438,9 +449,9 @@ impl Arguments {
                 "log", "config", "cache", "peer", "advertise-host", "q-cell-ms", "quota-bytes",
                 "max-record-bytes", "zone", "park-after", "member-ttl", "max-holdings", "activations",
                 "drain-per-second", "no-local-compaction", "memory-limit", "peer-cache-port", "registers", "witness-beacon-ms",
-                "tls-certificate", "tls-private-key", "client-port",
+                "tls-certificate", "tls-private-key", "client-port", "control", "local",
             ],
-            "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port"],
+            "worker" => &["registers", "config", "listen", "advertise-host", "zone", "memory-limit", "cache", "peer-cache-port", "local"],
             "ingress" => &[
                 "cell", "registers", "listen", "flight-listen", "node-client-port", "k", "max-connections",
                 "max-connections-per-database", "shutdown-grace",
@@ -486,3 +497,19 @@ impl Arguments {
 
 fn usage(message: String) -> Anomaly { Anomaly::incorrect("rtdb.multi/usage", format!("{message}\n\n{HELP}")) }
 fn io(error: std::io::Error) -> Anomaly { Anomaly::new(AnomalyCategory::Unavailable, "rtdb.multi/io", error.to_string()) }
+
+#[test]
+fn local_storage_requires_file_registers_and_loopback_listeners() {
+    fn check(options: &[&str]) -> Result<()> {
+        let options: Vec<_> = options.iter().map(|value| (*value).to_owned()).collect();
+        local_process_arguments(&Arguments::parse("node", &options)?, "peer")
+    }
+
+    assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "127.0.0.1:8000"]).is_ok());
+    assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "127.0.0.1:8000",
+        "--control", "127.0.0.1:8001"]).is_ok());
+    assert!(check(&["--local", "--registers", "s3://registers", "--peer", "127.0.0.1:8000"]).is_err());
+    assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "0.0.0.0:8000"]).is_err());
+    assert!(check(&["--local", "--registers", "file:/tmp/registers", "--peer", "127.0.0.1:8000",
+        "--control", "192.0.2.1:8001"]).is_err());
+}
