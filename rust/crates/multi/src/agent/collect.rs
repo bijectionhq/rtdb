@@ -1,9 +1,9 @@
 //! The storage domain's audit. Collection itself runs one database at a time, on the events that retire its files
-//! (`Collector::collect_db`, IDEAL §5): a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin
+//! (`Reclamation::collect_db`, IDEAL §5): a root cut's `collect` timer, an epoch trim, a fork edge closing, a pin
 //! released, a writer's term ending and a disposal. Nodes collect, never workers: a worker's role may create and read, never
 //! delete (OD-SP14).
 //!
-//! Every `collection_every`, jittered, a node runs `Collector::audit` over the lineage tree of each database it
+//! Every `collection_every`, jittered, a node runs `Reclamation::audit` over the lineage tree of each database it
 //! writes, once per tree: per-member counts of pending retirement records and upload tags, and of disposed members,
 //! and the strays, the stored objects under the members' prefixes nothing accounts for, each logged as an incident.
 //! It reads each tree through its lineage manifests and never lists the domain (L9). The audit deletes nothing and
@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rtdb_directory::Domain;
-use rtdb_db::{Audit, Collector};
+use rtdb_db::{Audit, Reclamation};
 use tokio_util::sync::CancellationToken;
 
 use super::Agent;
@@ -22,7 +22,7 @@ use super::Agent;
 impl Agent {
     pub(crate) async fn run_audit(self: Arc<Self>, cancellation: CancellationToken) {
         let storage = self.databases.storage().clone();
-        let collector = Collector::over(&storage);
+        let reclamation = Reclamation::over(&storage);
         let domain = Domain::new(storage.domain().as_str());
         loop {
             tokio::select! {
@@ -37,7 +37,7 @@ impl Agent {
                 tokio::select! {
                     _ = cancellation.cancelled() => return,
                     _ = self.exit.cancelled() => return,
-                    audit = collector.audit(db_id.0) => match audit {
+                    audit = reclamation.audit(db_id.0) => match audit {
                         Ok(audit) => {
                             report(&domain, db_id.0, &audit);
                             audited.extend(audit.members);

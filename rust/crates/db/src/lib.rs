@@ -11,7 +11,8 @@ pub use domain::{
     Collection, DomainId, DomainOptions, DomainStorage, JobDispatcher, KeyHomeLineageSecrets, KeyHomeSourceCredentials, WorkerDirectory,
     lineage_of,
 };
-pub use domain::collection::{Audit, ByReachability, Collected, Collector, DisposalProgress};
+pub use domain::collection::{Audit, ByReachability, Collected, DisposalProgress, Reclamation};
+pub use domain::collector::Collector;
 pub use domain::erasure::DISPOSAL_AWAITS_RESOLUTION;
 pub use log_ended::{EndWitness, LogEnded, NOT_ENDED};
 pub use terminal::{TerminalMode, TerminalReply, seal_terminal};

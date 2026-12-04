@@ -32,6 +32,7 @@ SCENARIOS = {
         'w-writer': ['rtdb-db::multi', 'rtdb-db::domain', 'rtdb-db::replay', 'rtdb-db::acknowledged', 'rtdb-db::head',
                      'rtdb-db::log_entry'],
         'w-erasure': ['rtdb-db::domain::erasure', 'rtdb-db::domain::erase_progress', 'rtdb-db::domain::collection',
+                      'rtdb-db::domain::collector',
                       'rtdb-db::multi::adapter_erase'],
         'w-test': ['rtdb-db::multi::test_support'],
     }, cut=[]),

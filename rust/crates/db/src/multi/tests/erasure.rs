@@ -888,7 +888,7 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     drop(child);
     Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
 
-    match Collector::over(&cell.storage).collect_disposed(DATABASE).await.unwrap() {
+    match Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap() {
         crate::DisposalProgress::Remaining { until } => assert!(until <= erase_by, "the next pass runs by the erase's deadline"),
         crate::DisposalProgress::Gone => panic!("the live child still reaches the inherited files"),
     }
@@ -896,10 +896,10 @@ async fn a_disposed_issuers_condemned_file_a_live_child_reaches_is_due_by_erase_
     let before = erasure_incidents::reached_past_deadline();
     cell.at(erase_by.0 + 1);
     cell.time_witnesses.sign(&[(erase_by.0 - 10, erase_by.0 - 5)]);
-    assert!(Collector::over(&cell.storage).collect_disposed(DATABASE).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
+    assert!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.is_ok(), "a node clock past erase_by raises nothing while the keepers' time is before it");
     cell.at(erase_by.0 - 1_000);
     cell.time_witnesses.sign(&[(erase_by.0 + 1, erase_by.0 + 5)]);
-    let raised = Collector::over(&cell.storage).collect_disposed(DATABASE).await.unwrap_err();
+    let raised = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap_err();
     assert_eq!(raised.code, crate::domain::erasure::ERASURE_INCIDENT);
     assert!(raised.message.as_deref().unwrap_or_default().contains(&CHILD.to_string()), "the incident names the live child: {raised:?}");
     assert!(erasure_incidents::reached_past_deadline() > before, "and is counted");
@@ -1634,7 +1634,7 @@ async fn an_adapter_erases_recorded_selection_no_longer_opens_once_its_database_
     drop(writer);
 
     Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap();
-    assert_eq!(Collector::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
+    assert_eq!(Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap(), crate::DisposalProgress::Gone);
     assert!(opened().get(&record).await.is_err(), "the disposal punctured the record with the erase ledger");
 }
 
@@ -1745,7 +1745,7 @@ async fn a_predicate_erase_hides_a_fork_childs_own_rows_in_range_and_its_key_is_
 
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "{outcome:?}");
     assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
@@ -1760,7 +1760,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     parent.retained_root(None).await.unwrap();
     let position = erased.basis.position();
 
-    let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
+    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     let resolutions = crate::domain::erase_ledger::resolutions(cell.units().as_ref(), "test", DATABASE, position).await.unwrap();
     assert!(resolutions.all().len() == 1 && !resolutions.has_writer(CHILD), "the job resolved sb from the child's root");
@@ -1771,7 +1771,7 @@ async fn the_job_resolves_a_childs_root_cut_before_the_erase_and_keeps_the_key_u
     let mut child = cell.writer(CHILD, 2).await;
     child.refresh_ledgers_now().await.unwrap();
     child.retained_root(None).await.unwrap();
-    cell.storage.collector().run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await, "the child's writer resolved, so the key is spent");
 }
 
@@ -1809,7 +1809,7 @@ async fn a_predicate_that_names_no_row_of_its_issuer_erases_the_rows_a_fork_chil
     assert_eq!(visible_docs(&child).await, 2, "the child's own sb reads absent before any job");
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    let outcome = cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
+    let outcome = Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
     assert_eq!(outcome.audit, Some(EraseAudit::default()), "{outcome:?}");
     assert!(outcome.reached.contains(&CHILD), "the job rewrote the child's files: {outcome:?}");
     assert!(predicate_key_destroyed(&cell, 9).await, "every database of the scope resolved and was covered");
@@ -1824,7 +1824,7 @@ async fn a_fork_cut_below_a_predicate_erase_after_its_key_is_destroyed_reads_wit
     child.refresh_ledgers().await.unwrap();
     child.retained_root(None).await.unwrap();
     parent.retained_root(None).await.unwrap();
-    cell.storage.collector().run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
+    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap().remove(&erased.basis.position()).unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await);
 
     child.fork(rtdb_lineage::LineageDbId(NINTH), early_at).await.unwrap();
@@ -1868,7 +1868,7 @@ async fn a_disposal_records_the_ended_childs_resolution_and_then_the_predicate_k
     Collector::over(&cell.storage).dispose(ended).await.unwrap();
     assert!(resolved(&cell, position, CHILD, erased.system_time).await, "the disposal resolved the child from the root its ended log is held at");
     parent.retained_root(None).await.unwrap();
-    cell.storage.collector().run_erasures(DATABASE).await.unwrap();
+    Collector::over(&cell.storage).run_erasures(DATABASE).await.unwrap();
     assert!(predicate_key_destroyed(&cell, 9).await, "the disposed child counts through its recorded resolution");
 }
 

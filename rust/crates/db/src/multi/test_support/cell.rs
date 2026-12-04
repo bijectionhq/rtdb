@@ -7,7 +7,7 @@ use rtdb_storage::{MemoryStore, sealing::keyrings::{ManualClock, UnitKeyrings}};
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use uuid::Uuid;
 
-use crate::{Collector, DomainOptions, DomainStorage, ForkCut, MultiDatabase};
+use crate::{DomainOptions, DomainStorage, ForkCut, MultiDatabase, Reclamation};
 
 use super::LogCell;
 
@@ -212,7 +212,7 @@ impl Cell {
 pub async fn collect_all(cell: &Cell) -> crate::Collected {
     let mut collected = crate::Collected::default();
     for db in [DATABASE, CHILD, SIBLING, OTHER] {
-        let pass = Collector::over(&cell.storage).collect_db(db).await.unwrap();
+        let pass = Reclamation::over(&cell.storage).collect_db(db).await.unwrap();
         collected.deleted += pass.deleted;
         collected.pending += pass.pending;
     }

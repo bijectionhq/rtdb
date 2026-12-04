@@ -40,7 +40,7 @@ use self::audit::{AuditRecord, EraseAudit, ErasureAudit, record_coverage};
 use self::patch::{PatchKind, read_metadata_patch};
 use self::plan::{ErasePlan, Erased, family};
 use self::swap::EraseSwap;
-use super::{collection::Collector, erase_ledger, erase_progress};
+use super::{collector::Collector, erase_ledger, erase_progress};
 
 /// The most successors a read follows from one page: each erase of a lineage adds at most one link per database.
 const SUCCESSOR_CHAIN: usize = 64;

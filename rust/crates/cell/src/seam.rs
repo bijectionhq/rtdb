@@ -270,7 +270,7 @@ pub trait Storage: Send + Sync {
     fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()>;
     /// Disposal by reachability of the database whose log `ended`. `Some(at)`: files remain, try again at `at`.
     fn dispose(&self, ended: rtdb_db::LogEnded) -> Fut<'_, Option<Millis>>;
-    /// `collect`: storage's collection pass for `db`, `Collector::collect_db`. Needs no writer.
+    /// `collect`: storage's collection pass for `db`, `Reclamation::collect_db`. Needs no writer.
     fn collect(&self, db: Db) -> Fut<'_, ()>;
     /// `source`: where upstream stands against the cursor in `db`'s newest root, asked of upstream's offsets or
     /// high-water mark only. Needs no writer and never wakes `db`.

@@ -624,7 +624,7 @@ The segment's orphan timers stay on the expired segment, not on its successor; t
 
 ### 11.13 Collection is per database, driven by retirements (IDEAL §5)
 
-Collection no longer marks the domain: `DomainStorage::collect()` is gone, and `Collector::collect_db(db)` collects one database on the events that retire its files.
+Collection no longer marks the domain: `DomainStorage::collect()` is gone, and `Reclamation::collect_db(db)` collects one database on the events that retire its files.
 
 A writer records, before each `RootPublish`, what the root retires relative to the root it supersedes and what it adds, as `collection/retired/<db>/<at:020>-<root digest prefix>` (format 14, §11.4).
 `BoundedCatalog::changes_to` computes both from the two images, loading only the tables whose table page changed.
@@ -671,7 +671,7 @@ A pass over a database with no relatives reads its records, its tags, its regist
 
 What remains domain-wide:
 
-* `Collector::audit`, run every `collectionInterval` by one node per pool: it lists `collection/retired/`, `tags/` and `disposed/` and logs per-database counts. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
+* `Reclamation::audit`, run every `collectionInterval` by one node per pool: it lists `collection/retired/`, `tags/` and `disposed/` and logs per-database counts. It deletes nothing and starts no pass; a count that keeps growing names a database whose events are not firing.
   It also names the strays: every object under `~objects/` and `catalog/` that no upload tag, no retirement record and no `unrooted` entry names and no current root of any database reaches, read again before it is named. Every upload is tagged before it is written, so each stray is logged as an incident. This is the one walk of every database's current roots left, and while it cannot read some database's collection state it names none and logs that database instead.
 * `named_generations` and `generation_namers`, which rotation and key reclamation read over every registry.
 * `notice_laggards`, `custody_readers`, `lost_successors` and the condemned-copy ledger's writers, which erasure reads over every registry; the keyring lane replaces them.

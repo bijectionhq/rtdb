@@ -24,7 +24,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_db::{
-    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, ResealRefused,
+    ColdImage, ColdParked, ColdRoot, Collector, DisposalProgress, ForkFrom, FreshProbe, JobDispatcher, LogEnded, MultiDatabase, Reclamation, ResealRefused,
     SourceBinding, SourceCursor, SourceFactories, Withdrawn, Won, unknown_source_kind,
 };
 use rtdb_directory::{Db, Millis, NodeId as MemberNode, Pool, Registers, now_ms};
@@ -664,7 +664,7 @@ impl Agent {
             Err(error) if error.code == rtdb_db::DISPOSAL_AWAITS_RESOLUTION => return Ok(Some(now_ms() + 30_000)),
             Err(error) => return Err(error),
         }
-        match Collector::over(&self.databases.storage()).collect_disposed(ended.db()).await {
+        match Reclamation::over(&self.databases.storage()).collect_disposed(ended.db()).await {
             Ok(DisposalProgress::Gone) => Ok(None),
             Ok(DisposalProgress::Remaining { until }) => Ok(Some(until.0.div_euclid(1_000).max(now_ms() + 1_000))),
             Err(error) if error.code == "rtdb/not-disposed" => Ok(Some(now_ms() + 30_000)),
@@ -889,7 +889,7 @@ impl Storage for NodeStorage {
 
     fn collect(&self, db: Db) -> Fut<'_, ()> {
         Box::pin(async move {
-            Collector::over(&self.agent()?.databases.storage()).collect_db(db.0).await?;
+            Reclamation::over(&self.agent()?.databases.storage()).collect_db(db.0).await?;
             Ok(())
         })
     }

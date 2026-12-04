@@ -21,6 +21,7 @@ use crate::{MultiDatabase, MultiOptions, head::FollowedSuccessors};
 use rtdb_index::catalog::Successors;
 
 pub(crate) mod collection;
+mod collector;
 pub(crate) mod custody_due;
 mod dispatch;
 pub(crate) mod erase_ledger;

@@ -27,7 +27,8 @@ MODULES = {
     'db': 'writer', 'store::objects': 'writer', 'tx::placed_attempt': 'writer', 'tx::assertion': 'writer',
     # erasure
     'storage::reclaim': 'erasure', 'db::domain::erasure': 'erasure', 'db::domain::erase_ledger': 'erasure',
-    'db::domain::collection': 'erasure', 'db::multi::adapter_erase': 'erasure', 'db::multi::reclaim': 'erasure',
+    'db::domain::collection': 'erasure', 'db::domain::collector': 'erasure',
+    'db::multi::adapter_erase': 'erasure', 'db::multi::reclaim': 'erasure',
     'db::multi::erase_ledger': 'erasure', 'index::footprint': 'erasure', 'index::lineage_erasures': 'erasure',
     'maintenance::erase_mask': 'erasure', 'tx::resolver::footprint_grant*': 'erasure', 'kafka::erasure': 'erasure',
     # cell

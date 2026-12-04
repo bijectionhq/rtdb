@@ -30,7 +30,7 @@ use rtdb_storage::{Error as StorageError, sealing::{Passthrough, unit_store::Uni
 use rtdb_types::{Anomaly, Result, Timestamp, kernel::{KeyringId, ObjectRef, UnitSeal}};
 use uuid::Uuid;
 
-use super::{erasure::{LineageScope, LineageSuccessors, plan::ErasePlan}, versioned::delete_missing_ok};
+use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}, versioned::delete_missing_ok};
 use crate::head::FollowedSuccessors;
 
 mod retirement_seals;
@@ -98,20 +98,17 @@ fn disposal_sealed(db_id: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::collection(&format!("disposal-sealed/{}", db_id.simple()))?)
 }
 
-/// Passive: the domain's collection, disposal and erase passes (the erasure band), over its storage.
-/// Each pass recomputes from what the store holds, so it keeps nothing between calls but the domain it runs over.
-#[derive(Clone)]
-pub struct Collector {
-    pub(super) storage: super::DomainStorage,
+pub struct Reclamation<'a> {
+    storage: &'a super::DomainStorage,
 }
 
-/// The erasure band's [`Collection`]: each ask runs its pass on a [`Collector`] over the asking domain.
+/// The erasure band's [`Collection`](super::Collection) implementation over the asking domain.
 pub struct ByReachability;
 
 #[async_trait::async_trait]
 impl super::Collection for ByReachability {
     async fn collect(&self, storage: &super::DomainStorage, db: Uuid) -> Result<()> {
-        Collector::over(storage).collect_db(db).await.map(drop)
+        Reclamation::over(storage).collect_db(db).await.map(drop)
     }
 
     async fn run_erasures(&self, storage: &super::DomainStorage, issuer: Uuid) -> Result<()> {
@@ -119,7 +116,7 @@ impl super::Collection for ByReachability {
     }
 
     async fn discharge_custody_destroys(&self, storage: &super::DomainStorage, db: Uuid) -> Result<Vec<[u8; 16]>> {
-        let discharged = Collector::over(storage).discharge_custody_destroys(db).await?;
+        let discharged = Reclamation::over(storage).discharge_custody_destroys(db).await?;
         Ok(discharged.into_iter().filter(|owed| owed.origin == db).map(|owed| owed.group).collect())
     }
 
@@ -132,29 +129,9 @@ impl super::Collection for ByReachability {
     }
 }
 
-impl Collector {
-    /// The collection, disposal and erase passes over `storage`'s domain.
-    pub fn over(storage: &super::DomainStorage) -> Self {
-        Self { storage: storage.clone() }
-    }
-
-    /// Marks the database whose log `ended` disposed, records everything its roots reached as retired, and runs its first
-    /// disposal pass; repeatable. Refuses [`DISPOSAL_AWAITS_RESOLUTION`](super::erasure::DISPOSAL_AWAITS_RESOLUTION)
-    /// until it has resolved every predicate erase whose scope names it, which it records first.
-    /// Its own roots are deregistered at once. A live fork child's pin, which `db_id`'s writer registered with its
-    /// roots, keeps every page of it the child can name: a pin whose child is neither disposed nor registered stays
-    /// registered, and the disposal pass deregisters it once the child is either. What a pass cannot delete yet, the
-    /// `dispose` item's later passes do (`collect_disposed`).
-    pub async fn dispose(&self, ended: crate::LogEnded) -> Result<()> {
-        let db_id = ended.db();
-        let store = self.storage.store.as_ref();
-        if !super::disposed(store, db_id).await? {
-            ErasePlan::over(&self.storage).resolve_before_disposal(ended).await?;
-        }
-        super::tombstone(db_id)?.write(store, bytes::Bytes::new()).await?;
-        self.seal_disposal(db_id).await?;
-        self.collect_disposed(db_id).await?;
-        Ok(())
+impl<'a> Reclamation<'a> {
+    pub fn over(storage: &'a super::DomainStorage) -> Self {
+        Self { storage }
     }
 
     /// Executes every custody key destroy `db_id`'s fork family owes whose revocation its origin's masking mark names:
@@ -205,7 +182,7 @@ type Root = (Uuid, u64, [u8; 32]);
 /// The lineage a pass over one database protects: the database's ancestors and every descendant, ended ones included,
 /// with the current roots of each, and what the roots walked so far reach.
 struct Family<'a> {
-    collector: &'a Collector,
+    reclamation: &'a Reclamation<'a>,
     disposed: BTreeSet<Uuid>,
     /// The roots each member's `ForkRoot` is born on, read once per member: a child records itself in the lineage
     /// before it writes one.
@@ -216,9 +193,9 @@ struct Family<'a> {
 }
 
 impl<'a> Family<'a> {
-    async fn of(collector: &'a Collector, db: Uuid) -> Result<Self> {
+    async fn of(reclamation: &'a Reclamation<'a>, db: Uuid) -> Result<Self> {
         let mut family = Self {
-            collector, disposed: BTreeSet::new(), births: BTreeMap::new(),
+            reclamation, disposed: BTreeSet::new(), births: BTreeMap::new(),
             roots: BTreeSet::new(), walked: BTreeSet::new(), reach: BTreeSet::new(),
         };
         family.refresh(db).await?;
@@ -227,7 +204,7 @@ impl<'a> Family<'a> {
 
     /// Re-reads the lineage from `db` and every member's registry, manifest and birth root.
     async fn refresh(&mut self, db: Uuid) -> Result<()> {
-        let store = self.collector.storage.store.as_ref();
+        let store = self.reclamation.storage.store.as_ref();
         let (mut roots, mut disposed) = (BTreeSet::new(), BTreeSet::new());
         for (member, lineage) in super::lineage::tree(store, db).await? {
             if current_roots(store, member, &lineage, &mut self.births, &mut roots).await? {
@@ -254,7 +231,7 @@ impl<'a> Family<'a> {
                 .map(|(db, through, digest)| db_root(*db, *through, *digest)).collect();
             roots.extend(birth.map(|(db, through, digest)| db_root(db, through, digest)));
             let mut reach = BTreeSet::new();
-            self.collector.reach(&roots, &mut reach).await?;
+            self.reclamation.reach(&roots, &mut reach).await?;
             if reach.contains(key) { return Ok(Some(*member)); }
         }
         Ok(None)
@@ -265,7 +242,7 @@ impl<'a> Family<'a> {
             .filter(|root| Some(root.0) != except && !self.walked.contains(*root)).copied().collect();
         for root @ (db, through, digest) in fresh {
             if self.reach.contains(key) { break; }
-            self.collector.reach(&[db_root(db, through, digest)], &mut self.reach).await?;
+            self.reclamation.reach(&[db_root(db, through, digest)], &mut self.reach).await?;
             self.walked.insert(root);
         }
         Ok(self.reach.contains(key))
@@ -301,7 +278,7 @@ async fn current_roots(
     Ok(false)
 }
 
-impl Collector {
+impl Reclamation<'_> {
     /// Whether `db_id`'s root through `through` with top digest `digest` is still registered, so that collection walks from it.
     /// A reader leases a root first and checks this second: once both hold, collection can no longer take the root's files.
     pub async fn root_registered(&self, db_id: Uuid, through: u64, digest: [u8; 32]) -> Result<bool> {
