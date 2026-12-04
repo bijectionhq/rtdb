@@ -64,8 +64,10 @@ struct FakeWriter {
     reclaims: Arc<Reclaims>,
     /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
     closure_pages: Arc<std::sync::atomic::AtomicUsize>,
-    /// Each database's bound source, shared with the storage double.
-    sources_bound: Arc<Mutex<HashMap<Db, BoundSource>>>,
+    /// What every database's fold holds of its source, shared with the storage double.
+    source_fold: Arc<Mutex<SourceFold>>,
+    /// The writer key of the node this writer runs on.
+    writer: WriterKey,
 }
 
 /// A source the writer double bound: what the database's fold would hold.
@@ -73,6 +75,37 @@ struct FakeWriter {
 pub struct BoundSource {
     pub source: SourceDeclaration,
     pub cursor: Option<rtdb_db::SourceCursor>,
+}
+
+/// What the databases' folds hold of their sources, as the writer double appends source commands: each database's
+/// binding, the receipt of each command under its retry key, and every command that applied, in order, with the node
+/// whose writer appended it. A repeat under a key answers its receipt and applies nothing.
+#[derive(Debug, Default)]
+pub struct SourceFold {
+    pub bound: HashMap<Db, BoundSource>,
+    receipts: HashMap<(Db, Vec<u8>), u64>,
+    pub applied: Vec<AppliedSourceCommand>,
+}
+
+/// One source command a writer applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppliedSourceCommand {
+    pub db: Db,
+    pub bind: bool,
+    pub writer: WriterKey,
+}
+
+impl SourceFold {
+    /// Applies a command of `db`'s writer `writer` under `retry_key`, or answers the receipt a repeat finds: the
+    /// position of the record that applied it.
+    fn apply(&mut self, db: Db, writer: WriterKey, retry_key: Vec<u8>, command: impl FnOnce(&mut HashMap<Db, BoundSource>) -> Result<()>, bind: bool) -> Result<u64> {
+        if let Some(at) = self.receipts.get(&(db, retry_key.clone())) { return Ok(*at); }
+        command(&mut self.bound)?;
+        self.applied.push(AppliedSourceCommand { db, bind, writer });
+        let at = self.applied.len() as u64;
+        self.receipts.insert((db, retry_key), at);
+        Ok(at)
+    }
 }
 
 /// The source kind no node of the double registers: a binding of it is refused before anything is folded.
@@ -247,18 +280,22 @@ impl Writer for FakeWriter {
         *self.window.lock() = window;
         ok(())
     }
-    fn bind_source(&self, _retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>) -> Fut<'_, u64> {
-        if source.kind == UNREGISTERED_SOURCE_KIND {
-            return Box::pin(async move { Err(rtdb_db::unknown_source_kind(&source.kind)) });
-        }
-        self.sources_bound.lock().insert(Db(self.db.0), BoundSource { source, cursor });
-        ok(1)
+    fn bind_source(&self, retry_key: Vec<u8>, source: SourceDeclaration, cursor: Option<rtdb_db::SourceCursor>) -> Fut<'_, u64> {
+        let db = Db(self.db.0);
+        let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| {
+            if source.kind == UNREGISTERED_SOURCE_KIND { return Err(rtdb_db::unknown_source_kind(&source.kind)); }
+            bound.insert(db, BoundSource { source, cursor });
+            Ok(())
+        }, true);
+        Box::pin(async move { applied })
     }
-    fn unbind_source(&self, _retry_key: Vec<u8>) -> Fut<'_, ()> {
-        if self.sources_bound.lock().remove(&Db(self.db.0)).is_none() {
-            return Box::pin(async { Err(Anomaly::incorrect("rtdb/source-not-owner", "Only the database that bound the source runs it")) });
-        }
-        ok(())
+    fn unbind_source(&self, retry_key: Vec<u8>) -> Fut<'_, ()> {
+        let db = Db(self.db.0);
+        let applied = self.source_fold.lock().apply(db, self.writer, retry_key, |bound| match bound.remove(&db) {
+            Some(_) => Ok(()),
+            None => Err(Anomaly::incorrect("rtdb/source-not-owner", "Only the database that bound the source runs it")),
+        }, false);
+        Box::pin(async move { applied.map(drop) })
     }
     fn restore_points(&self) -> Fut<'_, RestorePoints> {
         let history_window_secs = self.window.lock().as_secs();
@@ -327,8 +364,8 @@ pub struct FakeStorage {
     reclaims: Arc<Reclaims>,
     /// The Store closure pages still to scan, shared with the storage double: a stand-in for the fold's scan routes.
     closure_pages: Arc<std::sync::atomic::AtomicUsize>,
-    /// Each database's bound source, which its writers bind and unbind.
-    pub sources_bound: Arc<Mutex<HashMap<Db, BoundSource>>>,
+    /// What every database's fold holds of its source, which its writers bind and unbind.
+    pub source_fold: Arc<Mutex<SourceFold>>,
 }
 
 const LOSS: &str = "loss:";
@@ -341,7 +378,8 @@ impl FakeStorage {
             window: Arc::clone(&self.window), born: Arc::clone(&self.born), witness: Arc::clone(&self.witness),
             withdrawn: Arc::clone(&self.withdrawn), flushed: Arc::clone(&self.flushed), objects: Arc::clone(&self.objects),
             roots: Arc::clone(&self.roots), reclaims: Arc::clone(&self.reclaims), closure_pages: Arc::clone(&self.closure_pages),
-            sources_bound: Arc::clone(&self.sources_bound),
+            source_fold: Arc::clone(&self.source_fold),
+            writer: match &won.head { Head::Hot { writer, .. } => *writer, _ => unreachable!("opened on a head that is not Hot") },
         })
     }
 

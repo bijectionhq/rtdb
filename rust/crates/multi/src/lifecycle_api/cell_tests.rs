@@ -18,8 +18,8 @@ use logkeeper_testkit::{MemoryLog, MemoryLogWorld};
 use rtdb_log::PoolLog;
 
 use rtdb_cell::seam::SourceDeclaration;
-use rtdb_cell::testing::{self, BoundSource, FakeStorage, Node, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
-use rtdb_cell::edge::Control;
+use rtdb_cell::testing::{self, AppliedSourceCommand, BoundSource, FakeStorage, Node, UNREGISTERED_SOURCE_KIND, RESTORED, ROOT_CUT, cut_time_at, evidence, head, key, node, parked_checkpoint, pool, registers};
+use rtdb_cell::edge::{Control, writer_digest};
 use rtdb_cell::seam::Fut;
 use rtdb_cell::wire::{self, Act, Acted, Answered, LossStep};
 use crate::lifecycle_api::{self, Acts, Caller, LifecycleApi, LifecycleOptions, LossClaim, RETRY_FOR};
@@ -202,7 +202,7 @@ async fn a_create_that_names_a_source_is_born_bound_to_it_before_its_name_binds(
     let (api, _, storage) = local_with_storage(&registers);
     let request = proto::CreateRequest { source: Some(spec(PG_SOURCE)), ..create("orders", 1) };
     let orders = db_of(&api.bind("alice").create(request.clone()).await.expect("create").database_id);
-    assert_eq!(storage.sources_bound.lock().get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: None }));
+    assert_eq!(storage.source_fold.lock().bound.get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: None }));
     assert_eq!(registers.name(&pool("p"), "orders").await.unwrap().unwrap().value.serving(), Some(orders));
     let again = api.bind("alice").create(request).await.expect("a retry answers the recorded create");
     assert_eq!(db_of(&again.database_id), orders);
@@ -215,7 +215,7 @@ async fn a_create_whose_source_its_writer_refuses_creates_nothing() {
     let request = proto::CreateRequest { source: Some(spec(UNREGISTERED_SOURCE_KIND)), ..create("orders", 1) };
     assert_eq!(api.bind("alice").create(request).await, Err(Reason::Unsupported(Unsupported { feature: "rtdb/source-kind".into() })));
     assert!(registers.name(&pool("p"), "orders").await.unwrap().is_none(), "no name binds the refused create's database");
-    assert!(storage.sources_bound.lock().is_empty());
+    assert!(storage.source_fold.lock().bound.is_empty());
     api.bind("alice").create(create("orders", 2)).await.expect("the name is still free");
 }
 
@@ -233,13 +233,13 @@ async fn bind_source_and_unbind_source_reach_the_databases_writer() {
     let bound = backend.bind_source(bind.clone()).await.expect("bind");
     assert_eq!(bound.database_id, created.database_id);
     let at = rtdb_db::SourceCursor::Pg(rtdb_db::PgPosition::Stream { lsn: 7 });
-    assert_eq!(storage.sources_bound.lock().get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: Some(at) }));
+    assert_eq!(storage.source_fold.lock().bound.get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: Some(at) }));
     assert_eq!(backend.bind_source(bind).await, Ok(bound), "a retried bind answers its recorded outcome");
 
     let unbind = proto::UnbindSourceRequest { database_id: created.database_id.clone(), retry_key: retry_key(3) };
     let unbound = backend.unbind_source(unbind.clone()).await.expect("unbind");
     assert_eq!(unbound.database_id, created.database_id);
-    assert!(storage.sources_bound.lock().get(&orders).is_none());
+    assert!(storage.source_fold.lock().bound.get(&orders).is_none());
     assert_eq!(backend.unbind_source(unbind).await, Ok(unbound), "a retried unbind answers its recorded outcome");
 }
 
@@ -251,7 +251,143 @@ async fn a_node_of_another_pool_may_not_bind_a_databases_source() {
     let bind = proto::BindSourceRequest { database_id: created.database_id, retry_key: retry_key(2), source: Some(spec(PG_SOURCE)), cursor: None };
     let refused = api.bind_for(Caller::Pool(pool("q")), "alice").bind_source(bind).await;
     assert_eq!(refused, Err(Reason::Forbidden(Empty {})));
-    assert!(storage.sources_bound.lock().is_empty());
+    assert!(storage.source_fold.lock().bound.is_empty());
+}
+
+/// The control process's acts over two nodes of pool `p` sharing one log, `x` (key 1) and `y` (key 2): each act enters
+/// at the node `entry` names, and a `Redirect` is followed to the node whose writer key it names, as the edge follows
+/// one. While `lose_answers` is above zero, an act runs and its answer is lost, as a control process that crashed
+/// before recording it sees.
+struct Routed {
+    nodes: [(WriterKey, Node); 2],
+    entry: AtomicUsize,
+    lose_answers: AtomicUsize,
+}
+
+const X: usize = 0;
+const Y: usize = 1;
+
+impl Routed {
+    fn enter(&self, node: usize) { self.entry.store(node, Ordering::SeqCst) }
+
+    fn lose_next_answer(&self) { self.lose_answers.store(1, Ordering::SeqCst) }
+
+    fn node(&self, node: usize) -> &Node { &self.nodes[node].1 }
+}
+
+impl Acts for Routed {
+    fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, act: &'a Act) -> Fut<'a, Acted> {
+        Box::pin(async move {
+            let mut at = self.entry.load(Ordering::SeqCst);
+            let mut acted = wire::run(&self.nodes[at].1.lifecycle, act.clone()).await?;
+            while let Answered::Redirect { writer } = &acted.outcome {
+                let next = self.nodes.iter().position(|(key, _)| writer_digest(*key) == *writer).expect("the redirect names a node of the pool");
+                assert_ne!(next, at, "a node never redirects to itself");
+                at = next;
+                acted = wire::run(&self.nodes[at].1.lifecycle, act.clone()).await?;
+            }
+            #[allow(deprecated)] // Rust 1.94.1 exposes this operation as `fetch_update`.
+            let lost = self.lose_answers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok();
+            if lost {
+                return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
+            }
+            Ok(acted)
+        })
+    }
+
+    fn writer<'a>(&'a self, _pool: &'a Pool, _writer: WriterKey) -> Fut<'a, Option<NodeRef>> { Box::pin(async { Ok(None) }) }
+}
+
+fn two_nodes(registers: &Registers) -> (Arc<LifecycleApi>, Arc<Routed>, Arc<FakeStorage>) {
+    let storage = Arc::new(FakeStorage::default());
+    let shared = MemoryLog::default();
+    let x = node(registers, &storage, vec![(pool("p"), Arc::new(shared.as_writer(key(1))) as Arc<dyn Log>)], "x", key(1));
+    let y = node(registers, &storage, vec![(pool("p"), Arc::new(shared.as_writer(key(2))) as Arc<dyn Log>)], "y", key(2));
+    let routed = Arc::new(Routed { nodes: [(key(1), x), (key(2), y)], entry: AtomicUsize::new(X), lose_answers: AtomicUsize::new(0) });
+    (LifecycleApi::new(registers.clone(), Cell::new("c"), Arc::clone(&routed) as Arc<dyn Acts>, options()), routed, storage)
+}
+
+/// `orders`, created through `x` and awake there, so `x` writes it.
+async fn written_by_x(api: &Arc<LifecycleApi>, routed: &Routed) -> (Bytes, Db) {
+    let created = api.bind("alice").create(create("orders", 1)).await.expect("create");
+    let orders = db_of(&created.database_id);
+    assert_eq!(routed.node(X).lifecycle.wake(orders, false).await.expect("wake on x"), rtdb_cell::decide::Outcome::Writing { db: orders });
+    (created.database_id, orders)
+}
+
+#[tokio::test]
+async fn a_bind_source_at_a_non_writer_redirects_and_binds_once_on_the_writer_under_its_retry_key() {
+    let registers = registers();
+    let (api, routed, storage) = two_nodes(&registers);
+    let backend = api.bind("alice");
+    let (database_id, orders) = written_by_x(&api, &routed).await;
+    let bind = proto::BindSourceRequest { database_id: database_id.clone(), retry_key: retry_key(2), source: Some(spec(PG_SOURCE)), cursor: None };
+
+    routed.enter(Y);
+    routed.lose_next_answer();
+    assert!(matches!(backend.bind_source(bind.clone()).await, Err(Reason::Unavailable(_))), "the writer bound, and the answer was lost");
+    routed.enter(X);
+    routed.lose_next_answer();
+    assert!(matches!(backend.bind_source(bind.clone()).await, Err(Reason::Unavailable(_))), "the writer answered its receipt, and the answer was lost");
+    routed.enter(Y);
+    let bound = backend.bind_source(bind.clone()).await.expect("a retry at the non-writer answers from the writer's receipt");
+    assert_eq!(bound, proto::SourceBound { database_id, bound_at: 1 });
+    routed.enter(X);
+    assert_eq!(backend.bind_source(bind).await, Ok(bound), "a retry at the writer answers the same");
+
+    assert_eq!(storage.source_fold.lock().applied, vec![AppliedSourceCommand { db: orders, bind: true, writer: key(1) }]);
+    assert!(routed.node(Y).lifecycle.writing().is_empty(), "the receiving node never wrote orders");
+    assert_eq!(routed.node(X).lifecycle.writing(), vec![orders]);
+}
+
+#[tokio::test]
+async fn an_unbind_source_at_a_non_writer_redirects_and_unbinds_once_on_the_writer_under_its_retry_key() {
+    let registers = registers();
+    let (api, routed, storage) = two_nodes(&registers);
+    let backend = api.bind("alice");
+    let (database_id, orders) = written_by_x(&api, &routed).await;
+    let bind = proto::BindSourceRequest { database_id: database_id.clone(), retry_key: retry_key(2), source: Some(spec(PG_SOURCE)), cursor: None };
+    backend.bind_source(bind).await.expect("bind at the writer");
+    let unbind = proto::UnbindSourceRequest { database_id: database_id.clone(), retry_key: retry_key(3) };
+
+    routed.enter(Y);
+    routed.lose_next_answer();
+    assert!(matches!(backend.unbind_source(unbind.clone()).await, Err(Reason::Unavailable(_))), "the writer unbound, and the answer was lost");
+    routed.enter(X);
+    routed.lose_next_answer();
+    assert!(matches!(backend.unbind_source(unbind.clone()).await, Err(Reason::Unavailable(_))), "the writer answered its receipt, and the answer was lost");
+    routed.enter(Y);
+    let unbound = backend.unbind_source(unbind.clone()).await.expect("a retry at the non-writer answers from the writer's receipt");
+    assert_eq!(unbound, proto::SourceUnbound { database_id });
+    routed.enter(X);
+    assert_eq!(backend.unbind_source(unbind).await, Ok(unbound), "a retry at the writer answers the same");
+
+    assert_eq!(storage.source_fold.lock().applied, vec![
+        AppliedSourceCommand { db: orders, bind: true, writer: key(1) },
+        AppliedSourceCommand { db: orders, bind: false, writer: key(1) },
+    ]);
+    assert!(routed.node(Y).lifecycle.writing().is_empty(), "the receiving node never wrote orders");
+}
+
+#[tokio::test]
+async fn a_create_with_a_source_binds_once_on_the_node_that_creates_it_and_a_retry_at_either_node_binds_nothing_more() {
+    let registers = registers();
+    let (api, routed, storage) = two_nodes(&registers);
+    let backend = api.bind("alice");
+    let request = proto::CreateRequest { source: Some(spec(PG_SOURCE)), ..create("orders", 1) };
+
+    routed.enter(Y);
+    routed.lose_next_answer();
+    assert!(matches!(backend.create(request.clone()).await, Err(Reason::Unavailable(_))), "y created and bound, and the answer was lost");
+    routed.enter(X);
+    let created = backend.create(request.clone()).await.expect("a retry at the other node finishes the same create");
+    let orders = db_of(&created.database_id);
+    routed.enter(Y);
+    assert_eq!(backend.create(request).await, Ok(created), "a retry at the creating node answers the same");
+
+    assert_eq!(storage.source_fold.lock().applied, vec![AppliedSourceCommand { db: orders, bind: true, writer: key(2) }]);
+    assert_eq!(storage.source_fold.lock().bound.get(&orders), Some(&BoundSource { source: declared(PG_SOURCE), cursor: None }));
+    assert!(routed.node(X).lifecycle.writing().is_empty() && routed.node(Y).lifecycle.writing().is_empty(), "the create left orders parked");
 }
 
 #[tokio::test]
