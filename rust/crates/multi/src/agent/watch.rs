@@ -7,8 +7,10 @@
 //!   lifetime, onto fresh members (`CellLifecycle::reseal`); appends a `Beacon` that folds a keeper witness that waited β;
 //!   runs a reclaim pass for a revoked custody group's key its writer failed to destroy; advances a Store closure scan
 //!   its fold owes; and asks its job loop for a pass once its writer published a new root.
-//!   A database is due within a step of an append, a use or a failed chore, β after its last append, at its park, and
-//!   otherwise not at all: an idle database that parks on a timer is visited once, to park it.
+//!   A database is due within a step of an append, a use or a failed chore, β after its last append, when its segment
+//!   comes due to roll, and at its park, or every `quiet_visit_every` when it parks on no timer: an idle database that
+//!   parks on a timer is visited once, to park it. Every other timed obligation of an awake database is a pool `due/`
+//!   marker (`cell::timers`), which fires without the writer tick.
 //! * The certificate's renewal standing (SPEC P6): at `Expiring` every database moves to its `rank` successor and no
 //!   wake is made until the standing returns to `Serving`; at `Expired` the node exits, since keepers refuse its key.
 
@@ -101,8 +103,9 @@ impl Agent {
     /// refused `Expired` that the seat's own roll in place (`SeatWriter::append`) did not clear, leaves the writer's
     /// capability needing a reseal (`SeatWriter::needs_reseal`): the call's [`super::InUse`] reseals at once, and the
     /// reseal's recovered end decides what landed; a writer busy under its lock then, which reads as not needing a
-    /// reseal, is caught by the visit its use scheduled. A segment that nears its lifetime, or loses a member, while its
-    /// database is idle is caught by the next append, whose refusal rolls it, or by the park.
+    /// reseal, is caught by the visit its use scheduled. A segment that nears its lifetime is visited when it comes due
+    /// to roll; one that loses a member while its database is idle is caught by the next append, whose refusal rolls
+    /// it, or by the next visit.
     async fn visit(&self, db_id: LineageDbId) {
         let db = Db(db_id.0);
         if let Some(after) = self.options.park_after && self.idle_for(db_id, after) {
@@ -116,8 +119,11 @@ impl Agent {
         let left = {
             let holdings = self.holdings.lock();
             let Some(tenancy) = holdings.get(&db_id) else { return };
+            // A writer busy under its lock is appending, and its append schedules the next visit.
+            let roll = tenancy.serving.database().try_lock().ok().and_then(|database| database.seat_status().roll_due());
             Left {
                 again,
+                roll,
                 appended: tenancy.appended,
                 park: self.options.park_after.filter(|_| tenancy.in_use == 0).map(|after| {
                     let due = tenancy.last_used + after;
@@ -222,6 +228,109 @@ fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_ever
 #[cfg(test)]
 mod tests {
     use super::*;
+    use logkeeper_contract::{CellId, NoRoots, NodeId, PoolId, Scope};
+    use logkeeper_testkit::MemoryLog;
+    use rtdb_cell::decide::Outcome;
+    use rtdb_cell::seam::{Fut, SourcePoll};
+    use rtdb_cell::timers::{Requests, Runner, TimerSink};
+    use rtdb_db::{LogEnded, Obligation, ObligationReason, ObligationSet, ObligationSink};
+    use rtdb_directory::registers::due::{DueKind, DueMarker};
+    use rtdb_directory::{FileStore, Millis, Pool, Registers, now_ms};
+    use rtdb_log::PoolLog;
+    use rtdb_types::Timestamp;
+
+    /// The pool's acts as a fired timer asks them: only an erase job is expected, and any act that would reach the
+    /// database fails the test.
+    #[derive(Default)]
+    struct ErasesOnly { erased: parking_lot::Mutex<Vec<(Db, Millis)>> }
+
+    impl Requests for ErasesOnly {
+        fn wake(&self, db: Db, _failover: bool) -> Fut<'_, Outcome> { unreachable!("an erase woke {db}") }
+        fn end_unbound(&self, db: Db, _name: Option<String>) -> Fut<'_, Outcome> { unreachable!("{db}") }
+        fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { unreachable!("{:?}", ended.db()) }
+        fn erase(&self, db: Db) -> Fut<'_, ()> {
+            self.erased.lock().push((db, now_ms()));
+            Box::pin(async { Ok(()) })
+        }
+        fn close_fork_edge(&self, parent: Db, _child: Db) -> Fut<'_, ()> { unreachable!("{parent}") }
+        fn disposed(&self, db: Db) -> Fut<'_, bool> { unreachable!("{db}") }
+        fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { unreachable!("{db}") }
+        fn collect(&self, db: Db) -> Fut<'_, ()> { unreachable!("{db}") }
+        fn reclaim(&self, db: Db) -> Fut<'_, ()> { unreachable!("{db}") }
+    }
+
+    fn pool_log() -> PoolLog {
+        let world = MemoryLog::world(Duration::from_millis(100));
+        let scope = Scope { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap() };
+        let verifier = world.lock().unwrap().identities();
+        let handle = MemoryLog::handle(&world, [1; 32], NodeId(1), scope.cell.clone(), scope.pool.clone(), Arc::new(NoRoots));
+        PoolLog::new(Arc::new(handle), verifier, None, scope)
+    }
+
+    /// The erase an awake, idle database owes is an `Erasure` marker its writer armed before acknowledging the erase,
+    /// and the pool's timer pass runs its job at the marker's time with no append, no wake and no writer tick.
+    #[tokio::test]
+    async fn an_awake_idle_database_owing_an_erase_gets_its_pass_at_its_time_without_an_append() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("pool");
+        let db = Db(uuid::Uuid::from_u128(7));
+        let due = now_ms() + 60_000;
+        let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
+        TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
+        let requests = Arc::new(ErasesOnly::default());
+        let runner = Runner {
+            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
+        };
+        let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
+        assert_eq!(runner.pass_prefix(prefix, due - 1).await.unwrap(), 0, "not before its time");
+        assert!(requests.erased.lock().is_empty());
+        assert_eq!(runner.pass_prefix(prefix, due).await.unwrap(), 1, "at its time");
+        assert_eq!(requests.erased.lock().iter().map(|(erased, _)| *erased).collect::<Vec<_>>(), vec![db]);
+        let left = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
+        assert!(left.iter().all(|marker| marker.kind != DueKind::Erasure), "a pass that landed settles its marker");
+    }
+
+    /// A pass that fails leaves its marker, so the next timer pass retries it: a lost swap (`SUCCESSOR_MOVED`), an
+    /// unfinished audit and an incident near `erase_by` all fail the pass.
+    #[tokio::test]
+    async fn a_failed_erase_pass_is_retried_by_the_next_timer_pass() {
+        #[derive(Default)]
+        struct FailsOnce { failed: std::sync::atomic::AtomicBool, inner: ErasesOnly }
+        impl Requests for FailsOnce {
+            fn wake(&self, db: Db, failover: bool) -> Fut<'_, Outcome> { self.inner.wake(db, failover) }
+            fn end_unbound(&self, db: Db, name: Option<String>) -> Fut<'_, Outcome> { self.inner.end_unbound(db, name) }
+            fn dispose(&self, ended: LogEnded) -> Fut<'_, Option<Millis>> { self.inner.dispose(ended) }
+            fn erase(&self, db: Db) -> Fut<'_, ()> {
+                if !self.failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    return Box::pin(async { Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Conflict,
+                        "rtdb.storage/successor-moved", "a lost swap")) });
+                }
+                self.inner.erase(db)
+            }
+            fn close_fork_edge(&self, parent: Db, child: Db) -> Fut<'_, ()> { self.inner.close_fork_edge(parent, child) }
+            fn disposed(&self, db: Db) -> Fut<'_, bool> { self.inner.disposed(db) }
+            fn source_poll(&self, db: Db) -> Fut<'_, SourcePoll> { self.inner.source_poll(db) }
+            fn collect(&self, db: Db) -> Fut<'_, ()> { self.inner.collect(db) }
+            fn reclaim(&self, db: Db) -> Fut<'_, ()> { self.inner.reclaim(db) }
+        }
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let pool = Pool::new("pool");
+        let db = Db(uuid::Uuid::from_u128(8));
+        let due = now_ms();
+        let set = ObligationSet { through: 3, obligations: vec![Obligation { at: Timestamp(due * 1_000), reason: ObligationReason::Erase }] };
+        TimerSink::new(registers.clone(), pool.clone(), "writer").arm(db.0, &set).await.expect("armed with the erase");
+        let requests = Arc::new(FailsOnce::default());
+        let runner = Runner {
+            registers: registers.clone(), pool: pool.clone(), me: rtdb_cell::rank::uncached("runner"), log: pool_log(),
+            requests: Arc::clone(&requests) as Arc<dyn Requests>, awake: Duration::from_secs(300), batch: 64,
+        };
+        let prefix = DueMarker::of_db(pool.clone(), due, DueKind::Erasure, db).prefix();
+        assert_eq!(runner.pass_prefix(prefix, due).await.unwrap(), 0, "the failed pass fired nothing to completion");
+        assert_eq!(runner.pass_prefix(prefix, due + 5_000).await.unwrap(), 1, "the next timer pass retries it");
+        assert_eq!(requests.inner.erased.lock().len(), 1);
+    }
+
 
     #[test]
     fn the_writer_tick_step_is_at_most_beta() {

@@ -1161,10 +1161,11 @@ rule NodeAdmitsByOneBudgetFunction {
 
 rule WriterTickVisitsOnlyTheDatabasesDue {
     -- A node keeps one deadline per database it writes, in one queue that one task drains, so the background work it does per second grows with the databases due.
-    -- A database is due within a step after it applies a record, whoever wrote it, after a splice or call on it ends, and after a chore on it fails or leaves more owed; β after its newest append, for its witness beacon; and at its park.
+    -- A database is due within a step after it applies a record, whoever wrote it, after a splice or call on it ends, and after a chore on it fails or leaves more owed; β after its newest append, for its witness beacon; when its segment comes due to roll by its age; and at its park.
     -- A visit parks a database unused for the idle period whose source committed nothing in it, and otherwise runs its writer's self-seal check, witness beacon, reclaim pass and one Store closure scan step, most unflushed bytes first among the databases due.
-    -- An idle database that parks on a timer is visited once, to park it; one that parks on none is visited at a long quiet interval.
-    -- A segment that nears its lifetime or loses a member while its database is idle rolls at the database's next append, whose refusal rolls it, or seals at its park.
+    -- An idle database that parks on a timer is visited once, to park it; one that parks on none is visited at a long quiet interval, so no held database goes longer than its park or that interval without a visit.
+    -- A segment that loses a member while its database is idle rolls at the database's next append, whose refusal rolls it, or at its next visit.
+    -- Every other timed obligation of an awake database is a pool due marker that fires without the writer tick, an erase's pass and its retries, a disposal's deferral and a sweep for a revocation, or is judged by keeper-witnessed time where it is read, a pin's or a Store hold's expiry and an erase's in-flight bound.
     -- A visit that finds the writer published a root since its job loop last planned asks the loop for a pass: planning reads a root's catalog, so only a new root offers new work.
     -- The loop plans when the writer opens and when asked, at most once per job interval, and otherwise twenty job intervals after its last pass, so a database plans nothing between its flushes until then.
     -- See: multi/src/agent/watch.rs (run_writer_tick, plan_jobs), multi/src/agent/deadlines.rs, db/src/domain/dispatch.rs (JobDispatcher::run)

@@ -166,6 +166,11 @@ impl SeatWriter {
         })
     }
 
+    /// When [`Self::needs_reseal`] turns true by the segment's age alone: one [`roll_lead`] before its lifetime.
+    pub fn roll_due(&self) -> Instant {
+        self.stand().installed + self.lifetime.saturating_sub(roll_lead(self.lifetime))
+    }
+
     /// Rolls the capability off `from` onto a fresh segment and `K_S` in place, once every call in flight on it has
     /// returned: `Writer::reseal`, the head CAS of every roll, with the fresh `K_S` written before it. The seat, its
     /// epoch and its tail stay, with `from` joining the tail. Answers the end of `from` the roll's fence recovered.
@@ -316,7 +321,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_writer_rolls_within_the_roll_lead_of_its_segments_lifetime() {
         let (_world, _log, writer) = hot_writer().await;
+        let before = tokio::time::Instant::now();
         let writer = SeatWriter::new(writer, Vec::new()).rolling_within(Duration::from_millis(800));
+        let lead = Duration::from_millis(600);
+        assert!((before + lead..=tokio::time::Instant::now() + lead).contains(&writer.roll_due()), "the roll is due one lead before its lifetime");
         assert!(!writer.needs_reseal(), "a fresh segment");
         tokio::time::sleep(Duration::from_millis(610)).await;
         assert!(writer.needs_reseal(), "within the 200 ms roll lead of its 800 ms lifetime");

@@ -65,16 +65,18 @@ pub(crate) struct Left {
     pub appended: Option<Instant>,
     /// When the database is next due to park, if idle parking parks it.
     pub park: Option<Instant>,
+    /// When its writer's segment comes due to roll by its age (`SeatStatus::roll_due`), if the visit could read it.
+    pub roll: Option<Instant>,
 }
 
-/// The next deadline of a database a visit `left` at `now`: within a tick when it wants one, else the earlier of its
-/// witness coming due and its park. A database that parks on no timer here is visited every `quiet`;
-/// one that does is visited at its park and at nothing else while it stays idle.
+/// The next deadline of a database a visit `left` at `now`: within a tick when it wants one, else the earliest of its
+/// witness coming due, its segment's roll and its park. A database that parks on no timer here is visited every
+/// `quiet` in its place, so no held database goes longer than its park or `quiet` without a visit.
 pub(crate) fn next_visit(now: Instant, left: Left, tick: Duration, beta: Duration, quiet: Duration) -> Instant {
     if left.again { return now + tick.max(MIN_TICK); }
     let witness = left.appended.map(|at| at + beta).filter(|due| now < *due + tick);
     let idle = left.park.unwrap_or(now + quiet);
-    witness.map_or(idle, |witness| witness.min(idle)).max(now + MIN_TICK)
+    [witness, left.roll].into_iter().flatten().fold(idle, Instant::min).max(now + MIN_TICK)
 }
 
 #[cfg(test)]
@@ -143,7 +145,7 @@ mod tests {
         assert_eq!((slot, queue.next()), (None, None));
     }
 
-    fn idle() -> Left { Left { again: false, appended: None, park: None } }
+    fn idle() -> Left { Left { again: false, appended: None, park: None, roll: None } }
 
     #[test]
     fn an_idle_database_is_next_visited_at_its_park_and_not_before() {
@@ -167,5 +169,35 @@ mod tests {
         let late = now + beta + Duration::from_millis(10);
         assert_eq!(next_visit(late, appended, SECOND, beta, quiet), late + MIN_TICK, "a witness that just came due is looked at again");
         assert_eq!(next_visit(now, Left { again: true, ..appended }, SECOND, beta, quiet), now + SECOND);
+    }
+
+    #[test]
+    fn an_idle_segment_is_visited_when_it_comes_due_to_roll() {
+        let now = Instant::now();
+        let quiet = Duration::from_secs(60);
+        let roll = now + Duration::from_secs(10);
+        assert_eq!(next_visit(now, Left { roll: Some(roll), park: Some(now + Duration::from_secs(300)), ..idle() }, SECOND, SECOND, quiet), roll);
+        assert_eq!(next_visit(now, Left { roll: Some(roll), ..idle() }, SECOND, SECOND, quiet), roll, "before the quiet visit");
+        let late = now + Duration::from_secs(3_600);
+        assert_eq!(next_visit(now, Left { roll: Some(late), ..idle() }, SECOND, SECOND, quiet), now + quiet, "the quiet visit comes first");
+    }
+
+    /// Every held database stays queued no further ahead than its park or the quiet visit, whatever else it owes:
+    /// the bound within which a visit sees an obligation that appeared with no append, such as a revocation a read's
+    /// ledger refresh found.
+    #[test]
+    fn no_held_database_waits_past_its_park_or_the_quiet_visit() {
+        let now = Instant::now();
+        let quiet = Duration::from_secs(60);
+        let park = now + Duration::from_secs(300);
+        let far = now + Duration::from_secs(86_400);
+        for left in [
+            Left { park: Some(park), roll: Some(far), ..idle() },
+            Left { park: None, roll: Some(far), appended: Some(now), ..idle() },
+            Left { park: None, roll: None, ..idle() },
+        ] {
+            let bound = left.park.unwrap_or(now + quiet);
+            assert!(next_visit(now, left, SECOND, SECOND, quiet) <= bound, "{left:?}");
+        }
     }
 }

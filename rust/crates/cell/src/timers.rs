@@ -362,8 +362,8 @@ impl Runner {
             DueKind::Sweep => match self.head(subject()?).await? {
                 Some(Head::Hot { .. } | Head::Cold { .. }) => match self.requests.wake(subject()?, false).await? {
                     Outcome::Writing { db } => self.requests.reclaim(db).await?,
-                    // Another node writes it: that node's writer tick retries a destroy its writer owes, and a
-                    // writer that dies first leaves it to its successor's start.
+                    // Another node writes it: that node's writer tick retries a destroy its writer owes by its park
+                    // or quiet visit at the latest, and a writer that dies first leaves it to its successor's start.
                     _ => {}
                 },
                 // Ended: its disposal timer owns what is left, and the backstop makes sure a drop's has one.

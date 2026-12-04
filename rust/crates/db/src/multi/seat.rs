@@ -457,6 +457,11 @@ impl SeatStatus<'_> {
         self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
     }
 
+    /// When this writer's segment comes due to roll by its age alone (`SeatWriter::roll_due`); `None` with no seat.
+    pub fn roll_due(&self) -> Option<tokio::time::Instant> {
+        self.database.db_log.seat().map(|seat| seat.writer.roll_due())
+    }
+
     /// The head version this writer's next seal expects, once [`SeatLifecycle::open_writer`] installed it.
     pub fn head_version(&self) -> Option<HeadVersion> {
         self.database.seat_state.seating.held().map(|seat| seat.version)
