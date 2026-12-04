@@ -3,7 +3,7 @@ use std::{sync::Arc, time::Duration};
 use arrow_flight::{self as flight, FlightData, sql::Any};
 use bytes::Bytes;
 use prost::{Message, Name};
-use rtdb_node::serving::{Feed, ROW_VISIBILITY, RowVisibility, ServingDriver, ServingScope, Workload, Writer};
+use rtdb_node::serving::{Feed, ROW_VISIBILITY, RowVisibility, ServingDriver, ServingScope, TransactionWriter, Workload, Writer};
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, QueryContext, QueryOptions};
 use rtdb_tx::transact::{DECISION_CLOCK_OFFER, FUNDED_APPOINTMENT, PHYSICAL_ERASURE, ROW_CUSTODY, TIMED_TRANSACT, TRANSACT_REQUIRES};
@@ -368,10 +368,8 @@ impl Service {
         if transaction.uses_reviewed_custody() {
             return Err(error::anomaly(rtdb_node::serving::branches_retired()));
         }
-        let receipt = match self.serving_scope(call, driver)? {
-            Some(scope) => row_visibility(driver)?.transact_scoped(transaction, scope, &call.cancellation).await,
-            None => writer(driver, "transact")?.transact(transaction, &call.cancellation).await,
-        }.map_err(error::anomaly)?;
+        let target = transaction_writer(driver, self.serving_scope(call, driver)?, "transact")?;
+        let receipt = target.transact(transaction, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         Ok(transact::receipt(receipt).encode_to_vec())
     }
@@ -403,10 +401,8 @@ impl Service {
         let driver = database
             .serving_driver()
             .ok_or_else(|| error::unsupported("tx-status"))?;
-        let receipt = match self.serving_scope(call, driver)? {
-            Some(scope) => row_visibility(driver)?.tx_status_scoped(&request.key, &scope, &call.cancellation).await,
-            None => writer(driver, "tx-status")?.tx_status(&request.key, &call.cancellation).await,
-        }.map_err(error::anomaly)?;
+        let target = transaction_writer(driver, self.serving_scope(call, driver)?, "tx-status")?;
+        let receipt = target.tx_status(&request.key, &call.cancellation).await.map_err(error::anomaly)?;
         self.check_attachment(call, &database)?;
         if receipt.decision_clock.is_some_and(rtdb_tx::transact::FundedReceipt::is_appointment) {
             return Ok(appointment::terminal(call, receipt)?.encode_to_vec());
@@ -607,6 +603,15 @@ pub(crate) fn row_visibility(driver: &dyn ServingDriver) -> Result<&dyn RowVisib
 /// The capability transactions and their receipts go through; `verb` names the refused request.
 pub(crate) fn writer<'a>(driver: &'a dyn ServingDriver, verb: &str) -> Result<&'a dyn Writer, Status> {
     driver.writer().ok_or_else(|| error::unsupported(verb))
+}
+
+fn transaction_writer<'a>(
+    driver: &'a dyn ServingDriver, scope: Option<ServingScope>, verb: &str,
+) -> Result<TransactionWriter<'a>, Status> {
+    match scope {
+        Some(scope) => Ok(TransactionWriter::Scoped { visibility: row_visibility(driver)?, scope }),
+        None => Ok(TransactionWriter::Unscoped(writer(driver, verb)?)),
+    }
 }
 
 pub(crate) fn feed(driver: &dyn ServingDriver) -> Result<&dyn Feed, Status> {

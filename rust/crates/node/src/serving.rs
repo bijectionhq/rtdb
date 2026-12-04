@@ -715,6 +715,27 @@ pub trait Writer: Send + Sync {
     async fn tx_status(&self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt>;
 }
 
+pub enum TransactionWriter<'a> {
+    Unscoped(&'a dyn Writer),
+    Scoped { visibility: &'a dyn RowVisibility, scope: ServingScope },
+}
+
+impl TransactionWriter<'_> {
+    pub async fn transact(self, request: Transact, cancellation: &CancellationToken) -> Result<Receipt> {
+        match self {
+            Self::Unscoped(writer) => writer.transact(request, cancellation).await,
+            Self::Scoped { visibility, scope } => visibility.transact_scoped(request, scope, cancellation).await,
+        }
+    }
+
+    pub async fn tx_status(self, key: &[u8], cancellation: &CancellationToken) -> Result<Receipt> {
+        match self {
+            Self::Unscoped(writer) => writer.tx_status(key, cancellation).await,
+            Self::Scoped { visibility, scope } => visibility.tx_status_scoped(key, &scope, cancellation).await,
+        }
+    }
+}
+
 /// The attachment's change feed.
 #[async_trait]
 pub trait Feed: Send + Sync {
