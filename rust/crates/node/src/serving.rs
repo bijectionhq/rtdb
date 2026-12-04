@@ -451,12 +451,6 @@ fn change_rows_close_the_previous_image_and_open_the_written_one() {
     assert_eq!(rows[2].valid, Some(Interval::new(Timestamp(4), Timestamp(10)).unwrap()));
 }
 
-pub struct FundingSubmission {
-    pub command: rtdb_tx::transact::FundingCommand,
-    pub owner: [u8; 32],
-    pub clock: Arc<dyn rtdb_tx::DecisionClock>,
-}
-
 #[cfg(feature = "multi")]
 pub use rtdb_db::AppliedWatch;
 #[cfg(feature = "multi")]
@@ -494,33 +488,14 @@ pub trait ServingDriver: Send + Sync {
         Err(rtdb_tx::transact::funding_kernel_unavailable())
     }
 
-    async fn supports_funded_transact(&self) -> bool { false }
-
-    async fn supports_funded_appointment(&self) -> bool { false }
-
     async fn managed_appointment_ready(&self, _appointment: &workload::ManagedAppointment) -> Result<bool> {
         Err(workload::denied())
-    }
-
-    async fn transact_managed_appointment(
-        &self, _request: Transact, _appointment: workload::ManagedAppointment,
-        _command: rtdb_tx::transact::AppointmentCommand,
-        _cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
-        Err(rtdb_tx::transact::funding_kernel_unavailable())
     }
 
     async fn managed_appointment_status(
         &self, _appointment: &workload::ManagedAppointment, _key: &[u8], _cancellation: &CancellationToken,
     ) -> Result<Receipt> {
         Err(workload::denied())
-    }
-
-    async fn transact_funded(
-        &self, _request: Transact, _scope: Option<ServingScope>, _funding: FundingSubmission,
-        _cancellation: &CancellationToken,
-    ) -> Result<Receipt> {
-        Err(rtdb_tx::transact::funding_kernel_unavailable())
     }
 
     /// The adapter's feed hold: a pin of the database's history from the batch at `after` until `until`.
