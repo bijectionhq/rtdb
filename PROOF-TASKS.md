@@ -403,3 +403,11 @@ No prover runs until the final pass: a written task names its checker command in
 - files: `rust/crates/tx/src/transact/store_apply.rs` (`StoreApplyInput`, `decide_store_apply`), `verification/verus/store_append_application/laws.rs`, `verification/verus/store_append_application/area.json`.
 - obligation: Construct `StoreApplyInput` at each law and provider witness call with the original field values, and re-establish the existing Store apply postcondition and mutation controls.
 - maps-to: `dev/doc/rtdb-v1.allium` `StoreAppendRetainedBasis` and `StoreAddressClose`.
+
+## Held-row proof candidate configuration
+
+- status: todo
+- files: `rust/crates/index/src/visibility/winner.rs` (`event_candidate`) and `verification/verus/hosted_held_visible_rows/laws.rs`.
+- obligation: Recheck the `hosted_held_visible_rows` Verus area with the constructor compiled only under `verus_keep_ghost`.
+  The proof must still see the constructor's postcondition when it builds row candidates before applying `first_at`.
+- maps-to: `allium/live-index.allium` snapshot visibility.
