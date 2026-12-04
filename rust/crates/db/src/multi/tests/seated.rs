@@ -1252,3 +1252,30 @@ async fn a_segment_below_the_newest_root_that_no_writer_dropped_stays_in_the_tai
     assert!(!log.holds_key(s1.id), "S1's K_S is deleted");
     assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
 }
+
+#[tokio::test]
+async fn a_hold_delays_a_covered_drop_at_most_w_max_and_counts_the_delay_and_the_forced_drop() {
+    use rtdb_maintenance::gc::erasure_incidents;
+    let cell = Cell::new();
+    let log = MemoryLog::default();
+    log.set_time(1_000_000);
+    let (handle, s1, mut writer) = s1_held_under_a_covering_root(&cell, &log).await;
+    let (held, forced) = (erasure_incidents::segment_drop_held(), erasure_incidents::segment_drop_forced());
+    writer.transact(&put(3, 3, "on S2")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(log.holds_key(s1.id), "the hold delays the drop");
+    assert!(erasure_incidents::segment_drop_held() > held, "and the delay is counted, not silent");
+
+    let w_max = i64::try_from(crate::multi::flush::W_MAX.as_micros()).unwrap();
+    log.set_time(1_000_000 + w_max - 1);
+    writer.transact(&put(4, 4, "on S2")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(log.holds_key(s1.id), "short of W_MAX the hold still delays it");
+
+    log.set_time(1_000_000 + w_max + 1);
+    writer.transact(&put(5, 5, "on S2")).await.unwrap();
+    writer.flush().await.unwrap();
+    assert!(!log.holds_key(s1.id), "past W_MAX the drop goes ahead under the hold");
+    assert!(erasure_incidents::segment_drop_forced() > forced, "as a counted incident");
+    assert_eq!(handle.read(&s1, Lsn(1), 1).await, Err(rtdb_logkeeper::log::LogError::Punctured));
+}

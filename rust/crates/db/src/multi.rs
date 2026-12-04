@@ -400,6 +400,9 @@ pub struct MultiDatabase {
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
+    /// The keepers' lower time bound at which a hold first delayed the drop of covered log segments, cleared once a
+    /// drop runs: a hold delays it at most [`flush::W_MAX`] from there.
+    drop_held_since: Option<i64>,
     /// A scratch residence's lease on the root it installed last.
     /// Holds each cut's upload until a test releases a permit.
     #[cfg(test)]
@@ -470,6 +473,7 @@ impl MultiDatabase {
             assigned_follower: Weak::new(),
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
+            drop_held_since: None,
             #[cfg(test)]
             upload_gate: None,
             #[cfg(test)]

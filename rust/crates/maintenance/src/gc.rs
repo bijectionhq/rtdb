@@ -19,11 +19,17 @@ pub mod erasure_incidents {
     pub const LOST_PAGE_TOTAL: &str = "rtdb_erasure_lost_page_total";
     /// Objects an erase job or its audit reached stored unsealed, which no puncture can make unreadable.
     pub const UNSEALED_TOTAL: &str = "rtdb_erasure_unsealed_total";
+    /// Flushes whose drop of covered log segments an active hold delayed, each retried at the next flush.
+    pub const SEGMENT_DROP_HELD_TOTAL: &str = "rtdb_erasure_segment_drop_held_total";
+    /// Drops of covered log segments that went ahead under a hold past `W_MAX` or an erase's `erase_by − L_KEY`.
+    pub const SEGMENT_DROP_FORCED_TOTAL: &str = "rtdb_erasure_segment_drop_forced_total";
 
     static PUNCTURE_LATE: AtomicU64 = AtomicU64::new(0);
     static REACHED_PAST_DEADLINE: AtomicU64 = AtomicU64::new(0);
     static LOST_PAGE: AtomicU64 = AtomicU64::new(0);
     static UNSEALED: AtomicU64 = AtomicU64::new(0);
+    static SEGMENT_DROP_HELD: AtomicU64 = AtomicU64::new(0);
+    static SEGMENT_DROP_FORCED: AtomicU64 = AtomicU64::new(0);
 
     pub fn puncture_late() -> u64 { PUNCTURE_LATE.load(Ordering::Relaxed) }
     pub fn reached_past_deadline() -> u64 { REACHED_PAST_DEADLINE.load(Ordering::Relaxed) }
@@ -33,4 +39,8 @@ pub mod erasure_incidents {
     pub fn record_lost_page() { LOST_PAGE.fetch_add(1, Ordering::Relaxed); }
     pub fn unsealed() -> u64 { UNSEALED.load(Ordering::Relaxed) }
     pub fn record_unsealed() { UNSEALED.fetch_add(1, Ordering::Relaxed); }
+    pub fn segment_drop_held() -> u64 { SEGMENT_DROP_HELD.load(Ordering::Relaxed) }
+    pub fn record_segment_drop_held() { SEGMENT_DROP_HELD.fetch_add(1, Ordering::Relaxed); }
+    pub fn segment_drop_forced() -> u64 { SEGMENT_DROP_FORCED.load(Ordering::Relaxed) }
+    pub fn record_segment_drop_forced() { SEGMENT_DROP_FORCED.fetch_add(1, Ordering::Relaxed); }
 }
