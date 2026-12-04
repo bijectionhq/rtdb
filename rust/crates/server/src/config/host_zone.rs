@@ -1,5 +1,6 @@
 use std::{path::Path, time::{SystemTime, UNIX_EPOCH}};
-use rtdb_types::{LegacyTimeZone, Result};
+use rtdb_types::Result;
+use rtdb_compat::LegacyTimeZone;
 
 /// The host's time zone, as XTDB's pgwire server takes it from `Clock/systemDefaultZone`:
 /// the startup environment's `TZ`, else the zone `/etc/localtime` links to or is a copy of under `/usr/share/zoneinfo`.

@@ -24,6 +24,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `tidy(types): delete java_hash_map, which nothing uses` (cgmove): not built; run `cargo check --locked -p rtdb-types --tests`.
 - `refactor(types): the legacy SimpleTimeZone rule steps are free functions` (cgmove): not built; run `cargo test --locked -p rtdb-types legacy_zone` and `cargo test --locked -p rtdb-types --test legacy_zone`.
 - `refactor(types): the legacy TimeZone rules are public` (cgmove): not built; run `cargo check --locked -p rtdb-types --tests`.
+- `refactor(types,compat): LegacyTimeZone lives in rtdb-compat` (cgmove): not built; run `cargo check --locked -p rtdb-types -p rtdb-compat -p rtdb-server --tests`, `cargo test --locked -p rtdb-compat --test legacy_zone` and `cargo test --locked -p rtdb-compat legacy_zone`.
 
 ## Regressions
 

@@ -1,6 +1,5 @@
 use std::fmt;
-use crate::{Anomaly,CivilDate,Result};
-use crate::tzdb::legacy::{LegacyRecurring,LegacyRules,LegacyTransition};
+use rtdb_types::{Anomaly,CivilDate,FixedOffset,LegacyRecurring,LegacyRules,LegacyTransition,Result,ZoneId,legacy_rules};
 
 #[derive(Clone,Copy,Debug)]
 enum Kind {
@@ -21,7 +20,7 @@ impl LegacyTimeZone {
     pub fn parse(name: &str) -> Result<Self> {
         let alias = SHORT_IDS.iter().find(|(short,_)|*short == name);
         let lookup = alias.map_or(name,|(_,target)|*target);
-        if let Some((original,canonical,rules)) = crate::zone::legacy_rules(lookup)? {
+        if let Some((original,canonical,rules)) = legacy_rules(lookup)? {
             return Ok(Self { kind: Kind::Region { name: alias.map_or(original,|(short,_)|*short),canonical,rules } });
         }
         if let Some((millis,negative)) = custom(name) { return Ok(Self { kind: Kind::Fixed { millis,negative,custom: true } }); }
@@ -67,15 +66,15 @@ impl LegacyTimeZone {
     /// Converts the identifier using Java `TimeZone.toZoneId`, including fixed EST/MST/HST aliases.
     /// A legacy custom offset outside the modern ±18-hour limit returns `xtdb/invalid-timezone`.
     /// Fixed-offset conversion uses a temporary identifier of at most twelve UTF-8 bytes.
-    pub fn to_zone_id(self) -> Result<crate::ZoneId> {
+    pub fn to_zone_id(self) -> Result<ZoneId> {
         match self.kind {
-            Kind::Region { name,.. } => crate::ZoneId::parse(match name {
+            Kind::Region { name,.. } => ZoneId::parse(match name {
                 "EST" => "-05:00","MST" => "-07:00","HST" => "-10:00",
                 _ => SHORT_IDS.iter().find(|(short,_)|*short == name).map_or(name,|(_,target)|*target),
             }),
             Kind::Fixed { millis,.. } => {
-                let offset = crate::FixedOffset::from_seconds(millis / 1000)?;
-                if millis == 0 { crate::ZoneId::parse("GMT") } else { crate::ZoneId::parse(&format!("GMT{offset}")) }
+                let offset = FixedOffset::from_seconds(millis / 1000)?;
+                if millis == 0 { ZoneId::parse("GMT") } else { ZoneId::parse(&format!("GMT{offset}")) }
             },
         }
     }

@@ -1,5 +1,6 @@
 use std::{collections::BTreeMap,sync::Arc};
-use rtdb_types::{LegacyTimeZone,MemoryBudget,MemoryReservation,Result};
+use rtdb_types::{MemoryBudget,MemoryReservation,Result};
+use crate::LegacyTimeZone;
 use super::{date_locale::{LocaleData,LocaleId},date_names::{FieldNames,NameField},date_number::DateNumber,error};
 
 /// Caller-owned wall clock used synchronously when a formatter or timezone name is constructed.

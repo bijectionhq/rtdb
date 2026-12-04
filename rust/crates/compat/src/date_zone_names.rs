@@ -1,5 +1,6 @@
 use std::{collections::BTreeSet,sync::Arc};
-use rtdb_types::{LegacyTimeZone,MemoryBudget,MemoryReservation,Result,timezone_names};
+use rtdb_types::{MemoryBudget,MemoryReservation,Result,timezone_names};
+use crate::LegacyTimeZone;
 use super::{date_locale::LocaleData,date_names::insensitive_prefix,locale_data::{self,Family,LocaleValue},error};
 
 pub(super) struct ZoneName { pub id: &'static str,pub zone: LegacyTimeZone,pub names: [String;6] }

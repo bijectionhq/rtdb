@@ -51,7 +51,7 @@ The default bundle, source archive checksum, license files and override contract
 The bundled file's version and SHA-256 are embedded as constants; qualification must compare them with the actual reference JVM's installed data, and with `RTDB_TZDB_FILE` unset.
 Calendar, parser and zone regression sources remain unexecuted.
 
-`LegacyTimeZone` supplies the separate OpenJDK25 `java.util.TimeZone` interpretation of the same selected database.
+`rtdb_compat::LegacyTimeZone` supplies the separate OpenJDK25 `java.util.TimeZone` interpretation of the same selected database, reading its rules through `legacy_rules`.
 Its historical table uses the final raw offset before the retained transition range and its future tail follows the `ZoneInfoFile` conversion to `SimpleTimeZone`.
 Local readings choose the standard side of overlaps and the preceding offset of gaps.
 The legacy parser supports Java25 short IDs, custom GMT offsets through ±23:59:59 and GMT fallback for unrecognized IDs.

@@ -1,4 +1,5 @@
-use rtdb_types::{CivilDate,LegacyTimeZone,ZoneId};
+use rtdb_compat::LegacyTimeZone;
+use rtdb_types::{CivilDate,ZoneId};
 
 fn millis(year: i32,month: u32,day: u32,hour: i64,minute: i64) -> i64 {
     CivilDate::from_ymd(year,month,day).unwrap().epoch_day() * 86_400_000 + hour * 3_600_000 + minute * 60_000
