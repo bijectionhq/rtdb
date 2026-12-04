@@ -224,7 +224,7 @@ impl<'a> ErasePlan<'a> {
         let mut inside = subtree.clone();
         if let Some(own) = members.iter().find(|member| member.database == issuer) {
             for ancestor in &own.chain {
-                if domain::disposed(self.storage.store().as_ref(), *ancestor).await? {
+                if rtdb_index::disposal::disposed(self.storage.store().as_ref(), *ancestor).await? {
                     inside.insert(*ancestor);
                 }
             }
