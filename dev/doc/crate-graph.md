@@ -1,6 +1,7 @@
 # RTDB crate graph
 
 Date: 2026-12-04.
+The target graph this migration moves toward is drawn in [crate-graph-target.md](crate-graph-target.md).
 Tree: `origin/main` at `1a64b797ae`; the three commits that landed before this report touch 59 lines of Rust and no `Cargo.toml`.
 Method: `cargo metadata --no-deps --offline` gave the 52 workspace packages under `rust/crates/` and their 355 internal normal edges, 57 dev edges and no build edges.
 Each crate's source was then walked from every target root, module by module, and split into production, feature-gated, test and build regions by `#[cfg(..)]` on `mod` declarations and items.
