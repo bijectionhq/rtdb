@@ -1,3 +1,4 @@
+use logkeeper_contract::Head;
 use rtdb_writer::Roll;
 use rtdb_store::directory::Db;
 use rtdb_store::directory::registers::suspension::WriterAdmission;

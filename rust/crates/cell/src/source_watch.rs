@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use rtdb_identity::Clock as _;
 use rtdb_identity::Clock as _;
 use rtdb_identity::Clock as _;
-use rtdb_store::directory::{Db, Pool, Registers, registers::{member::MemberKey, due::{DueKind, DueMarker}}};
+use rtdb_store::directory::{Cell, Db, Pool, Registers, registers::{member::MemberKey, due::{DueKind, DueMarker}}};
 use rtdb_tx::external_source::{SourceFactories, SourceWatch, unknown_source_kind};
 use rtdb_types::{Anomaly, HostClock, Result, source::{SourceBinding, SourceCursor}};
 use sha2::{Digest, Sha256};
@@ -26,7 +26,7 @@ pub async fn subscribe(
         digest.update((component.len() as u64).to_be_bytes());
         digest.update(component.as_bytes());
     }
-    let stream = hex_digest(digest.finalize().as_slice());
+    let stream = hex_digest(&digest.finalize());
     let cursor = kind.watch_cursor(cursor)?;
     registers.source_watches().subscribe(pool, &stream, binding, db, epoch, cursor).await
 }
@@ -34,7 +34,7 @@ pub async fn subscribe(
 fn hex_digest(bytes: &[u8]) -> String { bytes.iter().take(20).map(|byte| format!("{byte:02x}")).collect() }
 
 pub async fn run(
-    registers: Registers, pool: Pool, member: MemberKey, kinds: SourceFactories, clock: &dyn HostClock,
+    registers: Registers, cell: Cell, pool: Pool, member: MemberKey, kinds: SourceFactories, clock: &dyn HostClock,
     cancellation: CancellationToken,
 ) {
     let mut owned = BTreeMap::<String, tokio_util::sync::DropGuard>::new();
@@ -56,7 +56,7 @@ pub async fn run(
                 for stream in visible {
                     owned.entry(stream.clone()).or_insert_with(|| {
                         let cancel = cancellation.child_token();
-                        tokio::spawn(run_stream(registers.clone(), pool.clone(), stream, kinds.clone(), cancel.clone()));
+                        tokio::spawn(run_stream(registers.clone(), cell.clone(), pool.clone(), stream, kinds.clone(), cancel.clone()));
                         cancel.drop_guard()
                     });
                 }
@@ -73,9 +73,13 @@ pub async fn run(
     }
 }
 
-async fn run_stream(registers: Registers, pool: Pool, stream: String, kinds: SourceFactories, cancellation: CancellationToken) {
-    let digest = Sha256::digest(format!("{pool}/{stream}").as_bytes());
-    let group = format!("rtdb_{}", hex_digest(digest.as_slice()));
+fn group_id(cell: &Cell, pool: &Pool, stream: &str) -> String {
+    let digest = Sha256::digest(format!("{cell}/{pool}/{stream}").as_bytes());
+    format!("rtdb_{}", hex_digest(&digest))
+}
+
+async fn run_stream(registers: Registers, cell: Cell, pool: Pool, stream: String, kinds: SourceFactories, cancellation: CancellationToken) {
+    let group = group_id(&cell, &pool, &stream);
     let mut watcher: Option<Box<dyn SourceWatch>> = None;
     loop {
         let sample = async {
@@ -119,4 +123,19 @@ pub async fn queue_ready(registers: &Registers, pool: &Pool, stream: &str, obser
         watches.clear(&wait).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upstream_consumers_of_different_cells_and_pools_use_different_groups() {
+        let a = Cell::new("a");
+        let p = Pool::new("p");
+        let group = group_id(&a, &p, "topic");
+        assert_ne!(group, group_id(&Cell::new("b"), &p, "topic"));
+        assert_ne!(group, group_id(&a, &Pool::new("q"), "topic"));
+        assert_ne!(group, group_id(&a, &p, "other"));
+    }
 }

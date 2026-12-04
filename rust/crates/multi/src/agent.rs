@@ -374,7 +374,7 @@ impl Agent {
         tokio::join!(
             self.timer_runner().run(self.options.timers_every, self.clock, cancellation.clone()),
             self.restore_drop_timers(cancellation.clone()),
-            rtdb_cell::source_watch::run(self.registers.clone(), self.pool.clone(), self.timer_runner().me.clone(),
+            rtdb_cell::source_watch::run(self.registers.clone(), self.cell.cell().clone(), self.pool.clone(), self.timer_runner().me.clone(),
                 self.sources.clone(), self.clock, cancellation),
         );
     }
