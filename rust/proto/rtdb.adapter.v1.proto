@@ -1401,6 +1401,8 @@ message Refusal {
     Terminal terminal = 42;
     SealUnavailable seal_unavailable = 43;
     Suspended suspended = 44;
+    // This attempt applied nothing. The database is quarantined after a writer equivocation.
+    Empty writer_quarantined = 45;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

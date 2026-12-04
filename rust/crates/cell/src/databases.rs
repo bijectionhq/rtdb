@@ -70,6 +70,7 @@ pub fn writer_databases(
     let storage = storage
         .with_obligation_sink(obligation_sink)
         .with_masking_marks(registers.clone())
+        .with_quarantine_registers(registers.clone())
         .with_format_gate(gate)
         .with_collection_witnesses(witnesses);
     let storage = match parent_roots {

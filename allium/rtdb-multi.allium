@@ -1178,7 +1178,11 @@ rule HeadEvidenceIsTheWritersOwnSeal {
     -- No seal holds a segment, and the keepers' fence certificate of a segment's end is never sent as seal evidence.
     -- An append a keeper answers as equivocation, whether every member refused it or one may hold it, is a paged incident, `rtdb/writer-equivocated`, counted in `rtdb_writer_equivocated_total` and carrying the writer's seal and the keeper's where it verified: a writer bug or a second process signing with the segment's key.
     -- The writer is withdrawn, its seat never rolls in place, and the append is never sent again.
-    -- The write's outcome is unknown, since its positions may hold the batch or the other signer's records: the client's keyed retry answers it from the end the next writer recovers.
+    -- The equivocated write's outcome is unknown, since its positions may hold the batch or the other signer's records.
+    -- The incident durably quarantines the database, retaining the segment genesis and the evidence under its database id.
+    -- While quarantined, activation, ordinary recovery and new appends refuse with WriterQuarantined.
+    -- An operator can read the quarantine by name without activating the database.
+    -- Resolving the incident may continue the database only through the verified held seal chain, with later records excluded.
     -- See: adapter/src/seal_evidence.rs, db/src/multi/adapter_submit.rs (WriteView::tip_seal), flight-sql/src/adapter.rs (tip_evidence), PROOF-TASKS.md P29
     when: AdapterReplySealed(database, cut, seal)
 

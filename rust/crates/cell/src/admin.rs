@@ -62,6 +62,8 @@ pub enum Request {
     RestorePoints { name: String },
     /// Read the current database bound by a name without waking it.
     Resolve { name: String },
+    /// Read the equivocation that quarantined the database without waking it.
+    ReadQuarantine { name: String },
 }
 
 /// The answer to an admin request.
@@ -83,6 +85,10 @@ pub enum Reply {
     Gone,
     /// The name and its database, when it has a current binding.
     Resolved { name: String, db: Option<Db> },
+    Quarantine {
+        db: Db,
+        incident: Option<rtdb_directory::registers::quarantine::QuarantineRecord>,
+    },
 }
 
 #[cfg(test)]

@@ -57,6 +57,7 @@ pub mod test_support;
 pub(crate) mod pipeline;
 mod store_floor;
 pub mod suspension;
+mod quarantine;
 pub(crate) mod store_hold;
 mod timed_store;
 pub use flush::Parked;
@@ -407,6 +408,7 @@ pub struct MultiDatabase {
     /// Set once the log moved backwards (`rtdb/log-regressed`). Every
     /// later catch-up refuses with it: nothing rebuilds a rewound log.
     regressed: Option<Anomaly>,
+    quarantine: Option<rtdb_directory::registers::quarantine::QuarantineRecord>,
 }
 
 impl MultiDatabase {
@@ -460,6 +462,7 @@ impl MultiDatabase {
             applied: tokio::sync::watch::channel(0).0,
             store_reads: store_hold::StoreReads::default(),
             regressed: None,
+            quarantine: None,
         })
     }
 
@@ -714,6 +717,7 @@ impl MultiDatabase {
 
     async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
         Box::pin(async move {
+        self.require_quarantine_clear().await?;
         if let Some(regressed) = &self.regressed {
             return Err(regressed.clone());
         }
@@ -748,6 +752,7 @@ impl MultiDatabase {
             Ok(replayed) => replayed,
             Err(error) => return Err(self.keep_replayed(error)),
         };
+        self.require_quarantine_clear().await?;
         self.install_committed(replayed);
         Ok(())
         }).await
@@ -794,6 +799,7 @@ impl MultiDatabase {
 
     #[track_caller]
     fn authority(&self) -> Result<WriterEpoch> {
+        self.require_locally_clear()?;
         if let Some(writer) = self.write_state.writer.as_ref().filter(|writer| !writer.recovering) {
             return Ok(writer.writer_epoch);
         }

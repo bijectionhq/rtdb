@@ -18,6 +18,8 @@
 #   parked-seal/<cell>/<db>         exact seal at the newest parked end the cell's nodes; create-only or if-match
 #   suspension/<cell>/<db>          hard suspension and its resume      the cell's nodes; create-only, then if-match;
 #                                                                       the `control` role reads it (read_suspension)
+#   quarantine/<cell>/<db>          first writer equivocation           the cell's nodes; create-only
+#                                                                       the `control` role reads it
 #   terminal/<cell>/<db>            terminal decision and later drop    the cell's nodes (create-only or if-match)
 #   terminal-seal/<cell>/<db>       exact seal at the terminal cut       the cell's nodes (create-only)
 #   masking-mark/<domain>/<db>      acknowledged ledger positions       the domain's nodes (create-only or if-match)
@@ -41,7 +43,7 @@
 # S3 user guide, since November 2024; available in every commercial region). Every register write grant below
 # requires one of them (create: `if-none-match = "*"`; swap: `if-match` present), and the bucket policy denies any
 # PutObject under `head/`, `name/`, `alias/`, `domain/`, `route/`, `due/`, `named/`, `retry/`, `dropped/`,
-# `parked-seal/`, `suspension/`, `terminal/`, `terminal-seal/` and `masking-mark/` that carries
+# `parked-seal/`, `quarantine/`, `suspension/`, `terminal/`, `terminal-seal/` and `masking-mark/` that carries
 # neither, for every principal (r4 Q18). Aliases and the pool's domain binding go through the register module's
 # compare-and-set (rust/crates/directory registers.rs `cas`, s3.rs: `If-None-Match: *` or `If-Match`), never a
 # blind put. The code gate stays too: only the register module issues puts there. A `due/` marker is create-only by
@@ -70,7 +72,10 @@ locals {
     "terminal/${local.multi_config.cell}/",
     "masking-mark/${local.multi_domain}/",
   ] : []
-  multi_node_create_only_prefixes = local.multi_services ? ["terminal-seal/${local.multi_config.cell}/"] : []
+  multi_node_create_only_prefixes = local.multi_services ? [
+    "quarantine/${local.multi_config.cell}/",
+    "terminal-seal/${local.multi_config.cell}/",
+  ] : []
 
   # Per unit: the register prefixes it reads, creates (if-none-match), swaps (if-match) and deletes.
   multi_register_grants = { for key, unit in local.multi_units : key => (
@@ -106,7 +111,7 @@ locals {
   multi_control_grants = {
     read = concat(
       [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix],
-      local.multi_services ? ["suspension/${local.multi_config.cell}/"] : [],
+      local.multi_services ? ["quarantine/${local.multi_config.cell}/", "suspension/${local.multi_config.cell}/"] : [],
       flatten([for pool in local.multi_pools : [for kind in ["member", "alias", "domain", "dropped"] : "${kind}/${pool}/"]]),
     )
     create = [local.multi_route_prefix, local.multi_control_named_prefix, local.multi_control_retry_prefix, local.multi_control_due_prefix]
@@ -169,7 +174,7 @@ resource "aws_s3_bucket_policy" "multi_registers" {
         Effect    = "Deny"
         Principal = "*"
         Action    = "s3:PutObject"
-        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain", "dropped", "parked-seal", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
+        Resource  = [for kind in ["head", "name", "alias", "route", "due", "named", "retry", "domain", "dropped", "parked-seal", "quarantine", "suspension", "terminal", "terminal-seal", "masking-mark"] : "${local.multi_registers_arn}/${kind}/*"]
         Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
       },
     ]

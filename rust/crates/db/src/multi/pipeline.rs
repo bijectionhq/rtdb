@@ -7,6 +7,7 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use logkeeper_contract::Lsn;
 use rtdb_log::DbLogError;
+use rtdb_directory::{Cell, Db, Registers};
 use rtdb_log::db_log::Epoch;
 use rtdb_crypt::tokens::{TokenAuthority, VerifiedClaims};
 use rtdb_format::{PublishRecord, db_log::{Record, StoreWatchReceiver}};
@@ -21,7 +22,7 @@ use rtdb_index::read_set::{ReadKey, ReadSet, prefetch};
 use rtdb_storage::cache::BufferPool;
 use logkeeper_contract::Lsn as LogPosition;
 use rtdb_metrics::dst_trace;
-use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
+use rtdb_types::{Anomaly, AnomalyCategory, MemoryReservation, Result, Timestamp, WRITER_QUARANTINED, rtdb_v1::{At, Basis, ClaimVerifier, LabelScope}};
 use tokio::{
     sync::{Mutex, OnceCell, mpsc, oneshot},
     task::JoinHandle,
@@ -475,6 +476,7 @@ pub(super) struct Append {
 
 pub(super) struct Authority {
     db_log: DbLog,
+    quarantine_registers: Option<Registers>,
     pub(super) writer_epoch: WriterEpoch,
     next: Lsn,
     budget: LogBudget,
@@ -576,6 +578,10 @@ impl Authority {
             })
         });
         hold_store_gate(file_gate, store_fields.as_ref(), "before_choice").await;
+        if let (Some(registers), Some(seat)) = (&self.quarantine_registers, self.db_log.seat()) {
+            registers.quarantines().require_clear(&Cell::new(seat.log.db.cell.as_str()), Db(self.db_log.database))
+                .await.map_err(AttemptError::BeforeAppend)?;
+        }
         let (head, witnessed) = self.db_log.append_witnessed(records).await.map_err(AttemptError::DbLog)?;
         let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
@@ -616,6 +622,7 @@ async fn hold_store_gate(gate: Option<(&str, &std::path::Path)>, fields: Option<
 }
 
 pub(super) enum AttemptError {
+    BeforeAppend(Anomaly),
     Local(Anomaly),
     DbLog(DbLogError),
 }
@@ -1228,7 +1235,7 @@ async fn fail(
     waiters: Vec<(Work, bool)>,
     error: AttemptError,
 ) {
-    let error = database.lock().await.writes().begin_write_recovery(error);
+    let error = database.lock().await.writes().append_failed(error).await;
     for (work, _) in waiters {
         let _ = work.reply.send(Err(error.clone()));
     }
@@ -1622,6 +1629,7 @@ impl Writes<'_> {
         writer_epoch: WriterEpoch,
         accepted: Acknowledged<Append>,
     ) -> Result<Vec<Receipt>> {
+        self.database.require_quarantine_clear().await?;
         let (cut, writes, charges, tail) = accepted.into_parts();
         if !acknowledged::belongs_to(&cut, self.database.db_log.number(), writer_epoch.epoch.0) {
             return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
@@ -1699,20 +1707,31 @@ impl Writes<'_> {
         }
     }
 
-    pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
-        if let AttemptError::DbLog(error @ DbLogError::Equivocated { .. }) = error {
-            return self.mutation_failed(error);
+    async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
+        if let AttemptError::DbLog(DbLogError::Equivocated { held, sent }) = error {
+            let incident = WriterEquivocation { database: self.database.options.database, held, sent };
+            let error = incident.raise();
+            self.database.quarantine_writer(held, sent).await;
+            return error;
         }
+        self.begin_write_recovery(error)
+    }
+
+    pub(super) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired));
+        let definite = matches!(error, AttemptError::DbLog(DbLogError::Expired) | AttemptError::BeforeAppend(_));
         let anomaly = match error {
             AttemptError::DbLog(
                 error @ (DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }),
             ) => self.mutation_failed(error),
             AttemptError::DbLog(error) => super::db_log_error(error),
-            AttemptError::Local(error) => error,
+            AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
         };
+        if definite && anomaly.code == WRITER_QUARANTINED {
+            self.withdraw_writer();
+            return anomaly;
+        }
         let pressure = anomaly.code == "rtdb/log-flush-pressure";
         if pressure || self.database.db_log.quota_bytes().is_some() && anomaly.code == "rtdb/log-full" {
             self.note_flush_pressure();
@@ -1844,10 +1863,10 @@ impl Writes<'_> {
         Box::pin(async move {
         self.database.write_view().require_append_admitted(&write.entry.record)?;
         let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { upper, accepted } = authority
-            .append(vec![write], reserve)
-            .await
-            .map_err(|error| self.begin_write_recovery(error))?;
+        let Appended { upper, accepted } = match authority.append(vec![write], reserve).await {
+            Ok(appended) => appended,
+            Err(error) => return Err(self.append_failed(error).await),
+        };
         let receipts = self
             .publish_staged(writer_epoch, accepted)
             .await
@@ -1863,10 +1882,10 @@ impl Writes<'_> {
             self.database.write_view().require_append_admitted(&write.entry.record)?;
         }
         let authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
-        let Appended { accepted, .. } = authority
-            .append(writes, 0)
-            .await
-            .map_err(|error| self.begin_write_recovery(error))?;
+        let Appended { accepted, .. } = match authority.append(writes, 0).await {
+            Ok(appended) => appended,
+            Err(error) => return Err(self.append_failed(error).await),
+        };
         self.publish_staged(writer_epoch, accepted)
             .await
             .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
@@ -1959,6 +1978,7 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
+            quarantine_registers: self.database.options.domain_storage.quarantine_registers().cloned(),
             writer_epoch,
             next: next(writer.acknowledged)?,
             budget: self.log_budget(),
@@ -2130,6 +2150,7 @@ impl Writes<'_> {
 
     /// Appends `record` under `writer_epoch`, without checking that `writer_epoch`'s writer is installed.
     async fn append_under(&mut self, writer_epoch: WriterEpoch, record: Record) -> Result<Option<Receipt>> {
+        self.database.require_quarantine_clear().await?;
         let at = next(self.database.state().head)?;
         let mut entry = Entry {
             epoch: writer_epoch.epoch,
@@ -2151,6 +2172,7 @@ impl Writes<'_> {
                     "The append acknowledged a different position",
                 ));
             }
+            Err(error @ DbLogError::Equivocated { .. }) => return Err(self.append_failed(AttemptError::DbLog(error)).await),
             Err(error) => return Err(self.mutation_failed(error)),
         };
         if rtdb_metrics::dst_trace::enabled()
@@ -2223,10 +2245,6 @@ impl Writes<'_> {
     }
 
     pub(super) fn mutation_failed(&mut self, error: DbLogError) -> Anomaly {
-        if let DbLogError::Equivocated { held, sent } = error {
-            self.withdraw_writer();
-            return WriterEquivocation { database: self.database.options.database, held, sent }.raise();
-        }
         if matches!(error, DbLogError::Fenced | DbLogError::Unauthorized | DbLogError::Ended { .. }) {
             self.database.seat_state.epoch = None;
         }
@@ -2483,8 +2501,7 @@ mod waiting_tests {
 /// An append a keeper answered as equivocation: the writer's seal and one it holds of the same key cannot lie on one
 /// history, so a writer bug or a second process signing with the segment's key signed one of them, which signals key
 /// compromise. Paged, counted in `rtdb_writer_equivocated_total`, and never retried: the writer is withdrawn. The write's
-/// outcome is unknown, since the positions may hold the batch or the other signer's records; the client's keyed retry
-/// answers it from the end the next writer recovers.
+/// outcome is unknown and the database enters quarantine pending operator review.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WriterEquivocation {
     pub(crate) database: uuid::Uuid,
@@ -2507,6 +2524,6 @@ impl WriterEquivocation {
             "Possible key compromise: a keeper answered this writer's append as equivocation, a writer bug or a second process signing with the segment's key; history after position {} is unverified",
             self.sent.previous_last.0);
         Anomaly::new(AnomalyCategory::Interrupted, rtdb_log::WRITER_EQUIVOCATED,
-            format!("Writer equivocation incident, possible key compromise; history after position {} is unverified and the write outcome is unknown, recover it with TxStatus: {self:?}", self.sent.previous_last.0))
+            format!("Writer equivocation incident, possible key compromise; the write outcome is unknown: {self:?}"))
     }
 }

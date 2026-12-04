@@ -285,6 +285,7 @@ impl SeatLifecycle<'_> {
     /// When the genesis names the root it opens from, the root's basis is checked as [`SeatLifecycle::check_root_basis`]
     /// checks it.
     pub async fn open_writer(&mut self, won: Won) -> Result<Pos> {
+        self.database.check_quarantine(&won.log).await?;
         if self.database.write_state.writer.is_some() {
             return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb/open-writer",
                 "An active writer reopens only through a fresh database"));
@@ -417,6 +418,7 @@ impl SeatLifecycle<'_> {
             return Ok(Roll::NotDue);
         }
         let seat = self.database.db_log.seat().cloned().ok_or_else(super::no_writer)?;
+        self.database.check_quarantine(&seat.log).await?;
         if !seat.writer.unfenced(seat.log.reads.as_ref()).await {
             return Ok(Roll::Fenced);
         }

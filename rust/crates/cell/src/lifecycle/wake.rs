@@ -33,6 +33,7 @@ impl CellLifecycle {
     pub(super) async fn wake_with_admission(
         &self, db: Db, failover: bool, require: fn(WriterAdmission) -> Result<()>,
     ) -> Result<Outcome> {
+        self.registers.quarantines().require_clear(&self.options.cell, db).await?;
         if let Some(writer) = self.writer(db) {
             if decide::keeps_writer(failover, writer.withdrawn()) {
                 return Ok(Outcome::Writing { db });
@@ -50,6 +51,7 @@ impl CellLifecycle {
             {
                 return Err(loss_undeclared(db));
             }
+            self.registers.quarantines().require_clear(&self.options.cell, db).await?;
             let admission = self.admission(db).await?;
             require(admission)?;
             match self.seal_me(db, &current).await? {
@@ -105,6 +107,7 @@ impl CellLifecycle {
     }
 
     async fn resealing<G>(&self, db: Db, reopening: impl FnOnce() -> G) -> Result<bool> {
+        self.registers.quarantines().require_clear(&self.options.cell, db).await?;
         let Some(writer) = self.writer(db) else { return Ok(false) };
         self.read_rolled_or_warn(db, &*writer).await;
         match decide::reseal(writer.needs_reseal(), writer.withdrawn()) {

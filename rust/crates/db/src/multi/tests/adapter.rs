@@ -227,14 +227,12 @@ async fn a_writer_woken_again_on_a_handed_off_database_is_no_longer_handed_off()
     assert_eq!(writer.role(), Role::Writer(rtdb_log::db_log::Epoch(handed.version + 1)));
 }
 
-/// An append whose equivocation left its outcome unknown is paged and withdraws its writer, and the client's keyed retry
-/// answers from the end the successor recovered rather than assuming nothing was appended.
 #[tokio::test]
-async fn an_equivocation_of_unknown_outcome_pages_and_its_keyed_retry_answers_the_recovered_outcome() {
+async fn an_equivocation_of_unknown_outcome_quarantines_keyed_retries_across_writer_replacement() {
     use logkeeper_contract::{UnknownCause, WriteError};
     use logkeeper_testkit::{FaultLog, LogCall};
     use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
-    use rtdb_types::AnomalyCategory;
+    use rtdb_types::{AnomalyCategory, WRITER_QUARANTINED};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -252,15 +250,14 @@ async fn an_equivocation_of_unknown_outcome_pages_and_its_keyed_retry_answers_th
         "{interrupted:?}");
     assert!(writer_equivocated() > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn");
+    let refused = writer.writes().adapter_submit(epoch, PRINCIPAL, write).await.unwrap_err();
+    assert_eq!((refused.category, refused.code.as_ref()), (AnomalyCategory::Conflict, WRITER_QUARANTINED));
+    let original = cell.logs.head(DATABASE).await.unwrap();
     drop(writer);
 
-    let mut successor = cell.writer(DATABASE, 2).await;
-    let epoch = successor.writes().adapter_writer().await.unwrap().epoch;
-    let retried = submit(&mut successor, epoch, write.clone()).await;
-    assert!(!retried.replayed && matches!(retried.adapter, Some(Evidence::Applied { .. })),
-        "the recovered end holds nothing of the batch, so the retry applies it: {retried:?}");
-    let again = submit(&mut successor, epoch, write).await;
-    assert!(again.replayed && again.basis == retried.basis, "and only once: {again:?}");
+    let refused = cell.logs.writer(DATABASE, 2).await.err().expect("a quarantined successor refuses to open");
+    assert_eq!(refused.code, WRITER_QUARANTINED);
+    assert_eq!(cell.logs.head(DATABASE).await.unwrap(), original);
 }
 
 #[tokio::test]

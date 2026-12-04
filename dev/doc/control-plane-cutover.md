@@ -764,3 +764,11 @@ These were not edited. Each listed file still uses the named mechanism, and rtdb
 - **Erasure deadlines after a crash.** The commit-time arm closes the window in which an obligation could arise after the last tend and be lost to a crash. The gap remains only when that arm fails. Storage then raises `rtdb_obligation_arm_failed` and still acknowledges the commit, and `tend` (every `TEND_EVERY`) is the backstop. A crash before the next tend leaves the obligation unarmed until something next activates the database. Overlapping arms (two commit-time arms, or one beside `tend` or a park) no longer leave an older set's times in the table: each write is conditioned on its fold's `through`, so the newest fold wins whichever lands last.
 - **Pool moves.** A move does not check that both pools share a storage domain. The lifecycle cannot map a pool to its domain.
 - **Scripts and docs.** `rust/bench/*recovery*.py`, [the former planned-move benchmark](https://github.com/bijectionhq/rtdb/blob/31661251d5074a4617c783b184c94d58be6be7ed/rust/bench/local_planned_moves.py), `rust/README.adoc` and `aws/terraform/rtdb-cluster/README.adoc` still name removed CLI commands. The superseded design docs are marked as such.
+
+## Writer equivocation quarantine
+
+When Logkeeper reports writer equivocation, RTDB withdraws the writer and records the incident in `quarantine/<cell>/<db>`.
+The original write still has an unknown outcome.
+New write attempts are refused with `rtdb/writer-quarantined` or the adapter's `WriterQuarantined` reason, and ordinary activation and recovery stop.
+An operator can send `{"operation":"read_quarantine","name":"orders"}` to the control process to read the incident, including its canonical segment genesis and the available seals.
+Recovery can continue only once the held chain is verified and the head can exclude records past that bound.

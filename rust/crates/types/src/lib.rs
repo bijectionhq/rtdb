@@ -62,7 +62,7 @@ pub use spatial_geometry::SpatialGeometryEncoding;
 
 pub use rtdb_base::{
     Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, GONE, HISTORY_WINDOW, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE, NOT_HELD, OverloadCause,
-    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, SUSPENDED, UNKNOWN_TABLE, ADAPTER_FENCED,
+    PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, SUSPENDED, UNKNOWN_TABLE, ADAPTER_FENCED, WRITER_QUARANTINED,
 };
 pub use rtdb_base::AllocationScope;
 pub use rtdb_base::{MemoryBudget, MemoryReservation};

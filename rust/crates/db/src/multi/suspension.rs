@@ -30,6 +30,7 @@ impl MultiDatabase {
     /// Refuses [`rtdb_types::SUSPENDED`] a commit this writer does not admit: any while its database is suspended, but one
     /// that is `erasure_only`.
     pub(super) fn require_admitted(&self, erasure_only: bool) -> Result<()> {
+        self.require_locally_clear()?;
         match self.seat_state.admission {
             WriterAdmission::Suspended { .. } if !erasure_only => Err(suspended(&self.seat_state.admission)),
             WriterAdmission::Suspended { .. } | WriterAdmission::Serving { .. } => Ok(()),
@@ -39,6 +40,7 @@ impl MultiDatabase {
     /// Admits a call bound to `writer_epoch`: `Gone` for an epoch a resume retired, [`rtdb_types::SUSPENDED`] for any
     /// while the database is suspended.
     pub fn require_scope(&self, writer_epoch: u64) -> Result<()> {
+        self.require_locally_clear()?;
         let admission = self.seat_state.admission;
         if writer_epoch <= admission.retired_through() {
             return Err(Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}")));

@@ -48,7 +48,7 @@ pub enum DbLogError {
     /// Served data failed verification.
     Corrupted,
     /// Never retried: a keeper answered an append whose seal equivocates with one of this writer's key it holds, so a
-    /// writer bug or another process signing with the segment's key signed one of them, and the segment must be resealed.
+    /// writer bug or another process signing with the segment's key signed one of them.
     /// `held` is the keeper's seal, where it verified, and `sent` the writer's. Whether the batch landed is unknown either
     /// way: Logkeeper's definite form stored nothing of the append, but its positions may hold the other signer's records.
     Equivocated { held: Option<BatchSeal>, sent: BatchSeal },

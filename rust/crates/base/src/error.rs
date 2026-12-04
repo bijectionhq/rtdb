@@ -88,6 +88,9 @@ pub const ADAPTER_FENCED: &str = "rtdb.adapter/fenced";
 /// (`fence-position`, `fence-time`).
 pub const SUSPENDED: &str = "rtdb/suspended";
 
+/// A writer equivocated and the database is awaiting operator resolution.
+pub const WRITER_QUARANTINED: &str = "rtdb/writer-quarantined";
+
 /// The table is not defined in the database.
 pub const UNKNOWN_TABLE: &str = "rtdb/unknown-table";
 

@@ -15,6 +15,7 @@
 //! | `due/<cell>/retry/<hh>/<at>/<principal>.<key>` | [`RetryTimer`](retry::RetryTimer): a retry record's expiry | the control plane | create only, before the record; delete once done |
 //! | `parked-seal/<cell>/<db>` | [`ParkedSeal`](parked_seal::ParkedSeal): the exact seal at the newest parked end, with its genesis | the node that parks it | CAS, before it drops the segment |
 //! | `suspension/<cell>/<db>` | [`SuspensionRecord`](suspension::SuspensionRecord): a database's hard suspension and its resume, which every wake reads before it seals `Hot` | the node that suspends, parks or resumes the database | create-only, then CAS |
+//! | `quarantine/<cell>/<db>` | [`QuarantineRecord`](quarantine::QuarantineRecord): the first writer equivocation and its seals | the node whose append was refused | create-only |
 //! | `terminal/<cell>/<db>` | [`TerminalRecord`](terminal::TerminalRecord): a terminal seal decision and its later drop | the node serving the lifecycle operation | CAS |
 //! | `terminal-seal/<cell>/<db>` | [`TerminalSeal`](terminal::TerminalSeal): the exact seal at the terminal decision's cut | the node sealing the database | create-only |
 //! | `masking-mark/<domain>/<db>` | [`MaskingMark`](masking_mark::MaskingMark): the acknowledged positions of the erase and revocation ledgers | the database's writer | CAS |
@@ -48,6 +49,7 @@ pub mod due;
 pub mod retry;
 pub mod terminal;
 pub mod suspension;
+pub mod quarantine;
 pub mod dropped;
 pub mod parked_seal;
 
@@ -181,6 +183,10 @@ impl Registers {
 
     pub fn suspensions(&self) -> suspension::SuspensionRegisters<'_> {
         suspension::SuspensionRegisters { store: self.store.as_ref() }
+    }
+
+    pub fn quarantines(&self) -> quarantine::QuarantineRegisters<'_> {
+        quarantine::QuarantineRegisters { store: self.store.as_ref() }
     }
 
     pub fn drops(&self) -> dropped::DropRegisters<'_> {

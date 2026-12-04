@@ -1451,7 +1451,8 @@ pub fn refusal(error: &Anomaly) -> Reason {
 
 /// Whether a reply decides the request, so its retry record keeps it.
 fn decided(reply: &Reply<Done>) -> bool {
-    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotWriter(_) | Reason::Suspended(_)))
+    !matches!(reply, Err(Reason::Unavailable(_) | Reason::Overloaded(_) | Reason::Redirect(_) | Reason::NotWriter(_)
+        | Reason::Suspended(_) | Reason::WriterQuarantined(_)))
 }
 
 fn unavailable() -> Reason { Reason::Unavailable(Empty {}) }

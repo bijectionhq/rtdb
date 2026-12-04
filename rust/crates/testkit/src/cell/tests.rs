@@ -48,6 +48,28 @@ async fn two_wakes_from_one_head_install_one_writer() {
 // Gate 2: the awake timer exists before the wake's CAS
 
 #[tokio::test]
+async fn a_quarantined_head_is_never_sealed_by_an_ordinary_failover() {
+    use rtdb_directory::registers::quarantine::QuarantineRecord;
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = SharedLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
+    let y = node(&registers, &storage, vec![(p, shared.as_writer(key(2)))], "y", key(2));
+    let db = created(&x, "n").await;
+    assert_eq!(x.lifecycle.wake(db, false).await.unwrap(), Outcome::Writing { db });
+    let before = head(&x.log, db).await;
+    let incident = QuarantineRecord { genesis: before.value.segment().unwrap().genesis.bytes(), held: None, sent: vec![] };
+    registers.quarantines().record(x.lifecycle.cell(), db, &incident).await.unwrap();
+
+    let refused = y.lifecycle.wake(db, true).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_types::WRITER_QUARANTINED);
+    assert_eq!(head(&x.log, db).await, before);
+    assert!(y.lifecycle.writing().is_empty());
+}
+
+#[tokio::test]
 async fn a_wake_creates_its_awake_timer_before_its_cas() {
     let registers = registers();
     let storage = Arc::new(FakeStorage::default());

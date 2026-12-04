@@ -205,6 +205,9 @@ impl LogCell {
         L: Heads + Reads + Maintenance + Clock + 'static,
     {
         let log = self.database_log(log, db_id);
+        if let Some(registers) = self.storage.quarantine_registers() {
+            registers.quarantines().require_clear(&rtdb_directory::Cell::new(log.db.cell.as_str()), rtdb_directory::Db(db_id)).await?;
+        }
         let current = log.head().await.map_err(log_anomaly)?;
         checked_head(&log, &current.value)?;
         let won = match current.value.clone() {

@@ -113,6 +113,7 @@ pub struct DomainStorage {
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
     /// without it they list the ledgers on every read.
     masking_marks: Option<erase_ledger::MaskingMarks>,
+    quarantine_registers: Option<Registers>,
     /// The clock this node's keyrings are leased on, which bounds how long it holds an ancestor's masking mark.
     lease_clock: Arc<dyn LeaseClock>,
     format_gate: Option<Arc<dyn crate::FormatGate>>,
@@ -186,7 +187,7 @@ impl DomainStorage {
         parent_roots.read_objects(Arc::clone(&store));
         Ok(Self {
             domain, store, keys, options, families, units, buffers, obligation_sink: None, masking_marks: None, lease_clock, format_gate: None,
-            time_witnesses: None, collection_witnesses: None, parent_roots, collection,
+            quarantine_registers: None, time_witnesses: None, collection_witnesses: None, parent_roots, collection,
         })
     }
 
@@ -228,6 +229,14 @@ impl DomainStorage {
 
     pub(crate) fn masking_marks(&self) -> Option<erase_ledger::MaskingMarks> {
         self.masking_marks.clone()
+    }
+
+    pub fn with_quarantine_registers(self, registers: Registers) -> Self {
+        Self { quarantine_registers: Some(registers), ..self }
+    }
+
+    pub(crate) fn quarantine_registers(&self) -> Option<&Registers> {
+        self.quarantine_registers.as_ref()
     }
 
     /// The same domain, whose writers raise a log's format floor only once `gate` admits it.

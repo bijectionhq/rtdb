@@ -1629,8 +1629,6 @@ async fn an_expired_segment_refuses_every_write_without_withdrawing_its_writer_u
     assert_eq!(visible_docs(&resealed).await, 1);
 }
 
-/// An append every member refused as equivocation is a paged incident: it fails `rtdb/writer-equivocated` with both
-/// seals, counts in `rtdb_writer_equivocated_total`, withdraws the writer, and is never sent again.
 #[tokio::test]
 async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried() {
     use rtdb_maintenance::gc::writer_incidents::writer_equivocated;
@@ -1652,6 +1650,6 @@ async fn a_definite_equivocation_pages_withdraws_the_writer_and_is_never_retried
         "the incident names both seals: {refused:?}");
     assert!(writer_equivocated() > before, "the incident is counted");
     assert!(writer.write_state.writer.is_none(), "the writer is withdrawn rather than recovered in place");
-    assert!(writer.seat_status().needs_reseal(), "the capability is compromised");
-    assert!(writer.writes().transact(&put(2, 2, "equivocated")).await.is_err(), "a withdrawn writer sends nothing again");
+    assert!(!writer.db_log.seat().unwrap().writer.holds().await);
+    assert_eq!(writer.writes().transact(&put(2, 2, "equivocated")).await.unwrap_err().code, rtdb_types::WRITER_QUARANTINED);
 }

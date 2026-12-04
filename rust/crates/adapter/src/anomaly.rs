@@ -2,7 +2,7 @@
 
 use rtdb_types::{
     ADAPTER_FENCED, Anomaly, AnomalyCategory, AnomalyKind, ERASE_FAMILY_FORBIDDEN, INVALID_PREDICATE, KEY_EXPIRED, NOT_ERASABLE,
-    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE,
+    OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, SUSPENDED, UNKNOWN_TABLE, WRITER_QUARANTINED,
 };
 
 use crate::proto::{
@@ -59,6 +59,7 @@ pub fn anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         })),
         // A refusal relayed by its code alone names no scope.
         SUSPENDED => Some(suspended(error).unwrap_or_else(|| Reason::Suspended(Suspended::default()))),
+        WRITER_QUARANTINED => Some(Reason::WriterQuarantined(Empty {})),
         UNKNOWN_TABLE => Some(Reason::UnknownTable(Empty {})),
         NOT_ERASABLE => Some(Reason::NotErasable(Empty {})),
         INVALID_PREDICATE => Some(Reason::InvalidPredicate(Empty {})),
@@ -98,6 +99,12 @@ mod tests {
     use rtdb_types::AnomalyCategory;
 
     use super::*;
+
+    #[test]
+    fn quarantine_has_its_own_definite_refusal() {
+        let error = Anomaly::new(AnomalyCategory::Conflict, WRITER_QUARANTINED, "quarantined");
+        assert_eq!(anomaly_refusal(&error), Some(Reason::WriterQuarantined(Empty {})));
+    }
 
     #[test]
     fn adapter_refusals_preserve_retry_conflict_and_missing_cut_evidence() {
