@@ -114,7 +114,7 @@ impl Context<'_> {
                     _ => return Err(grammar_rejected(format!("Typed string literal {value}"))),
                 }
             },
-            ast::Expr::Interval(interval) => self.interval_literal(interval)?,
+            ast::Expr::Interval(interval) => self.literals.interval_literal(interval)?,
             ast::Expr::Floor { expr, field } | ast::Expr::Ceil { expr, field } => {
                 if !matches!(field, ast::CeilFloorKind::DateTimeField(ast::DateTimeField::NoDateTime)) { return Err(grammar_rejected("A CEIL/FLOOR precision field")); }
                 let name = if matches!(expression, ast::Expr::Floor { .. }) { "floor" } else { "ceil" };

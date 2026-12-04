@@ -76,7 +76,7 @@ pub(crate) struct BindInput<'a> {
 
 pub(crate) struct Context<'a> {
     pub(crate) input: BindInput<'a>,
-    pub(crate) literals: crate::literal_admission::LiteralAdmission,
+    pub(crate) literals: crate::literal_admission::LiteralAdmission<'a>,
     pub binder: Binder,
     used_temporal: BTreeSet<usize>,
     ctes: BTreeMap<String, Cte>,
@@ -118,7 +118,7 @@ pub(crate) fn control_expression(source: &str, expression: &ast::Expr, options: 
     let period_columns = BTreeSet::new();
     let input = BindInput { forms, is_explain_plan: false, source, catalog: &ScalarCatalog, options, cast_timezone: None, temporal: &[], inline_xtql: &[], wildcard_renames: &[], period_columns: &period_columns };
     let mut context = Context::new(input, 0);
-    context.admit_expression_literals(expression)?;
+    context.literals.admit_expression_literals(expression)?;
     let expression = context.expr(expression, &Schema::default(), &BTreeMap::new())?;
     context.literals.check()?;
     Ok(expression)
@@ -232,7 +232,7 @@ fn bind_parsed<T>(
     let (settings, valid, system) = settings.bind(&mut context)?;
     context.default_valid = valid;
     context.default_system = system;
-    context.admit_statement_literals(statement)?;
+    context.literals.admit_statement_literals(statement)?;
     bind(&mut context, statement, settings)
 }
 
@@ -272,7 +272,7 @@ impl Catalog for TransactionCatalog<'_> {
 
 impl<'a> Context<'a> {
     fn new(input: BindInput<'a>, next_parameter: usize) -> Self {
-        Self { input, literals: Default::default(), binder: Binder::default(), used_temporal: BTreeSet::new(), ctes: BTreeMap::new(), next_symbol: 0, next_rewrite_symbol: 0,
+        Self { input, literals: crate::literal_admission::LiteralAdmission::new(input.temporal), binder: Binder::default(), used_temporal: BTreeSet::new(), ctes: BTreeMap::new(), next_symbol: 0, next_rewrite_symbol: 0,
             hidden_columns: BTreeMap::new(), outer_scopes: Vec::new(), inferred_group_scopes: Vec::new(), next_parameter, notices: Vec::new(), diagnostics: Vec::new(),
             default_valid: None, default_system: None }
     }
@@ -1427,14 +1427,6 @@ impl Context<'_> {
         let output = visible.iter().chain([&score_field]).map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect();
         let output = Arc::new(limited.project(output)?);
         alias.map_or(Ok(output.clone()), |alias| self.alias(output, alias))
-    }
-
-    pub(crate) fn admit_table_temporal_literals(&mut self, name: &ast::ObjectName) -> Result<()> {
-        let end = name.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
-        let clauses = self.input.temporal.iter().filter(|clause| Some(clause.owner_end) == end);
-        let extents = clauses.clone().filter(|clause| !clause.system).chain(clauses.filter(|clause| clause.system)).map(|clause| clause.extent.clone()).collect::<Vec<_>>();
-        for extent in &extents { self.admit_extent_literals(extent)?; }
-        Ok(())
     }
 
     fn scalar_table(&mut self, expression: Expr, alias: Option<&ast::TableAlias>, with_ordinality: bool) -> Result<Arc<Relation>> {

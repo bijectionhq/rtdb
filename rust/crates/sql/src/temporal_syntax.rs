@@ -47,7 +47,7 @@ pub(crate) fn function(name: &str,function: &ast::Function) -> Result<()> {
 }
 
 
-impl crate::bind::Context<'_> {
+impl crate::literal_admission::LiteralAdmission<'_> {
     pub(crate) fn interval_literal(&mut self, interval: &ast::Interval) -> Result<rtdb_plan::Expr> {
         use sqlparser::ast::Spanned;
         use rtdb_plan::{Expr, IntervalField};
@@ -76,7 +76,7 @@ impl crate::bind::Context<'_> {
             let return_type = rtdb_plan::function_type_with_args(name, &args)?;
             Expr::Call { name: name.into(), args, return_type }
         } else {
-            Expr::Literal(self.literals.temporal(interval.value.span(), crate::literal_admission::TemporalLiteralKind::Interval, &text))
+            Expr::Literal(self.temporal(interval.value.span(), crate::literal_admission::TemporalLiteralKind::Interval, &text))
         };
         Ok(if negative { Expr::unary(rtdb_plan::UnaryOp::Negate, expression) } else { expression })
     }

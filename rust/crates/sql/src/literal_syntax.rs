@@ -1,8 +1,16 @@
 use rtdb_types::Result;
 use sqlparser::ast;
-use crate::bind::Context;
+use crate::literal_admission::LiteralAdmission;
 
-impl Context<'_> {
+impl LiteralAdmission<'_> {
+    fn admit_table_temporal_literals(&mut self, name: &ast::ObjectName) -> Result<()> {
+        let end = name.0.last().and_then(ast::ObjectNamePart::as_ident).map(|name| name.span.end);
+        let clauses = self.clauses().iter().filter(|clause| Some(clause.owner_end) == end);
+        let extents = clauses.clone().filter(|clause| !clause.system).chain(clauses.filter(|clause| clause.system)).map(|clause| clause.extent.clone()).collect::<Vec<_>>();
+        for extent in &extents { self.admit_extent_literals(extent)?; }
+        Ok(())
+    }
+
     pub(crate) fn admit_statement_literals(&mut self, statement: &crate::parse::Syntax) -> Result<()> {
         use crate::parse::Syntax as S;
         match statement {
@@ -41,7 +49,7 @@ impl Context<'_> {
         Ok(())
     }
 
-    pub(crate) fn admit_query_literals(&mut self, query: &ast::Query) -> Result<()> {
+    fn admit_query_literals(&mut self, query: &ast::Query) -> Result<()> {
         if let Some(with) = &query.with { for cte in &with.cte_tables { self.admit_query_literals(&cte.query)?; } }
         self.admit_set_literals(&query.body)?;
         if let Some(order) = &query.order_by {
@@ -159,7 +167,7 @@ impl Context<'_> {
                 if let Some(kind) = kind
                     && let rtdb_types::Value::Utf8(text) = crate::types::literal(&value.value.value)?
                 {
-                    self.literals.temporal(value.value.span, kind, &text);
+                    self.temporal(value.value.span, kind, &text);
                 }
             }
             ast::Expr::Subquery(query) | ast::Expr::Exists { subquery: query, .. } => self.admit_query_literals(query)?,
@@ -196,7 +204,7 @@ impl Context<'_> {
         Ok(())
     }
 
-    pub(crate) fn admit_extent_literals(&mut self, extent: &crate::parse::TemporalExtent) -> Result<()> {
+    fn admit_extent_literals(&mut self, extent: &crate::parse::TemporalExtent) -> Result<()> {
         use crate::parse::TemporalExtent as E;
         match extent {
             E::All => (),

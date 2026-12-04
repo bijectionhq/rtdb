@@ -1,5 +1,6 @@
 use rtdb_types::{Result, Value};
 use sqlparser::tokenizer::Span;
+use crate::parse::TemporalClause;
 use crate::planning_diagnostic::PlanningDiagnostic;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,9 +33,18 @@ struct AdmittedLiteral {
     parsed: std::result::Result<Value, Option<String>>,
 }
 
-#[derive(Default)]
-pub(crate) struct LiteralAdmission { temporal: Vec<AdmittedLiteral> }
-impl LiteralAdmission {
+pub(crate) struct LiteralAdmission<'a> {
+    clauses: &'a [TemporalClause],
+    temporal: Vec<AdmittedLiteral>,
+}
+
+impl<'a> LiteralAdmission<'a> {
+    pub(crate) fn new(clauses: &'a [TemporalClause]) -> Self {
+        Self { clauses, temporal: Vec::new() }
+    }
+
+    pub(super) fn clauses(&self) -> &'a [TemporalClause] { self.clauses }
+
     pub fn temporal(&mut self, occurrence: Span, kind: TemporalLiteralKind, input: &str) -> Value {
         if let Some(admitted) = self.temporal.iter().find(|entry| entry.occurrence == occurrence && entry.kind == kind) {
             return admitted.parsed.clone().unwrap_or(Value::Null);
