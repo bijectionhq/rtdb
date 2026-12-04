@@ -46,6 +46,10 @@ Status:
 | `multi/src/agent/admission.rs:274` | `Instant::now` | pacing | How long an activation may queue. | runtime clock |
 | `multi/src/agent/admission.rs:284` | `Instant::now` | pacing | Same deadline, checked per tick. | runtime clock |
 | `multi/src/agent/admission.rs:308` | `Instant::now` | pacing | Refills the buckets and ages the unwrap lease. | runtime clock |
+| `multi/src/agent/watch.rs:45` | `tokio::time::Instant::now` | pacing | Which databases the writer tick visits now. | runtime clock |
+| `multi/src/agent/watch.rs:66` | `tokio::time::Instant::now` | pacing | A database used or appended to is visited a tick later. | runtime clock |
+| `multi/src/agent/watch.rs:74` | `tokio::time::Instant::now` | pacing | When a database last appended, so its witness beacon is visited β later. | runtime clock |
+| `multi/src/agent/watch.rs:115` | `tokio::time::Instant::now` | pacing | A visited database's next deadline. | runtime clock |
 | `cell/src/databases.rs:168` | `Instant::now` | pacing | How long a read of the worker records answers. | runtime clock |
 | `cell/src/format_gate.rs:65` | `Instant::now` | pacing | How long a read of the neighbourhood answers the format gate. | runtime clock |
 | `multi/src/main.rs:379` | `SystemTime::now` | decision | Certificate validity when the identity is loaded; X.509 is defined on wall time, and a keeper witness is only reachable over TLS. | injected |

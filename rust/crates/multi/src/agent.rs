@@ -13,6 +13,7 @@
 
 pub mod admission;
 mod collect;
+mod deadlines;
 mod member;
 mod watch;
 
@@ -36,9 +37,10 @@ use logkeeper_contract::{DurablePoint, Head, HeadVersion, KeyDigest, Lsn, Predec
 use rtdb_log::{DatabaseLog, PoolLog, log_error};
 use rtdb_node::{ApplicationPlacement, MultiServing, Node};
 use rtdb_types::{Anomaly, AnomalyCategory, OverloadCause, Result, Timestamp};
+use tokio::sync::Notify;
 use tokio::sync::watch::Receiver;
 use tokio::time::Instant;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use rtdb_cell::databases::{MemberWorkers, WriterDatabases, worker_client_tls};
 use rtdb_cell::edge::writer_digest;
@@ -48,6 +50,7 @@ use rtdb_cell::seam::{ChildWindow, ForkAt, ForkPoint, Fut, Owed, ReadableFloor, 
 use rtdb_cell::wire::parse_writer;
 use rtdb_cell::timers::{LocalRequests, Runner, TimerSink};
 use admission::{Activation, Admission, AdmissionOptions, Admitted, Load, store_prefix};
+use deadlines::Deadlines;
 use rtdb_cell::fresh::FreshProbes;
 use rtdb_cell::{Logs, rank};
 use rtdb_edge::front::Holdings;
@@ -66,7 +69,7 @@ pub struct AgentOptions {
     pub zone: String,
     /// The node's budgets and paces, which every activation is admitted against (`admission::decide`).
     pub admission: AdmissionOptions,
-    /// Park a database nobody has used for this long (the idle policy).
+    /// Park a database nobody has used for this long (the idle policy): its deadline in the writer tick.
     pub park_after: Option<Duration>,
     /// How far ahead a member record's `expires_at` is set; it is refreshed every third of it.
     pub member_ttl: Duration,
@@ -78,11 +81,13 @@ pub struct AgentOptions {
     pub job_every: Duration,
     /// How often the node runs its share of the pool's `due/` timers.
     pub timers_every: Duration,
-    /// The writer tick: how often each written database is checked for a self-seal (`SeatStatus::needs_reseal`).
+    /// The writer tick's step: how soon after an append, a use or a failed chore the tick visits a database.
     pub reseal_every: Duration,
     /// β: how long a written database's pending keeper witness may wait for an append before the writer tick appends a
-    /// `Beacon` to fold it (`MultiDatabase::witness_beacon_due`). The tick runs at least this often.
+    /// `Beacon` to fold it (`MultiDatabase::witness_beacon_due`). An append's database is visited β after it.
     pub witness_beacon_every: Duration,
+    /// How often the writer tick visits a database that parks on no timer here (`park_after` unset, or in use).
+    pub quiet_visit_every: Duration,
     /// The create and fork timers' bound, and the `awake` cover.
     pub timing: Timing,
     /// The member record's `cache` and `peer_cache` (`process::start_node` fills both).
@@ -103,6 +108,7 @@ impl Default for AgentOptions {
             timers_every: Duration::from_secs(5),
             reseal_every: Duration::from_secs(1),
             witness_beacon_every: Duration::from_secs(1),
+            quiet_visit_every: Duration::from_secs(60),
             timing: Timing::default(),
             cache: None,
             peer_cache: None,
@@ -117,6 +123,57 @@ struct Tenancy {
     last_used: Instant,
     /// Open splices and calls; a database in use is never idle.
     in_use: usize,
+    /// When the writer tick visits it next; kept in step with [`Tenancies::deadlines`].
+    due: Option<Instant>,
+    /// When it last applied a record, which [`Agent::watch_appends`] reports.
+    appended: Option<Instant>,
+    /// Stops [`Agent::watch_appends`]'s task with the tenancy.
+    _appends: DropGuard,
+}
+
+/// The databases this node writes, and the writer tick's deadline for each: one value, so a tenancy and its deadline
+/// come and go together.
+#[derive(Default)]
+struct Tenancies {
+    held: BTreeMap<LineageDbId, Tenancy>,
+    deadlines: Deadlines<LineageDbId>,
+}
+
+impl Tenancies {
+    fn get(&self, db_id: &LineageDbId) -> Option<&Tenancy> { self.held.get(db_id) }
+    fn get_mut(&mut self, db_id: &LineageDbId) -> Option<&mut Tenancy> { self.held.get_mut(db_id) }
+    fn len(&self) -> usize { self.held.len() }
+
+    /// Holds `tenancy` for `db_id`, replacing any it held, due for a visit at once.
+    fn insert(&mut self, db_id: LineageDbId, mut tenancy: Tenancy, now: Instant) {
+        self.remove(&db_id);
+        tenancy.due = None;
+        self.deadlines.schedule(db_id, &mut tenancy.due, now);
+        self.held.insert(db_id, tenancy);
+    }
+
+    fn remove(&mut self, db_id: &LineageDbId) -> Option<Tenancy> {
+        let mut tenancy = self.held.remove(db_id)?;
+        self.deadlines.unschedule(*db_id, &mut tenancy.due);
+        Some(tenancy)
+    }
+
+    /// Brings `db_id`'s next visit forward to `at`. Answers whether the tick must wake for it.
+    fn schedule(&mut self, db_id: LineageDbId, at: Instant) -> bool {
+        let Some(tenancy) = self.held.get_mut(&db_id) else { return false };
+        self.deadlines.schedule(db_id, &mut tenancy.due, at)
+    }
+
+    /// The databases due by `now`, out of the queue until their visit schedules them again.
+    fn take_due(&mut self, now: Instant) -> Vec<LineageDbId> {
+        let due = self.deadlines.take_due(now);
+        for db_id in &due {
+            if let Some(tenancy) = self.held.get_mut(db_id) { tenancy.due = None; }
+        }
+        due
+    }
+
+    fn next_due(&self) -> Option<Instant> { self.deadlines.next() }
 }
 
 /// Keeps a database in use while a splice or call runs on it.
@@ -133,6 +190,7 @@ impl Drop for InUse {
             }
             None => return,
         };
+        agent.visit_soon(self.db_id);
         // After an append error: a splice or call that ends on a writer whose segment a member fenced, or whose member
         // was lost, reseals now rather than at the next tick.
         if serving.database().try_lock().is_ok_and(|database| database.seat_status().needs_reseal())
@@ -170,7 +228,9 @@ pub struct Agent {
     options: AgentOptions,
     /// The certificate's renewal standing (P6): `Expiring` moves everything away and refuses wakes until `Serving`.
     standing: Receiver<Standing>,
-    holdings: Mutex<BTreeMap<LineageDbId, Tenancy>>,
+    holdings: Mutex<Tenancies>,
+    /// Woken when a database's next visit becomes the writer tick's earliest deadline.
+    rescheduled: Notify,
     admission: Admission,
     draining: AtomicBool,
     /// Eager flushes after an open (`Agent::cover_rolled`) that failed; each leaves its drop to the next flush.
@@ -217,7 +277,7 @@ impl Agent {
         let agent = Arc::new_cyclic(|me| Self {
             me: me.clone(), node_id, pool, member, registers, dialer, databases, jobs, sources, node,
             fresh: FreshProbes::new(log.clone()), log, cell,
-            writer_key, addr, options, standing, holdings: Default::default(), admission,
+            writer_key, addr, options, standing, holdings: Default::default(), rescheduled: Notify::new(), admission,
             draining: AtomicBool::new(false), cover_failures: AtomicU64::new(0), exit: CancellationToken::new(),
         });
         let _ = storage.agent.set(Arc::downgrade(&agent));
@@ -245,17 +305,17 @@ impl Agent {
     pub fn timer_sink(registers: Registers, pool: Pool, node: &str) -> Arc<TimerSink> { TimerSink::new(registers, pool, node) }
 
     /// The databases this node writes, with the head versions its CAS installed.
-    pub fn held(&self) -> BTreeMap<LineageDbId, u64> { self.holdings.lock().iter().map(|(db_id, tenancy)| (*db_id, tenancy.version)).collect() }
+    pub fn held(&self) -> BTreeMap<LineageDbId, u64> { self.holdings.lock().held.iter().map(|(db_id, tenancy)| (*db_id, tenancy.version)).collect() }
 
-    /// Runs the node's background duties until cancelled: the member record, idle parking, the certificate standing,
-    /// the storage domain's collection, the node's share of the pool's `due/` timers and the writer tick's self-seal.
+    /// Runs the node's background duties until cancelled: the member record, the certificate standing, the storage
+    /// domain's collection, the node's share of the pool's `due/` timers and the writer tick, which parks idle
+    /// databases too.
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
         tokio::join!(
             Arc::clone(&self).run_member(cancellation.clone()),
-            Arc::clone(&self).run_idle(cancellation.clone()),
             Arc::clone(&self).run_standing(cancellation.clone()),
             Arc::clone(&self).run_timers(cancellation.clone()),
-            Arc::clone(&self).run_reseal(cancellation.clone()),
+            Arc::clone(&self).run_writer_tick(cancellation.clone()),
             Arc::clone(&self).run_audit(cancellation),
         );
     }
@@ -401,7 +461,7 @@ impl Agent {
         Load {
             memory_available: self.node.memory().available_bytes() as u64,
             open: holdings.len(),
-            writes_in_flight: holdings.values().map(|tenancy| tenancy.in_use).sum(),
+            writes_in_flight: holdings.held.values().map(|tenancy| tenancy.in_use).sum(),
         }
     }
 
@@ -537,9 +597,13 @@ impl Agent {
         self.node.attach_multi(catalog_name(db_id), Arc::clone(&serving), placement, permit).await?;
         self.run_jobs(db_id, &serving).await;
         self.run_source(db_id, &serving).await;
+        let appends = self.watch_appends(db_id, serving.watch_applied().await);
+        let now = tokio::time::Instant::now();
         self.holdings.lock().insert(db_id, Tenancy {
-            version: version.0, serving: Arc::clone(&serving), last_used: tokio::time::Instant::now(), in_use: 0,
-        });
+            version: version.0, serving: Arc::clone(&serving), last_used: now, in_use: 0, due: None, appended: None,
+            _appends: appends,
+        }, now);
+        self.rescheduled.notify_one();
         if rolled && let Some(agent) = self.me.upgrade() {
             let serving = Arc::clone(&serving);
             tokio::spawn(async move { agent.cover_rolled(db, serving).await });

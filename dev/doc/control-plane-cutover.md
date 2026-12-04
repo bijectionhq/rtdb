@@ -402,9 +402,10 @@ Markers are create-only, so no arm displaces another. This is why the fold-posit
 - Self-seal (SPEC r4 §3.3, keeper loss): when `MultiDatabase::needs_reseal()` is true (a member fenced the writer's
   segment, so an append saw `Fenced`, or a member was lost), `CellLifecycle::reseal` arms the `awake` timer, withdraws
   the database, calls `Won::reseal(log, store, db)` (`Storage::reseal_writer`) and opens a fresh database with
-  `open_writer`; the node keeps serving at the new head version. It is checked on every writer tick
-  (`AgentOptions::reseal_every`, 1 s, most unflushed bytes first) and when a splice or call on the database ends with
-  the writer needing it (an append error).
+  `open_writer`; the node keeps serving at the new head version. It is checked when the writer tick visits the
+  database, within `AgentOptions::reseal_every` (1 s) of an append or a use, most unflushed bytes first among the
+  databases due (`multi/src/agent/deadlines.rs`), and when a splice or call on the database ends with the writer
+  needing it (an append error).
 - A declared-loss successor serves only once `lost/<parent>` names it: `may_serve` reads the parent from the `Cold`
   head's `ForkRoot` before the wake's CAS, and the opened fold's `MultiDatabase::lost_parent()` again after
   `open_writer`; both refuse `rtdb.multi/loss-undeclared` unless `DomainStorage::lost_successor(parent) == Some(db)`.

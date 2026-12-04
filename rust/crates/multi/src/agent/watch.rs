@@ -1,75 +1,175 @@
 //! Node-local timers. None decides authority: the head register does.
 //!
-//! * Idle parking: a database nobody used for `park_after`, and whose source committed nothing in it, parks
-//!   (`Hot{me} → Cold`); its `source` timer then polls upstream.
-//! * The writer tick: a written database whose segment a member fenced, or whose member was lost, self-seals onto
-//!   fresh members (`CellLifecycle::reseal`), most unflushed bytes first (§9 Q7); then an idle written database whose
-//!   keeper witness has waited β appends a `Beacon` that folds it (`CellLifecycle::witness_beacons`), and one whose
-//!   writer failed to destroy a revoked custody group's key runs a reclaim pass (`CellLifecycle::reclaims`), and one
-//!   whose fold owes a Store closure scan advances it (`CellLifecycle::closure_scans`).
+//! * The writer tick (IDEAL L9): one task over a deadline queue ([`super::deadlines`]) holding each written database's
+//!   next deadline, which visits only the databases due, most unflushed bytes first (§9 Q7). A visit parks a database
+//!   nobody used for `park_after` and whose source committed nothing in it (`Hot{me} → Cold`; its `source` timer then
+//!   polls upstream); self-seals one whose segment a member fenced, whose member was lost or whose segment nears its
+//!   lifetime, onto fresh members (`CellLifecycle::reseal`); appends a `Beacon` that folds a keeper witness that waited β;
+//!   runs a reclaim pass for a revoked custody group's key its writer failed to destroy; and advances a Store closure
+//!   scan its fold owes.
+//!   A database is due within a step of an append, a use or a failed chore, β after its last append, at its park, and
+//!   otherwise not at all: an idle database that parks on a timer is visited once, to park it.
 //! * The certificate's renewal standing (SPEC P6): at `Expiring` every database moves to its `rank` successor and no
 //!   wake is made until the standing returns to `Serving`; at `Expired` the node exits, since keepers refuse its key.
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use rtdb_db::AppliedWatch;
+use rtdb_directory::Db;
 use rtdb_identity::Standing;
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::Agent;
+use super::deadlines::{Left, MIN_TICK, next_visit};
 use rtdb_cell::peer::LineageDbId;
 
 impl Agent {
-    pub(crate) async fn run_idle(self: Arc<Self>, cancellation: CancellationToken) {
-        let Some(park_after) = self.options.park_after else { return };
-        let interval = (park_after / 4).max(Duration::from_secs(1));
+    /// The writer tick, an Active Object: it chooses between cancellation, the earliest deadline and a database
+    /// scheduled ahead of it ([`Agent::visit_soon`]), and visits the databases due.
+    pub(crate) async fn run_writer_tick(self: Arc<Self>, cancellation: CancellationToken) {
         loop {
+            let next = self.holdings.lock().next_due();
+            let due_at = async move {
+                match next {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 _ = cancellation.cancelled() => return,
                 _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(interval) => {}
+                () = self.rescheduled.notified() => continue,
+                () = due_at => {}
             }
-            let idle: Vec<LineageDbId> = self.holdings.lock().iter()
-                .filter(|(_, tenancy)| {
-                    tenancy.in_use == 0 && tenancy.last_used.elapsed() >= park_after && tenancy.serving.source_quiet_for(park_after)
-                })
-                .map(|(db_id, _)| *db_id).collect();
-            for db_id in idle {
-                if let Err(error) = self.park(db_id).await {
-                    tracing::warn!(%db_id, code = %error.code, "Parking failed; the holding keeps serving");
-                }
+            let due = self.holdings.lock().take_due(tokio::time::Instant::now());
+            for db_id in self.storm_order(due) {
+                if cancellation.is_cancelled() || self.exit.is_cancelled() { return; }
+                self.visit(db_id).await;
             }
         }
     }
 
-    /// The writer tick: every `reseal_every` (or β, when shorter), each database this node writes self-seals if
-    /// storage says it must (`SeatStatus::needs_reseal`); an append error checks at once ([`super::InUse`]), this
-    /// catches the rest. Then each written database whose pending witness has waited β beacons. A beacon's error is
-    /// logged and never fails the tick: a `Fenced` one leaves `needs_reseal` set, and the next tick reseals.
+    /// `due`, most unflushed bytes first (§9 Q7).
+    fn storm_order(&self, mut due: Vec<LineageDbId>) -> Vec<LineageDbId> {
+        due.sort_by_cached_key(|db_id| {
+            (std::cmp::Reverse(self.cell.writer(Db(db_id.0)).map_or(0, |writer| writer.unflushed_bytes())), *db_id)
+        });
+        due
+    }
+
+    /// The writer tick's step: how soon after an append, a use or a failed chore a database is visited.
+    fn tick(&self) -> Duration { writer_tick(self.options.reseal_every, self.options.witness_beacon_every) }
+
+    /// Brings `db_id`'s visit forward to within a tick: a splice or call on it ended, or it appended.
+    pub(crate) fn visit_soon(&self, db_id: LineageDbId) {
+        let at = tokio::time::Instant::now() + self.tick();
+        if self.holdings.lock().schedule(db_id, at) {
+            self.rescheduled.notify_one();
+        }
+    }
+
+    fn appended(&self, db_id: LineageDbId) {
+        if let Some(tenancy) = self.holdings.lock().get_mut(&db_id) {
+            tenancy.appended = Some(tokio::time::Instant::now());
+        }
+        self.visit_soon(db_id);
+    }
+
+    /// Reports each record `db_id` applies to the writer tick, whoever wrote it: a client, its source or a job. A
+    /// passive forwarder: it waits on the one watch, and the tenancy's guard stops it.
+    pub(crate) fn watch_appends(&self, db_id: LineageDbId, mut applied: AppliedWatch) -> DropGuard {
+        let stop = CancellationToken::new();
+        let (agent, stopped) = (self.me.clone(), stop.clone());
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = stopped.cancelled() => return,
+                    changed = applied.local_changed() => if changed.is_err() { return },
+                }
+                let Some(agent) = agent.upgrade() else { return };
+                agent.appended(db_id);
+            }
+        });
+        stop.drop_guard()
+    }
+
+    /// One visit to a database due: park it if idle, then its chores, then its next deadline. A database this node no
+    /// longer holds is not scheduled again.
     ///
     /// An append whose outcome Logkeeper could not settle (`Unknown(Append)`, a post-send `Fenced` among them), or one
     /// refused `Expired` that the seat's own roll in place (`SeatWriter::append`) did not clear, leaves the writer's
-    /// capability needing a reseal (`SeatWriter::needs_reseal`): the call's
-    /// [`super::InUse`] reseals at once, and the reseal's recovered end decides what landed; a writer busy under its lock
-    /// then, which reads as not needing a reseal, is caught by the next tick.
-    pub(crate) async fn run_reseal(self: Arc<Self>, cancellation: CancellationToken) {
-        let beta = self.options.witness_beacon_every;
-        let interval = writer_tick(self.options.reseal_every, beta);
-        loop {
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(interval) => {}
+    /// capability needing a reseal (`SeatWriter::needs_reseal`): the call's [`super::InUse`] reseals at once, and the
+    /// reseal's recovered end decides what landed; a writer busy under its lock then, which reads as not needing a
+    /// reseal, is caught by the visit its use scheduled. A segment that nears its lifetime, or loses a member, while its
+    /// database is idle is caught by the next append, whose refusal rolls it, or by the park.
+    async fn visit(&self, db_id: LineageDbId) {
+        let db = Db(db_id.0);
+        if let Some(after) = self.options.park_after && self.idle_for(db_id, after) {
+            if let Err(error) = self.park(db_id).await {
+                tracing::warn!(%db_id, code = %error.code, "Parking failed; the holding keeps serving");
             }
-            for db in self.cell.storm_order() {
-                if self.cell.writer(db).is_some_and(|writer| writer.needs_reseal()) {
-                    self.reseal(db).await;
-                }
-            }
-            self.cell.witness_beacons(beta).await;
-            self.cell.reclaims().await;
-            self.cell.closure_scans().await;
+            if self.holdings.lock().get(&db_id).is_none() { return; }
         }
+        let again = self.chores(db).await;
+        let now = tokio::time::Instant::now();
+        let left = {
+            let holdings = self.holdings.lock();
+            let Some(tenancy) = holdings.get(&db_id) else { return };
+            Left {
+                again,
+                appended: tenancy.appended,
+                park: self.options.park_after.filter(|_| tenancy.in_use == 0).map(|after| {
+                    let due = tenancy.last_used + after;
+                    // Due, yet not parked: its source is still committing, or the park failed.
+                    if due <= now { now + after / 4 } else { due }
+                }),
+                jobs: None,
+            }
+        };
+        let at = next_visit(now, left, self.tick(), self.options.witness_beacon_every, self.options.quiet_visit_every);
+        if self.holdings.lock().schedule(db_id, at) {
+            self.rescheduled.notify_one();
+        }
+    }
+
+    /// Whether `db_id` is unused for `after` and its source committed nothing in it.
+    fn idle_for(&self, db_id: LineageDbId, after: Duration) -> bool {
+        self.holdings.lock().get(&db_id).is_some_and(|tenancy| {
+            tenancy.in_use == 0 && tenancy.last_used.elapsed() >= after && tenancy.serving.source_quiet_for(after)
+        })
+    }
+
+    /// The writer's chores: its self-seal, its witness beacon, its reclaim pass and its Store closure scan. Answers
+    /// whether it wants another visit within a tick: a chore failed, or more may be owed. A failure is logged and never
+    /// stops the others: a `Fenced` beacon leaves `needs_reseal` set, and the next visit reseals.
+    async fn chores(&self, db: Db) -> bool {
+        let mut again = false;
+        if self.cell.writer(db).is_some_and(|writer| writer.needs_reseal()) {
+            self.reseal(db).await;
+            again |= self.cell.writer(db).is_some_and(|writer| writer.needs_reseal());
+        }
+        let Some(writer) = self.cell.writer(db) else { return again };
+        if writer.witness_beacon_due(self.options.witness_beacon_every)
+            && let Err(error) = writer.witness_beacon().await
+        {
+            tracing::warn!(%db, code = %error.code, "A witness beacon failed; the next visit looks again");
+            again = true;
+        }
+        if writer.reclaim_due()
+            && let Err(error) = writer.reclaim().await
+        {
+            tracing::warn!(%db, code = %error.code, "A revoked custody group's key is still not destroyed; the next visit retries");
+            again = true;
+        }
+        match writer.scan_store_closure().await {
+            Ok(advanced) => again |= advanced,
+            Err(error) => {
+                tracing::warn!(%db, code = %error.code, "A Store closure scan could not advance; the next visit retries");
+                again = true;
+            }
+        }
+        again
     }
 
     /// Follows the identity's renewal standing. `wake_verdict`, `take_over` and `seal_handoff` refuse to seal while the standing may not hold.
@@ -98,17 +198,15 @@ impl Agent {
     }
 }
 
-/// The writer tick's period: `reseal_every`, or β when shorter, so a due witness beacons within β; never under 100 ms.
+/// The writer tick's step: `reseal_every`, or β when shorter; never under [`MIN_TICK`].
 fn writer_tick(reseal_every: Duration, beta: Duration) -> Duration { reseal_every.min(beta).max(MIN_TICK) }
-
-const MIN_TICK: Duration = Duration::from_millis(100);
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_writer_tick_runs_at_least_every_beta() {
+    fn the_writer_tick_step_is_at_most_beta() {
         let second = Duration::from_secs(1);
         assert_eq!(writer_tick(second, second), second);
         assert_eq!(writer_tick(second, Duration::from_millis(250)), Duration::from_millis(250));

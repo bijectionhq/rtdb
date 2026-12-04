@@ -411,6 +411,7 @@ An RTDB `rtdb-multi node` admits a database it wakes, fails over or takes over a
 - Past either limit the node refuses the activation as overloaded (`AwakeState`), and the client is sent to the next node of its ring.
   The node never parks one database to admit another.
 - `--park-after SECONDS` (default 300, and `0` disables it) parks a database nobody has used for that long and whose source has committed nothing in it, which frees its slot.
+  Until then an idle database costs the node no periodic work: the node's background tasks visit a database only after it writes, and at its park.
 
 ## Ingest-only nodes (v2.2+)
 

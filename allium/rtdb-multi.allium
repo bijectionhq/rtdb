@@ -1157,6 +1157,18 @@ rule NodeAdmitsByOneBudgetFunction {
     ensures: Admitted(node, database) or Queued(node, database) or Refused(node, database)
 }
 
+rule WriterTickVisitsOnlyTheDatabasesDue {
+    -- A node keeps one deadline per database it writes, in one queue that one task drains, so the background work it does per second grows with the databases due.
+    -- A database is due within a step after it applies a record, whoever wrote it, after a splice or call on it ends, and after a chore on it fails or leaves more owed; β after its newest append, for its witness beacon; and at its park.
+    -- A visit parks a database unused for the idle period whose source committed nothing in it, and otherwise runs its writer's self-seal check, witness beacon, reclaim pass and one Store closure scan step, most unflushed bytes first among the databases due.
+    -- An idle database that parks on a timer is visited once, to park it; one that parks on none is visited at a long quiet interval.
+    -- A segment that nears its lifetime or loses a member while its database is idle rolls at the database's next append, whose refusal rolls it, or seals at its park.
+    -- See: multi/src/agent/watch.rs (run_writer_tick), multi/src/agent/deadlines.rs
+    when: WriterDeadlineDue(node, database)
+
+    ensures: VisitedDueDatabase(node, database)
+}
+
 rule RankReadsBoundedRecords {
     -- Routing, failover, redirects, activation, collector choice and the timer runner read O(k) member records, never the whole pool.
     -- A node writes, beside its member record, two aliases pointing at it, `alias/<pool>/writer/<key digest>` and `alias/<pool>/node/<node>`, so a lookup by writer key or node id is two reads.

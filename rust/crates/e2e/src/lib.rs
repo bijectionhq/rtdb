@@ -93,7 +93,7 @@ pub struct NodeOptions {
     pub segment_lifetime: Option<Duration>,
     /// The most records the node's writer seals under one K_S before it rolls (`LogConfig`; 2^30 by default).
     pub max_segment_records: Option<u64>,
-    /// The writer tick's period (`AgentOptions::reseal_every` and β); 250 ms by default.
+    /// The writer tick's step (`AgentOptions::reseal_every`, `quiet_visit_every` and β); 250 ms by default.
     pub writer_tick: Option<Duration>,
     /// How often a writer runs its compaction and artefact jobs (`AgentOptions::job_every`); 30 s by default.
     pub job_every: Option<Duration>,
@@ -274,9 +274,10 @@ impl Cell {
             standing,
             options: AgentOptions {
                 park_after: None, member_ttl: MEMBER_TTL, timers_every: Duration::from_millis(500), admission: options.admission,
-                // A tick inside a short segment lifetime's roll lead, so a scenario's writer rolls before Logkeeper
-                // expires its segment.
+                // A tick inside a short segment lifetime's roll lead, and with no idle parking an idle database visited
+                // as often, so a scenario's writer rolls before Logkeeper expires its segment.
                 reseal_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
+                quiet_visit_every: options.writer_tick.unwrap_or(Duration::from_millis(250)),
                 witness_beacon_every: options.writer_tick.unwrap_or(AgentOptions::default().witness_beacon_every),
                 job_every: options.job_every.unwrap_or(AgentOptions::default().job_every),
                 ..AgentOptions::default()
