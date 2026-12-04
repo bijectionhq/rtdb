@@ -406,7 +406,7 @@ No prover runs until the final pass: a written task names its checker command in
 - maps-to: `allium/memory-hash-trie.allium` `BuildSubtree`, `SplitIntoBranch`, `MergeSort` and `Compare`.
 
 ## P33 Rebind Store apply laws to the decision input
-- status: written
+- status: written d876ed3de2
 - claimed: codex-rtdb 2026-12-04T17:26:35+01:00
 - proof: the primary, denial, provider, read-conflict and bound-refusal calls now construct the production decision input with their original values.
 - files: `rust/crates/tx/src/transact/store_apply.rs` (`StoreApplyInput`, `decide_store_apply`), `verification/verus/store_append_application/laws.rs`, `verification/verus/store_append_application/area.json`.
