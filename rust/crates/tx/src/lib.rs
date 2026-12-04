@@ -1,6 +1,8 @@
 #![recursion_limit = "256"]
 
 mod decision_clock;
+mod certified_decision_clock;
+pub use certified_decision_clock::CertifiedDecisionClock;
 mod scheduled_operation;
 pub use scheduled_operation::ScheduledOperation;
 pub mod transact;

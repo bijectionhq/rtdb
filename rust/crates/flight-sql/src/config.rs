@@ -1,6 +1,7 @@
 use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
 use rtdb_columnar::MemoryBudget;
-use rtdb_node::{CertifiedDecisionClock, Database, serving::ServingDriver};
+use rtdb_node::{Database, serving::ServingDriver};
+use rtdb_tx::CertifiedDecisionClock;
 use rtdb_keys::storage::cache::BufferPool;
 use rtdb_types::{Anomaly, Result};
 use uuid::Uuid;

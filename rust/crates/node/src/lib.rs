@@ -43,8 +43,6 @@ pub use node::{REPLICA_BEHIND, NativeSessionService, Node, NodeDriver, NodeServi
 /// and stack overflow aborts the process rather than failing the query. It is reserved, not committed, up front.
 pub const WORKER_STACK_BYTES: usize = 16 << 20;
 
-mod signed_time;
-pub use signed_time::CertifiedDecisionClock;
 pub use rtdb_tx::{DecisionClock, DecisionObservation};
 
 mod runtime_clock;
