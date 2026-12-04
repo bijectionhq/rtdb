@@ -2618,7 +2618,6 @@ surface QueryAccess {
 -- The block cycle above (LeaderCutsBlock through FollowerHandlesBlockUploaded, ProduceBlock and AdoptBlock) is XTDB's; an RTDB writer runs the flush cut below instead.
 -- Log records, transaction ids and every trie key's `through` count in one position space, trie_cat/Position, starting at 1.
 -- A catalog root is named by the cut it publishes, so there is no separate block index to allocate, persist or fence on.
--- Classic Local recovery installs the newest published catalog root and applies the retained replica log tail above its cut.
 -- See: db/src/multi/flush.rs, db/src/flush_cut.rs, index/src/catalog/pages.rs, index/src/catalog/publish.rs
 
 value Bytes {
@@ -2626,10 +2625,10 @@ value Bytes {
 }
 
 value FoldMeta {
-    -- The frozen cut's fold metadata: the head cut, fork lineage, Store writer fences, branch table definitions, custody, scoped holds, attached databases, anchored key grants, fork pins and the format floor.
+    -- The frozen cut's fold metadata: the head cut, fork lineage with its caps and restores, the Store history floor, last reading, writer fences and holds, table definitions, custody, scoped holds, history pins and fork pins, the history window, erase deadlines, the source binding and cursor, and the format floor.
     -- Every field is bounded by configuration or by a fold limit, never by the number of rows, keys or groups a database holds, so a database opens with fold metadata of the same size however much data it has.
     -- CBOR-encoded with one encoding per value: an absent or empty field, and a format floor of 0, are omitted.
-    -- Its name-bearing part, the table definitions, the attached databases with their configurations, the pin names and the names of restores' kept forks, is stored in the root's schema page (CatalogRoot).
+    -- Its name-bearing part, the table definitions, the pin names and the names of restores' kept forks, is stored in the root's schema page (CatalogRoot).
     -- Custody placements, custody reservations and scoped holds name their row by its table's catalog oid and its keyed iid, never by its id or its table's name.
     -- A custody commitment binds the row by its iid alone.
     -- The rest is stored inline in the top page, or in meta pages the top page names when it outgrows the inline bound.
@@ -2713,7 +2712,7 @@ value CatalogRoot {
     -- The writer reserves space for the complete table list while the sketch drop is pending and before it encodes the replica frame.
     -- It reads no other database's erase ledger, so it drops only the sketches it cannot read.
     -- Nothing replays a log to such a root and compares: a reader opens from it.
-    -- A clear of a table's sketches, by an erase, a drop or a Classic erase's tail, leaves every replica holding the same sketches again.
+    -- A clear of a table's sketches, by an erase or a drop, leaves every replica holding the same sketches again.
     -- A table's row count and column types derive from no value and stay.
     -- Sketches and value blooms hash under the lineage's stats seed, so a register is not a function of a value alone.
     -- Each is a catalog page, stored and sealed like any other; a root without tables or names has no schema page, one whose tables have counted nothing has no stats page, and a table with no sketch has no sketch page.
@@ -2784,8 +2783,8 @@ rule WriterFlushCut {
     -- Before the RootPublish, the writer takes the log's `Committed` checkpoint of the root's bytes at its `through`, which must be a batch end of its own segment, and writes it into the root object as the root's basis: one checkpoint per root (IDEAL §0.2).
     -- A writer of a later segment publishing that cut builds the root's `Committed` checkpoint from the seal and the header of the segment holding `T`, since only that segment's writer could sign it.
     -- A segment drop names that checkpoint as its coverage, and the log refuses it unless the checkpoint verifies against the root object and reaches the segment's end, so every dropped position is in a durable root.
-    -- From `FlushCut` to its RootPublish the only catalog records are the cut's own Publishes: a derived publication waits in a bounded slot on the writer, refused `rtdb/cut-in-progress` when offered directly, and catalog-only roots wait too; fold metadata records interleave freely, and replay from the root applies them once.
-    -- In the gap after each RootPublish, before the next cut can begin, the writer admits every waiting publication: erasure rewrites, those absorbing an erase, first, earliest δ_e first, since a fork child has one open for each erase of its own; then a catalog-only root; then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index; then compactions and the rest; then horizon rewrites, which only free storage; then cap rewrites of the other tables; arrival order breaks ties.
+    -- From `FlushCut` to its RootPublish the only catalog records are the cut's own Publishes: a derived publication offered meanwhile is refused as busy `rtdb/cut-in-progress`, and its builder offers it again after the RootPublish; fold metadata records interleave freely, and replay from the root applies them once.
+    -- The planner ranks the jobs it offers: erasure rewrites first, then cap rewrites of a table whose definition at the head declares an ordered, search, spatial or vector index, then compactions and the rest, then horizon rewrites, which only free storage, then cap rewrites of the other tables (`JobRank`).
     -- A cap rewrite is a publication that replaces one capped file under a new trie key.
     -- The frozen segment stays in the live index until it is absorbed, so admission charges it against the unpublished budget with the rows written since.
     -- A writer that stops between `FlushCut` and its RootPublish leaves the cut pending in the log; its successor uploads the frozen rows not yet published and publishes it.
@@ -2850,8 +2849,8 @@ rule ForkReincarnatesCatalog {
     -- A declared-loss successor inherits its lost parent's newest durable root whole.
     -- The parent opens the fork edge in its lineage manifest (gc.allium: ForkEdge) before it reads the root the child starts from.
     -- Pages the child has not changed keep naming the parent's stored pages; the child's first write writes only pages under its own database id whose sequence is at or above the image's next page, and its top page.
-    -- The child's head is adopted at version one on Logkeeper's `RootBasis::Fork`, with `from` set to the checked parent root and `cap` set to that root's `through`.
-    -- The parent root commits to its digest, `through`, chain and basis with no leaves, and the child's log starts at that root's `through` and chain.
+    -- The child's head is adopted at version one on Logkeeper's `RootBasis::Fork`, with `parent` the checkpoint of the parent's root object and `cap` that root's `through`.
+    -- The parent root commits to its digest, `through`, chain and basis with no leaves, and the child's log starts at the cap, on the chain `fork_chain` seeds from the parent checkpoint and the cap.
     -- That root is the parked root a parked parent's child inherits, or the root an awake or lost parent's head continues, at or below the flush root the child inherits.
     -- The child's log continues the parent's after that root, and reads nothing of the parent's segments.
     -- The child's own records follow the root it inherits, so its application positions run ahead of its log positions by the distance between the two roots, which its fold carries from birth.
@@ -2861,7 +2860,7 @@ rule ForkReincarnatesCatalog {
     -- The parent's root stays registered through the child's fork pin in the parent's fold (gc.allium: ForkPin) until a `ForkReleased` drops it, once the child has a registered root of its own or has been disposed.
     -- The child's fold metadata carries what describes the rows it inherits from the parent's at the pinned root: table definitions with their times, custody groups with their placements and releases, the Store history floor and last Store reading, and the format floor.
     -- Its history window is the one its `ForkRoot` names, which its creator resolved from the parent's in effect at the fork point and the child's own bounds, not the parent's folded one; a later `HistoryWindow` record may change it.
-    -- It starts its head at the fork cut, its lineage at the parent cut, and its ancestors from the parent's; everything bound to the parent's database id or writer epoch starts empty: Store writer fences, custody transfers, scoped holds, attached databases, anchored grants and fork pins.
+    -- It starts its head at the fork cut, its lineage at the parent cut, and its ancestors from the parent's; everything bound to the parent's database id or writer epoch starts empty: Store writer fences, custody transfers, scoped, Store and log holds, history pins and fork pins, and erase deadlines.
     -- The fork cut is the pinned root's `through`, so the child inherits exactly the state that root holds; a retained root for the head is cut through the head first, so it holds the definitions and control records since the last flush.
     -- A child refuses a pinned root whose format floor is above what its node reads, or whose fold metadata runs past the fork cut.
     -- A fork at a parent system time c below the root's head, with the root's history floor at or below c and its first batch at or above the Store history floor at or before c, is capped at c: `Forked` carries the cap, and the child resolves it to the parent's last batch at or before c by its batch times.
@@ -2903,7 +2902,7 @@ value RootObject {
     -- Collection never lists root objects, so they carry no upload tag; they leave with their database's disposal.
     -- A newest root object older than the log's newest root only makes collection keep more: tagged uploads of the live writer epoch stay until a root reaches them.
     -- A flush root's `through` is its cut's tip, and the cut's FlushCut, publications and RootPublish follow it: replay opened from the object skips that FlushCut, each publication and each removal the root already folds, and that RootPublish, until the next FlushCut or RootPublish.
-    -- A root carries no Logkeeper chain digest and no basis: a `Cold` head's `chain` and `RootBasis` are the one copy of what the root is exact over.
+    -- A root carries no Logkeeper chain digest; its object stores the root bytes with the `RootBasis` that makes them checkable, the same basis the `Cold` head names.
     -- A writer opens from a root only when its digest and `through` are the ones its head or genesis names and that `RootBasis` admits the `through` and chain named beside it, under the cell CA's keeper identities; otherwise it refuses `rtdb/root-mismatch` or `rtdb/fence-certificate`.
     -- See: db/src/multi/roots.rs
     publish: RootPublish
@@ -2913,17 +2912,17 @@ value RootObject {
 }
 
 value ColdRoot {
-    -- What a `Cold` head's root bytes decode to: `Empty{window}` for a database created empty, a RootObject, or a fork child's `ForkRoot{parent, at, root, parent_root, log_through, last_masking, cap, depth, window}`.
-    -- A `ForkRoot`'s `parent_root` is the digest of the parent's root object its head's `RootBasis::Fork` names, at that root's `log_through`, at or below `at`, and `last_masking` is the parent's there.
+    -- What a `Cold` head's root bytes decode to: `Empty{window, lost}` for a database created empty (with `lost`, a never-flushed lost database's successor), a RootObject's root, or a fork child's `ForkRoot{parent, at, root, cut, depth, window}`, whose `cut` is `Head`, `AsOf(c)` or `DeclaredLoss{lost}`.
+    -- The parent root a `ForkRoot` inherits is named by the checkpoint its head's `RootBasis::Fork` holds, capped at that root's `through`, the one copy of the cap; the root object at that checkpoint holds the publication at `at` with top-page digest `root`.
     -- `window` is the history window the database keeps from its first cut, more than zero and at most 35 days; a create or fork asking for any other is refused `rtdb.multi/history-window` before anything is written.
     -- A declared-loss successor's `ForkRoot` keeps the lost database's window.
     -- A declared-loss successor serves only once its parent's head, read and checked by the caller (`checked_head`), is a lost `End` naming it as the successor.
     -- Its loss link to the parent is its birth `ForkRoot` cut `DeclaredLoss` plus the parent's lineage manifest listing it; storage reads no `lost/` marker.
     -- A database's creator writes its birth root, `Empty` or `ForkRoot`, as its root object at key position zero before creating its head: a successor segment's genesis names a root by digest alone, so a failover finds every root a head held, and the birth window, by listing.
-    -- A fork child's `Cold` head is at its `ForkRoot`'s `log_through`.
+    -- A fork child's `Cold` head is at its basis's cap.
     -- While a child's newest root object is its `ForkRoot`, collection walks the parent's root it names, so the child's state stays readable whether or not the parent's fork edge remains.
     -- `Empty` stands at the empty chain on Logkeeper's `RootBasis::Empty`; a `ForkRoot` stands at the parent root's chain on `RootBasis::Fork`.
-    -- The bytes lead with a format number, now 7, and a node refuses one it does not know.
+    -- The bytes lead with a format number, now 8, and a node refuses one it does not know.
     kind: empty | root | fork
 }
 
@@ -2949,9 +2948,9 @@ rule WriterOpensOnWonHead {
     -- A wake's genesis names the parked root by digest, `through`, chain and basis; the writer refuses `rtdb/root-mismatch` unless the root it opens from is that root at that `through`, and `rtdb/fence-certificate` unless the basis admits them.
     -- A pool move's adopt continues the old `End`'s head versions (`after` is its version), and a create starts at version one.
     -- It opens from the root, replays the records above it, settles what a previous writer left pending, and only then appends, to its own segment alone.
-    -- A fork child's writer opening on a `Fork` basis refuses `rtdb/fork-basis` unless the basis names the parent, and the parent root its `ForkRoot` names at its `log_through`; it remembers that parent root, read from the store by the digest, for Logkeeper's `RootFetch`.
+    -- A fork child's writer opening on a `Fork` basis refuses `rtdb/fork-basis` unless the basis's checkpoint is of the parent's root object at the cap, holding the publication its `ForkRoot` inherits at `at` with digest `root`; it remembers that parent root, read from the store by the digest, for Logkeeper's `RootFetch`.
     -- A writer opening on a `Reroot` basis refuses `rtdb/reroot-root` unless `prev` names the root object at `prev`'s `through` by its digest, and `rtdb/reroot-leaves` unless its leaves are the one leaf of the `Restored` record the new root's fold carries at its `through`.
-    -- A fork child's first writer appends `Forked` as the log record right after its `log_through`, at the application position right after the root it inherits.
+    -- A fork child's first writer appends `Forked` as the log record right after its cap, at the application position right after the root it inherits.
     -- The writer's entries carry as their epoch the head version its own CAS installed, since head versions only grow; a roll in place keeps it.
     -- See: db/src/multi/seat.rs (SeatLifecycle::open_writer)
     when: WriterInstalled(database, head, root, tail)
@@ -2962,18 +2961,17 @@ rule WriterOpensOnWonHead {
 }
 
 rule ParkSealsColdRoot {
-    -- Park stops admission, flushes, fences the writer's own segment and recovers its end E and the log's chain digest there from the fence certificate.
+    -- Park stops admission, flushes, and cuts a root exact at its head while it still holds its segment, then fences the segment to recover its end E and the chain there from the fence certificate.
     -- A writer whose segment is due to roll (`Writer::needs_reseal`) rolls before it parks, since the log refuses the appends of a segment `D_SEG` old, and parks from the fresh segment; the flush a writer runs at once after it opens above a rolled segment takes the same turn on the node, so it never runs inside a park.
     -- Before it seals, it drops every rolled segment, cutting a root at its head first where no checkpoint covers them, and refuses `rtdb/park-tail-retained` while one stays, as a drop the log answers `Needed` leaves it: the Cold head names no segment, so no later writer could reach one to drop it.
     -- The segment the Hot head named is dropped by the parker once the Cold seal is confirmed; one a crash left undropped is found by the next writer from its genesis's Sealed checkpoint, joins its tail, and drops at its next covered drop or park, or is dropped by a cold restore before it re-roots.
     -- If no record followed the root the writer opened from, it orders a witness beacon before cutting a new root, leaving the old root and the data cut intact.
     -- A certificate short of a quorum of replies signed by keeper identities the cell CA issued is refused `rtdb/fence-certificate` before anything is sealed.
-    -- It folds the log up to E, writes any rows recovery adopted past the flush as files folded into the catalog, and cuts a root exact at E with nothing appended.
-    -- It seals the head with `Next::Park{root, through: E, chain}`, and Logkeeper records the basis `Segment` with the seal's quorum certificate; when the seal's own fence recovers a larger end, the log refuses `TailBeyondRoot{end}`, and park fences again for that end's certificate, folds up to it, cuts again and seals again, a bounded number of times.
+    -- An E past the root, or a seal the log refuses `TailBeyondRoot{end}`, refuses `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
+    -- It seals the head with `Next::Park{root, through: E, chain}`, and Logkeeper records the basis `Segment` with the seal's quorum certificate.
     -- A seal whose chain is not the one the log recovered is refused `ChainMismatch`, which park reports as `rtdb/chain-mismatch`.
     -- A recovered timed write with no terminal record cannot park: only a writer decides it, so the database fails over instead.
-    -- What the parked database owes is returned as `due/` timers: `Erasure` at each key deadline, `Sweep` a week out while any is owed, and `Collect` when the writer cut a root past the one it opened from.
-    -- A pin needs no timer: it expires by folded time.
+    -- What the parked database owes is returned as `due/` timers: `Erasure` while an erase is open, `Sweep` a week out while any erasure deadline is owed and at once while a revoked custody key's destroy or a Store closure scan step is owed, `Collect` when the root moved and at each live pin's expiry, and `Source` at once while the database runs an external source.
     -- See: db/src/multi/park.rs, db/src/multi/obligations.rs (Owing), cell/src/due.rs
     when: ParkRequested(database)
 
@@ -2985,9 +2983,9 @@ rule ColdRestore {
     -- From its `Cold` root, `Restored{cap: c}` is folded at the position after the root's `through` into a catalog-only root exact there, whose `last_masking` is that position, and the head is sealed from `Cold{R}` to it with `Next::Reroot`.
     -- The seal names the folded record's leaf digest, as a masking record of its plaintext, and the head's chain extended by it, so Logkeeper's basis is `Reroot` over the parked root and its `through` and chain are the parked ones with that leaf folded on.
     -- A head whose basis does not admit its end is refused `rtdb/fence-certificate`.
-    -- The restore marker reports the system time of the batch at its cap (`MultiDatabase::restore_cap_time`).
+    -- The restore marker reports the system time of the batch at its cap (`ForkHistory::restore_cap_time`).
     -- An awake database restores with RestoreInPlace, an append under its writer with no seal; parking afterwards is that, then ParkSealsColdRoot.
-    -- See: db/src/multi/restore.rs (MultiDatabase::restore_cold)
+    -- See: db/src/multi/restore.rs (Forks::restore_cold)
     when: ColdRestoreRequested(database, c)
 
     requires: database.head is Cold
@@ -3085,7 +3083,6 @@ deferred TakeResolvedHead
   -- See: live-index.allium ApplyResolvedTx
 deferred OwnReadbackMatchesHead -- see: ../../allium/live-index.allium
   -- Match the record to the oldest staged transaction in the current term.
-  -- The native driver requires the pending append's encoded transaction and the staged transaction it owns.
   -- The Kotlin leader compares the transaction ID with its staged head.
 deferred ApplyResolvedTx
   -- Apply on read-back: import the head's rows into the durable live tables, advance the DURABLE head to it, and complete its durability handle.
@@ -3106,8 +3103,6 @@ deferred FoldIntoTermPosition
 
 open question "Which already-applied query bases remain available after an ingestion failure?"
     -- ProcessingErrorHaltsNode and the pinned JVM Watchers fail every later await.
-    -- The native progress monitor serves satisfied bases and reports the recorded ingestion fault to unmet waiters.
-    -- The native database owner reports a selected non-interrupted peer fault before requesting worker shutdown.
     -- The object-boundaries contract requires wait conditions to remain re-evaluable.
 
 open question "Does the idle flush deadline advance the block catalog when the open block has no rows?"
@@ -3120,19 +3115,9 @@ open question "Which node-local caller failures during committed database-operat
 
 open question "How should operator-selected skipped transactions be represented in this processing model?"
     -- The resolver persists diagnostic operations under skipped-txs before staging an aborted xt.txs row carrying xtdb/skipped-tx.
-    -- For a native transaction envelope the diagnostic copy omits user metadata, retry guards and the placed attempt seed.
-    -- The resolver establishes the original placed outcome from the unmodified source record.
     -- Each ordered source transaction carries the raw append observation and the greatest such observation through its predecessor.
     -- The receipt clock advances atomically with the transaction outcome in the replica record and is restored at checkpoint recovery.
-    -- The native resolver carries the receipt clock with its resolved head and consults transaction history for the initial recovered predecessor.
     -- New transaction metadata is stored in finite-lived rows outside durable transaction-result history.
-    -- Placed intake is provisional until the installed receiver durably reserves the scoped slot and its settlement capacity.
-    -- Applied source progress retires provisional intake bytes, while unresolved receiver obligations remain charged.
-    -- The receiver orders exactly one terminal witness with the effect, refusal or fence for the original slot.
-    -- Exact retry redeems that position, and a fence that wins excludes subsequent copies at that receiver.
-    -- Ordered erasures remove eligible terminal evidence without changing the decision coordinate or restoring issuance authority.
-    -- Read-back rejects a foreign binding, a duplicate terminal decision and erasure of unresolved receiver debt.
-    -- Physical retirement also requires successor coverage and release or revocation of each earlier immutable copy.
     -- Its transaction ID is the source position and its system time is smoothed against the resolved head.
     -- The skip takes effect before decoding transaction operations and uses the ordinary append, read-back and apply pipeline.
 
