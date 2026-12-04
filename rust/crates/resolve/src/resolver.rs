@@ -1929,7 +1929,7 @@ mod tests {
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let header = |row| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
             system_from: key.system_time, valid_time: Interval::ALL, op: EventOp::Put });
-        let base = Snapshot::new(Arc::new(rtdb_index::TrieCatalog::default()), Arc::new(rtdb_index_catalog::TableCatalog::default()),
+        let base = Snapshot::new(Arc::new(rtdb_index_inventory::TrieCatalog::default()), Arc::new(rtdb_index_catalog::TableCatalog::default()),
             Arc::new(rtdb_index_live::LiveIndex::new(None, rtdb_trie::TrieConfig::default())), rtdb_testkit::keys::lineage_keys());
         let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
         for row in 0..input.len() {

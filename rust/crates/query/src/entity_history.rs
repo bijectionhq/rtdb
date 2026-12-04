@@ -3,7 +3,8 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Range, sync::Arc};
 use futures::{FutureExt, TryStreamExt};
 use rtdb_query_accelerate::IidScope;
 use rtdb_format::entity_history::{self, HistoryRoot};
-use rtdb_index::{CatalogTrie, TrieState, page_reader::path_contains};
+use rtdb_index_inventory::{CatalogTrie, TrieState};
+use rtdb_index::page_reader::path_contains;
 use rtdb_storage::{ObjectKey, cache::{BufferPool, CacheLease}};
 use rtdb_types::{kernel::Pos, Anomaly, AnomalyCategory, AnomalyKind, EventHeader, EventOp, Iid, MemoryBudget, Result};
 

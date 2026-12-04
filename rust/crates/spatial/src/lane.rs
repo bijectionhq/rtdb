@@ -86,7 +86,7 @@ impl ArtefactBuilder for Builder {
         rtdb_index_io::publish_derived_file(
             self.database.store.as_ref(),
             publisher,
-            snapshot.trie_catalog().as_ref(),
+            &rtdb_index_io::TriePublication(snapshot.trie_catalog().as_ref()),
             entry,
             base,
             &job.tries(),

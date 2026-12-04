@@ -7,7 +7,9 @@ use rtdb_storage::{ExpectedObject, ObjectKey};
 use rtdb_types::kernel::ObjectName;
 use rtdb_types::{kernel::Pos, Anomaly, Result, TableRef, Timestamp};
 
+#[path = "../../index-inventory/src/trie_catalog/edges.rs"]
 mod edges;
+#[path = "../../index-inventory/src/trie_catalog/naming.rs"]
 mod naming;
 
 #[path = "trie_membership.rs"]
@@ -526,7 +528,7 @@ impl TrieCatalog {
     pub fn group_members(&self, table: &TableRef, group: &PartGroup) -> Vec<&CatalogTrie> {
         group.members().iter().filter_map(|key| self.trie(table, key)).collect()
     }
-    pub(crate) fn has_current_tries(&self, table: &TableRef) -> bool {
+    pub fn has_current_tries(&self, table: &TableRef) -> bool {
         self.iter_tries(table).any(|trie| trie.state == TrieState::Live)
     }
     pub fn live_and_nascent_tries(&self, table: &TableRef) -> Vec<&CatalogTrie> {
@@ -537,7 +539,7 @@ impl TrieCatalog {
         self.tables.get(table).and_then(|state| state.retired)
     }
 
-    pub(crate) fn with_cataloged_retirements<'a>(
+    pub fn with_cataloged_retirements<'a>(
         &self,
         retirements: impl IntoIterator<Item = (&'a TableRef, Timestamp)>,
     ) -> Self {
@@ -567,7 +569,7 @@ impl TrieCatalog {
         self.tables.get(table).into_iter().flat_map(|state| state.search.retired())
     }
 
-    pub(crate) fn search_tombstone_settled_at(&self, table: &TableRef, id: &[u8; 32]) -> Option<i64> {
+    pub fn search_tombstone_settled_at(&self, table: &TableRef, id: &[u8; 32]) -> Option<i64> {
         self.tables.get(table)?.search.settled_at(id)
     }
 
@@ -669,7 +671,7 @@ impl TrieCatalog {
         self.without_artefacts_at(table, entries, None)
     }
 
-    pub(crate) fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>,
+    pub fn without_artefacts_at(&self, table: &TableRef, entries: impl IntoIterator<Item = (TrieKey, log_pb::ArtefactRecord)>,
         position: Option<rtdb_types::ReplicaPosition>) -> Self {
         let mut next = self.clone();
         if let Some(state) = next.table_mut(table) {
@@ -802,28 +804,4 @@ mod restoring_tests {
         let view = view.with_live_tries(other, tries(&[false]), Timestamp(11)).unwrap();
         assert!(view.restoring_indexes().is_empty() && !view.fork_capped());
     }
-}
-
-impl rtdb_index_artefact::DerivedCatalog for TrieCatalog {
-    fn derived_input(&self, table: &TableRef, trie: &TrieKey) -> Option<rtdb_index_artefact::DerivedInput> {
-        use rtdb_index_artefact::DerivedInput;
-
-        self.trie(table, trie).map(|trie| match &trie.objects {
-            TrieObjects::Keyed => DerivedInput::Keyed,
-            TrieObjects::Published { data, .. } => DerivedInput::Published(data.name),
-        })
-    }
-
-    fn rebuilt_files(&self, table: &TableRef, trie: &TrieKey, definition: &log_pb::ArtefactRecord) -> Vec<ObjectName> {
-        match self.trie(table, trie).map(|trie| &trie.objects) {
-            Some(TrieObjects::Published { derived, .. }) => derived.iter()
-                .filter(|(record, _)| same_definition_version(record, definition))
-                .map(|(_, object)| object.name).collect(),
-            _ => Vec::new(),
-        }
-    }
-}
-
-fn same_definition_version(left: &log_pb::ArtefactRecord, right: &log_pb::ArtefactRecord) -> bool {
-    left.kind() == right.kind() && left.artefact_id() == right.artefact_id() && left.definition_version() == right.definition_version()
 }

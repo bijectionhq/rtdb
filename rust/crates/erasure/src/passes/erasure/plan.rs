@@ -4,7 +4,8 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::log::proto::publication;
 use rtdb_types::object_keys::published_object_key;
-use rtdb_index::{CatalogTrie, catalog::BoundedCatalog, footprint::{ObjectReach, PageIndex, PageKind, Site, footprint}};
+use rtdb_index_inventory::CatalogTrie;
+use rtdb_index::{catalog::BoundedCatalog, footprint::ObjectReach, footprint::PageIndex, footprint::PageKind, footprint::Site, footprint::footprint};
 use rtdb_index_mask::{ErasedSubjects, erase_predicate::{PredicateErase, Resolver, key_id}};
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool, sealing::{keyrings::PublicationKeys, unit_store::UnitStore}};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::Pos};

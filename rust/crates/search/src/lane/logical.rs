@@ -6,7 +6,8 @@ use rtdb_format::log::proto::{SourceReceipt, TermDirectoryRoot};
 use rtdb_index_io::ObjectPageStore;
 use rtdb_format::{Retirement, log::proto::{SearchRun, SearchRunChange}};
 use rtdb_types::object_keys::{ArtefactId, TableSlug, TrieKey};
-use rtdb_index::{PartitionValue, Snapshot, TrieCatalog};
+use rtdb_index::{PartitionValue, Snapshot};
+use rtdb_index_inventory::TrieCatalog;
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::{StagedDerived, StagingDirectory, stage_blocking};
 use rtdb_index::table_history::{HistoryCoverage, HistoryRead, HistoryRow};
@@ -945,7 +946,7 @@ impl SearchBuilder {
         let base = planned.head()?.catalog.at();
         let staged = super::Staged::new(self.runtime.stager, file._dir, file.path, change.to_artefact()?)?;
         let entry = planned.table_catalog().require_entry(&index.table)?;
-        settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, catalog.as_ref(), entry, base, &[TrieKey::l0(anchor)?],
+        settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index_io::TriePublication(catalog.as_ref()), entry, base, &[TrieKey::l0(anchor)?],
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }, retires, None).await)
     }
 }
@@ -1084,7 +1085,8 @@ mod tests {
     use super::*;
     use rtdb_format::{PublishRecord, data::{EventBatch, StoredEvent, StoredOperation, build_event_batch}, log::proto::publication};
     use rtdb_types::object_keys::PhysicalObjectName;
-    use rtdb_index::{BoundedCatalog, CatalogTrie, PartitionState, TrieCatalog, catalog::pages::read::PageCache};
+    use rtdb_index::{BoundedCatalog, PartitionState, catalog::pages::read::PageCache};
+    use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
     use rtdb_index_artefact::DerivedPublisher;
     use rtdb_index_meta::FoldMeta;
     use rtdb_index_catalog::{TableCatalog, TableMeta};

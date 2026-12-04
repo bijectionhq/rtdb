@@ -7,7 +7,7 @@ use rtdb_index_snapshot::{ReadHolds, SnapshotMemos};
 
 use rtdb_types::{Anomaly, CatalogCheckpoint, CatalogCut, LineageKeys, LogicalType, Result, StatsSeed, TableIids, TableRef, Timestamp, TransactionKey, kernel::Pos};
 
-use crate::{CatalogTrie, TrieCatalog};
+use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 use rtdb_index_live::{LiveIndex, LiveTable, StagedWrite};
 use rtdb_types::catalog::TableEntry;
 use rtdb_index_catalog::TableCatalog;

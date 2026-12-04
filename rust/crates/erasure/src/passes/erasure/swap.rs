@@ -2,11 +2,8 @@ use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::log::proto::publication;
-use rtdb_index::{
-    CatalogTrie,
-    catalog::NoSuccessors,
-    footprint::{PageKind, Reach, Site, footprint},
-};
+use rtdb_index_inventory::CatalogTrie;
+use rtdb_index::{catalog::NoSuccessors, footprint::PageKind, footprint::Reach, footprint::Site, footprint::footprint};
 use rtdb_storage::{
     ObjectKey, ObjectStore,
     sealing::{

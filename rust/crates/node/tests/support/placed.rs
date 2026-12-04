@@ -12,7 +12,8 @@ use std::{
 use async_trait::async_trait;
 use rtdb_writer::{DomainId, JobDispatcher, WorkerDirectory};
 use rtdb_identity::NodeId;
-use rtdb_index::{HeadState, TrieCatalog, artefact::ArtefactKind};
+use rtdb_index::{HeadState, artefact::ArtefactKind};
+use rtdb_index_inventory::TrieCatalog;
 use rtdb_index_catalog::Decision;
 use rtdb_log::{SignedTime, WitnessSource};
 use rtdb_maintenance::jobs::{JobReply, JobRequest};

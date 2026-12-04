@@ -10,6 +10,7 @@ publish.workspace = true
 experiments = []
 
 [dependencies]
+rtdb-index-inventory.workspace = true
 rtdb-index-live.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-index-catalog.workspace = true

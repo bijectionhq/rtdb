@@ -12,7 +12,8 @@ use async_trait::async_trait;
 use futures::{StreamExt, TryStreamExt};
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
 use rtdb_types::object_keys::ArtefactOwner;
-use rtdb_index::{Snapshot, TrieState};
+use rtdb_index::Snapshot;
+use rtdb_index_inventory::TrieState;
 use rtdb_plan::{BinaryOp, Catalog, Expr};
 use rtdb_query::{ScanAccelerator, ScanRequest, ScanSelection};
 use rtdb_query_accelerate::{IidScope, MatchAnswers, PreparedSearchQuery};
@@ -407,7 +408,7 @@ impl SearchAccelerator {
     }
 
     /// Where a trie's recorded search file is, if it has one: its key, the trie or partition group it was built over, and which member of it the trie is.
-    fn recorded_key(snapshot: &Snapshot, table: &rtdb_types::TableRef, trie: &rtdb_index::CatalogTrie,
+    fn recorded_key(snapshot: &Snapshot, table: &rtdb_types::TableRef, trie: &rtdb_index_inventory::CatalogTrie,
         definition: &SearchDefinition, prefer_paged: bool) -> Result<Option<Recorded>> {
         let Some(entry) = snapshot.table_entry(table) else { return Ok(None) };
         let formats = [crate::file::PACKED_FORMAT_VERSION, crate::file::TREE_FORMAT_VERSION, crate::file::FORMAT_VERSION];
@@ -493,7 +494,7 @@ impl SearchAccelerator {
         let mut unbuilt = Vec::new();
         let mut unindexed = 0i64;
         let earliest = bounds.valid_time.lower().0.min(bounds.system_time.lower().0);
-        let visible = |trie: &&rtdb_index::CatalogTrie| trie.key.recency().is_none_or(|date| date.epoch_day().saturating_mul(86_400_000_000) > earliest);
+        let visible = |trie: &&rtdb_index_inventory::CatalogTrie| trie.key.recency().is_none_or(|date| date.epoch_day().saturating_mul(86_400_000_000) > earliest);
         for trie in snapshot.trie_catalog().current_tries(table).into_iter().filter(|trie| trie.state == TrieState::Live).filter(visible) {
             if exclude.is_some_and(|keys| keys.contains(&trie.key)) { continue; }
             let prefer_paged = matches!(load, LoadSearch::Rank { prefer_paged: true });

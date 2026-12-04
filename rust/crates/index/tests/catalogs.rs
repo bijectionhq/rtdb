@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_types::catalog::TableEntry;
 use rtdb_types::object_keys::TableSlug;
-use rtdb_index::{CatalogTrie, Shard, TrieCatalog, TrieState};
+use rtdb_index_inventory::{CatalogTrie, Shard, TrieCatalog, TrieState};
 use rtdb_index_catalog::{TableCatalog, TableMeta};
 use rtdb_types::merge_column_types;
 use rtdb_types::{kernel::Pos, LogicalType, ScalarType, TableRef, Timestamp};

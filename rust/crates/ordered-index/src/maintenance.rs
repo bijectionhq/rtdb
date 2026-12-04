@@ -12,7 +12,8 @@ use arrow_buffer::Buffer;
 use rtdb_columnar::{EntityIdRef, MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{Retirement, data::EventBatch, ipc::PageDecoder};
 use rtdb_types::object_keys::{ORDERED_INDEX_ARTEFACT_KIND, TrieKey};
-use rtdb_index::{CatalogTrie, PartitionValue, Snapshot, TrieCatalog, TrieState};
+use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_index::{PartitionValue, Snapshot};
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_artefact::StagedDerived;
@@ -265,7 +266,7 @@ impl OrderedIndexMaintenance {
         let head = value.head()?;
         let base = head.catalog.at();
         let erase = (span.after == -1).then(|| head.catalog.last_erase(&definition.table)).flatten();
-        settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, catalog.as_ref(), entry, base, &anchors,
+        settle(rtdb_index_io::publish_derived_run(self.store.as_ref(), publisher, &rtdb_index_io::TriePublication(catalog.as_ref()), entry, base, &anchors,
             StagedDerived { file: &path, sha256, length, record }, retires, erase).await)
     }
 }

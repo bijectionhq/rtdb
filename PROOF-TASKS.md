@@ -650,3 +650,11 @@ No prover runs until the final pass: a written task names its checker command in
 - Move `rust/crates/index/src/store/effect_key.rs` to `rust/crates/index-meta/src/store_rows/effect_key.rs`, remove its `#[path]` in `index-meta/src/store_rows.rs`, and replace the old full path in `verification/verus/retained_watch_effects/{proof.rs,area.json}`.
 - For each remaining mounted file under `rust/crates/index/src/store/`, find its original path in `verification/verus/{erase_kernel,retained_watch_keys,retained_watch_effects,store_append_application,retired_store_range}/`.
 - Move each mounted file to the same relative path under `rust/crates/index-store/src/store/`, replace the prefix `rust/crates/index/src/store/` with `rust/crates/index-store/src/store/` wherever its path appears in the verification bindings, and remove the matching `#[path]` in the Store crate.
+
+## Trie inventory source after the index split
+
+- status: open
+- Move `rust/crates/index/src/trie_catalog.rs`, `rust/crates/index/src/trie_membership.rs`, `rust/crates/index/src/replayed_reset_epochs.rs` and `rust/crates/index/src/tiered_publication.rs` into `rust/crates/index-inventory/src/` when their bindings can move together.
+- In `verification/run.py`, replace `rust/crates/index/src/trie_catalog.rs` with `rust/crates/index-inventory/src/trie_catalog.rs`.
+- In `verification/verus/replayed_reset/{proof.rs,area.json}` and `verification/verus/tiered_publication/{proof.rs,area.json}`, replace the prefix `rust/crates/index/src/` on the moved source paths with `rust/crates/index-inventory/src/`.
+- Remove the cross-crate path attributes in `index-inventory/src/lib.rs` and `trie_catalog.rs`, and restore `#[path = "../replayed_reset_epochs.rs"]` in `index-inventory/src/trie_catalog/naming.rs`.

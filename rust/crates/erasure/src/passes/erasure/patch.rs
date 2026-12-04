@@ -6,7 +6,7 @@ use bytes::Bytes;
 use rtdb_format::{log::proto::publication, page_patch::{blooming_blocks, patch_block, patch_metadata}};
 use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
-use rtdb_index::CatalogTrie;
+use rtdb_index_inventory::CatalogTrie;
 use rtdb_index_mask::ErasedSubjects;
 use rtdb_storage::{
     ObjectKey, ObjectStore, UnitName,

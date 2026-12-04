@@ -5284,6 +5284,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -5704,6 +5705,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -5747,6 +5749,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtdb-index-inventory"
+version = "0.1.0"
+dependencies = [
+ "imbl",
+ "rtdb-format",
+ "rtdb-storage",
+ "rtdb-types",
+]
+
+[[package]]
 name = "rtdb-index-io"
 version = "0.1.0"
 dependencies = [
@@ -5755,9 +5767,9 @@ dependencies = [
  "parking_lot",
  "rtdb-columnar",
  "rtdb-format",
- "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-storage",
  "rtdb-testkit",
  "rtdb-types",
@@ -6004,6 +6016,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -6117,6 +6130,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",
  "rtdb-index-mask",
@@ -6195,6 +6209,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",
  "rtdb-observe",
@@ -6348,6 +6363,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-index-mask",
  "rtdb-index-meta",
@@ -6594,6 +6610,7 @@ dependencies = [
  "rtdb-format",
  "rtdb-index",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-live",
  "rtdb-java-date",
  "rtdb-metrics",
@@ -6661,6 +6678,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",
  "rtdb-index-mask",
@@ -7052,6 +7070,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-meta",
  "rtdb-plan",
@@ -7089,6 +7108,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-index-artefact",
  "rtdb-index-catalog",
+ "rtdb-index-inventory",
  "rtdb-index-io",
  "rtdb-index-live",
  "rtdb-index-mask",

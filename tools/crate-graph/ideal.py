@@ -39,6 +39,7 @@ MAP = {
     'rtdb-format': ('fold', 1, 'file formats: keys, pages, catalog, IPC, envelopes'),
     'rtdb-index-io': ('fold', 2, 'passive page and artefact file adapters'),
     'rtdb-index-mask': ('fold', 2, 'lineage erase and revocation masks'),
+    'rtdb-index-inventory': ('fold', 2, 'resident trie inventory and derived file membership'),
     'rtdb-index-catalog': ('fold', 2, 'table definitions, identities and statistics'),
     'rtdb-index-store': ('fold', 2, 'ordered Store reads, bounds and derived writes'),
     'rtdb-index-writer': ('fold', 2, 'folded Store writer claims and fences'),

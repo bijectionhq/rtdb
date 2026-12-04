@@ -459,26 +459,4 @@ mod tests {
         assert!(!published.publish(abandon, Timestamp(42)));
         assert_eq!(published.active().collect::<Vec<_>>(), [&orphan]);
     }
-
-    #[test]
-    fn a_retired_search_run_is_collected_after_the_horizon_whatever_a_reader_holds() {
-        use rtdb_types::object_keys::TrieKey;
-        use rtdb_types::{kernel::Pos, TableRef};
-
-        let state = crate::PartitionState::empty(rtdb_trie::TrieConfig::default(), rtdb_testkit::keys::lineage_keys()).unwrap();
-        let table = TableRef::new("public", "docs");
-        let key = TrieKey::l0(Pos(0)).unwrap();
-        let source = crate::CatalogTrie::notification(key.clone(), 1024, None).unwrap();
-        state.add_tries(&BTreeMap::from([(table.clone(), vec![source])]), Timestamp(1)).unwrap();
-        let notify = |run, replaces| SearchRunChange { run: Some(run), replaces, ..Default::default() }.to_artefact().unwrap();
-        state.add_artefacts_at(&table, vec![(key.clone(), notify(run(1, &[0]), Vec::new()))], Timestamp(2));
-        let reader = state.snapshot();
-        state.add_artefacts_at(&table, vec![(key, notify(run(2, &[0]), vec![vec![1; 32]]))], Timestamp(3));
-        assert_eq!(reader.trie_catalog().search_runs(&table).next(), Some(&run(1, &[0])));
-        assert_eq!(state.trie_collection().eligible_search_runs(&table, Timestamp(2)).count(), 0,
-            "a run superseded after the garbage-as-of horizon is kept");
-        assert_eq!(state.trie_collection().eligible_search_runs(&table, Timestamp(4)).count(), 1,
-            "an open reader of the older catalog does not hold the run past the horizon");
-        drop(reader);
-    }
 }

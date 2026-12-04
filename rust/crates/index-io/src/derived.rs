@@ -11,6 +11,31 @@ use rtdb_index_artefact::{DerivedCatalog, DerivedInput, StagedDerived};
 
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
+use rtdb_index_inventory::{TrieCatalog, TrieObjects};
+
+pub struct TriePublication<'a>(pub &'a TrieCatalog);
+
+impl DerivedCatalog for TriePublication<'_> {
+    fn derived_input(&self, table: &TableRef, trie: &TrieKey) -> Option<DerivedInput> {
+        self.0.trie(table, trie).map(|trie| match &trie.objects {
+            TrieObjects::Keyed => DerivedInput::Keyed,
+            TrieObjects::Published { data, .. } => DerivedInput::Published(data.name),
+        })
+    }
+
+    fn rebuilt_files(&self, table: &TableRef, trie: &TrieKey, definition: &ArtefactRecord) -> Vec<ObjectName> {
+        match self.0.trie(table, trie).map(|trie| &trie.objects) {
+            Some(TrieObjects::Published { derived, .. }) => derived.iter()
+                .filter(|(record, _)| same_definition_version(record, definition))
+                .map(|(_, object)| object.name).collect(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn same_definition_version(left: &ArtefactRecord, right: &ArtefactRecord) -> bool {
+    left.kind() == right.kind() && left.artefact_id() == right.artefact_id() && left.definition_version() == right.definition_version()
+}
 
 /// Stores `staged` under a fresh object name and publishes it as a derived file of each of `tries`, published tries of
 /// `table` in `catalog`, planned against the catalog at `base`, retiring each file those tries hold for the same definition
@@ -97,7 +122,7 @@ mod tests {
 
     use super::*;
     use rtdb_storage::ReservedReads;
-    use rtdb_index::{CatalogTrie, TrieCatalog};
+    use rtdb_index_inventory::{CatalogTrie, TrieCatalog};
 
     #[derive(Default)]
     struct Recording(Mutex<Vec<PublishRecord>>);
@@ -135,7 +160,7 @@ mod tests {
         let staged = StagedDerived::inspect(&file, record.clone(), |error| panic!("Could not read the staged file length: {error}")).unwrap();
         assert_eq!(staged.length, 8);
 
-        assert_eq!(publish_derived_file(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
+        assert_eq!(publish_derived_file(&store, &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()], staged).await.unwrap(), Decision::Applied);
         let published = publisher.0.lock().pop().unwrap();
         assert!(published.publication().outputs.is_empty());
         let derivation = &published.derivations()[0];
@@ -153,15 +178,15 @@ mod tests {
 
         let rebuilt_over = TrieCatalog::default().with_live_tries(table.clone(), [trie], Timestamp(0)).unwrap();
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_file(&store, &publisher, &rebuilt_over, &entry, Pos(4), &[key.clone()], staged).await.unwrap();
+        publish_derived_file(&store, &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged).await.unwrap();
         assert_eq!(publisher.0.lock().pop().unwrap().retirements(), [Retirement::File(*fresh)], "a rebuild retires the file it rebuilds");
         let staged = StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8, record: record.clone() };
-        publish_derived_run(&store, &publisher, &rebuilt_over, &entry, Pos(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
+        publish_derived_run(&store, &publisher, &TriePublication(&rebuilt_over), &entry, Pos(4), &[key.clone()], staged, Vec::new(), None).await.unwrap();
         assert!(publisher.0.lock().pop().unwrap().retirements().is_empty(), "a run is added beside the files of its definition version");
 
         let keyed = TrieCatalog::default();
-        assert!(!any_published(&keyed, &table, &[key.clone()]));
-        assert!(any_published(&catalog, &table, &[key]));
+        assert!(!any_published(&TriePublication(&keyed), &table, &[key.clone()]));
+        assert!(any_published(&TriePublication(&catalog), &table, &[key]));
         std::fs::remove_file(&file).unwrap();
     }
 
@@ -212,11 +237,11 @@ mod tests {
         let staged = |kind: &str| StagedDerived { file: &file, sha256: staged_file_sha256(&file).unwrap(), length: 8,
             record: ArtefactRecord { kind: Some(kind.into()), definition_ordinal: Some(16_390), encoding: Some("body".into()), definition_version: Some(1), ..Default::default() } };
 
-        let refused = publish_derived_run(&store, &publisher, &catalog, &entry, Pos(3), &[key.clone()],
+        let refused = publish_derived_run(&store, &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key.clone()],
             staged(rtdb_format::search_manifest::RECORD_KIND), Vec::new(), None).await.unwrap_err();
         assert_eq!(refused.code, "rtdb.index/search-publication");
         assert!(publisher.0.lock().is_empty());
-        assert_eq!(publish_derived_run(&store, &publisher, &catalog, &entry, Pos(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
+        assert_eq!(publish_derived_run(&store, &publisher, &TriePublication(&catalog), &entry, Pos(3), &[key], staged("spatial"), Vec::new(), None).await.unwrap(),
             Decision::Applied, "only search runs need a provider publication");
         std::fs::remove_file(&file).unwrap();
     }

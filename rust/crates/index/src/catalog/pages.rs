@@ -574,7 +574,7 @@ impl BoundedCatalog {
             .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "A published table has no registry entry"))?.slug;
         let mut sketches = BTreeMap::<String, Vec<u8>>::new();
         for descriptor in &record.wire().outputs {
-            let trie = crate::CatalogTrie::published(descriptor)?;
+            let trie = rtdb_index_inventory::CatalogTrie::published(descriptor)?;
             let key = trie.metadata_key(slug)?;
             let length = trie.metadata_file_size
                 .ok_or_else(|| Anomaly::fault("rtdb.catalog/absorbed-sketches", "An erase-absorbing output records no meta file length"))?;

@@ -28,7 +28,8 @@ use rtdb_format::{data::{EventBatch, PutText}, ipc::PageProjection, metadata::Me
 use rtdb_types::object_keys::{TableSlug, TrieKey};
 #[cfg(test)]
 use rtdb_format::{ipc::PageDecoder, metadata::MetadataFile, page_directory::PageDirectory};
-use rtdb_index::{CatalogTrie, Snapshot, TrieState};
+use rtdb_index_inventory::{CatalogTrie, TrieState};
+use rtdb_index::Snapshot;
 use rtdb_index_live::{LiveTable, LocatedRows};
 use rtdb_index_live::{IndexBatch, RowSource};
 use rtdb_index::page_reader::{DataProjection, MAX_IID_DEPTH, PageReader, RoutedPages, file_iid_range, page_buffer, path_range,

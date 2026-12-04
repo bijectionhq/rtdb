@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-index-inventory.workspace = true
 rtdb-index-catalog.workspace = true
 rtdb-index-artefact.workspace = true
 rtdb-columnar.workspace = true
@@ -23,7 +24,6 @@ uuid.workspace = true
 [dev-dependencies]
 rtdb-testkit.workspace = true
 parking_lot.workspace = true
-rtdb-index.workspace = true
 
 [lints]
 workspace = true

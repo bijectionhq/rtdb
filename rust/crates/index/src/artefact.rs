@@ -10,7 +10,8 @@ use tokio_util::sync::CancellationToken;
 
 use rtdb_index_artefact::{ArtefactDefinition, ArtefactJob, ArtefactSource};
 
-use crate::{PartitionState, PartitionValue, TrieCatalog, TrieState};
+use crate::{PartitionState, PartitionValue};
+use rtdb_index_inventory::{TrieCatalog, TrieState};
 
 pub trait SnapshotSource: Send + Sync {
     fn snapshot(&self) -> Arc<PartitionValue>;
@@ -112,7 +113,7 @@ pub fn available_artefact_jobs(catalog: &TrieCatalog, definitions: &[ArtefactDef
             jobs.extend(packed_jobs(catalog, definition));
             continue;
         }
-        let lacking = |trie: &crate::CatalogTrie| trie.state == TrieState::Live && trie.artefact(&definition.kind, &definition.id, definition.version).is_none();
+        let lacking = |trie: &rtdb_index_inventory::CatalogTrie| trie.state == TrieState::Live && trie.artefact(&definition.kind, &definition.id, definition.version).is_none();
         let mut grouped = BTreeSet::new();
         for trie in catalog.current_tries(&definition.table).into_iter()
             .filter(|trie| wants(definition, &trie.key, trie.data_file_size, catalog.file_size_target()))
@@ -135,9 +136,9 @@ pub fn available_artefact_jobs(catalog: &TrieCatalog, definitions: &[ArtefactDef
 }
 
 fn packed_jobs(catalog: &TrieCatalog, definition: &ArtefactDefinition) -> Vec<ArtefactJob> {
-    let mut groups = Vec::<(Vec<&crate::CatalogTrie>, i64)>::new();
+    let mut groups = Vec::<(Vec<&rtdb_index_inventory::CatalogTrie>, i64)>::new();
     let mut jobs = Vec::new();
-    let record = |trie: &crate::CatalogTrie| trie.artefact(&definition.kind, &definition.id, definition.version).map(ArtefactRecord::scope);
+    let record = |trie: &rtdb_index_inventory::CatalogTrie| trie.artefact(&definition.kind, &definition.id, definition.version).map(ArtefactRecord::scope);
     let limit = definition.group_bytes.unwrap_or(0);
     for trie in catalog.current_tries(&definition.table).into_iter()
         .filter(|trie| wants(definition, &trie.key, trie.data_file_size, catalog.file_size_target())) {

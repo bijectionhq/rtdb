@@ -2,7 +2,8 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use rtdb_format::log::proto::{ArtefactRecord, ArtefactScope};
-use rtdb_index::{CatalogTrie, PartitionState, PartitionValue, TrieCatalog, TrieState, catalog::{BoundedCatalog, pages::read::PageCache}};
+use rtdb_index_inventory::{CatalogTrie, TrieCatalog, TrieState};
+use rtdb_index::{PartitionState, PartitionValue, catalog::BoundedCatalog, catalog::pages::read::PageCache};
 use rtdb_index_catalog::Decision;
 use rtdb_index_artefact::DerivedPublisher;
 use rtdb_index_meta::FoldMeta;

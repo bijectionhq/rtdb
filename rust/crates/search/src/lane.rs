@@ -227,7 +227,7 @@ impl ArtefactBuilder for SearchBuilder {
             let job = ArtefactJob { definition: definition.clone(), owner: suspect.owner.clone() };
             let catalog = snapshot.trie_catalog();
             let recorded = job.tries().iter().filter_map(|key| catalog.trie(&suspect.table, key))
-                .filter(|trie| trie.state == rtdb_index::TrieState::Live)
+                .filter(|trie| trie.state == rtdb_index_inventory::TrieState::Live)
                 .any(|trie| trie.artefact(KIND, &suspect.artefact_id, suspect.version).is_some_and(|record| {
                     rtdb_format::artefact_keys::artefact_owner(&trie.key, record).is_ok_and(|owner| owner == suspect.owner)
                 }));
@@ -248,7 +248,7 @@ impl ArtefactBuilder for SearchBuilder {
             self.stage(job, source, snapshot, cancellation).await?
         };
         let entry = snapshot.table_catalog().require_entry(&definition.table)?;
-        let decision = rtdb_index_io::publish_derived_file(self.store.as_ref(), publisher, snapshot.trie_catalog().as_ref(), entry, base, &job.tries(),
+        let decision = rtdb_index_io::publish_derived_file(self.store.as_ref(), publisher, &rtdb_index_io::TriePublication(snapshot.trie_catalog().as_ref()), entry, base, &job.tries(),
             StagedDerived { file: &staged.file, sha256: staged.sha256, length: staged.length, record: staged.record }).await?;
         self.runtime.repairs().clear(&crate::runtime::Suspect { database: self.database.clone(), table: definition.table.clone(), owner: job.owner.clone(),
             artefact_id: definition.id.clone(), version: definition.version });

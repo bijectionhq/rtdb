@@ -62,7 +62,7 @@ value TrieDetails {
 
 value ArtefactRecord {
     -- One file derived from a trie's data file, or from its partition group's, such as a search file (fts.allium).
-    -- See: log/proto/log.proto (ArtefactRecord), index/src/trie_catalog.rs
+    -- See: log/proto/log.proto (ArtefactRecord) and rtdb-index-inventory (TrieCatalog).
     kind: String
     -- The definition's ordinal and the kind's file layout, never the index's name (db.allium: DefinitionOrdinalFromOidAllocator).
     definition_ordinal: Integer
