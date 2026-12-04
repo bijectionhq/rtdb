@@ -16,7 +16,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, TimeBasis, Timestamp, TxBasis
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{CaptureResidency, PlacedSession, REOPEN_WAIT, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, QueryBasis, QueryCapture, QueryHead, SessionService, is_placed_token};
+use rtdb_session::{CatalogReadCut, PlacedSession, REOPEN_WAIT, LogQueryCapture, NativeSession, NativeSessionBackend, OpenWrite, QueryBasis, QueryCapture, QueryHead, SessionService, is_placed_token};
 
 use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
@@ -97,13 +97,6 @@ impl NodeServices {
             scan_accelerators: search.scan_accelerators.into_iter()
                 .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::ScanAccelerator>]).collect() }
     }
-}
-
-#[derive(Clone, Copy)]
-enum CatalogReadCut {
-    Current,
-    CurrentWriter,
-    Single,
 }
 
 /// The node's run, which ends once, when the node shuts down or closes.
@@ -356,58 +349,28 @@ impl Node {
     async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
-        let capture = match basis.capture.as_ref().map(|capture| &capture.0) {
-            Some(QueryCapture::DbLog(capture)) => {
-                if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(&held)) { return Err(lost_placement(database)); }
-                Arc::clone(capture)
-            }
-            Some(QueryCapture::Transaction(capture)) => {
-                if !std::ptr::eq(capture.attachment.as_ptr(), Arc::as_ptr(&held)) { return Err(lost_placement(database)); }
-                let context = self.placed_context(database, &held, capture.read.clone(), basis, cut, cancellation)?;
-                // The cap is the transaction's own system time, so that its writes are read with the snapshot below them.
-                let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
-                    clock: self.runtime_clock,
-                    catalog: Arc::clone(&self.catalog), name: database.to_owned(), attachment: capture.attachment.clone(),
-                    token: Arc::clone(held.placement_token()), groups: capture.groups.clone(), inflight: Some(capture.inflight.clone()),
-                });
-                return Ok(context.with_wire_snapshot_store(capture.read.clone(), None, capture.current_time, basis.current_time)?
-                    .with_delivery_guard(guard).with_claim_reads(Some(Arc::clone(&capture.claim_reads))));
-            }
-            None => {
-                let time = basis.snapshot_time.unwrap_or(basis.current_time.as_micros()?);
-                let at = if matches!(cut, CatalogReadCut::CurrentWriter) { At::Linearizable } else { At::AsOf(time) };
-                Arc::new(open_log_sql(&held, at, time, cancellation).await?)
-            }
+        let build = |read| self.placed_context(database, &held, read, basis, cut, cancellation);
+        let delivery = |attachment, groups, inflight| {
+            Arc::new(crate::multi_serving::MultiSqlDelivery {
+                clock: self.runtime_clock, catalog: Arc::clone(&self.catalog), name: database.to_owned(),
+                attachment, token: Arc::clone(held.placement_token()), groups, inflight: Some(inflight),
+            }) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
-        let read = &capture.read;
-        let unloaded = rtdb_session::cut::read(&read.head, read.cut, &rtdb_session::cut::Reads::Tables(Vec::new())).await?;
-        let context = self.placed_context(database, &held, unloaded.clone(), basis, cut, cancellation)?;
-        let guard = Arc::new(crate::multi_serving::MultiSqlDelivery {
-            clock: self.runtime_clock,
-            catalog: Arc::clone(&self.catalog), name: database.to_owned(), attachment: capture.attachment.clone(),
-            token: Arc::clone(held.placement_token()), groups: read.custody_groups.clone(),
-            inflight: Some(rtdb_index::meta::erase_inflight::InflightBasis::of(&read.head)),
-        });
-        let mut context = context.with_wire_snapshot_store(unloaded, None, read.cut.system_time, basis.current_time)?
-            .with_delivery_guard(guard);
-        if let Some(scan) = &read.custody_scan {
-            context = scan.install(database, context)?;
-        }
-        let residency = CaptureResidency::new(Arc::clone(&capture), database, context.catalog.database_names());
-        let catalog = &mut Arc::make_mut(&mut context).catalog;
-        *catalog = catalog.clone().with_statement_residency(Arc::new(residency));
-        Ok(context)
+        rtdb_session::open_captured_context(
+            &held, database, basis.current_time, basis.capture.as_ref().map(|capture| &capture.0),
+            || async {
+                let (at, time) = cut.fresh_read(basis)?;
+                open_log_sql(&held, at, time, cancellation).await
+            },
+            build, delivery, || lost_placement(database),
+        ).await
     }
 
     /// A query context over `read` of `held`, checked against the basis's requested time and the cut's reserved head.
     fn placed_context(&self, database: &str, held: &Arc<Database>, read: rtdb_index::read::Read, basis: &QueryBasis<PlacedQueryCapture>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
-        let applied = read.snapshot().tx_basis();
-        let requested = basis.snapshot.databases.get(database).and_then(|partitions| partitions.first()).copied().flatten();
-        if let Some(requested) = requested.filter(|requested| !rtdb_query::head_covers(applied, *requested)) {
-            return Err(rtdb_query::unindexed_tx(requested, applied));
-        }
+        basis.require_applied(database, read.snapshot().tx_basis())?;
         let snapshots = BTreeMap::from([(database.to_owned(), DatabaseSnapshot::new(vec![read], Arc::clone(&held.storage), rtdb_query::open_source))]);
         let mut catalog = CatalogSnapshot::new(database, snapshots, false)?
             .with_ordered_indexes(Arc::new(rtdb_ordered_index::Inventory));

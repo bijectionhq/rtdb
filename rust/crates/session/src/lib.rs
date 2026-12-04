@@ -71,6 +71,9 @@ pub use native::{DurableRange, FundedMutationClock, MAX_DURABLE_RANGE_BYTES, MAX
 mod statement;
 pub use statement::{PreparedSql, ResultSignaturePolicy, prepare_query, prepare_query_at_snapshot};
 
+mod capture_context;
+pub use capture_context::{CatalogReadCut, open_captured_context};
+
 mod capture;
 pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
 

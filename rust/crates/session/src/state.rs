@@ -93,6 +93,17 @@ pub struct QueryBasis<C> {
     pub timezone: String,
 }
 
+impl<C> QueryBasis<C> {
+    pub fn require_applied(&self, database: &str, applied: Option<TransactionKey>) -> Result<()> {
+        let requested = self.snapshot.databases.get(database).and_then(|partitions| partitions.first()).copied().flatten();
+        if let Some(requested) = requested.filter(|requested| !rtdb_query::head_covers(applied, *requested)) {
+            return Err(rtdb_query::unindexed_tx(requested, applied));
+        }
+        Ok(())
+    }
+}
+
+
 enum Submission {
     Ordinary,
     Replay(ReplaySubmissionPermit),

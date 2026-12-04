@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `refactor(session): session opens held query contexts` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-session -p rtdb-node -p rtdb-pgwire --tests` and `cargo test --locked -p rtdb-node --test native snapshot`.
+
 - `refactor(types): own shared log termination evidence` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types lost_end; cargo test --locked -p rtdb-log terminal; cargo test --locked -p rtdb-store log_ended.
 - `refactor(vector): vector owns native ranked IVF execution` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-vector -p rtdb-session -p rtdb-flight-sql --all-features --tests`, `cargo check --locked -p rtdb-node --no-default-features --lib` and `cargo test --locked -p rtdb-flight-sql --test flight ranked_ivf`.
 - `refactor(query-columnar): own funded batch framing` (codex-split-query3): built: no. Run `cargo test --locked -p rtdb-query-columnar --lib fragment`, `cargo test --locked -p rtdb-query-scan --lib fragment` and `cargo test --locked -p rtdb-query-operators --lib spill`.
