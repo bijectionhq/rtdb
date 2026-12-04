@@ -42,7 +42,7 @@ pub(crate) struct MultiSqlDelivery {
     pub(crate) name: String,
     pub(crate) attachment: Weak<Database>,
     /// The placement the producing attachment continued.
-    pub(crate) token: Arc<crate::PlacementToken>,
+    pub(crate) token: Arc<rtdb_cell::PlacementToken>,
     pub(crate) groups: BTreeSet<CustodyGroupId>,
     /// What the read delivers under, where it holds a snapshot of rows.
     pub(crate) inflight: Option<InflightBasis>,

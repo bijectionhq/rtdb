@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(testkit): own shared TLS and storage fixtures` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-keys --lib; cargo test --locked -p rtdb-writer --lib; cargo test --locked -p rtdb-kafka; cargo test --locked -p rtdb-kafka-connect --test connect_registry_tls; cargo test --locked -p rtdb-java-date --features legacy-date.
+- `refactor(cell): cell owns the local attachment catalog` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-node -p rtdb-host --all-features --tests`, `cargo test --locked -p rtdb-cell --lib placement_tests` and `cargo test --locked -p rtdb-node --test native reopen`.
 
 - `refactor(storage): keep timestamp and append code with their owners` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types timestamp; cargo test --locked -p rtdb-store-api append.
 

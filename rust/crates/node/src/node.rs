@@ -453,7 +453,7 @@ impl Node {
             return Err(Anomaly::incorrect("rtdb/multi-attachment", "An attachment requires a reservation from this node"));
         }
         let budget = driver.placement_budget().map(|(memory, cpu)| (Arc::clone(memory), Arc::clone(cpu)));
-        let token = self.catalog.placement_for(&name, crate::PlacementAt {
+        let token = self.catalog.placement_for(&name, rtdb_cell::PlacementAt {
             database: placement.installation, version: placement.directory_epoch, segment: placement.segment,
         });
         let serving = crate::database::PlacedServingAttachment { driver, placement, token, budget };
@@ -593,7 +593,7 @@ pub struct NativeSessionService {
     pub(crate) node: Node,
     pub(crate) identity: Arc<dyn SessionIdentity>,
     pub(crate) database: String,
-    placement: PlacedSession<Database, crate::PlacementToken>,
+    placement: PlacedSession<Database, rtdb_cell::PlacementToken>,
     memory: Arc<MemoryBudget>,
 }
 

@@ -9,7 +9,9 @@ use rtdb_tx::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::{NodeOptions, PlacementToken, serving::ServingDriver};
+use rtdb_cell::{LocalAttachment, PlacementToken};
+
+use crate::{NodeOptions, serving::ServingDriver};
 use rtdb_session::auth::Clock;
 
 /// Cell routing coordinates. The directory epoch identifies the placement
@@ -111,9 +113,15 @@ impl Database {
     }
 }
 
-impl rtdb_session::AdapterAttachment for Database {
-    fn name(&self) -> &str { self.name() }
+impl LocalAttachment for Database {
+    fn name(&self) -> &str { Database::name(self) }
 
+    fn placement_token(&self) -> &Arc<PlacementToken> { Database::placement_token(self) }
+
+    fn cancel(&self) { Database::cancel(self); }
+}
+
+impl rtdb_session::AdapterAttachment for Database {
     fn database_id(&self) -> [u8; 16] { self.database_id() }
 
     fn adapter(&self) -> Option<&dyn rtdb_session::Adapter> {

@@ -13,7 +13,7 @@ mod metrics;
 
 pub use session::PlacedQueryCapture;
 pub use sql_write::PlacedWrite;
-pub use catalog::{DatabaseCatalog, PlacementAt, PlacementToken};
+pub use catalog::DatabaseCatalog;
 pub use config::*;
 pub use database::{ApplicationPlacement, Database};
 pub mod serving;

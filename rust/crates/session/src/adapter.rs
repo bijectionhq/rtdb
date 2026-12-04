@@ -45,7 +45,6 @@ pub trait AdapterLifecycle: Send + Sync {
 
 /// The attachment an adapter exchange is admitted against.
 pub trait AdapterAttachment: Send + Sync + 'static {
-    fn name(&self) -> &str;
     fn database_id(&self) -> [u8; 16];
     fn adapter(&self) -> Option<&dyn Adapter>;
     fn adapter_lifecycle(&self) -> Option<&dyn AdapterLifecycle>;

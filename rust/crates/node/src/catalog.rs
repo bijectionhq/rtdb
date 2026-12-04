@@ -1,167 +1,47 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 
-use parking_lot::RwLock;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
-use tokio::sync::{Notify, OwnedSemaphorePermit, oneshot};
+use rtdb_cell::{LocalCatalog, OpenDatabases, PlacementAt, PlacementToken};
+use rtdb_types::Result;
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
 
 use crate::Database;
 
-/// The open databases of a set, by name.
-pub type OpenDatabases = BTreeMap<String, Arc<Database>>;
-
-/// The head CAS that installed a database's writer on this node: the database, the head version after it and the
-/// segment it installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct PlacementAt {
-    pub database: uuid::Uuid,
-    pub version: u64,
-    pub segment: u128,
-}
-
-/// A database's placement on this node, bound at its attach to the head CAS that installed the writer. Any head CAS
-/// changes it by construction: a wake, a failover, a handoff, a move, a restore, an End or a declared loss each place
-/// afresh, and a session or a delivery under the earlier placement refuses. One rule alone continues a placement across
-/// a head CAS: a roll of the same writer on this node, under [`crate::Node::reopen`].
-#[derive(Debug, PartialEq, Eq)]
-pub struct PlacementToken {
-    at: PlacementAt,
-    origin: PlacementOrigin,
-}
-
-/// How a placement came to be: placed by its own head CAS, or continued by a same-writer roll from the head CAS that
-/// placed it. Only [`PlacementToken::rolled`] builds the second.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PlacementOrigin {
-    Placed,
-    SameWriterRoll { placed: PlacementAt },
-}
-
-impl PlacementToken {
-    pub(crate) fn placed(at: PlacementAt) -> Self { Self { at, origin: PlacementOrigin::Placed } }
-
-    /// The placement a same-writer roll of `self` to `at` continues: refused, as a fresh placement, unless `at` is a
-    /// later head of the same database.
-    pub(crate) fn rolled(&self, at: PlacementAt) -> Self {
-        if at.database != self.at.database || at.version <= self.at.version { return Self::placed(at); }
-        Self { at, origin: PlacementOrigin::SameWriterRoll { placed: self.placed_at() } }
-    }
-
-    pub fn at(&self) -> PlacementAt { self.at }
-
-    fn placed_at(&self) -> PlacementAt {
-        match self.origin {
-            PlacementOrigin::Placed => self.at,
-            PlacementOrigin::SameWriterRoll { placed } => placed,
-        }
-    }
-
-    /// Whether `self`, a current attachment's placement, continues `earlier`: the same head CAS, or one that same-writer
-    /// rolls alone reached from the head CAS that placed it.
-    pub fn continues(&self, earlier: &PlacementToken) -> bool {
-        self.at == earlier.at || self.placed_at() == earlier.placed_at()
-    }
-}
-
-/// The databases a placement authority outside this node attached here, by name.
+/// Binds this node's database type and process commands to its attachment catalog.
 pub struct DatabaseCatalog {
-    value: RwLock<Arc<OpenDatabases>>,
-    /// The names a reopen is replacing the attachment of, with the placement the replacement continues.
-    reopening: parking_lot::Mutex<BTreeMap<String, Arc<PlacementToken>>>,
-    /// Woken whenever a reopen ends.
-    reopened: Notify,
+    catalog: LocalCatalog<Database>,
 }
 
 impl DatabaseCatalog {
     pub(crate) fn new() -> Arc<Self> {
-        Arc::new(Self { value: RwLock::default(), reopening: parking_lot::Mutex::default(), reopened: Notify::new() })
+        Arc::new(Self { catalog: LocalCatalog::new() })
     }
-    pub fn database_names(&self) -> BTreeSet<String> { self.open_database_map().keys().cloned().collect() }
-    pub fn database(&self, name: &str) -> Result<Arc<Database>> {
-        match self.value.read().get(name) {
-            Some(database) => Ok(Arc::clone(database)),
-            None => Err(Anomaly::incorrect("xtdb/unknown-db", format!("Unknown database: {name}")).with_context("db-name", name.into())),
-        }
-    }
-    pub fn open_databases(&self) -> OpenDatabases { self.open_database_map().as_ref().clone() }
-    /// The open databases of the current catalog version, shared with every other reader of that version.
-    pub fn open_database_map(&self) -> Arc<OpenDatabases> { Arc::clone(&self.value.read()) }
-    /// Captures open database owners under one catalog read and reserves the result container before allocation.
-    /// Returned database owners and the reservation remain live through every clone of the snapshot.
+
+    pub fn database_names(&self) -> BTreeSet<String> { self.catalog.database_names() }
+    pub fn database(&self, name: &str) -> Result<Arc<Database>> { self.catalog.database(name) }
+    pub fn open_databases(&self) -> OpenDatabases<Database> { self.catalog.open_databases() }
+    pub fn open_database_map(&self) -> Arc<OpenDatabases<Database>> { self.catalog.open_database_map() }
     pub fn open_database_snapshot(&self, memory: &Arc<rtdb_columnar::MemoryBudget>) -> Result<rtdb_observe::CatalogRows<Arc<Database>>> {
-        let value = self.value.read();
-        let bound = value.len().checked_mul(std::mem::size_of::<Arc<Database>>() * 2).and_then(|bytes| bytes.checked_add(256)).ok_or_else(|| Anomaly::incorrect("rtdb.node/catalog-allocation", "Database snapshot exceeds addressable memory"))?;
-        let reservation = memory.reserve(bound)?;
-        Ok(rtdb_observe::CatalogRows::new(value.values().cloned().collect(), reservation))
+        self.catalog.open_database_snapshot(memory)
     }
-    /// Starts a reopen of `name`: the attachment that replaces its current one continues the current one's placement.
-    /// Answers whether one began: `name` is attached here.
-    pub(crate) fn begin_reopen(&self, name: &str) -> bool {
-        let Ok(database) = self.database(name) else { return false };
-        self.reopening.lock().insert(name.to_owned(), Arc::clone(database.placement_token()));
-        true
-    }
-    pub(crate) fn end_reopen(&self, name: &str) {
-        self.reopening.lock().remove(name);
-        self.reopened.notify_waiters();
-    }
-    /// The placement of an attachment of `name` opened now at `at`: a same-writer roll of the reopened one's, or a new
-    /// placement.
+
+    pub(crate) fn begin_reopen(&self, name: &str) -> bool { self.catalog.begin_reopen(name) }
+    pub(crate) fn end_reopen(&self, name: &str) { self.catalog.end_reopen(name); }
     pub(crate) fn placement_for(&self, name: &str, at: PlacementAt) -> Arc<PlacementToken> {
-        Arc::new(match self.reopening.lock().get(name) {
-            Some(reopened) => reopened.rolled(at),
-            None => PlacementToken::placed(at),
-        })
+        self.catalog.placement_for(name, at)
     }
-    /// Whether a reopen of `name` is under way that continues `token`'s placement.
-    pub(crate) fn reopens(&self, name: &str, token: &PlacementToken) -> bool {
-        self.reopening.lock().get(name).is_some_and(|reopening| reopening.continues(token))
-    }
-    /// Waits, until `deadline`, for a reopen of `name` to end. Answers whether one was under way and ended in time.
+    pub(crate) fn reopens(&self, name: &str, token: &PlacementToken) -> bool { self.catalog.reopens(name, token) }
     pub(crate) async fn reopen_settled(&self, name: &str, deadline: tokio::time::Instant) -> bool {
-        let mut waited = false;
-        loop {
-            let notified = self.reopened.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if !self.reopening.lock().contains_key(name) { return waited; }
-            waited = true;
-            if tokio::time::timeout_at(deadline, notified).await.is_err() { return false; }
-        }
+        self.catalog.reopen_settled(name, deadline).await
     }
+
     pub(crate) fn with_current_attachment<T>(&self, attachment: &Arc<Database>, operation: impl FnOnce() -> Result<T>) -> Result<T> {
-        let current = self.value.read();
-        if !current.get(attachment.name()).is_some_and(|database| Arc::ptr_eq(database, attachment)) {
-            return Err(no_database(attachment.name()));
-        }
-        operation()
+        self.catalog.with_current_attachment(attachment, operation)
     }
-    pub(crate) fn insert_open(&self, database: Arc<Database>) -> Result<()> {
-        let mut value = self.value.write();
-        if value.contains_key(database.name()) {
-            return Err(Anomaly::new(AnomalyCategory::Conflict, "xtdb/db-exists", "Database already exists").with_context("db-name", database.name().into()));
-        }
-        let mut next = value.as_ref().clone();
-        next.insert(database.name().to_owned(), database);
-        *value = Arc::new(next);
-        Ok(())
-    }
-    /// Removes `name`'s attachment and cancels it.
-    pub(crate) fn detach(&self, name: &str) -> Result<()> {
-        let mut value = self.value.write();
-        let mut next = value.as_ref().clone();
-        let database = next.remove(name).ok_or_else(|| no_database(name))?;
-        *value = Arc::new(next);
-        drop(value);
-        database.cancel();
-        Ok(())
-    }
-    pub(crate) fn cancel_all(&self) {
-        for database in self.value.read().values() { database.cancel(); }
-    }
-    pub(crate) fn clear(&self) {
-        *self.value.write() = Arc::default();
-    }
+
+    pub(crate) fn insert_open(&self, database: Arc<Database>) -> Result<()> { self.catalog.insert_open(database) }
+    pub(crate) fn detach(&self, name: &str) -> Result<()> { self.catalog.detach(name) }
+    pub(crate) fn cancel_all(&self) { self.catalog.cancel_all(); }
+    pub(crate) fn clear(&self) { self.catalog.clear(); }
 }
 
 pub(crate) enum CatalogCommand {
@@ -172,48 +52,4 @@ pub(crate) enum CatalogCommand {
         completion: oneshot::Sender<Result<Arc<Database>>>,
     },
     DetachLocal { name: String, completion: oneshot::Sender<Result<()>> },
-}
-
-fn no_database(name: &str) -> Anomaly { Anomaly::new(AnomalyCategory::NotFound, "xtdb/no-such-db", "Database does not exist").with_context("db-name", name.into()) }
-
-
-#[cfg(test)]
-mod placement_tests {
-    use super::{PlacementAt, PlacementToken};
-
-    /// Every head over two databases, three versions and three segments.
-    fn heads() -> Vec<PlacementAt> {
-        let mut heads = Vec::new();
-        for database in [uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2)] {
-            for version in 1..=3 {
-                for segment in 1..=3 {
-                    heads.push(PlacementAt { database, version, segment });
-                }
-            }
-        }
-        heads
-    }
-
-    #[test]
-    fn a_placement_is_continued_only_at_its_own_head_or_by_a_same_writer_roll() {
-        for minted in heads() {
-            let session = PlacementToken::placed(minted);
-            for current in heads() {
-                assert_eq!(PlacementToken::placed(current).continues(&session), current == minted,
-                    "a head CAS to {current:?} places afresh from {minted:?}");
-                let rolled = session.rolled(current);
-                let same_writer_roll = current.database == minted.database && current.version > minted.version;
-                assert_eq!(rolled.continues(&session), same_writer_roll || current == minted,
-                    "a reopen from {minted:?} to {current:?} continues it only as a same-writer roll");
-                let rolled_from = if same_writer_roll { minted } else { current };
-                for later in heads() {
-                    let twice = rolled.rolled(later);
-                    let rolls_on = later.database == current.database && later.version > current.version;
-                    let placed = if rolls_on { rolled_from } else { later };
-                    assert_eq!(twice.continues(&session), later == minted || placed == minted,
-                        "a second reopen {minted:?} -> {current:?} -> {later:?} continues it only through same-writer rolls");
-                }
-            }
-        }
-    }
 }
