@@ -1,5 +1,5 @@
 {
- "format_version": 83,
+ "format_version": 84,
  "names": {
   "error.code": [
    "rtdb.adapter/clock-refused",
@@ -1705,11 +1705,6 @@
    "Pin#1=bytes",
    "Pin#2=string",
    "Pin#3=sint64,optional",
-   "PointValueColumn#1=string",
-   "PointValueColumn#2=bool",
-   "PointValueColumn#3=bytes=\"bytes\",repeated",
-   "PointValueColumn#4=bool",
-   "PointValueIndex#1=message,repeated",
    "PreparedResult#1=bytes=\"bytes\"",
    "PreparedResult#2=bytes=\"bytes\"",
    "PreparedResult#3=bytes=\"bytes\"",
