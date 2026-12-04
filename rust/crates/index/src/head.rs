@@ -506,11 +506,11 @@ mod tests {
 
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (_, both) = flushed_head(&store);
-        let before = both.catalog.top_digest().unwrap();
+        let before = both.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap();
         let event = flush(docs(), 2, 10);
         let verdict = both.apply_catalog_event(Pos(5), &event).await.unwrap();
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(Decision::AlreadyApplied))));
-        assert_eq!(both.catalog.top_digest().unwrap(), before);
+        assert_eq!(both.catalog.with_sealed_sketches(&store).await.unwrap().top_digest().unwrap(), before);
         assert_eq!(both.catalog.at(), Pos(4));
         assert_eq!(both.snapshot.trie_entries(&docs()).len(), 1);
     }
