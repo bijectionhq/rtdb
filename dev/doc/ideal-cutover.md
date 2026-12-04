@@ -109,6 +109,8 @@ The classic engine keeps `storage::reclaim`'s reclamation ledger and deletion ga
 An erase is refused `Overloaded{erase}` while more than `MultiOptions::erase_backlog` (default 64) of the database's erases wait for their erase job.
 A database's read of its chain's erase ledgers, and a job's, is bounded by `erase_ledger_bytes` (`DEFAULT_ERASE_LEDGER_BYTES`, 64 MiB), at `SUBJECT_BYTES` (64) an erased iid; past it a refresh refuses `Overloaded{erase}`.
 
+Nodes keep recently used founder lookups and parent roots in bounded LRU caches.
+A founder cache miss follows the birth records, and a parent root cache miss uses the root objects or the current head.
 A database's `family/<db>` birth record goes with its lineage manifest once it is disposed and childless; databases born before birth records existed get none, since nothing backfills them.
 
 ## Step 5: verified erasure

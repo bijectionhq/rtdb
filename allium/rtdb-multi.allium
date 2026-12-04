@@ -489,6 +489,8 @@ contract HostedMulti {
         -- The regional serving resolver uses the canonical name to read the activation head and compares the recorded deployment identity.
         -- Its mutually authenticated endpoint returns the cell for an open binding. A regional wake must also retain its verified first writer epoch.
         -- A cached route never grants serving authority.
+        -- Route and candidate caches evict the least recently used entries within their capacity.
+        -- A node bounds retained parent roots by cache weight and retains only a bounded set of recent founder lookups.
 
     @invariant DynamoAdmissionSlotsAreConserved
         -- The installed cell limit equals the sum of occupied legacy slots and the capacity assigned to all admission shards.

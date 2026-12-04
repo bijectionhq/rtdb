@@ -19,7 +19,6 @@
 
 use rtdb_store::ObjectRead;
 use std::{
-    collections::HashMap,
     sync::{Arc, Mutex, mpsc},
     time::Duration,
 };
@@ -27,7 +26,7 @@ use std::{
 use rtdb_types::store::ObjectKey;
 use rtdb_keys::storage::ObjectStore;
 use logkeeper_contract::{DbRef, Digest32, FetchedRoot, Head, IdentityVerifier, Reads, RootFetch, root_digest};
-use rtdb_types::Result;
+use rtdb_types::{Result, lru::Lru};
 
 use rtdb_fold::placed_roots::{ColdImage, RootObject};
 use tokio::runtime::RuntimeFlavor;
@@ -39,8 +38,10 @@ pub type ParentLogs = Arc<dyn Fn(&DbRef) -> Option<Arc<dyn Reads>> + Send + Sync
 /// How long a fetch waits on the store's reads of one database's root objects.
 pub const STORE_BOUND: Duration = Duration::from_secs(10);
 
+const ROOT_CACHE_BYTES: usize = 64 * 1024 * 1024;
+
 pub struct ParentRoots {
-    cached: Mutex<HashMap<(DbRef, Digest32), FetchedRoot>>,
+    cached: Mutex<Lru<(DbRef, Digest32), FetchedRoot>>,
     read: Option<Read>,
     /// The domain's object store, which root objects are read from once it is given.
     objects: Mutex<Option<Arc<dyn ObjectStore>>>,
@@ -57,7 +58,7 @@ struct Read {
 impl ParentRoots {
     /// Serves what is remembered, and the root objects of the store [`ParentRoots::read_objects`] gives it.
     pub fn cached() -> Self {
-        Self { cached: Mutex::new(HashMap::new()), read: None, objects: Mutex::new(None) }
+        Self { cached: Mutex::new(Lru::new(ROOT_CACHE_BYTES)), read: None, objects: Mutex::new(None) }
     }
 
     /// Also reads a root that neither the cache nor the store holds from its database's current head on `runtime`,
@@ -88,7 +89,8 @@ impl ParentRoots {
     }
 
     fn insert(&self, parent: DbRef, digest: Digest32, root: FetchedRoot) {
-        self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert((parent, digest), root);
+        let weight = root.bytes.len().saturating_add(1024);
+        self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert((parent, digest), root, weight);
     }
 
     /// `db`'s root object whose root bytes digest to `digest`, from the store, on a thread of its own.
@@ -137,7 +139,7 @@ impl ParentRoots {
 impl RootFetch for ParentRoots {
     fn fetch_root(&self, parent: &DbRef, digest: &[u8; 32]) -> Option<FetchedRoot> {
         let key = (parent.clone(), *digest);
-        if let Some(root) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key) {
+        if let Some(root) = self.cached.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(&key) {
             return Some(root.clone());
         }
         let root = self.stored(parent, digest).or_else(|| self.read(parent, digest))?;
@@ -209,6 +211,26 @@ mod tests {
         assert_eq!(fetched.db, parent());
         assert_eq!(fetched.basis, RootBasis::Empty);
         assert!(roots.fetch_root(&parent(), &root_digest(b"other")).is_none());
+    }
+
+    #[test]
+    fn parent_root_eviction_uses_byte_weight_and_recency() {
+        let roots = ParentRoots { cached: Mutex::new(Lru::new(2056)), ..ParentRoots::cached() };
+        for contents in [b"one", b"two"] {
+            let root = FetchedRoot {
+                bytes: Bytes::from_static(contents), db: parent(), through: logkeeper_contract::Lsn(0),
+                chain: Default::default(), basis: RootBasis::Empty,
+            };
+            roots.insert(parent(), root_digest(contents), root);
+        }
+        assert!(roots.fetch_root(&parent(), &root_digest(b"one")).is_some());
+        let root = FetchedRoot {
+            bytes: Bytes::from_static(b"three"), db: parent(), through: logkeeper_contract::Lsn(0),
+            chain: Default::default(), basis: RootBasis::Empty,
+        };
+        roots.insert(parent(), root_digest(b"three"), root);
+        assert!(roots.fetch_root(&parent(), &root_digest(b"two")).is_none());
+        assert!(roots.fetch_root(&parent(), &root_digest(b"one")).is_some());
     }
 
     #[tokio::test(flavor = "multi_thread")]

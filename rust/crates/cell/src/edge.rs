@@ -8,7 +8,6 @@
 //! Only the control plane writes `route/` ([`Control`]), the name's [`Tier`] included; ingress holds read grants on
 //! `route/`, `name/` and `member/` only.
 
-use std::collections::HashMap;
 use std::time::Duration;
 
 use parking_lot::Mutex;
@@ -17,7 +16,7 @@ use rtdb_identity::Clock as _;
 use rtdb_store::directory::registers::name::NameRecord;
 use rtdb_store::directory::registers::route::{RouteRecord, Tier};
 use logkeeper_contract::KeyDigest;
-use rtdb_types::{Anomaly, AnomalyCategory, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, Result, lru::Lru};
 
 use super::decide::Outcome;
 use super::lifecycle::{CellLifecycle, millis};
@@ -43,6 +42,9 @@ pub enum Next {
     Gone,
 }
 
+const ROUTE_CACHE_ENTRIES: usize = 4_096;
+const POOL_RING_CACHE_ENTRIES: usize = 256;
+
 struct Cached<T> {
     value: T,
     at: Millis,
@@ -55,31 +57,32 @@ pub struct Edge {
     cell: Cell,
     ttl: Duration,
     format: Option<FormatVersion>,
-    routes: Mutex<HashMap<String, Cached<Pool>>>,
+    routes: Mutex<Lru<String, Cached<Pool>>>,
     rings: Mutex<Rings>,
-    pool_rings: Mutex<HashMap<Pool, Cached<Vec<Candidate>>>>,
+    pool_rings: Mutex<Lru<Pool, Cached<Vec<Candidate>>>>,
 }
 
 /// Each database's ring of candidate writers, as last read.
-type Rings = HashMap<(Pool, Db), Cached<Vec<Candidate>>>;
+type Rings = Lru<(Pool, Db), Cached<Vec<Candidate>>>;
 
 impl Edge {
     pub fn new(registers: Registers, cell: Cell, ttl: Duration, format: Option<FormatVersion>, clock: &'static dyn rtdb_types::HostClock) -> Self {
-        Self { registers, cell, ttl, format, clock, routes: Mutex::default(), rings: Mutex::default(), pool_rings: Mutex::default() }
+        Self { registers, cell, ttl, format, clock, routes: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)),
+            rings: Mutex::new(Lru::new(ROUTE_CACHE_ENTRIES)), pool_rings: Mutex::new(Lru::new(POOL_RING_CACHE_ENTRIES)) }
     }
 
-    fn fresh<T: Clone>(&self, cached: Option<&Cached<T>>, now: Millis) -> Option<T> {
+    fn fresh<T: Clone>(&self, cached: Option<&mut Cached<T>>, now: Millis) -> Option<T> {
         cached.filter(|cached| now.saturating_sub(cached.at) < millis(self.ttl)).map(|cached| cached.value.clone())
     }
 
     /// The pool `name` routes to, from the cache or `route/`.
     pub async fn route(&self, name: &str) -> Result<Pool> {
         let now = self.clock.unix_millis();
-        if let Some(pool) = self.fresh(self.routes.lock().get(name), now) { return Ok(pool); }
+        if let Some(pool) = self.fresh(self.routes.lock().get_mut(name), now) { return Ok(pool); }
         let Some(route) = self.registers.routes().route(&self.cell, name).await? else {
             return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb.multi/unknown-name", format!("{name} has no route")));
         };
-        self.routes.lock().insert(name.to_owned(), Cached { value: route.value.pool.clone(), at: now });
+        self.routes.lock().insert(name.to_owned(), Cached { value: route.value.pool.clone(), at: now }, 1);
         Ok(route.value.pool)
     }
 
@@ -102,9 +105,9 @@ impl Edge {
     /// The ranked members for `db` in `pool`, cached: a stale ring sends a request to a node that redirects it.
     pub async fn ring(&self, pool: &Pool, db: Db) -> Result<Vec<Candidate>> {
         let now = self.clock.unix_millis();
-        if let Some(ring) = self.fresh(self.rings.lock().get(&(pool.clone(), db)), now) { return Ok(ring); }
+        if let Some(ring) = self.fresh(self.rings.lock().get_mut(&(pool.clone(), db)), now) { return Ok(ring); }
         let ranked = rank::rank(&self.registers, pool, &db.to_string(), K, now, self.format).await?;
-        self.rings.lock().insert((pool.clone(), db), Cached { value: ranked.clone(), at: now });
+        self.rings.lock().insert((pool.clone(), db), Cached { value: ranked.clone(), at: now }, 1);
         Ok(ranked)
     }
 
@@ -113,13 +116,13 @@ impl Edge {
     pub async fn pool_candidates(&self, name: &str) -> Result<Vec<String>> {
         let pool = Pool::new(name);
         let now = self.clock.unix_millis();
-        let cached = self.fresh(self.pool_rings.lock().get(&pool), now);
+        let cached = self.fresh(self.pool_rings.lock().get_mut(&pool), now);
         let ranked = match cached {
             Some(ranked) => ranked,
             None => {
                 let ranked = rank::rank(&self.registers, &pool, name, K, now, self.format).await?;
                 if !ranked.is_empty() {
-                    self.pool_rings.lock().insert(pool, Cached { value: ranked.clone(), at: now });
+                    self.pool_rings.lock().insert(pool, Cached { value: ranked.clone(), at: now }, 1);
                 }
                 ranked
             }

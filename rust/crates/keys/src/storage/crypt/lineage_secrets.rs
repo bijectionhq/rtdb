@@ -8,7 +8,7 @@
 //! record is backfilled for them.
 
 use rtdb_store::ObjectRead;
-use std::{collections::HashMap, future::Future, pin::Pin, sync::{Arc, Mutex}};
+use std::{future::Future, pin::Pin, sync::{Arc, Mutex}};
 
 use bytes::Bytes;
 use keyhome::LineageSecrets as KeyHomeSecrets;
@@ -16,7 +16,7 @@ use rtdb_types::store::Error as StorageError;
 use crate::storage::sealing::Passthrough;
 use rtdb_types::store::ObjectKey;
 use crate::storage::ObjectStore;
-use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result};
+use rtdb_types::{Anomaly, AnomalyCategory, LineageSecret, LineageSecrets, Result, lru::Lru};
 use uuid::Uuid;
 
 
@@ -86,18 +86,20 @@ pub async fn lineage_of(store: &dyn ObjectStore, database: Uuid) -> Result<Uuid>
 #[derive(Clone)]
 pub struct KeyHomeLineageSecrets(Arc<Families>);
 
+const FOUNDER_CACHE_ENTRIES: usize = 4_096;
+
 struct Families {
     store: Arc<dyn ObjectStore>,
     keys: Arc<KeyHomeSecrets>,
     /// The founder of each database's fork family, kept once its lineage key is known to exist.
-    founders: Mutex<HashMap<Uuid, Uuid>>,
+    founders: Mutex<Lru<Uuid, Uuid>>,
 }
 
 impl KeyHomeLineageSecrets {
     /// `store` is the storage domain's, which holds every database's birth record; `keys` holds the domain's lineage
     /// keys, as `UnitKeyrings::lineages` gives them.
     pub fn new(store: Arc<dyn ObjectStore>, keys: Arc<KeyHomeSecrets>) -> Self {
-        Self(Arc::new(Families { store, keys, founders: Mutex::default() }))
+        Self(Arc::new(Families { store, keys, founders: Mutex::new(Lru::new(FOUNDER_CACHE_ENTRIES)) }))
     }
 }
 
@@ -184,14 +186,14 @@ impl LineageSecrets for KeyHomeLineageSecrets {
 
 impl Families {
     async fn founder(&self, database: Uuid) -> Result<Uuid> {
-        let known = self.founders.lock().expect("no founder lookup panics").get(&database).copied();
+        let known = self.founders.lock().expect("no founder lookup panics").get_mut(&database).copied();
         if let Some(founder) = known {
             return Ok(founder);
         }
         let founder = lineage_of(self.store.as_ref(), database).await?;
         // A family's key is created when its first publication is sealed, which can come after its first open.
         self.keys.create(keyhome::LineageId(founder.into_bytes())).await.map_err(|error| key_home_error(founder, error))?;
-        self.founders.lock().expect("no founder lookup panics").insert(database, founder);
+        self.founders.lock().expect("no founder lookup panics").insert(database, founder, 1);
         Ok(founder)
     }
 
@@ -263,6 +265,19 @@ mod tests {
         assert_eq!(secret(&secrets, CHILD).await.unwrap(), founder);
         assert_eq!(secret(&secrets, GRANDCHILD).await.unwrap(), founder);
         assert_eq!(iid(&secrets, GRANDCHILD).await, iid(&secrets, ROOT).await);
+    }
+
+    #[tokio::test]
+    async fn an_evicted_founder_is_recovered_from_birth_records() {
+        let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
+        write_birth(store.as_ref(), ROOT, ROOT).await.unwrap();
+        write_birth(store.as_ref(), CHILD, ROOT).await.unwrap();
+        let secrets = secrets(store).await;
+        *secrets.0.founders.lock().unwrap() = Lru::new(1);
+        let from_child = secret(&secrets, CHILD).await.unwrap();
+        assert_eq!(secret(&secrets, ROOT).await.unwrap(), from_child);
+        assert!(secrets.0.founders.lock().unwrap().get_mut(&CHILD).is_none());
+        assert_eq!(secret(&secrets, CHILD).await.unwrap(), from_child);
     }
 
     #[tokio::test]

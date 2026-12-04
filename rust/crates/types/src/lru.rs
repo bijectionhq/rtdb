@@ -1,0 +1,83 @@
+use std::borrow::Borrow;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
+
+/// A least-recently-used cache with a caller-defined weight budget.
+pub struct Lru<K, V> {
+    entries: HashMap<K, (V, u128, usize)>,
+    order: BTreeMap<u128, K>,
+    next: u128,
+    used: usize,
+    capacity: usize,
+}
+
+impl<K: Clone + Eq + Hash, V> Lru<K, V> {
+    pub fn new(capacity: usize) -> Self {
+        Self { entries: HashMap::new(), order: BTreeMap::new(), next: 0, used: 0, capacity }
+    }
+
+    pub fn get_mut<Q: ?Sized + Eq + Hash>(&mut self, key: &Q) -> Option<&mut V>
+    where K: Borrow<Q> {
+        let (value, age, _) = self.entries.get_mut(key)?;
+        let key = self.order.remove(age).expect("a cached entry has a recency key");
+        self.next += 1;
+        *age = self.next;
+        self.order.insert(*age, key);
+        Some(value)
+    }
+
+    pub fn insert(&mut self, key: K, value: V, weight: usize) {
+        self.remove(&key);
+        let weight = weight.max(1);
+        if weight > self.capacity { return; }
+        while self.used > self.capacity - weight {
+            let (_, oldest) = self.order.pop_first().expect("used capacity belongs to an entry");
+            let (_, _, weight) = self.entries.remove(&oldest).expect("the recency key has an entry");
+            self.used -= weight;
+        }
+        self.next += 1;
+        self.order.insert(self.next, key.clone());
+        self.entries.insert(key, (value, self.next, weight));
+        self.used += weight;
+    }
+
+    pub fn remove<Q: ?Sized + Eq + Hash>(&mut self, key: &Q)
+    where K: Borrow<Q> {
+        if let Some((_, age, weight)) = self.entries.remove(key) {
+            self.order.remove(&age);
+            self.used -= weight;
+        }
+    }
+
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
+        self.entries.retain(|key, (value, age, weight)| {
+            if keep(key, value) { return true; }
+            self.order.remove(age);
+            self.used -= *weight;
+            false
+        });
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn least_recent_entries_are_evicted_until_the_value_fits() {
+        let mut cache = Lru::new(5);
+        for key in ["a", "b", "c"] { cache.insert(key.to_owned(), key, 1); }
+        assert_eq!(cache.get_mut("a").copied(), Some("a"));
+        cache.insert("d".to_owned(), "d", 4);
+        assert!(cache.get_mut("b").is_none());
+        assert!(cache.get_mut("c").is_none());
+        assert_eq!(cache.get_mut("a").copied(), Some("a"));
+        cache.retain(|_, value| *value != "d");
+        cache.insert("e".to_owned(), "e", 4);
+        cache.insert("f".to_owned(), "f", 6);
+        assert_eq!(cache.get_mut("a").copied(), Some("a"));
+        assert_eq!(cache.get_mut("e").copied(), Some("e"));
+        assert!(cache.get_mut("f").is_none());
+    }
+}

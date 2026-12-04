@@ -1,6 +1,7 @@
 //! Passive foundation values, errors, time, and allocation budgets.
 
 pub mod affinity;
+pub mod lru;
 mod error;
 mod allocation;
 mod memory;
