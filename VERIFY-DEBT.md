@@ -430,6 +430,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(tx): funded requests carry their decision inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib a_funded_booking_settles_when_witnessed_time_places_it_within_the_cutoff`.
 - `refactor(tx): the timed Store preview helper takes a pair value` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it` for adjacent clock admission coverage.
 - `refactor(tx,db): the writer passes one timed Store pair` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it` for clock admission coverage adjacent to the preview path.
+- `refactor(tx): timed effects carry their staging inputs` (codex-params-tx): built: no. Run `cargo check --locked -p rtdb-tx -p rtdb-db --tests` and `cargo test --locked -p rtdb-db --lib a_timed_store_decision_is_admitted_only_while_signed_time_precedes_it` for adjacent clock admission coverage.
 
 ## Regressions
 

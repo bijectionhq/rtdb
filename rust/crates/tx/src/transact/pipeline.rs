@@ -111,6 +111,15 @@ struct Timed {
     write: Arc<StagedWrite>,
 }
 
+struct TimedStoreDecisionInput<'a> {
+    frame: Frame,
+    request: &'a Transact,
+    now: Timestamp,
+    features: &'a [&'a str],
+    cutoff: TimedLogCutoff,
+    derive_work_capacity: u64,
+}
+
 pub struct TransactPipeline {
     durable: TransactState,
     /// The staged writes of every unacknowledged decision, by the position each publishes at.
@@ -444,14 +453,15 @@ impl TransactPipeline {
         &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
         cutoff: TimedLogCutoff,
     ) -> Result<Decision> {
-        self.decide_timed_store_with_derive_capacity(frame, request, reads, now, features, claims, cutoff, MAX_ORDERED_DERIVE_WORK)
+        self.decide_timed_store_with_derive_capacity(TimedStoreDecisionInput {
+            frame, request, now, features, cutoff, derive_work_capacity: MAX_ORDERED_DERIVE_WORK,
+        }, reads, claims)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn decide_timed_store_with_derive_capacity(
-        &mut self, frame: Frame, request: &Transact, reads: &ReadSet, now: Timestamp, features: &[&str], claims: &dyn ClaimVerifier,
-        cutoff: TimedLogCutoff, derive_work_capacity: u64,
+        &mut self, input: TimedStoreDecisionInput<'_>, reads: &ReadSet, claims: &dyn ClaimVerifier,
     ) -> Result<Decision> {
+        let TimedStoreDecisionInput { frame, request, now, features, cutoff, derive_work_capacity } = input;
         self.require_store_pair_prefix()?;
         let decision = self.decide_with(frame, Input {
             request, position: 0, now, features, claims, authority: None, workload: None, funding: None,
