@@ -99,11 +99,11 @@ fn adapter_held_read_cut_evidence_requires_the_exact_database_and_position() {
 }
 
 #[test]
-fn adapter_held_read_cut_evidence_refuses_another_journal_at_the_same_position() {
+fn adapter_held_read_cut_evidence_refuses_another_log_at_the_same_position() {
     let state = Folded::start(log_database_id([20; 16]), ControlOnly);
     let delivery = Delivery::Inert {
         at: Pos(1),
-        stored: stored_frame_digest(b"recorded inert record in another journal"),
+        stored: stored_frame_digest(b"recorded inert record in another log"),
     };
     let Ok((state, Stepped::AppliedControl)) = step(state, &delivery) else {
         panic!("expected a recorded inert position");

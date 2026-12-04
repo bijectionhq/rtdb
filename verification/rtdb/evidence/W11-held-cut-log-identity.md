@@ -1,4 +1,4 @@
-# W11 held-cut-journal-identity
+# W11 held-cut-log-identity
 
 - SHA: `4e889ec74d5fab47436128a723d43b738175c390`
 - Host: `sachas-mini-2.home`
