@@ -12,19 +12,15 @@ use rtdb_simulation::{
 use rtdb_types::Timestamp;
 use tokio::time::Instant;
 
-#[cfg(feature = "dst")]
 #[path = "cell/tape.rs"]
 mod tape;
 
-#[cfg(feature = "dst")]
 #[path = "cell/registers.rs"]
 mod registers;
 
-#[cfg(feature = "dst")]
 #[path = "cell/durable_keepers.rs"]
 mod durable_keepers;
 
-#[cfg(feature = "dst")]
 #[test]
 fn cell_copies_match_the_segment_and_record_at_each_acknowledged_position() {
     use bytes::Bytes;

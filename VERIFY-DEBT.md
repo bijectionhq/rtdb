@@ -43,6 +43,8 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- `test(simulation): enable the cell scenarios in the test crate` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-simulation --tests` and `cargo test --locked -p rtdb-simulation --test cell`.
+
 - `fix(testkit): declare the moved source port dependency` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit --tests` and `cargo test --locked -p rtdb-testkit --lib cell::tests`.
 
 - `test(cell): move the shared memory cell fixture to testkit` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-testkit -p rtdb-cell -p rtdb-multi --tests`, `cargo test --locked -p rtdb-testkit --lib cell::tests`, `cargo test --locked -p rtdb-cell --lib test_logkeeper`, and `cargo test --locked -p rtdb-multi --lib cell_tests`.
@@ -65,7 +67,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.
 
 - `refactor(query): extract scan page planning and merge keys` (codex-split-query): built: no. Run `cargo check --locked -p rtdb-query --tests` and `cargo test --locked -p rtdb-query-scan`.
-- `test(simulation): move the effect scheduler out of logkeeper wiring` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-logkeeper -p rtdb-simulation -p rtdb-flight-sql --features rtdb-simulation/dst,rtdb-flight-sql/multi --tests`, `cargo test --locked -p rtdb-simulation --lib scheduler`, and `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`.
+- `test(simulation): move the effect scheduler out of logkeeper wiring` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-logkeeper -p rtdb-simulation -p rtdb-flight-sql --features rtdb-flight-sql/multi --tests`, `cargo test --locked -p rtdb-simulation --lib scheduler`, and `cargo test --locked -p rtdb-flight-sql --features multi --lib dst`.
 
 - `refactor(directory): sample register time at its callers` (codex-purity-low). Built: no. Run `cargo check --locked -p rtdb-cell -p rtdb-edge -p rtdb-multi --all-targets` `cargo test --locked -p rtdb-identity register_time_truncates_to_milliseconds_and_clamps_at_the_epoch` and `cargo test --locked -p rtdb-cell a_cached_read_falls_due_on_the_runtime_clock`.
 - `test(flight-sql): keep the Store poll gate in unit tests` (codex-testkit): built: no. Run `cargo check --locked -p rtdb-flight-sql --features multi --tests` and `cargo test --locked -p rtdb-flight-sql --features multi --lib v1::store::tests`.

@@ -10,33 +10,22 @@ description = "Deterministic inputs and effect delivery for RTDB cell tests"
 [lib]
 path = "src/cell.rs"
 
-[features]
-dst = [
-    "dep:bytes",
-    "dep:rtdb-logkeeper",
-    "dep:serde_json",
-    "dep:logkeeper",
-    "dep:logkeeper-contract",
-    "tokio/test-util",
-]
-
 [dependencies]
 rtdb-java-date.workspace = true
-bytes = { workspace = true, optional = true }
-rtdb-logkeeper = { path = "../logkeeper", optional = true }
+bytes.workspace = true
 rtdb-types = { path = "../types", default-features = false }
-serde_json = { workspace = true, optional = true }
-logkeeper = { workspace = true, features = ["stream"], optional = true }
-logkeeper-contract = { workspace = true, optional = true }
-tokio.workspace = true
+serde_json.workspace = true
+logkeeper = { workspace = true, features = ["stream"] }
+logkeeper-contract.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 
 [dev-dependencies]
 logkeeper-keeper.workspace = true
 logkeeper-proto.workspace = true
 logkeeper-testkit.workspace = true
 rtdb-log.workspace = true
+rtdb-logkeeper = { path = "../logkeeper" }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
