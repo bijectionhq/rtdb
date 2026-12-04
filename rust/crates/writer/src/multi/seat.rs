@@ -118,6 +118,14 @@ impl SeatStatus<'_> {
         let epoch = self.database.authority().ok()?.epoch;
         (self.database.db_log.seat()?.segment().id == segment).then_some(epoch.0)
     }
+
+    /// The writer tick's head observation, needed only while the seat has no current lease.
+    pub async fn observe_head(&self) -> Result<()> {
+        if let Some(seat) = self.database.db_log.seat().filter(|seat| !seat.has_head_lease()) {
+            seat.writer.observe_head(&seat.log).await.map_err(log_anomaly)?;
+        }
+        Ok(())
+    }
 }
 
 impl SeatLifecycle<'_> {

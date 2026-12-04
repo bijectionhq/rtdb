@@ -45,6 +45,7 @@ impl SeatLifecycle<'_> {
         }
         self.database.flush_writer().park().await?;
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
+        seat.stand().mark_fenced();
         fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
             seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
         let cut = self.database.head().cut();

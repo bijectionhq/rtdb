@@ -582,7 +582,7 @@ mod writer_scope {
         }
     }
 
-    async fn start(read: Arc<dyn AdapterRoute<Database>>, cell: &TestCell, registers: &Registers) -> (Running, u64) {
+    async fn start(read: Arc<dyn AdapterRoute<Database>>, cell: &TestCell, registers: &Registers) -> (Running, u64, Arc<MultiServing>) {
         let running = Running::start_with_options(
             Some("secret"),
             FlightConfig {
@@ -600,11 +600,11 @@ mod writer_scope {
         let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
         running.node.attach_multi(
             "tenant".into(),
-            writer,
+            Arc::clone(&writer),
             PlacementAt { database: DATABASE, version: epoch, segment: 1 },
             permit,
         ).await.unwrap();
-        (running, epoch)
+        (running, epoch, writer)
     }
 
     fn scope(epoch: u64) -> Option<proto::ServingScope> {
@@ -636,7 +636,7 @@ mod writer_scope {
     async fn writer_epoch_mismatch_refuses_reads_retained_reads_range_batches_and_changes() {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
-        let (running, epoch) = start(Arc::new(NodeRead), &cell, &registers).await;
+        let (running, epoch, _) = start(Arc::new(NodeRead), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let table = proto::Table { schema: "public".into(), name: "rows".into() };
         let range = |start: &'static [u8]| proto::ReadRange {
@@ -672,7 +672,7 @@ mod writer_scope {
         let registers = Registers::new(Arc::new(FileStore::in_memory()));
         let cell = TestCell::new(Arc::new(|| Timestamp(10)));
         let delay = Arc::new(DelayedRead::default());
-        let (running, epoch) = start(delay.clone(), &cell, &registers).await;
+        let (running, epoch, _) = start(delay.clone(), &cell, &registers).await;
         let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
         let pending = tokio::spawn(async move {
             scoped_exchange(&mut client, epoch, "rtdb.adapter.v1.read", read()).await
@@ -697,6 +697,68 @@ mod writer_scope {
         let read_reply::Outcome::Refusal(refused) = reply else { panic!("a retired epoch must never serve a page: {reply:?}") };
         assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
         drop(successor);
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_successor_fencing_after_the_scope_lease_expires_refuses_the_in_flight_read() {
+        use std::time::Duration;
+
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let delay = Arc::new(DelayedRead::default());
+        let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
+        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let log = cell.logs().database_log(Arc::new(cell.logs().handle(1)), DATABASE);
+        writer.database().lock().await.writes().witness_beacon().await.unwrap();
+        let pending = tokio::spawn(async move {
+            scoped_exchange(&mut client, epoch, "rtdb.adapter.v1.read", read()).await
+        });
+        delay.ready.notified().await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_millis(log.limits.unwrap().quiet_ms)).await;
+        tokio::time::resume();
+        let successor = cell.writer(DATABASE, 2).await;
+        let successor_epoch = log.head().await.unwrap().version.0;
+        let db = Db(DATABASE);
+        let cut = TerminalCut { position: 0, time_micros: None };
+        let suspension = Suspension {
+            scope: ServingScope { db, writer_epoch: epoch }, retry_key: vec![1; 16],
+            fence: cut, frame_digest: None, sealed: None,
+        };
+        let resumed = SuspensionRecord::Resumed {
+            resume: Resume { suspension, retry_key: vec![2; 16], resumed: cut },
+            successor_epoch, retired_through: epoch,
+        };
+        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &resumed).await.unwrap(), Put::Applied(_)));
+        delay.release.notify_one();
+        let reply = read_outcome(pending.await.unwrap());
+        let read_reply::Outcome::Refusal(refused) = reply else { panic!("a successor fenced the read's epoch: {reply:?}") };
+        assert_eq!(refused.reason, Some(Reason::Gone(Gone { current_scope: scope(successor_epoch), ..Default::default() })));
+        drop(successor);
+        running.stop().await;
+    }
+
+    #[tokio::test]
+    async fn a_suspend_during_a_scoped_read_refuses_delivery_on_the_same_segment() {
+        let registers = Registers::new(Arc::new(FileStore::in_memory()));
+        let cell = TestCell::new(Arc::new(|| Timestamp(10)));
+        let delay = Arc::new(DelayedRead::default());
+        let (running, epoch, writer) = start(delay.clone(), &cell, &registers).await;
+        let mut client = Client::connect_with_database(&running.server, Some("xtdb:secret"), Some("tenant")).await;
+        let pending = tokio::spawn(async move {
+            scoped_exchange(&mut client, epoch, "rtdb.adapter.v1.read", read()).await
+        });
+        delay.ready.notified().await;
+        writer.database().lock().await.writes().witness_beacon().await.unwrap();
+        let db = Db(DATABASE);
+        let suspending = SuspensionRecord::Suspending {
+            scope: ServingScope { db, writer_epoch: epoch }, retry_key: vec![1; 16], retired_through: 0,
+        };
+        assert!(matches!(registers.suspensions().put_suspension(&Cell::new("cell"), db, None, &suspending).await.unwrap(), Put::Applied(_)));
+        delay.release.notify_one();
+        let reply = read_outcome(pending.await.unwrap());
+        assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
         running.stop().await;
     }
 }

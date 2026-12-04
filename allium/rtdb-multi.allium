@@ -544,7 +544,7 @@ contract HostedMulti {
         -- Before the successor's segment is installed, the recovered tail is replicated back to a quorum, so every acknowledged append is in the successor's history.
         -- Any two quorums intersect, so once a seal's fence holds, the writer it displaced can append nothing more.
         -- A writer that loses the compare-and-set, or finds its own segment fenced, has lost authority and withdraws.
-        -- The writer may fence its own segment at any time, and any process in the segment's scope may fence it once the writer key has been silent for `q` at every keeper of a quorum; that silence bounds liveness only.
+        -- The writer may fence its own segment at any time, and any process in the segment's scope may fence it once the writer key has been silent for `q` at every keeper of a quorum.
         -- System time stays strictly increasing in log order across seals, because a successor stamps after the recovered end it caught up to.
         -- Each hosted writer checks its current directory assignment after a placement change, independently of other holdings and of checkpoint maintenance.
 
@@ -1515,6 +1515,15 @@ rule NoCommitAfterASuspensionReceipt {
     -- Calls acting under a writer epoch require an exact match to the current writer epoch and refuse `Suspended` when that scope is suspended.
     -- Scoped reads check the epoch before dispatch and again before each batch is served, including retained reads and range batches.
     -- Scoped changes pages and head confirmations check the epoch before selection and again before returning the result.
+    -- Each check reads the suspension register because the `Suspending` compare-and-set can land independently of the writer seat.
+    -- The writer checks head ownership locally while its current segment has a lease from a quorum-acknowledged append or witness beacon and it has seen no fence or foreign head.
+    -- It times the lease on its monotonic clock from the send, and the acknowledging keepers start their quiet windows on their own monotonic clocks upon receipt.
+    -- A successor's fence quorum intersects that acknowledgement quorum, so its fence needs at least one of those timers to reach `q`.
+    -- At a rate error of at most `d = 1000 ppm` per clock, the fastest keeper's `q` takes at least `q * (1-d)/(1+d)` on the slowest writer.
+    -- The lease lasts strictly less than `q - ceil(2*d*q) - 1 ms`, rounding the drift margin up to a millisecond and allowing for the keepers' whole-millisecond timers.
+    -- A voluntary fence invalidates the local check before it is sent, and a roll keeps the epoch but needs a new acknowledgement on the new segment.
+    -- Once the lease expires or a fence or foreign head is seen, the scope check reads the current head from Logkeeper.
+    -- A declared loss, which can seal without a fence quorum, waits a quiet window after receiving termination evidence so any lease backed by the lost quorum has expired.
     -- The database continues to serve its own reads, changes, holds, head confirmations and suspension reads.
     -- Writer handoff, the successor's handoff seal and a terminal seal order refuse `Suspended`.
     -- An erase bound to no writer epoch is the erase authority's and is admitted, so a legal erasure is never blocked; it carries its own exact seal, and with a custody group's revocation it is the only commit that moves the head past the fence cut.

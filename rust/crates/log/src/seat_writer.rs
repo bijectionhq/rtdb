@@ -6,16 +6,19 @@ use std::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant as MonotonicInstant},
 };
 
 use logkeeper_contract::{
-    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, Lsn, ReadResult, Reads, Record, Refusal, SegmentId, SegmentRef,
+    Appended, BatchSeal, Checkpoint, D_SEG, Digest32, Head, Lsn, ReadResult, Reads, Record, Refusal, SegmentId, SegmentRef,
     WriteError, WriteResult, Writer,
 };
 use tokio::{sync::RwLock, time::Instant};
 
-use crate::roll_lead;
+use crate::{DatabaseLog, roll_lead};
+
+/// Bound on either monotonic clock's rate error, using Logkeeper's witness drift allowance.
+const CLOCK_RATE_DRIFT_PPM: u64 = logkeeper_contract::WITNESS_DRIFT_PPM;
 
 /// The one `Box<dyn Writer>` a seal returned for a database's segment, held for the seat's appender and flusher: a
 /// Monitor, whose roll and withdrawal wait until every call in flight on the capability has returned.
@@ -46,13 +49,19 @@ pub struct Stand {
     /// Set once a call on `segment` was answered `Fenced`, or left an outcome Logkeeper could not settle, which may hide
     /// a fence.
     fence_seen: Arc<AtomicBool>,
+    acknowledged_send: Arc<Mutex<Option<MonotonicInstant>>>,
 }
 
 impl Stand {
     /// A stand seated now: its writer rolls one `roll_lead` before `lifetime` from here.
     fn seated(segment: SegmentRef, tail: Vec<SegmentRef>, installed: std::time::Instant) -> Self {
-        Self { segment, tail, installed, fence_seen: Arc::default() }
+        Self { segment, tail, installed, fence_seen: Arc::default(), acknowledged_send: Arc::default() }
     }
+
+    /// An observation that rules out using this segment's local lease, including a foreign head.
+    pub fn mark_fenced(&self) { self.fence_seen.store(true, Ordering::Release); }
+
+    pub fn fence_seen(&self) -> bool { self.fence_seen.load(Ordering::Acquire) }
 
     /// The segments a read walks, newest first.
     pub fn newest_first(&self) -> impl Iterator<Item = &SegmentRef> {
@@ -120,13 +129,41 @@ impl SeatWriter {
 
     pub fn segment(&self) -> SegmentRef { self.stand().segment.clone() }
 
+    /// Whether this segment can still exclude a successor's fence locally.
+    /// An acknowledged append (including an RTDB witness beacon) refreshed a quorum's silence timers at receipt.
+    /// A successor's fence needs an intersecting quorum, so at least one keeper must have seen a full quiet window.
+    /// The writer starts at send, before every such receipt, and keeps that time only once a quorum acknowledges.
+    /// With rate error `d` on each clock, the fastest keeper's `q` can take `q * (1-d)/(1+d)` on the slowest writer.
+    /// Subtracting `ceil(2*d*q)` is conservative, and another millisecond covers the keepers' whole-ms counters.
+    pub fn has_head_lease(&self, quiet_ms: u64) -> bool {
+        let Ok(held) = self.held.try_read() else { return false };
+        let Some(writer) = held.as_ref() else { return false };
+        let stand = self.stand();
+        if stand.fence_seen() { return false; }
+        let margin_ms = (u128::from(quiet_ms) * 2 * u128::from(CLOCK_RATE_DRIFT_PPM)).div_ceil(1_000_000) as u64;
+        let window = Duration::from_millis(quiet_ms.saturating_sub(margin_ms).saturating_sub(1));
+        let sent = *lock(&stand.acknowledged_send);
+        sent.and_then(|sent| (self.runtime_now)().checked_duration_since(sent))
+            .is_some_and(|elapsed| elapsed < window && !stand.fence_seen() && !writer.needs_reseal())
+    }
+
+    /// Reads the head with the stand fixed, so a reply from before an in-place roll cannot invalidate its successor.
+    pub async fn observe_head(&self, log: &DatabaseLog) -> ReadResult<(u64, bool)> {
+        let _held = self.held.read().await;
+        let (head, recorded_epoch) = log.head_with_epoch().await?;
+        let stand = self.stand();
+        let owns_head = matches!(head.value, Head::Hot { segment, .. } if segment == stand.segment.id);
+        if !owns_head { stand.mark_fenced(); }
+        Ok((recorded_epoch, owns_head))
+    }
+
     /// Appends at `at`. A batch refused `Expired` holds nowhere (API-v1 §5.2), so the seat rolls in place
     /// ([`Self::roll`]) and sends it once more at `at`. Every other outcome is the caller's: an `Unknown` is settled by
     /// the recovered end and the caller's keyed retry, never sent again here.
     pub async fn append(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Appended> {
         let expired = match self.held.read().await.as_ref() {
             None => return Err(WriteError::Definite(Refusal::Fenced)),
-            Some(writer) => match self.observed(writer.append(at, records.clone()).await) {
+            Some(writer) => match self.append_on(writer.as_ref(), at, records.clone()).await {
                 Err(WriteError::Definite(Refusal::Expired)) => writer.segment().id,
                 outcome => return outcome,
             },
@@ -135,9 +172,21 @@ impl SeatWriter {
             return Err(WriteError::Definite(Refusal::Expired));
         }
         match self.held.read().await.as_ref() {
-            Some(writer) => self.observed(writer.append(at, records).await),
+            Some(writer) => self.append_on(writer.as_ref(), at, records).await,
             None => Err(WriteError::Definite(Refusal::Fenced)),
         }
+    }
+
+    async fn append_on(&self, writer: &dyn Writer, at: Lsn, records: Vec<Record>) -> WriteResult<Appended> {
+        let sent = (self.runtime_now)();
+        let nonempty = !records.is_empty();
+        let appended = self.observed(writer.append(at, records).await)?;
+        if nonempty {
+            let stand = self.stand();
+            let mut last = lock(&stand.acknowledged_send);
+            *last = (*last).max(Some(sent));
+        }
+        Ok(appended)
     }
 
     pub async fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
@@ -164,8 +213,8 @@ impl SeatWriter {
     /// `Equivocated`, or left `Unknown`. Called while the call's read of `held` is still held, so no roll has replaced the
     /// stand since.
     fn observed<T>(&self, outcome: WriteResult<T>) -> WriteResult<T> {
-        if matches!(outcome, Err(WriteError::Definite(Refusal::Fenced | Refusal::Equivocated { .. }) | WriteError::Unknown(_))) {
-            self.stand().fence_seen.store(true, Ordering::Release);
+        if matches!(outcome, Err(WriteError::Definite(Refusal::Fenced | Refusal::HeadMoved { .. } | Refusal::Equivocated { .. }) | WriteError::Unknown(_))) {
+            self.stand().mark_fenced();
         }
         outcome
     }
@@ -174,7 +223,15 @@ impl SeatWriter {
     /// keepers answer the segment unfenced. A seat for which this is false seals onward by teardown, never in place.
     pub async fn unfenced(&self, reads: &dyn Reads) -> bool {
         let stand = self.stand();
-        !stand.fence_seen.load(Ordering::Acquire) && reads.query(&stand.segment).await.is_ok_and(|query| !query.fenced)
+        if stand.fence_seen() { return false; }
+        match reads.query(&stand.segment).await {
+            Ok(query) if !query.fenced => !stand.fence_seen(),
+            Ok(_) | Err(Refusal::Fenced) => {
+                stand.mark_fenced();
+                false
+            }
+            Err(_) => false,
+        }
     }
 
     /// Whether the seat still holds its capability.
@@ -186,7 +243,7 @@ impl SeatWriter {
     pub fn needs_reseal(&self) -> bool {
         let Ok(held) = self.held.try_read() else { return false };
         held.as_ref().is_some_and(|writer| {
-            writer.needs_reseal() || Instant::from_std((self.runtime_now)()) >= self.roll_due()
+            self.stand().fence_seen() || writer.needs_reseal() || Instant::from_std((self.runtime_now)()) >= self.roll_due()
         })
     }
 
@@ -218,7 +275,7 @@ impl SeatWriter {
         }
         // Every call on `from` has drained under this lock, so a `Fenced` or `Unknown` answer that came back after the
         // caller's `unfenced` check is seen here, and refuses the roll in place.
-        if stand.fence_seen.load(Ordering::Acquire) {
+        if stand.fence_seen() {
             return Err(WriteError::Definite(Refusal::Fenced));
         }
         let writer = held.take().ok_or(WriteError::Definite(Refusal::Fenced))?;
@@ -235,12 +292,9 @@ impl SeatWriter {
                 Ok(end)
             }
             Err(failed) => {
-                // Losing the head CAS is final: another seal holds the head, so this segment never rolls in place again.
-                if matches!(failed.error, WriteError::Definite(Refusal::HeadMoved { .. })) {
-                    stand.fence_seen.store(true, Ordering::Release);
-                }
                 *held = failed.writer;
-                Err(failed.error)
+                if held.is_none() { stand.mark_fenced(); }
+                self.observed(Err(failed.error))
             }
         }
     }
@@ -258,7 +312,9 @@ impl SeatWriter {
 
     /// Takes the capability out for a reseal, once every call in flight has returned. `None` once withdrawn.
     pub async fn withdraw(&self) -> Option<Box<dyn Writer>> {
-        self.held.write().await.take()
+        let mut held = self.held.write().await;
+        self.stand().mark_fenced();
+        held.take()
     }
 }
 
@@ -270,8 +326,8 @@ fn definite(error: WriteError) -> Refusal {
     }
 }
 
-fn lock(stand: &Mutex<Arc<Stand>>) -> MutexGuard<'_, Arc<Stand>> {
-    stand.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
@@ -296,6 +352,58 @@ mod tests {
     }
 
     fn record() -> Vec<Record> { vec![Record::plain(bytes::Bytes::from_static(b"x"))] }
+
+    struct DelayedAck(Box<dyn Writer>);
+
+    impl Writer for DelayedAck {
+        fn segment(&self) -> &SegmentRef { self.0.segment() }
+        fn append<'a>(&'a self, at: Lsn, records: Vec<Record>) -> BoxFuture<'a, WriteResult<Appended>> {
+            Box::pin(async move {
+                let result = self.0.append(at, records).await;
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                result
+            })
+        }
+        fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
+            self.0.checkpoint(through, root, last_masking)
+        }
+        fn committed_seal(&self, through: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal(through) }
+        fn committed_seal_holding(&self, at: Lsn) -> ReadResult<BatchSeal> { self.0.committed_seal_holding(at) }
+        fn needs_reseal(&self) -> bool { self.0.needs_reseal() }
+        fn reseal(self: Box<Self>, checkpoint: Option<Checkpoint>) -> BoxFuture<'static, Result<Box<dyn Writer>, ResealFailed>> {
+            self.0.reseal(checkpoint)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_delayed_ack_cannot_restart_the_head_lease_at_receipt() {
+        let (_, _, capability) = hot_writer().await;
+        let writer = SeatWriter::new(Box::new(DelayedAck(capability)), Vec::new(), crate::test_runtime_now);
+        writer.append(writer.segment().genesis.base, record()).await.unwrap();
+        assert!(!writer.has_head_lease(100));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_head_lease_requires_an_acknowledged_record_on_the_current_segment() {
+        let (_, log, capability) = hot_writer().await;
+        let writer = SeatWriter::new(capability, Vec::new(), crate::test_runtime_now);
+        let segment = writer.segment();
+        assert!(!writer.has_head_lease(100));
+
+        writer.append(segment.genesis.base, record()).await.unwrap();
+        assert!(writer.has_head_lease(100));
+        tokio::time::advance(Duration::from_millis(98)).await;
+        assert!(!writer.has_head_lease(100));
+
+        writer.roll(segment.id, None).await.unwrap();
+        let segment = writer.segment();
+        assert!(!writer.has_head_lease(100));
+        writer.append(segment.genesis.base, record()).await.unwrap();
+        assert!(writer.has_head_lease(100));
+        Maintenance::fence(&log, &segment).await.unwrap();
+        assert!(!writer.unfenced(&log).await);
+        assert!(!writer.has_head_lease(100));
+    }
 
     /// A capability whose reseal Logkeeper refuses before it sends any fence, handing it back.
     struct RefusingReseal(Box<dyn Writer>);

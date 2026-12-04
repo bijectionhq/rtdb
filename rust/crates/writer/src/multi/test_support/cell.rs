@@ -49,6 +49,7 @@ pub struct Marks {
     inner: rtdb_store::directory::FileStore,
     pub failing: std::sync::atomic::AtomicBool,
     pub reads: std::sync::atomic::AtomicU64,
+    pub suspension_reads: std::sync::atomic::AtomicU64,
 }
 
 #[async_trait::async_trait]
@@ -56,6 +57,9 @@ impl rtdb_store::directory::ConditionalStore for Marks {
     async fn get(&self, key: &str) -> Result<Option<(Vec<u8>, rtdb_store::directory::Tag)>> {
         if key.starts_with("masking-mark/") {
             self.reads.fetch_add(1, Ordering::SeqCst);
+        }
+        if key.starts_with("suspension/") {
+            self.suspension_reads.fetch_add(1, Ordering::SeqCst);
         }
         self.inner.get(key).await
     }
@@ -164,7 +168,10 @@ impl Cell {
             adapter_receipt_retention: crate::DEFAULT_ADAPTER_RECEIPT_RETENTION,
             erase_inflight: rtdb_fold::meta::erase_inflight::EraseInflight::DEFAULT,
         };
-        let marks = Arc::new(Marks { inner: rtdb_store::directory::FileStore::in_memory(), failing: Default::default(), reads: Default::default() });
+        let marks = Arc::new(Marks {
+            inner: rtdb_store::directory::FileStore::in_memory(), failing: Default::default(),
+            reads: Default::default(), suspension_reads: Default::default(),
+        });
         let storage = DomainStorage::new(StorageDomain::new("test").unwrap(), store.clone(),
             Arc::new(LocalKeyService::default()), Arc::clone(&keyrings), options, Arc::new(crate::erasure_test::collection::ByReachability)).unwrap().with_witnesses(time_witnesses.clone())
             .with_masking_marks(rtdb_store::directory::Registers::new(marks.clone()))

@@ -2,7 +2,7 @@
 //! before the seal that won its seat: while the database is suspended it commits nothing but an erase, and admits no
 //! call bound to a writer epoch; a call naming an epoch a resume retired is `Gone`.
 
-use logkeeper_contract::{Head, Lsn};
+use logkeeper_contract::Lsn;
 use rtdb_store::directory::{Cell, Db, registers::suspension::{SuspensionRecord, WriterAdmission}};
 use rtdb_format::db_log::Record;
 use rtdb_log::db_log::Scan;
@@ -37,7 +37,10 @@ impl MultiDatabase {
         }
     }
 
-    /// Checks the current scope before serving a writer-bound call.
+    /// Checks the scope at admission and again before delivery.
+    ///
+    /// The suspension CAS is independent of the serving seat, so every check reads the register even while the
+    /// segment's head lease is valid. Sample the lease after that read, which may have taken longer than the lease.
     pub async fn require_scope(&self, writer_epoch: u64) -> Result<()> {
         self.require_scope_in_pool(writer_epoch, None).await
     }
@@ -57,12 +60,14 @@ impl MultiDatabase {
             }
             None => self.seat_state.admission,
         };
-        let (head, recorded_epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
-        let owns_head = matches!(head.value, Head::Hot { segment, .. } if segment == seat.segment().id);
+        if seat.has_head_lease() && self.authority().is_ok() {
+            return admission.require_scope(&log.db, seat.epoch.0, writer_epoch);
+        }
+        let (recorded_epoch, owns_head) = seat.writer.observe_head(log).await.map_err(rtdb_log::log_error)?;
         // An in-place segment roll advances the register version while retaining the writer's epoch.
         let current_epoch = if owns_head { seat.epoch.0 } else { recorded_epoch };
         admission.require_scope(&log.db, current_epoch, writer_epoch)?;
-        if !owns_head {
+        if !owns_head || seat.stand().fence_seen() {
             return Err(rtdb_log::no_writer());
         }
         self.authority().map(drop)

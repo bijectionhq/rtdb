@@ -156,6 +156,10 @@ impl Seat {
 
     /// Its segment and the tail below it, as one value.
     pub fn stand(&self) -> Arc<crate::Stand> { self.writer.stand() }
+
+    pub fn has_head_lease(&self) -> bool {
+        self.log.limits.is_some_and(|limits| self.writer.has_head_lease(limits.quiet_ms))
+    }
 }
 
 /// A fresh round's answer to a seated database (SPEC §5).
@@ -304,6 +308,7 @@ impl DbLog {
     /// quorum with `commit ≥ target`. Never the seat's cached segment, which a successor may have fenced.
     pub async fn fresh_head(&self) -> DbLogResult<FreshHead> {
         let seat = self.seated_on()?;
+        let before = seat.stand();
         let fresh = seat.log.reads.fresh(&seat.log.db).await;
         // A roll of this seat installs its fresh segment before it publishes it: a round that found another segment
         // than the published one waits for the roll in flight before it reads the seat as fenced.
@@ -318,12 +323,18 @@ impl DbLog {
                 }
                 Ok(FreshHead::Held { head: query.target, last_masking: query.last_masking.min(query.target), epoch: seat.epoch })
             }
-            Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(Refusal::Fenced) => Ok(FreshHead::Fenced),
+            Ok(Fresh::Hot { .. } | Fresh::Settled(_)) | Err(Refusal::Fenced) => {
+                before.mark_fenced();
+                Ok(FreshHead::Fenced)
+            }
             // No round answers while the head still names a fenced segment no successor has replaced yet, nor while the
             // seat's own segment holds records above its commit. The seat's own fence is final, so it settles that this
             // seat no longer writes, though it answers no head; records above the commit are the tail moving.
             Err(Refusal::Unreachable) => match seat.log.reads.query(&own.segment).await {
-                Ok(query) if query.fenced => Ok(FreshHead::Fenced),
+                Ok(query) if query.fenced => {
+                    own.mark_fenced();
+                    Ok(FreshHead::Fenced)
+                }
                 Ok(query) if !query.committed() => Ok(FreshHead::Uncommitted),
                 Ok(_) | Err(_) => Err(DbLogError::Unavailable),
             },

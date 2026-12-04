@@ -887,6 +887,16 @@ impl crate::heads::LocalTips for Agent {
             Ok(serving.database().lock().await.seat_status().writer_epoch_on(segment))
         })
     }
+
+    fn check_scope(&self, db: Db, pool: Pool, writer_epoch: u64) -> Fut<'_, bool> {
+        Box::pin(async move {
+            if &pool != self.pool() { return Ok(false); }
+            let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+            let Some(serving) = serving else { return Ok(false) };
+            serving.database().lock().await.require_scope(writer_epoch).await?;
+            Ok(true)
+        })
+    }
 }
 
 #[async_trait::async_trait]

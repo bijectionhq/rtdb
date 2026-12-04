@@ -14,8 +14,7 @@
 //! * The certificate's renewal standing (SPEC P6): at `Expiring` every database moves to its `rank` successor and no
 //!   wake is made until the standing returns to `Serving`; at `Expired` the node exits, since keepers refuse its key.
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use rtdb_log::AppliedWatch;
 use rtdb_store::directory::Db;
@@ -236,6 +235,12 @@ impl Agent {
     /// stops the others: a `Fenced` beacon leaves `needs_reseal` set, and the next visit reseals.
     async fn chores(&self, db: Db) -> bool {
         let mut again = false;
+        let serving = self.holdings.lock().get(&LineageDbId(db.0)).map(|tenancy| Arc::clone(&tenancy.serving));
+        if let Some(serving) = serving
+            && let Err(error) = serving.database().lock().await.seat_status().observe_head().await
+        {
+            tracing::debug!(%db, code = %error.code, "A writer tick could not read the head");
+        }
         if self.cell.writer(db).is_some_and(|writer| writer.needs_reseal()) {
             self.reseal(db).await;
             again |= self.cell.writer(db).is_some_and(|writer| writer.needs_reseal());

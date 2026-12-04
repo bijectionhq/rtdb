@@ -1159,18 +1159,20 @@ fn mismatched(mut head: Head) -> Head {
 struct Forged {
     inner: Arc<dyn Reads>,
     forge: fn(Head) -> Head,
+    heads: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Forged {
     /// `log` with its reads coming back through `forge`.
     fn over(log: &DatabaseLog, forge: fn(Head) -> Head) -> DatabaseLog {
-        DatabaseLog { reads: Arc::new(Forged { inner: Arc::clone(&log.reads), forge }), ..log.clone() }
+        DatabaseLog { reads: Arc::new(Forged { inner: Arc::clone(&log.reads), forge, heads: Arc::default() }), ..log.clone() }
     }
 }
 
 impl Reads for Forged {
     fn head<'a>(&'a self, db: &'a DbRef) -> BoxFuture<'a, ReadResult<Option<Versioned<Head>>>> {
         Box::pin(async move {
+            self.heads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             Ok(self.inner.head(db).await?.map(|mut read| {
                 read.value = (self.forge)(read.value);
                 read
@@ -1215,6 +1217,14 @@ impl Reads for Forged {
     fn feed<'a>(&'a self, db: &'a DbRef, from: Lsn, max: usize) -> BoxFuture<'a, ReadResult<Feed>> {
         self.inner.feed(db, from, max)
     }
+}
+
+pub(super) fn count_scope_heads(writer: &mut MultiDatabase) -> Arc<std::sync::atomic::AtomicUsize> {
+    let mut seat = writer.db_log.seat().unwrap().clone();
+    let heads = Arc::default();
+    seat.log.reads = Arc::new(Forged { inner: Arc::clone(&seat.log.reads), forge: std::convert::identity, heads: Arc::clone(&heads) });
+    writer.db_log = writer.db_log.seated(seat);
+    heads
 }
 
 /// A database parked on a quorum's certificate, and the head that records it.

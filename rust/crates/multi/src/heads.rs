@@ -37,6 +37,9 @@ pub trait LocalTips: Send + Sync {
     fn tip(&self, db: Db) -> Fut<'_, Option<WriterSeal>>;
 
     fn writer_epoch(&self, db: Db, segment: SegmentId) -> Fut<'_, Option<u64>>;
+
+    /// Checks the scope through the serving seat, or returns `false` when there is no local seat.
+    fn check_scope(&self, db: Db, pool: Pool, writer_epoch: u64) -> Fut<'_, bool>;
 }
 
 /// The node's route for the heads read. The writers it asks first are attached once the node's agent is built.
@@ -149,19 +152,21 @@ impl NodeHeads {
         let version = head.version.0;
         let log = self.logs.of(pool).map_err(|error| refusal(&error))?.database(db.0);
         if let Some(epoch) = writer_epoch {
-            self.require_scope(&log, db, epoch).await.map_err(|error| refusal(&error))?;
+            self.require_scope(&log, db, pool, epoch).await.map_err(|error| refusal(&error))?;
         }
         let evidence = self.evidence(&log, db, head, since_last).await;
         if let Some(epoch) = writer_epoch {
-            self.require_scope(&log, db, epoch).await.map_err(|error| refusal(&error))?;
+            self.require_scope(&log, db, pool, epoch).await.map_err(|error| refusal(&error))?;
         }
         evidence.map(|kind| (version, kind)).map_err(|error| refusal(&error))
     }
 
-    async fn require_scope(&self, log: &DatabaseLog, db: Db, writer_epoch: u64) -> Result<()> {
+    async fn require_scope(&self, log: &DatabaseLog, db: Db, pool: &Pool, writer_epoch: u64) -> Result<()> {
+        let local = self.local.get().and_then(Weak::upgrade);
+        if let Some(local) = &local && local.check_scope(db, pool.clone(), writer_epoch).await? { return Ok(()); }
         let (head, epoch) = log.head_with_epoch().await.map_err(log_error)?;
         let admission = self.registers.suspensions().admission(&self.cell, db).await?;
-        let local_epoch = match (&head.value, self.local.get().and_then(Weak::upgrade)) {
+        let local_epoch = match (&head.value, local) {
             (Head::Hot { segment, .. }, Some(local)) => local.writer_epoch(db, *segment).await?,
             _ => None,
         };

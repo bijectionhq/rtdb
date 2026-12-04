@@ -40,6 +40,7 @@ impl SeatLifecycle<'_> {
                     }
                 }
                 _ => {
+                    if let Some(seat) = self.database.db_log.seat() { seat.stand().mark_fenced(); }
                     self.database.seat_state.epoch = None;
                     self.database.writes().withdraw_writer();
                     return Err(rtdb_log::no_writer());

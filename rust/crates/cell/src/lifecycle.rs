@@ -24,7 +24,7 @@ use rtdb_store::directory::registers::due::{DueKind, DueMarker};
 use rtdb_store::directory::registers::named::SurvivingCut;
 use rtdb_store::directory::registers::route::Tier;
 use rtdb_store::directory::registers::suspension::WriterAdmission;
-use logkeeper_contract::{CheckpointEvidence, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
+use logkeeper_contract::{CheckpointEvidence, Ending, Head, HeadVersion, KeyDigest, Lsn, Next, Refusal, RootBasis, SegmentRef, Sealed, Versioned, WriteError};
 use rtdb_writer::{ReadTo, SegmentReading};
 use rtdb_log::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_error, write_error};
@@ -205,6 +205,12 @@ impl CellLifecycle {
     /// observed version, fencing that orphan.
     async fn seal(&self, db: Db, expected: HeadVersion, next: Next) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.db_log(db);
+        if matches!(next, Next::End(Ending::Lost { .. })) && let Some(limits) = log.limits {
+            // Termination evidence excludes new quorum acknowledgements. A loss can seal without a fence quorum,
+            // so wait one quiet window to expire any lease started before the keepers were terminated.
+            let until = tokio::time::Instant::from_std(self.clock.runtime_now()) + Duration::from_millis(limits.quiet_ms);
+            tokio::time::sleep_until(until).await;
+        }
         for _ in 0..SEAL_ATTEMPTS {
             match log.heads.seal(&log.db, expected, next.clone()).await {
                 Ok(sealed) => return Ok(Ok(sealed)),
@@ -841,5 +847,52 @@ fn sealed_at_park(segment: &SegmentRef, parked: &Head) -> Option<rtdb_log::Write
             Some(rtdb_log::WriterSeal { genesis: segment.genesis.clone(), seal: Some(*batch_seal) })
         }
         CheckpointEvidence::Committed { .. } | CheckpointEvidence::Sealed { .. } => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_testkit::cell::{FakeStorage, SharedLog, key, registers};
+
+    struct OnePool(PoolLog);
+
+    impl Logs for OnePool {
+        fn of(&self, _: &Pool) -> Result<PoolLog> { Ok(self.0.clone()) }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_declared_loss_waits_out_the_segment_head_lease() {
+        let shared = SharedLog::default();
+        let storage = Arc::new(FakeStorage::default());
+        let pool = Pool::new("p");
+        let writer = shared.as_writer(key(1)).pool_log(&pool, &storage);
+        let mut operator = shared.as_writer(key(2)).pool_log(&pool, &storage);
+        operator.limits = Some(rtdb_log::LogLimits {
+            quiet_ms: 100, quota_bytes: 4096, max_record_bytes: 1024, db_log: rtdb_log::LogId(1),
+        });
+        let options = Options {
+            cell: Cell::new("c"), pool, node: NodeId::new("operator"), me: key(2), timing: Timing::default(),
+        };
+        let lifecycle = CellLifecycle::new(registers(), Arc::new(OnePool(operator)), storage, options, &rtdb_testkit::TestHostClock).unwrap();
+        let db = Db(uuid::Uuid::new_v4());
+        let log = writer.database(db.0);
+        let cold = log.heads.create(&log.db, bytes::Bytes::from_static(b"empty")).await.unwrap();
+        let hot = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap();
+        let segment = hot.head().value.segment().unwrap();
+        shared.lose_quorum(segment.id);
+        let next = Next::End(Ending::Lost {
+            evidence: logkeeper_contract::LossEvidence {
+                keepers: segment.genesis.members[..2].iter().map(|member| member.keeper).collect(),
+                statement: bytes::Bytes::from_static(b"keeper instances terminated"),
+            },
+            durable: None,
+            successor: None,
+        });
+        let mut seal = std::pin::pin!(lifecycle.seal(db, hot.head().version, next));
+        assert!(tokio::time::timeout(Duration::from_millis(99), &mut seal).await.is_err());
+        assert_eq!(log.head().await.unwrap().version, hot.head().version);
+        let settled = seal.await.unwrap().unwrap();
+        assert!(matches!(settled.head().value, Head::End { .. }));
     }
 }

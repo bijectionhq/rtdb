@@ -285,6 +285,10 @@ impl LocalTips for HeldTip {
         let epoch = (db == self.0 && segment == self.1.genesis.id()).then_some(self.2);
         Box::pin(async move { Ok(epoch) })
     }
+
+    fn check_scope(&self, _: Db, _: Pool, _: u64) -> Fut<'_, bool> {
+        Box::pin(async { Ok(false) })
+    }
 }
 
 #[tokio::test]
