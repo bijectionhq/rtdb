@@ -139,7 +139,7 @@ impl OpenTransaction<'_> {
         let bytes = erases.iter().flat_map(|(relation, keys)| keys.iter().map(|key| relation.len() + key.len()))
             .sum::<usize>();
         let charge = self.context.memory.reserve(bytes.saturating_add(count * 128))?;
-        self.replay_rank_erases = Some(ReplayRankErases {
+        self.erasures.expect_replay_rank(ReplayRankErases {
             keys: erases.into_iter().map(|(relation, keys)| {
                 (relation.to_owned(), keys.into_iter().map(<[u8]>::to_vec).collect())
             }).collect(),

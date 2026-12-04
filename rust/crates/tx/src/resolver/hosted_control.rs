@@ -343,7 +343,7 @@ impl OpenTransaction<'_> {
                     { return Err(invalid()); }
                 }
             }
-            self.search_erasure_admitted = true;
+            self.erasures.admit_search_family();
             return Ok(());
         }
         if !row_checks.is_empty() || !row_fences.is_empty() || witness != 1 { return Err(invalid()); }
@@ -383,7 +383,7 @@ impl OpenTransaction<'_> {
             }
         }
         if erases.values().any(|ids| !ids.is_empty()) { return Err(invalid()); }
-        self.search_erasure_admitted = true;
+        self.erasures.admit_search_family();
         Ok(())
     }
 
@@ -466,7 +466,7 @@ impl OpenTransaction<'_> {
             database: &self.context.database, attempt, durable_predecessor: self.buffer.base_snapshot().tx_basis(),
             family, marker, winner, root_carrier, root_erases: &root_erases,
         }).await?;
-        self.search_erasure_admitted = true;
+        self.erasures.admit_search_family();
         Ok(())
     }
 

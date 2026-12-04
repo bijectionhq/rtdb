@@ -57,6 +57,7 @@ pub(crate) mod ordered_micros;
 mod replay_constraints;
 mod replay_worlds;
 mod replay_rank;
+mod erasure_admission;
 mod owned_capacity;
 use crate::hosted_control::HOSTED_CAPACITY_DECLARATIONS;
 use owned_capacity::OwnedCapacityChanges;
@@ -1053,8 +1054,7 @@ pub struct OpenTransaction<'a> {
     owned_changes: BTreeMap<String, PendingOwnedChanges>,
     bounded_period_writes: BTreeMap<(rtdb_types::OwnedRelation, rtdb_types::EntityId), Arc<MemoryReservation>>,
     hosted_replay: Option<crate::hosted_control::HostedReplay>,
-    search_erasure_admitted: bool,
-    replay_rank_erases: Option<replay_rank::ReplayRankErases>,
+    erasures: erasure_admission::ErasureAdmission,
     placed_attempt: Option<PlacedAttempt>,
     decision: Option<crate::DecisionObservation>,
     clock_slot: Option<crate::OwnedClockSlot>,
@@ -1071,7 +1071,7 @@ impl<'a> OpenTransaction<'a> {
 
     fn with_buffer(buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext) -> Self {
         let terms_time = buffer.tx_key().system_time;
-        Self { buffer, options, context, trace_parent: None, unique_changes: OwnedUniqueChanges::default(), capacity_changes: OwnedCapacityChanges::default(), owned_worlds: BTreeMap::new(), timed_world_overlays: BTreeMap::new(), owned_changes: BTreeMap::new(), bounded_period_writes: BTreeMap::new(), hosted_replay: None, search_erasure_admitted: false, replay_rank_erases: None, placed_attempt: None, decision: None, clock_slot: None, terms_time, interactive: false, plans: None }
+        Self { buffer, options, context, trace_parent: None, unique_changes: OwnedUniqueChanges::default(), capacity_changes: OwnedCapacityChanges::default(), owned_worlds: BTreeMap::new(), timed_world_overlays: BTreeMap::new(), owned_changes: BTreeMap::new(), bounded_period_writes: BTreeMap::new(), hosted_replay: None, erasures: Default::default(), placed_attempt: None, decision: None, clock_slot: None, terms_time, interactive: false, plans: None }
     }
     pub fn tx_key(&self) -> TransactionKey { self.buffer.tx_key() }
 
@@ -1121,7 +1121,7 @@ impl<'a> OpenTransaction<'a> {
         if let Some(replay) = &self.hosted_replay {
             replay.require_constraints_matched()?;
             replay.require_expiries_matched()?;
-            if self.replay_rank_erases.as_ref().is_some_and(|erases| !erases.is_empty()) { return Err(purge_path_uncovered()); }
+            self.erasures.require_replay_rank_spent()?;
         }
         self.check_final_constraints(operations).await?;
         self.check_spatial_readiness(operations).await
@@ -3261,15 +3261,7 @@ impl<'a> OpenTransaction<'a> {
         // search revocation marker and the relation's purge frontier.
         let archived_rank_erase = self.hosted_replay.is_some()
             && crate::hosted_control::replay_rank::rank_base(relation.name()).is_some();
-        let admitted = if archived_rank_erase {
-            let EntityId::Binary(address) = id else { return Err(purge_path_uncovered()); };
-            if !self.replay_rank_erases.as_mut().is_some_and(|erases| erases.take(relation.name(), address)) {
-                return Err(purge_path_uncovered());
-            }
-            true
-        } else {
-            self.search_erasure_admitted && crate::hosted_control::family_root_erase(relation)
-        };
+        let admitted = self.erasures.admits(archived_rank_erase, relation, id)?;
         if !admitted {
             let search = OwnedRelation::search_catalog(owner);
             if let Some(mut rows) = rtdb_query::open_owned_path_catalog(Arc::clone(&context), &search, None).await? {
