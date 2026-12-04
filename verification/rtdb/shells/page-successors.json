@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/page-patch/src/lib.rs"
+        "rust/crates/erasure/src/passes/erasure/page_values.rs"
       ],
       "require": {
         "the redaction uses the original metadata and body lengths": "let\\s+bytes\\s+=\\s+rtdb_format::ipc::encode_padded_page\\(schema\\.as_ref\\(\\),\\s+\\&redaction\\.batch,\\s+metadata_length,\\s+body_length\\)\\?;\\s+let\\s+digest\\s+=\\s+frame_digest\\(\\[bytes\\.as_slice\\(\\)\\]\\);",

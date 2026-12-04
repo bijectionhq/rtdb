@@ -13,6 +13,7 @@
 pub(crate) mod audit;
 pub(crate) mod patch;
 pub(crate) mod plan;
+mod page_values;
 mod swap;
 
 use rtdb_store::ObjectStore as _;

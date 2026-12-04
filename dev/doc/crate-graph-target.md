@@ -221,7 +221,7 @@ The storage runtime supplies revision compare-and-swap and the deletion capabili
 
 ### Erasure page codec
 
-`rtdb-page-patch` is a passive keys-band codec for payload-free slots, padded replacement blocks and metadata rebuilt from surviving rows.
+`rtdb-erasure` owns the passive codec for payload-free slots, padded replacement blocks and metadata rebuilt from surviving rows.
 The format and trie codecs sit in the foundation band and supply the Arrow and trie encodings the patch uses.
 
 ### Unit cryptography

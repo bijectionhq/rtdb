@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use rtdb_format::log::proto::publication;
-use rtdb_page_patch::{blooming_blocks, patch_block, patch_metadata};
+use super::page_values::{blooming_blocks, patch_block, patch_metadata};
 use rtdb_types::object_keys::PhysicalObjectName;
 use rtdb_columnar::page_layout::ObjectForm;
 use rtdb_index_inventory::CatalogTrie;

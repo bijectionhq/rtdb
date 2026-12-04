@@ -31,7 +31,6 @@ rtdb-columnar = { path = "crates/columnar" }
 rtdb-temporal = { path = "crates/temporal" }
 rtdb-trie = { path = "crates/trie" }
 rtdb-format = { path = "crates/format" }
-rtdb-page-patch = { path = "crates/page-patch" }
 rtdb-store = { path = "crates/store" }
 rtdb-store-fs = { path = "crates/store-fs" }
 rtdb-store-remote = { path = "crates/store-remote" }

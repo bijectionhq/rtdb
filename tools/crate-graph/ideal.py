@@ -34,7 +34,6 @@ MAP = {
     'rtdb-directory': ('store', 0, 'conditional-put registers; route/name/member/due content is cell'),
     'rtdb-store': ('store', 0, 'byte-level reads, writes and provider observations'),
     'rtdb-storage': ('keys', 1, 'object store composition, I/O admission, and storage capabilities'),
-    'rtdb-page-patch': ('keys', 0, 'page-preserving redaction and rebuilt summaries'),
     'rtdb-keys': ('keys', 0, 'lineage keyrings and unit ciphers'),
     'rtdb-store-remote': ('keys', 2, 'shared remote object transport and conditional publication'),
     'rtdb-cache': ('keys', 2, 'buffer pool and ciphertext disk and peer read adapters'),

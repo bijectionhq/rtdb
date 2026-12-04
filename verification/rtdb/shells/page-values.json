@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/page-patch/src/lib.rs"
+        "rust/crates/erasure/src/passes/erasure/page_values.rs"
       ],
       "require": {
         "the rebuilt block uses the original schema and both footer lengths": "let\\s+metadata_length\\s*=\\s*i32::try_from\\(metadata\\.end\\s*-\\s*metadata\\.start\\)\\.map_err\\(invalid\\)\\?;\\s*let\\s+body_length\\s*=\\s*i64::try_from\\(range\\.end\\s*-\\s*metadata\\.end\\)\\.map_err\\(invalid\\)\\?;\\s*let\\s+batch\\s*=\\s*decoder\\.decode_page\\(block,\\s*Buffer::from_vec\\(bytes\\)\\)\\?;\\s*let\\s+Some\\(redaction\\)\\s*=\\s*redact_event_page\\(&batch,\\s*hides,\\s*calculate_blooms,\\s*seed\\)\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(None\\)\\s*\\};\\s*let\\s+schema\\s*=\\s*redaction\\.batch\\.schema\\(\\);\\s*let\\s+bytes\\s*=\\s*rtdb_format::ipc::encode_padded_page\\(schema\\.as_ref\\(\\),\\s*&redaction\\.batch,\\s*metadata_length,\\s*body_length\\)\\?;",

@@ -121,4 +121,4 @@ The point directory holds page and row addresses and the page directory digests,
 
 ## Landing
 
-`rtdb_page_patch` (`redact_event_page`, `patch_block`, `patch_metadata`, `blooming_blocks`) and the padded IPC encoding landed first, then the page view in `UnitStore`, then the hard cutover at FORMAT 80: the overlay on `SealedUnder`, per-page successors and punctures, the per-page reader, collection and audit, with the whole-file successor job and its CBOR replacement patch deleted.
+`rtdb-erasure`’s page codec (`redact_event_page`, `patch_block`, `patch_metadata`, `blooming_blocks`) and the padded IPC encoding landed first, then the page view in `UnitStore`, then the hard cutover at FORMAT 80: the overlay on `SealedUnder`, per-page successors and punctures, the per-page reader, collection and audit, with the whole-file successor job and its CBOR replacement patch deleted.
