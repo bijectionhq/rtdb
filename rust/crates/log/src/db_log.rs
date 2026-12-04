@@ -438,6 +438,7 @@ pub fn log_error(error: Refusal) -> DbLogError {
         Refusal::Punctured => DbLogError::Unavailable,
         Refusal::Trimmed { base } => DbLogError::Trimmed { base },
         Refusal::TooLarge { max } => DbLogError::TooLarge { max },
+        Refusal::MemoTooLarge { .. } => DbLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
         Refusal::Full => DbLogError::Full,
         Refusal::Corrupted => DbLogError::Corrupted,
         Refusal::NotSilent { .. }

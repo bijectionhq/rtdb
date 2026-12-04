@@ -457,6 +457,7 @@ pub(crate) fn log_anomaly(error: Refusal) -> Anomaly {
             "The database still needs the segment"),
         Refusal::Trimmed { .. } => Anomaly::incorrect(rtdb_types::HISTORY_WINDOW,
             "The read is below what the log retains; its records are in the root a trim was covered by"),
+        memo @ Refusal::MemoTooLarge { .. } => rtdb_log::log_error(memo),
         Refusal::Gap { .. } | Refusal::Full | Refusal::Punctured | Refusal::TooLarge { .. } | Refusal::Unreachable
         | Refusal::Uncommitted { .. } => {
             Anomaly::new(AnomalyCategory::Unavailable, "rtdb/log-unavailable", "The log did not answer")

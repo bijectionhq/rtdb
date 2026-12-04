@@ -32,7 +32,7 @@ pub fn log_error(error: Refusal) -> Anomaly {
         Refusal::NotWriter | Refusal::NotSilent { .. } | Refusal::NotInScope | Refusal::Fenced | Refusal::Expired => {
             AnomalyCategory::Forbidden
         }
-        Refusal::UnprovenLoss | Refusal::TooLarge { .. } => AnomalyCategory::Incorrect,
+        Refusal::UnprovenLoss | Refusal::TooLarge { .. } | Refusal::MemoTooLarge { .. } => AnomalyCategory::Incorrect,
         Refusal::FormatUnsupported | Refusal::Corrupted | Refusal::ChainMismatch { .. } | Refusal::InvalidFence
         | Refusal::InvalidBasis | Refusal::ForkParent | Refusal::Exhausted => AnomalyCategory::Fault,
         Refusal::Unreachable | Refusal::Uncommitted { .. } | Refusal::RootUnavailable => AnomalyCategory::Unavailable,
@@ -55,6 +55,20 @@ mod tests {
     use logkeeper_contract::UnknownCause;
 
     use super::*;
+
+    #[test]
+    fn an_oversized_terminal_memo_is_a_definite_size_error() {
+        let max = logkeeper_contract::MAX_TERMINAL_MEMO;
+        let refusal = Refusal::MemoTooLarge { len: max + 1 };
+        assert_eq!(
+            write_error(WriteError::Definite(refusal.clone())).category,
+            AnomalyCategory::Incorrect,
+        );
+        assert_eq!(
+            crate::db_log::write_error(WriteError::Definite(refusal)),
+            crate::db_log::DbLogError::TooLarge { max },
+        );
+    }
 
     #[test]
     fn an_unknown_write_is_never_reported_as_a_definite_refusal() {
