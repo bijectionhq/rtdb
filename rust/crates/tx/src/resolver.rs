@@ -54,7 +54,6 @@ mod retry;
 mod retention;
 mod sql_argument_table;
 
-mod interactive;
 mod writer_batch;
 pub use writer_batch::WriterBatch;
 pub use retention::installed_receipt_time;
@@ -5332,6 +5331,10 @@ fn tx_key_context(key: TransactionKey) -> Result<serde_json::Value> {
 pub fn tx_id(at: Pos) -> Result<TxId> { i64::try_from(at.0).map(TxId).map_err(|_| overflow()) }
 
 fn overflow() -> Anomaly { Anomaly::fault("rtdb.tx/overflow", "Transaction position or allocation exceeded its range") }
+
+pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result<i64> {
+    predecessor.map_or(-1, |key| key.tx_id.0).checked_add(1).ok_or_else(overflow)
+}
 
 /// Only a completed evaluation that cannot show the range unchanged is a stale-range conflict.
 fn require_unchanged_range(verified: Result<bool>) -> Result<()> {

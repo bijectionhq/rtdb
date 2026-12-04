@@ -43,6 +43,7 @@ Nothing is held open in the writer while the transaction runs: at `COMMIT`, the 
 If something did and the transaction ran no query, the node evaluates its statements again against a fresh snapshot, up to 16 times, and otherwise fails it with SQLSTATE `40001` (`rtdb/serialization-failure`).
 If the transaction ran a query, its client saw the old snapshot, so `COMMIT` fails with SQLSTATE `40001` at once; retry the transaction as a whole.
 The isolation level is 'serializable', and a transaction never silently overwrites a concurrent one.
+Any change to the database since the snapshot counts as a conflict, not only a change to what the transaction read, so under concurrent writes to the same database a transaction that queries before it commits will often fail this way; the `rtdb_sql_interactive_conflict_total` metric counts them.
 A query inside a DML transaction is held to the same erasure deadline as any other query: a result delivered too long after a concurrent `ERASE` fails with `rtdb/erased-since-basis`.
 A transaction carrying an `idempotency_key` in its metadata applies at most once: resending the same statements under the same key returns the original outcome, and different statements under it fail with `rtdb/idempotency-conflict`.
 This holds across a lost connection or a node restart: where the writer left a transaction's outcome unknown, the node sends it again under the same key, and a resend resumes from the attempts the writer already decided.

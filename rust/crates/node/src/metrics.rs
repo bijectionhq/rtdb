@@ -6,6 +6,10 @@ use rtdb_query::SharedPlans;
 use rtdb_types::{Anomaly, Result};
 use crate::{DatabaseCatalog, database::DatabaseFactory};
 
+/// Transactions refused `rtdb/serialization-failure` at commit after their client read inside them; Prometheus shows it
+/// as `rtdb_sql_interactive_conflict_total`.
+pub(crate) const INTERACTIVE_CONFLICTS: &str = "rtdb.sql.interactive.conflict";
+
 pub(crate) struct NodeMetrics {
     catalog: Weak<DatabaseCatalog>,
     factory: Weak<DatabaseFactory>,
@@ -39,6 +43,10 @@ impl CatalogMetrics for NodeMetrics {
                 rows.push(CatalogMetric::Gauge { name: "xtdb.allocator.memory.limit".into(), tags, unit: Some(rtdb_observe::CatalogMetricUnit::Bytes), value: limit as f64 });
             }
         };
+        rows.push(CatalogMetric::Counter {
+            name: INTERACTIVE_CONFLICTS.into(), tags: BTreeMap::new(),
+            count: crate::sql_write::conflicts::interactive() as f64,
+        });
         for (database, restoring) in databases.rows().iter().zip(&restoring) {
             let completed = database.partition.value().live().latest_completed_tx().map_or(-1.0, |key| key.tx_id.0 as f64);
             let processed = database.progress().current().source_position.0;

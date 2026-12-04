@@ -349,8 +349,21 @@ fn serialization_failure() -> Anomaly {
         .with_context("sql-state", "40001".into())
 }
 
+/// Process-wide count of transactions refused at commit after their client read inside them, which `NodeMetrics`
+/// exports as [`crate::metrics::INTERACTIVE_CONFLICTS`]: the cost of the whole-database claim under concurrent writes.
+pub(crate) mod conflicts {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static INTERACTIVE_CONFLICTS: AtomicU64 = AtomicU64::new(0);
+
+    pub(crate) fn interactive() -> u64 { INTERACTIVE_CONFLICTS.load(Ordering::Relaxed) }
+
+    pub(super) fn record_interactive() { INTERACTIVE_CONFLICTS.fetch_add(1, Ordering::Relaxed); }
+}
+
 /// The database changed after a transaction read it: only its client can tell whether what it read still holds.
 fn read_conflict() -> Anomaly {
+    conflicts::record_interactive();
     Anomaly::new(AnomalyCategory::Conflict, "rtdb/serialization-failure", "The database changed after the transaction read it")
         .with_kind(AnomalyKind::OptimisticConflict)
         .with_context("sql-state", "40001".into())
@@ -486,6 +499,21 @@ mod tests {
         assert_eq!(key, RetryKey::new(Some("alice"), &Some("order-7".into())).attempt(0), "no new attempt key is started");
         assert_eq!((answer.outcome, answer.replayed), (Outcome::Then, true));
         assert_eq!(writer.0.lock().unwrap().applied, 1);
+    }
+
+    #[tokio::test]
+    async fn a_conflict_on_a_transaction_its_client_read_is_refused_40001_at_once_and_counted() {
+        let writer = FakeWriter::default();
+        writer.0.lock().unwrap().decisions = [Outcome::Otherwise { failed: vec![0] }].into();
+        let before = conflicts::interactive();
+        let mut resolutions = Resolutions::default();
+        let read = First::Read(Resolved { ops: Vec::new(), claim: Claim::from_bytes(vec![1]) });
+        let retry = RetryKey::new(Some("alice"), &None);
+        let refused = decide(&writer, &retry, [9; 32], read, &mut resolutions, &MemoryBudget::new(1 << 20), &CancellationToken::new()).await.err().unwrap();
+        assert_eq!(refused.code, "rtdb/serialization-failure");
+        assert_eq!(refused.context.get("sql-state"), Some(&Value::from("40001")));
+        assert_eq!(resolutions.0, 0, "the transaction is not resolved again");
+        assert!(conflicts::interactive() > before);
     }
 
     #[tokio::test]

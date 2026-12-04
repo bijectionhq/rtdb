@@ -25,7 +25,7 @@ impl WriterBatch {
             return Err(Anomaly::unsupported("rtdb.multi/system-time", "A database's writer assigns every transaction's system time"));
         }
         let predecessor = base.snapshot().tx_basis();
-        let id = super::interactive::next_provisional_id(predecessor)?;
+        let id = super::next_provisional_id(predecessor)?;
         let system_time = assign(Some(DEFAULT_SYSTEM_TIME_LEAD_MICROS), predecessor.map(|key| key.system_time.0), TimeReq::Observed(clock.0))
             .map(Timestamp).map_err(time_refusal)?;
         let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&context.memory))?;
