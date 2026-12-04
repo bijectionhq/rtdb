@@ -17,6 +17,19 @@ use rtdb_types::{
 };
 use tokio_util::sync::CancellationToken;
 
+/// The byte admission for one retained read.
+pub struct ReadBudget(pub(crate) Admission);
+
+impl ReadBudget {
+    pub fn new(bytes: u64) -> Result<Self> {
+        persisted::read_admission(bytes).map(Self)
+    }
+
+    pub fn charge(&mut self, bytes: u64) -> Result<()> {
+        self.0.charge(bytes)
+    }
+}
+
 /// The file capability of one captured placement.
 #[derive(Clone)]
 pub struct DatabaseFiles(Arc<BufferPool>);
@@ -91,7 +104,7 @@ impl DatabaseFiles {
         persisted::source_cut(head, &self.0, memory, scope, projected).await
     }
 
-    pub async fn seek_ranges(
+    pub(crate) async fn seek_ranges(
         &self, head: &HeadState, table: &TableRef, cut: Cut, seeks: &[KeySeek<'_>],
         counts: &(dyn Fn(&[StoredEvent]) -> bool + Send + Sync), admission: &mut Admission,
     ) -> Result<RangeSeek> {

@@ -783,11 +783,11 @@ impl AdapterReader for MultiServing {
     async fn adapter_read(
         &self, ranges: Vec<crate::AdapterRange>, at: Option<u64>, evidence: crate::AdapterReadEvidence, cancellation: &CancellationToken,
     ) -> Result<(crate::AdapterRows, Arc<dyn crate::AdapterReadDelivery>)> {
-        use crate::{AdapterReadEvidence::{self, Digest, Exact}, adapter_read::{adapter_read_cut, read_adapter_ranges_at}};
+        use crate::{AdapterReadEvidence::{self, Digest, Exact}, adapter_read::read_adapter_ranges_at};
         self.serve(async {
             let (rows, view) = cancellation.run_until_cancelled(
                 self.handle.protected_answer(Arc::clone(&self.memory), |head| async move {
-                    let cut = adapter_read_cut(&head, &self.storage, at).await?;
+                    let cut = rtdb_cell::ordered_reads::adapter_read_cut(&head, &self.storage, at).await?;
                     let position = cut.basis.position();
                     let (frame_digest, exact_seal) = if position == 0 {
                         (None, None)

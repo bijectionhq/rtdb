@@ -1,0 +1,113 @@
+use std::{borrow::Cow, collections::BTreeSet, sync::Arc};
+
+use rtdb_fold::{HeadState, erase_mask::LineageErasures, persisted::{KeySeek, range_work}};
+use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, applied_cut::Cut, rtdb_v1::Basis};
+
+use crate::read_files::{DatabaseFiles, ReadBudget};
+
+/// One ordered range of entity ids to seek at the captured cut.
+pub struct OrderedSeek<'a> {
+    pub range: &'a TypedRange,
+    pub reverse: bool,
+    pub wanted: Option<usize>,
+}
+
+pub struct OrderedHistories {
+    pub entries: Vec<Vec<(EntityId, Vec<StoredEvent>)>>,
+    pub scan: Option<(u64, Option<u64>)>,
+    pub pages: u64,
+    pub versions: u64,
+}
+
+/// A read at one cut with the tables it seeks resident and their erasure masks held.
+pub struct OrderedRanges<'a> {
+    head: Cow<'a, HeadState>,
+    storage: &'a DatabaseFiles,
+    cut: Cut,
+    erasures: Arc<LineageErasures>,
+}
+
+impl<'a> OrderedRanges<'a> {
+    pub async fn open(head: &'a HeadState, storage: &'a DatabaseFiles, cut: Cut, tables: &BTreeSet<TableRef>) -> Result<Self> {
+        let missing = head.unresident(tables);
+        let head = if missing.is_empty() { Cow::Borrowed(head) } else { Cow::Owned(head.make_resident(&missing).await?) };
+        let erasures = rtdb_fold::read::masks(&head);
+        Ok(Self { head, storage, cut, erasures })
+    }
+
+    pub async fn seek(&self, table: &TableRef, ranges: &[OrderedSeek<'_>], budget: &mut ReadBudget) -> Result<OrderedHistories> {
+        let seeks: Vec<_> = ranges.iter().map(|seek| KeySeek { range: seek.range, reverse: seek.reverse, wanted: seek.wanted }).collect();
+        let counts = |events: &[StoredEvent]| self.visible(table, events).is_some();
+        let seek = self.storage.seek_ranges(&self.head, table, self.cut, &seeks, &counts, &mut budget.0).await?;
+        let scan = range_work(self.head.as_ref(), table, self.cut)?.map(|work| (work.files, work.versions));
+        Ok(OrderedHistories { entries: seek.entries, scan, pages: seek.work.pages, versions: seek.work.versions })
+    }
+
+    pub fn visible<'e>(&self, table: &TableRef, events: &'e [StoredEvent]) -> Option<&'e StoredEvent> {
+        visible(events, self.cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&self.erasures, table, event))
+    }
+
+    pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
+        self.storage.batch_written_at(&self.head, time).await
+    }
+}
+
+/// Resolves a read's position within the published history window.
+pub async fn adapter_read_cut(head: &HeadState, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
+    let current = head.cut();
+    Ok(match at {
+        None => current,
+        Some(position) if position == current.basis.position() => current,
+        Some(position) if position > current.basis.position().max(head.catalog.at().0) => {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
+        }
+        Some(position) => {
+            let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
+            if system_time < head.catalog.fold().read_floor() {
+                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The requested cut is below the published history floor"));
+            }
+            Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
+        }
+    })
+}
+
+/// The put visible at `at` in a newest-first history, which an erase ends.
+fn visible(events: &[StoredEvent], at: Timestamp, erased: impl Fn(&StoredEvent) -> bool) -> Option<&StoredEvent> {
+    let version = events.iter()
+        .filter(|event| event.system_from <= at)
+        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
+        .find(|event| event.valid_time.contains(at))?;
+    match &version.operation {
+        StoredOperation::Put(_) if !erased(version) => Some(version),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_types::{Iid, Interval};
+
+    use super::*;
+
+    fn event(system_from: i64, operation: StoredOperation) -> StoredEvent {
+        StoredEvent {
+            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(system_from),
+            commit_position: 0, valid_time: Interval::new(Timestamp(system_from), Timestamp::MAX).unwrap(), operation,
+            recency: None,
+        }
+    }
+
+    #[test]
+    fn a_key_reads_its_newest_version_at_the_cut_and_is_absent_once_erased_or_deleted() {
+        let put = |time| event(time, StoredOperation::Put(Default::default()));
+        let history = [put(30), event(20, StoredOperation::Delete), put(10)];
+        let at = |time| visible(&history, Timestamp(time), |_| false).map(|event| event.system_from);
+        assert_eq!(at(15), Some(Timestamp(10)));
+        assert_eq!(at(25), None, "deleted");
+        assert_eq!(at(35), Some(Timestamp(30)));
+        assert_eq!(visible(&history, Timestamp(35), |_| true), None, "hidden by the lineage's erase ledger");
+        let erased = [event(40, StoredOperation::Erase), put(10)];
+        assert_eq!(visible(&erased, Timestamp(45), |_| false), None, "an erase ends the history");
+    }
+}

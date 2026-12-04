@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
-use rtdb_fold::table_catalog::Admission;
+use rtdb_cell::read_files::ReadBudget;
 use rtdb_format::protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN};
 use rtdb_format::CUSTODY_GROUP_COLUMN;
 use rtdb_fold::HeadState;
@@ -61,9 +61,9 @@ impl CustodyScan {
         Ok(())
     }
 
-    fn admission(&self) -> Result<Admission> { rtdb_fold::persisted::read_admission(self.bytes) }
+    fn admission(&self) -> Result<ReadBudget> { ReadBudget::new(self.bytes) }
 
-    async fn open(&self, sealed: Sealed, admission: &Mutex<Admission>) -> Result<Option<StructFields<Value>>> {
+    async fn open(&self, sealed: Sealed, admission: &Mutex<ReadBudget>) -> Result<Option<StructFields<Value>>> {
         self.rows.open(sealed.group, sealed.binding, &sealed.envelope, |bytes| {
             admission.lock().charge(u64::try_from(bytes).unwrap_or(u64::MAX))
         }).await
@@ -100,7 +100,7 @@ impl Sealed {
 struct VaultOpener {
     database: String,
     scan: CustodyScan,
-    admission: Mutex<Admission>,
+    admission: Mutex<ReadBudget>,
 }
 
 #[async_trait]

@@ -10,15 +10,15 @@ use async_trait::async_trait;
 use tokio_util::sync::CancellationToken;
 
 use crate::{AdapterChanges, AdapterChangesRequest};
-use rtdb_format::data::{StoredEvent, StoredOperation};
+use rtdb_format::data::StoredOperation;
 use rtdb_fold::head::HeadState;
 use rtdb_types::applied_cut::Cut;
-use rtdb_fold::persisted::KeySeek;
+use rtdb_cell::ordered_reads::{OrderedRanges, OrderedSeek, adapter_read_cut};
 use rtdb_cell::delivery::{AnswerRead, DeliveryGrant};
-use rtdb_cell::read_files::DatabaseFiles;
+use rtdb_cell::read_files::{DatabaseFiles, ReadBudget};
 use rtdb_types::adapter::Value as AdapterValue;
 use rtdb_types::adapter::{COUNTER_CELL, VALUE_CELL};
-use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, TableRef, Timestamp, TypedRange, Value, rtdb_v1::Basis};
+use rtdb_types::{Anomaly, EntityId, Result, TableRef, TypedRange, Value, rtdb_v1::Basis};
 
 /// One requested page of a byte table's range `[start, end)`, unbounded above without an end: ascending, or descending
 /// with `reverse`, strictly past `after` in that direction, and at most `limit` rows, every row without one.
@@ -95,25 +95,6 @@ pub struct AdapterRows {
 /// The bytes one adapter read may fetch before it refuses `Overloaded`.
 pub const ADAPTER_READ_BYTES: u64 = 64 << 20;
 
-/// Resolves a read's position within the published history window.
-pub(crate) async fn adapter_read_cut(head: &HeadState, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
-    let current = head.cut();
-    Ok(match at {
-        None => current,
-        Some(position) if position == current.basis.position() => current,
-        Some(position) if position > current.basis.position().max(head.catalog.at().0) => {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/basis-unretained", "The requested cut is not applied here"));
-        }
-        Some(position) => {
-            let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
-            if system_time < head.catalog.fold().read_floor() {
-                return Err(Anomaly::new(AnomalyCategory::NotFound, rtdb_types::CUT_RETIRED, "The requested cut is below the published history floor"));
-            }
-            Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
-        }
-    })
-}
-
 /// Reads `ranges` at the head, or at the applied position `at` within the history window.
 pub async fn read_adapter_ranges(
     head: &HeadState, storage: &DatabaseFiles, ranges: &[AdapterRange], at: Option<u64>,
@@ -126,15 +107,9 @@ pub(crate) async fn read_adapter_ranges_at(
     head: &HeadState, storage: &DatabaseFiles, ranges: &[AdapterRange], cut: Cut,
 ) -> Result<AdapterRows> {
     let tables = ranges.iter().map(|range| range.table.clone()).collect::<BTreeSet<_>>();
-    let missing = head.unresident(&tables);
-    let resident;
-    let head = if missing.is_empty() { head } else {
-        resident = head.make_resident(&missing).await?;
-        &resident
-    };
-    let erasures = rtdb_fold::read::masks(head);
+    let captured = OrderedRanges::open(head, storage, cut, &tables).await?;
     let bounds = ranges.iter().map(AdapterRange::bounds).collect::<Result<Vec<_>>>()?;
-    let mut admission = rtdb_fold::persisted::read_admission(ADAPTER_READ_BYTES)?;
+    let mut admission = ReadBudget::new(ADAPTER_READ_BYTES)?;
     let mut found = vec![Vec::new(); ranges.len()];
     let mut work = BTreeMap::new();
     for table in tables {
@@ -143,18 +118,14 @@ pub(crate) async fn read_adapter_ranges_at(
         for (index, (range, bounds)) in ranges.iter().zip(&bounds).enumerate() {
             let Some(bounds) = bounds.as_ref().filter(|_| range.table == table) else { continue };
             sought.push(index);
-            seeks.push(KeySeek { range: bounds, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
+            seeks.push(OrderedSeek { range: bounds, reverse: range.reverse, wanted: range.limit.map(|limit| limit.get().saturating_add(1)) });
         }
-        let counts = |events: &[StoredEvent]| {
-            visible(events, cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&erasures, &table, event)).is_some()
-        };
-        let seek = storage.seek_ranges(head, &table, cut, &seeks, &counts, &mut admission).await?;
+        let seek = captured.seek(&table, &seeks, &mut admission).await?;
         for (index, entries) in sought.into_iter().zip(seek.entries) { found[index] = entries; }
-        let scan = rtdb_fold::persisted::range_work(head, &table, cut)?;
         work.insert(table, AdapterWork {
-            scan: scan.map(|work| AdapterScanWork { files: work.files, versions: work.versions }),
-            ordered_pages: seek.work.pages,
-            ordered_versions: seek.work.versions,
+            scan: seek.scan.map(|(files, versions)| AdapterScanWork { files, versions }),
+            ordered_pages: seek.pages,
+            ordered_versions: seek.versions,
         });
     }
     let own = cut.basis.database_id();
@@ -163,11 +134,11 @@ pub(crate) async fn read_adapter_ranges_at(
         let mut rows = Vec::new();
         for (id, events) in entries {
             let EntityId::Binary(key) = id else { return Err(not_a_byte_table(&range.table)) };
-            let Some(version) = visible(&events, cut.system_time, |event| rtdb_fold::snapshot::hides_stored_event(&erasures, &range.table, event)) else { continue };
+            let Some(version) = captured.visible(&range.table, &events) else { continue };
             let StoredOperation::Put(cells) = &version.operation else { continue };
             let origin = match written(cells) {
                 Some(basis) => AdapterOrigin { database: (basis.database_id() != own).then_some(basis.database_id()), position: basis.position() },
-                None => AdapterOrigin { database: None, position: storage.batch_written_at(head, version.system_from).await? },
+                None => AdapterOrigin { database: None, position: captured.written_at(version.system_from).await? },
             };
             rows.push((key, value(&range.table, cells)?, origin));
         }
@@ -186,18 +157,6 @@ fn page(mut rows: Vec<AdapterRow>, limit: Option<NonZeroUsize>) -> AdapterPage {
         _ => None,
     };
     AdapterPage { rows, resume }
-}
-
-/// The put visible at `at` in a newest-first history, which an erase ends.
-fn visible(events: &[StoredEvent], at: Timestamp, erased: impl Fn(&StoredEvent) -> bool) -> Option<&StoredEvent> {
-    let version = events.iter()
-        .filter(|event| event.system_from <= at)
-        .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .find(|event| event.valid_time.contains(at))?;
-    match &version.operation {
-        StoredOperation::Put(_) if !erased(version) => Some(version),
-        _ => None,
-    }
 }
 
 /// The basis a version's batch stamped it with: the database and position that wrote it.
@@ -222,36 +181,7 @@ fn not_a_byte_table(table: &TableRef) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use rtdb_types::{Iid, Interval, StructFields};
-
     use super::*;
-
-    fn event(system_from: i64, operation: StoredOperation) -> StoredEvent {
-        StoredEvent {
-            position: None, origin: None, entity_key: None, iid: Iid::MIN, system_from: Timestamp(system_from),
-            commit_position: 0, valid_time: Interval::new(Timestamp(system_from), Timestamp::MAX).unwrap(), operation,
-            recency: None,
-        }
-    }
-
-    fn put(system_from: i64, bytes: &[u8]) -> StoredEvent {
-        event(system_from, StoredOperation::Put(StructFields::from([(VALUE_CELL.into(), Value::Binary(bytes.to_vec()))])))
-    }
-
-    #[test]
-    fn a_key_reads_its_newest_version_at_the_cut_and_is_absent_once_erased_or_deleted() {
-        let history = [put(30, b"three"), event(20, StoredOperation::Delete), put(10, b"one")];
-        let at = |time| visible(&history, Timestamp(time), |_| false).map(|event| {
-            let StoredOperation::Put(cells) = &event.operation else { unreachable!() };
-            value(&TableRef::new("public", "bytes"), cells).unwrap()
-        });
-        assert_eq!(at(15), Some(AdapterValue::Bytes(b"one".to_vec().into())));
-        assert_eq!(at(25), None, "deleted");
-        assert_eq!(at(35), Some(AdapterValue::Bytes(b"three".to_vec().into())));
-        assert_eq!(visible(&history, Timestamp(35), |_| true), None, "hidden by the lineage's erase ledger");
-        let erased = [event(40, StoredOperation::Erase), put(10, b"one")];
-        assert_eq!(visible(&erased, Timestamp(45), |_| false), None, "an erase ends the history");
-    }
 
     fn range(start: &[u8], end: Option<&[u8]>, after: Option<&[u8]>, reverse: bool) -> AdapterRange {
         AdapterRange {
