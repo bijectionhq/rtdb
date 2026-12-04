@@ -13,7 +13,7 @@
 use rtdb_types::{Anomaly, OverloadCause, PIN_CONFLICT, PIN_OUT_OF_WINDOW, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 
-use super::{FoldMeta, MAX_HISTORY_WINDOW};
+use super::{FoldMeta, MAX_HISTORY_WINDOW, retention::Retention};
 
 /// A folded pin: it holds history from `time` while the folded keeper-witnessed lower bound is below `expires`.
 /// `at` is the position of the record that first set it, which a repeat of the same pin answers with, and `after` the
@@ -57,39 +57,40 @@ impl FoldMeta {
         let lo = self.head.witnessed_lo.max(witnessed);
         self.retention.pins.iter().filter(move |(_, pin)| pin.holds(lo)).map(|(name, pin)| (name, *pin))
     }
+}
 
-    pub(super) fn apply_pin(&mut self, name: String, pin: HeldPin) -> Result<()> {
+impl Retention {
+    pub(super) fn apply_pin(&mut self, name: String, pin: HeldPin, witnessed_lo: Option<Timestamp>, limit: usize) -> Result<()> {
         let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
         if pin.expires <= pin.time || pin.expires.0.saturating_sub(pin.time.0) > most {
             return Err(Anomaly::incorrect(PIN_OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
                 .with_context("latest-until", pin.time.0.saturating_add(most).into()));
         }
-        self.expire_pins();
-        if !self.retention.pins.contains_key(&name) && self.retention.pins.len() >= self.limits.pins {
+        self.expire_pins(witnessed_lo);
+        if !self.pins.contains_key(&name) && self.pins.len() >= limit {
             return Err(Anomaly::overloaded(OverloadCause::Pins));
         }
-        match self.retention.pins.get(&name) {
+        match self.pins.get(&name) {
             Some(held) if held.time == pin.time && held.after == pin.after => {
-                self.retention.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin });
+                self.pins.insert(name, HeldPin { expires: held.expires.max(pin.expires), at: held.at.or(pin.at), ..pin });
             }
             Some(_) => return Err(Anomaly::incorrect(PIN_CONFLICT, "A pin of that name holds another time")
                 .with_context("pin", name.into())),
-            None => { self.retention.pins.insert(name, pin); }
+            None => { self.pins.insert(name, pin); }
         }
         Ok(())
     }
 
-    pub(super) fn release_pin(&mut self, name: &str) {
-        self.retention.pins.remove(name);
-        self.expire_pins();
+    pub(super) fn release_pin(&mut self, name: &str, witnessed_lo: Option<Timestamp>) {
+        self.pins.remove(name);
+        self.expire_pins(witnessed_lo);
     }
 
-    pub(super) fn expire_pins(&mut self) {
-        let witnessed_lo = self.head.witnessed_lo;
-        let expired: Vec<_> = self.retention.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
+    pub(super) fn expire_pins(&mut self, witnessed_lo: Option<Timestamp>) {
+        let expired: Vec<_> = self.pins.iter().filter(|(_, held)| !held.holds(witnessed_lo))
             .map(|(name, _)| name.clone()).collect();
         for name in expired {
-            self.retention.pins.remove(&name);
+            self.pins.remove(&name);
         }
     }
 }

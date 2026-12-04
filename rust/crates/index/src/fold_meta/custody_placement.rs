@@ -5,7 +5,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Interval, Result, Tabl
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{Addresses, CustodyGroupId, FoldMeta};
+use super::{Addresses, CustodyGroupId, Cut, FoldMeta, custody::Custody};
 use crate::visibility::{custody_group, custody_payload, written_basis};
 
 pub type CustodyPlacementId = [u8; 16];
@@ -210,54 +210,14 @@ pub(super) fn placed_by(placed: Basis, at: Basis) -> bool { placed.position() <=
 
 impl FoldMeta {
     pub fn check_custody_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool> {
-        let record = self.live_custody(group)?;
-        if let Some(prior) = record.reservations.get(&reservation.destination) {
-            return if &prior.reservation == reservation { Ok(false) } else { Err(placement_conflict()) };
-        }
-        if reservation.destination == [0; 16]
-            || reservation.link == [0; 16]
-            || reservation.destination == reservation.link
-            || reservation.review_sha256 == [0; 32]
-            || reservation.carrier_sha256 == [0; 32]
-            || reservation.link_sha256 == [0; 32]
-            || record.original.as_ref().map(|original| original.commitment(group)) != Some(reservation.original)
-            || record.occurrence(group, reservation.source).is_none()
-            || self.custody.used_placements.contains(&reservation.destination)
-            || self.custody.used_placements.contains(&reservation.link)
-        {
-            return Err(placement_conflict());
-        }
-        Ok(true)
-    }
-
-    fn check_custody_occurrence(&self, group: CustodyGroupId, occurrence: &CustodyOccurrence) -> Result<()> {
-        let record = self.live_custody(group)?;
-        match occurrence.reservation {
-            None if record.original.is_none() && occurrence.link_sha256.is_none()
-                && !self.custody.used_placements.contains(&occurrence.placement_id) => Ok(()),
-            Some(commitment) => {
-                let pending = record.reservations.get(&occurrence.placement_id).ok_or_else(placement_conflict)?;
-                let reservation = &pending.reservation;
-                if pending.occurrence.is_some()
-                    || placed_by(occurrence.written, pending.at)
-                    || pending.commitment(group) != commitment
-                    || reservation.target.with_valid(reservation.target.valid.resolve(self.head.cut.system_time)?) != occurrence.target
-                    || reservation.carrier_sha256 != occurrence.carrier_sha256
-                    || Some(reservation.link_sha256) != occurrence.link_sha256
-                {
-                    return Err(placement_conflict());
-                }
-                Ok(())
-            }
-            None => Err(placement_conflict()),
-        }
+        self.custody.check_reservation(group, reservation)
     }
 
     pub fn custody_placement_at(
         &self, group: CustodyGroupId, placement_id: CustodyPlacementId, at: Basis,
     ) -> Result<Option<CustodyPlacementEntry<'_>>> {
         self.require_applied(at)?;
-        let record = self.live_custody(group)?;
+        let record = self.custody.live(group)?;
         if let Some(original) = record.original.as_ref().filter(|original| original.placement_id == placement_id && placed_by(original.written, at)) {
             return Ok(Some(CustodyPlacementEntry {
                 group, placement_id, enrolled: original.written, reservation: None, occurrence: Some(original),
@@ -276,7 +236,7 @@ impl FoldMeta {
         &self, selected: Basis, group: CustodyGroupId, commitment: [u8; 32],
     ) -> Result<([u8; 32], &CustodyOccurrence)> {
         self.require_applied(selected)?;
-        let record = self.live_custody(group)?;
+        let record = self.custody.live(group)?;
         let original = record.original.as_ref().ok_or_else(placement_conflict)?;
         let occurrence = record.occurrence(group, commitment).ok_or_else(placement_conflict)?;
         if !placed_by(original.written, selected) || !placed_by(occurrence.written, selected) || occurrence.receipt_key.is_empty() {
@@ -289,7 +249,7 @@ impl FoldMeta {
         &self, group: CustodyGroupId, placement: CustodyPlacementId, at: Basis,
     ) -> Result<(&CustodyReservation, Basis)> {
         self.require_applied(at)?;
-        let reservation = self.live_custody(group)?.reservations.get(&placement)
+        let reservation = self.custody.live(group)?.reservations.get(&placement)
             .filter(|entry| placed_by(entry.at, at))
             .ok_or_else(placement_conflict)?;
         Ok((&reservation.reservation, reservation.at))
@@ -307,32 +267,78 @@ impl FoldMeta {
     /// The group and occurrence commitment a protected `row` contributes, when exactly one placed it.
     pub fn custody_row_contributor(&self, row: &StoredEvent) -> Option<(CustodyGroupId, [u8; 32])> {
         let group = custody_group(row)?;
-        let mut matches = self.live_custody(group).ok()?.occurrences()
+        let mut matches = self.custody.live(group).ok()?.occurrences()
             .filter(|occurrence| occurrence.matches_row(group, row));
         let occurrence = matches.next()?;
         if matches.next().is_some() { return None; }
         Some((group, occurrence.commitment(group)))
     }
+}
 
-    pub(super) fn reserve_custody_placement(&mut self, group: CustodyGroupId, reservation: CustodyReservation) -> Result<()> {
-        if !self.check_custody_reservation(group, &reservation)? {
+impl Custody {
+    pub(super) fn check_reservation(&self, group: CustodyGroupId, reservation: &CustodyReservation) -> Result<bool> {
+        let record = self.live(group)?;
+        if let Some(prior) = record.reservations.get(&reservation.destination) {
+            return if &prior.reservation == reservation { Ok(false) } else { Err(placement_conflict()) };
+        }
+        if reservation.destination == [0; 16]
+            || reservation.link == [0; 16]
+            || reservation.destination == reservation.link
+            || reservation.review_sha256 == [0; 32]
+            || reservation.carrier_sha256 == [0; 32]
+            || reservation.link_sha256 == [0; 32]
+            || record.original.as_ref().map(|original| original.commitment(group)) != Some(reservation.original)
+            || record.occurrence(group, reservation.source).is_none()
+            || self.used_placements.contains(&reservation.destination)
+            || self.used_placements.contains(&reservation.link)
+        {
             return Err(placement_conflict());
         }
-        self.record_custody_reservation(group, reservation, None);
+        Ok(true)
+    }
+
+    fn check_occurrence(&self, group: CustodyGroupId, occurrence: &CustodyOccurrence, now: Timestamp) -> Result<()> {
+        let record = self.live(group)?;
+        match occurrence.reservation {
+            None if record.original.is_none() && occurrence.link_sha256.is_none()
+                && !self.used_placements.contains(&occurrence.placement_id) => Ok(()),
+            Some(commitment) => {
+                let pending = record.reservations.get(&occurrence.placement_id).ok_or_else(placement_conflict)?;
+                let reservation = &pending.reservation;
+                if pending.occurrence.is_some()
+                    || placed_by(occurrence.written, pending.at)
+                    || pending.commitment(group) != commitment
+                    || reservation.target.with_valid(reservation.target.valid.resolve(now)?) != occurrence.target
+                    || reservation.carrier_sha256 != occurrence.carrier_sha256
+                    || Some(reservation.link_sha256) != occurrence.link_sha256
+                {
+                    return Err(placement_conflict());
+                }
+                Ok(())
+            }
+            None => Err(placement_conflict()),
+        }
+    }
+
+    pub(super) fn reserve(&mut self, group: CustodyGroupId, reservation: CustodyReservation, at: Basis) -> Result<()> {
+        if !self.check_reservation(group, &reservation)? {
+            return Err(placement_conflict());
+        }
+        self.record_reservation(group, reservation, None, at);
         Ok(())
     }
 
-    fn record_custody_reservation(&mut self, group: CustodyGroupId, reservation: CustodyReservation, occurrence: Option<CustodyOccurrence>) {
-        self.custody.used_placements.insert(reservation.destination);
-        self.custody.used_placements.insert(reservation.link);
-        let record = Arc::make_mut(self.custody.groups.get_mut(&group).expect("checked custody group"));
-        record.reservations.insert(reservation.destination, ReservedPlacement { at: self.head.cut.basis, reservation, occurrence });
+    fn record_reservation(&mut self, group: CustodyGroupId, reservation: CustodyReservation, occurrence: Option<CustodyOccurrence>, at: Basis) {
+        self.used_placements.insert(reservation.destination);
+        self.used_placements.insert(reservation.link);
+        let record = Arc::make_mut(self.groups.get_mut(&group).expect("checked custody group"));
+        record.reservations.insert(reservation.destination, ReservedPlacement { at, reservation, occurrence });
     }
 
-    fn derived_custody_reservation(
+    fn derived_reservation(
         &self, group: CustodyGroupId, occurrence: &CustodyOccurrence, derived: DerivedCustodyReservation,
     ) -> Result<CustodyReservation> {
-        let original = self.live_custody(group)?.original.as_ref().ok_or_else(placement_conflict)?;
+        let original = self.live(group)?.original.as_ref().ok_or_else(placement_conflict)?;
         if occurrence.reservation.is_some()
             || occurrence.receipt_key.is_empty()
             || original.placement_id != derived.original_placement_id
@@ -355,7 +361,7 @@ impl FoldMeta {
             carrier_sha256: derived.carrier_sha256,
             link_sha256: derived.link_sha256,
         };
-        if !self.check_custody_reservation(group, &reservation)? {
+        if !self.check_reservation(group, &reservation)? {
             return Err(placement_conflict());
         }
         Ok(reservation)
@@ -363,10 +369,10 @@ impl FoldMeta {
 
     /// Records an occurrence written at the head. The protected row it names is staged in the same transaction, which
     /// the resolver checks; this fold sees no rows.
-    pub(super) fn activate_custody_occurrence(
-        &mut self, group: CustodyGroupId, mut occurrence: CustodyOccurrence, derived: Option<DerivedCustodyReservation>,
+    pub(super) fn activate(
+        &mut self, group: CustodyGroupId, mut occurrence: CustodyOccurrence, derived: Option<DerivedCustodyReservation>, head: Cut,
     ) -> Result<()> {
-        if occurrence.written != self.head.cut.basis
+        if occurrence.written != head.basis
             || occurrence.placement_id == [0; 16]
             || occurrence.carrier_sha256 == [0; 32]
             || occurrence.envelope_sha256 == [0; 32]
@@ -375,18 +381,18 @@ impl FoldMeta {
             return Err(placement_conflict());
         }
         if let Some(derived) = derived {
-            let reservation = self.derived_custody_reservation(group, &occurrence, derived)?;
-            occurrence.reservation = Some(reservation.commitment(self.head.cut.basis.database_id(), group));
-            self.record_custody_reservation(group, reservation, Some(occurrence));
+            let reservation = self.derived_reservation(group, &occurrence, derived)?;
+            occurrence.reservation = Some(reservation.commitment(head.basis.database_id(), group));
+            self.record_reservation(group, reservation, Some(occurrence), head.basis);
             return Ok(());
         }
-        self.check_custody_occurrence(group, &occurrence)?;
-        let record = Arc::make_mut(self.custody.groups.get_mut(&group).expect("checked custody group"));
+        self.check_occurrence(group, &occurrence, head.system_time)?;
+        let record = Arc::make_mut(self.groups.get_mut(&group).expect("checked custody group"));
         if occurrence.reservation.is_some() {
             let reservation = record.reservations.get_mut(&occurrence.placement_id).expect("checked custody reservation");
             reservation.occurrence = Some(occurrence);
         } else {
-            self.custody.used_placements.insert(occurrence.placement_id);
+            self.used_placements.insert(occurrence.placement_id);
             record.original = Some(occurrence);
         }
         Ok(())

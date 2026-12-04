@@ -4,7 +4,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{CustodyGroupId, FoldMeta};
+use super::{CustodyGroupId, Cut, FoldMeta, custody::Custody};
 
 const MAX_LIVE_RELEASES: usize = 256;
 const MAX_RELEASE_MICROS: i64 = 120_000_000;
@@ -125,7 +125,7 @@ impl FoldMeta {
         contributors: &BTreeSet<(CustodyGroupId, [u8; 32])>,
     ) -> Result<Vec<CustodyReleaseRegistration>> {
         contributors.iter().map(|&(group, occurrence)| {
-            let record = self.live_custody(group)?;
+            let record = self.custody.live(group)?;
             record.releases.values().find_map(|release| {
                 let registration = release.registration;
                 (release.phase == CustodyReleasePhase::Promoted
@@ -156,23 +156,45 @@ impl FoldMeta {
             {
                 return Err(release_conflict());
             }
-            self.live_custody(registration.group)?;
+            self.custody.live(registration.group)?;
         }
         Ok(())
     }
 
-    pub fn check_custody_release_input(
-        &self,
-        registration: CustodyReleaseRegistration,
+    pub fn check_custody_release_input(&self, registration: CustodyReleaseRegistration) -> Result<()> {
+        self.custody.check_release_input(registration, self.head.cut.basis.database_id())
+    }
+
+    pub fn check_custody_carrier_receipt(
+        &self, registration: CustodyReleaseRegistration, receipt: Basis, key: &[u8],
     ) -> Result<()> {
+        self.custody.check_carrier_receipt(registration, receipt, key, self.head.cut.basis.database_id())
+    }
+
+    pub fn custody_release_phase(&self, registration: CustodyReleaseRegistration) -> Result<Option<CustodyReleasePhase>> {
+        self.custody.release_phase(registration, self.head.cut.basis.database_id())
+    }
+
+    pub fn check_custody_release(&self, release: CustodyRelease, now: Timestamp) -> Result<bool> {
+        self.custody.check_release(release, now, self.head.cut.basis.database_id())
+    }
+
+    pub fn custody_releases_drained(&self, group: CustodyGroupId) -> bool {
+        self.custody.groups
+            .get(&group)
+            .is_some_and(|group| group.revoked.is_some() && group.live_releases == 0)
+    }
+}
+
+impl Custody {
+    fn check_release_input(&self, registration: CustodyReleaseRegistration, database_id: [u8; 16]) -> Result<()> {
         let group = self
-            .custody
             .groups
             .get(&registration.group)
             .ok_or_else(release_conflict)?;
         let authority = registration.authority;
         let part = registration.part;
-        if authority.database_id != self.head.cut.basis.database_id()
+        if authority.database_id != database_id
             || authority.source_history == [0; 32]
             || authority.installation == [0; 16]
             || authority.registry == [0; 32]
@@ -199,11 +221,11 @@ impl FoldMeta {
         Ok(())
     }
 
-    pub fn check_custody_carrier_receipt(
-        &self, registration: CustodyReleaseRegistration, receipt: Basis, key: &[u8],
+    fn check_carrier_receipt(
+        &self, registration: CustodyReleaseRegistration, receipt: Basis, key: &[u8], database_id: [u8; 16],
     ) -> Result<()> {
-        self.check_custody_release_input(registration)?;
-        let occurrence = self.custody.groups[&registration.group].occurrence(registration.group, registration.occurrence);
+        self.check_release_input(registration, database_id)?;
+        let occurrence = self.groups[&registration.group].occurrence(registration.group, registration.occurrence);
         if !occurrence.is_some_and(|occurrence| {
             occurrence.written == receipt && (occurrence.receipt_key.is_empty() || occurrence.receipt_key == key)
         }) {
@@ -212,12 +234,11 @@ impl FoldMeta {
         Ok(())
     }
 
-    pub fn custody_release_phase(
-        &self,
-        registration: CustodyReleaseRegistration,
+    fn release_phase(
+        &self, registration: CustodyReleaseRegistration, database_id: [u8; 16],
     ) -> Result<Option<CustodyReleasePhase>> {
-        self.check_custody_release_input(registration)?;
-        let record = &self.custody.groups[&registration.group];
+        self.check_release_input(registration, database_id)?;
+        let record = &self.groups[&registration.group];
         match record.releases.get(&registration.attempt()) {
             Some(prior) if prior.registration == registration => Ok(Some(prior.phase)),
             Some(_) => Err(release_conflict()),
@@ -225,17 +246,17 @@ impl FoldMeta {
         }
     }
 
-    pub fn check_custody_release(&self, release: CustodyRelease, now: Timestamp) -> Result<bool> {
+    fn check_release(&self, release: CustodyRelease, now: Timestamp, database_id: [u8; 16]) -> Result<bool> {
         use CustodyReleasePhase::*;
 
-        let prior = self.custody_release_phase(release.registration)?;
+        let prior = self.release_phase(release.registration, database_id)?;
         let group = release.registration.group;
         if !release.phase.terminal() {
-            self.live_custody(group)?;
+            self.live(group)?;
             release.registration.require_live_time(now)?;
         }
         match (prior, release.phase) {
-            (None, Private) if self.custody.groups[&group].live_releases < MAX_LIVE_RELEASES => Ok(true),
+            (None, Private) if self.groups[&group].live_releases < MAX_LIVE_RELEASES => Ok(true),
             (Some(Private), Promoted) | (None | Some(Private), Cancelled) => Ok(true),
             (None | Some(Private | Promoted), Disposed { evidence_sha256 })
                 if evidence_sha256 != [0; 32] =>
@@ -251,21 +272,15 @@ impl FoldMeta {
         }
     }
 
-    pub fn custody_releases_drained(&self, group: CustodyGroupId) -> bool {
-        self.custody.groups
-            .get(&group)
-            .is_some_and(|group| group.revoked.is_some() && group.live_releases == 0)
-    }
-
-    pub(super) fn apply_custody_release(&mut self, release: CustodyRelease) -> Result<()> {
-        if !self.check_custody_release(release, self.head.cut.system_time)? {
+    pub(super) fn apply_release(&mut self, release: CustodyRelease, head: Cut) -> Result<()> {
+        if !self.check_release(release, head.system_time, head.basis.database_id())? {
             return Err(Anomaly::fault(
                 "rtdb/custody-fold",
                 "Resolved release must change its durable phase",
             ));
         }
         let group = Arc::make_mut(
-            self.custody.groups
+            self.groups
                 .get_mut(&release.registration.group)
                 .expect("checked custody group"),
         );

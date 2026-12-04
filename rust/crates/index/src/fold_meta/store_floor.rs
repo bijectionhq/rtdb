@@ -1,6 +1,6 @@
 use rtdb_types::{Anomaly, AnomalyCategory, Result, rtdb_v1::Basis};
 
-use super::FoldMeta;
+use super::{FoldMeta, StoreFence};
 
 impl FoldMeta {
     pub fn store_history_floor(&self) -> u64 {
@@ -34,13 +34,6 @@ impl FoldMeta {
         self.check_retained_store_basis(since)
     }
 
-    /// Raises the floor below which store history is no longer served; compaction drops the superseded versions.
-    pub(super) fn raise_store_history_floor(&mut self, keep_from: u64) {
-        if keep_from > self.store_history_floor() {
-            self.store.history_floor = Some(keep_from);
-        }
-    }
-
     pub fn check_store_purge_retention(&self) -> Result<()> {
         // Scoped holds use projected bases with a different version line.
         if !self.retention.scoped.is_empty() {
@@ -48,5 +41,14 @@ impl FoldMeta {
                 "A scoped hold still retains history"));
         }
         Ok(())
+    }
+}
+
+impl StoreFence {
+    /// Raises the floor below which store history is no longer served; compaction drops the superseded versions.
+    pub(super) fn raise_history_floor(&mut self, keep_from: u64) {
+        if keep_from > self.history_floor.unwrap_or(0) {
+            self.history_floor = Some(keep_from);
+        }
     }
 }

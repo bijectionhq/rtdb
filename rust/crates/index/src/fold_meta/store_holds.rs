@@ -5,7 +5,7 @@ use rtdb_format::db_log::OrderedStoreHold;
 use rtdb_types::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::FoldMeta;
+use super::{FoldMeta, StoreFence};
 
 /// An admitted Store hold, with the history floor where it was applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,23 +31,25 @@ impl FoldMeta {
     pub fn oldest_store_hold_floor(&self) -> Option<Timestamp> {
         self.store.holds.values().map(|held| held.floor).min()
     }
+}
 
-    pub(super) fn retain_store_hold(&mut self, held: StoreHeld, lower: i64) {
-        self.store.holds.insert(held.hold.id, held);
-        self.expire_store_holds(lower);
+impl StoreFence {
+    pub(super) fn retain_hold(&mut self, held: StoreHeld, lower: i64) {
+        self.holds.insert(held.hold.id, held);
+        self.expire_holds(lower);
     }
 
-    pub(super) fn release_store_hold(&mut self, id: &[u8; 16], lower: i64) {
-        self.store.holds.remove(id);
-        self.expire_store_holds(lower);
+    pub(super) fn release_hold(&mut self, id: &[u8; 16], lower: i64) {
+        self.holds.remove(id);
+        self.expire_holds(lower);
     }
 
-    pub(super) fn expire_store_holds(&mut self, lower: i64) {
-        let expired: Vec<_> = self.store.holds.iter()
+    pub(super) fn expire_holds(&mut self, lower: i64) {
+        let expired: Vec<_> = self.holds.iter()
             .filter_map(|(id, held)| (!held.retains(lower)).then_some(*id))
             .collect();
         for id in expired {
-            self.store.holds.remove(&id);
+            self.holds.remove(&id);
         }
     }
 }
@@ -73,15 +75,15 @@ mod tests {
             }),
             ..ordinary
         };
-        meta.retain_store_hold(StoreHeld { hold: ordinary, floor: Timestamp(1) }, 9);
-        meta.retain_store_hold(StoreHeld { hold: watch, floor: Timestamp(2) }, 9);
+        meta.store.retain_hold(StoreHeld { hold: ordinary, floor: Timestamp(1) }, 9);
+        meta.store.retain_hold(StoreHeld { hold: watch, floor: Timestamp(2) }, 9);
         assert_eq!(meta.oldest_store_hold_floor(), Some(Timestamp(1)));
 
-        meta.expire_store_holds(10);
+        meta.store.expire_holds(10);
         assert_eq!(meta.store_holds().map(|held| held.hold.id).collect::<Vec<_>>(), [watch.id]);
         assert_eq!(meta.oldest_store_hold_floor(), Some(Timestamp(2)));
 
-        meta.release_store_hold(&watch.id, 10);
+        meta.store.release_hold(&watch.id, 10);
         assert_eq!(meta.oldest_store_hold_floor(), None);
     }
 }

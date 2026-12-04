@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 
 use crate::store::store_table;
 
-use super::{Addresses, FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, custody_release::CustodyRelease, entries};
+use super::{Addresses, Cut, FoldMeta, Map, custody_placement::{CustodyOccurrence, CustodyPlacementEntry, CustodyPlacementId, ReservedPlacement, placed_by}, custody_release::CustodyRelease, entries};
 
 pub type CustodyGroupId = [u8; 16];
 
@@ -220,11 +220,7 @@ impl FoldMeta {
         self.custody.groups.values().any(|group| group.targets().any(|target| target == (oid, iid)))
     }
 
-    pub fn custody_group_live(&self, group: CustodyGroupId) -> Result<bool> {
-        self.custody.groups.get(&group).map(|group| group.revoked.is_none()).ok_or_else(|| {
-            Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-group-unknown", "Unknown custody group")
-        })
-    }
+    pub fn custody_group_live(&self, group: CustodyGroupId) -> Result<bool> { self.custody.group_live(group) }
 
     pub fn has_custody_group(&self, group: CustodyGroupId) -> bool {
         self.custody.groups.contains_key(&group)
@@ -232,13 +228,6 @@ impl FoldMeta {
 
     pub fn has_live_custody_group(&self, group: CustodyGroupId) -> bool {
         self.custody.groups.get(&group).is_some_and(|group| group.revoked.is_none())
-    }
-
-    pub(super) fn live_custody(&self, group: CustodyGroupId) -> Result<&CustodyGroup> {
-        if !self.custody_group_live(group)? {
-            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/erased-under-view", "The custody group has been revoked"));
-        }
-        Ok(&self.custody.groups[&group])
     }
 
     pub fn custody_placements(&self, at: Basis) -> impl Iterator<Item = CustodyPlacementEntry<'_>> + '_ {
@@ -305,12 +294,28 @@ impl FoldMeta {
         self.custody.groups.iter().filter_map(move |(&id, group)| group.inventory(id, at))
     }
 
-    pub(super) fn create_custody_group(&mut self, id: CustodyGroupId) -> Result<()> {
-        if id == [0; 16] || self.custody.groups.contains_key(&id) {
+}
+
+impl Custody {
+    fn group_live(&self, group: CustodyGroupId) -> Result<bool> {
+        self.groups.get(&group).map(|group| group.revoked.is_none()).ok_or_else(|| {
+            Anomaly::new(AnomalyCategory::NotFound, "rtdb/custody-group-unknown", "Unknown custody group")
+        })
+    }
+
+    pub(super) fn live(&self, group: CustodyGroupId) -> Result<&CustodyGroup> {
+        if !self.group_live(group)? {
+            return Err(Anomaly::new(AnomalyCategory::NotFound, "rtdb/erased-under-view", "The custody group has been revoked"));
+        }
+        Ok(&self.groups[&group])
+    }
+
+    pub(super) fn create_group(&mut self, id: CustodyGroupId, head: Cut) -> Result<()> {
+        if id == [0; 16] || self.groups.contains_key(&id) {
             return Err(Anomaly::fault("rtdb/custody-fold", "Invalid resolved custody group creation"));
         }
-        self.custody.groups.insert(id, Arc::new(CustodyGroup {
-            origin: self.head.cut.basis.database_id(), created: Some(self.head.cut.basis), created_at: Some(self.head.cut.system_time),
+        self.groups.insert(id, Arc::new(CustodyGroup {
+            origin: head.basis.database_id(), created: Some(head.basis), created_at: Some(head.system_time),
             ..CustodyGroup::default()
         }));
         Ok(())
@@ -318,16 +323,16 @@ impl FoldMeta {
 
     /// Revocation destroys the group's custody: its rows' sealed payloads become unreadable without any row being
     /// rewritten here.
-    pub(super) fn revoke_custody_group(&mut self, id: CustodyGroupId) -> Result<()> {
-        let group = Arc::make_mut(self.custody.groups.get_mut(&id).ok_or_else(|| {
+    pub(super) fn revoke_group(&mut self, id: CustodyGroupId, head: Cut) -> Result<()> {
+        let group = Arc::make_mut(self.groups.get_mut(&id).ok_or_else(|| {
             Anomaly::fault("rtdb/custody-fold", "Resolved revocation names an unknown custody group")
         })?);
         if group.revoked.is_some() {
             return Ok(());
         }
-        group.revoked = Some(self.head.cut.basis);
-        group.revoked_at = Some(self.head.cut.system_time);
-        self.custody.latest_revocation = Some(self.head.cut.basis);
+        group.revoked = Some(head.basis);
+        group.revoked_at = Some(head.system_time);
+        self.latest_revocation = Some(head.basis);
         Ok(())
     }
 }

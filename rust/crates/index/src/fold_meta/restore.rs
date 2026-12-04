@@ -95,7 +95,7 @@ impl FoldMeta {
         }
         let mut pinned = self.clone();
         if let Some(kept) = &kept {
-            pinned.pin_fork(kept.child, super::PinnedRoot { at: through, root })?;
+            pinned.retention.pin_fork(kept.child, super::PinnedRoot { at: through, root })?;
         }
         let FoldMeta {
             head: Head { cut: head, witnessed_lo },

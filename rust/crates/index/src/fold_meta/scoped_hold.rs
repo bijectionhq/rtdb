@@ -2,7 +2,7 @@ use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Timestamp, kernel::LabelScope, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};
 
-use super::{Addresses, FoldMeta, Visibility};
+use super::{Addresses, FoldMeta, Visibility, retention::Retention};
 use crate::visibility::{custody_group, written_basis};
 
 const MAX_DATABASE_HOLDS: usize = 256;
@@ -160,22 +160,24 @@ impl FoldMeta {
         }
         Ok(())
     }
+}
 
-    pub(super) fn apply_scoped_hold(
+impl Retention {
+    pub(super) fn apply_scoped(
         &mut self, command: ScopedHoldCommand, observed_at: Timestamp, floor: Timestamp, addresses: Option<&Addresses<'_>>,
     ) -> Result<()> {
-        let expired = self.retention.scoped.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
+        let expired = self.scoped.iter().filter(|(_, held)| held.hold.expires_at <= observed_at)
             .map(|(&id, _)| id).collect::<Vec<_>>();
         for id in expired {
-            self.retention.scoped.remove(&id);
+            self.scoped.remove(&id);
         }
         match command {
             ScopedHoldCommand::Retain(hold) => {
                 let hold = hold.address(addresses.ok_or_else(super::unaddressed)?)?;
-                self.retention.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor });
+                self.scoped.insert((hold.owner, hold.id), HeldScope { hold, floor });
             }
             ScopedHoldCommand::Release { id, owner } => {
-                self.retention.scoped.remove(&(owner, id));
+                self.scoped.remove(&(owner, id));
             }
         }
         Ok(())

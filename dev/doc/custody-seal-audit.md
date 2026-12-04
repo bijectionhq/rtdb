@@ -17,7 +17,7 @@ The specs read were `allium/rtdb-multi.allium` (`RestoreInPlace`, `ForkPinsRelea
 `index/src/fold_meta.rs:496-504` holds five custody fields: `custody`, `custody_transfers`, `inherited_custody`, `latest_custody_revocation` and `used_custody_placements`.
 `custody` is a map of `CustodyGroup` records with origin, creation, revocation, original occurrence, reservations and releases (`index/src/fold_meta/custody.rs:37-56`).
 `used_custody_placements` is a grow-only set that refuses placement-id reuse (`index/src/fold_meta/custody_placement.rs:225-226`, `:326-327`, `:389`).
-`latest_custody_revocation` is the basis of the newest revocation, set in `revoke_custody_group` (`index/src/fold_meta/custody.rs:297-309`).
+`latest_custody_revocation` is the basis of the newest revocation, set in `Custody::revoke_group` (`index/src/fold_meta/custody.rs:324-337`).
 `custody_transfers` and `inherited_custody` are the source and destination halves of the native checkpoint transfer (`index/src/fold_meta/custody_transfer.rs`).
 Every mutation goes through `FoldMeta::apply` (`index/src/fold_meta.rs:720-734`), so each effect is a pure fold of a committed log record and replays deterministically.
 

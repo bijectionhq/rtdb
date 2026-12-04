@@ -37,4 +37,7 @@ impl Lineage {
             restores: Vec::new(), evicted_restore: None, kept_names: Map::new(),
         }
     }
+
+    /// No current file is a fork ancestor's under a cap at or below `at` any more: each such cap is dropped.
+    pub(super) fn materialize(&mut self, at: u64) { self.caps.retain(|cap| cap.at > at); }
 }

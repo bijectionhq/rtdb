@@ -6,7 +6,7 @@
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use serde::{Deserialize, Serialize};
 
-use super::FoldMeta;
+use super::{FoldMeta, retention::Retention};
 
 /// The parent root a fork child starts from: the position its `RootPublish` covers, and its top-page digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,21 +23,23 @@ impl FoldMeta {
     pub fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ {
         self.retention.fork_pins.iter().map(|(child, pin)| (*child, *pin))
     }
+}
 
+impl Retention {
     /// Pinning a child again at the same root is idempotent; another root for a pinned child faults.
     pub(super) fn pin_fork(&mut self, child: [u8; 16], pin: PinnedRoot) -> Result<()> {
-        match self.retention.fork_pins.get(&child) {
+        match self.fork_pins.get(&child) {
             Some(existing) if *existing == pin => Ok(()),
             Some(_) => Err(Anomaly::new(AnomalyCategory::Fault, "rtdb/fork-pin", "A fork names a child another fork already pinned")),
             None => {
-                self.retention.fork_pins.insert(child, pin);
+                self.fork_pins.insert(child, pin);
                 Ok(())
             }
         }
     }
 
     /// A released pin is gone; releasing one again, or one this fold never held, changes nothing.
-    pub(super) fn release_fork(&mut self, child: &[u8; 16]) { self.retention.fork_pins.remove(child); }
+    pub(super) fn release_fork(&mut self, child: &[u8; 16]) { self.fork_pins.remove(child); }
 }
 
 #[cfg(test)]

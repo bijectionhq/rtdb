@@ -36,14 +36,13 @@ mod tests {
     use rtdb_types::AnomalyCategory;
 
     use super::*;
+    use crate::fold_meta::FoldMetaEffect;
 
     const INC: [u8; 16] = [7; 16];
     const GROUP: [u8; 16] = [8; 16];
 
     fn with_group() -> FoldMeta {
-        let mut meta = FoldMeta::new(INC);
-        meta.create_custody_group(GROUP).unwrap();
-        meta
+        FoldMeta::new(INC).apply(FoldMetaEffect::CreateCustodyGroup { group: GROUP }).unwrap()
     }
 
     #[test]
@@ -54,8 +53,7 @@ mod tests {
 
     #[test]
     fn a_missing_key_reads_as_absent_where_its_custody_group_is_revoked() {
-        let mut meta = with_group();
-        meta.revoke_custody_group(GROUP).unwrap();
+        let meta = with_group().apply(FoldMetaEffect::RevokeCustodyGroup { group: GROUP }).unwrap();
         assert_eq!(meta.explain_missing_key(false, Some(GROUP)).unwrap(), Absence::Revoked);
     }
 

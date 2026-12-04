@@ -57,7 +57,7 @@ pub use source::{
 };
 pub use scoped_hold::{HoldRequest, PublicationAddress, PublicationRow, ScopedHold, ScopedHoldCommand};
 use scoped_hold::HeldScope;
-use store_fence::StoreFence;
+pub(crate) use store_fence::StoreFence;
 pub use crate::head::Cut;
 pub use crate::store::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
 use crate::store::StoreWriterState;
@@ -497,6 +497,13 @@ struct Head {
     witnessed_lo: Option<Timestamp>,
 }
 
+impl Head {
+    /// The witnessed bound never falls.
+    fn witness(&mut self, lo: Timestamp) {
+        self.witnessed_lo = Some(self.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
+    }
+}
+
 /// The bounded non-row state a writer folds alongside its rows: table definitions, custody, store-writer epoch,
 /// scoped holds, fork edge and lineage.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -699,7 +706,7 @@ impl FoldMeta {
     /// This fold once no file a cap at or below `at` names remains: each such cap is dropped.
     pub fn materialized_through(&self, at: u64) -> Self {
         let mut next = self.clone();
-        next.lineage.caps.retain(|cap| cap.at > at);
+        next.lineage.materialize(at);
         next
     }
 
@@ -746,8 +753,12 @@ impl FoldMeta {
         Ok(next)
     }
 
+    /// Hands `effect` to the sub-fold it changes. `Witnessed` alone changes two, the head and the retention, which
+    /// drops the pins the new bound expires; both land in the one value this call returns.
     fn apply_effect(&mut self, effect: FoldMetaEffect, floor: Timestamp, addresses: Option<&Addresses<'_>>) -> Result<()> {
         let addressed = || addresses.ok_or_else(unaddressed);
+        let head = self.head.cut;
+        let own = head.basis.database_id();
         match effect {
             FoldMetaEffect::Define { table, definition } => {
                 let limit = self.limits.definitions_per_table;
@@ -760,28 +771,35 @@ impl FoldMeta {
                         "Every definition the table's history holds can still be read at or after its history floor")
                         .with_context("table", table.to_string().into()));
                 }
-                history.push(Defined {
-                    basis: self.head.cut.basis, system_time: Some(self.head.cut.system_time), definition, carried: Carried::default(),
-                });
-                self.changed_catalog = Some(self.head.cut.basis);
+                history.push(Defined { basis: head.basis, system_time: Some(head.system_time), definition, carried: Carried::default() });
+                self.changed_catalog = Some(head.basis);
             }
-            FoldMetaEffect::CreateCustodyGroup { group } => self.create_custody_group(group)?,
-            FoldMetaEffect::RevokeCustodyGroup { group } => self.revoke_custody_group(group)?,
+            FoldMetaEffect::CreateCustodyGroup { group } => self.custody.create_group(group, head)?,
+            FoldMetaEffect::RevokeCustodyGroup { group } => self.custody.revoke_group(group, head)?,
             FoldMetaEffect::ReserveCustodyPlacement { group, reservation } => {
-                self.reserve_custody_placement(group, reservation.address(addressed()?)?)?;
+                self.custody.reserve(group, reservation.address(addressed()?)?, head.basis)?;
             }
             FoldMetaEffect::ActivateCustodyOccurrence { group, occurrence } => {
-                self.activate_custody_occurrence(group, occurrence.address(addressed()?)?, None)?;
+                self.custody.activate(group, occurrence.address(addressed()?)?, None, head)?;
             }
             FoldMetaEffect::ActivateDerivedCustodyOccurrence { group, occurrence, reservation } => {
-                self.activate_custody_occurrence(group, occurrence.address(addressed()?)?, Some(reservation))?;
+                self.custody.activate(group, occurrence.address(addressed()?)?, Some(reservation), head)?;
             }
-            FoldMetaEffect::CustodyRelease(release) => self.apply_custody_release(release)?,
-            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.apply_scoped_hold(command, observed_at, floor, addresses)?,
-            FoldMetaEffect::StoreWriterFence { database_id, fence } => self.apply_store_writer_fence(database_id, fence)?,
-            FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => self.apply_store_writer_handoff(database_id, handoff)?,
-            FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt } => self.apply_store_writer_claim(database_id, fence, attempt)?,
-            FoldMetaEffect::ReclaimStoreHistory { keep_from } => self.raise_store_history_floor(keep_from),
+            FoldMetaEffect::CustodyRelease(release) => self.custody.apply_release(release, head)?,
+            FoldMetaEffect::ScopedHold { command, observed_at, floor } => self.retention.apply_scoped(command, observed_at, floor, addresses)?,
+            FoldMetaEffect::StoreWriterFence { database_id, fence } => {
+                self.store.apply_writer_fence(own, head.basis.position(), database_id, fence)?;
+            }
+            FoldMetaEffect::StoreWriterHandoff { database_id, handoff } => {
+                self.store.apply_writer_handoff(own, head.basis.position(), database_id, handoff)?;
+            }
+            FoldMetaEffect::ClaimStoreWriter { database_id, fence, attempt } => {
+                self.store.apply_writer_claim(own, head.basis.position(), database_id, fence, attempt)?;
+            }
+            FoldMetaEffect::ReclaimStoreHistory { keep_from } => self.store.raise_history_floor(keep_from),
+            FoldMetaEffect::RetainStoreHold { held, lower } => self.store.retain_hold(held, lower),
+            FoldMetaEffect::ReleaseStoreHold { id, lower } => self.store.release_hold(&id, lower),
+            FoldMetaEffect::ExpireStoreHolds { lower } => self.store.expire_holds(lower),
             FoldMetaEffect::AttachDatabase { name, config } => {
                 if self.attached.contains_key(&name) {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "xtdb/db-exists", "Database already exists")
@@ -795,23 +813,17 @@ impl FoldMeta {
                         .with_context("db-name", name.into()));
                 }
             }
-            FoldMetaEffect::SetHistoryWindow { micros } => {
-                if Duration::from_micros(micros) > MAX_HISTORY_WINDOW {
-                    return Err(Anomaly::incorrect("rtdb.multi/history-window", "A database's history window is at most 35 days"));
-                }
-                self.retention.window_micros = micros;
+            FoldMetaEffect::SetHistoryWindow { micros } => self.retention.set_window(micros)?,
+            FoldMetaEffect::ForkPinned { child, pin } => self.retention.pin_fork(child, pin)?,
+            FoldMetaEffect::ForkReleased { child } => self.retention.release_fork(&child),
+            FoldMetaEffect::Pin { name, time, expires, at, after } => {
+                self.retention.apply_pin(name, HeldPin { time, expires, at, after }, self.head.witnessed_lo, self.limits.pins)?;
             }
-            FoldMetaEffect::ForkPinned { child, pin } => self.pin_fork(child, pin)?,
-            FoldMetaEffect::ForkReleased { child } => self.release_fork(&child),
-            FoldMetaEffect::RetainStoreHold { held, lower } => self.retain_store_hold(held, lower),
-            FoldMetaEffect::ReleaseStoreHold { id, lower } => self.release_store_hold(&id, lower),
-            FoldMetaEffect::ExpireStoreHolds { lower } => self.expire_store_holds(lower),
-            FoldMetaEffect::ForkMaterialized { at } => self.lineage.caps.retain(|cap| cap.at > at),
-            FoldMetaEffect::Pin { name, time, expires, at, after } => self.apply_pin(name, HeldPin { time, expires, at, after })?,
-            FoldMetaEffect::ReleasePin { name } => self.release_pin(&name),
+            FoldMetaEffect::ReleasePin { name } => self.retention.release_pin(&name, self.head.witnessed_lo),
+            FoldMetaEffect::ForkMaterialized { at } => self.lineage.materialize(at),
             FoldMetaEffect::Witnessed { lo } => {
-                self.head.witnessed_lo = Some(self.head.witnessed_lo.map_or(lo, |folded| folded.max(lo)));
-                self.expire_pins();
+                self.head.witness(lo);
+                self.retention.expire_pins(self.head.witnessed_lo);
             }
             FoldMetaEffect::BindSource { binding, cursor } => self.bind_source(binding, cursor)?,
             FoldMetaEffect::AdvanceSource { bound_at, end, reinstated } => self.advance_source(bound_at, end, reinstated)?,
