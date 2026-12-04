@@ -31,7 +31,9 @@ impl Acts for Local {
     fn act<'a>(&'a self, _pool: &'a Pool, _db: Option<Db>, act: &'a Act) -> Fut<'a, Acted> {
         Box::pin(async move {
             let acted = wire::run(&self.node.lifecycle, act.clone()).await?;
-            if self.fail_after_acting.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok() {
+            #[allow(deprecated)] // Rust 1.94.1 exposes this operation as `fetch_update`.
+            let lost_answer = self.fail_after_acting.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok();
+            if lost_answer {
                 return Err(rtdb_types::Anomaly::new(rtdb_types::AnomalyCategory::Unavailable, "rtdb.multi/peer-io", "lost the answer"));
             }
             Ok(acted)
