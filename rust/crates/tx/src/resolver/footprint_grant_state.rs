@@ -870,7 +870,7 @@ mod tests {
             write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
+            memory: Arc::clone(memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles),
             execution_observer: None, tracer: None,
         }

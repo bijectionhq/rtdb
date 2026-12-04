@@ -91,7 +91,7 @@ async fn fixture_observed_over(config: ReplicationConfig, replica_message_limit:
     let pages = rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 24));
     let recovered = crate::open_from_root(&logs, [7; 16], pages, TrieConfig::new(2, 2).unwrap(), rtdb_index::fold_meta::FoldMetaLimits::default(), rtdb_types::LineageKeys::for_tests(), crate::Replay::All, &CancellationToken::new()).await.unwrap();
     let progress = ProgressMonitor::new(recovered.progress.clone());
-    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory: Arc::clone(&memory), query_options: Default::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer, tracer: None });
+    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory: Arc::clone(&memory), query_options: Default::default(), scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer, tracer: None });
     let effects = Arc::new(NoEffects);
     let cancellation = CancellationToken::new();
     let (handle, driver) = match clock {
@@ -1781,7 +1781,7 @@ async fn placed_driver(replica: Arc<MemoryLog>, config: ReplicationConfig) -> (R
         store, Arc::clone(&cache), Arc::clone(&memory)).unwrap();
     let recovered = crate::open_from_root(&logs, [7; 16], rtdb_index::catalog::PageCache::new(MemoryBudget::new(1 << 24)), TrieConfig::default(), rtdb_index::fold_meta::FoldMetaLimits::default(), rtdb_types::LineageKeys::for_tests(), crate::Replay::All, &CancellationToken::new()).await.unwrap();
     let progress = ProgressMonitor::new(recovered.progress.clone());
-    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory, query_options: Default::default(), scan_accelerators: Default::default(),
+    let resolve = Arc::new(ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, world_constraints: None, database: "xtdb".into(), storage: cache, memory, query_options: Default::default(), scan_accelerators: Default::default(), path_extension: None,
         cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(AllowRoles),
         execution_observer: None, tracer: None });
     ReplicationDriver::new(config, logs, recovered, progress, resolve, Arc::new(NoEffects), CancellationToken::new()).unwrap()

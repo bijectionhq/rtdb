@@ -286,7 +286,20 @@ pub async fn committed_native_ready(
     }).await
 }
 
-pub async fn require_path_ready(
+/// The spatial index as the path extension a transaction's readiness check calls.
+pub struct SpatialPathExtension;
+
+#[async_trait::async_trait]
+impl rtdb_query::PathExtension for SpatialPathExtension {
+    async fn require_path_ready(
+        &self, context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation,
+        columns: &[String], encoding: SpatialGeometryEncoding,
+    ) -> Result<()> {
+        require_path_ready(context, owner, relation, path, columns, encoding).await
+    }
+}
+
+async fn require_path_ready(
     context: Arc<QueryContext>, owner: &str, relation: &OwnedRelation, path: &OwnedRelation,
     columns: &[String], encoding: SpatialGeometryEncoding,
 ) -> Result<()> {

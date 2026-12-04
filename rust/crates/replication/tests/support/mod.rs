@@ -198,7 +198,7 @@ impl Harness {
         let resolve = Arc::new(ResolveContext {
             footprint_grants: Default::default(), decision_clock: self.decision_clock.clone(), write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "xtdb".into(), storage: Arc::clone(&storage), memory: Arc::clone(&self.memory),
-            query_options: Default::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+            query_options: Default::default(), scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(AllowRoles), execution_observer: None, tracer: None,
         });
         let clock = Arc::clone(&self.clock);

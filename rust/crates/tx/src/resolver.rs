@@ -91,6 +91,8 @@ pub struct ResolveContext {
     pub memory: Arc<MemoryBudget>,
     pub query_options: QueryOptions,
     pub scan_accelerators: Arc<[Arc<dyn rtdb_query::ScanAccelerator>]>,
+    /// The side index a spatial readiness check asks; without one, no spatial path is ready.
+    pub path_extension: Option<Arc<dyn rtdb_query::PathExtension>>,
     pub cancellation: CancellationToken,
     pub default_tz: String,
     pub authorization: Arc<dyn TransactionAuthorization>,
@@ -2179,7 +2181,9 @@ impl<'a> OpenTransaction<'a> {
                     final_context
                 }
             };
-            let check = rtdb_spatial::require_path_ready(Arc::clone(&context), owner, relation, name, columns, *encoding);
+            let extension = self.context.path_extension.as_ref().ok_or_else(|| Anomaly::new(AnomalyCategory::Conflict,
+                "rtdb.owned/spatial-not-ready", "No spatial index is registered for this database"))?;
+            let check = extension.require_path_ready(Arc::clone(&context), owner, relation, name, columns, *encoding);
             context.reading(check).await?;
         }
         Ok(())
@@ -5415,7 +5419,7 @@ mod tests {
             write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5496,7 +5500,7 @@ mod tests {
             write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5571,7 +5575,7 @@ mod tests {
             write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5637,7 +5641,7 @@ mod tests {
             write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5782,7 +5786,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(store, 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -5817,7 +5821,7 @@ mod tests {
             world_constraints: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5855,7 +5859,7 @@ mod tests {
             world_constraints: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions { batch_rows: 1, ..Default::default() },
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -5940,7 +5944,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(HostedWriter),
@@ -5991,7 +5995,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -6118,7 +6122,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -6204,7 +6208,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -6299,7 +6303,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -6458,7 +6462,7 @@ mod tests {
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory),
             query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(),
             default_tz: "UTC".into(),
             authorization: Arc::new(NoRoleChecks),
@@ -6818,7 +6822,7 @@ mod tests {
                 owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
                 storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
                 memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-                scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+                scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
                 default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
                 execution_observer: None, tracer: None,
             };
@@ -6961,7 +6965,7 @@ mod tests {
             owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+            scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -7140,7 +7144,7 @@ mod tests {
             write_event_origins: false, owned_witness_scope: None,
             world_constraints: None, database: "application".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
-            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(),
+            memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -7211,7 +7215,7 @@ mod tests {
             owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+            scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -7248,7 +7252,7 @@ mod tests {
             owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+            scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
@@ -7305,7 +7309,7 @@ mod tests {
             world_constraints: None,
             database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(),
+            scan_accelerators: Default::default(), path_extension: None,
             cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };

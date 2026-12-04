@@ -1,4 +1,6 @@
 mod accelerate;
+mod path_extension;
+pub use path_extension::PathExtension;
 #[doc(hidden)]
 pub mod rank_cutoff;
 mod ranking;

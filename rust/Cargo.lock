@@ -6402,7 +6402,6 @@ dependencies = [
  "rtdb-observe",
  "rtdb-plan",
  "rtdb-query",
- "rtdb-spatial",
  "rtdb-sql",
  "rtdb-storage",
  "rtdb-temporal",

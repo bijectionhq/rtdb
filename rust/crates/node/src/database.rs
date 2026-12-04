@@ -642,6 +642,7 @@ impl DatabaseFactory {
                 database: name.clone(), storage: Arc::clone(&storage), memory: Arc::clone(&memory),
                 query_options: self.options.query.clone(),
                 scan_accelerators: Arc::clone(&self.accelerators),
+                path_extension: Some(Arc::new(rtdb_spatial::SpatialPathExtension)),
                 cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
                 execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
             let query_cpu = placement_cpu.or_else(|| catalog.is_placed().then(|| Arc::new(rtdb_query::QueryCpu::default())));

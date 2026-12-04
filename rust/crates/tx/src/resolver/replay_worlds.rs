@@ -627,7 +627,7 @@ mod tests {
             owned_witness_scope: None, world_constraints: None, database: "xtdb".into(),
             storage: Arc::new(BufferPool::new(Arc::new(rtdb_storage::MemoryStore::default()), 1 << 20)),
             memory: Arc::clone(&memory), query_options: QueryOptions::default(),
-            scan_accelerators: Default::default(), cancellation: CancellationToken::new(),
+            scan_accelerators: Default::default(), path_extension: None, cancellation: CancellationToken::new(),
             default_tz: "UTC".into(), authorization: Arc::new(NoRoleChecks),
             execution_observer: None, tracer: None,
         };
