@@ -2847,7 +2847,7 @@ mod argument_tests {
         assert_eq!(encode(sql, typed_pair).as_slice(), encode(sql, row_pair).as_slice());
         let submission = |args| {
             let sql = "INSERT INTO docs (_id, vector) VALUES ($1, $3)";
-            rtdb_tx::prepare_submission(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }],
+            rtdb_resolve::prepare_submission(vec![TxOp::Sql { sql: sql.into(), args: Some(args) }],
                 SubmitOptions::default(), "xtdb", &memory).unwrap().encode().unwrap()
         };
         assert_eq!(submission(typed).as_slice(), submission(rows).as_slice());

@@ -1005,7 +1005,7 @@ def verify_system_time_replay(args, source):
     if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
         raise ValueError("native catalog clock and replay baseline failed")
 
-    resolver = source / "rust/crates/tx/src/resolver.rs"
+    resolver = source / "rust/crates/resolve/src/resolver.rs"
     original = resolver.read_bytes()
     decision = "system_time: self.smooth(log_time)? };\n        let (result, operation) = match verdict {"
     try:
@@ -1335,7 +1335,7 @@ def main():
         "rust/crates/node/tests/native.rs",
         "rust/crates/node/tests/statement.rs",
         "rust/crates/node/src/database.rs",
-        "rust/crates/tx/src/resolver.rs",
+        "rust/crates/resolve/src/resolver.rs",
         "rust/crates/azure/src/copy.rs",
         "rust/crates/azure/src/lib.rs",
         "rust/crates/azure/tests/copy_completion.rs",

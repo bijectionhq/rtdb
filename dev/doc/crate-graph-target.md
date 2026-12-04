@@ -42,6 +42,7 @@ flowchart TB
     CELL["7 · cell<br/>names · routes · members · timers · lifecycle"]
     ERA["6 · erasure<br/>ledger · footprint · patch · puncture · audit"]
     WR["5 · writer<br/>admit · sequence · append · flush · compact · GC"]
+    RESOLVE["rtdb-resolve · pure<br/>submission checks · transaction resolution"]
     FOLD["4 · fold · pure<br/>catalog · read law · locators · rank · admit"]
     KEYS["3 · keys<br/>lineage keys · keyrings · K_S · GGM · successors"]
     STORE["2 · store<br/>objects · CAS registers · key home · KMS port"]
@@ -87,11 +88,13 @@ flowchart TB
 
   PG & FL & AD & FFI --> SES
   SES --> CELL & SQL & XTQL & QRY
+  NODE --> RESOLVE
 
   EDGE --> CELL
   CELL --> ERA
   ERA --> WR
   WR --> FOLD
+  RESOLVE --> WR & SQL & QRY
   FOLD --> KEYS
   KEYS --> STORE
   STORE --> BASE
@@ -121,7 +124,7 @@ flowchart TB
   classDef pure fill:#eef7ee,stroke:#4a4;
   classDef kernel fill:#eef2fb,stroke:#46a;
   classDef leaf fill:#fbf3e6,stroke:#c84;
-  class FOLD,QRY,EXPR,SQL,XTQL,PLAN,FMT,COL,VAL,BASE,OBS pure;
+  class FOLD,QRY,EXPR,SQL,XTQL,PLAN,FMT,COL,VAL,BASE,OBS,RESOLVE pure;
   class EDGE,CELL,ERA,WR,KEYS,STORE,LOG kernel;
   class S3,GCS,AZ,FS,KMSA,KMSF,KAF,PGS,PROM leaf;
 ```

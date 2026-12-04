@@ -56,11 +56,11 @@ pub(crate) fn replay_window(submitted_at: i64, not_after: i64) -> ReplayWindow {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if previous < appended { appended } else { previous },
 ))]
-pub(crate) fn advance_retry_clock(previous: i64, appended: i64) -> i64 {
+pub fn advance_retry_clock(previous: i64, appended: i64) -> i64 {
     previous.max(appended)
 }
 
-pub(crate) enum BoundedWindow {
+pub enum BoundedWindow {
     Expired,
     TooLong,
     Open,
@@ -72,7 +72,7 @@ pub(crate) enum BoundedWindow {
         (out is TooLong) == (not_after as int - observed as int > 3_600_000_000),
         (out is Open) == (observed < not_after && not_after as int - observed as int <= 3_600_000_000),
 ))]
-pub(crate) fn bounded_window(observed: i64, not_after: i64) -> BoundedWindow {
+pub fn bounded_window(observed: i64, not_after: i64) -> BoundedWindow {
     if not_after <= observed {
         BoundedWindow::Expired
     } else if (not_after as i128) - (observed as i128) > HOUR_MICROS as i128 {
@@ -83,7 +83,7 @@ pub(crate) fn bounded_window(observed: i64, not_after: i64) -> BoundedWindow {
 }
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
-pub(crate) enum RetryBody {
+pub enum RetryBody {
     Duplicate,
     Conflict,
     Unverifiable,
@@ -95,10 +95,12 @@ pub(crate) enum RetryBody {
         (out is Conflict) == (matches_body == Some(false)),
         (out is Unverifiable) == (matches_body == None),
 ))]
-pub(crate) fn classify_retry_body(matches_body: Option<bool>) -> RetryBody {
+pub fn classify_retry_body(matches_body: Option<bool>) -> RetryBody {
     match matches_body {
         Some(true) => RetryBody::Duplicate,
         Some(false) => RetryBody::Conflict,
         None => RetryBody::Unverifiable,
     }
 }
+
+pub const RECEIPT_WINDOW_MICROS: i64 = 3_600_000_000;

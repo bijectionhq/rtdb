@@ -5,7 +5,8 @@ use rtdb_node::{ApplicationPlacement, AutonomousTxOptions, Clock, DatabaseAccess
 use rtdb_plan::{Catalog, CatalogUser, CatalogUsers, Identifier, QualifiedTable, Statement, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::PreparedQuery;
-use rtdb_tx::{Documents, TransactionAuthorization, TxOp};
+use rtdb_resolve::TransactionAuthorization;
+use rtdb_tx::{Documents, TxOp};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, Value};
 use serde_json::{Value as Json, json};
 use sqlparser::{ast, dialect::GenericDialect, parser::Parser};

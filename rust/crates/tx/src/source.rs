@@ -1009,13 +1009,13 @@ fn document_relayout_type(field: &Field) -> Result<Option<LogicalType>> {
     from_field(field).map(Some)
 }
 
-pub(crate) fn owned_row_documents(documents: &Documents, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
+pub fn owned_row_documents(documents: &Documents, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
     let mut builder = BatchBuilder::new(4096, memory)?;
     let array = canonical_document_struct(&[SourceDocuments::Rows(documents)], documents.rows().len(), &mut builder, memory, false)?;
     own_documents(array, builder, memory)
 }
 
-pub(crate) fn coalesce_arrow_documents(mut pages: Vec<ArrowDocuments>, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
+pub fn coalesce_arrow_documents(mut pages: Vec<ArrowDocuments>, memory: &Arc<MemoryBudget>) -> Result<ArrowDocuments> {
     if pages.len() == 1 { return Ok(pages.pop().expect("The document group has one page")); }
     let mut builder = BatchBuilder::new(4096, memory)?;
     let length = pages.iter().map(ArrowDocuments::row_count).try_fold(0, next_document_offset)? as usize;
@@ -1036,13 +1036,13 @@ fn own_documents(array: ArrayRef, builder: BatchBuilder, memory: &Arc<MemoryBudg
         .ok_or_else(|| invalid("Document array contains a null row"))
 }
 
-pub(crate) enum DocumentCell<'a> {
+pub enum DocumentCell<'a> {
     Value(Cow<'a, Value>),
     Arrow { cell: ArrowCell<'a>, declared: Option<&'a LogicalType> },
 }
 
 impl DocumentCell<'_> {
-    pub(crate) fn value(&self) -> Result<Cow<'_, Value>> {
+    pub fn value(&self) -> Result<Cow<'_, Value>> {
         Ok(match self {
             Self::Value(value) => Cow::Borrowed(value.as_ref()),
             Self::Arrow { declared: Some(LogicalType::Nothing), .. } => Cow::Owned(Value::Undefined),
@@ -1076,7 +1076,7 @@ impl DocumentCell<'_> {
         Ok(self.value()?.logical_type())
     }
 
-    pub(crate) fn bound(&self) -> Result<usize> {
+    pub fn bound(&self) -> Result<usize> {
         match self {
             Self::Value(value) => value.retained_bytes(),
             Self::Arrow { declared: Some(LogicalType::Nothing), .. } => Ok(0),
@@ -1092,7 +1092,7 @@ impl DocumentCell<'_> {
     }
 }
 
-pub(crate) fn owned_projected_documents(
+pub fn owned_projected_documents(
     names: &[String], rows: &[Vec<DocumentCell<'_>>], memory: &Arc<MemoryBudget>,
 ) -> Result<ArrowDocuments> {
     let mut arrays = BatchBuilder::new(4096, memory)?;
@@ -1949,7 +1949,7 @@ fn sql_argument_buffer(body: &StructArray, row: usize) -> Option<Buffer> {
     (!run || bytes.as_ptr().align_offset(std::mem::align_of::<u128>()) == 0).then_some(bytes)
 }
 
-pub(crate) fn decode_arguments(bytes: impl Into<Buffer>, memory: &Arc<MemoryBudget>) -> Result<SqlArguments> {
+pub fn decode_arguments(bytes: impl Into<Buffer>, memory: &Arc<MemoryBudget>) -> Result<SqlArguments> {
     let bytes = bytes.into();
     let stream = rtdb_format::ipc::OwnedStream::read_buffer(bytes, memory)?;
     let schema = Arc::clone(stream.schema());
@@ -2025,8 +2025,8 @@ fn time_fields(body: &mut StructFields<Value>, from: Option<Timestamp>, to: Opti
     let time = |time: Option<Timestamp>| time.map(|time| Value::Timestamp { value: time.0, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) }).unwrap_or(Value::Null);
     body.insert("_valid_from".into(), time(from)); body.insert("_valid_to".into(), time(to));
 }
-pub(crate) fn table_name(table: &TableRef) -> String { format!("{}/{}", table.schema, table.table) }
-pub(crate) fn is_reserved_write_schema(schema: &str) -> bool {
+pub fn table_name(table: &TableRef) -> String { format!("{}/{}", table.schema, table.table) }
+pub fn is_reserved_write_schema(schema: &str) -> bool {
     matches!(schema, "xt" | "information_schema" | "pg_catalog") || TableRef::retired_owned_schema(schema)
 }
 fn check_writable_table(operation: &Operation) -> Result<()> {

@@ -1,6 +1,6 @@
 use rtdb_types::transit_value::AnomalyTransitContext;
 use rtdb_types::StructFields;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -16,29 +16,29 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, EventHeader, EventOp, Iid, 
 use rtdb_format::PlacedAttempt;
 use tokio_util::sync::CancellationToken;
 
-use crate::bounded_retry::is_bounded_receipts_table;
-use crate::control_order;
-use crate::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
-use crate::resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest};
-use crate::resolved_tx::{ResolvedInput, ResolvedTx};
-use crate::source_failure::{self, SourceFailure};
-use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use crate::values::{BoundArgumentRow, IngestMode, plain_scalar_field};
-use crate::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
-use crate::{
-    ArrowDocumentWrite, ArrowDocuments, SubmitOptions, TransactionResult, TxOp, overflow,
+use rtdb_tx::bounded_retry::is_bounded_receipts_table;
+use rtdb_tx::replay_submission::{ReplaySubmission, duplicate_replay, is_replay_table, replay_table};
+use rtdb_tx::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, RECEIPT_WINDOW_MICROS, tx_id};
+use rtdb_tx::transact::check_search_index_name;
+use rtdb_tx::resolved_tx::{ResolvedInput, ResolvedTx};
+use rtdb_tx::source_failure::{self, SourceFailure};
+use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
+use rtdb_tx::values::{BoundArgumentRow, IngestMode, plain_scalar_field};
+use rtdb_tx::writer::{TransactionWriter, WriteQueryCursor, WriteTransaction, WriterPublication, WriterResult};
+#[cfg(test)]
+use rtdb_tx::TxResolver;
+use rtdb_tx::{
+    ArrowDocumentWrite, ArrowDocuments, FootprintGrantOptions, SubmitOptions, TransactionResult, TxOp, overflow,
     UserMetadata,
     source::{Operation, SourceGuard, SourceTransaction, decode_arguments, is_reserved_write_schema, table_name},
 };
 
 mod mutation_plans;
-#[cfg(test)]
 use mutation_plans::MutationPlans;
 mod resolution_candidate;
-mod footprint_grant;
+use rtdb_tx::footprint_grant;
 mod footprint_grant_state;
 mod positioned_control;
-pub use footprint_grant_state::FootprintGrantOptions;
 mod retry;
 mod retention;
 mod sql_argument_table;
@@ -58,7 +58,7 @@ pub trait TransactionAuthorization: Send + Sync {
 #[derive(Clone)]
 pub struct ResolveContext {
     pub footprint_grants: FootprintGrantOptions,
-    pub decision_clock: Option<Arc<dyn crate::DecisionClock>>,
+    pub decision_clock: Option<Arc<dyn rtdb_tx::DecisionClock>>,
     pub write_event_origins: bool,
     pub owned_witness_scope: Option<rtdb_format::PlacedAttemptScope>,
     pub database: String,
@@ -97,240 +97,24 @@ async fn open_read_query(context: Arc<QueryContext>, sql: &str, arguments: Vec<V
     query.execute_with_text(context, arguments, Some(sql)).await
 }
 
-struct ResolvedHead {
-    key: TransactionKey,
-    receipt_time: Option<Option<Timestamp>>,
-}
-
-pub struct TxResolver {
-    system_time_lead_micros: u64,
-    resolved_head: Option<ResolvedHead>,
-    source_position: SourcePosition,
-    external_token: Option<Vec<u8>>,
-    queue: VecDeque<Arc<ResolvedTx>>,
-    memory: Arc<MemoryBudget>,
-    token_reservation: Arc<MemoryReservation>,
-    queue_reservation: Arc<MemoryReservation>,
-    plans: Arc<mutation_plans::MutationPlans>,
-}
-impl TxResolver {
-    pub fn new(
-        seed: Option<TransactionKey>,
-        source_position: SourcePosition,
-        external_token: Option<Vec<u8>>,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        let token_reservation = memory.reserve(external_token.as_ref().map_or(0, Vec::capacity).checked_add(512).ok_or_else(overflow)?)?;
-        let queue_reservation = memory.reserve(128 + 8 * std::mem::size_of::<Arc<ResolvedTx>>())?;
-        Ok(Self {
-            system_time_lead_micros: DEFAULT_SYSTEM_TIME_LEAD_MICROS,
-            resolved_head: seed.map(|key| ResolvedHead {
-                key,
-                receipt_time: None,
-            }),
-            source_position,
-            external_token,
-            queue: VecDeque::with_capacity(8),
-            memory: Arc::clone(memory),
-            token_reservation,
-            queue_reservation,
-            plans: mutation_plans::MutationPlans::new(memory),
-        })
-    }
-    pub fn with_system_time_lead(mut self, microseconds: u64) -> Self {
-        self.system_time_lead_micros = microseconds;
-        self
-    }
-
-    pub fn resolved_head(&self) -> Option<TransactionKey> { self.resolved_head.as_ref().map(|head| head.key) }
-    /// The position after the resolved head: the next batch's position where nothing else is appended between batches.
-    pub fn next_position(&self) -> Result<Pos> {
-        let next = self.resolved_head().map_or(Ok(0), |head| head.tx_id.0.checked_add(1).ok_or_else(overflow))?;
-        u64::try_from(next).map(Pos).map_err(|_| overflow())
-    }
-    fn observed_receipt_time(&self) -> Option<Option<Timestamp>> {
-        self.resolved_head.as_ref().map_or(Some(None), |head| head.receipt_time)
-    }
-    fn predecessor(&self) -> PredecessorHead {
-        PredecessorHead {
-            head: self.resolved_head(),
-            receipt_time: self.observed_receipt_time(),
-            staged: !self.queue.is_empty(),
-            system_time_lead_micros: self.system_time_lead_micros,
-        }
-    }
-
-    pub fn receipt_clock_ready(&self) -> bool { self.observed_receipt_time().is_some() }
-
-    pub fn preserve_receipt_clock(&mut self, previous: &Self) {
-        if let (Some(head), Some(prior)) = (&mut self.resolved_head, &previous.resolved_head)
-            && head.key == prior.key
-        {
-            head.receipt_time = prior.receipt_time;
-        }
-    }
-
-    pub async fn initialize_receipt_clock(&mut self, applied: Snapshot, context: &ResolveContext) -> Result<()> {
-        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
-        if let Some(head) = &mut self.resolved_head && head.receipt_time.is_none() {
-            if applied.tx_basis() != Some(head.key) {
-                return Err(Anomaly::fault("rtdb.tx/receipt-predecessor", "The receipt clock requires the exact applied predecessor"));
-            }
-            head.receipt_time = Some(port.head_receipt_time(applied, head.key).await?);
-        }
-        Ok(())
-    }
-    pub fn source_position(&self) -> SourcePosition { self.source_position }
-    pub fn external_token(&self) -> Option<&[u8]> { self.external_token.as_deref() }
-    pub fn staged_rows(&self) -> Result<u64> { self.queue.iter().try_fold(0u64, |rows, tx| rows.checked_add(tx.writes().row_count()?).ok_or_else(overflow)) }
-    pub fn advance_source(&mut self, position: SourcePosition) -> Result<()> {
-        if position < self.source_position { return Err(Anomaly::fault("rtdb.tx/source-watermark", "Resolve-side source watermark moved backwards")); }
-        self.source_position = position;
-        Ok(())
-    }
-    pub fn observe_applied_serving(&mut self, key: TransactionKey) -> Result<()> {
-        if !self.queue.is_empty() || self.resolved_head().is_some_and(|previous| {
-            previous.tx_id >= key.tx_id || previous.system_time > key.system_time
-        }) {
-            return Err(Anomaly::fault("rtdb.tx/serving-predecessor", "The serving transaction does not extend the physical prefix"));
-        }
-        self.resolved_head = Some(ResolvedHead { key, receipt_time: self.observed_receipt_time() });
-        self.advance_source(self.source_position.max(SourcePosition(key.tx_id.0)))
-    }
-
-    /// Transfers the oldest staged value before the read-back caller validates and applies it.
-    pub fn take_head(&mut self) -> Option<Arc<ResolvedTx>> { self.queue.pop_front() }
-    pub fn discard_staged(&mut self) { self.queue.clear(); }
-    pub fn resolving_snapshot(&self, durable: Snapshot) -> Result<Snapshot> {
-        let writes = self.queue.iter().map(|tx| Arc::clone(tx.writes())).collect::<Vec<_>>();
-        let snapshot = durable.with_staged(&writes)?;
-        if snapshot.tx_basis() != self.resolved_head() { return Err(Anomaly::fault("rtdb.tx/resolved-basis", "Resolver head differs from durable and staged snapshots")); }
-        Ok(snapshot)
-    }
-
-    /// Stages the skipped transaction outcome after its source payload has been persisted for inspection.
-    pub async fn resolve_skipped(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
-        let reason = Anomaly::fault("xtdb/skipped-tx", "Transaction was skipped");
-        self.resolve_source_abort(durable, at, position, log_time, attempt, context, reason, false).await
-    }
-
-    pub async fn resolve_placed_fence(&mut self, durable: Snapshot, at: Pos, attempt: PlacedAttempt, log_time: Timestamp, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
-        let reason = Anomaly::new(rtdb_types::AnomalyCategory::Conflict, "rtdb/attempt-fenced",
-            "The receiver closed the original attempt before it could apply");
-        self.resolve_source_abort(durable, at, attempt.position(), log_time, Some(attempt), context, reason, true).await
-    }
-
-    pub async fn resolve_source_abort(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, attempt: Option<PlacedAttempt>, context: &ResolveContext, reason: Anomaly, fenced: bool) -> Result<Arc<ResolvedTx>> {
-        let snapshot = self.resolving_snapshot(durable)?;
-        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
-        let input = ResolveInput::SourceAbort { position, log_time, attempt, reason, fenced };
-        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
-        self.stage_resolved(outcome.resolved, outcome.receipt_time)
-    }
-
-    pub async fn resolve_source(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext) -> Result<Arc<ResolvedTx>> {
-        rtdb_types::boxed_with(self, |this| this.resolve_source_for_writer(durable, at, position, log_time, request, context, None)).await
-    }
-
-    pub async fn resolve_source_for_writer(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp, request: SourceTransaction, context: &ResolveContext,
-        writer: Option<WriterPublication<'_>>,
-    ) -> Result<Arc<ResolvedTx>> {
-        rtdb_types::boxed_with(self, |this| this.resolve_source_at(durable, at, position, log_time, request, context, writer)).await
-            .map_err(Anomaly::from)
-    }
-
-    /// `at` is the log position reserved for the batch, which is its transaction id; `position` is where its request
-    /// was read from the source log.
-    async fn resolve_source_at(&mut self, durable: Snapshot, at: Pos, position: SourcePosition, log_time: Timestamp,
-        request: SourceTransaction, context: &ResolveContext, writer: Option<WriterPublication<'_>>,
-    ) -> std::result::Result<Arc<ResolvedTx>, SourceFailure> {
-        let snapshot = self.resolving_snapshot(durable)?;
-        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
-        let input = ResolveInput::Source { position, log_time, request, writer };
-        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
-        self.stage_resolved(outcome.resolved, outcome.receipt_time).map_err(SourceFailure::from)
-    }
-
-    pub async fn resolve_external(
-        &mut self,
-        durable: Snapshot,
-        at: Pos,
-        now: Timestamp,
-        system_time: Option<Timestamp>,
-        token: Option<Vec<u8>>,
-        writer: &mut dyn TransactionWriter,
-        context: &ResolveContext,
-    ) -> Result<Arc<ResolvedTx>> {
-        let snapshot = self.resolving_snapshot(durable)?;
-        let port: &dyn Resolve = &SqlResolve::new(context, &self.plans);
-        let input = ResolveInput::External { position: self.source_position, now, system_time, token, writer };
-        let outcome = port.resolve(ResolveRequest { snapshot, at, predecessor: self.predecessor(), input }).await?;
-        self.stage_resolved(outcome.resolved, outcome.receipt_time)
-    }
-
-    pub fn prepared_publication_key(&self, at: Pos, appended: Timestamp) -> Result<TransactionKey> {
-        Ok(TransactionKey { tx_id: tx_id(at)?, system_time: self.predecessor().smooth(appended)? })
-    }
-
-    fn previous_system_time(&self) -> Option<i64> { self.resolved_head().map(|key| key.system_time.0) }
-
-    fn stage_resolved(
-        &mut self,
-        resolved: ResolvedTx,
-        receipt_time: Timestamp,
-    ) -> Result<Arc<ResolvedTx>> {
-        let position = resolved.source_position();
-        if position < self.source_position { return Err(Anomaly::fault("rtdb.tx/source-watermark", "Resolve-side source watermark moved backwards")); }
-        let key = resolved.result().tx_key();
-        match control_order::source_order(
-            resolved.placed_attempt().is_some(), position.0, self.resolved_head().map(|head| head.tx_id.0), key.tx_id.0,
-        ) {
-            control_order::SourceOrder::PlacedPositionMismatch =>
-                return Err(Anomaly::fault("rtdb.tx/placed-attempt-position", "A placed attempt must match its transaction result")),
-            control_order::SourceOrder::Nonadvancing =>
-                return Err(Anomaly::fault("rtdb.tx/transaction-order", "Resolved transaction position does not advance its predecessor")),
-            control_order::SourceOrder::Admitted => (),
-        }
-        if resolved.writes().tx_key() != key
-            || key.system_time == Timestamp::MAX
-            || !crate::system_time::advances(self.previous_system_time(), key.system_time.0)
-        {
-            return Err(Anomaly::fault("rtdb.tx/system-time", "Resolved transaction does not advance its predecessor's system time"));
-        }
-        let next_token_charge = resolved.external_token_buffer().map(|token| self.memory.reserve(token.capacity().checked_add(512).ok_or_else(overflow)?)).transpose()?;
-        if self.queue.len() == self.queue.capacity() {
-            let capacity = self.queue.capacity().max(4).checked_mul(2).ok_or_else(overflow)?;
-            let charge = self.memory.reserve(capacity.checked_mul(std::mem::size_of::<Arc<ResolvedTx>>()).and_then(|bytes| bytes.checked_add(128)).ok_or_else(overflow)?)?;
-            self.queue.reserve_exact(capacity - self.queue.len());
-            self.queue_reservation = charge;
-        }
-        let resolved = Arc::new(resolved);
-        self.queue.push_back(Arc::clone(&resolved));
-        self.resolved_head = Some(ResolvedHead { key, receipt_time: Some(Some(receipt_time)) });
-        self.source_position = position;
-        if let Some(token) = resolved.external_token_buffer() {
-            self.external_token = Some(token.clone());
-            self.token_reservation = next_token_charge.ok_or_else(|| Anomaly::fault("rtdb.tx/token-reservation", "External token has no reservation"))?;
-        }
-        Ok(resolved)
-    }
-}
-
 /// The SQL resolver behind the writer's [`Resolve`] port.
-struct SqlResolve<'r> {
-    context: &'r ResolveContext,
-    plans: &'r Arc<mutation_plans::MutationPlans>,
+pub struct SqlResolve {
+    context: ResolveContext,
+    plans: Arc<MutationPlans>,
 }
 
-impl<'r> SqlResolve<'r> {
-    fn new(context: &'r ResolveContext, plans: &'r Arc<mutation_plans::MutationPlans>) -> Self { Self { context, plans } }
+impl SqlResolve {
+    pub fn new(context: ResolveContext) -> Self {
+        let plans = MutationPlans::new(&context.memory);
+        Self { context, plans }
+    }
 }
 
 #[async_trait]
-impl Resolve for SqlResolve<'_> {
+impl Resolve for SqlResolve {
     async fn resolve(&self, request: ResolveRequest<'_>) -> std::result::Result<ResolveOutcome, SourceFailure> {
         let ResolveRequest { snapshot, at, predecessor, input } = request;
-        let resolving = Resolving { context: self.context, plans: self.plans, predecessor };
+        let resolving = Resolving { context: &self.context, plans: &self.plans, predecessor };
         let (resolved, receipt_time) = match input {
             ResolveInput::Source { position, log_time, request, writer } =>
                 resolving.build_source(snapshot, at, position, log_time, request, writer).await?,
@@ -367,7 +151,7 @@ impl Resolving<'_> {
         let key = TransactionKey { tx_id: tx_id(at)?, system_time: self.smooth(log_time)? };
         let options = SubmitOptions { default_tz: context.default_tz.clone(), ..SubmitOptions::default() };
         let mut tx = OpenTransaction::new(base, key, &options, context)?;
-        let error = crate::RetainedAnomaly::new(reason, &context.memory)?;
+        let error = rtdb_tx::RetainedAnomaly::new(reason, &context.memory)?;
         let result = TransactionResult::Aborted { tx_key: key, error: Some(error) };
         let clock = tx.observe_retention_clock(log_time, self.latest_receipt_time()).await?;
         let receipt_time = clock.time;
@@ -463,7 +247,7 @@ impl Resolving<'_> {
             let observed = decision.ok_or_else(|| Anomaly::incorrect(
                 "rtdb.owned/clock-slot-missed", "The offered transaction clock is unavailable",
             ))?;
-            crate::system_time::clock_slot_time(slot, self.resolved_head(), log_time, observed)
+            rtdb_tx::system_time::clock_slot_time(slot, self.resolved_head(), log_time, observed)
                 .ok_or_else(|| Anomaly::incorrect("rtdb.owned/clock-slot-missed", "The offered transaction clock is unavailable"))
         }).transpose();
         let key = TransactionKey {
@@ -531,12 +315,12 @@ impl Resolving<'_> {
                     let error = if error.code == footprint_grant_state::ASSERT_FAILED {
                         match &request.guard {
                             Some(SourceGuard::Application(guard)) => {
-                                let guard_time = crate::guard_attribution::guard_time_at(index, guard.after_bootstrap, guard.submitted_at.0);
+                                let guard_time = rtdb_tx::guard_attribution::guard_time_at(index, guard.after_bootstrap, guard.submitted_at.0);
                                 let error = error.with_context(IDEMPOTENCY_GUARD_RESULT, guard_time.map_or(false.into(), Into::into));
                                 if let (Some(sample), Some(id)) = (guard_time, request.idempotency_key())
                                     && let Some(original) = tx.historical_guard_original(id, Timestamp(sample)).await?
                                 {
-                                    crate::guard_attribution::with_historical_original(error, original)
+                                    rtdb_tx::guard_attribution::with_historical_original(error, original)
                                 } else {
                                     error
                                 }
@@ -556,7 +340,7 @@ impl Resolving<'_> {
             })
         };
         let ss8_debit = operations.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::FootprintGrant(crate::FootprintGrantOp::DebitOnConflict {
+            Operation::Public(TxOp::FootprintGrant(rtdb_tx::FootprintGrantOp::DebitOnConflict {
                 work_key,
                 work_age,
                 limit,
@@ -564,7 +348,7 @@ impl Resolving<'_> {
             _ => None,
         });
         let ss8_carried = operations.iter().find_map(|operation| match operation {
-            Operation::Public(TxOp::FootprintGrant(crate::FootprintGrantOp::CarryGrant {
+            Operation::Public(TxOp::FootprintGrant(rtdb_tx::FootprintGrantOp::CarryGrant {
                 work_key,
                 writer_attempt,
                 ..
@@ -601,7 +385,7 @@ impl Resolving<'_> {
                 tx.decision = decision;
                 let result = TransactionResult::Aborted {
                     tx_key: key,
-                    error: Some(crate::RetainedAnomaly::new(error, &context.memory)?),
+                    error: Some(rtdb_tx::RetainedAnomaly::new(error, &context.memory)?),
                 };
                 (tx, result)
             }
@@ -626,7 +410,7 @@ impl Resolving<'_> {
             if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
             let mut tx = OpenTransaction::new(base, key, &request.options, context)?;
             tx.decision = decision;
-            let result = TransactionResult::Aborted { tx_key: key, error: Some(crate::RetainedAnomaly::new(error, &context.memory)?) };
+            let result = TransactionResult::Aborted { tx_key: key, error: Some(rtdb_tx::RetainedAnomaly::new(error, &context.memory)?) };
             resolved = tx.finish_source(result, input, log_time, clock).await?;
         }
         context.check_cancelled()?;
@@ -664,7 +448,7 @@ impl Resolving<'_> {
             WriterResult::Aborted { error, user_metadata } => {
                 if let Some(observer) = &context.execution_observer { observer.record_error(rtdb_observe::ExecutionError::Transaction); }
                 drop(tx); tx = OpenTransaction::new(base, key, &options, context)?;
-                (TransactionResult::Aborted { tx_key: key, error: Some(crate::RetainedAnomaly::new(error, &context.memory)?) }, user_metadata)
+                (TransactionResult::Aborted { tx_key: key, error: Some(rtdb_tx::RetainedAnomaly::new(error, &context.memory)?) }, user_metadata)
             }
         };
         let clock = tx.observe_retention_clock(now, self.latest_receipt_time()).await?;
@@ -711,10 +495,10 @@ impl Resolving<'_> {
     }
 }
 
-pub struct OpenTransaction<'a> {
+struct OpenTransaction<'a> {
     buffer: TransactionBuffer, options: &'a SubmitOptions, context: &'a ResolveContext, trace_parent: Option<rtdb_observe::SpanContext>,
     attempt: footprint::Attempt,
-    decision: Option<crate::DecisionObservation>,
+    decision: Option<rtdb_tx::DecisionObservation>,
     terms_time: Timestamp,
     /// The resolver's kept plans, where this transaction may reuse and keep them.
     plans: Option<Arc<mutation_plans::MutationPlans>>,
@@ -1210,12 +994,12 @@ impl<'a> OpenTransaction<'a> {
         }
         drop(cursor);
         let Some((from, to)) = valid else { return Ok(()); };
-        let documents = crate::Documents::new(rows, &self.context.memory)?;
+        let documents = rtdb_tx::Documents::new(rows, &self.context.memory)?;
         self.patch_documents(table, &documents, Some(from), Some(to)).await
     }
 
-    async fn patch_documents(&mut self, table: &TableRef, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
-        let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
+    async fn patch_documents(&mut self, table: &TableRef, documents: &rtdb_tx::Documents, from: Option<Timestamp>, to: Option<Timestamp>) -> Result<()> {
+        let documents = rtdb_tx::source::owned_row_documents(documents, &self.context.memory)?;
         self.patch_arrow_documents(table, &documents, from, to).await
     }
 
@@ -1324,11 +1108,11 @@ impl<'a> OpenTransaction<'a> {
     }
 
     async fn put_documents(
-        &mut self, table: &TableRef, documents: &crate::Documents, from: Option<Timestamp>, to: Option<Timestamp>,
+        &mut self, table: &TableRef, documents: &rtdb_tx::Documents, from: Option<Timestamp>, to: Option<Timestamp>,
         write: DocumentWrite,
     ) -> Result<()> {
         check_table(table)?;
-        let documents = crate::source::owned_row_documents(documents, &self.context.memory)?;
+        let documents = rtdb_tx::source::owned_row_documents(documents, &self.context.memory)?;
         self.put_arrow_documents(table, &documents, from, to, matches!(write, DocumentWrite::Insert)).await
     }
 
@@ -1339,7 +1123,7 @@ impl<'a> OpenTransaction<'a> {
                 if deadline.replace(*until).is_some() {
                     return Err(Anomaly::incorrect("rtdb.owned/duplicate-deadline", "A transaction may supply one deadline"));
                 }
-                if !crate::system_time::owned_deadline_is_live(self.decision_time().0, until.0) {
+                if !rtdb_tx::system_time::owned_deadline_is_live(self.decision_time().0, until.0) {
                     return Err(Anomaly::new(AnomalyCategory::Conflict, "rtdb.owned/expired", "The transaction reached its deadline before ordering"));
                 }
             }
@@ -1376,7 +1160,7 @@ impl<'a> OpenTransaction<'a> {
         Ok(())
     }
 
-    async fn put_arrow_documents(&mut self, table: &TableRef, documents: &crate::ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
+    async fn put_arrow_documents(&mut self, table: &TableRef, documents: &rtdb_tx::ArrowDocuments, from: Option<Timestamp>, to: Option<Timestamp>, create_only: bool) -> Result<()> {
         let array = documents.array();
         let memory = Arc::clone(&self.context.memory);
         let bytes = array.len().checked_mul(128).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
@@ -1471,7 +1255,7 @@ impl<'a> OpenTransaction<'a> {
             |metadata| metadata.value().logical_type().maybe(),
         );
         if let Some(metadata) = metadata {
-            use crate::values::MetadataErasureUnit;
+            use rtdb_tx::values::MetadataErasureUnit;
 
             let unit = metadata.erasure_unit()?;
             let linked = match &unit {
@@ -1507,7 +1291,7 @@ impl<'a> OpenTransaction<'a> {
             (error_column.clone(), error.map(|error| Value::Transit(error.as_slice().to_vec())).unwrap_or(Value::Null)),
         ]);
         if let Some(sample) = self.decision {
-            document.insert("decision_clock".into(), Value::Binary(crate::OrderedClockEvidence {
+            document.insert("decision_clock".into(), Value::Binary(rtdb_tx::OrderedClockEvidence {
                 observation: sample, slot: self.attempt.clock_slot,
             }.encode().to_vec()));
         }
@@ -1519,7 +1303,6 @@ impl<'a> OpenTransaction<'a> {
 pub const HISTORICAL_KEYED_TRANSACTION_SQL: &str = "SELECT _id, system_time FROM xt.txs FOR ALL VALID_TIME WHERE committed = true AND system_time = (SELECT k._system_from FROM public.rtdb_idempotency_keys FOR SYSTEM_TIME AS OF ? FOR VALID_TIME FROM ? TO NULL AS k WHERE k._id = ? ORDER BY k._system_from DESC LIMIT 1)";
 
 /// How long, from source-log admission, a receipt answers retries of its identity.
-pub const RECEIPT_WINDOW_MICROS: i64 = 3_600_000_000;
 fn receipt_bucket(time: Timestamp) -> i64 { time.0.div_euclid(RECEIPT_WINDOW_MICROS) }
 fn receipt_id(id: &str, bucket: i64) -> Value { Value::Utf8(format!("{bucket}/{id}")) }
 
@@ -2190,7 +1973,6 @@ fn tx_key_context(key: TransactionKey) -> Result<serde_json::Value> {
 }
 
 /// A batch's transaction id is the log position reserved for it.
-pub fn tx_id(at: Pos) -> Result<TxId> { i64::try_from(at.0).map(TxId).map_err(|_| overflow()) }
 
 pub(super) fn next_provisional_id(predecessor: Option<TransactionKey>) -> Result<i64> {
     predecessor.map_or(-1, |key| key.tx_id.0).checked_add(1).ok_or_else(overflow)
@@ -2291,8 +2073,8 @@ mod tests {
             tracer: None,
         };
 
-        let mut resolver = TxResolver::new(None, SourcePosition(0), None, &memory).unwrap();
-        let outcome = resolver.resolve_external(state.snapshot(), resolver.next_position().unwrap(), Timestamp(100), None, None, &mut writer, &context).await.unwrap();
+        let mut resolver = TxResolver::new(None, SourcePosition(0), None, &memory, Arc::new(SqlResolve::new(context))).unwrap();
+        let outcome = resolver.resolve_external(state.snapshot(), resolver.next_position().unwrap(), Timestamp(100), None, None, &mut writer).await.unwrap();
         assert!(outcome.result().committed());
         let tickets = || std::fs::read_dir(directory.path().join(".tmp/catalog-ledger")).map_or(0, |entries| entries
             .filter(|entry| entry.as_ref().is_ok_and(|entry| entry.file_name().to_string_lossy().starts_with("reader-"))).count());
@@ -2304,7 +2086,7 @@ mod tests {
         drop(cursor);
 
         let request = SourceTransaction::new(Vec::new(), SubmitOptions::default(), &memory).unwrap();
-        resolver.resolve_source(state.snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request, &context).await
+        resolver.resolve_source(state.snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), request).await
             .expect("a catalog older than the latest retirement is resolved without a storage admission");
         assert_eq!(tickets(), 0);
     }
@@ -2323,41 +2105,47 @@ mod tests {
             execution_observer: None, tracer: None,
         };
         let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &memory).unwrap();
-        let plans = Arc::clone(&resolver.plans);
+        let port = Arc::new(SqlResolve::new(resolve));
+        let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &memory, port.clone()).unwrap();
         let mut position = 0;
-        let mut resolve_sql = async |sql: &str, args: Option<Vec<Value>>| {
-            let args = args.map(|args| crate::SqlArguments::from_rows(vec![args], &memory).unwrap());
-            let request = SourceTransaction::new(vec![crate::TxOp::Sql { sql: sql.into(), args }], SubmitOptions::default(), &memory).unwrap();
-            let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request, &resolve).await.unwrap();
+        let mut resolve_sql = async |resolver: &mut TxResolver, sql: &str, args: Option<Vec<Value>>| {
+            let args = args.map(|args| rtdb_tx::SqlArguments::from_rows(vec![args], &memory).unwrap());
+            let request = SourceTransaction::new(vec![rtdb_tx::TxOp::Sql { sql: sql.into(), args }], SubmitOptions::default(), &memory).unwrap();
+            let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(u64::try_from(position).unwrap()), SourcePosition(position), Timestamp(100 + position), request).await.unwrap();
             assert!(resolved.result().committed(), "{sql}: {:?}", resolved.result().error());
             state.apply(resolved.writes()).unwrap();
             resolver.take_head().unwrap();
             position += 1;
         };
-        resolve_sql("INSERT INTO docs (_id, v, name) VALUES (1, 1, 'one'), (2, 2, 'two')", None).await;
-        let kept = plans.len();
-        for id in [1, 2, 1] { resolve_sql("UPDATE docs SET v = v + 1 WHERE _id = ?", Some(vec![Value::I64(id)])).await; }
-        assert_eq!(plans.len(), kept + 1, "one statement run in three transactions is kept once");
-        resolve_sql("DELETE FROM docs WHERE name LIKE_REGEX 'x.z'", None).await;
-        assert_eq!(plans.len(), kept + 2, "a pattern evaluated as an ordinary argument holds no memory");
-        for _ in 0..2 { resolve_sql("UPDATE docs SET name = REGEXP_REPLACE(name, 'o', '0') WHERE _id = 1", None).await; }
+        resolve_sql(&mut resolver, "INSERT INTO docs (_id, v, name) VALUES (1, 1, 'one'), (2, 2, 'two')", None).await;
+        let kept = port.plans.len();
+        let update = "UPDATE docs SET v = v + 1 WHERE _id = ?";
+        resolve_sql(&mut resolver, update, Some(vec![Value::I64(1)])).await;
+        let mut successor = TxResolver::new(resolver.resolved_head(), resolver.source_position(), None, &memory, port.clone()).unwrap();
+        successor.preserve_receipt_clock(&resolver);
+        drop(resolver);
+        assert!(port.plans.get(update).is_some());
+        for id in [2, 1] { resolve_sql(&mut successor, update, Some(vec![Value::I64(id)])).await; }
+        assert_eq!(port.plans.len(), kept + 1, "one statement run in three transactions is kept once");
+        resolve_sql(&mut successor, "DELETE FROM docs WHERE name LIKE_REGEX 'x.z'", None).await;
+        assert_eq!(port.plans.len(), kept + 2, "a pattern evaluated as an ordinary argument holds no memory");
+        for _ in 0..2 { resolve_sql(&mut successor, "UPDATE docs SET name = REGEXP_REPLACE(name, 'o', '0') WHERE _id = 1", None).await; }
         let long = format!("UPDATE docs SET v = v + 1 WHERE _id = 2 /*{}*/", "x".repeat(MutationPlans::MAXIMUM_SQL_BYTES));
-        resolve_sql(&long, None).await;
-        assert_eq!(plans.len(), kept + 2, "a plan holding compiled regular-expression forms, or keyed by a long statement, is not kept");
+        resolve_sql(&mut successor, &long, None).await;
+        assert_eq!(port.plans.len(), kept + 2, "a plan holding compiled regular-expression forms, or keyed by a long statement, is not kept");
     }
 
-    struct FixedDecisionClock(crate::DecisionObservation);
+    struct FixedDecisionClock(rtdb_tx::DecisionObservation);
 
     #[async_trait]
-    impl crate::DecisionClock for FixedDecisionClock {
-        async fn observe(&self) -> Result<crate::DecisionObservation> { Ok(self.0) }
+    impl rtdb_tx::DecisionClock for FixedDecisionClock {
+        async fn observe(&self) -> Result<rtdb_tx::DecisionObservation> { Ok(self.0) }
     }
 
     #[tokio::test]
     async fn the_port_resolves_a_timed_transaction_to_the_same_bytes_from_the_same_request() {
         let memory = MemoryBudget::new(1 << 24);
-        let observation = crate::DecisionObservation { domain: [7; 16], epoch: 1, sequence: 3, instant: Timestamp(950) };
+        let observation = rtdb_tx::DecisionObservation { domain: [7; 16], epoch: 1, sequence: 3, instant: Timestamp(950) };
         let context = ResolveContext { footprint_grants: Default::default(),
             decision_clock: Some(Arc::new(FixedDecisionClock(observation))),
             write_event_origins: false,
@@ -2370,11 +2158,10 @@ mod tests {
             execution_observer: None, tracer: None,
         };
         let state = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
-        let plans = MutationPlans::new(&memory);
-        let port: &dyn Resolve = &SqlResolve::new(&context, &plans);
+        let port = SqlResolve::new(context);
         let resolve = async || {
             let options = SubmitOptions { system_time: Some(Timestamp(900)), ..SubmitOptions::default() };
-            let operations = vec![crate::TxOp::Sql { sql: "INSERT INTO docs RECORDS {_id: 1, v: 'one'}".into(), args: None }];
+            let operations = vec![rtdb_tx::TxOp::Sql { sql: "INSERT INTO docs RECORDS {_id: 1, v: 'one'}".into(), args: None }];
             let request = SourceTransaction::new(operations, options, &memory).unwrap();
             let input = ResolveInput::Source { position: SourcePosition(0), log_time: Timestamp(1_000), request, writer: None };
             let predecessor = PredecessorHead { head: None, receipt_time: Some(None), staged: false, system_time_lead_micros: DEFAULT_SYSTEM_TIME_LEAD_MICROS };
@@ -2558,7 +2345,7 @@ mod tests {
         let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
 
         assert_eq!(put.batch(), expected.arrow());
-        let encode = |batch: &RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap();
+        let encode = |batch: &RecordBatch| rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap();
         assert_eq!(encode(put.batch()).as_slice(), encode(copied.batch()).as_slice());
         let content = put.batch().column_by_name("op").unwrap().as_union().child(2).as_struct();
         assert_eq!(content.column(0).as_primitive::<Int64Type>().values().as_ptr(), ids.values().as_ptr());
@@ -2780,7 +2567,7 @@ mod tests {
             tx.stage_mutation_puts(&table, &page, key.system_time)?;
             let writes = tx.buffer.stage()?;
             let batch = writes.tables()[&table].batch().expect("the page stages puts").arrow();
-            Ok(crate::ipc::encode(batch.schema_ref(), [batch], &encoding)?.as_slice().to_vec())
+            Ok(rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &encoding)?.as_slice().to_vec())
         };
         let ample = staged(1 << 24)?;
         let mut refused = false;
@@ -2850,7 +2637,7 @@ mod tests {
         assert_eq!(old.column_types(), combined.column_types());
         let encode = |write: &rtdb_index::TableWrite| {
             let batch = write.batch().unwrap().arrow();
-            crate::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap()
+            rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory).unwrap()
         };
         assert_eq!(encode(old).as_slice(), encode(combined).as_slice());
     }
@@ -3033,7 +2820,7 @@ mod tests {
         for (target, ordinals) in [(&table, &[0, 1, 2, 5, 6, 7][..]), (&other, &[3, 4, 8, 9][..])] {
             let actual = batches.tables()[target].batch().unwrap();
             let expected = rows.tables()[target].batch().unwrap();
-            let bytes = |page: &RecordBatch| crate::ipc::encode(page.schema_ref(), [page], &memory);
+            let bytes = |page: &RecordBatch| rtdb_tx::ipc::encode(page.schema_ref(), [page], &memory);
             assert_eq!(bytes(actual.arrow())?.as_slice(), bytes(expected.arrow())?.as_slice());
             let positions = (0..actual.len()).map(|row| actual.header(row).unwrap().position.unwrap().ordinal).collect::<Vec<_>>();
             assert_eq!(positions.as_slice(), ordinals);
@@ -3113,8 +2900,8 @@ mod tests {
         let items = TableRef::new("public", "items");
         let receipts = receipts_table();
         let tables = [
-            items.clone(), receipts.clone(), crate::bounded_retry::bounded_receipts_table(),
-            crate::replay_submission::replay_table(), TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE),
+            items.clone(), receipts.clone(), rtdb_tx::bounded_retry::bounded_receipts_table(),
+            rtdb_tx::replay_submission::replay_table(), TableRef::new("xt", rtdb_types::PLACED_ATTEMPT_OUTCOME_TABLE),
         ];
         let base = rtdb_index::PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let options = SubmitOptions::default();
@@ -3248,14 +3035,6 @@ mod tests {
         }
         assert!(written > 15, "the statements should write events, wrote {written}");
     }
-}
-
-/// A search index's name keys the object paths of its search files.
-pub(crate) fn check_search_index_name(name: &str) -> Result<()> {
-    if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', '\0', '~']) {
-        return Err(Anomaly::incorrect("xtdb/invalid-search-index-name", format!("Invalid search index name: {name}")));
-    }
-    Ok(())
 }
 
 fn check_ordered_index_name(name: &str) -> Result<()> {

@@ -275,7 +275,7 @@ rust/crates/tx/src/resolver/footprint_grant.rs	footprint_grant_order	verus	merge
 rust/crates/tx/src/resolver/footprint_grant.rs	reclaim_kernel	verus	keep	r-w4-temporal	P25 retained source binding after classic replication removal	design	active
 rust/crates/tx/src/resolver/owned_flight_decision.rs	owned_flight_decision	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
 rust/crates/tx/src/resolver/prepared_landing_basis.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	retire with the C.4 / D.3 mechanism	design	active
-rust/crates/tx/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
+rust/crates/resolve/src/resolver/resolution_candidate.rs	sql_resolution_candidate	verus	keep	r-w4-temporal	RTDB.Core.Resolve	design	active
 rust/crates/tx/src/system_time.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History / RTDB.Core.Temporal	design	active
 rust/crates/tx/src/system_time/trace_tests.rs	system_time	verus	keep	r-w4-temporal	RTDB.Core.History.Time assignment trace (8d181784b4)	design	active
 rust/crates/tx/src/transact/address_close/marker/emission.rs	erase_kernel	verus	keep	r-w4-temporal	RTDB.Erase exact marker emission (cff9edd80d)	design	active

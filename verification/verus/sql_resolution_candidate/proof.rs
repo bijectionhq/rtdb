@@ -2,7 +2,7 @@
 
 #[path = "../../../rust/crates/tx/src/adapter/bounded_add.rs"]
 mod bounded_add;
-#[path = "../../../rust/crates/tx/src/resolver/resolution_candidate.rs"]
+#[path = "../../../rust/crates/resolve/src/resolver/resolution_candidate.rs"]
 mod production;
 
 use vstd::prelude::*;

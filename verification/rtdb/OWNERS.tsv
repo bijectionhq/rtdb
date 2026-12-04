@@ -145,6 +145,7 @@ rust/crates/temporal/**	r-w4-temporal
 rust/crates/text/**	r-w4-query
 rust/crates/tls/**	r-w2-replication
 rust/crates/trie/**	r-w5-compaction
+rust/crates/resolve/**	r-w4-temporal
 rust/crates/tx/**	r-w4-temporal
 rust/crates/tx/src/replica.rs	r-w2-replication
 rust/crates/tx/src/replica/**	r-w2-replication

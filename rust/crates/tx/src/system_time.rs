@@ -231,7 +231,7 @@ pub(crate) fn next_grid_reading(observed: i64) -> Option<i64> {
 #[cfg_attr(verus_keep_ghost, verus_spec(live =>
     ensures live == (observed < exclusive_deadline),
 ))]
-pub(crate) fn owned_deadline_is_live(observed: i64, exclusive_deadline: i64) -> bool {
+pub fn owned_deadline_is_live(observed: i64, exclusive_deadline: i64) -> bool {
     observed < exclusive_deadline
 }
 
@@ -296,7 +296,7 @@ pub(crate) fn accepts_clock_lineage(
     admitted == (receipt == reading && reading as int + 1_000_000 == seat_until as int
         && seat_check && same_booking),
 ))]
-pub(crate) fn original_funded_seat(
+pub fn original_funded_seat(
     reading: i64, receipt: i64, seat_until: i64, seat_check: bool, same_booking: bool,
 ) -> bool {
     receipt == reading && reading.checked_add(CLOCK_SLOT_WIDTH) == Some(seat_until)
@@ -304,7 +304,7 @@ pub(crate) fn original_funded_seat(
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) fn clock_slot_time(
+pub fn clock_slot_time(
     slot: crate::FundedClockSlot,
     head: Option<rtdb_types::TransactionKey>,
     appended: rtdb_types::Timestamp,

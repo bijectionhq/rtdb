@@ -12,10 +12,10 @@ use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TimeUnit, Timestamp, 
 use rtdb_types::StructFields;
 use rtdb_sql::{PrepareOptions, StaticMutation, StaticMutationKind};
 
-use crate::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, SubmitOptions, TxOp};
-use crate::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
-use crate::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
-use crate::values::arguments::{canonical_float_field, compatible_float_cell};
+use rtdb_tx::{ArrowDocumentWrite, ArrowDocuments, Documents, SqlArguments, SubmitOptions, TxOp};
+use rtdb_tx::source::{DocumentCell, Operation, SourceTransaction, owned_projected_documents};
+use rtdb_tx::values::{BoundArgumentRow, canonical_argument_column, plain_scalar_field};
+use rtdb_tx::values::arguments::{canonical_float_field, compatible_float_cell};
 
 // Static planning sees the database name and a fixed empty catalog, even for PATCH.
 // The resolver uses the ordered transaction snapshot when it applies the patch.
@@ -298,7 +298,7 @@ pub fn prepare_scheduled_submission(
         let expanded = match &operation {
             TxOp::Sql { sql, args } => expand(sql, args.as_ref(), &options, database, memory, sql_options, prepared.as_ref())?,
             TxOp::SqlBytes { sql, arg_bytes } => {
-                let args = if arg_bytes.as_slice().is_empty() { None } else { Some(crate::source::decode_arguments(arg_bytes.clone().into_bytes(), memory)?) };
+                let args = if arg_bytes.as_slice().is_empty() { None } else { Some(rtdb_tx::source::decode_arguments(arg_bytes.clone().into_bytes(), memory)?) };
                 expand(sql, args.as_ref(), &options, database, memory, sql_options, None)?
             }
             _ => None,
@@ -392,7 +392,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
             }).collect()).collect();
             let documents = Documents::with_column_order(rows, page_columns, memory)?;
             Arc::get_mut(pending_charge).expect("Static document buffer owns its reservation").shrink_to(4096)?;
-            crate::source::owned_row_documents(&documents, memory)?
+            rtdb_tx::source::owned_row_documents(&documents, memory)?
         };
         let lease = Arc::get_mut(&mut inventory).expect("Static mutation owns its document groups");
         lease.grow_to(lease.bytes().checked_add(512).ok_or_else(overflow)?)?;
@@ -470,7 +470,7 @@ fn expand_plan(plan: &StaticMutation, args: Option<&SqlArguments>, options: &Sub
     }
     flush(pending_bounds, &mut pending, &mut pending_charge)?;
     let operations = groups.into_iter().map(|((valid_from, valid_to), pages)| {
-        let documents = crate::source::coalesce_arrow_documents(pages, memory)?;
+        let documents = rtdb_tx::source::coalesce_arrow_documents(pages, memory)?;
         let table = plan.table.table.clone();
         Ok(match &plan.kind {
             StaticMutationKind::Patch(_) => {
@@ -881,7 +881,7 @@ mod tests {
 
         let projected = submit(args);
 
-        let crate::source::Operation::Public(TxOp::PutArrowDocs { documents, .. }) = &projected.operations[0]
+        let rtdb_tx::source::Operation::Public(TxOp::PutArrowDocs { documents, .. }) = &projected.operations[0]
             else { panic!("Expected Arrow documents") };
         assert!(Arc::ptr_eq(documents.array().column(1), &shared));
         assert_eq!(projected.encode().unwrap().as_slice(), boxed.encode().unwrap().as_slice());
@@ -976,7 +976,7 @@ mod tests {
 
         let projected = submit(args);
 
-        let [crate::source::Operation::Public(TxOp::PutArrowDocs { .. })] = projected.operations.as_slice()
+        let [rtdb_tx::source::Operation::Public(TxOp::PutArrowDocs { .. })] = projected.operations.as_slice()
             else { panic!("Expected one Arrow write in upload order") };
         assert_eq!(projected.encode().unwrap().as_slice(), boxed.encode().unwrap().as_slice());
     }
@@ -1009,7 +1009,7 @@ mod tests {
             (submit(args), boxed)
         };
         let (projected, boxed) = submit(Int64Array::from(vec![1, 2]));
-        assert!(matches!(projected.operations[0], crate::source::Operation::Public(TxOp::PutArrowDocs { .. })));
+        assert!(matches!(projected.operations[0], rtdb_tx::source::Operation::Public(TxOp::PutArrowDocs { .. })));
         assert_eq!(projected.encode().unwrap().as_slice(), boxed.encode().unwrap().as_slice());
 
         let (projected, boxed) = submit(Int64Array::from(vec![None::<i64>, None]));
@@ -1098,7 +1098,7 @@ mod tests {
 #[cfg(test)]
 mod argument_tests {
     use super::*;
-    use crate::source::Operation;
+    use rtdb_tx::source::Operation;
 
     #[test]
     fn static_expansion_requires_referenced_positions_and_ignores_unused_arguments() {
@@ -1127,7 +1127,7 @@ mod series_tests {
             let memory = MemoryBudget::new(1 << 26);
             let options = rtdb_sql::PrepareOptions { generate_series_end_exclusive: end_exclusive, ..Default::default() };
             let request = prepare_submission_with_sql_options(vec![TxOp::Sql { sql: "INSERT INTO docs (_id,v) VALUES (1,GENERATE_SERIES(1,3))".into(),args: None }],SubmitOptions::default(),"xtdb",&memory,&options).unwrap();
-            let [crate::source::Operation::Public(TxOp::Sql { sql, args })] = request.operations.as_slice() else { panic!("SQL source") };
+            let [rtdb_tx::source::Operation::Public(TxOp::Sql { sql, args })] = request.operations.as_slice() else { panic!("SQL source") };
             assert_eq!(sql,"INSERT INTO docs (_id,v) VALUES (1,GENERATE_SERIES(1,3))");
             assert!(args.is_none());
         }

@@ -2,7 +2,7 @@
 
 use async_trait::async_trait;
 use rtdb_index::Snapshot;
-use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, kernel::Pos};
+use rtdb_types::{Anomaly, Result, SourcePosition, Timestamp, TransactionKey, TxId, kernel::Pos};
 use rtdb_format::PlacedAttempt;
 
 use crate::system_time::{TimeReq, assign, time_refusal};
@@ -85,3 +85,5 @@ pub struct ResolveOutcome {
     pub resolved: ResolvedTx,
     pub receipt_time: Timestamp,
 }
+
+pub fn tx_id(at: Pos) -> Result<TxId> { i64::try_from(at.0).map(TxId).map_err(|_| crate::overflow()) }

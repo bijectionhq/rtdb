@@ -26,7 +26,7 @@
  },
  "rtdb.expr/async-required": {
   "category": "internal-guard",
-  "rationale": "Only the synchronous expression API rejects a reached nonzero SLEEP. Query operators evaluate through evaluate_async, and static DML expansion excludes volatile expressions (rust/crates/tx/src/submission.rs:51), so SQL and XTQL SLEEP never reach it.",
+  "rationale": "Only the synchronous expression API rejects a reached nonzero SLEEP. Query operators evaluate through evaluate_async, and static DML expansion excludes volatile expressions (rust/crates/resolve/src/submission.rs:51), so SQL and XTQL SLEEP never reach it.",
   "reference": "core/src/main/clojure/xtdb/expression.clj sleep codegen blocks the calling thread; RTDB suspends instead."
  },
  "rtdb.expr/regex-host-form": {

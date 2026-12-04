@@ -6,5 +6,5 @@ use rtdb_format::PlacedAttempt;
 #[derive(Default)]
 pub(super) struct Attempt {
     pub(super) placed: Option<PlacedAttempt>,
-    pub(super) clock_slot: Option<crate::FundedClockSlot>,
+    pub(super) clock_slot: Option<rtdb_tx::FundedClockSlot>,
 }

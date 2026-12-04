@@ -14,6 +14,7 @@ rtdb-columnar.workspace = true
 rtdb-index.workspace = true
 rtdb-plan.workspace = true
 rtdb-tx.workspace = true
+rtdb-resolve.workspace = true
 async-trait.workspace = true
 chrono.workspace = true
 serde.workspace = true

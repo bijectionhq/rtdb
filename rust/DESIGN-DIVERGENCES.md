@@ -560,8 +560,8 @@ Matching prepared writes reuse planning work and preserve the ordinary submissio
 - `RC/node/src/statement.rs`
 - `RC/query/src/shared_plans.rs`
 - `RC/query/src/compiled.rs`
-- `RC/tx/src/submission.rs` (`PreparedDml`)
-- `RC/tx/src/resolver.rs` (`MutationPlans`)
+- `RC/resolve/src/submission.rs` (`PreparedDml`)
+- `RC/resolve/src/resolver.rs` (`MutationPlans`)
 
 ### 4.5 Scan accelerators: UUID `_id` ranges, IID-ordered `LIMIT`, and top-k sort
 

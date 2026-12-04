@@ -7,12 +7,11 @@ use rtdb_types::{Anomaly, AnomalyCategory, Result, StructFields, TimeUnit, Times
 use rtdb_format::PlacedAttemptScope;
 use sha2::{Digest, Sha256};
 
-use crate::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate, retry_unverifiable};
-use crate::idempotency_window::{BoundedWindow, RetryBody, bounded_window, classify_retry_body};
-use crate::{
-    source::{SourceGuard, SourceTransaction},
-    resolver::{OpenTransaction, ResolveContext, interval, open_read_query, receipt_bucket, receipt_id, receipts_table, time_value, tx_key_context},
-};
+use rtdb_tx::bounded_retry::{BoundedRetry, bounded_receipts_table, duplicate, retry_unverifiable};
+use rtdb_tx::idempotency_window::{BoundedWindow, RetryBody, bounded_window, classify_retry_body};
+use rtdb_tx::source::{SourceGuard, SourceTransaction};
+
+use super::{OpenTransaction, ResolveContext, interval, open_read_query, receipt_bucket, receipt_id, receipts_table, time_value, tx_key_context};
 
 pub(super) fn receipt_body(
     stored: Value,
@@ -132,11 +131,11 @@ impl ReceiptLookup {
             };
             let original = TransactionKey { tx_id: TxId(tx_id), system_time: Timestamp(system_time) };
             let error = match receipt_body(cell(0)?, digest, "rtdb.tx/idempotency-receipt")? {
-                crate::idempotency_window::RetryBody::Duplicate =>
+                rtdb_tx::idempotency_window::RetryBody::Duplicate =>
                     Anomaly::incorrect("rtdb/idempotency-duplicate", "A transaction with this idempotency key already committed"),
-                crate::idempotency_window::RetryBody::Conflict =>
+                rtdb_tx::idempotency_window::RetryBody::Conflict =>
                     Anomaly::new(AnomalyCategory::Conflict, "rtdb/idempotency-conflict", "This idempotency key already committed a different transaction"),
-                crate::idempotency_window::RetryBody::Unverifiable => return Ok(Err(crate::bounded_retry::retry_unverifiable(original.tx_id.0))),
+                rtdb_tx::idempotency_window::RetryBody::Unverifiable => return Ok(Err(rtdb_tx::bounded_retry::retry_unverifiable(original.tx_id.0))),
             };
             return Ok(Err(error.with_context("original", tx_key_context(original)?)
                 .with_context("original-tx-id", tx_id.into()).with_context("original-system-time-micros", system_time.into())));

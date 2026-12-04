@@ -3,24 +3,25 @@ use std::sync::Arc;
 use rtdb_index::{StagedWrite, TransactionBuffer, read::Read};
 use rtdb_types::{Anomaly, Result, Timestamp, TransactionKey, TxId};
 
-use super::{OpenTransaction, ResolveContext};
-use crate::source::Operation;
-use crate::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
-use crate::{ScheduledOperation, SubmitOptions, TxOp};
+use super::{OpenTransaction, SqlResolve};
+use crate::ScheduledOperation;
+use rtdb_tx::source::Operation;
+use rtdb_tx::system_time::{DEFAULT_SYSTEM_TIME_LEAD_MICROS, TimeReq, assign, time_refusal};
+use rtdb_tx::{SubmitOptions, TxOp};
 
 /// A session transaction's operations resolved, in order, against one read of a database its writer then decides.
 /// Each operation reads the read with the writes of the operations before it, as [`Self::read`] does.
-/// Its system time stands in for the writer's: [`crate::transact::session_ops`] makes a valid-time bound at it relative.
+/// Its system time stands in for the writer's: `rtdb_tx::transact::session_ops` makes a valid-time bound at it relative.
 pub struct WriterBatch {
     base: Read,
     /// Taken while an operation applies, and left empty by one that fails.
     buffer: Option<TransactionBuffer>,
     options: SubmitOptions,
-    context: Arc<ResolveContext>,
+    resolve: Arc<SqlResolve>,
 }
 
 impl WriterBatch {
-    pub fn open(base: Read, clock: Timestamp, options: SubmitOptions, context: Arc<ResolveContext>) -> Result<Self> {
+    pub fn open(base: Read, clock: Timestamp, options: SubmitOptions, resolve: Arc<SqlResolve>) -> Result<Self> {
         if options.system_time.is_some() {
             return Err(Anomaly::unsupported("rtdb.multi/system-time", "A database's writer assigns every transaction's system time"));
         }
@@ -28,8 +29,8 @@ impl WriterBatch {
         let id = super::next_provisional_id(predecessor)?;
         let system_time = assign(Some(DEFAULT_SYSTEM_TIME_LEAD_MICROS), predecessor.map(|key| key.system_time.0), TimeReq::Observed(clock.0))
             .map(Timestamp).map_err(time_refusal)?;
-        let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&context.memory))?;
-        Ok(Self { base, buffer: Some(buffer), options, context })
+        let buffer = TransactionBuffer::new(base.snapshot().clone(), TransactionKey { tx_id: TxId(id), system_time }, Arc::clone(&resolve.context.memory))?;
+        Ok(Self { base, buffer: Some(buffer), options, resolve })
     }
 
     /// The read the batch resolves against.
@@ -54,7 +55,7 @@ impl WriterBatch {
             return Err(Anomaly::unsupported("rtdb.multi/session-operation", "The operation is not served by a database's writer"));
         }
         let buffer = self.buffer.take().ok_or_else(failed)?;
-        let mut tx = OpenTransaction::with_buffer(buffer, &self.options, &self.context);
+        let mut tx = OpenTransaction::with_buffer(buffer, &self.options, &self.resolve.context);
         tx.apply(&Operation::Public(operation)).await?;
         self.buffer = Some(tx.buffer);
         Ok(())

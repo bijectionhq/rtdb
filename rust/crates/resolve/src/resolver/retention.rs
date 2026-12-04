@@ -4,7 +4,7 @@ use rtdb_types::{Anomaly, Iid, Result, TableRef, TimeUnit, TxId, Timestamp, Valu
 use sha2::{Digest, Sha256};
 
 use super::OpenTransaction;
-use crate::idempotency_window::advance_retry_clock;
+use rtdb_tx::idempotency_window::advance_retry_clock;
 
 #[derive(Clone, Copy)]
 pub(super) struct RetentionClock {
@@ -20,7 +20,7 @@ impl RetentionClock {
     pub(super) fn with_decision(
         previous: Option<Timestamp>,
         appended: Timestamp,
-        decision: Option<crate::DecisionObservation>,
+        decision: Option<rtdb_tx::DecisionObservation>,
     ) -> Self {
         decision.map_or_else(|| Self::observe(previous, appended),
             |sample| Self { time: sample.instant, previous })
@@ -204,7 +204,7 @@ impl OpenTransaction<'_> {
                 observed,
             ).await?;
         }
-        let bounded = crate::bounded_retry::bounded_receipts_table();
+        let bounded = rtdb_tx::bounded_retry::bounded_receipts_table();
         if self.buffer.contains_table(&bounded) {
             self.retire_receipt_rows(
                 bounded,
@@ -212,7 +212,7 @@ impl OpenTransaction<'_> {
                 observed,
             ).await?;
         }
-        let private = crate::replay_submission::replay_table();
+        let private = rtdb_tx::replay_submission::replay_table();
         if self.buffer.contains_table(&private) {
             self.retire_receipt_rows(
                 private,

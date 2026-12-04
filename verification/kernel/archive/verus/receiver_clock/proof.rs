@@ -11,6 +11,6 @@ const CORRESPONDENCE: &[&str] = &[
     include_str!("../../../rust/crates/directory/src/receiver_clock.rs"),
     include_str!("../../../rust/crates/directory/src/dynamo.rs"),
     include_str!("../../../rust/crates/multi/src/receiver_clock.rs"),
-    include_str!("../../../rust/crates/tx/src/resolver.rs"),
+    include_str!("../../../rust/crates/resolve/src/resolver.rs"),
     include_str!("../../../rust/crates/node/src/node.rs"),
 ];

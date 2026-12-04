@@ -1,5 +1,5 @@
 //! The operations a session transaction's resolved writes stand for, decided by the database's writer as one
-//! [`Transact`](super::Transact) like any other ([`crate::WriterBatch`]).
+//! [`Transact`](super::Transact) like any other (`rtdb_resolve::WriterBatch`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;

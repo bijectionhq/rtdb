@@ -7,7 +7,7 @@ use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, RelationNode, Schema
 use rtdb_query::QueryContext;
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef};
 
-use crate::{SqlArguments, values::BoundArgumentRow};
+use rtdb_tx::{SqlArguments, values::BoundArgumentRow};
 
 use super::{
     OpenTransaction, check_table, execute, mutation_put_batches, overflow,

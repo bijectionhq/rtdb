@@ -39,18 +39,18 @@ impl BoundedRetry {
     pub fn cutoff(&self) -> Timestamp { self.cutoff }
 }
 
-pub(crate) fn bounded_receipts_table() -> TableRef { TableRef::new("xt", RECEIPT_TABLE) }
-pub(crate) fn is_bounded_receipts_table(table: &TableRef) -> bool {
+pub fn bounded_receipts_table() -> TableRef { TableRef::new("xt", RECEIPT_TABLE) }
+pub fn is_bounded_receipts_table(table: &TableRef) -> bool {
     table.schema == "xt" && table.table == RECEIPT_TABLE
 }
 
-pub(crate) fn duplicate(original: TransactionKey) -> Anomaly {
+pub fn duplicate(original: TransactionKey) -> Anomaly {
     Anomaly::incorrect(DUPLICATE, "The bounded retry identity already has a terminal outcome")
         .with_context("original-tx-id", original.tx_id.0.into())
         .with_context("original-system-time-micros", original.system_time.0.into())
 }
 
-pub(crate) fn retry_unverifiable(position: impl Into<serde_json::Value>) -> Anomaly {
+pub fn retry_unverifiable(position: impl Into<serde_json::Value>) -> Anomaly {
     Anomaly::new(
         AnomalyCategory::Conflict,
         "rtdb/retry-unverifiable",

@@ -9,7 +9,8 @@ use async_trait::async_trait;
 use rtdb_columnar::MemoryBudget;
 use rtdb_index::catalog::pressure::Admission;
 use rtdb_tx::transact::{CustodyGroupId, Guard, Op, Outcome, Receipt, Transact, Window, session_ops, unnamed_entities};
-use rtdb_tx::{BOUNDED_RETRY_METADATA_KEY, ResolveContext, RetainedAnomaly, ScheduledOperation, SubmitOptions, TransactionResult, TxOp, WriterBatch};
+use rtdb_resolve::{ScheduledOperation, SqlResolve, WriterBatch};
+use rtdb_tx::{BOUNDED_RETRY_METADATA_KEY, RetainedAnomaly, SubmitOptions, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, TableRef, Timestamp, TransactionKey, TxId, Value, rtdb_v1::{At, Claim}};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
@@ -46,7 +47,7 @@ impl OpenWrite {
     pub(crate) async fn open(database: &Arc<Database>, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken) -> Result<Self> {
         let driver = database.serving_driver();
         let options = SubmitOptions { user_metadata: None, ..options };
-        let (batch, claim, groups) = open_batch(&resolve_context(database), driver, options, now, cancellation).await?;
+        let (batch, claim, groups) = open_batch(&database.resolve, driver, options, now, cancellation).await?;
         Ok(Self { attachment: Arc::downgrade(database), claim, groups, batch, read: false })
     }
 
@@ -118,8 +119,8 @@ pub(crate) async fn submit(
         Some(open) => open.first(database).await?,
         None => First::None,
     };
-    let memory = &database.resolve.memory;
-    let mut fresh = FreshRead { database, context: resolve_context(database), driver, operations: &operations, options: &options, now: &now, cancellation };
+    let memory = &database.memory;
+    let mut fresh = FreshRead { database, driver, operations: &operations, options: &options, now: &now, cancellation };
     let (key, decided) = decide(writer, &retry, fingerprint, first, &mut fresh, memory, cancellation).await?;
     match decided {
         Decided::TakenKey => {
@@ -147,7 +148,6 @@ trait Resolve: Send {
 
 struct FreshRead<'a, F> {
     database: &'a Arc<Database>,
-    context: Arc<ResolveContext>,
     driver: &'a dyn ServingDriver,
     operations: &'a [TxOp],
     options: &'a SubmitOptions,
@@ -158,7 +158,7 @@ struct FreshRead<'a, F> {
 #[async_trait]
 impl<F: Fn() -> Timestamp + Send + Sync> Resolve for FreshRead<'_, F> {
     async fn resolve(&mut self) -> Result<Resolved> {
-        let (mut batch, claim, _) = open_batch(&self.context, self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
+        let (mut batch, claim, _) = open_batch(&self.database.resolve, self.driver, self.options.clone(), (self.now)(), self.cancellation).await?;
         for operation in self.operations {
             batch.apply(ScheduledOperation::from(operation.clone())).await?;
         }
@@ -256,28 +256,22 @@ fn request(key: Vec<u8>, resolved: Resolved, fingerprint: [u8; 32], memory: &Arc
 
 /// The digest of the operations as their client sent them, in the encoding a source log records them in.
 fn fingerprint(database: &Database, operations: &[TxOp], options: &SubmitOptions) -> Result<[u8; 32]> {
-    let source = rtdb_tx::prepare_scheduled_submission(
+    let source = rtdb_resolve::prepare_scheduled_submission(
         operations.iter().cloned().map(ScheduledOperation::from), options.clone(), database.name(),
-        &database.resolve.memory, &rtdb_sql::PrepareOptions::default(),
+        &database.memory, &rtdb_sql::PrepareOptions::default(),
     )?;
     Ok(Sha256::digest(source.encode()?.into_bytes()).into())
 }
 
-fn resolve_context(database: &Database) -> Arc<ResolveContext> {
-    // Resolution reads the writer's files, which the attachment's own pool does not open.
-    Arc::new(ResolveContext { storage: Arc::clone(&database.storage), ..ResolveContext::clone(&database.resolve) })
-}
-
-/// A batch at a tracked, linearizable read, with the read's claim and the custody groups it read.
 async fn open_batch(
-    context: &Arc<ResolveContext>, driver: &dyn ServingDriver, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
+    resolve: &Arc<SqlResolve>, driver: &dyn ServingDriver, options: SubmitOptions, now: Timestamp, cancellation: &CancellationToken,
 ) -> Result<(WriterBatch, Claim, BTreeSet<CustodyGroupId>)> {
     let view = driver.query(QuerySource::new(At::Linearizable, Reads::Unknown), true, now, cancellation).await?;
     if view.custody_scan.is_some() {
         return Err(Anomaly::unsupported("rtdb.multi/session-custody", "A session write cannot resolve against custody-sealed rows"));
     }
     let claim = view.claim.ok_or_else(|| Anomaly::fault("rtdb.multi/session-claim", "A tracked read returned no claim"))?;
-    Ok((WriterBatch::open(view.snapshot, now, options, Arc::clone(context))?, claim, view.custody_groups))
+    Ok((WriterBatch::open(view.snapshot, now, options, Arc::clone(resolve))?, claim, view.custody_groups))
 }
 
 /// The operations `batch` staged, with the ids of the entities it names by iid alone read from its base.
@@ -286,7 +280,7 @@ async fn finish(database: &Database, batch: WriterBatch) -> Result<Vec<Op>> {
     let staged = batch.stage()?;
     let mut ids = BTreeMap::new();
     for (table, iids) in unnamed_entities(&staged)? {
-        let mut admission = Admission::read(&database.resolve.memory)?;
+        let mut admission = Admission::read(&database.memory)?;
         let found = rtdb_query::entities_ever(base.head(), &database.storage, &table, None, &iids, &mut admission).await?;
         ids.insert(table, found);
     }

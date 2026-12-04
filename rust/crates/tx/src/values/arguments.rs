@@ -142,7 +142,7 @@ fn aligned_argument(array: &ArrayRef, source: &Field, target: &Field, memory: &A
     Ok((field.data_type() == target.data_type()).then_some((converted, Some(scratch))))
 }
 
-pub(crate) fn canonical_float_field(field: &Field) -> bool {
+pub fn canonical_float_field(field: &Field) -> bool {
     float_field(field) && unambiguous_field(field)
 }
 
@@ -167,7 +167,7 @@ fn unambiguous_field(field: &Field) -> bool {
     }
 }
 
-pub(crate) fn compatible_float_cell(cell: ArrowCell<'_>, declared: Option<&LogicalType>) -> bool {
+pub fn compatible_float_cell(cell: ArrowCell<'_>, declared: Option<&LogicalType>) -> bool {
     fn compatible(cell: ArrowCell<'_>, logical: &LogicalType) -> Option<()> {
         let ArrowCell { field, array, row } = cell;
         if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {

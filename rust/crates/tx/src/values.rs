@@ -9,10 +9,10 @@ use bytes::Bytes;
 use rtdb_columnar::{ArrowCell, ColumnReader, MemoryBudget, MemoryReservation, OwnedBatch, from_field};
 use rtdb_types::{Anomaly, EntityId, ListKind, LogicalType, Result, TableRef, Timestamp, TransactionKey, TxId, Value};
 
-pub(crate) mod arguments;
+pub mod arguments;
 mod union;
 
-pub(crate) use arguments::valid_argument_union_cell;
+pub use arguments::valid_argument_union_cell;
 
 #[derive(Clone, Debug)]
 pub struct RetainedBytes { data: Bytes, _reservation: Arc<MemoryReservation> }
@@ -61,7 +61,7 @@ pub(crate) struct DecodedDocumentLayout {
 }
 
 impl DecodedDocumentLayout {
-    pub(crate) fn column_type(&self, name: &str) -> Option<&LogicalType> { self.types.get(name) }
+    pub fn column_type(&self, name: &str) -> Option<&LogicalType> { self.types.get(name) }
 
     pub(crate) fn new(fields: &Fields, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let schema = Schema::new(fields.clone());
@@ -211,7 +211,7 @@ enum DocumentInput {
 
 
 #[derive(Clone, Copy)]
-pub(crate) enum IngestMode { External, Mutation }
+pub enum IngestMode { External, Mutation }
 
 impl ArrowDocuments {
     pub fn from_batch(batch: &OwnedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
@@ -275,7 +275,7 @@ impl ArrowDocuments {
             .map(Some)
     }
 
-    pub(crate) fn from_canonical_ingest(batch: &RecordBatch, mode: IngestMode, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn from_canonical_ingest(batch: &RecordBatch, mode: IngestMode, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         Self::from_canonical_ingest_pages(&[batch], mode, memory)
     }
 
@@ -318,7 +318,7 @@ impl ArrowDocuments {
         Self::from_record_batch(&canonical, memory)
     }
 
-    pub(crate) fn from_record_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn from_record_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let schema = batch.schema();
         if batch.num_rows() == 0 || schema.fields().iter().any(|field| !Self::compatible(field, true)) {
             return Ok(None);
@@ -335,7 +335,7 @@ impl ArrowDocuments {
         Self::prepare_columns(batch, &schema, memory)
     }
 
-    pub(crate) fn from_scalar_mutation_page(content: &StructArray, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    pub fn from_scalar_mutation_page(content: &StructArray, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let batch = RecordBatch::from(content.clone());
         let columns = batch.columns().iter().enumerate().map(|(index, column)| {
             if canonical_mutation_scalar(column.as_ref()) { return Ok(Arc::clone(column)); }
@@ -405,7 +405,7 @@ impl ArrowDocuments {
         Ok(Some(Self { array: array.clone(), layout, source_bytes: Some(source_bytes), input: DocumentInput::Arrow }))
     }
 
-    pub(crate) fn patch_parameter(&self, iids: &[rtdb_types::Iid], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
+    pub fn patch_parameter(&self, iids: &[rtdb_types::Iid], memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
         use arrow_schema::Field;
         if iids.len() != self.array.len() {
             return Err(Anomaly::incorrect("xtdb/invalid-iids", "Document and IID counts differ"));
@@ -454,11 +454,11 @@ impl ArrowDocuments {
 
 
     pub fn row_count(&self) -> usize { self.array.len() }
-    pub(crate) fn array(&self) -> &StructArray { &self.array }
-    pub(crate) fn columns(&self) -> &[String] { &self.layout.columns }
-    pub(crate) fn column_type(&self, name: &str) -> Option<&LogicalType> { self.layout.types.get(name) }
+    pub fn array(&self) -> &StructArray { &self.array }
+    pub fn columns(&self) -> &[String] { &self.layout.columns }
+    pub fn column_type(&self, name: &str) -> Option<&LogicalType> { self.layout.types.get(name) }
     pub(crate) fn declared_types(&self) -> &StructFields<LogicalType> { &self.layout.types }
-    pub(crate) fn source_bytes(&self) -> Option<usize> { self.source_bytes }
+    pub fn source_bytes(&self) -> Option<usize> { self.source_bytes }
 
 
 
@@ -467,11 +467,11 @@ impl ArrowDocuments {
 
 
     #[cfg(test)]
-    pub(crate) fn to_rows(&self, omit_nulls: bool, memory: &Arc<MemoryBudget>) -> Result<Documents> {
+    pub fn to_rows(&self, omit_nulls: bool, memory: &Arc<MemoryBudget>) -> Result<Documents> {
         Documents::read_arrow(&self.array, Arc::clone(&self.layout), omit_nulls, memory)
     }
 
-    pub(crate) fn with_entity_id<T>(
+    pub fn with_entity_id<T>(
         &self, row: usize, reader: Option<&(usize, ColumnReader)>, memory: &Arc<MemoryBudget>,
         visit: impl FnOnce(rtdb_columnar::EntityIdRef<'_>) -> T,
     ) -> Result<T> {
@@ -565,7 +565,7 @@ impl ArrowDocuments {
         Ok(Some(Anomaly::incorrect("missing-id", "missing '_id'").with_transit_context("doc", &document)?))
     }
 
-    pub(crate) fn id_reader(&self) -> Result<Option<(usize, ColumnReader)>> {
+    pub fn id_reader(&self) -> Result<Option<(usize, ColumnReader)>> {
         self.array.fields().iter().enumerate().find(|(_, field)| field.name() == "_id")
             .map(|(index, field)| Ok((index, ColumnReader::new(field)?))).transpose()
     }
@@ -768,7 +768,7 @@ fn canonical_bitmap(bitmap: &arrow_buffer::BooleanBuffer) -> bool {
         && (bits == 0 || values.last().is_some_and(|byte| *byte >> bits == 0))
 }
 
-pub(crate) fn canonical_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
+pub fn canonical_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<MemoryBudget>) -> Result<ArrayRef> {
     if let [page] = pages {
         let array = page.column(index);
         let nulls = array.logical_null_count();
@@ -808,7 +808,7 @@ fn copy_argument_column(pages: &[&RecordBatch], index: usize, memory: &Arc<Memor
     rtdb_columnar::retain_array(column, &reservation)
 }
 
-pub(crate) fn plain_scalar_field(field: &arrow_schema::Field) -> bool {
+pub fn plain_scalar_field(field: &arrow_schema::Field) -> bool {
     field.metadata().is_empty() && match field.data_type() {
         DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64 |
         DataType::UInt8 | DataType::UInt16 | DataType::UInt32 | DataType::UInt64 |
@@ -1102,7 +1102,7 @@ impl EntityIds {
     pub fn ids(&self) -> &[EntityId] { &self.ids }
 }
 
-pub(crate) enum MetadataErasureUnit {
+pub enum MetadataErasureUnit {
     Table { table: TableRef, id: EntityId },
 
 }
@@ -1144,7 +1144,7 @@ impl UserMetadata {
     }
     pub fn value(&self) -> &Value { &self.value }
 
-    pub(crate) fn erasure_unit(&self) -> Result<Option<MetadataErasureUnit>> { MetadataErasureUnit::parse(self.value()) }
+    pub fn erasure_unit(&self) -> Result<Option<MetadataErasureUnit>> { MetadataErasureUnit::parse(self.value()) }
 }
 
 #[derive(Clone, Debug)]
@@ -1193,19 +1193,19 @@ pub struct ArgumentRow<'a> {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) enum BoundArgumentRow<'a> {
+pub enum BoundArgumentRow<'a> {
     Values { values: &'a [Value], types: Option<&'a [LogicalType]> },
     Arrow { batch: &'a OwnedBatch, row: usize, types: &'a [LogicalType] },
 }
 
 impl BoundArgumentRow<'_> {
-    pub(crate) fn width(self) -> usize {
+    pub fn width(self) -> usize {
         match self { Self::Values { values, .. } => values.len(), Self::Arrow { batch, .. } => batch.batch().num_columns() }
     }
 }
 
 impl<'a> ArgumentRow<'a> {
-    pub(crate) fn borrowed(values: &'a [Value]) -> Self {
+    pub fn borrowed(values: &'a [Value]) -> Self {
         Self { values: Cow::Borrowed(values), _reservation: None }
     }
 }
@@ -1338,7 +1338,7 @@ impl SqlArguments {
         Ok(arguments)
     }
 
-    pub(crate) fn built_from_rows(&self) -> bool {
+    pub fn built_from_rows(&self) -> bool {
         self.chunks.iter().any(|(_, chunk)| matches!(chunk.as_ref(), ArgumentChunk::Arrow {
             source_layout: SourceArgumentLayout::BuiltFromRows, ..
         }))
@@ -1397,11 +1397,11 @@ impl SqlArguments {
         })
     }
 
-    pub(crate) fn indexed_bound_rows(&self) -> impl Iterator<Item = Result<(usize, BoundArgumentRow<'_>)>> {
+    pub fn indexed_bound_rows(&self) -> impl Iterator<Item = Result<(usize, BoundArgumentRow<'_>)>> {
         self.indexed_bound_rows_with_source_types().map(|row| row.map(|(index, binding, _)| (index, binding)))
     }
 
-    pub(crate) fn indexed_bound_rows_with_source_types(&self)
+    pub fn indexed_bound_rows_with_source_types(&self)
         -> impl Iterator<Item = Result<(usize, BoundArgumentRow<'_>, Option<&[LogicalType]>)>> {
         let types = self.types();
         self.chunks.iter().flat_map(move |(start, chunk)| (0..chunk.len()).map(move |row| {
@@ -1419,7 +1419,7 @@ impl SqlArguments {
         }))
     }
 
-    pub(crate) fn uniform_arrow_pages(&self) -> Option<Vec<&RecordBatch>> {
+    pub fn uniform_arrow_pages(&self) -> Option<Vec<&RecordBatch>> {
         let pages = self.chunks.iter().map(|(_, chunk)| match chunk.as_ref() {
             ArgumentChunk::Arrow { batch, .. } => Some(batch.batch()),
             ArgumentChunk::Rows { .. } => None,
@@ -1428,7 +1428,7 @@ impl SqlArguments {
         pages.iter().all(|page| page.schema_ref() == first).then_some(pages)
     }
 
-    pub(crate) fn has_single_canonical_arrow_row(&self) -> bool {
+    pub fn has_single_canonical_arrow_row(&self) -> bool {
         matches!(self.chunks.as_slice(), [(_, chunk)] if
             matches!(chunk.as_ref(), ArgumentChunk::Arrow { source_layout: SourceArgumentLayout::CanonicalRow, .. }))
     }
@@ -1486,6 +1486,22 @@ pub struct FundedClockSlot {
 
 #[derive(Clone, Copy, Debug)]
 pub enum ArrowDocumentWrite { Put, Insert, Patch }
+
+/// The resolver's durable footprint grant settings, configured from the node configuration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FootprintGrantOptions {
+    /// The optimistic conflicts a work key may absorb before its durable debit is exhausted, where its
+    /// `DebitOnConflict` operation names no limit of its own.
+    pub optimistic_conflict_limit: std::num::NonZeroU8,
+}
+
+impl FootprintGrantOptions {
+    pub const DEFAULT_OPTIMISTIC_CONFLICT_LIMIT: std::num::NonZeroU8 = std::num::NonZeroU8::new(3).unwrap();
+}
+
+impl Default for FootprintGrantOptions {
+    fn default() -> Self { Self { optimistic_conflict_limit: Self::DEFAULT_OPTIMISTIC_CONFLICT_LIMIT } }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]

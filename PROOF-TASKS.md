@@ -72,6 +72,9 @@ No prover runs until the final pass: a written task names its checker command in
 - Fix 11 system-time port (codex-resolve-prep): confirm the public `assign` contract remains visible through the `system_time` Verus mount.
   If Verus requires wider spec visibility for the public postcondition, widen the ghost helpers `spec_assign` and `addressable_time` while preserving the system-time laws and their existing mutations.
   The two ghost helpers now match the visibility of the public `assign` contract; deferred checks use the restored `system_time` registration from P31.
+- Fix 11 slice 5 (codex-resolve): rebind the system-time replay mutation to the surviving source-abort smoothing path and its regression.
+  The classic catalog-transaction test and the `Resolving::db_op` mutation anchor were removed with ATTACH and DETACH in `0de29fb8b4`.
+  Review the funded-clock shell check for the retired owned-range validator and refresh the source-completeness evidence after the relocated resolver passes the deferred checks.
 
 ## P8 Later, when their source lands
 - status: todo (config and classic retirement recorded; page value law open)

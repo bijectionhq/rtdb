@@ -6,7 +6,7 @@ use rtdb_node::*;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_tx::TransactionAuthorization;
+use rtdb_resolve::TransactionAuthorization;
 use rtdb_tx::transact::{Op, Outcome, ValidTime, ValidTimeBound};
 use rtdb_types::{Result, StructFields, TableRef, Timestamp, Value};
 

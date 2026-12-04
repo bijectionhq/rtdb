@@ -77,7 +77,7 @@ impl Write for Output {
     fn flush(&mut self) -> io::Result<()> { Ok(()) }
 }
 
-pub(crate) fn encode<'a>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, memory: &Arc<MemoryBudget>) -> Result<RetainedBytes> {
+pub fn encode<'a>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, memory: &Arc<MemoryBudget>) -> Result<RetainedBytes> {
     let mut output = Output::new(memory, 0)?;
     output.write_stream(schema, pages)?;
     let (data, reservation) = output.into_parts();

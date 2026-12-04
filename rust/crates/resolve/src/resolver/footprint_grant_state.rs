@@ -12,28 +12,13 @@ use rtdb_types::{
 };
 use sha2::{Digest, Sha256};
 
-use super::footprint_grant::{
+use rtdb_tx::footprint_grant::{
     self, GrantWriter, GrantProposalVerdict, TransferVerdict,
     WaiterEntry, WriterKind,
 };
+use rtdb_tx::{FootprintGrantOp, FootprintGrantOptions};
+
 use super::{OpenTransaction, interval, overflow, positioned_control::{ControlCell, control_record}};
-use crate::FootprintGrantOp;
-
-/// The resolver's durable footprint grant settings, configured from the node configuration.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FootprintGrantOptions {
-    /// The optimistic conflicts a work key may absorb before its durable debit is exhausted, where its
-    /// `DebitOnConflict` operation names no limit of its own.
-    pub optimistic_conflict_limit: std::num::NonZeroU8,
-}
-
-impl FootprintGrantOptions {
-    pub const DEFAULT_OPTIMISTIC_CONFLICT_LIMIT: std::num::NonZeroU8 = std::num::NonZeroU8::new(3).unwrap();
-}
-
-impl Default for FootprintGrantOptions {
-    fn default() -> Self { Self { optimistic_conflict_limit: Self::DEFAULT_OPTIMISTIC_CONFLICT_LIMIT } }
-}
 
 pub(crate) const SS8_WORK_DEBITS: &str = "ss8_work_debits";
 pub(crate) const SS8_FOOTPRINT_GRANTS: &str = "ss8_footprint_grants";
@@ -779,7 +764,7 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 24);
         let context = grant_test_context(&memory);
-        let options = crate::SubmitOptions::default();
+        let options = rtdb_tx::SubmitOptions::default();
         let base = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
         let prior = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let key = TransactionKey { tx_id: TxId(2), system_time: Timestamp(20) };
@@ -814,7 +799,7 @@ mod tests {
 
         let expected = baseline.stage()?;
         let actual = transaction.buffer.stage()?;
-        let encode = |batch: &RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], &memory);
+        let encode = |batch: &RecordBatch| rtdb_tx::ipc::encode(batch.schema_ref(), [batch], &memory);
         let expected = expected.tables()[&table].batch().unwrap().arrow();
         let actual = actual.tables()[&table].batch().unwrap().arrow();
         assert_eq!(encode(expected)?.as_slice(), encode(actual)?.as_slice());
@@ -828,7 +813,7 @@ mod tests {
 
         let table = ss8_footprint_grants_table();
         let base = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests())?;
-        let options = crate::SubmitOptions::default();
+        let options = rtdb_tx::SubmitOptions::default();
         let key = TransactionKey { tx_id: TxId(1), system_time: Timestamp(10) };
         let mut waiter = DurableGrantRow {
             work_key: "waiter".into(), work_age: 2, writer_attempt: 1, reopened_cut: key.tx_id.0, progress_step: 0,

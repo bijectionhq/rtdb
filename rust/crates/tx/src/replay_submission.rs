@@ -26,16 +26,16 @@ impl ReplaySubmission {
         Ok(Self { key, submitted_at, not_after, expires_at })
     }
 
-    pub(crate) fn key(&self) -> &str { std::str::from_utf8(&self.key).expect("replay key is ASCII") }
-    pub(crate) fn submitted_at(&self) -> Timestamp { self.submitted_at }
-    pub(crate) fn not_after(&self) -> Timestamp { self.not_after }
-    pub(crate) fn expires_at(&self) -> Timestamp { self.expires_at }
+    pub fn key(&self) -> &str { std::str::from_utf8(&self.key).expect("replay key is ASCII") }
+    pub fn submitted_at(&self) -> Timestamp { self.submitted_at }
+    pub fn not_after(&self) -> Timestamp { self.not_after }
+    pub fn expires_at(&self) -> Timestamp { self.expires_at }
 }
 
-pub(crate) fn replay_table() -> TableRef { TableRef::new("xt", REPLAY_TABLE) }
-pub(crate) fn is_replay_table(table: &TableRef) -> bool { table.schema == "xt" && table.table == REPLAY_TABLE }
+pub fn replay_table() -> TableRef { TableRef::new("xt", REPLAY_TABLE) }
+pub fn is_replay_table(table: &TableRef) -> bool { table.schema == "xt" && table.table == REPLAY_TABLE }
 
-pub(crate) fn duplicate_replay(original: TransactionKey) -> Anomaly {
+pub fn duplicate_replay(original: TransactionKey) -> Anomaly {
     Anomaly::incorrect(DUPLICATE_REPLAY, "The replay command already committed")
         .with_context("original-tx-id", original.tx_id.0.into())
         .with_context("original-system-time-micros", original.system_time.0.into())

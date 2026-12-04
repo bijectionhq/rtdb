@@ -540,7 +540,7 @@ impl<'a> Candidate<'a> {
                 definition.indexes.insert(index.name.clone(), index.clone());
             }
             Declaration::RankedIndex { name, definition: ranked } => {
-                crate::resolver::check_search_index_name(name)?;
+                check_search_index_name(name)?;
                 let mut ranked = ranked.clone();
                 if !(1..=16).contains(&ranked.columns.len())
                     || ranked.columns.iter().collect::<BTreeSet<_>>().len() != ranked.columns.len()
@@ -758,4 +758,12 @@ fn write_scope_error() -> Anomaly {
 
 fn labelled_time_error() -> Anomaly {
     Anomaly::unsupported("rtdb/labelled-time", "Labelled rows require explicit valid time and literal cells")
+}
+
+/// A search index's name keys the object paths of its search files.
+pub fn check_search_index_name(name: &str) -> Result<()> {
+    if name.is_empty() || matches!(name, "." | "..") || name.contains(['/', '\\', '\0', '~']) {
+        return Err(Anomaly::incorrect("xtdb/invalid-search-index-name", format!("Invalid search index name: {name}")));
+    }
+    Ok(())
 }

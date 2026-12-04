@@ -5,7 +5,8 @@ use rtdb_plan::{Catalog, CatalogLookups, ColumnId, Field, PreparedStatement, Rec
 use rtdb_observe::TraceValue;
 use rtdb_query::{PreparedQuery, QueryContext, QueryCursor, RuntimeSchema, SharedPlan, SharedPlanKey};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, StatementKind, StatementSyntaxBatch};
-use rtdb_tx::{PreparedDml, ScheduledOperation, SqlArguments, TxOp};
+use rtdb_resolve::{PreparedDml, ScheduledOperation};
+use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, LogicalType, MemoryBudget, PgType, Result, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

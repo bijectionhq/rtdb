@@ -2,7 +2,7 @@ use std::sync::{Arc, atomic::{AtomicU64, Ordering}};
 
 use rtdb_columnar::MemoryBudget;
 use rtdb_storage::{ObjectStore, cache::BufferPool};
-use rtdb_tx::{ResolveContext, TransactionAuthorization};
+use rtdb_resolve::{ResolveContext, SqlResolve, TransactionAuthorization};
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 
@@ -31,7 +31,8 @@ pub struct Database {
     pub(crate) protected_equality_epoch: uuid::Uuid,
     name: String,
     pub(crate) storage: Arc<BufferPool>,
-    pub(crate) resolve: Arc<ResolveContext>,
+    pub(crate) resolve: Arc<SqlResolve>,
+    pub(crate) memory: Arc<MemoryBudget>,
     serving: Arc<dyn ServingDriver>,
     application_placement: ApplicationPlacement,
     placement_token: Arc<PlacementToken>,
@@ -128,20 +129,20 @@ impl DatabaseFactory {
         let storage = driver.files().ok_or_else(|| Anomaly::fault("rtdb/multi-attachment", "A placed driver serves no files"))?;
         let (memory, query_cpu) = budget.unwrap_or_else(|| (Arc::clone(&self.memory), Arc::new(rtdb_query::QueryCpu::default())));
         let cancellation = parent.child_token();
-        let resolve = Arc::new(ResolveContext {
+        let resolve = Arc::new(SqlResolve::new(ResolveContext {
             footprint_grants: self.options.footprint_grants,
             decision_clock: self.decision_clock.clone(),
             write_event_origins: self.write_event_origins,
             owned_witness_scope: None,
-            database: name.clone(), storage: Arc::clone(&storage), memory,
+            database: name.clone(), storage: Arc::clone(&storage), memory: Arc::clone(&memory),
             query_options: self.options.query.clone(),
             scan_accelerators: Arc::clone(&self.accelerators),
             cancellation: cancellation.clone(), default_tz: self.options.default_timezone.clone(), authorization: Arc::clone(&self.authorization),
-            execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() });
+            execution_observer: self.execution_observer.clone(), tracer: self.tracer.clone() }));
         let fragment_origin = rtdb_query::FragmentOrigin { database: driver.database_id() };
         static ATTACHMENTS: AtomicU64 = AtomicU64::new(0);
         Ok(Arc::new(Database {
-            attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve,
+            attachment: ATTACHMENTS.fetch_add(1, Ordering::Relaxed), protected_equality_epoch: uuid::Uuid::new_v4(), name, storage, resolve, memory,
             serving: driver, application_placement: placement, placement_token: token,
             custody_provider: Default::default(), await_authority: crate::AwaitAuthority::SourcePosition,
             submitted_bytes: AtomicU64::new(0), query_cpu, fragment_origin, cancellation,

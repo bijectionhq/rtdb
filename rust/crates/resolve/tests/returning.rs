@@ -3,7 +3,8 @@ use rtdb_columnar::{MemoryBudget, read_value};
 use rtdb_index::PartitionState;
 use rtdb_query::{CatalogSnapshot, DatabaseSnapshot, PreparedQuery, QueryContext, QueryOptions};
 use rtdb_storage::{MemoryStore, cache::BufferPool};
-use rtdb_tx::{ResolveContext, source::SourceTransaction, SqlArguments, SubmitOptions, TransactionAuthorization, TxOp, TxResolver, prepare_submission};
+use rtdb_resolve::{ResolveContext, SqlResolve, TransactionAuthorization, prepare_submission};
+use rtdb_tx::{source::SourceTransaction, SqlArguments, SubmitOptions, TxOp, TxResolver};
 use rtdb_types::{Result, SourcePosition, Timestamp, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -18,7 +19,7 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
     {
         let state = PartitionState::empty(Default::default(), rtdb_types::LineageKeys::for_tests()).unwrap();
         let context = ResolveContext { footprint_grants: Default::default(), decision_clock: None, write_event_origins: false, owned_witness_scope: None, database: "xtdb".into(), storage: Arc::new(BufferPool::new(Arc::new(MemoryStore::default()), 1 << 20)), memory: Arc::clone(&memory), query_options: QueryOptions::default(), scan_accelerators: Default::default(), cancellation: CancellationToken::new(), default_tz: "UTC".into(), authorization: Arc::new(Authorization), execution_observer: None, tracer: None };
-        let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &memory).unwrap();
+        let mut resolver = TxResolver::new(None, SourcePosition(-1), None, &memory, Arc::new(SqlResolve::new(context.clone()))).unwrap();
         let operations = [
             "INSERT INTO docs (_id,foo) VALUES (1,'bar') RETURNING * EXCLUDE foo",
             "INSERT INTO docs (_id,foo) VALUES (2,'bar'),(3,'wuf') RETURNING _id",
@@ -27,12 +28,12 @@ async fn ignore_returning_keys_3668_mutates_and_reads_the_same_transaction() {
             "INSERT INTO docs RECORDS {_id:4,foo:'records'} RETURNING missing,unknown_function(1),1/0,?",
         ].into_iter().map(|sql| TxOp::Sql { sql: sql.into(), args: None }).collect();
         let source = SourceTransaction::new(operations, SubmitOptions::default(), &memory).unwrap();
-        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source, &context).await.unwrap();
+        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(0), SourcePosition(0), Timestamp(100), source).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         drop(resolver.take_head().unwrap()); state.apply(resolved.writes()).unwrap();
         let arguments = SqlArguments::from_rows(vec![vec![Value::Utf8("parameter".into()), Value::I64(4)]], &memory).unwrap();
         let source = SourceTransaction::new(vec![TxOp::Sql { sql: "UPDATE docs SET foo=? WHERE _id=? RETURNING $99,?,1/0".into(), args: Some(arguments) }], SubmitOptions::default(), &memory).unwrap();
-        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), source, &context).await.unwrap();
+        let resolved = resolver.resolve_source(state.value().snapshot(), rtdb_types::kernel::Pos(1), SourcePosition(1), Timestamp(101), source).await.unwrap();
         assert!(resolved.result().committed(), "{:?}", resolved.result());
         drop(resolver.take_head().unwrap()); state.apply(resolved.writes()).unwrap();
 

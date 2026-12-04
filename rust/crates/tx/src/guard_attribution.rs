@@ -10,7 +10,7 @@ use vstd::prelude::*;
         None
     },
 ))]
-pub(crate) fn guard_time_at(index: usize, after_bootstrap: bool, submitted_at: i64) -> Option<i64> {
+pub fn guard_time_at(index: usize, after_bootstrap: bool, submitted_at: i64) -> Option<i64> {
     let guard_index = if after_bootstrap { 1 } else { 0 };
     if index == guard_index { Some(submitted_at) } else { None }
 }
@@ -23,7 +23,7 @@ mod original {
     const TX_ID: &str = "legacy-guard-original-tx-id";
     const SYSTEM_TIME: &str = "legacy-guard-original-system-time-micros";
 
-    pub(crate) fn with_historical_original(error: Anomaly, original: TransactionKey) -> Anomaly {
+    pub fn with_historical_original(error: Anomaly, original: TransactionKey) -> Anomaly {
         error.with_context(TX_ID, original.tx_id.0.into())
             .with_context(SYSTEM_TIME, original.system_time.0.into())
     }
@@ -49,4 +49,4 @@ mod original {
 #[cfg(not(verus_keep_ghost))]
 pub use original::attributed_historical_guard_original;
 #[cfg(not(verus_keep_ghost))]
-pub(crate) use original::with_historical_original;
+pub use original::with_historical_original;

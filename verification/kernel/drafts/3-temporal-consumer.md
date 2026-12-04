@@ -408,7 +408,7 @@ Steps 1–4 can run in parallel; 5–7 depend on 00 OD-4 and row 7 being accepte
 | 9 | Canonical coalesced rows (OD-T3(b)) in `EntityResolver` emission | `rust/crates/temporal/src/lib.rs` | Lean-generated row trace passes; C14 fails; `cargo test --locked -p rtdb-temporal` | No |
 | 10 | Search no-leak: recompute `_system_to` under the cap; drop cross-file tie fallback once strict time holds | `rust/crates/search/src/{accelerate.rs,rectangle.rs,file/write.rs}`, `verification/verus/search_visibility/**` | `cargo test --locked -p rtdb-search`; C8 fails; Verus `search_visibility` verifies | No |
 | 11 | Compaction lemmas wired: T-NORM, T-RECENCY cited by the Repr boundary; same-time path simplified after step 8 | `rust/crates/maintenance/src/merge.rs` | `cargo test --locked -p rtdb-maintenance merge` including the before/after `rows` comparison | No |
-| 12 | Lead bound `Λ` (OD-T1(b)): resolver setting, capability check, refusal code | `rust/crates/tx/src/{resolver,system_time}.rs`, gateway capability (G19) | `cargo test --locked -p rtdb-tx supplied_time`; C5 fails | No (gateway capability part is hosted) |
+| 12 | Lead bound `Λ` (OD-T1(b)): resolver setting, capability check, refusal code | `rust/crates/resolve/src/resolver.rs`, `rust/crates/tx/src/system_time.rs`, gateway capability (G19) | `cargo test --locked -p rtdb-resolve supplied_time`; C5 fails | No (gateway capability part is hosted) |
 | 13 | Retire: `verification/tla/ExactTemporalCut*`, old Lean files, Kani harnesses, multi and ordered-index temporal Lean, `run.py` temporal cases | `verification/**` | `git grep -E "ExactTemporalCut|CeilingStudy|RTDB.Temporal\b"` only in history; `run.py` lists no retired case | Adjacent for `verification/multi`: coordinate |
 
 ---

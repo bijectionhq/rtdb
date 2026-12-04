@@ -23,7 +23,7 @@ assert lookup.index("await_source(source") < lookup.index("outcome_query(Outcome
 assert "WHERE source_position = ? LIMIT 2" in node
 assert "outcome.replace(TxId(id)).is_some()" in lookup
 assert "xtdb/tx-await-source-missing" in lookup
-resolver = "rust/crates/tx/src/resolver.rs"
+resolver = "rust/crates/resolve/src/resolver.rs"
 old, new = (
     subprocess.check_output(["git", "show", f"{rev}:{resolver}"], text=True)
     for rev in (revision + "^", revision)

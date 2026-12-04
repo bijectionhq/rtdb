@@ -220,6 +220,10 @@ Each slice updates the Verus `area.json` bindings that name the files it moves (
    - the plan memo moves from `TxResolver` into the implementation, so it lives for the database rather than the leader term;
    - the resolver reaches `rtdb-tx` internals that become public surface: `system_time::{assign, TimeReq, time_refusal}`, `source::{Operation, SourceGuard}` and `SourceTransaction`'s crate-private fields;
    - `verification/run.py` mutates the `self.smooth(log_time)` line of `Resolving::db_op` by path, so it follows the file.
+   Slice 5 moves the resolver, submission pre-check, funded predecessor reads and SQL writer batches into `rtdb-resolve`.
+   The classic replication driver was removed, so node constructs the database-scoped `SqlResolve` for its live SQL batches and the source-resolution fixtures inject the same implementation through `Arc<dyn Resolve>`.
+   The footprint grant decisions and options stay in `rtdb-tx`, while the grant driver that operates on the open transaction follows the resolver.
+   Writer prefetch still reaches `rtdb-query` until the read-set move in slice 3.
 6. `refactor(reclaim,tx)`: move the footprint grant into `rtdb-reclaim` behind the port `rtdb-tx` declares.
 
 ### Risks

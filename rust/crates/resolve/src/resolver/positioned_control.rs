@@ -77,7 +77,7 @@ pub(super) fn assert_control_bytes(
 
     let legacy = legacy.stage()?;
     let typed = typed.stage()?;
-    let encode = |batch: &arrow_array::RecordBatch| crate::ipc::encode(batch.schema_ref(), [batch], memory);
+    let encode = |batch: &arrow_array::RecordBatch| rtdb_tx::ipc::encode(batch.schema_ref(), [batch], memory);
     let expected = legacy.tables()[table].batch().unwrap().arrow();
     let actual = typed.tables()[table].batch().unwrap().arrow();
     assert_eq!(encode(expected)?.as_slice(), encode(actual)?.as_slice());

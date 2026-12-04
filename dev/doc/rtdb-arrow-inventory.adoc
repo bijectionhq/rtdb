@@ -38,7 +38,7 @@ See link:../../rust/crates/pg-source/src/decoder.rs[WAL], link:../../rust/crates
 Static mutation projections select argument buffers where the projection supports it and write computed results to Arrow document groups.
 |Generic expressions read their reached arguments and compute scalar or nested result cells.
 Static DML infers decimal precision from coefficients where the document writer requires it.
-See link:../../rust/crates/tx/src/submission.rs[static SQL] and link:../../rust/crates/tx/src/values/arguments.rs[argument alignment].
+See link:../../rust/crates/resolve/src/submission.rs[static SQL] and link:../../rust/crates/tx/src/values/arguments.rs[argument alignment].
 
 |Source transactions and receipts
 |Ordinary puts, patches, and create-only inserts replay as Arrow documents.
@@ -55,7 +55,7 @@ PATCH binds document and IID vectors and carries selected payloads through gap f
 |Valid-time bounds and IIDs are interpreted as event headers.
 Create-only inserts check the transaction's preceding writes before staging.
 Delete and erase controls, transaction results, and retry and receipt markers construct their own small records.
-See link:../../rust/crates/tx/src/resolver.rs[resolution] and link:../../rust/crates/query/src/patch.rs[gap filling].
+See link:../../rust/crates/resolve/src/resolver.rs[resolution] and link:../../rust/crates/query/src/patch.rs[gap filling].
 
 |Replica log, live index and persistence
 |The live index, replica event payloads, persisted tries and compaction carry Arrow events.

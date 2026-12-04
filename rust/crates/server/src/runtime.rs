@@ -4,7 +4,7 @@ use rtdb_auth::Authenticator;
 use rtdb_columnar::MemoryBudget;
 use rtdb_metrics::Registry;
 use rtdb_node::{Node, NodeDriver, NodeServices, SystemClock};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_resolve::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::sync::CancellationToken;
