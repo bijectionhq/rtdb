@@ -49,15 +49,24 @@ pub fn local_services(authorization: Arc<dyn TransactionAuthorization>, users: A
 
 pub fn local_services_with_search_format(authorization: Arc<dyn TransactionAuthorization>,
     users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat, runtime_clock: &'static dyn rtdb_types::HostClock) -> NodeServices {
+    local_services_with_artefacts(authorization, users, metrics, format, runtime_clock).0
+}
+
+/// The node's query services and the corresponding artefacts for a local placed writer.
+pub fn local_services_with_artefacts(authorization: Arc<dyn TransactionAuthorization>,
+    users: Arc<dyn CatalogUsers>, metrics: Arc<dyn CatalogMetrics>, format: SearchFileFormat, runtime_clock: &'static dyn rtdb_types::HostClock,
+) -> (NodeServices, Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>) {
     let search = default_search(format);
-    NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
+    let artefact_kinds: Vec<_> = search.artefact_kinds.into_iter().chain([
+        Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
+        Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
+    ]).collect();
+    let services = NodeServices { transaction_authorization: authorization, clock: Arc::new(runtime_clock), runtime_clock, catalog_users: users, catalog_metrics: metrics, execution_observer: None, tracer: None,
         decision_clock: None, scan_fragmenter: None,
-        artefact_kinds: search.artefact_kinds.into_iter().chain([
-            Arc::new(rtdb_spatial::SpatialArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
-            Arc::new(rtdb_vector::VectorArtefacts::new(&rtdb_keys::storage::artefact_io::LocalArtefactStager)) as Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>,
-        ]).collect(),
+        write_event_origins: artefact_kinds.iter().any(|kind| kind.enables_event_history()),
         scan_accelerators: search.scan_accelerators.into_iter()
-            .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::ScanAccelerator>]).collect() }
+            .chain([Arc::new(rtdb_vector::VectorAccelerator::default()) as Arc<dyn rtdb_query::ScanAccelerator>]).collect() };
+    (services, artefact_kinds)
 }
 
 pub async fn open(options: NodeOptions, services: NodeServices) -> Result<(Node, NodeDriver)> {

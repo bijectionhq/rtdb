@@ -1,4 +1,3 @@
-use rtdb_fold::PartitionValue;
 use rtdb_cell::read_capture::DatabaseRead;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -44,9 +43,8 @@ pub struct NodeServices {
     pub tracer: Option<Arc<dyn rtdb_observe::Tracer>>,
     /// Splits a placed database's large scans into fragments other nodes read; absent, every scan reads its tries here.
     pub scan_fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
-    /// The kinds of derived artefact the node's databases build; resolved writes record their events' origins when one reads
-    /// entity history.
-    pub artefact_kinds: Vec<Arc<dyn rtdb_fold::artefact_contracts::ArtefactKind<PartitionValue>>>,
+    /// Record resolved events' origins for artefacts that read entity history.
+    pub write_event_origins: bool,
     /// Consulted by every scan before it opens, unless `NodeOptions::scan_acceleration` is off.
     pub scan_accelerators: Vec<Arc<dyn rtdb_query::ScanAccelerator>>,
 }
@@ -133,7 +131,7 @@ impl Node {
         let scan_fragmenter = services.scan_fragmenter.take()
             .map(|peer| Arc::new(crate::ScanDispatch(peer)) as Arc<dyn rtdb_query_scan::ScanFragmenter>);
         services.scan_accelerators.insert(0, (assembly.ordered_accelerator)());
-        let write_event_origins = services.artefact_kinds.iter().any(|kind| kind.enables_event_history());
+        let write_event_origins = services.write_event_origins;
         let factory = Arc::new(DatabaseFactory { query_memory: memory.scope(), memory,
             authorization: services.transaction_authorization, execution_observer: services.execution_observer, tracer: services.tracer,
             clock: services.clock, decision_clock: services.decision_clock, write_event_origins,

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use rtdb_fold::{PartitionValue, artefact_contracts::ArtefactKind};
+use rtdb_fold::artefact_contracts::ArtefactKind;
 use rtdb_keys::storage::artefact_io::LocalArtefactStager;
 use rtdb_observe::CatalogMetrics;
 use rtdb_plan::CatalogUsers;
@@ -18,11 +18,7 @@ pub fn local_services(
     catalog_metrics: Arc<dyn CatalogMetrics>,
 ) -> NodeServices {
     let search = rtdb_search::SearchRuntime::new(256 << 20, &LocalArtefactStager);
-    let artefact_kinds: Vec<Arc<dyn ArtefactKind<PartitionValue>>> = vec![
-        search.artefacts(),
-        Arc::new(rtdb_spatial::SpatialArtefacts::new(&LocalArtefactStager)),
-        Arc::new(rtdb_vector::VectorArtefacts::new(&LocalArtefactStager)),
-    ];
+    let write_event_origins = search.artefacts().enables_event_history();
     let scan_accelerators: Vec<Arc<dyn ScanAccelerator>> = vec![
         search.accelerator(),
         Arc::new(rtdb_vector::VectorAccelerator::default()),
@@ -37,7 +33,7 @@ pub fn local_services(
         tracer: None,
         decision_clock: None,
         scan_fragmenter: None,
-        artefact_kinds,
+        write_event_origins,
         scan_accelerators,
     }
 }
