@@ -467,6 +467,35 @@ impl AppliedWatch {
     pub async fn changed(&mut self, _until: tokio::time::Instant) -> Result<()> { match *self {} }
 }
 
+/// The byte-table adapter's exchange with a database: ranged reads, the feed of touches after a cursor, and submits and
+/// handoffs under the writer epoch an exchange binds.
+#[cfg(feature = "multi")]
+#[async_trait]
+pub trait Adapter: Send + Sync {
+    /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
+    /// fences its delivery.
+    async fn adapter_read(
+        &self, ranges: Vec<AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
+    ) -> Result<(AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)>;
+
+    /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
+    async fn adapter_changes(&self, request: AdapterChangesRequest, cancellation: &CancellationToken) -> Result<AdapterChanges>;
+
+    /// Waits until this database applies a position above `observed`, including one applied before the call.
+    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()>;
+
+    /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
+    async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter>;
+
+    /// The adapter's submit, under the writer epoch its exchange bound.
+    async fn adapter_submit(
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
+    ) -> Result<rtdb_tx::transact::Receipt>;
+
+    /// The adapter's handoff of the writer epoch from `from_epoch`.
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff>;
+}
+
 /// Store appends decided before a deadline that the log's cell limits let a witness bound.
 #[cfg(feature = "multi")]
 #[async_trait]
@@ -654,46 +683,8 @@ pub trait ServingDriver: Send + Sync {
         Err(workload::denied())
     }
 
-    /// The adapter's read of byte-table ranges at the head or at an applied position, with the plaintext view that
-    /// fences its delivery.
     #[cfg(feature = "multi")]
-    async fn adapter_read(
-        &self, _ranges: Vec<AdapterRange>, _at: Option<u64>, _evidence: bool, _cancellation: &CancellationToken,
-    ) -> Result<(AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))
-    }
-
-    /// The touches of a byte table's ranges after a feed cursor, or the marker of the restore the cursor sits in.
-    #[cfg(feature = "multi")]
-    async fn adapter_changes(&self, _request: AdapterChangesRequest, _cancellation: &CancellationToken) -> Result<AdapterChanges> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))
-    }
-
-    /// Waits until this database applies a position above `observed`, including one applied before the call.
-    #[cfg(feature = "multi")]
-    async fn adapter_wait_applied(&self, _observed: u64, _cancellation: &CancellationToken) -> Result<()> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))
-    }
-
-    /// The writer an adapter exchange binds: the log and writer epoch this database appends under.
-    #[cfg(feature = "multi")]
-    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))
-    }
-
-    /// The adapter's submit, under the writer epoch its exchange bound.
-    #[cfg(feature = "multi")]
-    async fn adapter_submit(
-        &self, _epoch: u64, _principal: [u8; 32], _submit: rtdb_tx::adapter::Submit, _cancellation: &CancellationToken,
-    ) -> Result<rtdb_tx::transact::Receipt> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))
-    }
-
-    /// The adapter's handoff of the writer epoch from `from_epoch`.
-    #[cfg(feature = "multi")]
-    async fn adapter_handoff(&self, _from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
-        Err(rtdb_types::Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))
-    }
+    fn adapter(&self) -> Option<&dyn Adapter> { None }
 
     fn row_visibility(&self) -> Option<&dyn RowVisibility> { None }
 

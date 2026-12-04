@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use crate::serving::{
     ChangeGroup, ChangeOrder, ChangePage, Changes, CustodyScan, QueryHead, QuerySource, QueryView, ROW_VISIBILITY,
-    Custody, Lifecycle, RowVisibility, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
+    Adapter, Custody, Lifecycle, RowVisibility, ServingDriver, TimedStore, ServingScope, StoreReadTurn, StoreSurface, StoreVersionHoldKey, StoreVersionHoldReply, StoreVersionHoldRequest,
     StoreChangedKeys, StoreChanges, StoreWatch, StoreWatchResult, TimedStoreAppend, TimedStoreReceipt,
     WorkloadReadCut, change_page, claim_scope, cut, require_unlabelled_store,
 };
@@ -746,74 +746,6 @@ impl ServingDriver for MultiServing {
 
     fn files(&self) -> Option<Arc<BufferPool>> { Some(Arc::clone(&self.storage)) }
 
-    async fn adapter_read(
-        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
-    ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
-        use rtdb_storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
-
-        self.serve(async {
-            let deadline = std::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW;
-            let lease = Arc::new(ReadLease::until(deadline));
-            let view = PlaintextView::new(Arc::clone(&self.memory));
-            let rows = cancellation.run_until_cancelled(view.reading(async {
-                let head = Arc::new(self.current_head().await?);
-                head.meta.require_local_custody()?;
-                let held = HeldView::catalog_at(
-                    self.storage.object_store().as_ref(), head.clone(),
-                    head.snapshot.catalog_cut(), head.snapshot.catalog_checkpoint(),
-                ).await?;
-                PlaintextView::track_protected_cut(held.clone(), lease.clone())?;
-                IoRegion::reading(held, IoRegion::leased(Some(lease), async {
-                    let mut rows = crate::serving::adapter_read::read(&head, &self.storage, &ranges, at).await?;
-                    let position = rows.cut.basis.position();
-                    if evidence && position > 0 {
-                        rows.frame_digest = Some(self.database.lock().await.adapter_frame_digest(position).await?);
-                    }
-                    Ok::<_, Anomaly>(rows)
-                })).await
-            })).await.ok_or_else(interrupted)??;
-            Ok((rows, view))
-        }).await
-    }
-
-    async fn adapter_changes(
-        &self, request: crate::serving::AdapterChangesRequest, _cancellation: &CancellationToken,
-    ) -> Result<crate::serving::AdapterChanges> {
-        self.serve(async {
-            let head = self.current_head().await?;
-            head.meta.require_local_custody()?;
-            crate::serving::adapter_changes::changes(&head, &self.storage, &request).await
-        }).await
-    }
-
-    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
-        cancellation.run_until_cancelled(async {
-            let mut applied = self.database.lock().await.watch_applied();
-            loop {
-                applied.mark_seen();
-                if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
-                applied.changed(Instant::now() + Duration::from_secs(30)).await?;
-            }
-        }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled")))
-    }
-
-    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
-        self.serve(async { self.database.lock().await.adapter_writer().await }).await
-    }
-
-    async fn adapter_submit(
-        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
-    ) -> Result<rtdb_tx::transact::Receipt> {
-        self.serve(async {
-            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit))
-                .await.ok_or_else(interrupted)?
-        }).await
-    }
-
-    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
-        self.serve(async { self.database.lock().await.adapter_handoff(from_epoch).await }).await
-    }
-
     fn features(&self) -> &[&str] {
         &self.features
     }
@@ -825,6 +757,8 @@ impl ServingDriver for MultiServing {
     fn store(&self) -> Option<&dyn StoreSurface> { Some(self) }
 
     fn lifecycle(&self) -> Option<&dyn Lifecycle> { Some(self) }
+
+    fn adapter(&self) -> Option<&dyn Adapter> { Some(self) }
 
     fn timed_store(&self) -> Option<&dyn TimedStore> { Some(self) }
 
@@ -1008,6 +942,77 @@ impl ServingDriver for MultiServing {
                 .await
                 .ok_or_else(interrupted)?
         }).await
+    }
+}
+
+#[async_trait]
+impl Adapter for MultiServing {
+    async fn adapter_read(
+        &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
+    ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
+        use rtdb_storage::{HeldView, IoRegion, ReadLease, sealing::{PLAINTEXT_DELIVERY_WINDOW, PlaintextView}};
+
+        self.serve(async {
+            let deadline = std::time::Instant::now() + PLAINTEXT_DELIVERY_WINDOW;
+            let lease = Arc::new(ReadLease::until(deadline));
+            let view = PlaintextView::new(Arc::clone(&self.memory));
+            let rows = cancellation.run_until_cancelled(view.reading(async {
+                let head = Arc::new(self.current_head().await?);
+                head.meta.require_local_custody()?;
+                let held = HeldView::catalog_at(
+                    self.storage.object_store().as_ref(), head.clone(),
+                    head.snapshot.catalog_cut(), head.snapshot.catalog_checkpoint(),
+                ).await?;
+                PlaintextView::track_protected_cut(held.clone(), lease.clone())?;
+                IoRegion::reading(held, IoRegion::leased(Some(lease), async {
+                    let mut rows = crate::serving::adapter_read::read(&head, &self.storage, &ranges, at).await?;
+                    let position = rows.cut.basis.position();
+                    if evidence && position > 0 {
+                        rows.frame_digest = Some(self.database.lock().await.adapter_frame_digest(position).await?);
+                    }
+                    Ok::<_, Anomaly>(rows)
+                })).await
+            })).await.ok_or_else(interrupted)??;
+            Ok((rows, view))
+        }).await
+    }
+
+    async fn adapter_changes(
+        &self, request: crate::serving::AdapterChangesRequest, _cancellation: &CancellationToken,
+    ) -> Result<crate::serving::AdapterChanges> {
+        self.serve(async {
+            let head = self.current_head().await?;
+            head.meta.require_local_custody()?;
+            crate::serving::adapter_changes::changes(&head, &self.storage, &request).await
+        }).await
+    }
+
+    async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
+        cancellation.run_until_cancelled(async {
+            let mut applied = self.database.lock().await.watch_applied();
+            loop {
+                applied.mark_seen();
+                if self.current_head().await?.cut().basis.position() > observed { return Ok(()); }
+                applied.changed(Instant::now() + Duration::from_secs(30)).await?;
+            }
+        }).await.unwrap_or_else(|| Err(Anomaly::new(AnomalyCategory::Interrupted, "xtdb/operation-cancelled", "Operation was cancelled")))
+    }
+
+    async fn adapter_writer(&self, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
+        self.serve(async { self.database.lock().await.adapter_writer().await }).await
+    }
+
+    async fn adapter_submit(
+        &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
+    ) -> Result<rtdb_tx::transact::Receipt> {
+        self.serve(async {
+            cancellation.run_until_cancelled(self.writes.adapter_submit(epoch, principal, submit))
+                .await.ok_or_else(interrupted)?
+        }).await
+    }
+
+    async fn adapter_handoff(&self, from_epoch: Option<u64>, _cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
+        self.serve(async { self.database.lock().await.adapter_handoff(from_epoch).await }).await
     }
 }
 

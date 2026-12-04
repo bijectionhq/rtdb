@@ -153,8 +153,9 @@ impl Database {
     pub async fn adapter_read(
         &self, ranges: Vec<crate::serving::AdapterRange>, at: Option<u64>, evidence: bool, cancellation: &CancellationToken,
     ) -> Result<(crate::serving::AdapterRows, Arc<rtdb_storage::sealing::PlaintextView>)> {
-        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))?;
-        driver.adapter_read(ranges, at, evidence, cancellation).await
+        let adapter = self.serving_driver().and_then(|driver| driver.adapter())
+            .ok_or_else(|| Anomaly::unsupported("rtdb/adapter-read", "This attachment has no adapter read"))?;
+        adapter.adapter_read(ranges, at, evidence, cancellation).await
     }
 
     /// The touches of a byte table's ranges after a feed cursor on this attachment's database, or the marker of the
@@ -163,22 +164,25 @@ impl Database {
     pub async fn adapter_changes(
         &self, request: crate::serving::AdapterChangesRequest, cancellation: &CancellationToken,
     ) -> Result<crate::serving::AdapterChanges> {
-        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))?;
-        driver.adapter_changes(request, cancellation).await
+        let adapter = self.serving_driver().and_then(|driver| driver.adapter())
+            .ok_or_else(|| Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))?;
+        adapter.adapter_changes(request, cancellation).await
     }
 
     /// Waits until this attachment's database applies a position above `observed`.
     #[cfg(feature = "multi")]
     pub async fn adapter_wait_applied(&self, observed: u64, cancellation: &CancellationToken) -> Result<()> {
-        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))?;
-        driver.adapter_wait_applied(observed, cancellation).await
+        let adapter = self.serving_driver().and_then(|driver| driver.adapter())
+            .ok_or_else(|| Anomaly::unsupported("rtdb/adapter-changes", "This attachment has no adapter feed"))?;
+        adapter.adapter_wait_applied(observed, cancellation).await
     }
 
     /// The writer an adapter exchange on this attachment binds.
     #[cfg(feature = "multi")]
     pub async fn adapter_writer(&self, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterWriter> {
-        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))?;
-        driver.adapter_writer(cancellation).await
+        let adapter = self.serving_driver().and_then(|driver| driver.adapter())
+            .ok_or_else(|| Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))?;
+        adapter.adapter_writer(cancellation).await
     }
 
     /// The adapter's submit on this attachment's database, under the writer epoch its exchange bound.
@@ -186,15 +190,17 @@ impl Database {
     pub async fn adapter_submit(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_tx::adapter::Submit, cancellation: &CancellationToken,
     ) -> Result<rtdb_tx::transact::Receipt> {
-        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))?;
-        driver.adapter_submit(epoch, principal, submit, cancellation).await
+        let adapter = self.serving_driver().and_then(|driver| driver.adapter())
+            .ok_or_else(|| Anomaly::unsupported("rtdb/adapter-submit", "This attachment has no adapter writer"))?;
+        adapter.adapter_submit(epoch, principal, submit, cancellation).await
     }
 
     /// The adapter's handoff of this attachment's writer epoch.
     #[cfg(feature = "multi")]
     pub async fn adapter_handoff(&self, from_epoch: Option<u64>, cancellation: &CancellationToken) -> Result<rtdb_db::AdapterHandoff> {
-        let driver = self.serving_driver().ok_or_else(|| Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))?;
-        driver.adapter_handoff(from_epoch, cancellation).await
+        let adapter = self.serving_driver().and_then(|driver| driver.adapter())
+            .ok_or_else(|| Anomaly::unsupported("rtdb/adapter-handoff", "This attachment has no adapter writer"))?;
+        adapter.adapter_handoff(from_epoch, cancellation).await
     }
 
     /// Distinguishes this attachment from every other attachment this process has opened, including later ones under the same name.
