@@ -2819,6 +2819,43 @@ async fn an_ended_founder_owing_a_stuck_destroy(deadline: Timestamp) -> (Cell, c
     (cell, ended, crate::domain::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
 }
 
+#[tokio::test]
+async fn a_childs_disposal_does_not_wait_on_its_parents_owed_destroy_and_the_founders_last_disposal_does() {
+    use rtdb_types::{LineageSecret as _, LineageSecrets as _};
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut parent = cell.writer(DATABASE, 1).await;
+    parent.transact(&put(1, 1, "shared")).await.unwrap();
+    let (at, root) = parent.forks().retained_root(None).await.unwrap();
+    parent.forks().fork(rtdb_lineage::LineageDbId(CHILD), at).await.unwrap();
+    cell.child(DATABASE, at, root).await;
+    cell.writer(CHILD, 1).await.park().await.unwrap();
+    drop(parent);
+    cell.storage.owe_custody_destroy(DATABASE, DATABASE, [6; 16], u64::MAX, Timestamp(i64::MAX)).await.unwrap();
+    let lineage = crate::lineage_of(cell.store.as_ref(), DATABASE).await.unwrap();
+
+    Collector::over(&cell.storage).dispose(cell.end(CHILD).await).await.expect("the child's disposal waits on no destroy it did not originate");
+    let mut progress = Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap();
+    for _ in 0..8 {
+        if progress == crate::DisposalProgress::Gone { break; }
+        progress = Reclamation::over(&cell.storage).collect_disposed(CHILD).await.unwrap();
+    }
+    assert_eq!(progress, crate::DisposalProgress::Gone);
+
+    let refused = Collector::over(&cell.storage).dispose(cell.end(DATABASE).await).await.unwrap_err();
+    assert_eq!(refused.code, crate::DISPOSAL_AWAITS_DESTROY, "the family's last disposal waits on every owed destroy");
+    cell.storage.families().of(*DATABASE.as_bytes()).lineage_secret().await.expect("the lineage key outlives the owed destroy");
+
+    crate::domain::custody_due::discharged(cell.store.as_ref(), crate::domain::custody_due::OwedDestroy { lineage, origin: DATABASE, group: [6; 16] })
+        .await.unwrap();
+    let mut progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
+    for _ in 0..8 {
+        if progress == crate::DisposalProgress::Gone { break; }
+        progress = Reclamation::over(&cell.storage).collect_disposed(DATABASE).await.unwrap();
+    }
+    assert_eq!(progress, crate::DisposalProgress::Gone);
+}
+
 async fn stored_keys(cell: &Cell) -> std::collections::BTreeSet<rtdb_storage::ObjectKey> {
     rtdb_storage::ObjectStore::list(cell.store.as_ref(), None).await.unwrap().into_iter().map(|object| object.key).collect()
 }

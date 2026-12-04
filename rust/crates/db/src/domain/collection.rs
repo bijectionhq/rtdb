@@ -147,25 +147,39 @@ impl<'a> Reclamation<'a> {
     }
 
     /// Executes what `db_id`'s fork family owes that it can, as [`Self::discharge_custody_destroys`] does, then refuses
-    /// [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while any destroy is still owed: until then
-    /// the disposal deletes nothing, so the revocation that explains a destroyed key, the manifests and the birth records
-    /// its family's lineage key is found through all outlive the destroy.
+    /// [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while a destroy it waits on is still owed,
+    /// and until then the disposal deletes nothing.
+    /// A disposal that leaves a member of the family live waits only on the destroys `db_id` originated, whose
+    /// revocations its own ledger, manifest and birth record explain; the last disposal of the family, which takes the
+    /// lineage key with it, waits on every one.
     async fn discharge_before_disposal(&self, db_id: Uuid) -> Result<()> {
         match super::lineage_secrets::lineage_of(self.storage.store.as_ref(), db_id).await {
             Ok(lineage) => {
                 self.discharge_family_destroys(lineage).await?;
-                self.refuse_while_owed(db_id, lineage).await
+                let origin = if self.ends_its_family(db_id).await? { None } else { Some(db_id) };
+                self.refuse_while_owed(db_id, lineage, origin).await
             }
             Err(error) if error.code == "rtdb/lineage-unresolved" => Ok(()),
             Err(error) => Err(error),
         }
     }
 
+    /// Whether every member of `db_id`'s lineage tree is disposed, so that its disposal may be the family's last.
+    async fn ends_its_family(&self, db_id: Uuid) -> Result<bool> {
+        let store = self.storage.store.as_ref();
+        for (member, _) in super::lineage::tree(store, db_id).await? {
+            if !super::disposed(store, member).await? { return Ok(false); }
+        }
+        Ok(true)
+    }
+
     /// Refuses [`DISPOSAL_AWAITS_DESTROY`](super::erasure::DISPOSAL_AWAITS_DESTROY) while the fork family `lineage`
-    /// owes a destroy, raising [`super::erasure::ErasureIncident::DisposalAwaitsDestroy`] once the earliest owed
-    /// deadline is within [`DEADLINE_MARGIN`](super::erasure::DEADLINE_MARGIN).
-    async fn refuse_while_owed(&self, database: Uuid, lineage: Uuid) -> Result<()> {
-        let owed = super::custody_due::owed(self.storage.store.as_ref(), lineage).await?;
+    /// owes a destroy `origin` originated, or any destroy where `origin` is `None`, raising
+    /// [`super::erasure::ErasureIncident::DisposalAwaitsDestroy`] once the earliest such deadline is within
+    /// [`DEADLINE_MARGIN`](super::erasure::DEADLINE_MARGIN).
+    async fn refuse_while_owed(&self, database: Uuid, lineage: Uuid, origin: Option<Uuid>) -> Result<()> {
+        let mut owed = super::custody_due::owed(self.storage.store.as_ref(), lineage).await?;
+        owed.retain(|record| origin.is_none_or(|origin| record.destroy.origin == origin));
         let Some(due) = owed.iter().min_by_key(|owed| owed.deadline) else { return Ok(()) };
         if super::erasure::within_margin(self.storage, due.deadline).await {
             super::erasure::ErasureIncident::DisposalAwaitsDestroy {
@@ -843,6 +857,11 @@ impl Reclamation<'_> {
     /// the birth records of every ancestor up to the founder.
     async fn forget_ended(&self, db_id: Uuid) -> Result<()> {
         let store = self.storage.store.as_ref();
+        let family = match super::lineage_secrets::lineage_of(store, db_id).await {
+            Ok(lineage) => Some(lineage),
+            Err(error) if error.code == "rtdb/lineage-unresolved" => None,
+            Err(error) => return Err(error),
+        };
         let mut ended = db_id;
         loop {
             let lineage = super::lineage::lineage(store, ended).await?;
@@ -850,7 +869,9 @@ impl Reclamation<'_> {
             // The founder goes last, once every member below it has gone with its birth record: its family is over.
             if lineage.parent().is_none() {
                 self.discharge_family_destroys(ended).await?;
-                self.refuse_while_owed(db_id, ended).await?;
+                self.refuse_while_owed(db_id, ended, None).await?;
+            } else if let Some(family) = family {
+                self.refuse_while_owed(db_id, family, Some(ended)).await?;
             }
             super::lineage::remove(store, ended).await?;
             super::lineage_secrets::forget_birth(store, ended).await?;

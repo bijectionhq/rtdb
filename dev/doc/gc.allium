@@ -328,10 +328,12 @@ rule DisposalPass {
     -- Past is judged by the lower bound of a fresh keeper witness, never by the node's clock; a pass that gets none judges nothing, and the kept file is judged again by the next pass.
     -- The swept database then leaves its parent's children, and a disposed parent left childless and swept leaves its own parent's in turn.
     -- A database's lineage manifest and its BirthRecord go together, once it is swept and childless.
-    -- Each pass first executes every OwedCustodyDestroy of the family it can, then, while any is still owed, deletes nothing and is refused with the retryable `rtdb.multi/disposal-awaits-destroy`, retried by its timer.
-    -- So no sweep removes a revocation's erase-progress records, a manifest or a BirthRecord while a destroy of the family is owed, and one skipped because its origin's masking mark does not name its revocation yet defers the disposal rather than letting it proceed.
-    -- A deferral within `DEADLINE_MARGIN` of the earliest owed destroy's deadline raises `ErasureIncident::DisposalAwaitsDestroy`, counted as `rtdb_erasure_disposal_awaits_destroy_total`, judged on the upper bound of a fresh keeper witness; a deferral no witness can judge raises it too.
-    -- The founder's last pass checks again before it removes its own manifest and BirthRecord, then destroys the lineage key.
+    -- Each pass first executes every OwedCustodyDestroy of the family it can, then, while one it waits on is still owed, deletes nothing and is refused with the retryable `rtdb.multi/disposal-awaits-destroy`, retried by its timer.
+    -- A disposal that leaves a member of the family undisposed waits only on the destroys its own database originated, whose revocations its own erase-progress records, manifest and BirthRecord explain; a parent's owed destroy keeps its evidence in the parent, so a child's disposal does not wait on it.
+    -- The family's last disposal, once every member of the lineage tree is disposed, waits on every OwedCustodyDestroy of the family, since it takes the lineage key with it.
+    -- So no sweep removes a revocation's evidence while a destroy it explains is owed, and one skipped because its origin's masking mark does not name its revocation yet defers the disposal rather than letting it proceed.
+    -- A deferral within `DEADLINE_MARGIN` of the earliest deadline it waits on raises `ErasureIncident::DisposalAwaitsDestroy`, counted as `rtdb_erasure_disposal_awaits_destroy_total`, judged on the upper bound of a fresh keeper witness; a deferral no witness can judge raises it too.
+    -- Before each ended member's manifest and BirthRecord go, the pass checks again for the destroys that member originated, and the founder's last pass for every one, before it destroys the lineage key.
     when: DisposalPass(database)
 
     requires: disposed(database)
@@ -415,7 +417,7 @@ rule RetireEmptiedKeyring {
 
 invariant OwedDestroysOutliveNoLineage {
     -- No disposal removes a fork family's lineage key, its birth records, its manifests or a member's revocation evidence while an OwedCustodyDestroy of the family is unexecuted.
-    -- The owed check precedes every deletion of a disposal pass, and the founder's last pass checks again before its manifest and BirthRecord go; a pass that cannot execute one is refused and stays due, so a crash between the destroy and the lineage key's removal leaves the record to the next pass.
+    -- The owed check precedes every deletion of a disposal pass, over the destroys its database originated or, for the family's last disposal, over all of them, and the founder's last pass checks again before its manifest and BirthRecord go; a pass that cannot execute one is refused and stays due, so a crash between the destroy and the lineage key's removal leaves the record to the next pass.
     for owed in OwedCustodyDestroy.all:
         not lineage_destroyed(owed.lineage)
 }
