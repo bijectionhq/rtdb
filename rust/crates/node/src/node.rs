@@ -20,7 +20,7 @@ use rtdb_session::{CatalogReadCut, PlacedSession, REOPEN_WAIT, LogQueryCapture, 
 
 use rtdb_session::placed_receipts::{AwaitAuthority, invalid_token};
 
-use crate::{Database, DatabaseCatalog, NodeOptions, PlacedQueryCapture, PlacedWrite, catalog::CatalogCommand, database::DatabaseFactory};
+use crate::{Database, DatabaseCatalog, NodeOptions, PlacedWrite, catalog::CatalogCommand, database::DatabaseFactory};
 use rtdb_session::auth::{Clock, DatabaseAccess, SessionIdentity};
 
 
@@ -305,7 +305,7 @@ impl Node {
         Ok(())
     }
 
-    pub async fn query_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    pub async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, identity: &dyn SessionIdentity, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         self.query_context_in_placement(database, basis, identity, None, CatalogReadCut::Current, cancellation).await
     }
 
@@ -320,7 +320,7 @@ impl Node {
         let placement = Arc::downgrade(&local);
         let capture = if linearizable {
             self.admit(database, DatabaseAccess::Read, identity, cancellation).await?;
-            Some(PlacedQueryCapture(QueryCapture::DbLog(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?))))
+            Some(QueryCapture::DbLog(Arc::new(open_log_sql(&local, At::Linearizable, current_time.as_micros()?, cancellation).await?)))
         } else { None };
         let basis = QueryBasis {
             snapshot: TimeBasis::default(), capture, resume_token: None,
@@ -347,7 +347,7 @@ impl Node {
 
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
     /// opens at the cut `cut` asks for.
-    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    async fn query_context_in_placement(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, identity: &dyn SessionIdentity, placement: Option<&Weak<Database>>, cut: CatalogReadCut, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let admitted = self.admit_attached(database, DatabaseAccess::Read, identity, cancellation).await?;
         let held = self.admitted_database(admitted, database, placement)?;
         let build = |read| self.placed_context(database, &held, read, basis, cut, cancellation);
@@ -358,7 +358,7 @@ impl Node {
             }) as Arc<dyn rtdb_query::QueryDeliveryGuard>
         };
         rtdb_session::open_captured_context(
-            &held, database, basis.current_time, basis.capture.as_ref().map(|capture| &capture.0),
+            &held, database, basis.current_time, basis.capture.as_ref(),
             || async {
                 let (at, time) = cut.fresh_read(basis)?;
                 open_log_sql(&held, at, time, cancellation).await
@@ -368,7 +368,7 @@ impl Node {
     }
 
     /// A query context over `read` of `held`, checked against the basis's requested time and the cut's reserved head.
-    fn placed_context(&self, database: &str, held: &Arc<Database>, read: rtdb_index::read::Read, basis: &QueryBasis<PlacedQueryCapture>, cut: CatalogReadCut,
+    fn placed_context(&self, database: &str, held: &Arc<Database>, read: rtdb_index::read::Read, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         basis.require_applied(database, read.snapshot().tx_basis())?;
@@ -571,7 +571,7 @@ impl NodeDriver {
 #[async_trait]
 impl rtdb_session::NativeSessionHost for Node {
     type Attachment = Database;
-    type Capture = PlacedQueryCapture;
+    type Capture = QueryCapture<Database, QueryHead>;
     type Backend = NativeSessionService;
 
     fn attachment(&self, database: &str) -> Result<Arc<Database>> { self.catalog.database(database) }
@@ -606,7 +606,7 @@ impl NativeSessionService {
         self.node.attached_database(&self.database, Some(&self.placement()))
     }
 
-    async fn query_context_at_cut(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cut: CatalogReadCut,
+    async fn query_context_at_cut(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         self.while_placed(database, || self.query_context_on_attachment(database, basis, cut, cancellation)).await
@@ -620,14 +620,14 @@ impl NativeSessionService {
         ).await
     }
 
-    async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cut: CatalogReadCut,
+    async fn query_context_on_attachment(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cut: CatalogReadCut,
         cancellation: &CancellationToken,
     ) -> Result<Arc<QueryContext>> {
         self.node.query_context_in_placement(database, basis, self.identity.as_ref(), Some(&self.placement()), cut, cancellation).await
     }
 
     async fn fresh_snapshot_basis_once(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
-        -> Result<(TimeBasis, Option<PlacedQueryCapture>)>
+        -> Result<(TimeBasis, Option<QueryCapture<Database, QueryHead>>)>
     {
         self.node.ensure_open()?;
         let database = self.database()?;
@@ -636,7 +636,7 @@ impl NativeSessionService {
         let attachment = self.node.admitted_database(admitted, &self.database, Some(&Arc::downgrade(&database)))?;
         let capture = open_log_sql(&attachment, At::Linearizable, clock.as_micros()?, cancellation).await?;
         self.node.attached_database(&self.database, Some(&capture.attachment))?;
-        Ok((TimeBasis::default(), Some(PlacedQueryCapture(QueryCapture::DbLog(Arc::new(capture))))))
+        Ok((TimeBasis::default(), Some(QueryCapture::DbLog(Arc::new(capture)))))
     }
 }
 
@@ -655,7 +655,7 @@ async fn open_log_sql(
 
 #[async_trait]
 impl NativeSessionBackend for NativeSessionService {
-    type Capture = PlacedQueryCapture;
+    type Capture = QueryCapture<Database, QueryHead>;
     type Write = OpenWrite<PlacedWrite>;
     type Attachment = Database;
 
@@ -669,16 +669,16 @@ impl NativeSessionBackend for NativeSessionService {
     fn tracer(&self) -> Option<Arc<dyn rtdb_observe::Tracer>> { self.node.tracer() }
     fn has_decision_clock(&self) -> bool { self.node.factory.decision_clock.is_some() }
 
-    async fn funded_observation_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    async fn funded_observation_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         self.node.query_context_in_placement(database, basis, self.identity.as_ref(),
             Some(&self.placement()), CatalogReadCut::Current, cancellation).await
     }
 
-    async fn query_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    async fn query_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         self.query_context_at_cut(database, basis, CatalogReadCut::Current, cancellation).await
     }
 
-    async fn inspection_context(&self, database: &str, basis: &QueryBasis<PlacedQueryCapture>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+    async fn inspection_context(&self, database: &str, basis: &QueryBasis<QueryCapture<Database, QueryHead>>, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
         let cut = if basis.capture.is_none() && basis.resume_token.is_none() {
             CatalogReadCut::CurrentWriter
         } else {
@@ -698,7 +698,7 @@ impl NativeSessionBackend for NativeSessionService {
 }
 
 #[async_trait]
-impl SessionService<PlacedQueryCapture, OpenWrite<PlacedWrite>> for NativeSessionService {
+impl SessionService<QueryCapture<Database, QueryHead>, OpenWrite<PlacedWrite>> for NativeSessionService {
     fn memory(&self) -> &Arc<MemoryBudget> { &self.memory }
     fn execution_observer(&self) -> Option<Arc<dyn rtdb_observe::ExecutionObserver>> { self.node.factory.execution_observer.clone() }
     fn user(&self) -> Option<&str> { self.identity.user() }
@@ -727,7 +727,7 @@ impl SessionService<PlacedQueryCapture, OpenWrite<PlacedWrite>> for NativeSessio
     }
 
     async fn fresh_snapshot_basis(&self, default_sql_clock: Option<rtdb_types::Instant>, cancellation: &CancellationToken)
-        -> Result<(TimeBasis, Option<PlacedQueryCapture>)>
+        -> Result<(TimeBasis, Option<QueryCapture<Database, QueryHead>>)>
     {
         self.while_placed(&self.database, || self.fresh_snapshot_basis_once(default_sql_clock, cancellation)).await
     }

@@ -73,6 +73,10 @@ pub enum QueryCapture<A, R> {
     Transaction(Arc<TransactionCapture<A>>),
 }
 
+impl<A, R> QueryCapture<A, R> {
+    pub fn is_log(&self) -> bool { matches!(self, Self::DbLog(_)) }
+}
+
 impl<A, R> Clone for QueryCapture<A, R> {
     fn clone(&self) -> Self {
         match self {

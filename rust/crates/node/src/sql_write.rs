@@ -14,9 +14,9 @@ use rtdb_tx::{SubmitOptions, TransactionResult, TxOp};
 use rtdb_types::{Anomaly, AnomalyCategory, AnomalyKind, Result, Timestamp, rtdb_v1::At};
 use tokio_util::sync::CancellationToken;
 
-use rtdb_session::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, complete_write};
+use rtdb_session::{FirstAttempt, OpenWrite, OpenWriteBackend, QueryBasis, QueryCapture, QueryHead, ResolveAttempt, ResolvedWrite, RetryKey, TransactionCapture, complete_write};
 
-use crate::{Database, PlacedQueryCapture};
+use crate::Database;
 use rtdb_session::cut::{QuerySource, Reads};
 
 use rtdb_session::serving::ServingDriver;
@@ -36,14 +36,14 @@ pub(crate) async fn open(database: &Arc<Database>, options: SubmitOptions, now: 
 
 #[async_trait]
 impl OpenWriteBackend for PlacedWrite {
-    type Capture = PlacedQueryCapture;
+    type Capture = QueryCapture<Database, QueryHead>;
     type Operation = ScheduledOperation<PreparedDml>;
 
     async fn apply(&mut self, operation: Self::Operation) -> Result<()> {
         self.batch.apply(operation).await
     }
 
-    fn capture(&self, timezone: String) -> Result<QueryBasis<PlacedQueryCapture>> {
+    fn capture(&self, timezone: String) -> Result<QueryBasis<QueryCapture<Database, QueryHead>>> {
         let capture = TransactionCapture {
             attachment: self.attachment.clone(),
             read: self.batch.read()?,
@@ -54,7 +54,7 @@ impl OpenWriteBackend for PlacedWrite {
         };
         Ok(QueryBasis {
             snapshot: rtdb_types::TimeBasis::default(), current_time: capture.current_time.into(),
-            capture: Some(PlacedQueryCapture(QueryCapture::Transaction(Arc::new(capture)))),
+            capture: Some(QueryCapture::Transaction(Arc::new(capture))),
             resume_token: None, has_await_floor: false, snapshot_time: None, timezone,
         })
     }

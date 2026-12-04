@@ -3,7 +3,6 @@
 mod arrow_flow;
 mod date_platform;
 pub use date_platform::{HostDatePlatform, default_timezone_id};
-mod session;
 mod catalog;
 mod config;
 mod database;
@@ -11,7 +10,6 @@ mod node;
 mod runtime;
 mod metrics;
 
-pub use session::PlacedQueryCapture;
 pub use sql_write::PlacedWrite;
 pub use catalog::DatabaseCatalog;
 pub use config::*;

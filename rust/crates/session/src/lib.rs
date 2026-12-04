@@ -76,6 +76,8 @@ mod capture_context;
 pub use capture_context::{CatalogReadCut, open_captured_context};
 
 mod capture;
+#[cfg(test)]
+mod capture_tests;
 pub use capture::{CaptureResidency, HeldQueryRead, LogQueryCapture, QueryCapture, TransactionCapture};
 
 pub mod restart;

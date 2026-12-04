@@ -159,7 +159,7 @@ async fn read_transaction_pinned_before_ingestion_keeps_the_empty_head() {
     reader.state_mut().set_auto_commit(false).await.unwrap();
     assert_eq!(rows(reader.query_sql("SELECT 1", vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);
     let basis = reader.state_mut().read_basis().await.unwrap();
-    assert!(basis.capture.as_ref().is_some_and(PlacedQueryCapture::is_log));
+    assert!(basis.capture.as_ref().is_some_and(rtdb_session::QueryCapture::is_log));
     placed.put("xtdb", "docs", vec![StructFields::from([("_id".into(), Value::I64(1)), ("value".into(), Value::I64(10))])]).await;
     assert!(rows(reader.query_sql("SELECT value FROM docs FOR ALL VALID_TIME", vec![]).await.unwrap()).await.is_empty());
     assert_eq!(reader.state_mut().read_basis().await.unwrap(), basis);
