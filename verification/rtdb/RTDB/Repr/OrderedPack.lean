@@ -15,7 +15,7 @@ def Span.coversAt (span : Span) (position : Int) : Bool :=
   decide (span.after < position ∧ position ≤ span.through)
 
 inductive Tiles (scope : Nat) : Int → List Span → Int → Prop where
-  | empty (at : Int) : Tiles scope at [] at
+  | empty (endpoint : Int) : Tiles scope endpoint [] endpoint
   | next {tail : List Span} {last : Int} (span : Span)
       (same : span.scope = scope) (nonempty : span.after < span.through)
       (rest : Tiles scope span.through tail last) :
