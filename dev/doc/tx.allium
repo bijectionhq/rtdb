@@ -2157,6 +2157,7 @@ surface ConnectionLifecycle {
 -- An identical retry uses the original body and retry key under the same authenticated principal.
 -- The ordered Submit frame holds the selected effects or recorded refusal together with the principal, retry key, and request fingerprint.
 -- Applied receipt reconstruction uses the original assigned cut and the digest of the authenticated outer frame after application.
+-- A Submit receipt from another database leaves the outcome unknown and ends the exchange.
 -- An applied batch records the requested history time and reports the digest of its committed frame.
 -- A write-free validation reports its confirmed cut and the requested time.
 -- A refusal recorded in Submit history reports its original cut and typed cause on replay.

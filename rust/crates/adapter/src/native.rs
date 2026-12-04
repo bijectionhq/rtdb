@@ -81,24 +81,41 @@ pub fn complete_submit(database: DatabaseId, recorded: tx::Recorded) -> SubmitRe
 }
 
 /// The reply to a submission the ordered transaction pipeline answered or recorded, from the receipt it returned.
-/// A receipt that carries no adapter outcome left the submission's outcome unknown.
-pub fn receipt_submit(database: DatabaseId, receipt: &rtdb_tx::transact::Receipt) -> Outcome<SubmitResult> {
+/// A receipt from another database or without an adapter outcome leaves the outcome unknown.
+pub fn receipt_submit(
+    database: DatabaseId,
+    receipt: &rtdb_tx::transact::Receipt,
+) -> Outcome<SubmitResult> {
     use rtdb_types::kernel::{Cut, Pos};
 
+    let unavailable = || proto::refusal::Reason::Unavailable(proto::Empty {});
+    if receipt.basis.database_id() != database.0 {
+        return Err(unavailable());
+    }
+    let db_log = tx::log_database_id(database.0);
     let applied = tx::Head {
-        cut: Cut { database_id: tx::log_database_id(receipt.basis.database_id()), through: Pos(receipt.basis.position()) },
+        cut: Cut {
+            database_id: db_log,
+            through: Pos(receipt.basis.position()),
+        },
         time: Some(receipt.system_time),
     };
     match receipt.adapter {
-        Some(tx::Evidence::Validated { head, branch, requested }) => Ok(SubmitResult::Validated(proto::Validated {
+        Some(tx::Evidence::Validated {
+            head,
+            branch,
+            requested,
+        }) if head.cut.database_id == db_log => Ok(SubmitResult::Validated(proto::Validated {
             cut: Some(cut(database, head)),
             took_alternative: branch == tx::Branch::Alternative,
             requested_micros: Some(requested.0),
         })),
         Some(tx::Evidence::Unrecorded(refusal)) => Err(submit_refusal(database, refusal)),
-        Some(evidence) => evidence.recorded(applied).map(|recorded| complete_submit(database, recorded))
-            .ok_or(proto::refusal::Reason::Unavailable(proto::Empty {})),
-        None => Err(proto::refusal::Reason::Unavailable(proto::Empty {})),
+        Some(evidence) => evidence
+            .recorded(applied)
+            .map(|recorded| complete_submit(database, recorded))
+            .ok_or_else(unavailable),
+        None => Err(unavailable()),
     }
 }
 

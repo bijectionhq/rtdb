@@ -158,6 +158,70 @@ fn adapter_native_submit_is_fenced_when_the_predecessor_left_the_bound_log() {
 }
 
 #[test]
+fn adapter_native_receipt_replay_preserves_the_original_database_cut() {
+    use rtdb_tx::transact::{Outcome as TxOutcome, Receipt};
+    use rtdb_types::rtdb_v1::Basis;
+
+    let digest = [7; 32];
+    let mut receipt = Receipt {
+        key: vec![9; 32],
+        basis: Basis::new(DATABASE.0, 12),
+        system_time: Timestamp(300),
+        outcome: TxOutcome::Then,
+        replayed: true,
+        erasure: None,
+        decision_clock: None,
+        store_reading: None,
+        adapter: Some(tx::Evidence::Applied {
+            branch: tx::Branch::Alternative,
+            batch_digest: digest,
+        }),
+    };
+    let Ok(SubmitResult::Applied(applied)) = receipt_submit(DATABASE, &receipt) else {
+        panic!("expected the applied receipt");
+    };
+    assert_eq!(
+        applied.cut,
+        Some(proto::Cut {
+            database_id: DATABASE.to_wire(),
+            position: 12,
+            time_micros: Some(300),
+        })
+    );
+    assert!(applied.took_alternative);
+    assert_eq!(applied.batch_digest.as_ref(), digest);
+
+    let other = DatabaseId([6; 16]);
+    assert!(matches!(
+        receipt_submit(other, &receipt),
+        Err(proto::refusal::Reason::Unavailable(_))
+    ));
+
+    let mut confirmed = head(12, 300);
+    confirmed.cut.database_id = tx::log_database_id(other.0);
+    receipt.adapter = Some(tx::Evidence::Validated {
+        head: confirmed,
+        branch: tx::Branch::Primary,
+        requested: Timestamp(301),
+    });
+    assert!(matches!(
+        receipt_submit(DATABASE, &receipt),
+        Err(proto::refusal::Reason::Unavailable(_))
+    ));
+    confirmed.cut.database_id = tx::log_database_id(DATABASE.0);
+    receipt.adapter = Some(tx::Evidence::Validated {
+        head: confirmed,
+        branch: tx::Branch::Primary,
+        requested: Timestamp(301),
+    });
+    let Ok(SubmitResult::Validated(validated)) = receipt_submit(DATABASE, &receipt) else {
+        panic!("expected the validated receipt");
+    };
+    assert_eq!(validated.cut, applied.cut);
+    assert_eq!(validated.requested_micros, Some(301));
+}
+
+#[test]
 fn adapter_native_submit_selects_one_fallback_for_grouped_adds_and_assertions() {
     use proto::{alternative::Condition, guard::Predicate, mutation::Op};
 
