@@ -531,7 +531,7 @@ async fn collection_keeps_an_erase_upload_until_its_pass_names_it_whatever_the_w
     let key = rtdb_store::ObjectKey::new(format!("~objects/{}/0000", Uuid::from_u128(0xe4a5e).simple())).unwrap();
     let uploads = crate::domain::tags::EraseUploads::new(Arc::clone(&raw), DATABASE);
     let (_keys, sealing) = parent.options.units.publication(uploads.clone());
-    sealing.put(&key, bytes::Bytes::from_static(b"patch")).await.unwrap();
+    sealing.put_unit(&rtdb_storage::UnitName::new(key.clone()).unwrap(), rtdb_storage::ObjectForm::Opaque, bytes::Bytes::from_static(b"patch")).await.unwrap();
     // The interleaving the pass has to survive: a later writer epoch registers and collection runs between the upload and the
     // keyring compare-and-swap that would name it.
     let _later = cell.writer(DATABASE, 2).await;

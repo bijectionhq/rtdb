@@ -158,6 +158,7 @@ The design below carries either as one `Seal` value.
 Sealed: `~objects/`, `catalog/`, `data/<d>/erase-ledger/`, `data/<d>/patches/`.
 Passthrough: `~rtdb-v1/`, `roots/`, `db/<db>/roots/`, `lineage/`, `unrooted/`, `family/`, `disposed/`, `collection/`, `tags/`.
 `put`, `put_file`, `put_unit` and `put_unit_file` pass a passthrough family to the inner store and seal the rest through `sealed_upload`, which also needs a handle from `UnitStore::sealing` (`:526-591`, `:271-286`).
+Since SEAL-ALL commit 6, `put`, `write` and `put_file` pass a passthrough family and refuse a sealed one, and only `put_unit` and `put_unit_file`, given a `UnitName`, seal.
 `create_allocated` and `put_private_file` are not overridden, so their trait defaults refuse (`storage/src/object_store.rs:682-690`).
 The e2e test from `211d664721` (`e2e/tests/scenarios.rs:443`) lists the same passthrough families literally at `:551-554`, and runs only the Multi path.
 The classic node never meets `UnitStore`: `EncryptingStore` (`storage/src/sealing/mod.rs:535`) seals every key when a classic vault is configured and nothing otherwise (`node/src/resources.rs:543-618`).
@@ -308,7 +309,11 @@ Commit 2 landed as `4b9cc07bf2`: inside `UnitStore`, a sealed family reaches the
 `EncryptingStore`'s `put` override is gone (`1a9a2879e6`): a retry skips only over an object it sealed itself and that opens to identical plaintext, and otherwise refuses with an incident counted under `rtdb.storage.refused_retry` (`4cbd487cfc`).
 Commit 5 has no Multi part left: under `UnitStore` a write to a key in no family already refuses `UnsealedKeyFamily`, and its classic sealer goes with classic.
 S2 is resolved by deleting classic, and is blocked on the deletion of `replication/src/driver/intake.rs`; commit 7, the classic e2e check, is dropped for the same reason.
-Commit 6, which gives the leaves alone the raw write and ratchets new dependents of it, is open.
+Commit 6 landed in slices without splitting the trait.
+`put_unit` and `put_unit_file` take a `UnitName` and have no default, so every store says what a unit write is: a leaf stores the bytes as given through `rtdb_storage::raw_unit`, the unit store seals them, and a wrapper forwards them (`2e283c288e`).
+The db's erase ledger, progress records and erasure patches (`52e5b5596f`) and the flush's catalog delta pages (`dd3c49a8e8`) name their units, and the unit store then refuses a sealed family's `put`, `write` and `put_file`, so from above storage a sealed family reaches a provider only sealed.
+`tools/crate-graph/sealed.py` fails the pre-push check on production code outside `storage` that names `raw_unit`.
+What is left of it is the type split the proposal draws: `UnitName` is still parsed from an `ObjectKey` rather than built from typed parts, the refusal of a raw write is at run time in the unit store rather than absent from the upward trait, and the classic paths (`EncryptingStore`, `index/src/derived.rs`'s search-publication branch, the crash log) still write through `put`, and go with classic.
 The write surface they build on is `ObjectStore::write(key, bytes, Precondition)`, which every leaf and wrapper implements; `put` is `write` under `Precondition::AbsentOrIdentical`, and the typed `create_ledger_revision` and `create_allocated` are `write` under `Precondition::Absent`.
 `Precondition` has only the two variants a leaf honours today; `Version(v)` joins it with the first leaf that compare-and-swaps, since every register is a chain of create-only revisions.
 `Passthrough` and `put_unit(SealedUnit)` therefore sit over `write`, choosing the precondition per family, and no family key is named on the trait.

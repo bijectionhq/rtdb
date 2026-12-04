@@ -217,7 +217,7 @@ mod tests {
         async fn page(&self, node: &Node) -> (ObjectKey, Bytes, [u8; 32]) {
             let key = ObjectKey::new("catalog/aa/0000000000000001").unwrap();
             let body: Bytes = (0..3000u32).map(|byte| byte as u8).collect();
-            node.units.untagged_publication(LINEAGE).put(&key, body.clone()).await.unwrap();
+            node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
             let digest = sha256(&body);
             (key, body, digest)
         }
@@ -240,7 +240,7 @@ mod tests {
         let node = domain.node().await;
         let key = ObjectKey::new("~objects/a/0").unwrap();
         let body: Bytes = (0..5000u32).map(|byte| byte as u8).collect();
-        node.units.untagged_publication(LINEAGE).put(&key, body.clone()).await.unwrap();
+        node.units.untagged_publication(LINEAGE).put_unit(&crate::UnitName::new(key.clone()).unwrap(), ObjectForm::Opaque, body.clone()).await.unwrap();
 
         assert_eq!(node.units.get(&key).await.unwrap(), body);
         let first = domain.provider.reads();

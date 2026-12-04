@@ -675,6 +675,7 @@ contract HostedMulti {
         -- Every key family is classified as one or the other.
         -- A domain store seals every immutable family and stores a family as plaintext only when what it holds is a wrapped token key, or names, ids and positions: the registry, root objects, fork and unrooted manifests, successor ids, tombstones and the collection's lists.
         -- A key in no family is refused with `rtdb/unsealed-key-family`, read or written, so a new kind of object cannot reach the provider unsealed.
+        -- A sealed family is written only as a named unit, which the domain store seals; a plain write of one is refused, so a writer cannot store a sealed family's bytes as given.
         -- A whole-object read names the digest its reader expects, and a copy is used only if it matches; a local copy that does not is dropped, and a peer's copy that does not is never kept.
         -- A data file's or metadata file's catalog digest covers its stored, sealed bytes, which are checked before they are opened; a catalog page's digest, recorded by its parent or root name, covers its plaintext, which is checked once opened.
         -- A whole-object peer request names no range and no size, so a peer hit makes no provider request at all.

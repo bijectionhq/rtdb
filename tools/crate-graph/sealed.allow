@@ -1,0 +1,2 @@
+# Production references to rtdb_storage::raw_unit outside rtdb-storage that predate sealed.py --check.
+# file<TAB>count; counts only fall. Regenerate with sealed.py --write.

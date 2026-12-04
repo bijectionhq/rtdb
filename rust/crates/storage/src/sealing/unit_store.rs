@@ -183,6 +183,13 @@ fn malformed(key: &ObjectKey, error: rtdb_types::Anomaly) -> Error {
 /// Whether `key` names a unit, refusing a key in no family.
 fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.sealed()) }
 
+/// Refuses a raw write to `key` unless it is in a plaintext family: a sealed family is written only as a unit, through
+/// `put_unit`, so its bytes reach the inner store only sealed.
+fn raw_family(key: &ObjectKey) -> Result<()> {
+    if sealed_family(key)? { return Err(Error::InvalidKey(key.to_string())); }
+    Ok(())
+}
+
 /// A unit opened under a keyring lease, with an insertion for the cache that admitted it.
 struct Leased {
     plaintext: Bytes,
@@ -615,11 +622,8 @@ impl ObjectStore for UnitStore {
 
     async fn write(&self, key: &ObjectKey, bytes: Bytes, precondition: Precondition)
         -> Result<Option<rtdb_types::PhysicalObjectPublication>> {
-        if !sealed_family(key)? { return self.inner.write(key, bytes, precondition).await; }
-        match precondition {
-            Precondition::AbsentOrIdentical => self.put_unit(&UnitName(key.clone()), ObjectForm::Opaque, bytes).await.map(|_| None),
-            Precondition::Absent => Err(Error::InvalidKey(key.to_string())),
-        }
+        raw_family(key)?;
+        self.inner.write(key, bytes, precondition).await
     }
 
     async fn latest_ledger_revision(&self, base: &ObjectKey) -> Result<Option<u64>> {
@@ -627,8 +631,8 @@ impl ObjectStore for UnitStore {
     }
 
     async fn put_file(&self, key: &ObjectKey, source: &Path) -> Result<()> {
-        if !sealed_family(key)? { return self.inner.put_file(key, source).await; }
-        self.put_unit_file(&UnitName(key.clone()), ObjectForm::Opaque, source).await.map(drop)
+        raw_family(key)?;
+        self.inner.put_file(key, source).await
     }
 
     async fn put_unit(&self, name: &UnitName, form: ObjectForm, bytes: Bytes) -> Result<StoredUnit> {
@@ -742,8 +746,8 @@ mod tests {
     async fn a_unit_sealed_under_a_keyring_outside_the_lineage_is_refused_on_read() {
         let (_, store, _) = store().await;
         let (own, foreign) = (ObjectKey::new("~objects/a/0").unwrap(), ObjectKey::new("~objects/b/0").unwrap());
-        store.untagged_publication(LINEAGE).put(&own, Bytes::from_static(b"own")).await.unwrap();
-        store.untagged_publication(LineageId([7; 16])).put(&foreign, Bytes::from_static(b"foreign")).await.unwrap();
+        store.untagged_publication(LINEAGE).put_unit(&name(&own), ObjectForm::Opaque, Bytes::from_static(b"own")).await.unwrap();
+        store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), ObjectForm::Opaque, Bytes::from_static(b"foreign")).await.unwrap();
 
         let confined = store.clone().confined_to(LINEAGE).store();
         assert_eq!(&confined.get(&own).await.unwrap()[..], b"own");
@@ -756,7 +760,7 @@ mod tests {
     async fn a_unit_another_lineage_left_in_the_plaintext_cache_is_refused_to_a_confined_reader() {
         let (_, store, _) = cached_store().await;
         let foreign = ObjectKey::new("~objects/b/0").unwrap();
-        store.untagged_publication(LineageId([7; 16])).put(&foreign, Bytes::from_static(b"foreign")).await.unwrap();
+        store.untagged_publication(LineageId([7; 16])).put_unit(&name(&foreign), ObjectForm::Opaque, Bytes::from_static(b"foreign")).await.unwrap();
         assert_eq!(&store.get(&foreign).await.unwrap()[..], b"foreign", "the unconfined read caches the unit's plaintext");
 
         let confined = store.confined_to(LINEAGE).store();
@@ -769,7 +773,7 @@ mod tests {
         let notice = ObjectKey::new("data/erasures/patches/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/0000000000000001").unwrap();
         let body = Bytes::from_static(b"erasure patch");
         let publication = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), LINEAGE));
-        store.untagged_sealing(Arc::clone(&publication)).put(&notice, body.clone()).await.unwrap();
+        store.untagged_sealing(Arc::clone(&publication)).put_unit(&name(&notice), ObjectForm::Opaque, body.clone()).await.unwrap();
 
         let sealed = raw.get(&notice).await.unwrap();
         assert_eq!(UnitHeader::parse(&notice, &sealed).unwrap().seal, UnitSeal { lineage: LINEAGE, keyring: publication.keyring(), object: 0 });
@@ -820,13 +824,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_raw_put_to_a_published_object_or_catalog_page_refuses() {
+    async fn a_raw_write_to_a_sealed_family_refuses_even_under_a_publication() {
         let (raw, store, _) = store().await;
-        for key in ["~objects/a/0", "catalog/ab/0000000000000001"] {
+        let writer = store.untagged_publication(LINEAGE);
+        let staged = tempfile::NamedTempFile::new().unwrap();
+        for key in ["~objects/a/0", "catalog/ab/0000000000000001", "data/d/erase-ledger/a", "data/d/patches/a"] {
             let key = ObjectKey::new(key).unwrap();
-            assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::UntaggedUpload { .. })), "{key} has no tag");
+            for store in [&*writer, &store as &dyn ObjectStore] {
+                assert!(matches!(store.put(&key, Bytes::from_static(b"x")).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
+                assert!(matches!(store.put_file(&key, staged.path()).await, Err(Error::InvalidKey(_))), "{key} is put only as a unit");
+            }
             assert!(raw.get(&key).await.is_err(), "and nothing reached the provider");
         }
+        assert!(matches!(store.put_unit(&name(&ObjectKey::new("~objects/a/0").unwrap()), ObjectForm::Opaque, Bytes::from_static(b"x")).await,
+            Err(Error::UntaggedUpload { .. })), "a store with no publication still writes no unit");
     }
 
     #[tokio::test]

@@ -565,6 +565,13 @@ The backend leaves (`s3`, `gcs`, `azure`, `kafka`, `pg-source`) are not checked,
 After a move, `purity.py --write-moves` re-records the counts only if no crate's total of any kind rose, so a move cannot launder a new effect.
 A crate directory that is gone, and whose allowlisted files all reappear at the same paths under exactly one directory the allowlist did not name, counts as renamed to it, so renaming a crate re-records its counts under the new directory.
 
+### 9.4a Raw writes of a sealed family
+
+`sealed.py` flags production code outside `storage` that names `rtdb_storage::raw_unit`, the write that stores a unit's bytes as given and that only a leaf store's `put_unit` calls.
+Above storage a sealed family (`~objects/`, `catalog/`, `data/<d>/erase-ledger/`, `data/<d>/patches/`) is written only as a `UnitName` through `put_unit`, and the unit store refuses the family's `put`, `write` and `put_file`, so a sealed family cannot reach a provider unsealed from there.
+Test code and the test-only features are skipped, so a test double may store its units raw.
+`sealed.allow` holds the counts per file, none at this commit; `sealed.py --check` fails when a file gains one, and `sealed.py --write` records the counts that fell.
+
 ### 9.5 Feature-aware closure
 
 `features.py` asks `cargo tree --offline -e normal` for the crates each real build resolves, with Cargo's own feature unification, and reads the source for production code that only a test-support feature compiles.
