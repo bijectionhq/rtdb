@@ -1082,6 +1082,13 @@ impl keyhome::KeyBucket for CrashingBucket {
             Ok(tag)
         })
     }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
+        if self.crashed.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(keyhome::Error::Unavailable("the pass crashed".into())) });
+        }
+        self.inner.delete(path)
+    }
 }
 
 /// A cell whose key home crashes where the returned [`Crash`] says, and a way to recover it.

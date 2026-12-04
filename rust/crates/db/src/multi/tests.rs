@@ -945,6 +945,13 @@ impl keyhome::KeyBucket for FailingBucket {
         }
         self.inner.put(path, bytes, condition)
     }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Box::pin(async { Err(keyhome::Error::Unavailable("the key home refuses writes".into())) });
+        }
+        self.inner.delete(path)
+    }
 }
 
 /// Keyrings in memory whose key home refuses every write while the returned flag is set.
@@ -2715,6 +2722,8 @@ impl keyhome::KeyBucket for CustodyReadOutage {
     ) -> futures::future::BoxFuture<'a, keyhome::Result<keyhome::Tag>> {
         self.inner.put(path, bytes, condition)
     }
+
+    fn delete<'a>(&'a self, path: &'a str) -> futures::future::BoxFuture<'a, keyhome::Result<()>> { self.inner.delete(path) }
 }
 
 /// Every obligation set armed for a database, in order, as the control plane's due items keep each one armed.
