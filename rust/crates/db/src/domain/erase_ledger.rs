@@ -82,8 +82,17 @@ fn revocation_key(domain: &str, issuer: Uuid, position: u64) -> Result<ObjectKey
     Ok(ObjectKey::new(format!("{}/{position:016x}", revocations(domain, issuer)))?)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// [`revocations_listed`]'s LISTs on this thread, which a current-thread test counts as its own.
+    pub(crate) static REVOCATION_LISTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The positions of `issuer`'s revocation records in `domain`, ascending.
 pub(crate) async fn revocations_listed(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<Vec<u64>> {
+    rtdb_maintenance::storage_requests::record_revocation_record_list();
+    #[cfg(test)]
+    REVOCATION_LISTS.with(|lists| lists.set(lists.get() + 1));
     let mut listed: Vec<u64> = store.list(Some(&ObjectKey::new(revocations(domain, issuer))?)).await?.into_iter()
         .filter_map(|object| u64::from_str_radix(object.key.as_str().rsplit('/').next()?, 16).ok())
         .collect();
@@ -102,16 +111,15 @@ pub(crate) async fn write_revocation(sealing: &dyn ObjectStore, domain: &str, is
     }
 }
 
-/// Every custody group `issuer`'s revocation records name, with the newest record's position.
-pub(crate) async fn revoked_groups(store: &dyn ObjectStore, domain: &str, issuer: Uuid) -> Result<(Option<u64>, BTreeSet<[u8; 16]>)> {
-    let positions = revocations_listed(store, domain, issuer).await?;
+/// Every custody group `issuer`'s revocation records at `positions` name.
+async fn revoked_groups(store: &dyn ObjectStore, domain: &str, issuer: Uuid, positions: &[u64]) -> Result<BTreeSet<[u8; 16]>> {
     let mut groups = BTreeSet::new();
-    for position in &positions {
+    for position in positions {
         let bytes = store.get(&revocation_key(domain, issuer, *position)?).await?;
         let Revocation { groups: revoked } = ciborium::from_reader(bytes.as_ref()).map_err(corrupt)?;
         groups.extend(revoked);
     }
-    Ok((positions.last().copied(), groups))
+    Ok(groups)
 }
 
 /// Where the erase job records each landing of punctures for one of `issuer`'s erases that no keeper witness judged
@@ -421,9 +429,10 @@ impl LedgerReads {
         }
         let mut revoked = BTreeMap::new();
         for db in chain.iter().filter(|db| **db != own) {
-            let newest = revocations_listed(store, domain, *db).await?.last().copied();
+            let positions = revocations_listed(store, domain, *db).await?;
+            let newest = positions.last().copied();
             if self.revocations.get(db).is_some_and(|(cached, _)| *cached == newest) { continue; }
-            revoked.insert(*db, revoked_groups(store, domain, *db).await?);
+            revoked.insert(*db, (newest, revoked_groups(store, domain, *db, &positions).await?));
         }
         let dropped = self.ledgers.keys().chain(self.revocations.keys()).any(|db| !chain.contains(db));
         if self.current.is_some() && read.is_empty() && revoked.is_empty() && !dropped {

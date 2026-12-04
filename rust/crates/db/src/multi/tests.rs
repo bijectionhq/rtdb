@@ -3052,6 +3052,36 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
 }
 
 #[tokio::test]
+async fn an_idle_childs_obligations_list_no_revocation_record_until_its_parents_due_item_refreshes_its_ledgers() {
+    use crate::ObligationReason;
+    use crate::domain::erase_ledger::REVOCATION_LISTS;
+
+    let lists = || REVOCATION_LISTS.with(std::cell::Cell::get);
+    let group = [5; 16];
+    let (_cell, mut parent, mut child, _) = custody_after_a_fork().await;
+    let due = Arc::new(DueItems::default());
+    parent.options.obligation_sink = Some(due.clone());
+    child.obligations().await.unwrap();
+    let idle = lists();
+    for _ in 0..10 {
+        assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_none());
+    }
+    assert_eq!(lists() - idle, 0, "an idle child's obligations list no revocation record");
+
+    let inventory_sha256 = parent.head().meta.custody_inventory(group).unwrap().sha256;
+    parent.transact(&request(8, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();
+    assert!(due.at(CHILD, ObligationReason::Revoke).is_some());
+    let armed = lists();
+    child.refresh_ledgers().await.unwrap();
+    assert_eq!(lists() - armed, 1, "the due item's pass lists its one ancestor's records once");
+    let refreshed = lists();
+    for _ in 0..10 {
+        assert!(owed(&child.obligations().await.unwrap().obligations, ObligationReason::Revoke).is_some());
+    }
+    assert_eq!(lists() - refreshed, 0);
+}
+
+#[tokio::test]
 async fn a_revoked_groups_plain_put_leaves_no_clear_column_in_the_files_once_rewritten() {
     use rtdb_maintenance::jobs::{JobBuilder, JobReply};
 
