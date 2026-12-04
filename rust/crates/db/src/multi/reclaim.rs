@@ -195,14 +195,14 @@ impl ErasureView<'_> {
         Ok(())
     }
 
-    /// Owes, durably and before the revocation is acknowledged, the destroy of the key of each group this database
-    /// created that the committed head revoked last, without asking the key home; records the revocation and advances
-    /// the masking mark past it, which the destroy waits for; then arms a collection pass, which executes it should this
-    /// database end first.
-    pub(super) async fn owe_committed_revocations(&self) -> Result<()> {
+    /// Owes, durably and before the revocation is acknowledged, the destroy of the key of each of `revoked` this
+    /// database created that the committed head holds revoked, without asking the key home; records the revocation and
+    /// advances the masking mark past it, which the destroy waits for; then arms a collection pass, which executes it
+    /// should this database end first.
+    /// A retry answered from its receipt owes its own groups, though a later revocation may be the head's latest.
+    pub(super) async fn owe_committed_revocations(&self, revoked: &std::collections::BTreeSet<[u8; 16]>) -> Result<()> {
         let meta = Arc::clone(&self.database.state().transactions.head().meta);
-        let latest = meta.custody().latest_revocation();
-        let groups: Vec<_> = own_revocations(&meta).filter(|(_, basis)| Some(*basis) == latest).collect();
+        let groups: Vec<_> = own_revocations(&meta).filter(|(group, _)| revoked.contains(group)).collect();
         self.owe_custody_destroys(&meta, &groups).await?;
         self.record_revocations(&meta).await?;
         let Some(sink) = self.database.options.obligation_sink.clone() else { return Ok(()) };

@@ -167,7 +167,7 @@ impl Work {
     }
 
     fn batchable(&self) -> bool {
-        !self.request.uses_erasure() && !obligation_sink::revokes_custody(&self.request) && !self.request.validates_only()
+        !self.request.uses_erasure() && obligation_sink::revoked_groups(&self.request).is_empty() && !self.request.validates_only()
     }
 
     fn timed(&self) -> bool {
@@ -2001,11 +2001,12 @@ impl Writes<'_> {
         scope: Option<ScopedTransact<'_>>,
     ) -> Result<Receipt> {
         let result = Box::pin(self.transact_serial(request, scope)).await;
+        let revoked = obligation_sink::revoked_groups(request);
         if result.is_err() {
             Box::pin(self.recover_after_failure()).await;
-        } else if obligation_sink::revokes_custody(request) {
+        } else if !revoked.is_empty() {
             // The receipt waits on the owed destroy alone; a retry of the request owes it again.
-            let owed = self.database.erasure().owe_committed_revocations().await;
+            let owed = self.database.erasure().owe_committed_revocations(&revoked).await;
             // A failed destroy of the key is retried by the due item `revoke_custody_keys` arms, and by collection.
             if let Err(error) = self.database.erasure_work().revoke_custody_keys().await {
                 tracing::warn!(db_id = %self.database.options.database, %error, "A revoked custody group's key was not destroyed yet");

@@ -38,8 +38,12 @@ impl ErasureView<'_> {
     }
 }
 
-/// Whether `request` may revoke a custody group, which changes what the database owes once it commits.
-pub(super) fn revokes_custody(request: &rtdb_tx::transact::Transact) -> bool {
+/// The custody groups `request` may revoke, in either branch, which change what the database owes once it commits.
+pub(super) fn revoked_groups(request: &rtdb_tx::transact::Transact) -> std::collections::BTreeSet<rtdb_tx::transact::CustodyGroupId> {
     request.ops.iter().chain(&request.otherwise)
-        .any(|op| matches!(op, rtdb_tx::transact::Op::RevokeCustodyGroup { .. }))
+        .filter_map(|op| match op {
+            rtdb_tx::transact::Op::RevokeCustodyGroup { group, .. } => Some(*group),
+            _ => None,
+        })
+        .collect()
 }

@@ -2783,6 +2783,49 @@ async fn a_revocation_acknowledged_serially_or_amid_a_batched_group_has_its_owed
     }
 }
 
+/// A writer over a key home that fails custody key reads, so no revoked key is destroyed and every owed destroy stays
+/// due, holding live custody groups `[5; 16]` and `[6; 16]`.
+async fn two_live_groups_whose_destroys_stay_owed() -> (Cell, MultiDatabase) {
+    let (cell, failing) = custody_outage().await;
+    let mut writer = cell.writer(DATABASE, 1).await.with_row_custody().unwrap();
+    let vault = writer.token_authority().custody_vault();
+    for (key, group) in [(5, [5; 16]), (6, [6; 16])] {
+        vault.create(group).await.unwrap();
+        writer.writes().transact(&request(key, Op::CreateCustodyGroup { group })).await.unwrap();
+    }
+    failing.store(true, Ordering::SeqCst);
+    (cell, writer)
+}
+
+fn revoke(writer: &MultiDatabase, group: [u8; 16]) -> Op {
+    Op::RevokeCustodyGroup { group, inventory_sha256: writer.head().meta.custody_inventory(group).unwrap().sha256 }
+}
+
+#[tokio::test]
+async fn one_transaction_revoking_two_groups_owes_both_destroys_at_ack() {
+    let (cell, mut writer) = two_live_groups_whose_destroys_stay_owed().await;
+    let mut both = request(7, revoke(&writer, [5; 16]));
+    both.ops.push(revoke(&writer, [6; 16]));
+    writer.writes().transact(&both).await.unwrap();
+    assert_eq!(owed_destroys(&cell).await.len(), 2, "each group the transaction revoked has its destroy owed at ack");
+}
+
+#[tokio::test]
+async fn a_revocation_retried_after_a_later_one_still_owes_its_own_destroy() {
+    let (cell, mut writer) = two_live_groups_whose_destroys_stay_owed().await;
+    let first = request(7, revoke(&writer, [5; 16]));
+    writer.writes().transact(&first).await.unwrap();
+    for owed in owed_destroys(&cell).await {
+        cell.store.delete(&owed.key).await.unwrap();
+    }
+    let second = request(8, revoke(&writer, [6; 16]));
+    writer.writes().transact(&second).await.unwrap();
+    assert_eq!(owed_destroys(&cell).await.len(), 1);
+
+    writer.writes().transact(&first).await.unwrap();
+    assert_eq!(owed_destroys(&cell).await.len(), 2, "the retry answered from its receipt owes the destroy of the group it revoked");
+}
+
 #[tokio::test]
 async fn a_disposal_with_an_owed_destroy_executes_it_before_the_lineage_key_goes_and_a_crash_between_them_leaves_it_due() {
     let (cell, vault, failing) = a_revocation_left_owed_with_outage().await;

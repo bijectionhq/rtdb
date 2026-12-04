@@ -43,6 +43,7 @@
         "rust/crates/db/src/multi/reclaim.rs"
       ],
       "require": {
+        "the owed destroys are those of the request's own revoked groups": "let groups: Vec<_> = own_revocations\\(&meta\\)\\.filter\\(\\|\\(group, _\\)\\| revoked\\.contains\\(group\\)\\)\\.collect\\(\\);",
         "the serial writer records due destroys before publishing the revocations": "self\\.owe_custody_destroys\\(&meta, &groups\\)\\.await\\?;\\s*self\\.record_revocations\\(&meta\\)\\.await\\?;",
         "the masking mark advances after the revocation objects and keys are published": "(?s)for \\(position, groups\\) in by_position \\{\\s*crate::domain::erase_ledger::write_revocation\\(publication\\.store\\.as_ref\\(\\), domain, self\\.database\\.options\\.database, position, groups\\)\\.await\\?;\\s*\\}\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*if let Some\\(marks\\) = self\\.database\\.options\\.domain_storage\\.masking_marks\\(\\) \\{\\s*marks\\.advance\\(self\\.database\\.options\\.database, MaskingMark \\{ erase: None, revocation: newest \\}\\)\\.await\\?;"
       }
@@ -52,8 +53,8 @@
         "rust/crates/db/src/multi/pipeline.rs"
       ],
       "require": {
-        "the serial receipt waits on durable revocation debt": "(?s)else\\s+if\\s+obligation_sink::revokes_custody\\(request\\)\\s+\\{.*?let\\s+owed\\s+=\\s+self\\.database\\.erasure\\(\\)\\.owe_committed_revocations\\(\\)\\.await;.*?owed\\?;\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.project_receipt\\(result\\?,\\s+scope\\)\\.await",
-        "the batch predicate rejects every custody revocation": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+!obligation_sink::revokes_custody\\(\\&self\\.request\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
+        "the serial receipt waits on durable revocation debt": "(?s)let\\s+revoked\\s+=\\s+obligation_sink::revoked_groups\\(request\\);.*?\\}\\s+else\\s+if\\s+!revoked\\.is_empty\\(\\)\\s+\\{.*?let\\s+owed\\s+=\\s+self\\.database\\.erasure\\(\\)\\.owe_committed_revocations\\(\\&revoked\\)\\.await;.*?owed\\?;\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.project_receipt\\(result\\?,\\s+scope\\)\\.await",
+        "the batch predicate rejects every custody revocation": "fn\\s+batchable\\(\\&self\\)\\s+\\->\\s+bool\\s+\\{\\s+!self\\.request\\.uses_erasure\\(\\)\\s+\\&\\&\\s+obligation_sink::revoked_groups\\(\\&self\\.request\\)\\.is_empty\\(\\)\\s+\\&\\&\\s+!self\\.request\\.validates_only\\(\\)\\s+\\}",
         "the writer routes only batchable commands to a burst": "Command::Transact\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s*Box::pin\\(burst\\(\\&database,\\s+\\&append_settlement,",
         "a nonbatchable command waits for the serial method before it replies": "Command::Transact\\(work\\)\\s+=>\\s+\\{\\s+let\\s+result\\s+=\\s+Box::pin\\(async\\s+\\{\\s+database\\s+\\.lock\\(\\)\\s+\\.await\\s+\\.writes\\(\\)\\s+\\.transact_in\\(\\&work\\.request,\\s+work\\.scope\\.as_ref\\(\\)\\.map\\(Scope::authority\\)\\)\\s+\\.await\\s+\\}\\)\\s+\\.await;\\s+let\\s+_\\s+=\\s+work\\.reply\\.send\\(result\\);",
         "a command arriving during an append joins only if it is batchable": "Some\\(Command::Transact\\(work\\)\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+group\\s+=\\s+vec!\\[work\\];\\s+fill\\(input,\\s+barrier,\\s+\\&mut\\s+group,\\s+CAPACITY\\s+\\-\\s+occupied\\);\\s+stage_batch\\(\\&mut\\s+\\*database\\.lock\\(\\)\\.await,\\s+\\&mut\\s+staged,\\s+group\\)\\.await;\\s+\\}\\s+Some\\(command\\)\\s+=>\\s+\\*barrier\\s+=\\s+Some\\(command\\),",
@@ -73,7 +74,7 @@
         "rust/crates/db/src/multi/obligation_sink.rs"
       ],
       "require": {
-        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revokes_custody\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+bool\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.any\\(\\|op\\|\\s+matches!\\(op,\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\}"
+        "custody revocation detection covers the ordinary and alternate branches": "pub\\(super\\)\\s+fn\\s+revoked_groups\\(request:\\s+\\&rtdb_tx::transact::Transact\\)\\s+\\->\\s+std::collections::BTreeSet<rtdb_tx::transact::CustodyGroupId>\\s+\\{\\s+request\\.ops\\.iter\\(\\)\\.chain\\(\\&request\\.otherwise\\)\\s+\\.filter_map\\(\\|op\\|\\s+match\\s+op\\s+\\{\\s+rtdb_tx::transact::Op::RevokeCustodyGroup\\s+\\{\\s+group,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(\\*group\\),\\s+_\\s+=>\\s+None,\\s+\\}\\)\\s+\\.collect\\(\\)\\s+\\}"
       }
     }
   ]

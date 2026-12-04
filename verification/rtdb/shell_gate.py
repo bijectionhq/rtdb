@@ -452,12 +452,19 @@ class ShellTests(unittest.TestCase):
             before_receipt, (before_receipt.replace("owed?;", "let _ = owed;"),),
         )
 
+    def test_revocation_owes_every_group_it_names_not_the_latest(self):
+        keyed = "own_revocations(&meta).filter(|(group, _)| revoked.contains(group)).collect();"
+        self.check_rejected_replacements(
+            "custody-destroy", "the owed destroys are those of the request's own revoked groups", keyed,
+            ("own_revocations(&meta).filter(|(_, basis)| Some(*basis) == meta.custody().latest_revocation()).collect();",),
+        )
+
     def test_custody_revocation_cannot_enter_a_burst(self):
         shell = "custody-destroy"
-        gate = "!self.request.uses_erasure() && !obligation_sink::revokes_custody(&self.request) && !self.request.validates_only()"
+        gate = "!self.request.uses_erasure() && obligation_sink::revoked_groups(&self.request).is_empty() && !self.request.validates_only()"
         self.check_rejected_replacements(
             shell, "the batch predicate rejects every custody revocation", gate,
-            (gate.replace(" && !obligation_sink::revokes_custody(&self.request)", ""),),
+            (gate.replace(" && obligation_sink::revoked_groups(&self.request).is_empty()", ""),),
         )
         queued = "Ok(Command::Transact(work)) if work.batchable() => queued.push(work),"
         self.check_rejected_replacements(
