@@ -43,7 +43,7 @@ mod adapter;
 pub use adapter::{Adapter, AdapterAttachment, AdapterReceipt};
 
 mod adapter_read;
-pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRow, AdapterReader, AdapterRows, AdapterWork, read_adapter_ranges};
+pub use adapter_read::{ADAPTER_READ_BYTES, AdapterOrigin, AdapterPage, AdapterRange, AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRow, AdapterReader, AdapterRows, AdapterScanWork, AdapterWork, read_adapter_ranges};
 mod adapter_changes;
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, read_adapter_changes};
 
