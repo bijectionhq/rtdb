@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use ::store::{derive::{DeriveEntry, EntryKind, Manifest}, layout::{self, Family, Place}, segment};
 use rtdb_types::{Anomaly, Result};
 
-use crate::visibility::written_basis;
+use rtdb_format::protected_row::written_basis;
 use super::{DeriveWorkBudget, StoreView, closure_fence::{CLOSED, EPOCH, EPOCH_CLOSE_WINDOW}, value_of};
 
 mod decision;

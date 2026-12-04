@@ -1,4 +1,4 @@
-use rtdb_index::fold_meta::CustodyPayload;
+use rtdb_format::protected_row::CustodyPayload;
 use rtdb_types::Value;
 
 use super::*;

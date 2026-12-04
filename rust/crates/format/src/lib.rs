@@ -5,6 +5,7 @@ pub mod catalog_time;
 pub mod columns;
 pub mod config;
 mod custody_index;
+pub mod protected_row;
 pub mod cow_tree;
 pub mod data;
 pub mod diagnostics;

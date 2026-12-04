@@ -6,7 +6,7 @@ use ::store::{
 use rtdb_types::{Anomaly, Result};
 use sha2::{Digest, Sha256};
 
-use crate::visibility::written_basis;
+use rtdb_format::protected_row::written_basis;
 use super::{
     DeriveWorkBudget, StoreView, EpochOwner, KeyRange, StoreStamp,
     closure_fence::{COMPACT_OWNER, CONTRIBUTION, original_epoch_event_key},

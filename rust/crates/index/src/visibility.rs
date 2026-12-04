@@ -24,44 +24,11 @@ mod rows {
     use std::collections::BTreeSet;
 
     use rtdb_format::data::{StoredEvent, StoredOperation};
-    use rtdb_types::{StructFields, Timestamp, Value, rtdb_v1::Basis};
+    use rtdb_format::protected_row::cells;
+    use rtdb_types::Timestamp;
 
     use super::{project, winner};
-    use crate::fold_meta::{CustodyPayload, Visibility};
-
-    /// The basis that wrote a row version, recorded as a cell so that it survives flush and compaction.
-    pub const WRITTEN_BASIS_COLUMN: &str = "_rtdb_written_basis";
-    pub use rtdb_format::CUSTODY_GROUP_COLUMN;
-    /// The binding a protected payload was sealed under.
-    pub const CUSTODY_BINDING_COLUMN: &str = "_rtdb_custody_binding";
-    /// The sealed payload of a protected row version.
-    pub const CUSTODY_PAYLOAD_COLUMN: &str = "_rtdb_custody_payload";
-
-    pub fn cells(event: &StoredEvent) -> Option<&StructFields<Value>> {
-        match &event.operation {
-            StoredOperation::Put(cells) => Some(cells),
-            StoredOperation::Delete | StoredOperation::Erase | StoredOperation::Redacted => None,
-        }
-    }
-
-    fn binary<'a>(cells: &'a StructFields<Value>, column: &str) -> Option<&'a [u8]> {
-        match cells.get(column)? {
-            Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Some(bytes),
-            _ => None,
-        }
-    }
-
-    pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
-        Basis::from_bytes(binary(cells(event)?, WRITTEN_BASIS_COLUMN)?).ok()
-    }
-
-    pub fn custody_payload(event: &StoredEvent) -> Option<CustodyPayload> {
-        let cells = cells(event)?;
-        Some(CustodyPayload {
-            binding: binary(cells, CUSTODY_BINDING_COLUMN)?.try_into().ok()?,
-            envelope: binary(cells, CUSTODY_PAYLOAD_COLUMN)?.to_vec(),
-        })
-    }
+    use crate::fold_meta::Visibility;
 
     /// The version of one entity visible at valid time `at` to a reader holding `labels`, from its events newest first.
     /// A delete or erase that wins masks the entity; a labelled table hides a version whose label the reader lacks.
@@ -81,7 +48,7 @@ mod rows {
 
     #[cfg(test)]
     mod tests {
-        use rtdb_types::{Iid, Interval};
+        use rtdb_types::{Iid, Interval, StructFields, Value};
 
         use super::*;
 

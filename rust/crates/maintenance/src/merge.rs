@@ -785,7 +785,7 @@ impl SegmentCompactor {
 /// as a delete over the same valid time, it keeps masking the versions beneath it without its sealed cells.
 fn revoked_custody(event: &PageEvent, revoked: &std::collections::BTreeSet<[u8; 16]>) -> Result<bool> {
     if revoked.is_empty() || event.op != EventOp::Put { return Ok(false); }
-    Ok(match event.put_cell(rtdb_index::visibility::CUSTODY_GROUP_COLUMN, &LogicalType::Nothing)?.as_ref() {
+    Ok(match event.put_cell(rtdb_format::CUSTODY_GROUP_COLUMN, &LogicalType::Nothing)?.as_ref() {
         rtdb_types::Value::Binary(group) | rtdb_types::Value::FixedSizeBinary(group) => {
             <[u8; 16]>::try_from(group.as_slice()).is_ok_and(|group| revoked.contains(&group))
         }
@@ -1577,12 +1577,12 @@ mod tests {
 
     #[test]
     fn only_the_revoked_groups_version_of_a_key_is_written_as_a_delete() {
-        let fields = StructFields::from([(rtdb_index::visibility::CUSTODY_GROUP_COLUMN.into(), LogicalType::Scalar(rtdb_types::ScalarType::Binary))]);
+        let fields = StructFields::from([(rtdb_format::CUSTODY_GROUP_COLUMN.into(), LogicalType::Scalar(rtdb_types::ScalarType::Binary))]);
         let event = |system_from, group: [u8; 16]| StoredEvent {
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]),
             system_from: Timestamp(system_from), valid_time: Interval::from_micros(10, 20).unwrap(),
             operation: StoredOperation::Put(StructFields::from([
-                (rtdb_index::visibility::CUSTODY_GROUP_COLUMN.into(), rtdb_types::Value::Binary(group.to_vec())),
+                (rtdb_format::CUSTODY_GROUP_COLUMN.into(), rtdb_types::Value::Binary(group.to_vec())),
             ])),
             recency: None,
         };

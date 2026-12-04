@@ -3,11 +3,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::data::{StoredEvent, StoredOperation};
-use rtdb_index::{
-    head::{Cut, HeadState},
-    store::{StoreReads, watch::{StoreWatchIndex, store_key}},
-    visibility::written_basis,
-};
+use rtdb_index::{head::{Cut, HeadState}, store::{StoreReads, watch::{StoreWatchIndex, store_key}}};
+use rtdb_format::protected_row::written_basis;
 use rtdb_index::read_set::ReadKey;
 use rtdb_storage::cache::BufferPool;
 use rtdb_temporal::time_map;

@@ -3381,7 +3381,7 @@ async fn a_parents_revocation_after_the_fork_hides_the_childs_unplaced_rows_and_
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
     child.writes().transact(&protected).await.unwrap();
     child.flush_writer().flush().await.unwrap().expect("live rows are due");
     assert_eq!(visible_docs(&child).await, 2, "the inherited row and the child's own");
@@ -3436,7 +3436,7 @@ async fn a_parents_revocation_arms_its_parked_childs_revocation_and_the_woken_ch
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
     child.writes().transact(&protected).await.unwrap();
     let parked = child.flush_writer().park().await.unwrap();
     assert!(owed(&parked.obligations.obligations, ObligationReason::Revoke).is_none());
@@ -3512,7 +3512,7 @@ async fn a_revoked_groups_plain_put_leaves_no_clear_column_in_the_files_once_rew
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
     writer.writes().transact(&protected).await.unwrap();
     writer.writes().transact(&put(3, 2, "kept")).await.unwrap();
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
@@ -3556,7 +3556,7 @@ async fn a_put_if_absent_writes_over_a_revoked_groups_plain_put() {
     let Op::Put { rows, .. } = &mut protected.ops[0] else { unreachable!() };
     rows[0].custody_group = Some(group);
     rows[0].protected_columns = vec!["sealed".into()];
-    rows[0].custody_payload = Some(rtdb_index::fold_meta::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
+    rows[0].custody_payload = Some(rtdb_format::protected_row::CustodyPayload { binding: [9; 32], envelope: b"envelope".to_vec() });
     writer.writes().transact(&protected).await.unwrap();
     let inventory_sha256 = writer.head().meta.custody_inventory(group).unwrap().sha256;
     writer.writes().transact(&request(3, Op::RevokeCustodyGroup { group, inventory_sha256 })).await.unwrap();

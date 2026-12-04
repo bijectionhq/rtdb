@@ -3,7 +3,7 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Time
 use serde::{Deserialize, Serialize};
 
 use super::{Addresses, FoldMeta, Visibility, retention::Retention};
-use crate::visibility::written_basis;
+use rtdb_format::protected_row::written_basis;
 use rtdb_format::custody_group;
 
 const MAX_DATABASE_HOLDS: usize = 256;
@@ -200,7 +200,8 @@ mod tests {
     use rtdb_types::{LineageKeys, Interval, StructFields, Value};
 
     use super::*;
-    use crate::{fold_meta::FoldMetaEffect, head::Cut, visibility::WRITTEN_BASIS_COLUMN};
+    use crate::{fold_meta::FoldMetaEffect, head::Cut};
+    use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
     use rtdb_index_catalog::TableCatalog;
 
     #[test]

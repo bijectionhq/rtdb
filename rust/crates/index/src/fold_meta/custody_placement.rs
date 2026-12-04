@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{Addresses, CustodyGroupId, Cut, FoldMeta, custody::Custody};
-use crate::visibility::{custody_payload, written_basis};
+use rtdb_format::{protected_row::custody_payload, protected_row::written_basis};
 use rtdb_format::custody_group;
 
 pub type CustodyPlacementId = [u8; 16];
@@ -255,7 +255,7 @@ impl FoldMeta {
     /// The sealed payload of the occurrence `commitment` names, read from its protected `row`.
     pub fn custody_occurrence_payload(
         &self, selected: Basis, group: CustodyGroupId, commitment: [u8; 32], row: &StoredEvent,
-    ) -> Result<super::CustodyPayload> {
+    ) -> Result<rtdb_format::protected_row::CustodyPayload> {
         let (_, occurrence) = self.custody_read_occurrence(selected, group, commitment)?;
         if !occurrence.matches_row(group, row) { return Err(placement_conflict()); }
         custody_payload(row).ok_or_else(placement_conflict)
@@ -407,7 +407,9 @@ mod tests {
     use rtdb_types::{LineageKeys, StructFields, Timestamp, Value};
 
     use super::*;
-    use crate::{fold_meta::FoldMetaEffect, head::Cut, visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, WRITTEN_BASIS_COLUMN}};
+    use crate::{fold_meta::FoldMetaEffect, head::Cut};
+    use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
+    use rtdb_types::rtdb_v1::WRITTEN_BASIS_COLUMN;
     use rtdb_index_catalog::TableCatalog;
 
     #[test]

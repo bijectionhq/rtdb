@@ -33,12 +33,6 @@ pub struct CustodyInventory {
     pub revoked_at: Option<Basis>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct CustodyPayload {
-    pub binding: [u8; 32],
-    pub envelope: Vec<u8>,
-}
-
 /// One custody group's bounded state. Its protected rows carry the group in a cell; the group holds only the
 /// placements that commit to them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

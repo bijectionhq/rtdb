@@ -1,12 +1,8 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
-pub use rtdb_index::fold_meta::{
-    BranchTable, CountRange, CustodyGroupId, CustodyOccurrence, CustodyPayload, CustodyRelease, CustodyReservation,
-    CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, HoldRequest,
-    IndexDefinition, PlacedOccurrence, PublicationRow, ReservationRequest, Visibility, RankedIndexDeclaration,
-    RankedIndexDefinition, RankedIndexKind, PgPosition, Reinstated, ScopedHoldCommand, SourceBinding, SourceCursor,
-};
+pub use rtdb_index::fold_meta::{BranchTable, CountRange, CustodyGroupId, CustodyOccurrence, CustodyRelease, CustodyReservation, CustodyResponseAdmission, CustodyPlacementId, CustodyTarget, DerivedCustodyReservation, GroupedCount, HoldRequest, IndexDefinition, PlacedOccurrence, PublicationRow, ReservationRequest, Visibility, RankedIndexDeclaration, RankedIndexDefinition, RankedIndexKind, PgPosition, Reinstated, ScopedHoldCommand, SourceBinding, SourceCursor};
+use rtdb_format::protected_row::CustodyPayload;
 pub use rtdb_index::store::{KeyRange, StoreBound, StoreWrite};
 use rtdb_index::store::{DeriveWorkBudget, MAX_ORDERED_DERIVE_WORK, STORE_DERIVATION_WORK_BOUND as INDEX_DERIVATION_WORK_BOUND, StoreStamp, VALUE_COLUMN, check_bounds, check_denial_derives, check_derives, check_placeholders, claim_refused, decode_bound_value, closure_fence::{is_contribution_key, owns_address_key}, resolve_derives_capturing, resolve_derives_with_maintenance, stamp_writes, store_table};
 use rtdb_index_writer::{StoreWriterClaim, StoreWriterFence, StoreWriterHandoff};
@@ -36,7 +32,7 @@ pub mod encoding;
 mod erase_apply;
 mod funding;
 pub mod db_writer;
-pub use db_writer::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, receipts_table};
+pub use db_writer::{Cut, Effect, FoldMeta, FoldMetaEffect, HeadState, receipts_table};
 use rtdb_index::read_set::{ReadKey, ReadSet};
 pub mod peer;
 mod pipeline;

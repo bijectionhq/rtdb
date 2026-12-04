@@ -1,7 +1,7 @@
 use ::store::{derive::{Derive, DeriveMode, EntryKind, Manifest}, layout::{self, Family, Place}};
 use rtdb_types::{Anomaly, Result};
 
-use crate::visibility::written_basis;
+use rtdb_format::protected_row::written_basis;
 use super::{DeriveWorkBudget, StoreView, closure_fence::epoch_presence_owner_key,
     epoch_claim::{epoch_close, matches_carrier, ordered_epoch}, value_of};
 

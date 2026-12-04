@@ -1,6 +1,7 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use super::db_writer::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN, Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
+use rtdb_format::{CUSTODY_GROUP_COLUMN, protected_row::{CUSTODY_BINDING_COLUMN, CUSTODY_PAYLOAD_COLUMN}};
+use super::db_writer::{ Cut, Effect, FoldMeta, FoldMetaEffect, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};
 use rtdb_index::store::{store_keys_table, store_table};
 use super::*;

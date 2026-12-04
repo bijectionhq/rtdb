@@ -4,18 +4,13 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use rtdb_crypt::CustodyVault;
 use rtdb_format::data::StoredOperation;
-use rtdb_index::{
-    catalog::Admission,
-    fold_meta::FoldMeta,
-    Snapshot,
-    head::HeadState,
-    store::StoreReads,
-    visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN},
-};
+use rtdb_index::{catalog::Admission, fold_meta::FoldMeta, Snapshot, head::HeadState, store::StoreReads};
+use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
 use rtdb_plan::QualifiedTable;
 use rtdb_query::{CellOpener, OpenRow, Opened, QueryContext};
 use rtdb_storage::cache::BufferPool;
-use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, CustodyPayload, Outcome, Receipt};
+use rtdb_tx::transact::{CustodyGroupId, CustodyOccurrence, Outcome, Receipt};
+use rtdb_format::protected_row::CustodyPayload;
 use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Result, StructFields, TableRef, Value, rtdb_v1::Basis};
 use tokio_util::sync::CancellationToken;
 

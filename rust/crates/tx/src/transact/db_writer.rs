@@ -27,7 +27,7 @@ use rtdb_types::{
     rtdb_v1::{Basis, WRITTEN_BASIS_COLUMN},
 };
 
-pub use rtdb_index::visibility::{CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, CUSTODY_PAYLOAD_COLUMN};
+use rtdb_format::{protected_row::CUSTODY_BINDING_COLUMN, CUSTODY_GROUP_COLUMN, protected_row::CUSTODY_PAYLOAD_COLUMN};
 
 pub(crate) const NEED_READS: &str = "rtdb.tx/need-reads";
 
