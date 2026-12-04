@@ -12,7 +12,7 @@ use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{Catalog, CatalogUser, CatalogUsers, Identifier, QualifiedTable, Statement, TableBinding};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::PreparedQuery;
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{Documents, TxOp};
 use rtdb_types::{Anomaly, LogicalType, Result, ScalarType, TableRef, TimeUnit, Timestamp, Value};
 use serde_json::{Value as Json, json};

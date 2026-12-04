@@ -6,7 +6,7 @@ use rtdb_observe::CatalogMetrics;
 use rtdb_plan::CatalogUsers;
 use rtdb_query::ScanAccelerator;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{MemoryBudget, Result};
 
 use crate::TestHostClock;

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result, Timestamp};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

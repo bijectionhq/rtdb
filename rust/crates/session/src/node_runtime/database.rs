@@ -4,7 +4,7 @@ use rtdb_columnar::MemoryBudget;
 use crate::placed_receipts::AwaitAuthority;
 use rtdb_cell::read_files::DatabaseFiles;
 use rtdb_resolve::{ResolveContext, SqlResolve};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{Anomaly, AnomalyCategory, Result};
 use tokio_util::sync::CancellationToken;
 

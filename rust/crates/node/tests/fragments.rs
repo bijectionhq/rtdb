@@ -16,7 +16,7 @@ use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
 use rtdb_query_scan::{FragmentDepth, FragmentOrigin, ScanFragment, ScanFragmenter};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::transact::Outcome;
 use rtdb_types::{Anomaly, EntityId, Result, StructFields, TableRef, Timestamp, Value};
 use tokio_util::sync::CancellationToken;

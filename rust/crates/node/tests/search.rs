@@ -9,7 +9,7 @@ use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_query::QueryCursor;
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
 use rtdb_fold::meta::{RankedIndexDefinition, RankedIndexKind};
 use rtdb_tx::transact::{Cell, Declaration, Op, Outcome, Receipt, Row, ValidTime};

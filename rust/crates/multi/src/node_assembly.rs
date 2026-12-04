@@ -6,7 +6,7 @@ use rtdb_fold::PartitionValue;
 use rtdb_observe::CatalogMetrics;
 use rtdb_plan::CatalogUsers;
 use rtdb_session::node_runtime::{Node, NodeDriver, NodeOptions, NodeServices, RuntimeAssembly};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::{HostClock, MemoryBudget, Result};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

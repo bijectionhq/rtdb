@@ -1,3 +1,4 @@
+use rtdb_types::transaction_api::TransactionAuthorization;
 
 use rtdb_store::ObjectStore as _;
 use rtdb_types::StructFields;

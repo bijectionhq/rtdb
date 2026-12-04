@@ -63,3 +63,8 @@ pub enum NativeTxStatus {
 }
 
 pub mod workload;
+
+pub trait TransactionAuthorization: Send + Sync {
+    /// Rejects an absent principal or a principal without the reference superuser authority.
+    fn check_role_membership(&self, database: &str, principal: Option<&str>) -> crate::Result<()>;
+}

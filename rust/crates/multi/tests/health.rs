@@ -4,7 +4,7 @@ use rtdb_session::node_runtime::{Node, NodeOptions, NodeServices};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_host::{health::{HealthConfig, HealthDriver}, prometheus};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_types::Result;
 use tokio_util::sync::CancellationToken;
 

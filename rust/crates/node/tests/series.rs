@@ -12,7 +12,7 @@ use rtdb_session::{PreparedSql, ResultSignaturePolicy};
 use rtdb_session::AutonomousTxOptions;
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{SqlArguments, TxOp};
 use rtdb_tx::transact::{Cell, Op, Outcome, Row, ValidTime, ValidTimeBound};
 use rtdb_types::{EntityId, Result, StructFields, TableRef, Timestamp, Value};

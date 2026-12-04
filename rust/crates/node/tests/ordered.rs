@@ -16,7 +16,7 @@ use rtdb_session::AutonomousTxOptions;
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_plan::{CatalogUser, CatalogUsers};
 use rtdb_query::QueryCursor;
-use rtdb_tx::TransactionAuthorization;
+use rtdb_types::transaction_api::TransactionAuthorization;
 use rtdb_tx::{TxOp};
 use rtdb_types::{Result, TableRef, Timestamp, Value, kernel::ObjectName};
 use tokio_util::sync::CancellationToken;

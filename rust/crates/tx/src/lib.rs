@@ -26,7 +26,7 @@ mod control_order;
 mod resolve;
 pub mod resolved_tx;
 pub mod writer;
-pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, ScheduledWrite, TransactionAuthorization, tx_id};
+pub use resolve::{PredecessorHead, Resolve, ResolveInput, ResolveOutcome, ResolveRequest, ScheduledWrite, tx_id};
 pub mod system_time;
 #[cfg(test)]
 mod inspection;
