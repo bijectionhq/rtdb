@@ -85,6 +85,21 @@ theorem a_pre_marker_retry_reuses_its_record (successor : Nat) :
 theorem a_marked_retry_deregisters_before_collection (permission : Except Refusal Nat) :
     resume .marked permission = [.deregister, .collect] := rfl
 
+def lossMayEnterDisposal (released : Bool) (children edges : List Nat) : Bool :=
+  released && children.isEmpty && edges.isEmpty
+
+theorem a_released_loss_enters_disposal_after_its_children_and_edges_leave
+    (released : Bool) (children edges : List Nat) :
+    lossMayEnterDisposal released children edges = true ↔
+      released = true ∧ children = [] ∧ edges = [] := by
+  cases released <;> cases children <;> cases edges <;> simp [lossMayEnterDisposal]
+
+def retryRelease (absent : Bool) (phase : Phase) (permission : Except Refusal Nat) : List Action :=
+  if absent then [] else resume phase permission
+
+theorem a_collected_loss_does_not_restart_the_release (phase : Phase)
+    (permission : Except Refusal Nat) : retryRelease true phase permission = [] := rfl
+
 def finishPins (children : List Nat) (disposed registered : Nat → Bool) : List Nat :=
   children.filter fun child => !disposed child && !registered child
 

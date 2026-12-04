@@ -341,6 +341,8 @@ No prover runs until the final pass: a written task names its checker command in
 - status: todo (witness, destroy scope and retry path written; pre-marker settlement open)
 - claimed: codex-rtdb 2026-12-04T17:05:24+01:00
 - proof: the loss release uses the nonfinal disposal origin rule, and a marked retry runs deregistration before collection, keeping the pins a child still needs.
+- proof: The released loss enters the disposal sweep only after both its child list and its open edges are empty.
+  A release retried after collection finished has no edits.
 - question: `CellLifecycle` can declare a loss from the birth basis before the lost database cuts a root.
   In that case `current_roots` attributes an inherited fork root to its parent, and `settle_records` tests only roots whose owner is the lost database before settling `DISPOSED_AT`.
   Can an ordinary `collect_db` pass for the lost database settle the record between its creation and `loss-released`, or is there a separate fence for that interleaving?

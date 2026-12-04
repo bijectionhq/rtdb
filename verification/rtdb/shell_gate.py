@@ -431,6 +431,18 @@ class ShellTests(unittest.TestCase):
             resume, (resume.replace("self.finish_disposal(db_id).await?;", ""),),
         )
 
+    def test_loss_reclamation_waits_for_lineage_and_preserves_a_finished_release(self):
+        safety = "if lineage.children.is_empty() && lineage.edges.is_empty() {"
+        absent = "if disposal(store, db_id).await? == Disposal::Absent { return Ok(Collected::default()); }"
+        self.check_rejected_replacements(
+            "lost-roots", "a released loss enters disposal only after its children and edges leave",
+            safety, (safety.replace("&&", "||"),),
+        )
+        self.check_rejected_replacements(
+            "lost-roots", "a collected loss cannot restart the release",
+            absent, ("",),
+        )
+
     def test_loss_release_must_wait_on_its_origin_when_a_lineage_member_lives(self):
         live = "if !crate::erasure_writer::domain::disposed(store, member).await? { return Ok(false); }"
         self.check_rejected_replacements(
