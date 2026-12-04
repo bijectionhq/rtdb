@@ -12,6 +12,11 @@ pub(crate) enum SplitContents<N> {
     Branch([Option<N>; 4]),
 }
 
+struct SplitMode {
+    page_limit: usize,
+    recursive: bool,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 broadcast use {vstd::seq_lib::group_seq_properties, vstd::multiset::group_multiset_properties};
@@ -387,18 +392,19 @@ where
         bucket_output_preserves_the_run(input, model, root, 3, fourth_rows);
         sum_bucket_counts(input, depth as int, first_rows, second_rows, third_rows, fourth_rows);
     }
+    let mode = SplitMode { page_limit, recursive };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(model) }
-    let first_node = split_child(&path, 0, first, read_iid, depth_error, store, page_limit, recursive)?;
+    let first_node = split_child(&path, 0, first, read_iid, depth_error, store, &mode)?;
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(model) }
-    let second_node = split_child(&path, 1, second, read_iid, depth_error, store, page_limit, recursive)?;
+    let second_node = split_child(&path, 1, second, read_iid, depth_error, store, &mode)?;
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(model) }
-    let third_node = split_child(&path, 2, third, read_iid, depth_error, store, page_limit, recursive)?;
+    let third_node = split_child(&path, 2, third, read_iid, depth_error, store, &mode)?;
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(model) }
-    let fourth_node = split_child(&path, 3, fourth, read_iid, depth_error, store, page_limit, recursive)?;
+    let fourth_node = split_child(&path, 3, fourth, read_iid, depth_error, store, &mode)?;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
         let ghost first_runs = child_runs(first_node, model.runs);
@@ -442,7 +448,7 @@ where
         valid_run(rows@, path@.push(bucket), model), callback_matches(read_iid, model), factory_matches(store, model),
     ensures
         result is Ok ==> valid_leaves(child_runs(result->Ok_0, model.runs), path@.push(bucket), model)
-            && fits_split_mode(child_runs(result->Ok_0, model.runs), path@.len(), page_limit, recursive)
+            && fits_split_mode(child_runs(result->Ok_0, model.runs), path@.len(), mode.page_limit, mode.recursive)
             && (result->Ok_0 is None <==> rows@.len() == 0)
             && (result->Ok_0 is Some ==> (model.node_path)(result->Ok_0->Some_0) == path@.push(bucket))
             && forall |row:u32| #[trigger] count_rows(child_runs(result->Ok_0, model.runs), row) == rows@.to_multiset().count(row),
@@ -450,7 +456,7 @@ where
 ))]
 fn split_child<N, E, F, D, C>(
     path: &[u8], bucket: u8, rows: Vec<u32>, read_iid: F, depth_error: D, store: C,
-    page_limit: usize, recursive: bool,
+    mode: &SplitMode,
 ) -> Result<Option<N>, E>
 where
     F: Copy + Fn(u32) -> Result<[u8; 16], E>,
@@ -468,16 +474,16 @@ where
     child_path.push(bucket);
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost root = child_path@; }
-    let result = if recursive {
+    let result = if mode.recursive {
         #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(model) }
-        split_subtree(child_path, rows, read_iid, depth_error, store, page_limit, true)?
+        split_subtree(child_path, rows, read_iid, depth_error, store, mode.page_limit, true)?
     } else {
         let leaf = store(child_path, SplitContents::Leaf(rows));
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(valid_leaves((model.runs)(leaf), root, model));
-            assert(fits_split_mode((model.runs)(leaf), parent.len(), page_limit, false));
+            assert(fits_split_mode((model.runs)(leaf), parent.len(), mode.page_limit, false));
             assert forall |row:u32| #[trigger] count_rows((model.runs)(leaf),row) == source.to_multiset().count(row) by {
                 assert((model.runs)(leaf).drop_last() =~= Seq::<StoredRun>::empty());
                 reveal_with_fuel(count_rows, 2);
@@ -488,7 +494,7 @@ where
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(root == parent.push(bucket));
-        assert(fits_split_mode((model.runs)(result), parent.len(), page_limit, recursive));
+        assert(fits_split_mode((model.runs)(result), parent.len(), mode.page_limit, mode.recursive));
     }
     Ok(Some(result))
 }

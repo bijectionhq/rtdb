@@ -393,7 +393,10 @@ No prover runs until the final pass: a written task names its checker command in
 
 ## Trie lint cleanup in the verified sort and split
 
-- status: todo
+- status: written
+- claimed: codex-rtdb 2026-12-04T17:25:00+01:00
+- proof: grouping still returns the first failed lookup, and the zero-IID mutation now targets its early-return operator.
+  The child split takes the grouped page limit and recursion mode, with the original split postcondition and nonempty-child control.
 - files: `rust/crates/trie/src/leaf_sort_step.rs` (`sort_rows_by_iid`), `rust/crates/trie/src/partition_step.rs` (`group_base4_rows`) and `rust/crates/trie/src/leaf_split_step.rs` (`split_child`).
 - obligation: Recheck `trie_leaf_merge` after the sort switches to early error propagation with `?`.
   When simplifying the match in `group_base4_rows`, update the `iid_partition` mutation `route_unreadable_iid_as_zero` so it still detects routing an unreadable row.

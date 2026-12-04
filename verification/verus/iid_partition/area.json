@@ -150,8 +150,8 @@
       "defect": "Grouping admits a row after its IID lookup fails.",
       "mutate": [{
         "file": "rust/crates/trie/src/partition_step.rs",
-        "find": "Err(error) => return Err(error),",
-        "replace": "Err(_) => [0; 16],"
+        "find": "let iid = lookup?;",
+        "replace": "let iid = match lookup { Ok(iid) => iid, Err(_) => [0; 16] };"
       }],
       "expect": [{
         "file": "rust/crates/trie/src/partition_step.rs",
@@ -235,7 +235,7 @@
       "defect": "A request for a one-level split recurses into its children.",
       "mutate": [{
         "file": "rust/crates/trie/src/leaf_split_step.rs",
-        "find": "let result = if recursive {",
+        "find": "let result = if mode.recursive {",
         "replace": "let result = if true {"
       }],
       "expect": [{
