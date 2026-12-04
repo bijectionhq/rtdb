@@ -14,6 +14,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - Bisect: 7b43db44ab (pin Logkeeper c6d2447f) does not compile on its own; a final-pass bisect skips it.
 - Bisect: 7b43db44ab (pin Logkeeper c6d2447f) and the 9646818f pin (SCALE-v1.1) do not compile on their own; a final-pass bisect skips them.
 - Final pass must include a cross-node segment-read e2e: a node reads and fences a segment another node placed (from Logkeeper 9646818f, RTDB resolves such members through Logkeeper's `MemberLookup`; its own one-GET-per-zone fallback is deleted).
+- Bisect: the 20819c09 pin (equivocation reaches the writer) does not compile on its own, since RTDB's exhaustive `Refusal` matches lack `Equivocated`; the `fix(log,db)` commit after it does; a final-pass bisect skips the pin.
 - Bisect: eef2d6edbc (sql_write calls the deleted `FoldMeta::tables`) does not compile until 462389a831 (`meta.definitions().tables(..)`); a final-pass bisect skips the commits between them.
 - Clippy `-D warnings` follow-up outside multi and e2e: locate the TLS warnings reported by logkeeper-04, and clear the trie warnings in `leaf_split_step.rs` and `partition_step.rs` with the Verus contract and mutation updates in `PROOF-TASKS.md`.
   The excluded storage sealing lane still owns the test-only deprecated `fetch_update` in `sealing/keyrings.rs`.
@@ -442,6 +443,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 - `refactor(search): supply persisted search inspection to erasure through a port` (codex-cg): built: no. Run `cargo check --locked -p rtdb-index -p rtdb-search -p rtdb-db -p rtdb-node -p rtdb-server -p rtdb-e2e --features rtdb-db/test-util,rtdb-node/testing,rtdb-server/multi --tests`, `cargo test --locked -p rtdb-db --features test-util a_derived_file_published_after_a_patch_stays_in_the_view_is_built_once_and_a_later_erase_audits_clean_in_one_pass`, and `cargo test --locked -p rtdb-db --features test-util an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete`.
 - `build(node): move trie and text to dev-dependencies` (codex-deps): built: no. Run `cargo check --locked -p rtdb-node --all-features --all-targets`, `cargo check --locked -p rtdb-node --no-default-features --lib`, `cargo test --locked -p rtdb-node --lib capture_tests`, `cargo test --locked -p rtdb-node --test statement a_join_on_two_set_columns_raises_set_equality`, and `cargo test --locked -p rtdb-node --features search --test search explicit_search_statistics_rank_the_admitted_corpus`.
 
+- `build(rust): pin Logkeeper 20819c09 (equivocation reaches the writer)` (eg-s7/eqv): manifests and lock only, resolved with `cargo update --offline -p logkeeper-contract` after seeding the cargo git cache from the local Logkeeper checkout; does not compile until the `fix(log,db)` commit after it (`Refusal::Equivocated` in the exhaustive matches); bisect skips it; run `cargo metadata --locked --format-version 1 >/dev/null` and re-run TRACE.md's dependency source checks against `LOGKEEPER_SOURCE` at 20819c09.
 
 ## Regressions
 
