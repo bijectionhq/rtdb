@@ -18,7 +18,7 @@ use sha2::{Digest, Sha256};
 use rtdb_auth::Principal;
 use rtdb_columnar::MemoryBudget;
 use rtdb_node::{Database, DatabaseAccess, SessionIdentity};
-use rtdb_node::serving::{Adapter, AdapterRow, AdapterWork};
+use rtdb_node::serving::{Adapter, AdapterRow, AdapterWork, Lifecycle};
 use rtdb_storage::sealing::{PlaintextDelivery, PlaintextView};
 use rtdb_types::Anomaly;
 use tokio_util::sync::CancellationToken;
@@ -244,7 +244,8 @@ impl AdapterEraseRoute for NodeErase {
             selector,
             reach,
         };
-        let erased = call.database.erase_rows(erase, &call.cancellation).await
+        let erased = call.lifecycle("rtdb/erase", "This attachment has no erase entry point")?
+            .erase_rows(erase, &call.cancellation).await
             .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
         let position = erased.basis.position();
         Ok(EraseRecorded {
@@ -325,7 +326,8 @@ impl AdapterHoldRoute for NodeHold {
         name.update(b"\0");
         name.update(request.client_id.to_be_bytes());
         let name = name.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-        let recorded = call.database.hold_feed(name, request.after.0, request.until, &call.cancellation).await
+        let recorded = call.lifecycle("rtdb/feed-hold", "This attachment holds no feed")?
+            .hold_feed(name, request.after.0, request.until, &call.cancellation).await
             .map_err(|error| anomaly_refusal(&error).unwrap_or(Reason::Unavailable(proto::Empty {})))?;
         Ok(proto::Cut {
             database_id: request.database.to_wire(),
@@ -660,6 +662,11 @@ pub struct AdapterCall {
 }
 
 impl AdapterCall {
+    fn lifecycle(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Lifecycle> {
+        self.database.serving_driver().and_then(|driver| driver.lifecycle())
+            .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))
+    }
+
     fn adapter(&self, feature: &'static str, message: &'static str) -> Outcome<&dyn Adapter> {
         self.database.serving_driver().and_then(|driver| driver.adapter())
             .ok_or_else(|| refusal_of(&Anomaly::unsupported(feature, message)))

@@ -147,7 +147,11 @@ impl Service {
                     )
                     .map_err(error::anomaly)?;
                 let database = catalog.database(&request.deployment).map_err(error::anomaly)?;
-                let reclaimed = database.reclaim_keys(&call.cancellation).await.map_err(error::anomaly)?;
+                let lifecycle = database.serving_driver().and_then(|driver| driver.lifecycle())
+                    .ok_or_else(|| error::anomaly(rtdb_types::Anomaly::unsupported(
+                        "rtdb/key-reclamation", "The attachment revokes no custody keys",
+                    )))?;
+                let reclaimed = lifecycle.reclaim_keys(&call.cancellation).await.map_err(error::anomaly)?;
                 Ok(reclaimed_keys(request.deployment, reclaimed).encode_to_vec())
             }
             _ => Err(error::unsupported("admin")),

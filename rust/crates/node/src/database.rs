@@ -111,15 +111,6 @@ impl Database {
             .map_or_else(|| self.tokens.supported(), |driver| driver.token_authority().is_some())
     }
 
-    /// Runs one key reclamation pass on the serving driver.
-    #[cfg(feature = "multi")]
-    pub async fn reclaim_keys(&self, cancellation: &CancellationToken) -> Result<rtdb_db::ReclaimedKeys> {
-        let lifecycle = self.serving_driver().and_then(|driver| driver.lifecycle()).ok_or_else(|| Anomaly::unsupported(
-            "rtdb/key-reclamation", "The attachment revokes no custody keys",
-        ))?;
-        lifecycle.reclaim_keys(cancellation).await
-    }
-
     pub fn wire_linearizable_reads(&self) -> bool {
         self.has_replica_read_index() || (!self.read_only && !self.external_source()
             && !matches!(self.configuration.log, Some(database_config::Log::OtherLog(_))))
@@ -129,21 +120,6 @@ impl Database {
     /// The 16-byte id of the database this attachment serves, when a serving driver owns it.
     pub fn database_id(&self) -> Option<[u8; 16]> { self.serving_driver().map(|driver| driver.database_id()) }
 
-    /// The adapter's feed hold on this attachment's database.
-    #[cfg(feature = "multi")]
-    pub async fn hold_feed(&self, name: String, after: u64, until: rtdb_types::Timestamp, cancellation: &CancellationToken) -> Result<rtdb_index::head::Cut> {
-        let lifecycle = self.serving_driver().and_then(|driver| driver.lifecycle())
-            .ok_or_else(|| Anomaly::unsupported("rtdb/feed-hold", "This attachment holds no feed"))?;
-        lifecycle.hold_feed(name, after, until, cancellation).await
-    }
-
-    /// The adapter's erase on this attachment's database.
-    #[cfg(feature = "multi")]
-    pub async fn erase_rows(&self, request: rtdb_db::EraseRows, cancellation: &CancellationToken) -> Result<rtdb_db::ErasedRows> {
-        let lifecycle = self.serving_driver().and_then(|driver| driver.lifecycle())
-            .ok_or_else(|| Anomaly::unsupported("rtdb/erase", "This attachment has no erase entry point"))?;
-        lifecycle.erase_rows(request, cancellation).await
-    }
     /// Distinguishes this attachment from every other attachment this process has opened, including later ones under the same name.
     pub fn attachment(&self) -> u64 { self.attachment }
     pub fn configuration(&self) -> &DatabaseConfig { &self.configuration }
