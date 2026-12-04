@@ -418,17 +418,17 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool { haystack.windows(needle.le
 // Setup: one cell with two pools, P1 (`POOL`) and P2; node A in P1, node B in P2.
 // Actions and assertions:
 // 1. A creates D in P1 (v=1), writes (1,"moved"): `Hot { S1, writer: A }`, v=2. Note `last_masking` and the chain.
-// 2. Move D to P2. A fences S1, flushes a root R exact at E(S1), and CASes D's P1 head to
-//    `End { end: E(S1), root: Some(R), basis: Checkpoint(c), successor: Some((P2, D')), lost: false }` at v=3.
+// 2. Move D to P2. A parks first: it fences S1, cuts a root R exact at E(S1) and CASes `Cold { root: R, basis:
+//    Checkpoint(c) }` at v=3, dropping S1 under c. Then it CASes D's P1 head to
+//    `End { end: E(S1), root: Some(R), basis: Checkpoint(c), successor: Some((P2, D')), lost: false }` at v=4.
 // 3. B adopts: D' is created in P2 create-only as `Cold { root: R, through: E(S1), chain, basis: Checkpoint(c),
-//    last_masking }` at version 3 + 1 = 4, so the versions run on across the move (no reset to 1).
-// 4. A session on B wakes D' (`Hot { segment: S2, writer: B }`, v=5, `keys/e2e/seg/<S2>` exists, S2 a P2 segment) and
+//    last_masking }` at version 4 + 1 = 5, so the versions run on across the move (no reset to 1).
+// 4. A session on B wakes D' (`Hot { segment: S2, writer: B }`, v=6, `keys/e2e/seg/<S2>` exists, S2 a P2 segment) and
 //    reads `{1:"moved"}`; a new write reads back.
-// 5. S1 is dropped under c by the move's successor writer: `keys/e2e/seg/<S1>` absent.
+// 5. S1 is dropped under c by the park: `keys/e2e/seg/<S1>` absent.
 // Must NOT happen: D written in P1 after the End; D' adopted at any version but End's + 1; a second adoption of D's End
 //    (the create-only CAS refuses it); A serving D after step 2.
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "waits on db park (rtdb-db multi/park.rs): a move out of a Hot head parks first (CellLifecycle::move_db_out -> park_locked), and park still refuses rtdb/writer-fenced (Fenced), as in a_parked_database_wakes_on_another_node_with_every_write"]
 async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_it_with_continuous_versions() {
     let cell = Cell::new();
     let first = cell.start_node().await.unwrap();
@@ -443,15 +443,15 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
     let Head::End { end, root: Some(_), successor: Some((pool, successor)), lost: false, .. } = ended else {
         panic!("the move ended the database in its old pool: {ended:?}")
     };
-    assert_eq!((pool.as_str(), successor.0, version), (OTHER_POOL, db.0, HeadVersion(3)), "End names the successor pool at v=3");
+    assert_eq!((pool.as_str(), successor.0, version), (OTHER_POOL, db.0, HeadVersion(4)), "End names the successor pool at v=4, after the park's v=3");
 
     let (adopted, version) = second.head_version(db).await.unwrap();
     let Head::Cold { through, .. } = adopted else { panic!("the successor adopted a Cold head: {adopted:?}") };
-    assert_eq!((through, version), (end, HeadVersion(4)), "the adoption continues the versions at End's + 1");
+    assert_eq!((through, version), (end, HeadVersion(5)), "the adoption continues the versions at End's + 1");
 
     let session = second.session(db).await.unwrap();
     let (Head::Hot { segment: s2, writer, genesis }, version) = second.head_version(db).await.unwrap() else { panic!("the session woke it") };
-    assert_eq!((writer, version, genesis.db.pool.as_str()), (second.writer_key(), HeadVersion(5), OTHER_POOL));
+    assert_eq!((writer, version, genesis.db.pool.as_str()), (second.writer_key(), HeadVersion(6), OTHER_POOL));
     assert!(matches!(cell.segment_key(OTHER_POOL, s2).await.unwrap(), SegmentKey::Present(_)), "the woken segment has its K_S");
     assert_eq!(session.docs(None).await.unwrap(), docs(&[(1, "moved")]));
     second.put(db, &[(2, "after the move")]).await.unwrap();
@@ -462,8 +462,8 @@ async fn a_pool_move_ends_the_database_in_its_old_pool_and_its_successor_adopts_
         "the old pool no longer serves it",
     );
     second.lifecycle().adopt_moved("orders", &first.pool(), db).await.unwrap();
-    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(5), "a second adoption changes nothing");
-    assert_eq!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Retired, "the successor's writer dropped S1 under its checkpoint");
+    assert_eq!(second.head_version(db).await.unwrap().1, HeadVersion(6), "a second adoption changes nothing");
+    assert_eq!(cell.segment_key(POOL, s1).await.unwrap(), SegmentKey::Retired, "the park dropped S1 under its checkpoint");
     first.kill().await;
     second.kill().await;
 }
