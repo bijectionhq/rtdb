@@ -4,7 +4,8 @@ use std::sync::{Arc, OnceLock};
 
 use rtdb_query_accelerate::CandidateIids;
 use rtdb_columnar::{MemoryBudget, MemoryReservation};
-use rtdb_index::{EraseMark, LineageErasures, Snapshot, read::Read};
+use rtdb_index::{Snapshot, read::Read};
+use rtdb_index_mask::{EraseMark, LineageErasures};
 use rtdb_plan::{Catalog, CatalogRuntime, QualifiedTable, TableBinding};
 use rtdb_storage::{cache::{BufferPool, CatalogAdmission}, sealing::{PlaintextDelivery, PlaintextView}};
 use rtdb_types::{Anomaly, AnomalyCategory, Iid, LogicalType, Result, TableRef, Timestamp, Value};

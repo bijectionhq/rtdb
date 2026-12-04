@@ -1,11 +1,8 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::{keys::published_object_key, log::proto::publication};
-use rtdb_index::{
-    CatalogTrie,
-    catalog::BoundedCatalog,
-    footprint::{ErasedSubjects, ObjectReach, PageIndex, PageKind, Site, footprint},
-};
+use rtdb_index::{CatalogTrie, catalog::BoundedCatalog, footprint::{ObjectReach, PageIndex, PageKind, Site, footprint}};
+use rtdb_index_mask::ErasedSubjects;
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool, sealing::{keyrings::PublicationKeys, unit_store::UnitStore}};
 use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, TableRef, Timestamp, kernel::Pos};
 use tokio_util::sync::CancellationToken;

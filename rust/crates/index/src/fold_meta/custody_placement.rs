@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{Addresses, CustodyGroupId, Cut, FoldMeta, custody::Custody};
-use crate::visibility::{custody_group, custody_payload, written_basis};
+use crate::visibility::{custody_payload, written_basis};
+use rtdb_format::custody_group;
 
 pub type CustodyPlacementId = [u8; 16];
 

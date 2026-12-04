@@ -81,12 +81,12 @@ impl HeadState {
     }
 
     /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
-    pub fn with_lineage_erasures(&self, erased: Arc<crate::LineageErasures>) -> Self {
+    pub fn with_lineage_erasures(&self, erased: Arc<rtdb_index_mask::LineageErasures>) -> Self {
         Self { snapshot: self.snapshot.clone().with_lineage_erasures(erased), ..self.clone() }
     }
 
     /// This head, whose reads ask `remask` once for what a missing key's explanation may have missed.
-    pub fn with_remask(&self, remask: Arc<dyn crate::lineage_erasures::Remask>) -> Self {
+    pub fn with_remask(&self, remask: Arc<dyn rtdb_index_mask::Remask>) -> Self {
         Self { snapshot: self.snapshot.clone().with_remask(remask), ..self.clone() }
     }
 
@@ -675,17 +675,17 @@ mod tests {
     fn planning_reads_no_sketch_of_a_table_another_lineage_database_erased_from() {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());
         let (flushed, _) = erased_head(&store);
-        let subjects = crate::footprint::ErasedSubjects {
+        let subjects = rtdb_index_mask::ErasedSubjects {
             t_e: Timestamp(5), tables: BTreeMap::from([(docs(), BTreeMap::from([(event(&docs(), 2).iid, u64::MAX)]))]),
         };
-        let mut ledger = crate::LineageErasures::default();
+        let mut ledger = rtdb_index_mask::LineageErasures::default();
         ledger.add(&subjects);
 
-        let mut own = crate::LineageErasures::default();
+        let mut own = rtdb_index_mask::LineageErasures::default();
         own.extend(&ledger);
         assert!(flushed.with_lineage_erasures(Arc::new(own)).snapshot.column_sketches(&docs()).is_some(),
             "the database's own erase drops its sketches through its log");
-        let mut inherited = crate::LineageErasures::default();
+        let mut inherited = rtdb_index_mask::LineageErasures::default();
         inherited.extend_inherited(&ledger);
         let descendant = flushed.with_lineage_erasures(Arc::new(inherited));
         assert_eq!(descendant.snapshot.column_sketches(&docs()), None);

@@ -9,6 +9,7 @@ use rtdb_types::{
     kernel::{Cut as KernelCut, ForkEdge as KernelEdge, DatabaseId, LineageId, Pos},
     rtdb_v1::Basis,
 };
+use rtdb_lineage::Ancestor;
 use serde::{Deserialize, Serialize};
 
 mod addresses;
@@ -412,13 +413,6 @@ fn is_first_depth(depth: &u32) -> bool { *depth == 0 }
 
 /// The deepest fork chain a database may sit at the end of (SPEC r4 §8 limit 18): a fork past it is refused.
 pub const MAX_FORK_DEPTH: u32 = 8;
-
-/// A fork ancestor, and the position through which this database id's history is the ancestor's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Ancestor {
-    pub database_id: [u8; 16],
-    pub forked_at: u64,
-}
 
 /// A fork at a cut below its basis root: the events of every file the catalog admitted at or before `at`, the root's
 /// position, are visible only at or below `system_time`, the cut's, which `position` names in the parent's log.

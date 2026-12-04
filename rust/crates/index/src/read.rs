@@ -22,10 +22,8 @@ use std::{collections::BTreeSet, ops::Deref, sync::Arc};
 use parking_lot::Mutex;
 use rtdb_types::{Anomaly, HISTORY_WINDOW, Result, TableRef, Timestamp};
 
-use crate::{
-    HeadState, LineageErasures, MissingPage, RevokedVersion, Snapshot, StagedWrite, TableCatalog, TransactionBuffer,
-    fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut,
-};
+use crate::{HeadState, Snapshot, StagedWrite, TableCatalog, TransactionBuffer, fold_meta::{BranchTable, FoldMeta, UNIT_UNREADABLE}, head::Cut};
+use rtdb_index_mask::{LineageErasures, MissingPage, RevokedVersion};
 
 /// The writes a writer has decided above its durable root and not yet flushed, with the fold metadata they leave.
 #[derive(Clone, Copy)]
@@ -216,7 +214,8 @@ mod tests {
     use rtdb_types::{Iid, LineageKeys, kernel::DatabaseId, rtdb_v1::Basis};
 
     use super::*;
-    use crate::{catalog::pages::read::PageCache, footprint::ErasedSubjects};
+    use crate::catalog::pages::read::PageCache;
+    use rtdb_index_mask::ErasedSubjects;
 
     fn head() -> HeadState {
         let store: Arc<dyn ObjectStore> = Arc::new(MemoryStore::default());

@@ -11,6 +11,13 @@ use uuid::Uuid;
 
 pub type Digest = [u8; 32];
 
+/// A fork ancestor, and the position through which this database id's history is the ancestor's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ancestor {
+    pub database_id: [u8; 16],
+    pub forked_at: u64,
+}
+
 /// One database: one history, never reused, so a stale reference can only end in `Gone`. Its id is the `DbId` of its
 /// head register, and the log number storage's log names it by.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]

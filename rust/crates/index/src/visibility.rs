@@ -27,7 +27,7 @@ mod rows {
     use rtdb_types::{StructFields, Timestamp, Value, rtdb_v1::Basis};
 
     use super::{project, winner};
-    use crate::fold_meta::{CustodyGroupId, CustodyPayload, Visibility};
+    use crate::fold_meta::{CustodyPayload, Visibility};
 
     /// The basis that wrote a row version, recorded as a cell so that it survives flush and compaction.
     pub const WRITTEN_BASIS_COLUMN: &str = "_rtdb_written_basis";
@@ -53,10 +53,6 @@ mod rows {
 
     pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
         Basis::from_bytes(binary(cells(event)?, WRITTEN_BASIS_COLUMN)?).ok()
-    }
-
-    pub fn custody_group(event: &StoredEvent) -> Option<CustodyGroupId> {
-        binary(cells(event)?, CUSTODY_GROUP_COLUMN)?.try_into().ok()
     }
 
     pub fn custody_payload(event: &StoredEvent) -> Option<CustodyPayload> {

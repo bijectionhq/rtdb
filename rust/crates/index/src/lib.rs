@@ -6,7 +6,6 @@ mod event_revision;
 pub mod fold_meta;
 pub mod footprint;
 pub mod head;
-pub mod lineage_erasures;
 mod live;
 mod prepared_order;
 pub mod page_reader;
@@ -24,7 +23,6 @@ pub mod visibility;
 
 pub use catalog::{BoundedCatalog, DefinitionKey, SketchDrop, SketchGeneration, TableCatalog, TableMeta, absent_type, declare_column_types, merge_column_types};
 pub use head::{Cut, HeadState};
-pub use lineage_erasures::{EraseMark, ErasedIids, LineageErasures, MissingPage, RevokedVersion};
 pub use live::{DEFINITION_ORDINAL, holds_definitions, BlockPages, FrozenLive, IndexBatch, LiveBatch, LiveIndex, LiveRowLineage, LiveRowProof, LiveTable, LocatedRows, PreparedSearchDelta, RowSource, SearchDelta, ServingSearch, StagedWrite, TableWrite, TransactionBuffer};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite, TrieCollection};
 pub use rtdb_types::CatalogCut;

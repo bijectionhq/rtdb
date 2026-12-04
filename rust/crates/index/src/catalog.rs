@@ -388,7 +388,7 @@ impl TableCatalog {
     /// The tables whose sketches a writer drops before it publishes a root: each holding statistics that an erase in
     /// `erased` another database of the lineage issued names after the table's last drop, with that erase's time.
     /// A table's sketches go whether or not this registry still holds any, since another replica may hold them.
-    pub fn sketch_drops(&self, erased: &crate::LineageErasures) -> Vec<rtdb_format::db_log::DroppedSketches> {
+    pub fn sketch_drops(&self, erased: &rtdb_index_mask::LineageErasures) -> Vec<rtdb_format::db_log::DroppedSketches> {
         self.entries.values().filter_map(|entry| {
             let meta = self.tables.get(&entry.table)?;
             let t_e = erased.inherited_t_e(&entry.table)?;
@@ -445,7 +445,7 @@ mod tests {
     use rtdb_types::{Iid, TableRef, Timestamp, kernel::Pos};
 
     use super::*;
-    use crate::{LineageErasures, footprint::ErasedSubjects};
+    use rtdb_index_mask::{LineageErasures, ErasedSubjects};
 
     fn docs() -> TableRef { TableRef::new("public", "docs") }
 

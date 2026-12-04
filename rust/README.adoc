@@ -59,6 +59,8 @@ Readers own their log cursor, and only a successful read at the durable tip may 
 
 `rtdb-index-io` owns the passive object-backed copy-on-write page adapters and artefact input reads.
 
+`rtdb-index-mask` owns the lineage erase and revocation masks applied by readers.
+
 == Verification gate
 
 The Phase 1 source review must trace a client read, a data-dependent write, replica recovery, compaction retry, CDC restart, and database shutdown through concrete production implementations.

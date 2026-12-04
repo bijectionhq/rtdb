@@ -6,10 +6,8 @@ use rtdb_format::keys::TrieKey;
 use rtdb_trie::TrieConfig;
 use rtdb_types::{Anomaly, CatalogCheckpoint, LineageKeys, ReplicaPosition, Result, TableRef, Timestamp, TransactionKey, TxId};
 
-use crate::{
-    CatalogCut, CatalogTrie, FrozenLive, LineageErasures, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState,
-    catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState, snapshot::CatalogPublication,
-};
+use crate::{CatalogCut, CatalogTrie, FrozenLive, LiveIndex, ServingSearch, Snapshot, StagedWrite, TableCatalog, TrieCatalog, TrieState, catalog::BoundedCatalog, fold_meta::FoldMeta, head::HeadState, snapshot::CatalogPublication};
+use rtdb_index_mask::LineageErasures;
 
 mod read_selection;
 

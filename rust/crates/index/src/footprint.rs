@@ -6,28 +6,15 @@
 //! statistics, write history and other derived files) or over a whole table (its sketch page) is reached whole.
 //! Catalog pages and roots are value-free and are never reached.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rtdb_format::{keys::published_object_key, log::proto::publication};
 use rtdb_storage::ObjectKey;
-use rtdb_types::{Iid, Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
+use rtdb_types::{Result, TableRef, Timestamp, kernel::{DatabaseId, ObjectName, Pos}};
+
+use rtdb_index_mask::ErasedSubjects;
 
 use crate::catalog::BoundedCatalog;
-
-/// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
-/// admission time `t_e`. Every version of a subject ordered at or below `(t_e, ordinal)` is erased.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ErasedSubjects {
-    pub t_e: Timestamp,
-    pub tables: BTreeMap<TableRef, BTreeMap<Iid, u64>>,
-}
-
-impl ErasedSubjects {
-    /// The subjects of `table` with their erases' ordinals, where the erase names any.
-    pub fn of(&self, table: &TableRef) -> Option<&BTreeMap<Iid, u64>> {
-        self.tables.get(table).filter(|subjects| !subjects.is_empty())
-    }
-}
 
 /// The kinds of page a database's publications hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -303,6 +290,7 @@ pub async fn footprint(site: &Site<'_>, erased: &ErasedSubjects, index: &dyn Pag
 
 #[cfg(test)]
 mod tests {
+    use rtdb_types::Iid;
     use super::*;
 
     /// A page index routing every subject to the pages it names.

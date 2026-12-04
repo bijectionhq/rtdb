@@ -13,7 +13,23 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_format::data::{StoredEvent, StoredOperation};
 use rtdb_types::{Iid, Interval, TableRef, Timestamp};
 
-use crate::{fold_meta::Ancestor, footprint::ErasedSubjects};
+use rtdb_format::custody_group;
+use rtdb_lineage::Ancestor;
+
+/// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
+/// admission time `t_e`. Every version of a subject ordered at or below `(t_e, ordinal)` is erased.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ErasedSubjects {
+    pub t_e: Timestamp,
+    pub tables: BTreeMap<TableRef, BTreeMap<Iid, u64>>,
+}
+
+impl ErasedSubjects {
+    /// The subjects of `table` with their erases' ordinals, where the erase names any.
+    pub fn of(&self, table: &TableRef) -> Option<&BTreeMap<Iid, u64>> {
+        self.tables.get(table).filter(|subjects| !subjects.is_empty())
+    }
+}
 
 /// Re-reads, once and bypassing any lease, the masking a read's ancestors may have advanced since its lineage erasures
 /// were read, for a read that met a key its erasures do not explain.
@@ -263,7 +279,7 @@ impl LineageErasures {
         if matches!(event.operation, StoredOperation::Erase) { return false; }
         self.hides(table, event.iid, event.system_from, event.header().ordinal(), event.valid_time)
             || !self.revoked_groups.is_empty()
-                && crate::visibility::custody_group(event).is_some_and(|group| self.revoked_groups.contains(&group))
+                && custody_group(event).is_some_and(|group| self.revoked_groups.contains(&group))
     }
 
     /// Whether the masks hide every version a page of `table` whose key is lost may hold.
@@ -395,7 +411,7 @@ mod tests {
             position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([1; 16]), system_from: Timestamp(10),
             valid_time: Interval::ALL, recency: None,
             operation: operation(StructFields::from_iter(group.map(|group| {
-                (crate::visibility::CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()))
+                (rtdb_format::CUSTODY_GROUP_COLUMN.into(), Value::Binary(group.to_vec()))
             }))),
         };
         let mut masks = LineageErasures::default();

@@ -3,7 +3,8 @@ use rtdb_types::{Anomaly, AnomalyCategory, EntityId, Iid, Result, TableRef, Time
 use serde::{Deserialize, Serialize};
 
 use super::{Addresses, FoldMeta, Visibility, retention::Retention};
-use crate::visibility::{custody_group, written_basis};
+use crate::visibility::written_basis;
+use rtdb_format::custody_group;
 
 const MAX_DATABASE_HOLDS: usize = 256;
 const MAX_SCOPE_HOLDS: usize = 32;

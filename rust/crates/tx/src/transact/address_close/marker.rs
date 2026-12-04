@@ -2,7 +2,8 @@ use std::collections::BTreeMap;
 
 use ::store::{derive::{self, Applied, Derive, DeriveEntry, DeriveMode, EntryKind, KeyStamp, Manifest}, event::ordered_i64, keys};
 use rtdb_format::data::StoredEvent;
-use rtdb_index::visibility::{cells, custody_group, written_basis};
+use rtdb_index::visibility::{cells, written_basis};
+use rtdb_format::custody_group;
 use rtdb_index::store::{StoreView, BACKFILL_CARRIER, BACKFILL_ORDINAL_BASE, EpochOwner, StoreStamp, StoreWrite, VALUE_COLUMN, closure_fence::{CONTRIBUTION, FACT_CONTRIBUTION, MARKER_PUBLICATION, PRESENCE_RETIRED, epoch_presence_owner_key, is_contribution_key, original_epoch_event_key}, compact_epoch_owner_key, epoch_claim::epoch_claim_value};
 use rtdb_types::{EntityId, Result, Timestamp, Value, rtdb_v1::Basis};
 use serde::{Deserialize, Serialize};

@@ -8,7 +8,8 @@ use rtdb_format::{
     page_layout::ObjectForm,
     page_patch::{blooming_blocks, patch_block, patch_metadata},
 };
-use rtdb_index::{CatalogTrie, footprint::ErasedSubjects};
+use rtdb_index::CatalogTrie;
+use rtdb_index_mask::ErasedSubjects;
 use rtdb_storage::{
     ObjectKey, ObjectStore, UnitName, reclaim::names::legacy_database_id,
     sealing::{keyrings::Successor, unit::UnitHeader, view::PatchPage},

@@ -2,7 +2,8 @@ use rtdb_storage::ObjectRead;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_format::{keys::TableSlug, log::proto::publication};
-use rtdb_index::{CatalogTrie, artefact::SearchAudit, catalog::NoSuccessors, footprint::ErasedSubjects};
+use rtdb_index::{CatalogTrie, artefact::SearchAudit, catalog::NoSuccessors};
+use rtdb_index_mask::ErasedSubjects;
 use rtdb_storage::{ObjectKey, ObjectStore, cache::BufferPool};
 use rtdb_types::{MemoryBudget, Result, TableRef, kernel::UnitSeal};
 use tokio_util::sync::CancellationToken;

@@ -13,7 +13,8 @@ use bytes::Bytes;
 use rtdb_directory::{Db, Registers};
 use rtdb_directory::registers::masking_mark::MaskingMark;
 use rtdb_storage::{ObjectForm, UnitName, sealing::keyrings::{L_KEY, LeaseClock}};
-use rtdb_index::{LineageErasures, erase_inflight::EraseInflight, fold_meta::SourceCursor, footprint::ErasedSubjects};
+use rtdb_index::{erase_inflight::EraseInflight, fold_meta::SourceCursor};
+use rtdb_index_mask::{LineageErasures, ErasedSubjects};
 use rtdb_maintenance::jobs::LedgerMark;
 use rtdb_storage::{ObjectKey, ObjectStore};
 use rtdb_types::{Anomaly, ErasePredicate, Iid, Result, TableRef, Timestamp, kernel::Pos};
@@ -139,7 +140,7 @@ pub(crate) struct AncestorRemask {
 }
 
 #[async_trait::async_trait]
-impl rtdb_index::lineage_erasures::Remask for AncestorRemask {
+impl rtdb_index_mask::Remask for AncestorRemask {
     async fn remasked(&self, current: &LineageErasures) -> Result<Option<Arc<LineageErasures>>> {
         let domain = self.marks.domain.as_str();
         let store = self.store.as_ref();
@@ -789,7 +790,7 @@ pub(crate) struct LedgerErasures {
     pub(crate) store: Arc<dyn ObjectStore>,
     pub(crate) domain: String,
     pub(crate) database: Uuid,
-    pub(crate) ancestors: Vec<rtdb_index::fold_meta::Ancestor>,
+    pub(crate) ancestors: Vec<rtdb_lineage::Ancestor>,
 }
 
 impl LedgerErasures {

@@ -142,10 +142,8 @@ fn malformed(column: &str) -> Anomaly {
 mod tests {
     use std::collections::BTreeMap;
 
-    use rtdb_index::{
-        Cut, HeadState, LineageErasures, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, pages::read::PageCache},
-        fold_meta::FoldMeta, footprint::ErasedSubjects,
-    };
+    use rtdb_index::{Cut, HeadState, PartitionState, TransactionBuffer, catalog::{BoundedCatalog, pages::read::PageCache}, fold_meta::FoldMeta};
+    use rtdb_index_mask::{LineageErasures, ErasedSubjects};
     use rtdb_storage::{MemoryStore, ObjectStore, cache::BufferPool};
     use rtdb_types::{EntityId, Interval, LineageKeys, StructFields, Timestamp, TransactionKey, TxId, Value, kernel::DatabaseId, rtdb_v1::Basis};
 

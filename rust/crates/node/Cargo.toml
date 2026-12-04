@@ -16,6 +16,7 @@ kafka-connect = ["dep:rtdb-kafka", "dep:rtdb-kafka-connect"]
 pg-source = ["dep:rtdb-pg-source"]
 
 [dependencies]
+rtdb-index-mask.workspace = true
 rtdb-session.workspace = true
 rtdb-java-date.workspace = true
 rtdb-fold.workspace = true

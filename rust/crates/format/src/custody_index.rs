@@ -12,6 +12,18 @@ use crate::log::proto::publication;
 /// The cell a protected row version names its custody group in.
 pub const CUSTODY_GROUP_COLUMN: &str = "_rtdb_custody_group";
 
+/// The custody group recorded by a protected row version.
+pub fn custody_group(event: &crate::data::StoredEvent) -> Option<[u8; 16]> {
+    use crate::data::StoredOperation;
+    use rtdb_types::Value;
+
+    let StoredOperation::Put(cells) = &event.operation else { return None };
+    match cells.get(CUSTODY_GROUP_COLUMN)? {
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => bytes.as_slice().try_into().ok(),
+        _ => None,
+    }
+}
+
 /// The most custody groups a summary lists; a file holding rows of more lists none, and may hold any group's.
 pub const CUSTODY_INDEX_GROUPS: usize = 64;
 

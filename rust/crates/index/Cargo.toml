@@ -7,6 +7,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+rtdb-lineage.workspace = true
+rtdb-index-mask.workspace = true
 rtdb-java-date.workspace = true
 rtdb-metrics.workspace = true
 rtdb-types.workspace = true

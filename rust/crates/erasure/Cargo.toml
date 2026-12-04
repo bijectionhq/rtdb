@@ -16,6 +16,7 @@ rtdb-crypt = { path = "../crypt" }
 rtdb-db.workspace = true
 rtdb-format.workspace = true
 rtdb-index.workspace = true
+rtdb-index-mask.workspace = true
 rtdb-lineage.workspace = true
 rtdb-log.workspace = true
 rtdb-maintenance.workspace = true

@@ -157,7 +157,7 @@ impl DomainStorage {
     }
 
     /// Every erase of `db_id`'s lineage chain as the ledgers stand now: what a job's reads of `catalog` filter by.
-    pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_index::LineageErasures>> {
+    pub(crate) async fn chain_erasures_now(&self, db_id: Uuid, catalog: &BoundedCatalog) -> Result<Arc<rtdb_index_mask::LineageErasures>> {
         let chain = self.lineage_chain(db_id, catalog).await?;
         let mark = super::erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
         let erased = super::erase_ledger::chain_erasures(self.store.as_ref(), self.domain.as_str(), &chain, &mark, self.options.erase_ledger_bytes).await?;
@@ -168,7 +168,7 @@ impl DomainStorage {
 /// The partition `catalog`, exact at `through`, holds, with `tables` resident, or every table where `None`.
 pub(super) async fn partition_of(
     catalog: &BoundedCatalog, through: u64, tables: Option<&[rtdb_types::TableRef]>, lineage_keys: rtdb_types::LineageKeys,
-    erased: Arc<rtdb_index::LineageErasures>,
+    erased: Arc<rtdb_index_mask::LineageErasures>,
 ) -> Result<Arc<PartitionValue>> {
     {
         let meta = catalog.fold_meta()?
