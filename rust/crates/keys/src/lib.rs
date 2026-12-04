@@ -4,7 +4,6 @@ mod cipher;
 pub mod keyrings;
 pub mod unit;
 mod unit_name;
-pub mod view;
 
 pub use cipher::{Cipher, SEALED_OVERHEAD};
 

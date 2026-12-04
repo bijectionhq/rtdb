@@ -28,7 +28,8 @@ use rtdb_keys::{
 };
 use rtdb_store::{ExpectedObject, ObjectRead, Precondition, StoredObject, digest_mismatch, sha256};
 use rtdb_types::store::{Error, ObjectKey, Result};
-use rtdb_keys::{KeyFamily, UnitName, view::PageView};
+use rtdb_keys::{KeyFamily, UnitName};
+use rtdb_types::store::page_view::PageView;
 use crate::{ObjectStore, SealedPages, StoredUnit};
 use crate::read_tiers::ReadTiers;
 
@@ -937,7 +938,8 @@ mod tests {
     #[tokio::test]
     async fn a_page_view_reads_its_patched_page_from_the_patch_and_every_other_page_from_its_base_once_that_page_is_punctured() {
         use std::collections::{BTreeMap, BTreeSet};
-        use super::super::{keyrings::Puncture, view::PatchPage};
+        use rtdb_keys::keyrings::Puncture;
+        use rtdb_types::store::page_view::PatchPage;
         let page = rtdb_types::page_layout::FIXED_PAGE_BYTES as usize;
         let (raw, store, _) = store().await;
         let (base, patch) = (ObjectKey::new("~objects/b/1").unwrap(), ObjectKey::new("data/d/patches/i/0000000000000001-p.pages").unwrap());

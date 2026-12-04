@@ -26,7 +26,7 @@ use rtdb_index_pages::Successors;
 use rtdb_types::store::{ObjectKey, SUCCESSOR_MOVED};
 use rtdb_storage::ObjectStore;
 use rtdb_storage::unit_store::UnitStore;
-use rtdb_keys::view::{PageView, PatchPage};
+use rtdb_types::store::page_view::{PageView, PatchPage};
 use rtdb_keys::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_types::{
     Anomaly, AnomalyCategory, Result, Timestamp,

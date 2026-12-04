@@ -5680,7 +5680,6 @@ version = "0.1.0"
 dependencies = [
  "imbl",
  "rtdb-format",
- "rtdb-keys",
  "rtdb-store",
  "rtdb-types",
 ]
@@ -5947,7 +5946,6 @@ dependencies = [
 name = "rtdb-keys"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "bytes",
  "futures",
  "keyhome",

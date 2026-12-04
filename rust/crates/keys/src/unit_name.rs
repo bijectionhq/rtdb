@@ -1,6 +1,6 @@
 use rtdb_types::store::{Error, ObjectKey, Result};
 
-use crate::view::PageView;
+use rtdb_types::store::page_view::PageView;
 
 /// The families of key a storage domain holds.
 /// Each family is either sealed, or plaintext with the reason it holds no data in its variant's name.

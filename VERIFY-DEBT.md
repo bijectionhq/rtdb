@@ -44,6 +44,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 ## Per commit
 
 - `refactor(fold): relocate the proved Store resolver sources` (codex-split-index2): built: no. cargo test --locked -p rtdb-index-store --lib; cargo test --locked -p rtdb-index-meta --lib store_rows; run the existing Store Verus and Lean bindings and mutation controls.
+- `refactor(types): own passive page view names` (codex-consolidate): built: no. Deferred: cargo test --locked -p rtdb-types --lib store::page_view; cargo test --locked -p rtdb-storage --lib unit_store; cargo check --locked -p rtdb-index-inventory -p rtdb-erasure --tests.
 
 - `fix(verification): bind the session claim at both owners` (codex-split-index2): built: no. Run the funded-clock-range shell and its mutation checks in the final verification pass.
 - `refactor(log): log owns applied progress waits` (codex-nodeslim): built: no. Run `cargo check --locked -p rtdb-log -p rtdb-writer -p rtdb-node -p rtdb-host --all-features --tests` and `cargo test --locked -p rtdb-node --lib multi_serving`.
