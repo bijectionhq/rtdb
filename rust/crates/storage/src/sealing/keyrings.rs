@@ -320,7 +320,7 @@ pub enum Puncture {
 
 #[derive(Default)]
 struct Objects {
-    keyring: Option<Arc<Keyring>>,
+    created: bool,
     ordinals: BTreeMap<String, u16>,
 }
 
@@ -357,25 +357,26 @@ impl PublicationKeys {
 
     /// The seal `object` is written under and the keyring holding its page keys. An object this publication already
     /// sealed keeps its ordinal; a new one takes the next, and the first creates the keyring.
+    ///
+    /// Every object after the first leases the keyring as a read does, so a keyring retired or a lineage destroyed
+    /// while the publication runs refuses the next object it would seal, within [`L_KEY`].
     pub(crate) async fn assign(&self, object: &ObjectKey) -> Result<(UnitSeal, Arc<Keyring>)> {
         let mut objects = self.objects.lock().await;
         let name = object.as_str();
-        if let (Some(ordinal), Some(keyring)) = (objects.ordinals.get(name), &objects.keyring) {
-            return Ok((self.seal(*ordinal), Arc::clone(keyring)));
-        }
-        let ordinal = u16::try_from(objects.ordinals.len())
-            .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?;
-        let keyring = match &objects.keyring {
-            Some(keyring) => Arc::clone(keyring),
-            None => {
-                let failed = |error| key_error(object, error);
-                self.keyrings.ensure_lineage(self.lineage).await.map_err(failed)?;
-                let keyring = Keyring::new().map_err(failed)?;
-                self.keyrings.keyrings.create(home(self.lineage), &keyring_name(self.id), &keyring).await.map_err(failed)?;
-                let keyring = Arc::new(keyring);
-                objects.keyring = Some(Arc::clone(&keyring));
-                keyring
-            }
+        let ordinal = match objects.ordinals.get(name) {
+            Some(ordinal) => *ordinal,
+            None => u16::try_from(objects.ordinals.len())
+                .map_err(|_| Error::Task(format!("Publication keyring {} covers no more objects", hex(&self.id))))?,
+        };
+        let keyring = if objects.created {
+            self.keyrings.lease(object, self.seal(ordinal)).await?.0
+        } else {
+            let failed = |error| key_error(object, error);
+            self.keyrings.ensure_lineage(self.lineage).await.map_err(failed)?;
+            let keyring = Keyring::new().map_err(failed)?;
+            self.keyrings.keyrings.create(home(self.lineage), &keyring_name(self.id), &keyring).await.map_err(failed)?;
+            objects.created = true;
+            Arc::new(keyring)
         };
         objects.ordinals.insert(name.to_owned(), ordinal);
         Ok((self.seal(ordinal), keyring))
@@ -386,7 +387,7 @@ impl PublicationKeys {
     /// A publication that sealed nothing writes nothing.
     pub async fn publish(&self) -> Result<()> {
         let objects = self.objects.lock().await;
-        if objects.keyring.is_none() {
+        if !objects.created {
             return Ok(());
         }
         let ring = keyring_name(self.id);
@@ -586,6 +587,30 @@ mod tests {
         publication.publish().await.unwrap();
         let stored = keyrings.keyrings.read(lineage, &ring).await.unwrap().unwrap();
         assert_eq!(stored.objects().collect::<Vec<_>>(), [(0, "~objects/a/0"), (1, "~objects/a/1")]);
+    }
+
+    #[tokio::test]
+    async fn a_publication_refuses_its_next_object_once_its_keyring_is_retired() {
+        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([4; 16]));
+        let (seal, _) = publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap();
+        publication.assign(&ObjectKey::new("~objects/a/1").unwrap()).await.unwrap();
+        keyrings.retire(seal.ring()).await.unwrap();
+
+        assert!(matches!(publication.assign(&ObjectKey::new("~objects/a/2").unwrap()).await, Err(Error::KeyPunctured { .. })));
+        assert!(matches!(publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await, Err(Error::KeyPunctured { .. })),
+            "a retried upload is refused too");
+    }
+
+    #[tokio::test]
+    async fn a_publication_refuses_its_next_object_once_its_lineage_is_destroyed() {
+        let keyrings = UnitKeyrings::memory(Arc::new(ManualClock::default())).await.unwrap();
+        let lineage = LineageId([5; 16]);
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), lineage);
+        publication.assign(&ObjectKey::new("~objects/a/0").unwrap()).await.unwrap();
+        keyrings.lineages().delete(home(lineage)).await.unwrap();
+
+        assert!(matches!(publication.assign(&ObjectKey::new("~objects/a/1").unwrap()).await, Err(Error::KeyPunctured { .. })));
     }
 
     #[tokio::test]

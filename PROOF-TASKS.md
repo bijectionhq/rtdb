@@ -88,3 +88,10 @@ No prover runs until the final pass: a written task names its checker command in
 - obligation: no file moved, so no path was re-pointed; the methods those shells' regexes bind (`admit_read`, `open_query_head`, `open_query_view`, `confirmed_head`, `open_first_batch`) kept their bodies, but `transact`, `tx_status`, `changes`, `watch_applied`, the custody verbs and the store verbs now sit on role impls (`Writer`, `Feed`, `Workload`, `Custody`, `StoreSurface`, `Lifecycle`) that a driver hands out as `Option<&dyn _>`. Re-check that each shell still binds the code path a request takes through the role it now goes through, and that an absent role refuses with the code the shell's obligation assumes.
 - maps-to: `dev/doc/crate-graph-target.md` "`node::ServingDriver` (65 methods) splits by role"; `dev/doc/db.allium` read admission
 - mutation-controls: a `Feed` that serves `changes` from a head other than the admitted one; a `Writer` accessor returning `None` on a writable attachment; a driver whose absent `Custody` reads as admitted rather than refused — each must fail the bound shell or its law.
+
+## P13 A seal re-checks its keyring per object
+- status: todo
+- files: `rust/crates/storage/src/sealing/keyrings.rs` (`PublicationKeys::assign`, `UnitKeyrings::lease`) (w5-custody S3)
+- obligation: every object a publication seals after its first is sealed only under a keyring leased within `L_KEY`, so no object is sealed under a keyring retired, or a lineage destroyed, more than `L_KEY` before the seal.
+- maps-to: `allium/rtdb-multi.allium` the publication keyring lease sentence; `verification/kernel/6-erasure.md` keyring row
+- mutation-controls: reuse the keyring cached at creation; lease only new ordinals, not a retried object; skip the lease once the publication is past its second object.
