@@ -4,6 +4,8 @@
 Production crates reach those helpers through `[dev-dependencies]`.
 The simulation and conformance crates can link the helpers directly for their own test runners.
 
+Status: **Done**.
+
 ## Shared fixtures and private tests
 
 The inventory starts from every `rust/crates/*/Cargo.toml` feature table and follows the Rust module declarations, helper symbols, and feature activations across the repository.
@@ -31,20 +33,22 @@ Cell tests that need private keeper wiring remain under `#[cfg(test)]` in `rtdb-
 The E2E fixture handles and client are passive, the process drivers are Active, and lifecycle watches use Monitor state.
 The `checkpoint-bench` features in format, metrics, storage, node, pgwire and server instrument running processes for the benchmark.
 
-## Remaining cutovers
+## Writer and shared dependency cutovers
 
-| Current surface | Destination and dependency |
+| Original surface | Destination |
 | --- | --- |
-| `rtdb-db/test-util` and `db::test_support::LogCell` | Move the passive log fixture to `rtdb-testkit` after the writer split provides its owning ports. |
-| `db::test_support` private `Cell`, `Marks`, `Witnesses`, `collect_all`, and `DomainStorage::with_in_memory_masking_marks` | Keep private fixture code with the writer's unit tests and move the shared masking-mark helper with its fixture callers. |
-| `rtdb-db/dst`, `rtdb-metrics/dst`, and the `rtdb-multi/dst` forward | Move Store reply and checkpoint-capture hooks with the writer's private test seams and the scheduler in `rtdb-simulation`. |
-| `rtdb-types/test-key`, `TestLineageSecret` and `for_tests` on `LineageKeys`, `StatsSeed` and `ObjectNameKey` | Move the passive fixed secret and key fixtures to `rtdb-testkit` once the db and tx callers can switch to the new paths. |
-| `rtdb-identity/test-util`, `identity::fake` | Move the passive `FakeAuthority` and scoped `FakePort` to `rtdb-testkit` once the db callers can switch. |
-| `rtdb-index/test-support` | Delete the empty feature once the tx manifest stops requesting it. |
-| `rtdb-tx/test-support`, `tx::replica`, and `tx::placed_attempt` | Move the passive replica decoder and its private terminal support to `rtdb-testkit` with the resolve integration callers. |
-| `tx::inspection` | Keep the passive decoder and its test under `#[cfg(test)]` in tx when that lane moves the test. |
-| `storage::MemoryStore`, `storage::sealing::keyrings::{ManualClock,UnitKeyrings::memory}`, and `crypt::LocalKeyService` | Move the test doubles to `rtdb-testkit` as the db and tx consumers and the storage-private implementation dependencies are resolved. |
+| `rtdb-writer/test-util` and `LogCell` | `rtdb-testkit::log_cell` holds the passive Logkeeper cell fixture. |
+| Writer `Cell`, `Marks`, `Witnesses`, `collect_all` and `DomainStorage::with_in_memory_masking_marks` | The writer's private fixture compiles in its unit tests. The placed fixture installs its in-memory registers through `DomainStorage::with_masking_marks`. |
+| `rtdb-writer/dst`, `rtdb-metrics/dst` and the `rtdb-multi/dst` forward | The unused Store reply hook and its feature forwards are gone. Scheduled Flight and cell scenarios use `rtdb-simulation::scheduler`. |
+| `rtdb-types/test-key` | `rtdb-testkit::keys` owns the passive fixed lineage secret and the derived keys and statistics seed. |
+| `rtdb-identity/test-util` | `rtdb-testkit::identity` owns the passive fake CA and its scoped identity port. |
+| `rtdb-index/test-support` | The empty feature is gone. |
+| `rtdb-tx/test-support`, `replica` and `placed_attempt` | `rtdb-testkit::replica` owns the passive replica decoder. Its terminal decoder stays private to testkit. |
+| `tx::inspection` | The passive operation decoder and its test compile together under `#[cfg(test)]` in tx. |
+| `storage::MemoryStore` | `rtdb-testkit::memory_store` owns the passive object store and its in-memory retirement ledger. |
+| `storage::sealing::keyrings::{ManualClock, UnitKeyrings::memory, UnitKeyrings::in_memory}` | `rtdb-testkit::keyrings` owns the passive lease clock and in-memory key home setup. |
+| `crypt::LocalKeyService` | `rtdb-testkit::local_key_service` owns the passive key service and opens its grant-checked retirement capability through the crypt provider port. |
 
-The placed fixture uses `rtdb-db/test-util` for `LogCell` and the in-memory masking-mark helper.
-Flight selects the writer's `dst` instrumentation through its dev-dependency.
-The ungated native trace stream is consumed by trace tooling.
+Writer, storage and crypt unit tests compile the shared fixture sources against their local types when testing private APIs.
+The ordinary integration consumers use `rtdb-testkit` through dev-dependencies.
+The native trace stream remains available to trace tooling.

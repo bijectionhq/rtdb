@@ -47,6 +47,7 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - `refactor(log): own fresh head probes and checked head reads` (codex-writer-split): built: no. Run cargo test --locked -p rtdb-log --lib fresh::tests and cargo check --locked -p rtdb-writer -p rtdb-cell -p rtdb-multi -p rtdb-testkit --tests.
 - `tidy(server): gate catalog limits behind multi` (codex-edges-zero): built: no. Run `cargo check --locked -p rtdb-server --no-default-features --lib` and `cargo check --locked -p rtdb-server --features multi,s3 --tests`.
+- `docs(testkit): record the completed rule 6 cutover` (codex-testkit-db): built: no. dev/lint-vocabulary.sh
 
 - `refactor(query): move funded parameters into the functions crate` (codex-split-query): built: no. Run `cargo test --locked -p rtdb-query-functions parameters` and `cargo test --locked -p rtdb-query parameters`.
 - `tidy(crate-graph): scope split index fixtures to dev dependencies` (codex-edges-zero): built: no. Run `cargo check --locked -p rtdb-node -p rtdb-ordered-index -p rtdb-resolve --tests`.
