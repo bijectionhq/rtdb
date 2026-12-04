@@ -300,7 +300,7 @@ fn decode_root(bytes: &[u8]) -> Result<(RegisteredRoot, &[u8])> {
 }
 
 fn root_ref(db_id: Uuid, through: u64, digest: [u8; 32]) -> ObjectRef {
-    ObjectRef { name: root_name(rtdb_log::head::database_id(db_id), Pos(through)), digest }
+    ObjectRef { name: root_name(crate::head::database_id(db_id), Pos(through)), digest }
 }
 
 /// The key `db_id`'s catalog top pages are named under, from its lineage secret.
@@ -871,7 +871,7 @@ impl Collector {
     /// [`super::ErasureIncident::ReachedPastDeadline`] naming the live database that reaches it.
     async fn sweep_disposed(&self, family: &mut Family<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store.as_ref();
-        let database_id: String = rtdb_log::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let database_id: String = crate::head::database_id(db_id).0.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut prefixes = vec![
             format!("{PAGES}/{database_id}"), format!("~rtdb-v1/{}", db_id.simple()), format!("db/{db_id}"),
             super::unrooted::manifest_prefix(db_id),
@@ -1058,7 +1058,7 @@ impl Collector {
             return Ok((Vec::new(), unreadable));
         }
         let mut prefixes: BTreeSet<String> = members.iter().map(|member| {
-            let database_id: String = rtdb_log::head::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
+            let database_id: String = crate::head::database_id(*member).0.iter().map(|byte| format!("{byte:02x}")).collect();
             format!("{PAGES}/{database_id}")
         }).collect();
         prefixes.extend(accounted.iter().chain(&reach).filter_map(allocation_prefix));

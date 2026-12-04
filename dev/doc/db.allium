@@ -3605,7 +3605,7 @@ deferred write_root -- see: ../../rust/crates/replication/src/flush.rs
   -- See: replication/src/flush.rs (write_root), index/src/catalog/pages.rs (BoundedCatalog::write_delta)
 deferred fork_child -- see: ../../rust/crates/index/src/fold_meta/fork_child.rs
   -- A fork child's fold metadata at the fork cut, from its parent's at the pinned root (ForkReincarnatesCatalog).
-  -- See: index/src/fold_meta/fork_child.rs (FoldMeta::fork_child), log/src/head.rs (open_fork)
+  -- See: index/src/fold_meta/fork_child.rs (FoldMeta::fork_child), db/src/head.rs (open_fork)
 deferred sigma_cat -- see: ../../rust/crates/fold/src/digest.rs
   -- The Fold digest: the image's top-page digest bound with its intake watermarks, history floor and armed keys.
   -- See: fold/src/digest.rs (sigma_cat), index/src/catalog/pages.rs (BoundedCatalog::fold_digest)

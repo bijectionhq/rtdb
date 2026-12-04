@@ -19,10 +19,9 @@ use rtdb_types::{Anomaly, AnomalyCategory, MemoryBudget, Result, Timestamp, rtdb
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use rtdb_log::{
-    db_log::{DbLog, Epoch, QuorumHead, db_log_error, next, retained_charge},
-    head::Catalogs,
-};
+use rtdb_log::db_log::{DbLog, Epoch, QuorumHead, db_log_error, next, retained_charge};
+
+use crate::head::Catalogs;
 
 use crate::log_entry::{Entry, RecordLog};
 use crate::replay::{Committed, LogCoordinates, ReplayError};
@@ -725,7 +724,7 @@ impl MultiDatabase {
     pub fn head(&self) -> HeadState {
         let head = match &self.committed {
             Some(_) => self.durable_transactions().head().clone(),
-            None => rtdb_log::head::empty(self.options.database, &self.catalogs),
+            None => crate::head::empty(self.options.database, &self.catalogs),
         };
         self.masked(&head)
     }

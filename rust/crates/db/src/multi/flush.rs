@@ -478,7 +478,7 @@ impl MultiDatabase {
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&rtdb_log::head::empty(self.options.database, &self.catalogs).catalog),
+            None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let chain = self.chain_at(through).await?;
@@ -513,7 +513,7 @@ impl MultiDatabase {
     pub(super) async fn record_retirement(
         &self, since: &BoundedCatalog, catalog: &BoundedCatalog, previous: Option<ObjectRef>, root_publish: &RootPublish,
     ) -> Result<bool> {
-        let root = rtdb_log::head::root(self.options.database, root_publish);
+        let root = crate::head::root(self.options.database, root_publish);
         let changes = since.changes_to(catalog).await?;
         let published = |names: BTreeSet<ObjectName>| names.into_iter()
             .map(|name| Ok(ObjectKey::new(published_object_key(name)?)?))
@@ -769,7 +769,7 @@ impl MultiDatabase {
             Some(_) => return Err(Anomaly::fault("rtdb/flush-chain", "The root precedes the newest covered position")),
             // A fork child's log starts after the parent root it was cut at, with `Forked`.
             None if state.log_floor == Lsn(1) || state.forked.is_some() => {
-                (chain_seed(rtdb_log::head::database_id(self.options.database)), state.log_floor)
+                (chain_seed(crate::head::database_id(self.options.database)), state.log_floor)
             }
             None => return Err(Anomaly::fault("rtdb/flush-chain", "The log was trimmed with no published root")),
         };

@@ -57,7 +57,7 @@ impl MultiDatabase {
         if basis.database_id() != self.database_id() || basis.position() > head.cut().basis.position() {
             return Err(basis_retired());
         }
-        rtdb_log::head::batch_time(&head, &self.buffers, basis.position()).await
+        crate::head::batch_time(&head, &self.buffers, basis.position()).await
     }
 
     /// Holds this database's history from the batch at `after` until `until`, for a change-feed consumer: a pin named
@@ -81,7 +81,7 @@ impl MultiDatabase {
             }
         };
         let at = held.at.ok_or_else(|| Anomaly::fault("rtdb/pin-position", "A logged pin carries its record's position"))?;
-        let system_time = rtdb_log::head::batch_time(&self.head(), &self.buffers, at).await?;
+        let system_time = crate::head::batch_time(&self.head(), &self.buffers, at).await?;
         Ok(rtdb_index::head::Cut { basis: Basis::new(self.database_id(), at), system_time })
     }
 }

@@ -167,7 +167,7 @@ impl MultiDatabase {
         let catalog = head.catalog.with_fold_meta(&meta)?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
-            None => Arc::clone(&rtdb_log::head::empty(self.options.database, &self.catalogs).catalog),
+            None => Arc::clone(&crate::head::empty(self.options.database, &self.catalogs).catalog),
         };
         let previous = state.root_publishes.as_ref().map(|(_, newest)| newest.root);
         let publication = self.publications_under(writer_epoch).publication();

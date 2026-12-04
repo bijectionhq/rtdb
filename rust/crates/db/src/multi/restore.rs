@@ -60,7 +60,7 @@ impl MultiDatabase {
             if let Some(kept) = &kept {
                 point.head.meta.apply(FoldMetaEffect::ForkPinned { child: kept.child.into_bytes(), pin: PinnedRoot { at: point.at, root: point.root } })?;
             }
-            let position = rtdb_log::head::batch_at(&point.head, &self.buffers, point.cap).await?;
+            let position = crate::head::batch_at(&point.head, &self.buffers, point.cap).await?;
             let record = Record::Restored { cap: point.cap.0, position, at: point.at, root: point.root, kept: kept.clone() };
             self.append_control(writer_epoch, record).await?;
             self.register_roots(writer_epoch, None).await?;
@@ -147,7 +147,7 @@ impl MultiDatabase {
             }
             let at = next(through)?;
             let restore = rtdb_index::fold_meta::Restore {
-                position: rtdb_log::head::batch_at(&current, &self.buffers, time).await?,
+                position: crate::head::batch_at(&current, &self.buffers, time).await?,
                 cap: time,
                 at: state.coordinates.position(at)?,
                 through: parked.root_publish.through.0,
@@ -202,7 +202,7 @@ impl MultiDatabase {
         if position == 0 {
             return Ok(None);
         }
-        rtdb_log::head::batch_time(self.state().transactions.head(), &self.buffers, position).await.map(Some)
+        crate::head::batch_time(self.state().transactions.head(), &self.buffers, position).await.map(Some)
     }
 
     /// The head's last restore, from its fold.
