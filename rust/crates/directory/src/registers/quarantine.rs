@@ -1,4 +1,4 @@
-use rtdb_types::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED};
+use rtdb_base::{Anomaly, AnomalyCategory, Result, WRITER_QUARANTINED};
 use serde::{Deserialize, Serialize};
 
 use super::{Db, Tagged, cas, component, read};
