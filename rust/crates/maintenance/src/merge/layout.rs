@@ -10,7 +10,8 @@ use rtdb_columnar::{MemoryBudget, MemoryReservation, OwnedBatch};
 use rtdb_format::{data::{EventBatch, PageEvent}, ipc::ArrowFileWriter, metadata::MetadataBuilder};
 use rtdb_types::{AnomalyKind, Iid, Result, StatsSeed, Timestamp};
 use tokio_util::sync::CancellationToken;
-use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, create_file, disk_remaining, limit_writer, open_input, read_page, row_bytes};
+use super::{MergeConfig, MergeOutput, MergePages, OutputSchema, disk_remaining, limit_writer, row_bytes};
+use crate::input::{create_file, open_input, read_page};
 use super::planner::bucket;
 
 #[derive(Clone, Debug)]

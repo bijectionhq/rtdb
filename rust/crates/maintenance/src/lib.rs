@@ -4,6 +4,7 @@ mod driver;
 mod entity_history;
 mod erase_mask;
 mod failure;
+pub mod input;
 pub mod gc;
 mod job;
 pub mod jobs;
@@ -30,7 +31,6 @@ pub use merge::{MergeConfig, RecencyPartition, SegmentCompactor, recency_partiti
 pub use publication::{CatalogSource, CompactionPublisher, SnapshotSource, TableRetirements};
 
 /// Reading a stored file within the memory budget, as compaction reads its inputs.
-pub mod input { pub use crate::merge::{download, open_input, read_page}; }
 
 fn invalid(message: impl std::fmt::Display) -> rtdb_types::Anomaly {
     rtdb_types::Anomaly::incorrect("rtdb.maintenance/invalid-state", message.to_string())

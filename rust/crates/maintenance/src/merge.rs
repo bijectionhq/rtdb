@@ -12,7 +12,7 @@ mod row_heap;
 
 use rtdb_types::StructFields;
 use std::collections::BTreeMap;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,7 @@ use rtdb_storage::{ExpectedObject, HeldView, IoRegion, LocalFile, ObjectKey, Obj
 use rtdb_types::{AnomalyKind, EventOp, Iid, LogicalType, Result, RunEndWidth, ScalarType, StatsSeed, StorageEpoch, StorageVersion, TableRef, Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::{CompactionExecutor, CompactionJob, RecencyMode, SnapshotSource};
+use crate::input::{create_file, download_sized, open_input, read_input_bytes, read_page, try_reserve_input_read};
 use compact::key::same_time_key;
 pub use compact::route::{RecencyPartition, recency_partition};
 use compact::step::{MergeStep, needs_same_time_resolution, resolve_same_time};
@@ -172,10 +173,6 @@ impl OutputSchema {
     }
 }
 
-fn create_file(path: &Path) -> Result<File> {
-    OpenOptions::new().create_new(true).write(true).read(true).open(path).map_err(crate::invalid)
-}
-
 fn remove_temporary_file(path: &Path) -> Result<()> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -217,73 +214,6 @@ fn limit_writer(writer: &mut ArrowFileWriter, directory: &Path, limit: u64) -> R
     if limit == u64::MAX { return Ok(()); }
     let allowance = writer.bytes_written().checked_add(disk_remaining(directory, limit)?).ok_or_else(|| crate::invalid("Compaction temporary disk budget overflow"))?;
     writer.set_byte_limit(allowance)
-}
-
-pub async fn download(store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path, cancellation: &CancellationToken) -> Result<File> {
-    download_sized(store, memory, key, path, store.head(key).await?.size, cancellation).await
-}
-
-fn reserve_input_read(
-    store: &dyn ObjectStore, key: &ObjectKey, count: usize, ranges: bool,
-    retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
-) -> Result<ReadReservation> {
-    let allocation = if ranges { store.scan_range_allocation(key, count)? } else { store.whole_object_allocation(key, count)? };
-    let retained = retained_memory.reserve(allocation.retained_bytes.max(count))?;
-    let scratch = (allocation.scratch_bytes > 0).then(|| memory.reserve(allocation.scratch_bytes)).transpose()?;
-    Ok(ReadReservation::funded(count, retained, scratch))
-}
-
-/// Funds a retained read if both budgets have room for it, so the caller can take the download path instead.
-fn try_reserve_input_read(
-    store: &dyn ObjectStore, key: &ObjectKey, count: usize, ranges: bool,
-    retained_memory: &Arc<MemoryBudget>, memory: &Arc<MemoryBudget>,
-) -> Result<Option<ReadReservation>> {
-    let allocation = if ranges { store.scan_range_allocation(key, count)? } else { store.whole_object_allocation(key, count)? };
-    let Some(retained) = retained_memory.try_reserve(allocation.retained_bytes.max(count)) else { return Ok(None) };
-    let scratch = match allocation.scratch_bytes {
-        0 => None,
-        bytes => match memory.try_reserve(bytes) { Some(scratch) => Some(scratch), None => return Ok(None) },
-    };
-    Ok(Some(ReadReservation::funded(count, retained, scratch)))
-}
-
-/// Reads `reservation.length()` bytes of `key` from `position`. A read of the whole object that names `sealed`, what
-/// its catalog entry records of its stored bytes, is verified before it is opened, so it may be served by a zone peer.
-async fn read_input_bytes(
-    store: &dyn ObjectStore, key: &ObjectKey, position: u64, ranges: bool,
-    reservation: ReadReservation, sealed: Option<&ExpectedObject>, cancellation: &CancellationToken,
-) -> Result<RetainedBytes> {
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
-    let bytes = if let Some(expected) = sealed.filter(|_| position == 0) {
-        reservation.finish(store.get_expecting_sealed(key, expected).await?)?
-    } else if ranges {
-        store.get_reserved_scan_range(key, position..position + reservation.length() as u64, reservation).await?
-    } else {
-        store.get_reserved_object(key, reservation).await?
-    };
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
-    Ok(bytes)
-}
-
-async fn download_sized(
-    store: &dyn ObjectStore, memory: &Arc<MemoryBudget>, key: &ObjectKey, path: &Path,
-    size: u64, cancellation: &CancellationToken,
-) -> Result<File> {
-    if cancellation.is_cancelled() { return Err(crate::closed()); }
-    let mut file = create_file(path)?;
-    let ranges = store.supports_scan_ranges(key);
-    let mut position = 0;
-    while position < size {
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let remaining = size - position;
-        let count = usize::try_from(if ranges { remaining.min(1024 * 1024) } else { remaining }).map_err(crate::invalid)?;
-        let reservation = reserve_input_read(store, key, count, ranges, memory, memory)?;
-        let bytes = read_input_bytes(store, key, position, ranges, reservation, None, cancellation).await?;
-        file.write_all(bytes.as_slice()).map_err(crate::invalid)?;
-        position += count as u64;
-    }
-    file.seek(SeekFrom::Start(0)).map_err(crate::invalid)?;
-    Ok(file)
 }
 
 fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
@@ -386,16 +316,6 @@ fn open_local_arrow(
             Ok(file.map_reserved_range(range, reservation).ok().map(|bytes| Bytes::from_owner(InputBytes(bytes))))
         })
     }
-}
-
-pub fn open_input(
-    mut file: impl Read + Seek + Send + 'static,
-    memory: &Arc<MemoryBudget>,
-) -> Result<(ArrowFile, Arc<MemoryReservation>)> {
-    let layout = inspect_file_reserved(&mut file, |bytes| memory.reserve(bytes))?;
-    let reservation = memory.reserve(layout.opening_allocation_bound()?)?;
-    let reader = ArrowFile::from_inspected_reader(file, None, layout)?;
-    Ok((reader, reservation))
 }
 
 pub(crate) struct PrimaryReader {
@@ -601,12 +521,6 @@ impl PrimaryData {
         let (reader, opening) = open_input(file, memory)?;
         consume(PrimaryReader { reader, _opening: opening })
     }
-}
-
-pub fn read_page(reader: &mut ArrowFile, index: usize, memory: &Arc<MemoryBudget>) -> Result<OwnedBatch> {
-    let bound = reader.page_allocation_bound(index)?;
-    let reservation = memory.reserve(bound)?;
-    OwnedBatch::with_reservation(reader.read_page(index)?, reservation)
 }
 
 fn decoded_bound(batch: &arrow_array::RecordBatch) -> Result<usize> {
@@ -1011,6 +925,7 @@ impl MergeOutput {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::download;
     use rtdb_format::data::StoredOperation;
     use rtdb_format::data::{StoredEvent, build_event_batch};
     use rtdb_types::{Iid, Interval, Value};
